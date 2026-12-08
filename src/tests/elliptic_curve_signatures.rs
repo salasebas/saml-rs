@@ -129,30 +129,25 @@ fn fips_rejects_ed25519_signing_in_both_builders() -> Result<(), saml_rs::SamlEr
             "../../tests/fixtures/key/ed25519/privkey.pkcs8.pem"
         )),
     ));
-    for signature in [
-        SignatureAlgorithm::Ed25519,
-        SignatureAlgorithm::Custom("http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519".into()),
-    ] {
-        let algorithms = AlgorithmPolicy {
-            signature,
-            ..AlgorithmPolicy::default()
-        };
-        let sp = SpConfig::builder(
-            EntityId::try_new("https://sp.example.com/metadata")?,
-            AcsEndpoint::post("https://sp.example.com/acs")?,
-        )
-        .credentials(credentials.clone())
-        .algorithms(algorithms.clone())
-        .build();
-        let idp = IdpConfig::builder(
-            EntityId::try_new("https://idp.example.com/metadata")?,
-            SsoEndpoint::post("https://idp.example.com/sso")?,
-        )
-        .credentials(credentials.clone())
-        .algorithms(algorithms)
-        .build();
-        assert!(matches!(sp, Err(SamlError::Unsupported(_))));
-        assert!(matches!(idp, Err(SamlError::Unsupported(_))));
-    }
+    let algorithms = AlgorithmPolicy {
+        signature: SignatureAlgorithm::Ed25519,
+        ..AlgorithmPolicy::default()
+    };
+    let sp = SpConfig::builder(
+        EntityId::try_new("https://sp.example.com/metadata")?,
+        AcsEndpoint::post("https://sp.example.com/acs")?,
+    )
+    .credentials(credentials.clone())
+    .algorithms(algorithms.clone())
+    .build();
+    let idp = IdpConfig::builder(
+        EntityId::try_new("https://idp.example.com/metadata")?,
+        SsoEndpoint::post("https://idp.example.com/sso")?,
+    )
+    .credentials(credentials)
+    .algorithms(algorithms)
+    .build();
+    assert!(matches!(sp, Err(SamlError::Unsupported(_))));
+    assert!(matches!(idp, Err(SamlError::Unsupported(_))));
     Ok(())
 }

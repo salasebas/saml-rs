@@ -1,6 +1,5 @@
-use crate::config::{CertificatePem, Credentials, HmacSecret, Passphrase, X509Credential};
-use crate::constants::signature_algorithm::{
-    ECDSA_SHA256, ECDSA_SHA384, ECDSA_SHA512, EDDSA_ED25519,
+use crate::config::{
+    CertificatePem, Credentials, HmacSecret, Passphrase, SignatureAlgorithm, X509Credential,
 };
 use crate::error::{crypto_err, SamlError};
 use crate::util::normalize_cert_string;
@@ -18,9 +17,9 @@ pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key,
 
 pub(crate) fn check_credentials(
     credentials: &Credentials,
-    signature_uri: &str,
+    signature: &SignatureAlgorithm,
 ) -> Result<(), SamlError> {
-    if cfg!(feature = "crypto-fips") && signature_uri == EDDSA_ED25519 {
+    if cfg!(feature = "crypto-fips") && *signature == SignatureAlgorithm::Ed25519 {
         return Err(SamlError::Unsupported(
             "Ed25519 signing is unavailable with crypto-fips".into(),
         ));
@@ -28,12 +27,16 @@ pub(crate) fn check_credentials(
     if let Some(credential) = credentials.signing_credential() {
         let key = check_credential(credential, "signing credential")?;
         if matches!(
-            signature_uri,
-            ECDSA_SHA256 | ECDSA_SHA384 | ECDSA_SHA512 | EDDSA_ED25519
-        ) && !key_algorithm_matches_signature_uri(signature_uri, key.data.algorithm())
+            signature,
+            SignatureAlgorithm::EcdsaSha256
+                | SignatureAlgorithm::EcdsaSha384
+                | SignatureAlgorithm::EcdsaSha512
+                | SignatureAlgorithm::Ed25519
+        ) && !key_algorithm_matches_signature_uri(signature.as_uri(), key.data.algorithm())
         {
             return Err(SamlError::Invalid(format!(
-                "signing algorithm {signature_uri} does not match the {} signing key",
+                "signing algorithm {} does not match the {} signing key",
+                signature.as_uri(),
                 key.algorithm_name()
             )));
         }

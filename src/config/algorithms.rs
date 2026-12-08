@@ -8,6 +8,13 @@ use crate::constants::{
 /// [`Self::RsaSha256`] is the default. [`Self::RsaSha1`], [`Self::DsaSha1`],
 /// and [`Self::HmacSha1`] are used only when selected.
 ///
+/// Config builders reject [`Self::EcdsaSha256`], [`Self::EcdsaSha384`],
+/// [`Self::EcdsaSha512`], or [`Self::Ed25519`] with a signing key of another
+/// family, and [`Self::Ed25519`] on `crypto-fips`. A message signed with
+/// another method the provider cannot sign with, such as [`Self::RsaSha1`]
+/// on `crypto-aws-lc` or a [`Self::Custom`] ECDSA URI with an RSA key, fails
+/// with [`crate::SamlError::Crypto`] when it is created.
+///
 /// The crypto backend must support the [`Self::Custom`] URI to sign a
 /// message. For embedded XML signatures, `saml-rs` selects the reference
 /// digest by algorithm URI. RSA-SHA1, DSA-SHA1, and HMAC-SHA1 use SHA-1.
