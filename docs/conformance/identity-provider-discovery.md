@@ -62,7 +62,7 @@ session-only cookie does not mean the user still has a session there. Core
 | Accept a persistent lifetime from 1 to 2147483647 whole seconds | Other values would be written as `Max-Age=0`, truncated, or overflow a 32-bit cookie parser. | Profiles §4.3.2 | Always |
 | Read a raw `+` in an existing value as base64, or as a form-encoded space when that reading keeps more entries | Base64 uses `+` and form encoding writes a space as `+`, so reading both keeps the history that either kind of writer left. | Profiles §4.3.2 | Always |
 | Skip an existing entry that is empty, is not base64, or does not decode to a URI of at most 1024 characters, bytes that are not UTF-8 included, and keep the other entries in order | Skipping one entry keeps the rest of the history and still appends this identity provider, which Profiles §4.3.2 recommends. | Profiles §4.3.2 | Always |
-| Start a new list for an empty existing value. Read a `%` that does not begin a two-digit hexadecimal escape as itself | The entries around a broken escape still decode, so the history they hold is kept. | Profiles §4.3.2 | Always |
+| Read a `%` that does not begin a two-digit hexadecimal escape as itself | The entries around a broken escape still decode, so the history they hold is kept. | Profiles §4.3.2 | Always |
 | Reject an existing value over 8192 bytes, and drop the oldest entries until the name and value fit in 4096 bytes | A resource limit, and Chromium discards a larger cookie. | — | Always |
 
 [SimpleSAMLphp CDC v1.2.0](https://github.com/simplesamlphp/simplesamlphp-module-cdc/blob/v1.2.0/src/Server.php#L211-L227)

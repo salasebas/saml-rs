@@ -369,6 +369,10 @@ fn writer_skips_unreadable_existing_entries_and_keeps_the_rest(
         (format!("{ARCHIVE}%20%FF%20{OTHER}"), &kept),
         (format!("{ARCHIVE}%20\u{e9}%20{OTHER}"), &kept),
         (format!("{ARCHIVE}+not-valid+{OTHER}"), &kept),
+        (
+            String::from("dXJuOmF+dXJuOng="),
+            &format!("dXJuOmF%2BdXJuOng%3D%20{IDP_ENTITY_COOKIE_VALUE}"),
+        ),
     ];
     for (existing, expected) in cases {
         let cookie = remember(
