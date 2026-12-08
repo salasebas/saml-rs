@@ -33,18 +33,32 @@ Use the sources in this order:
    [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html),
    cite the requirement and the setting that adopts it.
 4. **Implementations.** For a design or interoperability decision, read how
-   maintained projects implement the same flow, role, direction, and binding:
-   OpenSAML, Shibboleth, Keycloak, Spring Security, PySAML2, python3-saml,
-   simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael. Cite the code,
-   test, or documentation at the version you read.
+   maintained projects implement the same flow, role, direction, and binding.
+   OpenSAML, with the Shibboleth IdP and SP built on it, is the primary
+   reference. An editor of SAML Core maintains it, and the Shibboleth
+   Consortium funds it. Read OpenSAML Java for identity provider behaviour,
+   and OpenSAML C++ with the Shibboleth SP for service provider behaviour.
+   The other references are Keycloak, Spring Security, PySAML2,
+   python3-saml, simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael.
+   Cite the code, test, or documentation at the version you read.
 
-A keyword in the SAML text decides. Where the text is unclear, choose the
-behaviour most compared implementations take, and state the count in the pull
-request, such as "4 of 6 implementations reject it". When they split, ask a
-council of three independent reviews, each from a different model provider,
-and take the option most of them support. An uncertain reading never becomes
-a new rejection, and a change to existing behaviour still needs the direction
-that [`AGENTS.md`](../AGENTS.md) asks for.
+A keyword in the SAML text decides. Where the text is unclear, compare the
+designs and state the count in the pull request, such as "4 of 6 designs
+reject it". Projects whose behaviour on the point comes from the same code or
+design count once: the Shibboleth IdP and SP with OpenSAML, Spring Security
+with OpenSAML, SimpleSAMLphp with simplesamlphp/saml2, and python3-saml with
+ruby-saml. When two of them differ on the point, count each.
+
+Follow OpenSAML's default behaviour. Take another behaviour only when most of
+the other designs take it and the pull request says why OpenSAML's behaviour
+is wrong or does not fit this crate. When OpenSAML does not implement the
+flow, take the behaviour most of the other designs take. When they split
+evenly, ask a council of three independent reviews, each from a different
+model provider, and take the option most of them support.
+
+None of these steps makes an uncertain reading a new rejection, and a change
+to existing behaviour still needs the direction that
+[`AGENTS.md`](../AGENTS.md) asks for.
 
 ## Classify the rule
 
