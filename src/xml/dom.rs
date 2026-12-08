@@ -26,6 +26,9 @@ pub struct XmlLimits {
     pub max_bytes: usize,
     /// Maximum nested element depth.
     ///
+    /// The parser refuses nesting deeper than 65,535 levels even when this
+    /// value is higher.
+    ///
     /// Defaults to 1,024.
     pub max_depth: usize,
     /// Maximum elements in the XML document.
@@ -51,6 +54,9 @@ pub struct XmlLimits {
 
 impl XmlLimits {
     /// Disable parser resource limits. Intended only for trusted local input.
+    ///
+    /// The parser still refuses nesting deeper than 65,535 levels, as
+    /// [`Self::max_depth`] says.
     pub const fn unbounded() -> Self {
         Self {
             max_bytes: usize::MAX,
@@ -201,12 +207,15 @@ fn namespace_error(error: NamespaceError) -> SamlError {
             limit: ResourceLimit::XmlNamespaceBindings,
             maximum: max,
         },
+        NamespaceError::TooDeeplyNested(max) => SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlDepth,
+            maximum: max,
+        },
         other @ (NamespaceError::UnknownPrefix(_)
         | NamespaceError::InvalidXmlPrefixBind(_)
         | NamespaceError::InvalidXmlnsPrefixBind(_)
         | NamespaceError::InvalidPrefixForXml(_)
-        | NamespaceError::InvalidPrefixForXmlns(_)
-        | NamespaceError::TooDeeplyNested(_)) => xml_err(other),
+        | NamespaceError::InvalidPrefixForXmlns(_)) => xml_err(other),
     }
 }
 

@@ -61,3 +61,27 @@ fn default_limits_are_the_documented_values() {
         1_048_576
     );
 }
+
+#[test]
+fn nesting_past_the_parser_depth_cap_is_a_depth_limit_even_without_limits() {
+    let depth = usize::from(u16::MAX) + 1;
+    let xml = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+    let policy = saml_rs::XmlPolicy {
+        limits: XmlLimits::unbounded(),
+        ..saml_rs::XmlPolicy::default()
+    };
+
+    let result = saml_rs::metadata::IdpMetadata::from_xml_with_policy(&xml, &policy);
+
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::LimitExceeded {
+                limit: saml_rs::ResourceLimit::XmlDepth,
+                maximum: 65_535,
+            })
+        ),
+        "expected the XML depth limit of 65,535, got {:?}",
+        result.map(drop)
+    );
+}
