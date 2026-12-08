@@ -120,6 +120,10 @@ its rows are library policies.
   that returns them, not in a record.
 - A policy with no known reason says `Reason not recorded.` Report that row as
   an open question instead of extending or defending it.
+- A feature that the crate leaves out because supporting it would be unsafe
+  gets a **Not supported** item that states the risk and what the crate does
+  with the input instead, so that nobody adds it without answering that
+  risk.
 - A note gives no reason for an implementation choice and does not restate a
   row, its section, or the rustdoc. It links primary sources and code, not
   issues or pull requests.

@@ -468,9 +468,14 @@ application that keeps the session keeps its assertions and owns the
   Metadata §3, when no other context authenticates the document. The
   application signs the XML that `metadata_xml` returns, or delivers it over
   an authenticated channel.
-- Publication at, and resolution from, the well-known location or DNS,
-  Metadata §4.1 and §4.2. The application serves the XML that `metadata_xml`
-  returns, fetches a peer's document, and passes it to a descriptor import.
+- Publication at, and resolution from, the well-known location or DNS.
+  Optional, Metadata §4.1 and §4.2. Resolving the entity ID that a received
+  message names would make the server fetch a URL that an unauthenticated
+  sender chose. Metadata §4.3.3 leaves trust in the fetched document to its
+  signature, a signed DNS zone, or TLS, and none of them shows admission to
+  the caller's federation. The crate makes no network request: the
+  application serves the XML that `metadata_xml` returns, fetches a peer's
+  document from a source it trusts, and passes it to a descriptor import.
 - Trust processing for Metadata §4 publication and resolution: document
   integrity at the publisher (Mandatory, Metadata §4.3.3), a signature on
   each published document (Recommended, Metadata §4.3.3.2), validation of a
@@ -482,9 +487,16 @@ application that keeps the session keeps its assertions and owns the
   caches, Metadata §4.3.1 as amended by E94. The application decides when to
   fetch a fresh copy and import it again.
 - `saml:Assertion` in `mdattr:EntityAttributes`, at the publisher and the
-  consumer. Import ignores it. A relying party that reads one processes it by
-  the Core rules (MDAttr §2.3). A publisher signs each one (MDAttr §2.4) and
-  puts none in a group's `EntityAttributes` (MDAttr §2.3), both Mandatory.
+  consumer. A relying party that reads one processes it by the Core rules
+  (MDAttr §2.3). A publisher signs each one (MDAttr §2.4) and puts none in a
+  group's `EntityAttributes` (MDAttr §2.3), both Mandatory. Reading its
+  attributes as the entity's would trust a claim whose issuer, signature,
+  and conditions the import never checks, because the metadata signature
+  shows only that the publisher relayed it. `Metadata::entity_attributes`
+  returns none of them. A `MetadataTrustPolicy` that requires a signature
+  refuses a document that holds a signed one, under the
+  [single-signature policy](#metadata-trust). `Unverified` ignores a signed
+  one, and every policy ignores an unsigned one.
 - The algorithm support elements `alg:DigestMethod` and `alg:SigningMethod`,
   and `EncryptionMethod` in a `KeyDescriptor` whose `use` is absent or
   `encryption`, at the publisher and the consumer. Publishing them is Recommended, Algorithm Support §2.3 and §2.4. A

@@ -402,7 +402,7 @@ it does not claim.
   at both roles. Optional, Profiles §5.3.1, §5.3.2. Both roles require a
   `SoapChannel` that attests mutual authentication and integrity protection.
 - Header entries, such as WS-Security, in a sent SOAP message, at both roles.
-  Optional, Bindings §3.2.2.2. Received header entries follow the
+  Optional, Bindings §3.2.2.2, SOAP 1.1 §4.2. Received header entries follow the
   [SOAP envelope rules](#soap-envelope-rules).
 - The fault code of a SOAP fault that the requester receives. SOAP 1.1 §4.4.
   `ArtifactResolution::finish`, `StartedNameIdManagement::finish`, and

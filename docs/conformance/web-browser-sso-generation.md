@@ -89,7 +89,7 @@ success or error.
 | `Conditions` with `NotBefore` and `NotOnOrAfter` | Core §2.5.1.2 | Supported |
 | Conditions other than the `AudienceRestriction`, and other `Audience` values | Core §2.5.1, Profiles §4.1.4.2, E26 | Not supported |
 | The `Conditions` that the `AuthnRequest` requests | Core §3.4.1, Profiles §4.1.4.2, E26 | Not supported |
-| `Advice` | Core §2.3.3 | Not supported |
+| `Advice` | Core §2.6.1 | Not supported |
 | `SessionIndex` | Core §2.7.2, Profiles §4.1.4.2, E26 | Supported |
 | `SessionNotOnOrAfter` | Core §2.7.2, E79 | Supported |
 | An authentication context class reference or declaration reference | Core §2.7.2.2 | Supported |
@@ -453,6 +453,7 @@ none of these duties.
 | Pass `SsoOutcome::Failure`, which writes no assertion, when authentication fails, the requested principal is unrecognized, or identity provider policy prevents issuance | Mandatory | Core §3.4.1.4, Profiles §4.1.4.1, §4.1.4.2, E75 |
 | Pass `SsoOutcome::Failure` when the `NameIDPolicy` cannot be met, optionally with `InvalidNameIDPolicy` | Mandatory | Core §3.4.1.1 |
 | Pass `SsoOutcome::Failure` when `NameIDPolicy` requests both the `entity` format and an `SPNameQualifier`, which no issued entity identifier can satisfy | Mandatory | Core §8.3.6, E15 |
+| Before issuing a persistent identifier in the namespace that `NameIdPolicy::sp_name_qualifier` names, establish that the requester is one of the providers that share that identifier, such as a member of the named affiliation, and otherwise pass `SsoOutcome::Failure`. The crate reads no `AffiliationDescriptor` | Mandatory | Core §8.3.7, §3.4.1.1 |
 | Pass `SsoAssertion::new` the time at which the subject authenticated, which only the caller knows | Mandatory | Core §2.7.2 |
 | When the issued `NameID` takes the `NameIDPolicy` format in place of the format of the requested `NameID`, establish that both identifiers name the same principal | Mandatory | Core §3.4.1.4, E75 |
 
