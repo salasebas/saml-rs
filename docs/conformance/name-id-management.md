@@ -480,6 +480,13 @@ that sent or received the request.
 | Requester: reveal as little as possible in `StartNameIdManagement::relay_state`, unless the deployment needs no privacy | Recommended | Profiles §4.5.3.1 |
 | Make the HTTP exchanges that carry an HTTP-Redirect request or response over TLS: publish `https` `ManageNameIDService` locations, and serve the redirect over `https` | Recommended | Profiles §4.5.3.1, §4.5.3.2 |
 
+Core §3.6.3 does not say how a responder recognizes an identifier. For a
+persistent one, compare the requesting provider, the `NameID` value, and both
+qualifiers, reading an absent `NameQualifier` as the identity provider's
+entity ID and an absent `SPNameQualifier` as the service provider's, because
+the [requester](#turning-the-protocol-on) writes qualifiers that Core §8.3.7
+lets the assertion omit. Leave `SPProvidedID` out of the comparison.
+
 Core §3.6.1 and §3.6.3, as E12 and E55 change them, state without an RFC 2119
 keyword that an identity provider's `NewID` becomes the `NameID` content of its
 later assertions, and that a requester that sends `Terminate` no longer
