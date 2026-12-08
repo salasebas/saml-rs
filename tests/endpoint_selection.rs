@@ -189,28 +189,12 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
         &unsupported_metadata,
         MetadataTrustPolicy::Unverified,
     )?;
-    let unspecified = idp.receive_sso(
+    let unsolicited = idp.initiate_sso(
         &unsupported_descriptor,
-        post_authn_request(&authn_request(IDP_SSO_FIRST)),
-        validation(),
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::post(),
     )?;
-    assert!(matches!(
-        idp.respond_sso(
-            &unsupported_descriptor,
-            &unspecified,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::post()
-        ),
-        Err(SamlError::Invalid(_))
-    ));
-    assert!(matches!(
-        idp.initiate_sso(
-            &unsupported_descriptor,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::post()
-        ),
-        Err(SamlError::Invalid(_))
-    ));
+    assert_eq!(unsolicited.post_form()?.action().as_str(), FIRST_ACS);
     let respond_to = |selector: String| -> Result<_, Box<dyn std::error::Error>> {
         let xml =
             authn_request(IDP_SSO_FIRST).replace(" Version=", &format!("{selector} Version="));
@@ -229,6 +213,7 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
             .and_then(|response| Ok(response.post_form()?.action().as_str().to_owned())))
     };
     for selector in [
+        String::new(),
         format!(r#" ProtocolBinding="{}""#, Binding::Post.urn()),
         format!(r#" AssertionConsumerServiceURL="{FIRST_ACS}""#),
     ] {
@@ -246,11 +231,27 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
     let second_saml2_role = format!(
         r#"<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{DEFAULT_ACS}" index="1" isDefault="true"/></SPSSODescriptor>"#
     );
+    let paos = r#"<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.com/ecp" index="2"/>"#;
+    let paos_only_role = format!(
+        r#"<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">{paos}</SPSSODescriptor>"#
+    );
+    let paos_then_post_role = saml2_role.replace(
+        "<AssertionConsumerService",
+        &format!("{paos}<AssertionConsumerService"),
+    );
+    let redirect_default = r#"<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/redirect" index="3" isDefault="true"/>"#;
+    let post_then_redirect_default_role = saml2_role.replace(
+        "</SPSSODescriptor>",
+        &format!("{redirect_default}</SPSSODescriptor>"),
+    );
     for roles in [
         saml2_role.clone(),
         format!("{saml2_role}{saml1_role}"),
         format!("{saml1_role}{saml2_role}"),
         format!("{saml2_role}{second_saml2_role}"),
+        paos_then_post_role,
+        post_then_redirect_default_role,
+        format!("{paos_only_role}{saml2_role}"),
     ] {
         let metadata = format!(
             r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{SP_ENTITY_ID}">{roles}</EntityDescriptor>"#
@@ -279,8 +280,28 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
             SsoAssertion::new(principal(), SystemTime::now()),
             RespondSso::post(),
         )?;
-        assert_eq!(unsolicited.post_form()?.action().as_str(), FIRST_ACS);
+        assert_eq!(
+            unsolicited.post_form()?.action().as_str(),
+            FIRST_ACS,
+            "{roles}"
+        );
     }
+
+    let paos_only = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(SP_ENTITY_ID)?,
+        &format!(
+            r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{SP_ENTITY_ID}">{paos_only_role}</EntityDescriptor>"#
+        ),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        idp.initiate_sso(
+            &paos_only,
+            SsoAssertion::new(principal(), SystemTime::now()),
+            RespondSso::post()
+        ),
+        Err(SamlError::MissingMetadata(_))
+    ));
     Ok(())
 }
 

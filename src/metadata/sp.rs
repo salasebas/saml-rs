@@ -152,34 +152,22 @@ impl SpMetadata {
         &self,
         binding: Binding,
     ) -> Option<AcsMetadataEndpoint> {
+        self.default_assertion_consumer_service_endpoint(|candidate| candidate == binding)
+    }
+
+    pub(crate) fn default_assertion_consumer_service_endpoint(
+        &self,
+        usable: impl Fn(Binding) -> bool,
+    ) -> Option<AcsMetadataEndpoint> {
         self.assertion_consumer_service_roles
             .iter()
             .enumerate()
             .find_map(|(role, services)| {
                 let endpoints = role_endpoints(role, services)
-                    .filter(|endpoint| endpoint.binding == binding)
+                    .filter(|endpoint| usable(endpoint.binding))
                     .collect();
-                select_indexed_default(endpoints, |endpoint| endpoint.is_default)
+                select_indexed_default(endpoints)
             })
-    }
-
-    pub(crate) fn default_assertion_consumer_service_endpoint(
-        &self,
-    ) -> Result<Option<AcsMetadataEndpoint>, SamlError> {
-        let Some(first_role) = self.assertion_consumer_service_roles.first() else {
-            return Ok(None);
-        };
-        select_indexed_default(as_object_list(first_role), |value| {
-            DefaultMarking::from_attribute(value.get_str("isDefault"))
-        })
-        .map(|value| {
-            acs_metadata_endpoint_from_value(0, value).ok_or_else(|| {
-                SamlError::Invalid(
-                    "default AssertionConsumerService is unsupported or malformed".into(),
-                )
-            })
-        })
-        .transpose()
     }
 
     pub(crate) fn assertion_consumer_service_by_index(
@@ -281,19 +269,16 @@ fn endpoint_index(value: &Value) -> Option<u16> {
     value.get_str("index").and_then(xs_unsigned_short)
 }
 
-fn select_indexed_default<T>(
-    endpoints: Vec<T>,
-    marking: impl Fn(&T) -> DefaultMarking,
-) -> Option<T> {
+fn select_indexed_default(endpoints: Vec<AcsMetadataEndpoint>) -> Option<AcsMetadataEndpoint> {
     if let Some(index) = endpoints
         .iter()
-        .position(|endpoint| marking(endpoint) == DefaultMarking::Default)
+        .position(|endpoint| endpoint.is_default == DefaultMarking::Default)
     {
         return endpoints.into_iter().nth(index);
     }
     if let Some(index) = endpoints
         .iter()
-        .position(|endpoint| marking(endpoint) != DefaultMarking::NotDefault)
+        .position(|endpoint| endpoint.is_default != DefaultMarking::NotDefault)
     {
         return endpoints.into_iter().nth(index);
     }
@@ -464,10 +449,13 @@ mod tests {
         let blank_binding = sp_with_acs(&format!(
             r#"<AssertionConsumerService Binding=" " Location="https://sp.example.com/first" index="0" isDefault="true"/>{second}"#
         ))?;
-        assert!(matches!(
-            blank_binding.default_assertion_consumer_service_endpoint(),
-            Err(crate::error::SamlError::Invalid(_))
-        ));
+        assert_eq!(
+            blank_binding
+                .default_assertion_consumer_service_endpoint(|_| true)
+                .map(|endpoint| endpoint.location)
+                .as_deref(),
+            Some("https://sp.example.com/second")
+        );
         Ok(())
     }
 }

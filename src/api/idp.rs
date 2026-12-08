@@ -347,6 +347,11 @@ impl IdentityProvider {
     /// writes a response with that error status and no assertion. `options`
     /// selects delivery and response signing. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
+    /// A request without an ACS URL, ACS index, or `ProtocolBinding` is
+    /// answered at the SP metadata's default ACS for Web Browser SSO: the
+    /// `isDefault` choice among the HTTP-POST, HTTP-POST-SimpleSign, and
+    /// HTTP-Artifact endpoints of the first SAML 2.0 `SPSSODescriptor` that
+    /// publishes one. Endpoints of other bindings, such as PAOS, are skipped.
     /// If the request names no ACS that current SP metadata publishes, an
     /// error response uses the metadata default ACS if it supports the chosen
     /// binding, and a success response fails. Such a request carries an ACS
@@ -389,9 +394,9 @@ impl IdentityProvider {
     /// Returns [`SamlError`] when the request issuer does not match the SP
     /// descriptor, relay state is invalid, the request ACS selection conflicts
     /// with the response binding or SP metadata, required metadata or signing
-    /// keys are missing, a request without ACS or binding selection has an
-    /// unsupported metadata default or a default incompatible with the chosen
-    /// response binding, the configured issuance expiration overflows the
+    /// keys are missing, the default ACS of a request without ACS or binding
+    /// selection uses a binding other than the chosen response binding, the
+    /// configured issuance expiration overflows the
     /// supported timestamp range, or response creation fails.
     /// Returns [`SamlError::Invalid`] when one SAML 2.0 `SPSSODescriptor`
     /// publishes the request's ACS index twice, or more than one publishes it.
@@ -545,7 +550,8 @@ impl IdentityProvider {
     /// read. Answer a request that [`Self::receive_sso`] returned with
     /// [`Self::respond_sso`], and one it refused with
     /// [`Self::respond_sso_refusal`]; both write the request `ID` as
-    /// `InResponseTo`.
+    /// `InResponseTo`. The response goes to the default ACS for Web Browser
+    /// SSO that [`Self::respond_sso`] describes.
     ///
     /// # Errors
     ///
@@ -555,8 +561,8 @@ impl IdentityProvider {
     /// diagnostic contains characters XML 1.0 forbids or has no
     /// non-whitespace character. Returns
     /// [`SamlError`] when relay state is invalid, SP metadata cannot be
-    /// parsed, the metadata default ACS is unsupported or incompatible with
-    /// the selected response binding, a signing key is missing, the
+    /// parsed, the metadata publishes no default ACS for Web Browser SSO or
+    /// one whose binding is not the selected response binding, a signing key is missing, the
     /// selected binding is unsupported, the configured issuance expiration
     /// overflows the supported timestamp range, or response creation fails.
     ///

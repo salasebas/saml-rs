@@ -152,7 +152,9 @@ fn default_response_acs(
     binding: SsoResponseBinding,
 ) -> Result<AcsMetadataEndpoint, SamlError> {
     let endpoint = metadata
-        .default_assertion_consumer_service_endpoint()?
+        .default_assertion_consumer_service_endpoint(|candidate| {
+            SsoResponseBinding::try_from(candidate).is_ok()
+        })
         .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
     if endpoint.binding != Binding::from(binding) {
         return Err(SamlError::Invalid(
