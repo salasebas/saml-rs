@@ -171,7 +171,8 @@ impl<Message> Inbound<Message> {
     /// [`SamlError::Invalid`] when a parameter it reads is not UTF-8 after
     /// decoding, when the query also carries the message parameter of the
     /// other kind, such as `SAMLResponse` next to `SAMLRequest`, or when it
-    /// carries only one of `SigAlg` and `Signature`.
+    /// carries `Signature` without `SigAlg`. A query with `SigAlg` and
+    /// without `Signature` is unsigned.
     pub fn redirect(raw_query: impl Into<String>) -> Self
     where
         Message: RedirectMessage,
@@ -256,7 +257,7 @@ impl<Message> Inbound<Message> {
     ///
     /// [`crate::IdentityProvider::receive_sso`] processes an `AuthnRequest`
     /// supplied through [`Self::simple_sign`] as HTTP-POST when the form
-    /// contains neither `Signature` nor `SigAlg`.
+    /// contains no `Signature`.
     pub fn binding(&self) -> Binding {
         match self.transport {
             Transport::Redirect { .. } => Binding::Redirect,
@@ -326,9 +327,6 @@ impl Inbound<AuthnRequest> {
             Transport::SimpleSign { fields }
                 if field_value(&fields, url_params::SIGNATURE)?.is_none() =>
             {
-                if field_value(&fields, url_params::SIG_ALG)?.is_some() {
-                    return Err(SamlError::SignatureMissing);
-                }
                 (Binding::Post, Transport::Post { fields })
             }
             transport @ (Transport::Redirect { .. }
@@ -516,15 +514,11 @@ fn redirect_octet(
     let sig_alg = unique_encoded_query_value(params, url_params::SIG_ALG)?;
     let signature = unique_encoded_query_value(params, url_params::SIGNATURE)?;
 
-    let sig_alg = match (sig_alg, signature) {
-        (Some(sig_alg), Some(_)) => sig_alg,
-        (None, None) => return Ok(None),
-        _ => {
-            return Err(SamlError::Invalid(
-                "incomplete Redirect signature parameters".into(),
-            ))
-        }
-    };
+    if signature.is_none() {
+        return Ok(None);
+    }
+    let sig_alg = sig_alg
+        .ok_or_else(|| SamlError::Invalid("incomplete Redirect signature parameters".into()))?;
 
     Ok(Some(match relay_state {
         Some(relay_state) => {

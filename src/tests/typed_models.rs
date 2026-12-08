@@ -582,15 +582,10 @@ fn typed_models_redirect_browser_input_rejects_duplicate_signed_fields() {
 }
 
 #[test]
-fn typed_models_redirect_browser_input_rejects_one_signature_field_without_the_other(
-) -> Result<(), Box<dyn std::error::Error>> {
-    for raw_query in [
-        "SAMLRequest=abc&SigAlg=alg",
+fn typed_models_redirect_browser_input_rejects_a_signature_without_sig_alg() {
+    assert_browser_input_invalid(Inbound::<AuthnRequest>::redirect(
         "SAMLRequest=abc&Signature=sig",
-    ] {
-        assert_browser_input_invalid(Inbound::<AuthnRequest>::redirect(raw_query));
-    }
-    Ok(())
+    ));
 }
 
 #[test]

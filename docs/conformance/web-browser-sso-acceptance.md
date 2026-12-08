@@ -409,7 +409,8 @@ Code: `src/api/idp.rs`, `src/idp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `sr
 | Require a signed `AuthnRequest`. Return only refusal data for an otherwise valid unsigned request | Optional | Metadata §2.4.3, E7 | `AuthnRequestValidationPolicy::RequireSigned` |
 | Refuse an unsigned `AuthnRequest` when any SAML 2.0 `SPSSODescriptor` for the service provider sets `AuthnRequestsSigned` to true. Return only refusal data for an otherwise valid request | Mandatory | Metadata §2.4.4, E7 | Always |
 | Verify a signature on an `AuthnRequest` against the SP's signing credentials. The request has at most one direct `ds:Signature`. Redirect also verifies the query signature, and SimpleSign the detached signature when present, even when the request also carries an XML signature | Mandatory | Core §3.2.1, Bindings §3.4.4.1, CS-01 §2.4 to §2.6, §2.10 | Always |
-| Parse a SimpleSign `AuthnRequest` with neither `Signature` nor `SigAlg` as HTTP-POST and apply the same request signature policy. Use the original binding to select the endpoint for the `Destination` check | Optional | CS-01 §2.10 | Always |
+| Require `SigAlg` with a SimpleSign `Signature` | Mandatory | CS-01 §2.6, §2.10 | Always |
+| Parse a SimpleSign `AuthnRequest` without `Signature` as HTTP-POST, with or without `SigAlg`, and apply the same request signature policy. Use the original binding to select the endpoint for the `Destination` check | Optional | CS-01 §2.10 | Always |
 | Return refusal data, with its `AuthnRequestRefusalReason`, for an otherwise valid request refused for its signature, its `Version`, its `ProtocolBinding`, content it cannot read, a repeated `NameIDPolicy`, or its age, so the caller can send the error `Response` | Mandatory | Profiles §4.1.4.1, Core §3.4.1.4 | Always |
 | Reject a request whose major version is not 2 | Mandatory | Core §4.1.3.1 | Always |
 | Reject a request of a later minor version, such as 2.1 | Optional | Core §4.1.3.1 | Always |
@@ -603,7 +604,6 @@ Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject a SimpleSign `AuthnRequest` that carries only one of `Signature` and `SigAlg` | Either field signals a detached signature, which requires both fields to verify. | CS-01 §2.4, §2.5, §2.10 | Always |
 | Refuse an `AuthnRequest` with more than one `NameIDPolicy` | Core §3.4.1.1 binds the identity provider to the requested policy, and reading one of two policies, or neither, could issue an identifier that the other excludes. | `AuthnRequestType`, Core §3.2.1, §3.4.1.1 | Always |
 | Return no refusal data for an authenticated request that passes every refusal check and whose `ID` the replay cache already holds | `receive_sso` already returned the first copy for the application to answer, and Core §3.4.1.4 asks for one reply to a request. | Core §3.4.1.4 | `ReplayPolicy::RequireCache` |
 | Accept an `AuthnRequest` `IssueInstant` from now − `max_age` − past tolerance through now + future tolerance, inclusive. A positive `NotOnOrAfter` skew supplies the past tolerance, and a negative `NotBefore` skew supplies the future tolerance | A signed request replayed after the replay cache drops its `ID` falls outside the window, so a cache that keeps each `ID` longer than the sum of `max_age`, the past tolerance, and the future tolerance detects every replay. | Core §1.3.3 | `SamlValidationContext::with_authn_request_age`, `RequestAgePolicy::Bounded` |

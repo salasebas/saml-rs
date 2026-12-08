@@ -8,6 +8,10 @@
 //! content, and requires verifying the detached signature over parameters in
 //! a fixed order. CS-01 §2.5 and §2.6 require
 //! SimpleSign to sign the raw XML octets, including RelayState when present.
+//! Bindings §3.4.4.1 names `Signature` as the parameter that carries the
+//! signature, and CS-01 §2.10 lets a receiver process a form without a
+//! `Signature` field as HTTP-POST, so a `SigAlg` without `Signature` is read
+//! as an unsigned message.
 #![cfg(crypto)]
 
 #[path = "common/post_validation.rs"]
@@ -19,9 +23,10 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use saml_rs::constants::Binding;
 use saml_rs::{
-    AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
-    AuthnRequestValidationPolicy, Credentials, DeliveredArtifact, EntityId, ExtensionElement,
-    FormField, IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, Inbound,
+    AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequest,
+    AuthnRequestRefusalReason, AuthnRequestSigningPolicy, AuthnRequestValidationPolicy,
+    Credentials, DeliveredArtifact, EntityId, ExtensionElement, FormField, IdentityProvider,
+    IdpConfig, IdpDescriptor, IdpValidationPolicy, Inbound, MessageAuthentication,
     MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState, ReplayPolicy, RespondSso,
     SamlError, SamlValidationContext, ServiceProvider, SpConfig, SpConfigBuilder, SpDescriptor,
     SpValidationPolicy, SsoAssertion, SsoEndpoint, StartSso, X509Credential,
@@ -648,6 +653,82 @@ fn typed_simplesign_requires_the_sig_alg_field() -> Result<(), Box<dyn std::erro
         "{result:?}"
     );
     Ok(())
+}
+
+fn expect_read_as_unsigned(
+    sp: &ServiceProvider,
+    request_id: &saml_rs::MessageId,
+    input: impl Fn() -> Inbound<AuthnRequest>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let permissive = idp_with(IdpValidationPolicy::default())?;
+    let strict = idp_with(signed_authn_request_idp_validation())?;
+    let (sp_descriptor, _) = descriptors(sp, &permissive)?;
+
+    let received = permissive.receive_sso(&sp_descriptor, input(), validation())?;
+    assert_eq!(received.message().id(), request_id);
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Unauthenticated
+    );
+
+    match strict.receive_sso(&sp_descriptor, input(), validation()) {
+        Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
+            assert_eq!(refusal.reason(), AuthnRequestRefusalReason::Unsigned);
+        }
+        other => return Err(format!("expected an unsigned refusal, got {other:?}").into()),
+    }
+    Ok(())
+}
+
+fn sp_signing_when_idp_wants() -> Result<ServiceProvider, SamlError> {
+    let mut validation = SpValidationPolicy::default();
+    validation.authn_request_signing = AuthnRequestSigningPolicy::SignWhenIdpWants;
+    sp_with(validation)
+}
+
+#[test]
+fn typed_redirect_reads_sig_alg_without_signature_as_unsigned(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_signing_when_idp_wants()?;
+    let signing_wanted = idp_with(signed_authn_request_idp_validation())?;
+    let (_, idp_descriptor) = descriptors(&sp, &signing_wanted)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::redirect())?;
+    let query = redirect_query(started.outbound.redirect_url()?)?;
+    assert_eq!(
+        query_names(started.outbound.redirect_url()?)?,
+        ["SAMLRequest", "SigAlg", "Signature"]
+    );
+    let without_signature = query
+        .split('&')
+        .filter(|segment| !segment.starts_with("Signature="))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    expect_read_as_unsigned(&sp, started.pending.request_id(), || {
+        Inbound::redirect(without_signature.as_str())
+    })
+}
+
+#[test]
+fn typed_simplesign_reads_sig_alg_without_signature_as_unsigned(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_signing_when_idp_wants()?;
+    let signing_wanted = idp_with(signed_authn_request_idp_validation())?;
+    let (_, idp_descriptor) = descriptors(&sp, &signing_wanted)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::simple_sign())?;
+    let form = started.outbound.post_form()?;
+    let names: Vec<&str> = form.fields().iter().map(FormField::name).collect();
+    assert_eq!(names, ["SAMLRequest", "SigAlg", "Signature"]);
+    let without_signature: Vec<FormField> = form
+        .fields()
+        .iter()
+        .filter(|field| field.name() != "Signature")
+        .cloned()
+        .collect();
+
+    expect_read_as_unsigned(&sp, started.pending.request_id(), || {
+        Inbound::simple_sign(without_signature.clone())
+    })
 }
 
 #[test]

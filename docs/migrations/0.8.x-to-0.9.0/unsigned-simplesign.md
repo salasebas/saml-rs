@@ -1,14 +1,14 @@
 # Handle unsigned HTTP-POST-SimpleSign messages
 
 These changes affect service providers that receive SSO responses or logout
-messages over HTTP-POST-SimpleSign, and applications that match the error for
-a SimpleSign message without a `SigAlg` field.
+messages over HTTP-POST-SimpleSign, identity providers that receive an
+`AuthnRequest` over it, and applications that match the error for a SimpleSign
+message without a `SigAlg` field.
 
 A SimpleSign message without `Signature` is unsigned, whether or not it has a
 `SigAlg` field. `SigAlg` is now needed only to verify a present `Signature`.
-In 0.8, a SimpleSign SSO `Response` or logout message without `SigAlg`
-returned `SamlError::MissingSigAlg` before any other check.
-`IdentityProvider::receive_sso` is unchanged.
+In 0.8, a SimpleSign message without `SigAlg` returned
+`SamlError::MissingSigAlg` before any other check.
 
 - `ServiceProvider::finish_sso` and the unsolicited SSO methods now report the
   status of an unsigned error `Response` with neither `Signature` nor `SigAlg`
@@ -17,6 +17,9 @@ returned `SamlError::MissingSigAlg` before any other check.
 - A successful SimpleSign `Response` and a SimpleSign `LogoutRequest` or
   `LogoutResponse` with neither field now return `SamlError::SignatureMissing`.
   They are still rejected.
+- `IdentityProvider::receive_sso` now reads a SimpleSign `AuthnRequest`
+  without `Signature` as HTTP-POST, with or without `SigAlg`, and applies its
+  request signature policy.
 - A message with `Signature` and no `SigAlg` now returns
   `SamlError::MissingBindingParameter { name: "SigAlg" }`, as
   [Fix compile errors](compile-errors.md#16-match-the-samlerror-variant-the-crate-returns)
