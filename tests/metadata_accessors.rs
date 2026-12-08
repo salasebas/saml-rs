@@ -275,6 +275,20 @@ fn import_refuses_an_indexed_endpoint_with_a_missing_or_malformed_field(
 }
 
 #[test]
+fn an_artifact_resolution_index_of_minus_zero_is_index_zero(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let services = saml_rs::metadata::IdpMetadata::from_xml(&ars_metadata(
+        r#"Binding="BINDING" Location="https://peer.example.com/e" index="-0""#,
+    ))?
+    .artifact_resolution_services();
+    let Err(SamlError::Invalid(detail)) = &services else {
+        return Err(format!("expected a duplicate index, got {services:?}").into());
+    };
+    assert_eq!(detail, "duplicate ArtifactResolutionService index 0");
+    Ok(())
+}
+
+#[test]
 fn import_keeps_an_indexed_endpoint_with_a_blank_binding_or_location_or_an_index_out_of_range(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let entity_id = EntityId::try_new("https://peer.example.com")?;

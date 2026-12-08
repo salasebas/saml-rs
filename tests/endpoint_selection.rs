@@ -757,6 +757,34 @@ fn an_acs_index_is_unique_only_within_its_sp_role() -> Result<(), Box<dyn std::e
 }
 
 #[test]
+fn an_acs_index_of_minus_zero_selects_the_acs_at_index_zero(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with_roles(&[format!(
+        r#"{}<AssertionConsumerService Binding="{}" Location="{FIRST_ACS}" index="-0"/>"#,
+        acs(
+            SsoResponseBinding::Post,
+            DEFAULT_ACS,
+            1,
+            r#" isDefault="true""#
+        ),
+        Binding::from(SsoResponseBinding::Post).urn()
+    )])?;
+
+    for requested in ["0", "-0"] {
+        assert_eq!(
+            respond_to_request(
+                &sp,
+                &format!(" AssertionConsumerServiceIndex=\"{requested}\""),
+                RespondSso::post()
+            )??,
+            FIRST_ACS,
+            "{requested}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_protocol_binding_default_comes_from_the_first_sp_role_with_that_binding(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with_roles(&[

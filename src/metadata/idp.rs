@@ -5,7 +5,7 @@ use crate::constants::Binding;
 use crate::error::SamlError;
 use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::XmlLimits;
+use crate::xml::{xs_unsigned_short, XmlLimits};
 
 /// One `ArtifactResolutionService` endpoint read from IdP metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,7 +266,7 @@ fn artifact_resolution_service_from_value(
     let binding = required_artifact_attribute(value, "Binding")?;
     let location = required_artifact_attribute(value, "Location")?;
     let index_text = required_artifact_attribute(value, "index")?;
-    let index = index_text.parse::<u16>().map_err(|_| {
+    let index = xs_unsigned_short(&index_text).ok_or_else(|| {
         SamlError::Invalid(format!(
             "ArtifactResolutionService index is not a 16-bit integer: {index_text}"
         ))
