@@ -203,9 +203,11 @@ The crate handles every Core §8.2 and §8.3 identifier natively, and
 `AttributeNameFormat::Custom` and `NameIdFormat::Custom` carry any other URI.
 §3.4 asks nothing where the crate neither writes nor reads the unencrypted
 element: the `Subject` of a service provider `AuthnRequest`, the identifier
-of a `SubjectConfirmation` (Core §2.4.1.1), an assertion in `Advice` or
-`Evidence`, and the messages of attribute queries and name identifier
-mapping.
+of a `SubjectConfirmation` (Core §2.4.1.1), and an assertion in `Advice` or
+`Evidence`. It also asks nothing of the messages that the crate does not
+implement: the authentication, attribute, and authorization decision queries,
+the request for an assertion by identifier, the SAML URI binding, and name
+identifier mapping.
 
 <a id="soap-and-uri-security-models"></a>
 <a id="tls"></a>
