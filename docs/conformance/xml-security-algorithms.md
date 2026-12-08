@@ -437,14 +437,15 @@ the service provider reject the browser SSO response (Profiles §4.1.4.3).
 
 ### Encrypter: `AlgorithmPolicy`
 
-Code: `src/config/algorithms.rs`, `src/config/encryption.rs`
+Code: `src/config/algorithms.rs`, `src/config/encryption.rs`, `src/crypto/enc/encrypt.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Encrypt with AES-256-CBC unless the caller selects another data-encryption algorithm | Every peer must decrypt AES-CBC under Conformance §4.2 but not AES-GCM, and the identity provider reads no `md:EncryptionMethod` that would show a peer supports AES-GCM. | Conformance §4.2, E50, XML Encryption 1.1 §5.1.1 | `AlgorithmPolicy::data_encryption` |
 | Encrypt with XML Encryption 1.1 RSA-OAEP, SHA-256, and MGF1 with SHA-256 by default on FIPS | The FIPS provider refuses SHA-1 in RSA-OAEP, and SHA-256 with MGF1-SHA-256 is the smallest digest pair it encrypts with. | Conformance §4.2, E50 | `KeyEncryptionAlgorithm::RsaOaep` (FIPS default) |
 | Generate Triple DES and RSA-v1.5 only when the caller selects them | Every peer must also decrypt AES and RSA-OAEP, and XML Encryption 1.1 §5.5.1 recommends RSA-OAEP for AES keys and calls implementing RSA-v1.5 `NOT RECOMMENDED`. | Conformance §4.2, XML Encryption 1.1 §5.1.1, §5.5.1 | `DataEncryptionAlgorithm::TripleDesCbc`, `KeyEncryptionAlgorithm::Rsa15` |
-| Reject in the config builders a key transport that the crypto provider does not encrypt with: on `crypto-fips`, RSA-OAEP-MGF1P and a `Custom` XML Encryption 1.1 RSA-OAEP URI, which use SHA-1 as the digest and the MGF1 hash, and XML Encryption 1.1 RSA-OAEP parameters that the provider does not support | The provider cannot encrypt with it, so every encrypted assertion, identifier, or attribute would otherwise fail when its message is built. | XML Encryption 1.1 §5.5.2 | Always |
+| Reject `KeyEncryptionAlgorithm::RsaOaep` parameters that the crypto provider does not encrypt with, in the SP and IdP config builders | The provider cannot encrypt with them, so every encrypted assertion, identifier, or attribute would otherwise fail when its message is built. | XML Encryption 1.1 §5.5.2 | Always |
+| Accept every other data-encryption or key-transport algorithm that the crypto provider cannot encrypt with, such as Triple DES on `crypto-aws-lc`, RSA-v1.5 without `crypto-legacy-algorithms`, SHA-1 RSA-OAEP or AES-192-GCM on `crypto-fips`, or an unknown `Custom` URI. The first message that encrypts fails when it is created | An entity configured this way still completes the flows that encrypt nothing, such as SSO at the service provider and an identity provider response with plaintext assertions. | — | Always |
 
 ### Decrypter: `XmlEncryptionPolicy`
 

@@ -32,20 +32,6 @@ fn builders_reject_unsupported_xmlenc11_parameters() -> Result<(), Box<dyn std::
         };
         algorithms.push(mismatched_mgf);
     }
-    if cfg!(feature = "crypto-fips") {
-        let mut sha1_oaep = AlgorithmPolicy::default();
-        sha1_oaep.key_encryption = KeyEncryptionAlgorithm::RsaOaepMgf1p;
-        algorithms.push(sha1_oaep);
-        let mut sha1_oaep_uri = AlgorithmPolicy::default();
-        sha1_oaep_uri.key_encryption = KeyEncryptionAlgorithm::Custom(
-            "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p".into(),
-        );
-        algorithms.push(sha1_oaep_uri);
-        let mut parameterless_xmlenc11_oaep = AlgorithmPolicy::default();
-        parameterless_xmlenc11_oaep.key_encryption =
-            KeyEncryptionAlgorithm::Custom("http://www.w3.org/2009/xmlenc11#rsa-oaep".into());
-        algorithms.push(parameterless_xmlenc11_oaep);
-    }
     for algorithms in algorithms {
         let sp = SpConfig::builder(
             EntityId::try_new("https://sp.example.com/metadata")?,

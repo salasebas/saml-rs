@@ -307,8 +307,9 @@ impl SpConfigBuilder {
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
     ///   not start with the enveloped-signature transform
     ///   ([`SamlError::Invalid`]);
-    /// - the crypto provider does not support the selected combination of
-    ///   RSA-OAEP digest and mask generation function;
+    /// - the crypto provider does not encrypt with the selected
+    ///   `KeyEncryptionAlgorithm::RsaOaep` digest and mask generation function
+    ///   ([`SamlError::Unsupported`]);
     /// - a tag prefix or the signature prefix is not an XML NCName or begins
     ///   with `xml` in any case, or the two tag prefixes are equal;
     /// - generating SP metadata fails: a NameID format or an endpoint URL that
@@ -657,8 +658,9 @@ impl IdpConfigBuilder {
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
     ///   not start with the enveloped-signature transform
     ///   ([`SamlError::Invalid`]);
-    /// - the crypto provider does not support the selected combination of
-    ///   RSA-OAEP digest and mask generation function;
+    /// - the crypto provider does not encrypt with the selected
+    ///   `KeyEncryptionAlgorithm::RsaOaep` digest and mask generation function
+    ///   ([`SamlError::Unsupported`]);
     /// - a tag prefix or the signature prefix is not an XML NCName or begins
     ///   with `xml` in any case, or the two tag prefixes are equal;
     /// - generating IdP metadata fails: a NameID format or an endpoint URL

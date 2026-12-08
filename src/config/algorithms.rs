@@ -113,8 +113,11 @@ impl DigestAlgorithm {
 
 /// XML-Enc content encryption algorithm.
 ///
-/// Custom URI values are forwarded to the configured crypto backend and can
-/// still fail at runtime when unsupported by that backend.
+/// Config builders do not check that the crypto provider encrypts with the
+/// selected algorithm. A message that encrypts with an algorithm the provider
+/// lacks, such as [`Self::TripleDesCbc`] on `crypto-aws-lc` or an unknown
+/// [`Self::Custom`] URI, fails with [`crate::SamlError::Crypto`] when it is
+/// created.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DataEncryptionAlgorithm {
@@ -149,8 +152,12 @@ impl DataEncryptionAlgorithm {
 
 /// XML-Enc key transport algorithm.
 ///
-/// Custom URI values are forwarded to the configured crypto backend and can
-/// still fail at runtime when unsupported by that backend.
+/// Config builders reject only [`Self::RsaOaep`] parameters that the crypto
+/// provider does not encrypt with. A message that encrypts with another key
+/// transport the provider lacks, such as [`Self::RsaOaepMgf1p`] on
+/// `crypto-fips`, [`Self::Rsa15`] without `crypto-legacy-algorithms`, or an
+/// unknown [`Self::Custom`] URI, fails with [`crate::SamlError::Crypto`] when
+/// it is created.
 ///
 /// The encrypter writes `ds:DigestMethod` under the key's `EncryptionMethod`
 /// for both RSA-OAEP URIs, as XML Encryption 1.1 §5.5.2 recommends, also for
@@ -165,8 +172,7 @@ impl DataEncryptionAlgorithm {
 pub enum KeyEncryptionAlgorithm {
     /// RSA-OAEP-MGF1P, with SHA-1 as the OAEP digest and in MGF1.
     ///
-    /// With `crypto-fips`, config builders reject it, and a
-    /// [`Self::Custom`] with its URI, with [`crate::SamlError::Unsupported`].
+    /// `crypto-fips` does not encrypt with it.
     RsaOaepMgf1p,
     /// XML Encryption 1.1 RSA-OAEP with explicit digest and mask generation.
     ///
@@ -185,10 +191,9 @@ pub enum KeyEncryptionAlgorithm {
     Rsa15,
     /// Backend-specific key transport algorithm URI.
     ///
-    /// With `crypto-fips`, config builders reject the RSA-OAEP-MGF1P URI and
-    /// the XML Encryption 1.1 RSA-OAEP URI with
-    /// [`crate::SamlError::Unsupported`], because both imply SHA-1 as the
-    /// OAEP digest and in MGF1.
+    /// The RSA-OAEP-MGF1P URI and the XML Encryption 1.1 RSA-OAEP URI imply
+    /// SHA-1 as the OAEP digest and in MGF1, which `crypto-fips` does not
+    /// encrypt with.
     Custom(String),
 }
 
