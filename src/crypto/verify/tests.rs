@@ -69,7 +69,7 @@ fn preflight_signature(
         dsig = namespace::DSIG,
         references = reference.repeat(references),
     );
-    let document = uppsala::parse(&xml).map_err(crate::error::xml_err)?;
+    let document = parse_document(&xml)?;
     let root = document
         .document_element()
         .ok_or_else(|| SamlError::xml("profile fixture is missing a document element"))?;

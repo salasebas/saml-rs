@@ -1,4 +1,6 @@
 #[cfg(crypto)]
+mod document;
+#[cfg(crypto)]
 pub(crate) mod enc;
 #[cfg(crypto)]
 pub(crate) mod keys;

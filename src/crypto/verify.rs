@@ -1,3 +1,4 @@
+use super::document::parse_document;
 use super::keys::{load_certificate, load_hmac_secret};
 use super::response_root::root_uses_protocol_response_rules;
 use super::signature_profile::{
@@ -5,14 +6,12 @@ use super::signature_profile::{
 };
 use crate::assertion_acceptance::consumed_assertion;
 use crate::config::{HmacSecret, XmlSignatureProfile};
-use crate::error::{
-    crypto_err, xml_err, ReferenceResolutionReason, SamlError, SignatureVerificationReason,
-};
+use crate::error::{crypto_err, ReferenceResolutionReason, SamlError, SignatureVerificationReason};
 use crate::xml::dom::{self, Node, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
 use bergshamra::core::ns as bergshamra_ns;
 use bergshamra::dsig::verify::{verify_document, verify_document_with_source};
-use bergshamra::xml::{uppsala, Document as BergshamraDocument, NodeId as BergshamraNodeId};
+use bergshamra::xml::{Document as BergshamraDocument, NodeId as BergshamraNodeId};
 use bergshamra::{DsigContext, KeysManager, VerifiedReference, VerifyResult};
 use std::collections::HashSet;
 
@@ -456,7 +455,7 @@ fn verify_first_signature_in_document(
         return Ok((false, None));
     };
     let root = &prepared.dom.root;
-    let document = uppsala::parse(xml).map_err(xml_err)?;
+    let document = parse_document(xml)?;
     preflight_signature_processing(&document, SignatureSelection::First, profile)?;
     let mut result =
         verify_document_with_source(&prepared.context, &document, Some(xml)).map_err(crypto_err)?;
@@ -529,7 +528,7 @@ pub(crate) fn verify_present_signatures(
     else {
         return Ok(Vec::new());
     };
-    let document = uppsala::parse(xml).map_err(xml_err)?;
+    let document = parse_document(xml)?;
     let results = verify_all_signatures(&prepared.context, &document, xml, profile)?;
     let (_, signatures) = verified_coverage(&prepared, &document, &results, profile)?;
     Ok(signatures)
@@ -543,7 +542,7 @@ pub(crate) fn verify_soap_body_signature(
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
-    let mut document = uppsala::parse(envelope).map_err(xml_err)?;
+    let mut document = parse_document(envelope)?;
     let root = document
         .document_element()
         .ok_or_else(verified_content_not_covered)?;
@@ -666,7 +665,7 @@ pub(crate) fn verify_signatures_detailed_with_profile(
 
     // Signature nodes in the results index this DOM, so evidence is read
     // from the same document the verifier saw.
-    let document = uppsala::parse(xml).map_err(xml_err)?;
+    let document = parse_document(xml)?;
     let results = verify_all_signatures(&prepared.context, &document, xml, profile)?;
     let results = if root.local_name == "AuthnRequest" {
         match authn_request_signature_result(&document, &results) {

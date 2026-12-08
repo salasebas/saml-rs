@@ -1,19 +1,20 @@
 use std::ops::Range;
 
 use super::{
-    assertion_children, assertion_elements, namespace_complete, node_range, parse_xml_document,
-    root_children, selected_kinds, splice, EncryptedElementKind, ENC, ENCRYPTED_ASSERTION,
-    ENCRYPTED_ATTRIBUTE, ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
+    assertion_children, assertion_elements, namespace_complete, node_range, root_children,
+    selected_kinds, splice, EncryptedElementKind, ENC, ENCRYPTED_ASSERTION, ENCRYPTED_ATTRIBUTE,
+    ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
 use super::{policy::encrypted_data_algorithm, work};
 use crate::config::{AssertionElementEncryption, X509Credential};
 use crate::constants::{key_encryption_algorithm, namespace};
+use crate::crypto::document::parse_document;
 use crate::entity::EntitySetting;
-use crate::error::{crypto_err, xml_err, SamlError};
+use crate::error::{crypto_err, SamlError};
 use crate::flow::{FlowOptions, MessageAuthentication};
 use crate::xml::dom::{self, XmlLimits};
 use bergshamra::keys::Key;
-use bergshamra::xml::{uppsala, Document as XmlDocument, NodeId, NodeKind};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
@@ -86,7 +87,7 @@ fn decrypt_with_keys(
 }
 
 fn names_rsa15_key_transport(xml: &str) -> Result<bool, SamlError> {
-    let document = uppsala::parse(xml).map_err(xml_err)?;
+    let document = parse_document(xml)?;
     Ok(document
         .descendants(document.root())
         .into_iter()
@@ -229,7 +230,7 @@ fn uses_gcm(document: &XmlDocument<'_>, encrypted: NodeId) -> bool {
 }
 
 pub(crate) fn carries_encrypted_assertion_elements(xml: &str) -> Result<bool, SamlError> {
-    let document = parse_xml_document(xml)?;
+    let document = parse_document(xml)?;
     for kind in [ENCRYPTED_ID, ENCRYPTED_ATTRIBUTE] {
         if !assertion_elements(&document, kind.parent, kind.encrypted)?.is_empty() {
             return Ok(true);
@@ -292,7 +293,7 @@ pub(crate) fn decrypt_logout_request_encrypted_id(
         match plaintext.local_name.as_str() {
             "NameID" => {}
             "BaseID"
-                if !root_children(&parse_xml_document(&decrypted)?, kind.namespace, "BaseID")?
+                if !root_children(&parse_document(&decrypted)?, kind.namespace, "BaseID")?
                     .is_empty() => {}
             _ => return Err(must_carry(kind)),
         }
@@ -325,7 +326,7 @@ fn decrypt_selected(
 ) -> Result<Option<DecryptedDocument>, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
     dom::parse_document(xml, limits)?;
-    let document = parse_xml_document(xml)?;
+    let document = parse_document(xml)?;
     let mut work = work::document_work(&document, keys, options.max_decryption_work)?;
     let Some(replacements) = decrypt(&document)? else {
         return Ok(None);

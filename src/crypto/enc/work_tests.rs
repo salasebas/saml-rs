@@ -3,6 +3,7 @@ use crate::config::X509Credential;
 use crate::constants::{
     data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
 };
+use crate::crypto::document::parse_document;
 use crate::crypto::keys::read_private_key;
 use crate::flow::MessageAuthentication;
 use crate::xml::XmlLimits;
@@ -57,7 +58,7 @@ fn other_inbound_encrypted_elements_preflight_the_document(
         .encrypt_first(
         b"<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">alice</saml:NameID>",
     )?;
-    let document = parse_xml_document(&data)?;
+    let document = parse_document(&data)?;
     let key_info = document
         .descendants(document.root())
         .into_iter()

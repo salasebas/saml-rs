@@ -11,9 +11,9 @@ use crate::config::{
     AssertionElementEncryption, AttributeEncryptionPolicy, IdentifierEncryptionPolicy,
 };
 use crate::constants::namespace;
-use crate::error::{crypto_err, xml_err, SamlError};
+use crate::error::{crypto_err, SamlError};
 use bergshamra::c14n::{canonicalize_doc, C14nMode};
-use bergshamra::xml::{uppsala, Document as XmlDocument, NodeId, NodeSet};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeSet};
 
 pub(crate) use decrypt::{
     carries_encrypted_assertion_elements, decrypt_assertion_elements,
@@ -107,10 +107,6 @@ fn selected_kinds(selection: AssertionElementEncryption) -> Vec<EncryptedElement
         AttributeEncryptionPolicy::PlaintextAttributes => {}
     }
     kinds
-}
-
-fn parse_xml_document(xml: &str) -> Result<XmlDocument<'_>, SamlError> {
-    uppsala::parse(xml).map_err(xml_err)
 }
 
 fn assertion_children<'d>(
@@ -335,7 +331,7 @@ mod tests {
         let mut manager = KeysManager::new();
         manager.add_key(read_private_key(SP_PRIVKEY, None)?);
         let plaintext = decrypt(&EncContext::new(manager), only_encrypted_data(&encrypted)?)?;
-        let document = uppsala::parse(&plaintext)?;
+        let document = bergshamra::xml::uppsala::parse(&plaintext)?;
         let root = document.document_element().ok_or("no plaintext element")?;
         let name_id = document
             .element(root)
@@ -541,7 +537,7 @@ mod tests {
             request,
             &EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()),
         )?;
-        let document = uppsala::parse(&encrypted)?;
+        let document = bergshamra::xml::uppsala::parse(&encrypted)?;
         if root_children(&document, namespace::ASSERTION, "EncryptedID")?.len() != 1 {
             return Err(format!("no assertion-namespace EncryptedID: {encrypted}").into());
         }
