@@ -198,7 +198,8 @@ impl fmt::Display for TimeWindowField {
 pub enum ResourceLimit {
     /// XML input bytes, [`crate::XmlLimits::max_bytes`].
     XmlBytes,
-    /// Nested element depth, [`crate::XmlLimits::max_depth`].
+    /// Nested element depth, [`crate::XmlLimits::max_depth`]. The maximum is
+    /// that value or 65,535, whichever is lower.
     XmlDepth,
     /// Elements in one XML document, [`crate::XmlLimits::max_elements`].
     XmlElements,
@@ -330,7 +331,7 @@ pub enum SamlError {
     LimitExceeded {
         /// Limit that stopped reading.
         limit: ResourceLimit,
-        /// Configured maximum.
+        /// Largest value the limit accepts.
         maximum: usize,
     },
     /// Malformed or unexpected XML.
