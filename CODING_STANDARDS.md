@@ -116,7 +116,11 @@ These rules apply when an API is added or redesigned.
   `LogoutSubject::with_session_index` appends to the values that
   `session_indexes()` returns.
 - Name other fluent methods on builders and operation inputs after the option
-  or action, such as `StartSlo::reason` or `RespondSso::sign_response`.
+  or action, such as `StartSlo::reason` or `RespondSso::sign_response`. An
+  option that writes a SAML attribute or element takes its name in snake case,
+  such as `StartSso::force_authn`. Shorten the name only when the short form
+  means one thing in the crate, as `acs_index` means
+  `AssertionConsumerServiceIndex` and `passive` means `IsPassive`.
 - Constructor variants may use `with_`, as in `InMemoryReplayCache::with_clock`.
 - A method that takes a complete field value replaces it, even when the value
   is a collection. A method that takes one repeated element appends it, as
