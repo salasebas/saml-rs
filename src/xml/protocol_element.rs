@@ -1,4 +1,4 @@
-use crate::constants::{name_id_format, namespace};
+use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::model::{SamlInstant, StatusMessage};
 use crate::xml::dom::XmlLimits;
@@ -57,13 +57,6 @@ pub(crate) fn issuer(element: &SamlElement) -> Result<Option<&str>, SamlError> {
     Ok(issuer
         .map(|issuer| issuer.text.as_str())
         .filter(|value| !value.is_empty()))
-}
-
-pub(crate) fn issuer_format_is_entity(format: Option<&str>) -> bool {
-    match format {
-        None => true,
-        Some(format) => format == name_id_format::ENTITY,
-    }
 }
 
 fn at_most_one_child<'a>(

@@ -1,9 +1,9 @@
 use crate::config::EntityId;
-use crate::constants::namespace;
+use crate::constants::{name_id_format, namespace};
 use crate::error::{IdpResolutionReason, SamlError};
 use crate::util::Value;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::protocol_element::{issuer_format_is_entity, parse_saml_with_limits, SamlElement};
+use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::xml::{extract_with_limits, fields, ExtractorField, XmlLimits};
 
 pub(super) fn validate_response_issuer(
@@ -73,7 +73,7 @@ fn direct_entity_issuer(element: &SamlElement) -> Result<Option<&str>, IdpResolu
     }
     let format = issuer.attr("Format").map(collapse_whitespace);
     if !issuer.children.is_empty()
-        || !issuer_format_is_entity(format.as_deref())
+        || !matches!(format.as_deref(), None | Some(name_id_format::ENTITY))
         || ["NameQualifier", "SPNameQualifier", "SPProvidedID"]
             .iter()
             .any(|name| issuer.attr(name).is_some())

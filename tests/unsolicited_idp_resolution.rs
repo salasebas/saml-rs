@@ -428,6 +428,37 @@ fn passes_a_non_uri_or_overlong_issuer_to_the_resolver() -> TestResult {
 }
 
 #[test]
+fn reads_the_issuer_format_with_whitespace_collapse() -> TestResult {
+    let sp = service_provider()?;
+    let xml = format!(
+        r#"<p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol"
+            xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion"><a:Issuer
+            Format=" urn:oasis:names:tc:SAML:2.0:nameid-format:entity&#9;">{FIRST_IDP}</a:Issuer></p:Response>"#,
+    );
+    let mut received = None;
+    let result = sp.accept_unsolicited_sso_with_resolver(
+        Inbound::post(vec![FormField::new("SAMLResponse", STANDARD.encode(xml))]),
+        post_validation(&mut Default::default()),
+        |issuer| {
+            received = Some(issuer.to_owned());
+            None
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::IdpResolution {
+                reason: IdpResolutionReason::UnknownEntityId,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert_eq!(received.as_deref(), Some(FIRST_IDP));
+    Ok(())
+}
+
+#[test]
 fn enforces_configured_xml_limit_before_calling_the_resolver() -> TestResult {
     let mut xml = XmlPolicy::default();
     xml.limits.max_bytes = 32;
