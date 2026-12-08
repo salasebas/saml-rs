@@ -25,7 +25,9 @@ pub enum SsoAssertionLocation {
     /// The SP metadata does not publish the request's `ProtocolBinding` at the
     /// requested assertion consumer service, or nowhere when the request names
     /// none. Core §3.2.2.2 defines `Requester` with the subordinate status
-    /// `UnsupportedBinding` for it.
+    /// `UnsupportedBinding` for it: answer with
+    /// [`Status::requester`](crate::Status::requester) and
+    /// [`SubordinateStatusCode::unsupported_binding`](crate::SubordinateStatusCode::unsupported_binding).
     UnpublishedProtocolBinding,
 }
 
