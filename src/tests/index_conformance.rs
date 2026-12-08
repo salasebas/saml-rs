@@ -262,6 +262,7 @@ mod crypto {
         encrypt_assertion, sign_octet_string, sign_saml_xml, verify_octet_string_signature,
         verify_signature,
     };
+    use saml_rs::error::SignatureVerificationReason;
     use saml_rs::SamlError;
 
     const SP_PRIVKEY: &str =
@@ -303,6 +304,17 @@ mod crypto {
             .x509_certificates(CertUse::Signing)
             .to_vec())
     }
+    fn assert_reference_digest_failure(
+        result: Result<(bool, Option<String>), SamlError>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        match result {
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::ReferenceDigest,
+            }) => Ok(()),
+            other => Err(format!("expected a reference digest failure, got {other:?}").into()),
+        }
+    }
+
     fn assert_content_not_covered(
         result: Result<(bool, Option<String>), SamlError>,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -363,8 +375,7 @@ mod crypto {
     #[cfg(feature = "crypto-rustcrypto")]
     #[test]
     fn integrity_check_request_sha1() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA1, &sp_signing()?)?.0);
-        Ok(())
+        assert_reference_digest_failure(verify_signature(FALSE_SHA1, &sp_signing()?))
     }
     #[test]
     fn reject_issuer_only_request_sha256_with_metadata() -> Result<(), Box<dyn std::error::Error>> {
@@ -372,8 +383,7 @@ mod crypto {
     }
     #[test]
     fn integrity_check_request_sha256() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA256, &sp_signing()?)?.0);
-        Ok(())
+        assert_reference_digest_failure(verify_signature(FALSE_SHA256, &sp_signing()?))
     }
     #[test]
     fn reject_issuer_only_request_sha512_with_metadata() -> Result<(), Box<dyn std::error::Error>> {
@@ -381,8 +391,7 @@ mod crypto {
     }
     #[test]
     fn integrity_check_request_sha512() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA512, &sp_signing()?)?.0);
-        Ok(())
+        assert_reference_digest_failure(verify_signature(FALSE_SHA512, &sp_signing()?))
     }
 
     #[test]

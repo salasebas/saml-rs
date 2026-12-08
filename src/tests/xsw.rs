@@ -8,6 +8,7 @@ use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::constants::{namespace, transform_algorithm};
 use saml_rs::crypto::keys::read_private_key;
 use saml_rs::crypto::{sign_saml_xml, verify_signature};
+use saml_rs::error::SignatureVerificationReason;
 use saml_rs::flow::{FlowOptions, HttpRequest, SignatureCheck};
 use saml_rs::tests::engine::flow;
 use saml_rs::util::normalize_cert_string;
@@ -211,8 +212,12 @@ fn xsw_tampered_signed_content_rejected() -> Result<(), Box<dyn std::error::Erro
         "_ce3d2948b4cf20146dee0a0b3dd6f69b6cf86f62d8",
         1,
     );
-    assert!(!verify_signature(&tampered, &[CERT.to_string()])?.0);
-    Ok(())
+    match verify_signature(&tampered, &[CERT.to_string()]) {
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::ReferenceDigest,
+        }) => Ok(()),
+        other => Err(format!("expected a reference digest failure, got {other:?}").into()),
+    }
 }
 
 #[test]
