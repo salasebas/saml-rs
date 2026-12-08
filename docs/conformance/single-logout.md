@@ -476,7 +476,7 @@ Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
-| Compare a present `LogoutResponse` `Destination` with the location that received the response, after collapsing XML whitespace | Reason not recorded. | Core §3.2.2, XML Schema Part 2 §4.3.6 | Always |
+| Compare a present `LogoutResponse` `Destination` with the location that received the response, after collapsing XML whitespace | A responder that addresses a SOAP reply names the requester it meant, so a reply addressed to another party is discarded, as [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377) also does for a SOAP `LogoutResponse`. | Core §3.2.2, XML Schema Part 2 §4.3.6 | Always |
 | Take the local SOAP `SingleLogoutService` `Location` as the location that received a SOAP response. Without `Destination`, require no local SOAP endpoint | A SOAP response has no HTTP endpoint of its own, and a responder that sets `Destination` names the requester's SOAP endpoint, as [Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlService.java#L742-L745) does. | Core §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 
 ## Application duties
