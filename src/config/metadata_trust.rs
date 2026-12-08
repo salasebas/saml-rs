@@ -70,8 +70,9 @@ pub enum MetadataTrustPolicy<'a> {
     /// The signature requirements are the same as [`Self::RequireSignature`].
     /// Pin only certificates of authorities the SP trusts to authorize scope
     /// claims for this entity. A peer's own certificate cannot serve this role.
-    /// The policy does not read `mdrpi:RegistrationInfo`; the registrar it
-    /// names is [`Metadata::registration_authority`].
+    /// The policy does not read `mdrpi:RegistrationInfo`.
+    /// [`Metadata::registration_authority`] returns the registrar that element
+    /// names.
     RequireRegistrationAuthoritySignature {
         /// Independently obtained certificates of the registration authority.
         trusted_certificates: &'a [CertificatePem],
