@@ -92,10 +92,10 @@ states the rules that callers rely on.
 ## API shape
 
 Before you add a public type or option for a SAML element or exchange, read
-how the references in [Standards conformance](docs/standards-conformance.md#find-the-rule)
-model it, OpenSAML first: which values they type, validate, and require. Name
-and shape the API by the rules below. The pull request says where the API
-differs from OpenSAML and why.
+which of its values the references in
+[Standards conformance](docs/standards-conformance.md#find-the-rule),
+OpenSAML first, validate and require. Take the API's names and shape from the
+rules below, not from a reference's classes.
 
 ## Type names
 
