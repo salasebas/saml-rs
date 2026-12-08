@@ -14,6 +14,12 @@ pub(super) fn resolve_response_acs(
     let acs_url = request.and_then(AuthnRequest::acs_url);
     let acs_index = request.and_then(AuthnRequest::acs_index);
     let protocol_binding = request.and_then(AuthnRequest::protocol_binding);
+    if matches!(outcome, SsoOutcome::Failure(_))
+        && names_no_indexed_endpoint(metadata, acs_index, protocol_binding)?
+    {
+        return default_response_acs(metadata, binding);
+    }
+
     if protocol_binding.is_some_and(|requested| requested != binding) {
         return Err(SamlError::Invalid(
             "response binding conflicts with AuthnRequest ProtocolBinding".into(),
@@ -34,28 +40,48 @@ pub(super) fn resolve_response_acs(
     }
 
     if let Some(index) = acs_index {
-        if let Some(endpoint) = metadata.assertion_consumer_service_by_index(index)? {
-            if SsoResponseBinding::try_from(endpoint.binding)? != binding {
-                return Err(SamlError::Invalid(
-                    "response binding conflicts with AuthnRequest ACS index".into(),
-                ));
-            }
-            return Ok(endpoint);
-        }
-        if protocol_binding.is_some() || !matches!(outcome, SsoOutcome::Failure(_)) {
-            return Err(SamlError::MissingMetadata(
-                "AssertionConsumerService".into(),
+        let endpoint = metadata
+            .assertion_consumer_service_by_index(index)?
+            .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
+        if SsoResponseBinding::try_from(endpoint.binding)? != binding {
+            return Err(SamlError::Invalid(
+                "response binding conflicts with AuthnRequest ACS index".into(),
             ));
         }
+        return Ok(endpoint);
     }
 
-    let endpoint = if protocol_binding.is_some() {
-        metadata.assertion_consumer_service_endpoint(Binding::from(binding))
-    } else {
-        metadata.default_assertion_consumer_service_endpoint()?
+    if protocol_binding.is_some() {
+        return metadata
+            .assertion_consumer_service_endpoint(Binding::from(binding))
+            .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()));
     }
-    .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
+    default_response_acs(metadata, binding)
+}
 
+fn names_no_indexed_endpoint(
+    metadata: &SpMetadata,
+    acs_index: Option<u16>,
+    protocol_binding: Option<SsoResponseBinding>,
+) -> Result<bool, SamlError> {
+    let Some(index) = acs_index else {
+        return Ok(false);
+    };
+    Ok(match metadata.assertion_consumer_service_by_index(index)? {
+        None => true,
+        Some(endpoint) => {
+            protocol_binding.is_some_and(|requested| Binding::from(requested) != endpoint.binding)
+        }
+    })
+}
+
+fn default_response_acs(
+    metadata: &SpMetadata,
+    binding: SsoResponseBinding,
+) -> Result<AcsMetadataEndpoint, SamlError> {
+    let endpoint = metadata
+        .default_assertion_consumer_service_endpoint()?
+        .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
     if endpoint.binding != Binding::from(binding) {
         return Err(SamlError::Invalid(
             "response binding conflicts with default AssertionConsumerService".into(),

@@ -608,6 +608,7 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
 | Refuse a request that carries both `AssertionConsumerServiceURL` and `AssertionConsumerServiceIndex` | Core §3.4.1 makes them mutually exclusive, and the two can name different endpoints, so the request does not say which consumer receives the `Response`. | Core §3.4.1 | Always |
+| Accept a request that carries both `ProtocolBinding` and `AssertionConsumerServiceIndex` | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that binding, the pair names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a pair that disagrees goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
 
 [Shibboleth IdP 5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java#L122-L145)
 and [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
@@ -616,6 +617,15 @@ accept the pair when one endpoint has both values,
 uses the index, and
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L331-L345)
 the URL.
+
+For `ProtocolBinding` with an index, the same four accept a pair whose
+endpoint has that binding. For a pair that disagrees,
+[SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
+answers at the default endpoint,
+[crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1207-L1233)
+at the indexed endpoint, and
+[PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L313-L356)
+and Shibboleth IdP raise an error before any `Response`.
 
 ### Identity provider: `RequestedAuthnContext`
 

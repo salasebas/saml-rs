@@ -794,3 +794,67 @@ fn a_protocol_binding_default_comes_from_the_first_sp_role_with_that_binding(
     );
     Ok(())
 }
+
+#[test]
+fn an_acs_index_that_contradicts_the_protocol_binding_gets_an_error_at_the_default(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with_default_acs()?;
+    let idp = idp_with_sso(IDP_SSO_FIRST, &[])?;
+    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+    let simple_sign = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign";
+    let post = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
+    for (protocol_binding, index, error_destination) in [
+        (simple_sign, 1, DEFAULT_ACS),
+        (simple_sign, 9, DEFAULT_ACS),
+        (post, 0, FIRST_ACS),
+    ] {
+        let xml = authn_request(IDP_SSO_FIRST).replace(
+            " Version=",
+            &format!(
+                " ProtocolBinding=\"{protocol_binding}\" AssertionConsumerServiceIndex=\"{index}\" Version="
+            ),
+        );
+        let request = idp.receive_sso(&sp_descriptor, post_authn_request(&xml), validation())?;
+        let case = format!("ProtocolBinding {protocol_binding}, index {index}");
+        if protocol_binding == simple_sign {
+            for options in [RespondSso::post(), RespondSso::simple_sign()] {
+                let success = idp.respond_sso(
+                    &sp_descriptor,
+                    &request,
+                    SsoAssertion::new(principal(), SystemTime::now()),
+                    options,
+                );
+                assert!(success.is_err(), "{case}: an assertion was sent");
+            }
+            assert!(
+                idp.respond_sso(
+                    &sp_descriptor,
+                    &request,
+                    SsoOutcome::Failure(Status::requester()),
+                    RespondSso::simple_sign(),
+                )
+                .is_err(),
+                "{case}: the error used a binding the default does not publish"
+            );
+        }
+
+        let response = idp.respond_sso(
+            &sp_descriptor,
+            &request,
+            SsoOutcome::Failure(Status::requester()),
+            RespondSso::post(),
+        )?;
+        let form = response.post_form()?;
+        assert_eq!(form.action().as_str(), error_destination, "{case}");
+        let xml = STANDARD.decode(form.value("SAMLResponse").ok_or("missing SAMLResponse")?)?;
+        let document = roxmltree::Document::parse(std::str::from_utf8(&xml)?)?;
+        let root = document.root_element();
+        assert_eq!(
+            root.attribute("Destination"),
+            Some(error_destination),
+            "{case}"
+        );
+        assert_eq!(root.attribute("InResponseTo"), Some("_authn"), "{case}");
+    }
+    Ok(())
+}

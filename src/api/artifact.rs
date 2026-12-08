@@ -65,7 +65,7 @@ impl IdentityProvider {
     /// `outcome` says what the response reports, as for
     /// [`Self::respond_sso`]. An [`SsoOutcome::Failure`] is stored and
     /// delivered the same way, including the metadata default ACS fallback
-    /// if the request's ACS index is no longer published.
+    /// that [`Self::respond_sso`] describes.
     ///
     /// # Errors
     ///
