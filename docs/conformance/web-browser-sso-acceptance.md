@@ -673,12 +673,13 @@ decisions are in
   bearer `SubjectConfirmation`.
 - Service provider: the content of `Advice`. Optional, Core §2.6.1. An
   assertion in `Advice` can come from another issuer, with its own signature
-  and conditions that no check of the service provider covers. A signed
-  assertion moved below the selected one is also the shape that XML
-  signature wrapping uses. Core §2.6.1 lets an application ignore `Advice`
-  without changing the meaning or validity of the assertion. The service
-  provider reports nothing from it and consumes only assertions that are
-  direct children of the `Response`.
+  and conditions that no check of the service provider covers. An assertion
+  nested inside the selected one is also a shape that XML signature wrapping
+  uses, so reading it would need its own coverage check. Core §2.6.1 lets an
+  application ignore `Advice` without changing the meaning or validity of the
+  assertion. The service provider accepts the shape, reads nothing from
+  `Advice`, and consumes only assertions that are direct children of the
+  `Response`.
 - Both roles: the identifier in a `BaseID`, and in an `EncryptedID` that
   carries a `BaseID` or an `Assertion`, as
   [identifiers](identifiers.md#not-supported) records. Decoding a `BaseID` in
@@ -693,9 +694,9 @@ decisions are in
   `AttributeConsumingServiceIndex` in a received request. Optional, Core
   §3.4.1, §3.4.1.2. `receive_sso` exposes none of them.
 - Identity provider: proxying the request to another identity provider.
-  Optional, Core §3.4.1.5. `receive_sso` reports no `Scoping`, and
-  `SsoSession` reports no `ProxyRestriction`. An application that answers a
-  request on the basis of a login at another identity provider reads both
-  from the received messages: Core §3.4.1.5.1 forbids proxying a request
-  whose `ProxyCount` is zero, and Core §2.5.1.6 forbids issuing an assertion
-  that breaks the `ProxyRestriction` of the assertion it is based on.
+  Optional, Core §3.4.1.5. No crate API returns `Scoping` or
+  `ProxyRestriction`, so an application that answers a request on the basis
+  of a login at another identity provider cannot meet Core §3.4.1.5.1, which
+  forbids proxying a request whose `ProxyCount` is zero, or Core §2.5.1.6,
+  which forbids issuing an assertion that breaks the `ProxyRestriction` of
+  the assertion it is based on.

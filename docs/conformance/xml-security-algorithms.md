@@ -477,9 +477,10 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
   in the message. Mandatory, XML Encryption 1.0 §3.3.1. Core §6, the SAML
   profiles and bindings, and Approved Errata 05 do not mention
   `CipherReference`, and the E43 examples carry the ciphertext in
-  `CipherValue`. A signature over the encrypted element covers the reference
-  but not that ciphertext (XML Encryption 1.1 §6.2), so a peer could replace
-  the ciphertext under a verified signature, against the integrity
-  protection that Core §6.2, as E93 replaces it, asks for before decryption.
-  The decrypter receives only the encrypted element, so such a reference
-  does not resolve and the element does not decrypt.
+  `CipherValue`. An assertion signature covers the reference in an
+  `EncryptedID` or `EncryptedAttribute`, but not ciphertext outside that
+  assertion (XMLDSig 1.1 §8.1.1), so a party that relays the message could
+  replace the ciphertext under a verified signature. Core §6.2, as E93
+  replaces it, recommends integrity protection before decrypting CBC
+  ciphertext. The decrypter receives only the encrypted element, so such a
+  reference does not resolve and the element does not decrypt.
