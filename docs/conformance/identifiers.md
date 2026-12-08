@@ -119,6 +119,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | --- | --- | --- | --- |
 | Reject a written `NameFormat` that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 | Reject a `basic` attribute name that is not an `xs:Name` | Mandatory | Core §8.2.3 | Always |
+| Declare `xsi:type="xs:string"` on each value of a `basic` attribute | Mandatory | Profiles §8.1.4, E51 | Always |
 | Reject a `uri` attribute name that is not an absolute URI reference, checked as written, without whitespace collapse | Mandatory | Core §1.3.2, §8.2.2, `AttributeType` | Always |
 | Reject a written `Name`, `FriendlyName`, or nonempty value with no non-whitespace character | Mandatory | Core §1.3.1, §2.7.3.1.1, `AttributeType` | Always |
 | Omit `AttributeStatement` when the assertion has no attributes | Mandatory | Core §2.7.3, `AttributeStatementType` | Always |
