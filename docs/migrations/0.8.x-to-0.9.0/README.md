@@ -53,6 +53,7 @@ Check the topics that affect your integration.
 - [Send SAML responses for refused requests](request-refusals.md)
 - [Send SAML errors when an SP omits a required request signature](authn-request-refusals.md)
 - [Update signing keys for SOAP name identifier management](soap-name-id-signatures.md)
+- [Handle encrypted NameID management identifiers without a crypto provider](name-id-decryption-unavailable.md)
 - [Update signing keys for SOAP artifact resolution](soap-artifact-signatures.md)
 - [Handle SOAP artifact response size errors](artifact-response-budget.md)
 - [Configure ECDSA and Ed25519 signing](elliptic-curve-signing.md)

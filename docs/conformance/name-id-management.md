@@ -33,9 +33,10 @@ The statuses hold on builds with a crypto provider. On a build without one,
 return `SamlError::Unsupported`, and the HTTP-Redirect receive operations
 refuse every message, because the build neither signs nor verifies. Over
 SOAP, its identity provider still exchanges unsigned messages on the
-`SoapChannel`, returns an error for an identifier it would encrypt, answers a
-received encrypted one as undecryptable, and refuses a signed request with
-`Responder`, or with an error when the request declares a later major version.
+`SoapChannel` and returns an error for an identifier it would encrypt. With a
+decryption credential, it refuses a received encrypted identifier with
+`Responder`. It refuses a signed request with `Responder`, or with an error
+when the request declares a later major version.
 
 ## Support
 
@@ -305,6 +306,7 @@ either provider.
 | Accept `NewID` or `NewEncryptedID`, whichever form the identifier has, under the same conditions | Optional | Core §3.6.1, §3.6.3 | `Credentials::with_decryption_credential` |
 | Answer an `EncryptedID` that does not decrypt, including when this provider has no decryption key, or whose plaintext is not one text-only `NameID`, with an error status | Mandatory | Core §3.6.3 | `NameIdManagementRefusal::UndecryptableIdentifier` |
 | Add the subordinate `UnknownPrincipal` to that status | Optional | Core §3.6.3 | Always |
+| Over SOAP, answer an `EncryptedID` or `NewEncryptedID` that this provider cannot decrypt with its decryption credential, because the build has no crypto provider or the provider fails to start, with `Responder` and no subordinate code | Mandatory | Core §3.2.2.2, §3.6.3, Profiles §4.5.3.2 | `NameIdManagementRefusal::DecryptionUnavailable` |
 | Answer with top-level `Requester` an identifier whose plaintext breaks the `NameID` or `NewID` rules above | Mandatory | Core §3.2.1, E12, `NameIDType` | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 | For a SAML-domain decryption error over SOAP, return a SAML error status in the response | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | Always |
 
@@ -448,7 +450,7 @@ Code: `src/name_id_management/encryption.rs`, `src/name_id_management.rs`, `src/
 | Encrypt for a key of the responder role that publishes the receiving `ManageNameIDService`, or of the first such role when several do. Never use a key of another role | E62 declares a key for the entity acting in its own role, so another role's key may not reach the receiving endpoint. | Profiles §4.5.5, Metadata §2.4.1, E62, E68 | `StartNameIdManagement::identifier_encryption` |
 | Within that role, read the keys as for [SSO responses](web-browser-sso-generation.md#encryption) and use the first one the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses | E68 lets the encrypting party use any key of the role, and OpenSAML 5.2.0 also skips a credential without a usable key transport. | Metadata §2.4.1.1, E68 | `AlgorithmPolicy::data_encryption`, `AlgorithmPolicy::key_encryption` |
 | Accept only a `NameID` as the `EncryptedID` plaintext, not a `BaseID` or an `Assertion` | The plaintext request offers only `NameID` beside `EncryptedID`, so another decrypted type has no plaintext form to manage. | Core §2.2.4, `ManageNameIDRequestType` | Always |
-| Use top-level `Requester` also for an `EncryptedID` or `NewEncryptedID` that does not decrypt, including when this provider has no decryption key or its decryption work limit refuses it, and for an `EncryptedID` that decrypts to a `BaseID` or an `Assertion` | Reason not recorded. | Core §3.2.2.2, §3.6.3, E19 | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
+| Use top-level `Requester` also for an `EncryptedID` or `NewEncryptedID` that does not decrypt, including when this provider has no decryption key or its decryption work limit refuses it, and for an `EncryptedID` that decrypts to a `BaseID` or an `Assertion` | The generated metadata offers an encryption key only for a decryption credential that the builder loaded, so a requester that encrypts for a provider without one used a key this metadata does not offer, and the other causes depend on what the request carries. | Core §3.2.2.2, §3.6.3, E19 | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 | Add no subordinate code to the answer for a `NewEncryptedID` | `UnknownPrincipal` reports that the identifier naming the principal is not recognized, and a new identifier names no principal yet. | Core §3.6.3 | `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 
 [Shibboleth SP 3.6.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.0/shibsp/handler/impl/SAML2NameIDMgmt.cpp#L297-L393)

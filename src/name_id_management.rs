@@ -31,7 +31,7 @@ pub(crate) mod redirect;
 pub(crate) mod xml;
 
 pub(crate) use encryption::protect_request;
-use encryption::{decrypt_name_id, decrypt_new_id};
+use encryption::{decrypt_name_id, decrypt_new_id, decryption_available};
 use xml::{render_request, render_response, RequestXml, Requester, ResponseXml};
 
 /// The change a `ManageNameIDRequest` makes to an established identifier.
@@ -117,6 +117,12 @@ pub enum NameIdManagementRefusal {
     /// The request's `NewEncryptedID` does not decrypt, with this provider's
     /// decryption key, to one `NewID`. The status is `Requester`.
     UndecryptableNewIdentifier,
+    /// The request carries an `EncryptedID` or `NewEncryptedID`, and this
+    /// provider has a decryption credential it cannot use: the build has no
+    /// crypto provider, or the provider failed to start. The status is
+    /// `Responder`. A provider without a decryption credential answers
+    /// [`Self::UndecryptableIdentifier`] or [`Self::UndecryptableNewIdentifier`].
+    DecryptionUnavailable,
     /// The authenticated request lacks a `major.minor` `Version`, an `ID`, or
     /// a UTC `IssueInstant`, or does not carry one `NameID` or `EncryptedID`
     /// and one `NewID`, `NewEncryptedID`, or `Terminate`, in schema order and
@@ -147,7 +153,15 @@ impl Refusal {
         match self {
             Self::VersionMismatch(_) => NameIdManagementRefusal::VersionMismatch,
             Self::RequestAgeOutsideWindow => NameIdManagementRefusal::RequestAgeOutsideWindow,
-            Self::Undecryptable(failure) => failure.reason,
+            Self::Undecryptable(Undecryptable::Identifier(_)) => {
+                NameIdManagementRefusal::UndecryptableIdentifier
+            }
+            Self::Undecryptable(Undecryptable::NewIdentifier(_)) => {
+                NameIdManagementRefusal::UndecryptableNewIdentifier
+            }
+            Self::Undecryptable(Undecryptable::Unavailable(_)) => {
+                NameIdManagementRefusal::DecryptionUnavailable
+            }
             Self::Malformed(_) => NameIdManagementRefusal::MalformedRequest,
             Self::Denied(_) => NameIdManagementRefusal::RequestDenied,
             Self::Unverifiable(_) => NameIdManagementRefusal::VerificationUnavailable,
@@ -157,18 +171,18 @@ impl Refusal {
     pub(crate) fn status(&self) -> Status {
         match self {
             Self::VersionMismatch(mismatch) => mismatch.status(),
-            Self::Undecryptable(failure)
-                if failure.reason == NameIdManagementRefusal::UndecryptableIdentifier =>
-            {
+            Self::Undecryptable(Undecryptable::Identifier(_)) => {
                 Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal())
             }
             Self::Denied(_) => {
                 Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
             }
-            Self::Unverifiable(_) => Status::responder(),
-            Self::RequestAgeOutsideWindow | Self::Undecryptable(_) | Self::Malformed(_) => {
-                Status::requester()
+            Self::Unverifiable(_) | Self::Undecryptable(Undecryptable::Unavailable(_)) => {
+                Status::responder()
             }
+            Self::RequestAgeOutsideWindow
+            | Self::Undecryptable(Undecryptable::NewIdentifier(_))
+            | Self::Malformed(_) => Status::requester(),
         }
     }
 }
@@ -187,7 +201,11 @@ impl<Response> RefusedNameIdManagement<Response> {
     pub(crate) fn new(response: Response, refusal: Refusal) -> Self {
         let reason = refusal.reason();
         let (decryption_error, content_error, signature_error) = match refusal {
-            Refusal::Undecryptable(failure) => (Some(Arc::new(failure.error)), None, None),
+            Refusal::Undecryptable(
+                Undecryptable::Identifier(error)
+                | Undecryptable::NewIdentifier(error)
+                | Undecryptable::Unavailable(error),
+            ) => (Some(Arc::new(error)), None, None),
             Refusal::Malformed(error) => (None, Some(Arc::new(error)), None),
             Refusal::Denied(error) | Refusal::Unverifiable(error) => {
                 (None, None, Some(Arc::new(error)))
@@ -214,11 +232,13 @@ impl<Response> RefusedNameIdManagement<Response> {
     }
 
     /// Why an `EncryptedID` or `NewEncryptedID` did not decrypt, for
-    /// [`NameIdManagementRefusal::UndecryptableIdentifier`] and
-    /// [`NameIdManagementRefusal::UndecryptableNewIdentifier`].
+    /// [`NameIdManagementRefusal::UndecryptableIdentifier`],
+    /// [`NameIdManagementRefusal::UndecryptableNewIdentifier`], and
+    /// [`NameIdManagementRefusal::DecryptionUnavailable`].
     ///
     /// The error stays local: the response carries only the SAML status. A
-    /// missing decryption key or an unreadable key is reported here.
+    /// missing decryption key, or a build without a crypto provider, is
+    /// reported here.
     pub fn decryption_error(&self) -> Option<&SamlError> {
         self.decryption_error.as_deref()
     }
@@ -611,9 +631,10 @@ pub(crate) fn identifier_and_change(
     Ok((identifier, change))
 }
 
-pub(crate) struct Undecryptable {
-    pub(crate) reason: NameIdManagementRefusal,
-    pub(crate) error: SamlError,
+pub(crate) enum Undecryptable {
+    Identifier(SamlError),
+    NewIdentifier(SamlError),
+    Unavailable(SamlError),
 }
 
 pub(crate) fn plaintext_content(
@@ -622,20 +643,21 @@ pub(crate) fn plaintext_content(
     change: Change,
     setting: &EntitySetting,
 ) -> Result<(NameId, NameIdChange), Undecryptable> {
+    let encrypted =
+        matches!(identifier, Identifier::Encrypted) || matches!(change, Change::Encrypted);
+    if encrypted && setting.enc_private_key.is_some() {
+        decryption_available().map_err(Undecryptable::Unavailable)?;
+    }
     let name_id = match identifier {
         Identifier::Plain(name_id) => name_id,
-        Identifier::Encrypted => decrypt_name_id(xml, setting).map_err(|error| Undecryptable {
-            reason: NameIdManagementRefusal::UndecryptableIdentifier,
-            error,
-        })?,
+        Identifier::Encrypted => {
+            decrypt_name_id(xml, setting).map_err(Undecryptable::Identifier)?
+        }
     };
     let change = match change {
         Change::Plain(change) => change,
         Change::Encrypted => {
-            NameIdChange::NewId(decrypt_new_id(xml, setting).map_err(|error| Undecryptable {
-                reason: NameIdManagementRefusal::UndecryptableNewIdentifier,
-                error,
-            })?)
+            NameIdChange::NewId(decrypt_new_id(xml, setting).map_err(Undecryptable::NewIdentifier)?)
         }
     };
     Ok((name_id, change))
