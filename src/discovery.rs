@@ -179,7 +179,7 @@ fn common_domain_attribute(common_domain: &str) -> Result<String, SamlError> {
 }
 
 fn is_ascii_hostname(domain: &str) -> bool {
-    if domain.len() > 253 || domain.ends_with('.') || domain.parse::<Ipv4Addr>().is_ok() {
+    if domain.len() > 253 || domain.parse::<Ipv4Addr>().is_ok() {
         return false;
     }
     domain.split('.').all(|label| {

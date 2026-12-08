@@ -192,6 +192,61 @@ fn common_domain_must_be_a_hostname_not_an_ip_address() -> Result<(), Box<dyn st
 }
 
 #[test]
+fn common_domain_accepts_host_names_at_the_syntax_limits() -> Result<(), Box<dyn std::error::Error>>
+{
+    let longest_label = "a".repeat(63);
+    let longest_name = format!(
+        "{longest_label}.{longest_label}.{longest_label}.{}",
+        "b".repeat(61)
+    );
+    assert_eq!(longest_name.len(), 253);
+
+    for domain in [longest_name.as_str(), "ex-ample.org"] {
+        let cookie = remember(
+            IDP_ENTITY_ID,
+            domain,
+            CommonDomainCookieLifetime::Session,
+            None,
+        )
+        .map_err(|error| format!("{domain}: {error}"))?;
+        assert_eq!(cookie.domain(), format!(".{domain}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn common_domain_rejects_values_outside_host_name_syntax() -> Result<(), Box<dyn std::error::Error>>
+{
+    let too_long_name = format!("{0}.{0}.{0}.{1}", "a".repeat(63), "b".repeat(62));
+    assert_eq!(too_long_name.len(), 254);
+    let too_long_label = format!("{}.org", "a".repeat(64));
+
+    for domain in [
+        too_long_name.as_str(),
+        too_long_label.as_str(),
+        "example..org",
+        "-example.org",
+        "example-.org",
+        "example.org.",
+        "example;.org",
+        "ex_ample.org",
+        "bücher.example",
+    ] {
+        assert_invalid(
+            remember(
+                IDP_ENTITY_ID,
+                domain,
+                CommonDomainCookieLifetime::Session,
+                None,
+            ),
+            "ASCII hostname",
+        )
+        .map_err(|error| format!("{domain}: {error}"))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn remembered_cookie_value_stays_within_browser_cookie_limits(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let entity = format!("https://idp.example.net/{}", "a".repeat(400));
