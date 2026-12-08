@@ -221,11 +221,9 @@ impl ServiceProvider {
     /// Returns [`SamlError::AuthnRequestSigningRequired`] when the IdP
     /// metadata sets `WantAuthnRequestsSigned` and the service provider's
     /// [`AuthnRequestSigningPolicy`](crate::AuthnRequestSigningPolicy) is
-    /// `DoNotSign`. When the IdP metadata does not set it, returns
-    /// [`SamlError::Invalid`] for [`StartSso::simple_sign`] under `DoNotSign`
-    /// and `SignWhenIdpWants`. Returns [`SamlError::SignedContentOnRedirect`]
-    /// for [`StartSso::redirect`] when a [`StartSso::extension`] element holds
-    /// an XML signature.
+    /// `DoNotSign`. Returns [`SamlError::SignedContentOnRedirect`] for
+    /// [`StartSso::redirect`] when a [`StartSso::extension`] element holds an
+    /// XML signature.
     ///
     /// # Examples
     ///

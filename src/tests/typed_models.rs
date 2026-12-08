@@ -301,13 +301,8 @@ fn typed_models_simplesign_outbound_preserves_signature_fields(
 }
 
 #[test]
-fn typed_models_simplesign_outbound_requires_both_detached_signature_fields() {
-    let partial_signature = "partial detached signature state is invalid";
-    for (sig_alg, signature, expected) in [
-        (None, None, "SimpleSign requires SigAlg and Signature"),
-        (Some("alg"), None, partial_signature),
-        (None, Some("AA=="), partial_signature),
-    ] {
+fn typed_models_simplesign_outbound_rejects_one_detached_signature_field_without_the_other() {
+    for (sig_alg, signature) in [(Some("alg"), None), (None, Some("AA=="))] {
         let context = BindingContext {
             sig_alg: sig_alg.map(str::to_owned),
             signature: signature.map(str::to_owned),
@@ -315,8 +310,24 @@ fn typed_models_simplesign_outbound_requires_both_detached_signature_fields() {
         };
         let result = Outbound::<AuthnRequest>::from_context(context);
         assert!(
-            matches!(&result, Err(SamlError::Invalid(message)) if message == expected),
+            matches!(&result, Err(SamlError::Invalid(message)) if message == "partial detached signature state is invalid"),
             "unexpected result for {sig_alg:?} and {signature:?}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn typed_models_simplesign_outbound_requires_a_detached_signature_on_responses_and_logout() {
+    let request = || binding_context(Binding::SimpleSign);
+    let response = || response_binding_context(Binding::SimpleSign);
+    for error in [
+        Outbound::<SsoResponse>::echoing_received_relay_state(response()).err(),
+        Outbound::<LogoutRequest>::from_context(request()).err(),
+        Outbound::<LogoutResponse>::echoing_received_relay_state(response()).err(),
+    ] {
+        assert!(
+            matches!(&error, Some(SamlError::Invalid(message)) if message == "SimpleSign requires SigAlg and Signature"),
+            "{error:?}"
         );
     }
 }
