@@ -4,6 +4,7 @@ use bergshamra::{DsigContext, KeysManager};
 use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::constants::transform_algorithm::{C14N, ENVELOPED_SIGNATURE};
 use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
+use saml_rs::error::SignatureVerificationReason;
 use saml_rs::tests::signature_relocation::{relocate_signature, Relocation};
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, EndpointUrl, EntityId, IdentityProvider, IdpConfig,
@@ -263,10 +264,25 @@ fn soap_manage_name_id_response_signature_is_checked_on_the_body_message_before_
         r#"<ext:Receipt xmlns:ext="urn:test:receipt">{}</ext:Receipt>"#,
         SoapBodyElement::from_envelope(&signed)?.xml()
     );
-    let renamed_body = signed.replacen(r#"ID="_response""#, r#"ID="_renamed""#, 1);
-    let result = started.finish(&with_trailer(&renamed_body, &signed_copy));
+    let forged = signed.replacen(
+        r#"<ext:Data xmlns:ext="urn:test"/>"#,
+        r#"<ext:Data xmlns:ext="urn:test" Changed="true"/>"#,
+        1,
+    );
+    assert_ne!(forged, signed);
+    let result = started.finish(&forged);
     assert!(
-        matches!(result, Err(SamlError::SignedReferenceMismatch)),
+        matches!(
+            result,
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::ReferenceDigest
+            })
+        ),
+        "{result:?}"
+    );
+    let result = started.finish(&with_trailer(&forged, &signed_copy));
+    assert!(
+        matches!(result, Err(SamlError::Crypto { .. })),
         "{result:?}"
     );
     Ok(())
