@@ -34,7 +34,10 @@ Use the sources in this order:
    maintained projects implement the same flow, role, direction, and binding:
    OpenSAML, Shibboleth, Keycloak, Spring Security, PySAML2, python3-saml,
    simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael. Cite the code,
-   test, or documentation at the version you read.
+   test, or documentation at the version you read. Wherever you name an
+   implementation, in a record, a pull request, or an issue, give that
+   version and a link, and state what the code does, such as "answers
+   `Requester`". Do not write a verdict on it, such as "ignores the rule".
 
 A keyword in the SAML text decides. Where the text is unclear, choose the
 behaviour most compared implementations take, and state the count in the pull
