@@ -26,8 +26,8 @@ Use the sources in this order:
    [WS-I Basic Profile 1.1](https://ws-i.org/Profiles/BasicProfile-1.1.html)
    applies as library policy where SOAP 1.1 leaves a choice. The
    [SOAP envelope rules](conformance/artifact-resolution.md#soap-envelope-rules)
-   record how SOAP 1.1 and WS-I apply to every supported SOAP exchange. For a deployment
-   profile such as
+   record how SOAP 1.1 and WS-I apply to every supported SOAP exchange. For a
+   deployment profile such as
    [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html),
    cite the requirement and the setting that adopts it.
 4. **Implementations.** For a design or interoperability decision, read how
@@ -36,12 +36,13 @@ Use the sources in this order:
    simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael. Cite the code,
    test, or documentation at the version you read.
 
-Choose the behaviour that the SAML text and most compared implementations
-agree on, and state the count in the pull request, such as "4 of 6
-implementations reject it". When they split, ask a council of three
-independent reviews, each from a different model provider, and take the
-option most of them support. An uncertain reading never becomes a new
-rejection.
+A keyword in the SAML text decides. Where the text is unclear, choose the
+behaviour most compared implementations take, and state the count in the pull
+request, such as "4 of 6 implementations reject it". When they split, ask a
+council of three independent reviews, each from a different model provider,
+and take the option most of them support. An uncertain reading never becomes
+a new rejection, and a change to existing behaviour still needs the direction
+that [`AGENTS.md`](../AGENTS.md) asks for.
 
 ## Classify the rule
 
@@ -74,9 +75,11 @@ The levels follow the RFC 2119 keywords, as Conformance §1.2 applies them:
 
 A schema constraint or a `[Required]` listing makes input invalid but sets no
 level. The level of a rejection comes from the clause that tells the receiver
-what to do with invalid input. Profiles §4.1.4.3 says a service provider SHOULD
-discard an invalid assertion in Web Browser SSO, so that rejection is
-Recommended unless another clause requires it with `MUST`.
+what to do with invalid input; when no clause does, report the level as an open
+question. In Web Browser SSO, Profiles §4.1.4.3 requires the service provider
+to verify signatures and the bearer `Recipient`, `NotOnOrAfter`, and
+`InResponseTo`, so those rejections are Mandatory. It says an assertion invalid
+in other respects SHOULD be discarded, so that rejection is Recommended.
 
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.

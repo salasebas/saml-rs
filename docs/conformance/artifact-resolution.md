@@ -189,6 +189,12 @@ operations pass them their SAML message.
 | Send `Cache-Control: no-cache, no-store, must-revalidate, private` and `Pragma: no-cache` with a response | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers`, `SoapFault::headers` |
 | Return no validator, such as `Last-Modified` or `ETag`, in the response headers | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers`, `SoapFault::headers` |
 
+[SOAP 1.1 §6.1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383528)
+quotes a URI `SOAPAction` value in its grammar. Bindings §3.2.3 and its
+examples write the OASIS URI bare, and
+[Keycloak 26.6.0](https://github.com/keycloak/keycloak/blob/26.6.0/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L829-L842)
+sends it bare in a back-channel logout request.
+
 ### SOAP receiver: SOAP receive operations
 
 Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/fragment.rs`

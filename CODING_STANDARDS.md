@@ -2,8 +2,9 @@
 
 ## Comments
 
-A doc comment says what the caller can do with the item. A code comment names
-the behaviour, not why the implementation was chosen.
+A doc comment says what the caller can do with the item; on a trait, it also
+says what an implementation must do. A code comment names the behaviour, not
+why the implementation was chosen.
 
 The OASIS section, the obligated actor, and a note that a check is library
 policy go in the pull request or in `docs/`. A claimed rule is a row in
@@ -11,8 +12,8 @@ policy go in the pull request or in `docs/`. A claimed rule is a row in
 
 ## Modules
 
-Keep modules private and export the public API explicitly from the crate root.
-Put new behaviour in a focused module instead of a large module listed in
+Make new modules private and export the public API explicitly from the crate
+root. Put new behaviour in a focused module instead of a large module listed in
 [the module map](docs/module-map.md).
 
 Parse and build XML with the local DOM, extractor, metadata, or binding
@@ -21,12 +22,12 @@ helpers, not with string search.
 ## Caller-visible changes
 
 The same pull request updates `docs/migrations/` when a caller must change
-code, handle a new error, or extend an exhaustive `match`. A new public enum
-variant is that change.
+code, handle a new error or refusal, or extend an exhaustive `match`. A new
+public enum variant is that change.
 
 Follow [How to add a migration guide](CONTRIBUTING.md#how-to-add-a-migration-guide).
 A compatible addition stays in the commit message. release-plz writes
-`CHANGELOG.md`.
+`CHANGELOG.md`; do not edit it by hand.
 
 ## Stricter than the cited section
 
@@ -155,6 +156,8 @@ option instead of a `bool` or an ambiguous `Option`.
 ## Tests
 
 - A test checks one behaviour and compares whole values where practical.
+- A test returns `Result<(), Box<dyn std::error::Error>>` and uses `?`. The
+  `unwrap_used` and `expect_used` lints apply to tests too.
 - Test helpers live in test code, not in implementation modules.
 - Tests that build signed, encrypted, or malformed input with crate-private
   helpers go in `src/tests/`. They import through `saml_rs::`, as integration
