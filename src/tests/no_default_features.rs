@@ -19,9 +19,10 @@ use saml_rs::xml::{extract, ExtractorField};
 use saml_rs::{
     AcsEndpoint, AssertionEncryptionPolicy, AssertionSignaturePolicy, AuthnRequestSigningPolicy,
     AuthnRequestValidationPolicy, CertificatePem, EntityId, IdentityProvider, IdpConfig,
-    IdpDescriptor, Inbound, LogoutSubject, MetadataTrustPolicy, NameId, RelayState, ReplayPolicy,
+    IdpDescriptor, Inbound, LogoutSubject, MessageConfidentiality, MessageIntegrity,
+    MetadataTrustPolicy, NameId, PartyAuthentication, RelayState, ReplayPolicy,
     ResponseSignaturePolicy, SamlError, SamlValidationContext, ServiceProvider, SloEndpoint,
-    SpConfig, SpDescriptor, SsoEndpoint, StartSlo, StartSso, XmlPolicy,
+    SoapChannel, SpConfig, SpDescriptor, SsoEndpoint, StartSlo, StartSso, XmlPolicy,
 };
 use std::time::SystemTime;
 
@@ -97,6 +98,7 @@ fn typed_idp_config() -> Result<IdpConfig, SamlError> {
         SsoEndpoint::post("https://idp.example.com/sso")?,
     )
     .slo_endpoint(SloEndpoint::post("https://idp.example.com/slo")?)
+    .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo/soap")?)
     .build()
 }
 
@@ -368,6 +370,27 @@ fn typed_facade_crypto_required_paths_return_unsupported_without_default_crypto(
             sp_descriptor.entity_id().as_str(),
             "https://idp.example.com/slo",
         ),
+        typed_validation(),
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_signed_soap_logout_request_on_an_attested_channel_returns_unsupported_without_default_crypto(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (_, idp, sp_descriptor, _) = typed_protocol_facades()?;
+    let envelope = format!(
+        r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_logout" Version="2.0" IssueInstant="2025-01-01T00:00:00Z" Destination="https://idp.example.com/slo/soap"><saml:Issuer>{}</saml:Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"/><saml:NameID>alice@example.com</saml:NameID><samlp:SessionIndex>_session</samlp:SessionIndex></samlp:LogoutRequest></soap:Body></soap:Envelope>"#,
+        sp_descriptor.entity_id().as_str()
+    );
+    let channel = SoapChannel::new(
+        PartyAuthentication::Mutual,
+        MessageIntegrity::Protected,
+        MessageConfidentiality::Protected,
+    );
+    assert_unsupported(&idp.receive_slo(
+        &sp_descriptor,
+        Inbound::soap(envelope, channel),
         typed_validation(),
     ));
     Ok(())

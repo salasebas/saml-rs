@@ -267,6 +267,18 @@ impl<Message> Inbound<Message> {
         }
     }
 
+    pub(crate) fn attested_soap_envelope(&self) -> Option<&str> {
+        match &self.transport {
+            Transport::Soap { envelope, channel } => {
+                channel.authenticates_peer().then_some(envelope.as_str())
+            }
+            Transport::Redirect { .. }
+            | Transport::Post { .. }
+            | Transport::SimpleSign { .. }
+            | Transport::Artifact { .. } => None,
+        }
+    }
+
     fn from_transport(transport: Transport) -> Self {
         Self {
             transport,

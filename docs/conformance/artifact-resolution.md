@@ -271,6 +271,8 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`
 | Look up the `EndpointIndex` within each SAML 2.0 `IDPSSODescriptor`, and refuse an index that more than one of them publishes | Metadata §2.2.3 makes an index unique only within its parent role, so an index that two roles publish names no single endpoint. | Metadata §2.2.3, Bindings §3.6.4.2 | Always |
 | Require `SoapChannel` to attest mutual authentication, integrity protection, and confidentiality for every artifact, not only for a `<Response>`, whether or not the request is signed | The artifact does not say which message it refers to, so the requester learns that only after the message has crossed the channel, and a Web SSO `<Response>` requires confidentiality. | Profiles §5.3.1, §5.4.1, §4.1.4.4 | Always |
 
+<a id="discarding-a-request"></a>
+
 ### Identity provider: `answer_artifact_resolve`
 
 Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/model/status.rs`
@@ -283,6 +285,7 @@ Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/model/status.rs`
 | Treat a missing or different `Issuer`, or one with a `Format` other than omitted or `entity`, as an unauthorized presenter | The presenter check ties the request to the service provider the artifact was issued to. | Profiles §5.4.1, Bindings §3.6.6 | Always |
 | Require `SoapChannel` to attest confidentiality, too, before releasing any stored `<Response>`, whatever profile stored it | The issuer cannot tell from the element which profile produced it, and every `<Response>` can carry an assertion. | Profiles §4.1.4.4 | Always |
 | Keep an outstanding artifact after withholding its message | The intended recipient can still resolve it within its lifetime. | Core §3.5.3 | Always |
+| Answer a request whose present `Destination` differs from the URL that received it, and whose signature verifies or is absent, with status `Success` and without the message | Core §3.2.1 has the recipient discard such a request, which the library reads as not acting on it. Bindings §3.6.6 requires `Success` for every `ArtifactResolve` the issuer understands, also when the message is not returned, so that answer acts on nothing. Logout and name identifier management have no such rule, and Core §3.2.1 allows a responder not to answer, so those operations return an error and send nothing. | Core §3.2.1, §3.5.3, Bindings §3.6.6 | `answer_artifact_resolve` `received_at` |
 | Release an outstanding artifact whose `EndpointIndex` this identity provider no longer publishes | The index tells the receiver where to send the request, and the presenter, the receiving URL, and the stored entry are checked without it. | Bindings §3.6.4.2, Core §3.5.3 | Always |
 | Check the actual SOAP envelope against the default `XmlLimits` before consuming the artifact | The entry stays outstanding for a retry when the response exceeds the [SOAP response size budget](#soap-response-size-budget). | Core §3.5.3, Bindings §3.2.2.1, E19 | Always |
 | Answer a request whose `ID` is not an `xs:NCName` as a malformed request, with status `Requester` and without the message, and keep the artifact outstanding | An answer that releases the message must carry the request `ID` as its `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the message cannot be released for such a request. | Core §3.2.1, §3.2.2, §3.5.3 | Always |
@@ -379,7 +382,7 @@ describes.
 | Pass `SoapChannel` only the protection that the TLS and HTTP authentication of the exchange established | Mandatory | Profiles §4.1.4.4, §5.3.2, §5.4.2 |
 | Send `AnsweredArtifact::response` as the HTTP 200 body with `SoapResponse::headers`, also when it withholds the message, reports an error status, or follows a store failure | Recommended | Bindings §3.2.3.3, E19 |
 | Answer `SamlError::SoapEnvelope` for a received SOAP request with a `SoapFault::new` envelope of its `fault` code, `SoapFault::headers`, and HTTP 500 | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 |
-| Answer another error for a received SOAP request, other than `SamlError::SoapChannelProtection` and `SamlError::LogoutRequestRefused`, with a `Client` or `Server` `SoapFault::new` envelope as the `SoapFault` rustdoc describes, `SoapFault::headers`, and HTTP 500 | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19, SOAP 1.1 §6.2 |
+| Answer another error for a received SOAP request, other than `SamlError::SoapChannelProtection` and `SamlError::LogoutRequestRefused`, with a `Client` or `Server` `SoapFault::new` envelope as the `SoapFault` rustdoc describes, `SoapFault::headers`, and HTTP 500. Such an error leaves no SAML response to send, for a reason the library policies record | Recommended | Bindings §3.2.3.3, SOAP 1.1 §6.2 |
 | Answer HTTP 403 Forbidden when a receive operation refuses the channel with `SamlError::SoapChannelProtection` | Recommended | Bindings §3.2.3.3 |
 | Add no validator, such as `Last-Modified` or `ETag`, to a SOAP response | Recommended | Bindings §3.2.3.2 |
 | Send the responder no SOAP fault or other error message after `ArtifactResolution::finish`, `StartedNameIdManagement::finish`, or `finish_slo` reads its SAML response | Mandatory | Bindings §3.2.2.1 |

@@ -49,19 +49,66 @@ match sp.receive_slo(&idp, inbound, validation) {
 }
 ```
 
+`receive_slo` also refuses two more requests this way:
+
+- An authenticated request received at or after its `NotOnOrAfter`, after
+  the clock-skew allowance. The reason is
+  `LogoutRequestRefusalReason::Expired` and the status is `Requester`. In
+  0.8, `receive_slo` returned `SamlError::TimeWindowInvalid` with
+  `TimeWindowField::LogoutRequestNotOnOrAfter`.
+- A SOAP request whose present signature does not verify, when the
+  `SoapChannel` attests mutual authentication and integrity, the request's
+  `Issuer` names the peer, any `Destination` names this endpoint, and its
+  `Version` declares major version 2 or no `major.minor` version. The reason is
+  `LogoutRequestRefusalReason::RequestDenied` and the status is `Requester`
+  with `RequestDenied`. In 0.8, `receive_slo` returned the signature error.
+  `refusal.signature_error()` now says why the signature did not verify.
+
+```rust
+// Before: an expired request or a SOAP request with a broken signature
+// returned an error, and nothing answered the peer.
+match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), validation) {
+    Ok(request) => end_sessions_and_respond(request),
+    Err(SamlError::TimeWindowInvalid { .. }) => http_500_soap_fault(),
+    Err(SamlError::SignatureVerification { reason }) => {
+        log::warn!("bad logout signature: {reason:?}");
+        http_500_soap_fault()
+    }
+    Err(_) => http_500_soap_fault(),
+}
+
+// After: both carry a LogoutResponse to send as the HTTP 200 SOAP reply.
+match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
+    Ok(request) => end_sessions_and_respond(request),
+    Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
+        if let Some(error) = refusal.signature_error() {
+            log::warn!("bad logout signature: {error}");
+        }
+        send(idp.respond_slo_refusal(&sp, &refusal, RespondSlo::soap())?)
+    }
+    Err(SamlError::SignatureVerification { .. }) => soap_fault(SoapFaultCode::Client),
+    Err(error) => soap_fault(SoapFaultCode::Server),
+}
+```
+
 These requests still return an error:
 
 - A request that is not authenticated, not from the peer, or sent to another
   endpoint. The signature check now runs first, so an unsigned malformed
   browser request returns `SamlError::SignatureMissing`.
 - A request whose `Version` declares a major version below 2.
-- A request whose `NotOnOrAfter` has passed, or that the runtime clock cannot
-  represent, such as a leap second.
+- A request whose `NotOnOrAfter` the runtime clock cannot represent, such as
+  a leap second.
+- A SOAP request whose signature does not verify and that arrives on a channel
+  that does not attest the peer, is not from the peer, is sent to another
+  endpoint, or declares a major version other than 2, and one whose signature
+  this build cannot verify.
 - A request without `ID` over HTTP-Redirect, HTTP-POST, or
   HTTP-POST-SimpleSign, because nothing would tie the response to the
   request.
 - A request with the asynchronous marker, through `receive_slo_with_async`,
-  because the initiator expects no `LogoutResponse`.
+  because the initiator expects no `LogoutResponse`. An expired one still
+  returns `SamlError::TimeWindowInvalid`.
 
 ## Name identifier management
 
