@@ -5,9 +5,10 @@ use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 
 use super::{entity_attributes, registration_info};
 
-/// The `mdattr:EntityAttributes` and `mdrpi:RegistrationInfo` elements in the
-/// `Extensions` of an entity's `EntityDescriptor` and of every enclosing
-/// `EntitiesDescriptor`, outermost group first and the entity last.
+/// The `mdattr:EntityAttributes` elements and the first
+/// `mdrpi:RegistrationInfo` element of each `Extensions` of an entity's
+/// `EntityDescriptor` and of every enclosing `EntitiesDescriptor`, outermost
+/// group first and the entity last.
 pub(super) fn read(
     xml: &str,
     roots: &[Node],
@@ -33,10 +34,16 @@ pub(super) fn from_path(path: &[&SamlElement]) -> Vec<SamlElement> {
         })
         .flat_map(|element| &element.children)
         .filter(|child| child.is(namespace::METADATA, "Extensions"))
-        .flat_map(|extensions| &extensions.children)
-        .filter(|extension| {
-            extension.is(entity_attributes::NAMESPACE, "EntityAttributes")
-                || extension.is(registration_info::NAMESPACE, "RegistrationInfo")
+        .flat_map(|extensions| {
+            let entity_attributes = extensions
+                .children
+                .iter()
+                .filter(|extension| extension.is(entity_attributes::NAMESPACE, "EntityAttributes"));
+            let registration_info = extensions
+                .children
+                .iter()
+                .find(|extension| extension.is(registration_info::NAMESPACE, "RegistrationInfo"));
+            entity_attributes.chain(registration_info)
         })
         .cloned()
         .collect()

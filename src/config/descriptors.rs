@@ -499,16 +499,16 @@ impl IdpDescriptor {
     }
 
     /// The registrar that the imported metadata names for this entity, from
-    /// the entity or an enclosing `EntitiesDescriptor`.
+    /// the entity or the nearest enclosing `EntitiesDescriptor`.
     ///
-    /// See [`Metadata::registration_authority`] for how far to trust the
-    /// value and how it differs from
+    /// See [`Metadata::registration_authority`] for which element wins, how
+    /// far to trust the value, and how it differs from
     /// [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`].
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when more than one
-    /// `mdrpi:RegistrationInfo` applies or it has no `registrationAuthority`.
+    /// Returns [`SamlError::Invalid`] when the `mdrpi:RegistrationInfo` that
+    /// applies has no `registrationAuthority`.
     pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
         self.raw_metadata().registration_authority()
     }
@@ -776,16 +776,16 @@ impl SpDescriptor {
     }
 
     /// The registrar that the imported metadata names for this entity, from
-    /// the entity or an enclosing `EntitiesDescriptor`.
+    /// the entity or the nearest enclosing `EntitiesDescriptor`.
     ///
-    /// See [`Metadata::registration_authority`] for how far to trust the
-    /// value and how it differs from
+    /// See [`Metadata::registration_authority`] for which element wins, how
+    /// far to trust the value, and how it differs from
     /// [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`].
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when more than one
-    /// `mdrpi:RegistrationInfo` applies or it has no `registrationAuthority`.
+    /// Returns [`SamlError::Invalid`] when the `mdrpi:RegistrationInfo` that
+    /// applies has no `registrationAuthority`.
     pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
         self.raw_metadata().registration_authority()
     }

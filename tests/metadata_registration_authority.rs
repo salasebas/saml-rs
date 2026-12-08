@@ -1,6 +1,5 @@
 use saml_rs::{
-    EntityId, IdpDescriptor, MetadataAggregate, MetadataTrustPolicy, SamlError, SpDescriptor,
-    XmlLimits,
+    EntityId, MetadataAggregate, MetadataTrustPolicy, SamlError, SpDescriptor, XmlLimits,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -12,11 +11,22 @@ const NAMESPACES: &str = r#"xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:m
 const SP_ROLE: &str = r#"<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><AssertionConsumerService index="0" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs"/></SPSSODescriptor>"#;
 const HOME_FEDERATION: &str = "http://www.swamid.se/";
 const OTHER_FEDERATION: &str = "https://incommon.org";
+const INTERFEDERATION: &str = "https://interfederation.example.org";
 
 fn registration_info(authority: &str) -> String {
     format!(
         r#"<Extensions><mdrpi:RegistrationInfo registrationAuthority="{authority}" registrationInstant="2020-01-01T00:00:00Z"><mdrpi:RegistrationPolicy xml:lang="en">https://registrar.example.org/policy</mdrpi:RegistrationPolicy></mdrpi:RegistrationInfo></Extensions>"#
     )
+}
+
+fn two_registration_infos(first: &str, second: &str) -> String {
+    registration_info(first).replacen(
+        "</Extensions>",
+        registration_info(second)
+            .trim_start_matches("<Extensions>")
+            .trim_end_matches("</Extensions>"),
+        1,
+    ) + "</Extensions>"
 }
 
 fn sp_entity(extensions: &str) -> String {
@@ -73,6 +83,11 @@ fn registrar_comes_from_the_entity_or_an_enclosing_group() -> TestResult {
             sp_document(&registration_info(" http://www.swamid.se/ ")),
             Some(" http://www.swamid.se/ "),
         ),
+        (
+            "two in one Extensions: the first",
+            sp_document(&two_registration_infos(HOME_FEDERATION, OTHER_FEDERATION)),
+            Some(HOME_FEDERATION),
+        ),
         ("no RegistrationInfo", sp_document(""), None),
         (
             "role descriptor Extensions",
@@ -100,9 +115,9 @@ fn registrar_comes_from_the_entity_or_an_enclosing_group() -> TestResult {
 }
 
 #[test]
-fn aggregate_member_reads_its_own_or_its_group_registrar() -> TestResult {
+fn aggregate_member_reads_its_nearest_registrar() -> TestResult {
     let xml = group(
-        "",
+        &registration_info(INTERFEDERATION),
         &[
             idp_entity(IDP, &registration_info(HOME_FEDERATION)),
             group(
@@ -124,44 +139,26 @@ fn aggregate_member_reads_its_own_or_its_group_registrar() -> TestResult {
 }
 
 #[test]
-fn ambiguous_or_incomplete_registration_info_is_refused_when_read() -> TestResult {
-    let info = registration_info(HOME_FEDERATION);
-    let two_in_one = info.replacen(
-        "</Extensions>",
-        &format!(
-            "{}</Extensions>",
-            registration_info(OTHER_FEDERATION)
-                .trim_start_matches("<Extensions>")
-                .trim_end_matches("</Extensions>")
-        ),
-        1,
-    );
+fn registration_info_without_registrar_is_refused_when_read() -> TestResult {
+    let without_authority = registration_info(HOME_FEDERATION)
+        .replace(r#" registrationAuthority="http://www.swamid.se/""#, "");
     for (case, xml) in [
-        ("two in one Extensions", sp_document(&two_in_one)),
+        ("on the entity", sp_document(&without_authority)),
         (
-            "same registrar on the group and the entity",
-            group(&info, &sp_entity(&info)),
-        ),
-        (
-            "missing registrationAuthority",
-            sp_document(&info.replace(r#" registrationAuthority="http://www.swamid.se/""#, "")),
+            "on the entity, under a group that names one",
+            group(
+                &registration_info(OTHER_FEDERATION),
+                &sp_entity(&without_authority),
+            ),
         ),
     ] {
-        let sp = import_sp(&xml)?;
         assert!(
-            matches!(sp.registration_authority(), Err(SamlError::Invalid(_))),
+            matches!(
+                import_sp(&xml)?.registration_authority(),
+                Err(SamlError::Invalid(_))
+            ),
             "{case}"
         );
     }
-
-    let idp = IdpDescriptor::from_metadata_xml(
-        EntityId::try_new(IDP)?,
-        &group(&info, &idp_entity(IDP, &info)),
-        MetadataTrustPolicy::Unverified,
-    )?;
-    assert!(matches!(
-        idp.registration_authority(),
-        Err(SamlError::Invalid(_))
-    ));
     Ok(())
 }

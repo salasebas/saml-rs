@@ -219,6 +219,8 @@ let released: Attributes = user_attributes
 
 An entity category is a claim in the metadata. Act on it only when the metadata comes from a party that you trust to vouch for the category, such as your federation. Import the federation's aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`, or authenticate it through another channel before you import it with `MetadataTrustPolicy::Unverified`. A service provider can write any category into metadata that it signs or sends itself.
 
+In an interfederation aggregate such as eduGAIN, the metadata also names the federation that registered each service provider. `sp.registration_authority()?` returns that federation's identifier, so you can apply its release rules. Compare the value exactly. Like an entity category, it is a claim in the metadata, and the same trust applies. `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` checks who signed the metadata and does not read this value.
+
 To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The response is rejected when the scope has an upper case letter, or the unique ID has both upper and lower case letters.
 
 ```rust

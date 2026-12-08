@@ -223,9 +223,11 @@ impl Metadata {
     /// applies to the entity, without changing the XML.
     ///
     /// The element applies when it is in the `Extensions` of the entity's
-    /// `EntityDescriptor` or of an enclosing `EntitiesDescriptor`. The value
-    /// is returned as published, and callers compare it exactly. `None` means
-    /// the metadata names no registrar.
+    /// `EntityDescriptor` or of an enclosing `EntitiesDescriptor`. When
+    /// several apply, the nearest wins: the entity's, then the innermost
+    /// group's, and the first within one `Extensions`. The value is returned
+    /// as published, and callers compare it exactly. `None` means the
+    /// metadata names no registrar.
     ///
     /// The value is a statement inside the metadata, as trustworthy as the
     /// document's provenance. It is not a signature by the authority it
@@ -236,9 +238,9 @@ impl Metadata {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when more than one
-    /// `mdrpi:RegistrationInfo` applies to the entity, or when it has no
-    /// `registrationAuthority`. Import itself does not reject either.
+    /// Returns [`SamlError::Invalid`] when the `mdrpi:RegistrationInfo` that
+    /// applies has no `registrationAuthority`. Import itself does not reject
+    /// it.
     pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
         registration_info::registration_authority(&self.bound_extensions)
     }
