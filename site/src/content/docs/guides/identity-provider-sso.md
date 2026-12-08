@@ -73,9 +73,9 @@ First check that an assertion can reach the service provider. A request can name
 ```rust
 let status = match idp.sso_assertion_location(&sp, &request, SsoResponseBinding::Post)? {
     SsoAssertionLocation::Published(_) => return authenticate(&request),
-    SsoAssertionLocation::UnpublishedProtocolBinding => Status::requester().with_subordinate(
-        SubordinateStatusCode::try_new(status_code::UNSUPPORTED_BINDING)?,
-    ),
+    SsoAssertionLocation::UnpublishedProtocolBinding => {
+        Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
+    }
     _ => Status::requester(),
 };
 let response = idp.respond_sso(

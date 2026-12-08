@@ -138,9 +138,10 @@ impl TopLevelStatusCode {
 
 /// Optional second-level `StatusCode`.
 ///
-/// [`Self::partial_logout`] is Core §3.7.3.2 `PartialLogout`. Other absolute
-/// URIs go through [`Self::try_new`]. A code read from a received response
-/// holds the peer's `Value` with XML Schema `anyURI` whitespace collapsed.
+/// [`Self::partial_logout`] is Core §3.7.3.2 `PartialLogout`. A URI without a
+/// constructor here goes through [`Self::try_new`]. A code read from a
+/// received response holds the peer's `Value` with XML Schema `anyURI`
+/// whitespace collapsed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SubordinateStatusCode {
     uri: String,
@@ -180,7 +181,12 @@ impl SubordinateStatusCode {
         }
     }
 
-    pub(crate) fn unsupported_binding() -> Self {
+    /// `urn:oasis:names:tc:SAML:2.0:status:UnsupportedBinding`.
+    ///
+    /// An identity provider may answer with it under top-level `Requester`
+    /// when it cannot send the `Response` with the `ProtocolBinding` the
+    /// request names.
+    pub fn unsupported_binding() -> Self {
         Self {
             uri: status_code::UNSUPPORTED_BINDING.to_string(),
         }

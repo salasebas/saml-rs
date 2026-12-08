@@ -296,7 +296,6 @@ impl IdentityProvider {
     /// # Examples
     ///
     /// ```no_run
-    /// use saml_rs::constants::status_code;
     /// use saml_rs::{
     ///     AuthnRequest, IdentityProvider, Received, RespondSso, SpDescriptor,
     ///     SsoAssertionLocation, SsoOutcome, SsoResponseBinding, Status, SubordinateStatusCode,
@@ -312,9 +311,9 @@ impl IdentityProvider {
     ///         // Authenticate the user, then answer with an assertion.
     ///         return Ok(());
     ///     }
-    ///     SsoAssertionLocation::UnpublishedProtocolBinding => Status::requester().with_subordinate(
-    ///         SubordinateStatusCode::try_new(status_code::UNSUPPORTED_BINDING)?,
-    ///     ),
+    ///     SsoAssertionLocation::UnpublishedProtocolBinding => {
+    ///         Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
+    ///     }
     ///     _ => Status::requester(),
     /// };
     /// let response = idp.respond_sso(
@@ -364,8 +363,7 @@ impl IdentityProvider {
     /// `ProtocolBinding` at the requested location, or at all, Core §3.2.2.2
     /// defines `Requester` with the subordinate status `UnsupportedBinding`:
     /// pass [`Status::requester`](crate::Status::requester) with
-    /// [`SubordinateStatusCode::try_new`](crate::SubordinateStatusCode::try_new)
-    /// of [`UNSUPPORTED_BINDING`](crate::constants::status_code::UNSUPPORTED_BINDING).
+    /// [`SubordinateStatusCode::unsupported_binding`](crate::SubordinateStatusCode::unsupported_binding).
     ///
     /// This does not write the Identity Provider Discovery cookie. Call
     /// [`Self::common_domain_cookie`] after authentication when the
