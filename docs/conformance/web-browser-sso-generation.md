@@ -58,7 +58,7 @@ success or error.
 | `AssertionConsumerServiceURL` with `ProtocolBinding` | Core §3.4.1 | Supported |
 | `AssertionConsumerServiceIndex` | Core §3.4.1 | Supported |
 | `AssertionConsumerServiceURL` without `ProtocolBinding`, `ProtocolBinding` without `AssertionConsumerServiceURL`, or none of the three endpoint attributes | Core §3.4.1 | Not supported |
-| `AttributeConsumingServiceIndex` | Core §3.4.1 | Not supported |
+| `AttributeConsumingServiceIndex` | Core §3.4.1, Metadata §2.4.4.1 | Supported |
 | `ProviderName` | Core §3.4.1 | Supported |
 
 ### `Response`
@@ -127,6 +127,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 | Write `IsPassive` | Optional | Core §3.4.1 | `StartSso::passive` |
 | Write `ProviderName` | Optional | Core §3.4.1, `AuthnRequestType` | `StartSso::provider_name` |
 | Reject a `ProviderName` that is empty or has only XML whitespace | Mandatory | Core §1.3.1, `AuthnRequestType` | Always |
+| Write `AttributeConsumingServiceIndex` | Optional | Core §3.4.1 | `StartSso::attribute_consuming_service_index` |
 | Write supplied elements in call order inside `Extensions`, after `Issuer` and any embedded signature, before `NameIDPolicy` | Optional | Core §3.2.1, `RequestAbstractType`, `AuthnRequestType` | `StartSso::extension` |
 | Require each extension's root to use a namespace. Reject the target namespace of every SAML V2.0 schema and the SAML V1.x assertion and protocol namespaces. Accept the namespaces of approved SAML extensions | Mandatory | Core §3.2.1, `ExtensionsType` | `ExtensionElement::from_xml` |
 
