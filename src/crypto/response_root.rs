@@ -30,14 +30,7 @@ pub(crate) fn root_uses_protocol_response_rules(xml: &str) -> Result<bool, SamlE
                 ) && is_protocol_response_name(local_name.as_ref()));
             }
             Event::Eof => return Err(SamlError::xml("no document element")),
-            Event::End(_)
-            | Event::Text(_)
-            | Event::CData(_)
-            | Event::Comment(_)
-            | Event::Decl(_)
-            | Event::PI(_)
-            | Event::DocType(_)
-            | Event::GeneralRef(_) => {}
+            _ => {}
         }
     }
 }

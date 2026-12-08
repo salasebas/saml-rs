@@ -369,7 +369,6 @@
 //! so you can keep pending state in a session store as JSON.
 
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), warn(clippy::wildcard_enum_match_arm))]
 
 #[cfg(test)]
 extern crate self as saml_rs;

@@ -42,7 +42,7 @@ pub(crate) fn as_object_list(value: &Value) -> Vec<&Value> {
     match value {
         Value::Array(items) => items.iter().collect(),
         Value::Object(_) => vec![value],
-        Value::Null | Value::Str(_) => Vec::new(),
+        _ => Vec::new(),
     }
 }
 

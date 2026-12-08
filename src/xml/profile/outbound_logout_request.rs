@@ -352,16 +352,7 @@ fn finish_element(element: &Element) -> Result<(), SamlError> {
         Element::Extensions { child_seen: false } => Err(profile_error(
             "Extensions must contain at least one extension element",
         )),
-        Element::Root
-        | Element::Issuer
-        | Element::Signature
-        | Element::SignatureContent
-        | Element::Extensions { child_seen: true }
-        | Element::ExtensionContent
-        | Element::NameId
-        | Element::EncryptedId
-        | Element::EncryptedIdContent
-        | Element::SessionIndex => Ok(()),
+        _ => Ok(()),
     }
 }
 

@@ -643,10 +643,7 @@ pub(crate) fn validate_protocol_profile(
     resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
     let namespace_values = match parser_type {
         ParserType::SamlRequest | ParserType::LogoutResponse => NamespaceValues::Normalized,
-        ParserType::SamlResponse
-        | ParserType::LogoutRequest
-        | ParserType::ManageNameIdRequest
-        | ParserType::ManageNameIdResponse => NamespaceValues::Raw,
+        _ => NamespaceValues::Raw,
     };
     let mut stack = Vec::new();
     let mut saw_root = false;
