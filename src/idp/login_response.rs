@@ -37,6 +37,7 @@ pub(super) struct LoginResponseXml<'a> {
     pub(super) name_id: &'a str,
     pub(super) name_id_qualifiers: OutboundNameIdQualifiers<'a>,
     pub(super) in_response_to: Option<&'a str>,
+    pub(super) bearer_address: Option<&'a str>,
     pub(super) authn_statement: AuthnStatementXml<'a>,
     pub(super) typed_attributes: &'a [Attribute],
 }
@@ -104,6 +105,9 @@ pub(super) fn render_default_login_response(
     ];
     if let Some(in_response_to) = input.in_response_to {
         confirmation_attrs.push(("InResponseTo", in_response_to));
+    }
+    if let Some(address) = input.bearer_address {
+        confirmation_attrs.push(("Address", address));
     }
     writer.empty(
         &prefixes.assertion("SubjectConfirmationData"),

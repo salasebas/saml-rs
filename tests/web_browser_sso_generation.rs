@@ -405,6 +405,7 @@ fn typed_unsolicited_sso_omits_in_response_to() -> Result<(), Box<dyn std::error
 
     assert!(!xml.contains("InResponseTo"));
     assert!(!xml.contains("SessionNotOnOrAfter"));
+    assert!(!xml.contains(" Address="));
     assert!(xml.contains("<saml:AuthnStatement "));
     assert!(xml.contains(&format!("<saml:Issuer>{IDP_ENTITY_ID}</saml:Issuer>")));
     assert_generated_instants_have_no_leap_second(&xml)?;

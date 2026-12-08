@@ -23,6 +23,7 @@ use login_response::{
     render_default_login_response, render_error_login_response, ErrorLoginResponseXml,
     LoginResponseXml,
 };
+use std::net::IpAddr;
 use std::time::SystemTime;
 
 #[derive(Default)]
@@ -43,6 +44,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) authn_context: Option<&'a AuthnContextReference>,
     pub(crate) authn_instant: Option<SystemTime>,
     pub(crate) session_not_on_or_after: Option<SystemTime>,
+    pub(crate) bearer_address: Option<IpAddr>,
     pub(crate) requested_authn_context: Option<&'a RequestedAuthnContext>,
     pub(crate) requested_name_id_policy: Option<&'a NameIdPolicy>,
     pub(crate) requested_subject: Option<&'a RequestedSubject>,
@@ -89,6 +91,7 @@ struct LoginResponseRendering<'a> {
     authn_context: Option<&'a AuthnContextReference>,
     authn_instant: Option<SystemTime>,
     session_not_on_or_after: Option<SystemTime>,
+    bearer_address: Option<IpAddr>,
     requested_authn_context: Option<&'a RequestedAuthnContext>,
     requested_name_id_policy: Option<&'a NameIdPolicy>,
     requested_subject: Option<&'a RequestedSubject>,
@@ -191,6 +194,9 @@ impl Engine {
             .session_not_on_or_after
             .map(written_session_not_on_or_after)
             .transpose()?;
+        let bearer_address = rendering
+            .bearer_address
+            .map(|address| address.to_canonical().to_string());
         let id = generate_id();
         let assertion_id = generate_id();
         let audience = recipient_entity_id.unwrap_or_default();
@@ -220,6 +226,7 @@ impl Engine {
             name_id: &user.name_id,
             name_id_qualifiers: qualifiers,
             in_response_to,
+            bearer_address: bearer_address.as_deref(),
             authn_statement: login_response::AuthnStatementXml {
                 authn_instant: &authn_instant,
                 session_not_on_or_after: session_not_on_or_after.as_deref(),
@@ -333,6 +340,7 @@ impl Engine {
                 authn_context: overrides.authn_context,
                 authn_instant: overrides.authn_instant,
                 session_not_on_or_after: overrides.session_not_on_or_after,
+                bearer_address: overrides.bearer_address,
                 requested_authn_context: overrides.requested_authn_context,
                 requested_name_id_policy: overrides.requested_name_id_policy,
                 requested_subject: overrides.requested_subject,

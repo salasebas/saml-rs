@@ -352,3 +352,35 @@ fn an_authentication_time_up_to_180_whole_seconds_ahead_of_issuance_is_written(
     );
     Ok(())
 }
+
+#[test]
+fn a_bearer_address_is_written_in_dotted_decimal_on_the_confirmation_data(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default(), false)?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let response = idp.initiate_sso(
+        &sp_descriptor,
+        SsoAssertion::new(principal(), SystemTime::now())
+            .bearer_address("::ffff:192.0.2.7".parse()?),
+        RespondSso::post(),
+    )?;
+    let xml = response_xml(&response)?;
+    let confirmation_data = xml
+        .split("<saml:SubjectConfirmationData ")
+        .nth(1)
+        .and_then(|rest| rest.split("/>").next())
+        .ok_or("missing SubjectConfirmationData")?;
+    assert!(
+        confirmation_data.contains(" Address=\"192.0.2.7\""),
+        "{confirmation_data}"
+    );
+    assert_eq!(xml.matches(" Address=").count(), 1, "{xml}");
+
+    sp.accept_unsolicited_sso(
+        &idp_descriptor,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    Ok(())
+}

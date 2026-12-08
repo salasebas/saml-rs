@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::time::SystemTime;
 
 use crate::config::NameIdFormat;
@@ -13,8 +14,8 @@ use super::SamlError;
 ///
 /// The caller chooses the subject `NameId`, the time the subject
 /// authenticated, and, optionally, the attributes, the authentication
-/// context, and the session deadline. The library writes the rest of the
-/// assertion.
+/// context, the session deadline, and the bearer `Address`. The library
+/// writes the rest of the assertion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SsoAssertion {
     name_id: NameId,
@@ -22,6 +23,7 @@ pub struct SsoAssertion {
     authn_context: Option<AuthnContextReference>,
     authn_instant: SystemTime,
     session_not_on_or_after: Option<SystemTime>,
+    bearer_address: Option<IpAddr>,
 }
 
 impl SsoAssertion {
@@ -45,6 +47,7 @@ impl SsoAssertion {
             authn_context: None,
             authn_instant,
             session_not_on_or_after: None,
+            bearer_address: None,
         }
     }
 
@@ -104,6 +107,23 @@ impl SsoAssertion {
         self.session_not_on_or_after = Some(deadline);
         self
     }
+
+    /// Set `Address` on the bearer `SubjectConfirmationData`, the client
+    /// address from which the assertion can be delivered (Profiles §4.1.4.2).
+    ///
+    /// Pass the address of the user agent that authenticated, as a trusted
+    /// proxy reports it, never the proxy's own address. A service provider
+    /// that checks `Address` refuses the assertion when the user agent
+    /// reaches it from another address. By default the identity provider
+    /// omits the attribute.
+    ///
+    /// An IPv4 address is written in dotted-decimal form, including one
+    /// received as an IPv4-mapped IPv6 address, and an IPv6 address in the
+    /// RFC 5952 text form, one of the forms that Core §2.4.1.2 recommends.
+    pub fn bearer_address(mut self, address: IpAddr) -> Self {
+        self.bearer_address = Some(address);
+        self
+    }
 }
 
 /// What a login `<Response>` reports.
@@ -133,6 +153,7 @@ pub(super) struct OutcomeParts<'a> {
     pub(super) authn_context: Option<&'a AuthnContextReference>,
     pub(super) authn_instant: Option<SystemTime>,
     pub(super) session_not_on_or_after: Option<SystemTime>,
+    pub(super) bearer_address: Option<IpAddr>,
 }
 
 impl SsoOutcome {
@@ -147,6 +168,7 @@ impl SsoOutcome {
                 authn_context: assertion.authn_context.as_ref(),
                 authn_instant: Some(assertion.authn_instant),
                 session_not_on_or_after: assertion.session_not_on_or_after,
+                bearer_address: assertion.bearer_address,
             }),
             Self::Failure(status) if status.top_level() == TopLevelStatusCode::Success => Err(
                 SamlError::Invalid("a failure response requires an error status".into()),
@@ -160,6 +182,7 @@ impl SsoOutcome {
                 authn_context: None,
                 authn_instant: None,
                 session_not_on_or_after: None,
+                bearer_address: None,
             }),
         }
     }

@@ -85,7 +85,7 @@ success or error.
 | `EncryptedID` in the assertion `Subject` | Core §2.2.4, §3.4.1.1 | Supported |
 | An assertion `Subject` with a `BaseID`, or with no identifier | Core §2.4.1 | Not supported |
 | Additional `SubjectConfirmation` elements in a bearer assertion | Profiles §4.1.4.2, E26 | Not supported |
-| `Address` on the bearer `SubjectConfirmationData` | Profiles §4.1.4.2, E26 | Not supported |
+| `Address` on the bearer `SubjectConfirmationData` | Profiles §4.1.4.2, E26 | Supported |
 | `Conditions` with `NotBefore` and `NotOnOrAfter` | Core §2.5.1.2 | Supported |
 | Conditions other than the `AudienceRestriction`, and other `Audience` values | Core §2.5.1, Profiles §4.1.4.2, E26 | Not supported |
 | The `Conditions` that the `AuthnRequest` requests | Core §3.4.1, Profiles §4.1.4.2, E26 | Not supported |
@@ -214,6 +214,8 @@ difference, these rows also cover the `Response` that `respond_sso_artifact`,
 | Write `Issuer` on the assertion as the responding identity provider, with `Format` omitted (the profile also permits `entity`) | Mandatory | Profiles §4.1.4.2, E26 | Always |
 | Write an `AudienceRestriction` for the service provider | Mandatory | Profiles §4.1.4.2, E26 | Always |
 | Write `Recipient` and `NotOnOrAfter` on the bearer `SubjectConfirmationData`, and no `NotBefore` | Mandatory | Profiles §4.1.4.2, E26 | Always |
+| Write the caller's client address as `Address` on the bearer `SubjectConfirmationData`. Omit it when unset | Optional | Profiles §4.1.4.2, Core §2.4.1.2, E26 | `SsoAssertion::bearer_address` |
+| Write an IPv4 `Address` in dotted-decimal form and an IPv6 `Address` in an RFC 3513 §2.2 text form | Recommended | Core §2.4.1.2 | `SsoAssertion::bearer_address` |
 | Write `SessionIndex` on the `AuthnStatement` when the identity provider metadata advertises `SingleLogoutService` | Mandatory | Profiles §4.1.4.2, E26 | `IdpConfigBuilder::slo_endpoint` |
 
 [Identifiers](identifiers.md#identity-provider-sessionindex-of-a-login-response)
@@ -400,6 +402,7 @@ Code: `src/idp.rs`, `src/model/subject.rs`
 | Reject a supplied session deadline outside years 1 through 9999 | This is the date range supported by the session time parser. | Core §1.3.3 | `SsoAssertion::session_not_on_or_after` |
 | Reject an authentication time more than 180 seconds later than the response `IssueInstant`, both counted in whole seconds | Another clock often records the authentication. 180 seconds is the smallest skew E92 calls reasonable, so a receiver that allows it accepts every written time. A later time makes an old session look fresh. | Core §2.7.2, E92 | `SsoAssertion::new` |
 | Reject an `AuthnInstant` before year 1 | The formatter writes a four-digit non-negative year. | Core §1.3.3 | `SsoAssertion::new` |
+| Write an IPv4-mapped IPv6 bearer address as the IPv4 address in dotted-decimal form | A dual-stack socket reports an IPv4 client in the mapped form, and Core asks for dotted-decimal IPv4 addresses. | Core §2.4.1.2 | `SsoAssertion::bearer_address` |
 | Write the unspecified class as the authentication context when the caller sets none | The schema requires a context, and that class is the Authentication Context class for unspecified means. | Core §2.7.2.2 | `SsoAssertion::authn_context` |
 | When the issued `NameId` has no format, write the first configured NameID format, and omit `Format` when none is configured | The identifier then has the format that the identity provider metadata advertises first and meets a `NameIDPolicy` that requests it, and with no configured format it stays `unspecified`, which an omitted `Format` means. | Core §2.2.2, E60 | `IdpConfigBuilder::name_id_format`, `IdpConfigBuilder::name_id_formats` |
 | Reject a success response when every bearer `SubjectConfirmation` in the requested `Subject` has an identifier or `SubjectConfirmationData` | Such data can constrain the recipient, time, or address in ways the issued bearer confirmation does not meet, and service providers must not send `SubjectConfirmation` (Profiles §4.1.4.1), so the crate does not compare it. | Core §3.3.4, §2.4.1.2 | Always |
