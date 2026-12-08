@@ -307,13 +307,15 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/model/status.rs`
 Core §3.2.2 has the actual recipient check that a present `Destination`
 identifies the location at which the message was received. A SOAP reply is the
 HTTP response to the requester's own POST, and Bindings names that location
-only for HTTP-Redirect (§3.4.5.2) and HTTP-POST (§3.5.5.2), so this record and
-[name identifier management](name-id-management.md#soap-managenameidresponse-from-the-service-provider)
-read a SOAP reply as received at no location.
+only for HTTP-Redirect (§3.4.5.2) and HTTP-POST (§3.5.5.2), so this record,
+[name identifier management](name-id-management.md#soap-managenameidresponse-from-the-service-provider),
+and [Single Logout](single-logout.md#soap-binding-policies) read a SOAP reply
+as received at no location.
 [OpenSAML C++ 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2SOAPClient.cpp#L70-L118)
 and [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/response.py#L414-L419),
 which [skips that check for SOAP](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1412-L1416),
-do not compare it on an `ArtifactResponse` or a `ManageNameIDResponse`, and
+do not compare it on an `ArtifactResponse`, a `ManageNameIDResponse`, or a
+`LogoutResponse`, and
 [simplesamlphp/saml2 v6.0.0](https://github.com/simplesamlphp/saml2/blob/v6.0.0/src/Binding/HTTPArtifact.php#L130-L209)
 and [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider.go#L1487-L1519)
 do not on an `ArtifactResponse`.
