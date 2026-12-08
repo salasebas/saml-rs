@@ -1,5 +1,5 @@
 use crate::artifact::{self, ArtifactStore};
-use crate::browser::{ArtifactDelivery, Inbound, Outbound, SsoRequestBinding};
+use crate::browser::{ArtifactDelivery, Inbound, Outbound, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{IdpConfig, SpDescriptor};
 use crate::constants::Binding;
 use crate::discovery::{self, CommonDomainCookie, RememberIdentityProvider};
@@ -16,7 +16,9 @@ use std::time::SystemTime;
 use super::clock::ProviderClock;
 use super::peer::{ensure_entity_id, relay_state_from_input, sp_engine_at};
 use super::requested_subject::decrypt_requested_subject;
-use super::response_acs::resolve_response_acs;
+use super::response_acs::{
+    resolve_response_acs, sso_assertion_location, ResponseContent, SsoAssertionLocation,
+};
 use super::sso_outcome::OutcomeParts;
 use super::{RespondSso, SamlError, SsoOutcome};
 
@@ -262,6 +264,81 @@ impl IdentityProvider {
         ))
     }
 
+    /// Where a success response to `request` would go with `binding`.
+    ///
+    /// Call it after [`Self::receive_sso`] and before you authenticate the
+    /// user. When the request names an assertion consumer service or a
+    /// `ProtocolBinding` that the SP metadata does not publish, it returns
+    /// [`SsoAssertionLocation::UnpublishedAcs`] or
+    /// [`SsoAssertionLocation::UnpublishedProtocolBinding`], for every
+    /// `binding`. [`Self::respond_sso`] cannot send an assertion for such a
+    /// request: skip the login and answer with the status the variant names
+    /// in [`SsoOutcome::Failure`], which goes to the metadata default ACS.
+    ///
+    /// It resolves the location as [`Self::respond_sso`] and
+    /// [`Self::respond_sso_artifact`] do for an assertion, with the same
+    /// issuer check and SP metadata validity at the identity provider clock.
+    /// Pass the same `binding` in [`RespondSso`] later. A
+    /// [`SsoAssertionLocation::Published`] location does not promise that the
+    /// response succeeds: [`Self::respond_sso`] resolves the location again
+    /// from the descriptor and clock it is given, and checks the assertion
+    /// itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that [`Self::respond_sso`] returns for an assertion
+    /// when the request issuer does not match `sp`, the SP metadata has
+    /// expired or publishes the request's ACS index twice, or `binding` is not
+    /// the binding of the published ACS that the request selects, or of the
+    /// metadata default ACS when it selects none. When you support more than
+    /// one response binding, try the next one on such an error.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use saml_rs::constants::status_code;
+    /// use saml_rs::{
+    ///     AuthnRequest, IdentityProvider, Received, RespondSso, SpDescriptor,
+    ///     SsoAssertionLocation, SsoOutcome, SsoResponseBinding, Status, SubordinateStatusCode,
+    /// };
+    ///
+    /// # fn respond(
+    /// #     idp: &IdentityProvider,
+    /// #     sp: &SpDescriptor,
+    /// #     request: &Received<AuthnRequest>,
+    /// # ) -> Result<(), saml_rs::SamlError> {
+    /// let status = match idp.sso_assertion_location(sp, request, SsoResponseBinding::Post)? {
+    ///     SsoAssertionLocation::Published(_) => {
+    ///         // Authenticate the user, then answer with an assertion.
+    ///         return Ok(());
+    ///     }
+    ///     SsoAssertionLocation::UnpublishedProtocolBinding => Status::requester().with_subordinate(
+    ///         SubordinateStatusCode::try_new(status_code::UNSUPPORTED_BINDING)?,
+    ///     ),
+    ///     _ => Status::requester(),
+    /// };
+    /// let response = idp.respond_sso(
+    ///     sp,
+    ///     request,
+    ///     SsoOutcome::Failure(status),
+    ///     RespondSso::post(),
+    /// )?;
+    /// let form = response.post_form()?;
+    /// # let _ = form;
+    /// # Ok(()) }
+    /// ```
+    pub fn sso_assertion_location(
+        &self,
+        sp: &SpDescriptor,
+        request: &Received<AuthnRequest>,
+        binding: SsoResponseBinding,
+    ) -> Result<SsoAssertionLocation, SamlError> {
+        let request = request.message();
+        ensure_entity_id(request.issuer(), sp.entity_id())?;
+        let peer_sp = sp_engine_at(sp, self.now())?;
+        sso_assertion_location(&peer_sp.metadata, request, binding)
+    }
+
     /// Respond to a received SP AuthnRequest.
     ///
     /// `outcome` says what the response reports: an
@@ -276,8 +353,9 @@ impl IdentityProvider {
     /// index or `AssertionConsumerServiceURL` that the metadata does not
     /// publish with the request's `ProtocolBinding`, or only a
     /// `ProtocolBinding` that the metadata does not publish. The error never
-    /// goes to a location that only the request names. The status is the one
-    /// you pass. When the metadata does not publish the request's
+    /// goes to a location that only the request names. To learn this before
+    /// you authenticate the user, call [`Self::sso_assertion_location`]. The
+    /// status is the one you pass. When the metadata does not publish the request's
     /// `ProtocolBinding` at the requested location, or at all, Core §3.2.2.2
     /// defines `Requester` with the subordinate status `UnsupportedBinding`:
     /// pass [`Status::requester`](crate::Status::requester) with
@@ -604,7 +682,12 @@ impl IdentityProvider {
         let now = self.now();
         let peer_sp = sp_engine_at(sp, now)?;
         let binding = options.binding;
-        let acs = resolve_response_acs(&peer_sp.metadata, request, binding, outcome)?;
+        let acs = resolve_response_acs(
+            &peer_sp.metadata,
+            request,
+            binding,
+            ResponseContent::from(outcome),
+        )?;
         let in_response_to = request.map(|request| request.id().as_str());
         let overrides = LoginResponseOverrides {
             acs: Some(&acs),

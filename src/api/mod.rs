@@ -129,5 +129,6 @@ pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,
     RespondSlo, RespondSso, StartNameIdManagement, StartSlo, StartSso,
 };
+pub use response_acs::SsoAssertionLocation;
 pub use sp::ServiceProvider;
 pub use sso_outcome::{SsoAssertion, SsoOutcome};
