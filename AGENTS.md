@@ -41,6 +41,9 @@ work in the repo, not restate the README.
 - Code, rustdoc, and tests describe current behaviour. A doc that claims to
   describe current behaviour and disagrees with them is stale: fix it in the
   same change or report it. Migration guides describe past releases.
+- Before finishing a change, `rg` each name and behaviour it changes and
+  update every dependent in the same change: rustdoc, `README.md`, `docs/`,
+  `examples/`, and the workspace crates in `crates/`.
 - Report a rule or design choice without a stated reason as an open question
   instead of following or defending it.
 - When an existing design conflicts with the caller's needs or the applicable
