@@ -37,7 +37,8 @@ impl AuthnContext {
     }
 
     /// Upstream authentication authorities in document order, with `anyURI`
-    /// whitespace collapsed. Repeated values are retained.
+    /// whitespace collapsed. Repeated values are retained. A value may be
+    /// relative or empty.
     pub fn authenticating_authorities(&self) -> &[String] {
         &self.authenticating_authorities
     }
