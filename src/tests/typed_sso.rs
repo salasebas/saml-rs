@@ -2630,6 +2630,50 @@ fn typed_finish_sso_reports_a_simplesign_error_status_after_its_signature_checks
 }
 
 #[test]
+fn typed_finish_sso_verifies_a_simplesign_error_without_a_detached_signature_as_http_post(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exchange = start_receive_respond_with(
+        StartSso::post().response_binding(SsoResponseBinding::SimpleSign),
+        SsoOutcome::Failure(auth_failed_status()?),
+        RespondSso::simple_sign(),
+    )?;
+    let finish = |xml: &str| {
+        exchange.sp.finish_sso(
+            &exchange.idp_descriptor,
+            &exchange.pending,
+            Inbound::simple_sign(vec![FormField::new(
+                "SAMLResponse",
+                STANDARD.encode(xml.as_bytes()),
+            )]),
+            validation(),
+        )
+    };
+    let xml_signed = sign_saml_xml(
+        &response_xml_from_fields(&exchange.response_fields)?,
+        true,
+        &read_private_key(PRIVKEY, None)?,
+        CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )?;
+
+    match finish(&xml_signed) {
+        Err(SamlError::StatusNotSuccess { status, .. }) => {
+            assert_eq!(status, auth_failed_status()?);
+        }
+        other => return Err(format!("expected StatusNotSuccess, got {other:?}").into()),
+    }
+    match finish(&corrupt_signature_value(&xml_signed)?) {
+        Err(SamlError::SignatureVerification { reason }) => {
+            assert_eq!(reason, SignatureVerificationReason::XmlSignature);
+            Ok(())
+        }
+        other => Err(format!("expected SignatureVerification, got {other:?}").into()),
+    }
+}
+
+#[test]
 fn typed_finish_sso_requires_the_detached_signature_on_a_simplesign_success(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = start_receive_respond_with(

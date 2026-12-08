@@ -1,9 +1,9 @@
 use super::response_issuer::validate_response_issuer;
 use super::{
-    correlated_status_message, signature_is_present, validate_in_response_to,
-    validate_message_destination, verify_and_prepare, verify_detached, verify_present_signatures,
-    AssertionSignatureRequirement, FlowOptions, HttpRequest, MessageAuthentication,
-    ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
+    correlated_status_message, detached_signature_is_present, signature_is_present,
+    validate_in_response_to, validate_message_destination, verify_and_prepare, verify_detached,
+    verify_present_signatures, AssertionSignatureRequirement, FlowOptions, HttpRequest,
+    MessageAuthentication, ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::constants::{Binding, ParserType};
 use crate::error::SamlError;
@@ -64,24 +64,25 @@ fn verify_present_signature(
     if !verify {
         return Ok(MessageAuthentication::Unauthenticated);
     }
-    match binding {
-        Binding::Redirect | Binding::SimpleSign => {
-            verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
-            verify_present_signatures(xml, opts)?;
-            Ok(MessageAuthentication::Authenticated)
-        }
-        Binding::Post | Binding::Artifact | Binding::Soap => {
-            let mut signature_only = opts.clone();
-            signature_only.decrypt_key = None;
-            Ok(verify_and_prepare(
-                xml.to_string(),
-                root,
-                ParserType::SamlResponse,
-                &signature_only,
-                AssertionSignatureRequirement::Compatible,
-                ResponseSignatureRequirement::Optional,
-            )?
-            .authentication)
-        }
+    let detached = match binding {
+        Binding::Redirect => true,
+        Binding::SimpleSign => detached_signature_is_present(binding, request),
+        Binding::Post | Binding::Artifact | Binding::Soap => false,
+    };
+    if detached {
+        verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
+        verify_present_signatures(xml, opts)?;
+        return Ok(MessageAuthentication::Authenticated);
     }
+    let mut signature_only = opts.clone();
+    signature_only.decrypt_key = None;
+    Ok(verify_and_prepare(
+        xml.to_string(),
+        root,
+        ParserType::SamlResponse,
+        &signature_only,
+        AssertionSignatureRequirement::Compatible,
+        ResponseSignatureRequirement::Optional,
+    )?
+    .authentication)
 }

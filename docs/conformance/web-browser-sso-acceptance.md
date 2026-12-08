@@ -491,7 +491,6 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`, `src/crypto
 | Reject the whole response when a signature on the `Response` or on one of its assertions, a decrypted one included, fails, even when another assertion verifies | The service provider does not choose among the assertions of one response by their signature result. | Profiles §4.1.4.3, E26 | Always |
 | Treat a SimpleSign `Response` without `Signature` as carrying no detached signature, with or without `SigAlg` | CS-01 §2.10 identifies a SimpleSign signature by the `Signature` field, and a `SigAlg` alone leaves nothing to verify. | CS-01 §2.4, §2.10 | Always |
 | Require a verified detached signature on a successful SimpleSign `Response`, even if it carries an XML signature | The detached signature authenticates the full response and covers any `RelayState`. | CS-01 §2.4, §2.7.2 | Always |
-| For a SimpleSign error `Response`, allow `Signature` to be absent only if neither the response nor its assertions carry an XML signature | Unsigned errors cannot establish sessions. | CS-01 §2.4, §2.6, Profiles §4.1.4.3 | Always |
 
 ### Service provider: encrypted elements
 

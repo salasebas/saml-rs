@@ -616,17 +616,20 @@ fn validate_in_response_to(actual: Option<&str>, expected: Option<&str>) -> Resu
     Ok(())
 }
 
+fn detached_signature_is_present(binding: Binding, request: &HttpRequest) -> bool {
+    match binding {
+        Binding::Redirect => request.query.iter().any(|(name, _)| name == "Signature"),
+        Binding::SimpleSign => request.body.iter().any(|(name, _)| name == "Signature"),
+        Binding::Post | Binding::Artifact | Binding::Soap => false,
+    }
+}
+
 fn signature_is_present(
     binding: Binding,
     request: &HttpRequest,
     root: &crate::xml::dom::Node,
 ) -> bool {
-    let detached = match binding {
-        Binding::Redirect => request.query.iter().any(|(name, _)| name == "Signature"),
-        Binding::SimpleSign => request.body.iter().any(|(name, _)| name == "Signature"),
-        Binding::Post | Binding::Artifact | Binding::Soap => false,
-    };
-    detached || !saml_signature_candidates(root).is_empty()
+    detached_signature_is_present(binding, request) || !saml_signature_candidates(root).is_empty()
 }
 
 fn decrypt_assertion_elements(
