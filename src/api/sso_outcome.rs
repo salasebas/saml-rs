@@ -32,8 +32,9 @@ impl SsoAssertion {
     /// of this login, or the start of the identity provider session the login
     /// reuses. It is written as the `AuthnInstant` of the assertion's
     /// `AuthnStatement`, in UTC, rounded down to the second. Issuance returns
-    /// [`SamlError::Invalid`] when `authn_instant` is later than the moment
-    /// the response is issued, even within the same second, or before year 1.
+    /// [`SamlError::Invalid`] when `authn_instant` is more than 180 seconds
+    /// later than the response `IssueInstant`, both counted in whole seconds,
+    /// or before year 1.
     ///
     /// The assertion has no `AttributeStatement` until [`Self::attributes`]
     /// sets one.

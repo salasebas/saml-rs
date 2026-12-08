@@ -43,7 +43,7 @@ let fresh = idp.respond_sso(
 [Answer with an `SsoAssertion` or an `SsoOutcome`](sso-results-and-identities.md#answer-with-an-ssoassertion-or-an-ssooutcome)
 covers the rest of the move from `Subject` and the `RespondSso` options.
 
-The rules for the time are unchanged. Issuance returns `SamlError::Invalid`
-when the time is later than the moment the response is issued, or before
-year 1. The comparison uses the time before it is rounded down to the second,
-so a time later in the same second as the issuance is also rejected.
+Issuance returns `SamlError::Invalid` when the time is more than 180 seconds
+later than the response `IssueInstant`, both counted in whole seconds, or
+before year 1. In 0.8, issuance rejected any time later than the moment the
+response was issued, even within the same second.

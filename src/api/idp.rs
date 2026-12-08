@@ -324,10 +324,10 @@ impl IdentityProvider {
     /// not an absolute URI reference or does not meet an exact
     /// `RequestedAuthnContext`,
     /// the authentication instant passed to
-    /// [`SsoAssertion::new`](crate::SsoAssertion::new) is later than the
-    /// moment the response is issued, or is before year 1, or the issued
-    /// `Subject` does not strongly match the request's `Subject`, in its
-    /// identifier or its `SubjectConfirmation` (see
+    /// [`SsoAssertion::new`](crate::SsoAssertion::new) is more than 180
+    /// seconds later than the response `IssueInstant`, or is before year 1,
+    /// or the issued `Subject` does not strongly match the request's
+    /// `Subject`, in its identifier or its `SubjectConfirmation` (see
     /// [`RequestedSubject`](crate::RequestedSubject)).
     /// When `NameIDPolicy` requests an `SPNameQualifier`, a specific standard
     /// format requires the issued `NameId` to carry that qualifier. An omitted
@@ -475,11 +475,11 @@ impl IdentityProvider {
     /// [`SsoAssertion::authn_context`](crate::SsoAssertion::authn_context) is
     /// not an absolute URI reference,
     /// the authentication instant passed to
-    /// [`SsoAssertion::new`](crate::SsoAssertion::new) is later than the
-    /// moment the response is issued, or is before year 1, the `NameId` value
-    /// or a qualifier is made only of XML whitespace, the persistent or
-    /// transient `NameId` is longer
-    /// than 256 characters, or an `entity` `NameId` breaks the rules of
+    /// [`SsoAssertion::new`](crate::SsoAssertion::new) is more than 180
+    /// seconds later than the response `IssueInstant`, or is before year 1,
+    /// the `NameId` value or a qualifier is made only of XML whitespace, the
+    /// persistent or transient `NameId` is longer than 256 characters, or an
+    /// `entity` `NameId` breaks the rules of
     /// [`NameId`](crate::NameId).
     ///
     /// # Examples

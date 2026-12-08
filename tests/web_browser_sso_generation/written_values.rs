@@ -322,3 +322,33 @@ fn a_padded_request_id_is_one_id_for_correlation() -> Result<(), Box<dyn std::er
 
     Ok(())
 }
+
+#[test]
+fn an_authentication_time_up_to_180_whole_seconds_ahead_of_issuance_is_written(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ISSUED: &str = "2040-01-01T00:00:00Z";
+    const LIMIT: &str = "2040-01-01T00:03:00Z";
+    let issued_at = SystemTime::UNIX_EPOCH + Duration::from_millis(2_208_988_800_500);
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default(), false)?.with_clock(move || issued_at);
+    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+    let send = |lead: Duration| {
+        idp.initiate_sso(
+            &sp_descriptor,
+            SsoOutcome::Success(SsoAssertion::new(principal(), issued_at + lead)),
+            RespondSso::post(),
+        )
+    };
+
+    let xml = response_xml(&send(Duration::from_millis(180_400))?)?;
+    assert!(xml.contains(&format!("IssueInstant=\"{ISSUED}\"")), "{xml}");
+    assert!(xml.contains(&format!("AuthnInstant=\"{LIMIT}\"")), "{xml}");
+
+    let refused = send(Duration::from_millis(180_500));
+    assert!(
+        matches!(&refused, Err(SamlError::Invalid(message))
+            if message == "AuthnInstant 2040-01-01T00:03:01Z is more than 180 seconds later than the response IssueInstant 2040-01-01T00:00:00Z"),
+        "{refused:?}"
+    );
+    Ok(())
+}
