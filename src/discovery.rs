@@ -1,5 +1,4 @@
 use std::fmt::Write as _;
-use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
@@ -175,11 +174,14 @@ fn common_domain_attribute(common_domain: &str) -> Result<String, SamlError> {
     if !is_ascii_hostname(common_domain) {
         return Err(invalid("common domain must be an ASCII hostname"));
     }
+    if ends_in_a_number(common_domain) {
+        return Err(invalid("common domain must not end in a number"));
+    }
     Ok(format!(".{common_domain}"))
 }
 
 fn is_ascii_hostname(domain: &str) -> bool {
-    if domain.len() > 253 || domain.parse::<Ipv4Addr>().is_ok() {
+    if domain.len() > 253 {
         return false;
     }
     domain.split('.').all(|label| {
@@ -192,6 +194,18 @@ fn is_ascii_hostname(domain: &str) -> bool {
                 .iter()
                 .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
     })
+}
+
+// https://url.spec.whatwg.org/#ends-in-a-number-checker
+fn ends_in_a_number(domain: &str) -> bool {
+    let last_label = domain.rsplit_once('.').map_or(domain, |(_, last)| last);
+    match last_label
+        .strip_prefix("0x")
+        .or_else(|| last_label.strip_prefix("0X"))
+    {
+        Some(hex_digits) => hex_digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => !last_label.is_empty() && last_label.bytes().all(|byte| byte.is_ascii_digit()),
+    }
 }
 
 fn validated_lifetime(
