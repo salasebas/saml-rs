@@ -494,7 +494,7 @@ validate each exchange with one service provider.
 
 | Duty | Level | Section |
 | --- | --- | --- |
-| Call `ServiceProvider::start_slo` once for each identity provider that issued an assertion for the sessions being ended | Mandatory | Profiles §4.4.3.1 |
+| Call `ServiceProvider::start_slo` or `start_async_slo` once for each identity provider that issued an assertion for the sessions being ended, with the `SsoSession::logout_subject` stored for that provider. The exchanges are independent of each other | Mandatory | Profiles §4.4.3.1, Core §3.7 |
 | Start logout with `StartSlo::redirect` or `StartSlo::post` when the principal's user agent is present. A SOAP request bypasses the user agent, and the identity provider then propagates over SOAP | Recommended | Profiles §4.4.3.1 |
 | Reveal as little as possible in `StartSlo::relay_state`, such as an opaque reference to local state, unless the deployment needs no privacy | Recommended | Profiles §4.4.3.1 |
 | Store `SsoSession::issuer` and `SsoSession::logout_subject` when the sign-in is accepted. After `ServiceProvider::receive_slo`, invalidate each stored session for which `matches_sp_session` returns true | Mandatory | Core §3.7.3.1 |
