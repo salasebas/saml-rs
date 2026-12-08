@@ -105,6 +105,12 @@ The fourth covers what no keyword decides.
   the standard, or a resource limit. It is never presented as an OASIS
   requirement.
 
+A schema constraint or a `[Required]` listing makes input invalid but sets no
+level. The level of a rejection comes from the clause that tells the receiver
+what to do with invalid input. Profiles §4.1.4.3 says a service provider SHOULD
+discard an invalid assertion in Web Browser SSO, so that rejection is
+Recommended unless another clause requires it with `MUST`.
+
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.
 
