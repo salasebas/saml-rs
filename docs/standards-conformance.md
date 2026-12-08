@@ -42,6 +42,11 @@ Use the sources in this order:
    python3-saml, simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael.
    Cite the code, test, or documentation at the version you read.
 
+Read local copies: `scripts/fetch-saml-sources` puts the SAML texts in
+`~/.cache/saml-rs/specs`, and each implementation above at its latest release
+tag in `~/.cache/saml-rs/implementations/<name>@<version>`. samael tags no
+releases, so its copy is the default branch, named by commit.
+
 A keyword in the SAML text decides. Where the text is unclear, compare the
 designs and state the count in the pull request, such as "4 of 6 designs
 reject it". Projects whose behaviour on the point comes from the same code or

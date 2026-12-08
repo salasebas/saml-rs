@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Usage: scripts/fetch-saml-sources
+#
+# Downloads the SAML texts into ~/.cache/saml-rs/specs, converting PDFs to
+# text, and clones each implementation that docs/standards-conformance.md
+# compares into ~/.cache/saml-rs/implementations/<name>@<version>, at its
+# latest release tag. samael tags no releases, so its copy is the default
+# branch, named by commit. Prints the path of each source. A later run fetches
+# only what is missing and replaces an implementation that has a newer release.
+set -euo pipefail
+
+if (($#)); then
+  echo "usage: scripts/fetch-saml-sources" >&2
+  exit 2
+fi
+if ! command -v pdftotext >/dev/null; then
+  echo "fetch-saml-sources: needs pdftotext from poppler" >&2
+  exit 1
+fi
+
+cache="$HOME/.cache/saml-rs"
+specs="$cache/specs"
+implementations="$cache/implementations"
+mkdir -p "$specs" "$implementations"
+work=$(mktemp -d "$cache/.work.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+spec() {
+  local url=$1 file=${1##*/} out
+  out="$specs/$file"
+  if [[ $file == *.pdf ]]; then
+    out="$specs/${file%.pdf}.txt"
+  fi
+  if [[ ! -s $out ]]; then
+    curl -fsSL "$url" -o "$work/$file"
+    if [[ $file == *.pdf ]]; then
+      pdftotext -layout "$work/$file" "$work/$file.txt"
+      mv "$work/$file.txt" "$out"
+    else
+      mv "$work/$file" "$out"
+    fi
+  fi
+  echo "$out"
+}
+
+clone() {
+  local name=$1 url=$2 ref=$3 version=$4 dir moved old
+  dir="$implementations/$name@$version"
+  if [[ ! -d $dir ]]; then
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$ref" "$url" "$work/$name@$version"
+    if ! moved=$(mv "$work/$name@$version" "$implementations/" 2>&1) && [[ ! -d $dir ]]; then
+      echo "fetch-saml-sources: $moved" >&2
+      exit 1
+    fi
+  fi
+  for old in "$implementations/$name@"*; do
+    if [[ $old != "$dir" ]]; then
+      rm -rf "$old"
+    fi
+  done
+  echo "$dir"
+}
+
+latest_release() {
+  local name=$1 url=$2 refs tag
+  refs=$(git ls-remote --tags --refs "$url")
+  tag=$(printf '%s\n' "$refs" |
+    awk -F 'refs/tags/' '$2 ~ /^v?[0-9]+(\.[0-9]+)*$/ { version = $2; sub(/^v/, "", version); print version, $2 }' |
+    sort -V | tail -n 1 | cut -d ' ' -f 2)
+  if [[ -z $tag ]]; then
+    echo "fetch-saml-sources: $url has no release tag" >&2
+    exit 1
+  fi
+  clone "$name" "$url" "$tag" "$tag"
+}
+
+default_branch_head() {
+  local name=$1 url=$2 branch commit
+  branch=$(git ls-remote --symref "$url" HEAD | awk '$1 == "ref:" { sub("refs/heads/", "", $2); print $2 }')
+  commit=$(git ls-remote "$url" "refs/heads/$branch" | cut -c 1-12)
+  clone "$name" "$url" "$branch" "$commit"
+}
+
+oasis=https://docs.oasis-open.org/security
+spec "$oasis/saml/v2.0/saml-core-2.0-os.pdf"
+spec "$oasis/saml/v2.0/saml-bindings-2.0-os.pdf"
+spec "$oasis/saml/v2.0/saml-profiles-2.0-os.pdf"
+spec "$oasis/saml/v2.0/saml-metadata-2.0-os.pdf"
+spec "$oasis/saml/v2.0/saml-conformance-2.0-os.pdf"
+spec "$oasis/saml/v2.0/errata05/os/saml-v2.0-errata05-os.pdf"
+spec "$oasis/saml/v2.0/saml-schema-assertion-2.0.xsd"
+spec "$oasis/saml/v2.0/saml-schema-protocol-2.0.xsd"
+spec "$oasis/saml/v2.0/saml-schema-metadata-2.0.xsd"
+spec "$oasis/saml/Post2.0/sstc-saml-binding-simplesign-cs-01.html"
+spec "$oasis/saml/Post2.0/saml-async-slo/v1.0/cs01/saml-async-slo-v1.0-cs01.html"
+spec "$oasis/saml-subject-id-attr/v1.0/cs01/saml-subject-id-attr-v1.0-cs01.html"
+spec https://kantarainitiative.github.io/SAMLprofiles/saml2int.html
+
+shibboleth=https://codeberg.org/Shibboleth
+latest_release java-opensaml "$shibboleth/java-opensaml.git"
+latest_release java-identity-provider "$shibboleth/java-identity-provider.git"
+latest_release cpp-xmltooling "$shibboleth/cpp-xmltooling.git"
+latest_release cpp-opensaml "$shibboleth/cpp-opensaml.git"
+latest_release cpp-sp "$shibboleth/cpp-sp.git"
+latest_release keycloak https://github.com/keycloak/keycloak.git
+latest_release spring-security https://github.com/spring-projects/spring-security.git
+latest_release pysaml2 https://github.com/IdentityPython/pysaml2.git
+latest_release python3-saml https://github.com/SAML-Toolkits/python3-saml.git
+latest_release simplesamlphp-saml2 https://github.com/simplesamlphp/saml2.git
+latest_release crewjam-saml https://github.com/crewjam/saml.git
+latest_release ruby-saml https://github.com/SAML-Toolkits/ruby-saml.git
+default_branch_head samael https://github.com/njaremko/samael.git
