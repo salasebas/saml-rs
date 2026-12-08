@@ -227,11 +227,10 @@ keeps the rule that writes the assertion `ID` as the `SessionIndex`.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Answer a request without an ACS URL, ACS index, or `ProtocolBinding` at the default `AssertionConsumerService`. Fail if that default is unsupported or incompatible with the selected response binding | Mandatory | Core §3.4.1, Profiles §4.1.6, Metadata §2.2.3 | Always |
-| Take that default from the endpoints of the SAML 2.0 service provider role, before filtering by binding | Mandatory | Core §3.4.1, Metadata §2.2.3, §2.4.1, E37 | Always |
+| Answer a request without an ACS URL, ACS index, or `ProtocolBinding` at the default `AssertionConsumerService` for Web Browser SSO | Mandatory | Core §3.4.1, Profiles §4.1.6, Metadata §2.2.3 | Always |
 | Refuse a response binding that differs from the request's `ProtocolBinding` or from the binding of its indexed `AssertionConsumerService`, except for an error `Response` that the identity provider policies send to the default `AssertionConsumerService` | Mandatory | Profiles §4.1.3.5, Core §3.4.1 | Always |
 | Send the response to a request at the chosen `AssertionConsumerService` whether its `Location` is `http` or `https` | Mandatory | Core §3.4.1, Profiles §4.1.3.5 | Always |
-| Deliver an unsolicited response to the default `AssertionConsumerService`. Fail if that default is unsupported or incompatible with the selected response binding | Recommended | Profiles §4.1.5 | Always |
+| Deliver an unsolicited response to the default `AssertionConsumerService` for Web Browser SSO | Recommended | Profiles §4.1.5 | Always |
 
 [Metadata and replay](metadata-and-replay.md#typed-metadata-accessors) keeps
 the rules that choose the default of an indexed set and read `isDefault` as
@@ -364,6 +363,22 @@ shows a local error page when it cannot resolve the requested endpoint.
 | Answer at the default `AssertionConsumerService` of the SP metadata a refused request whose `AssertionConsumerServiceURL`, `ProtocolBinding`, or `AssertionConsumerServiceIndex` cannot be read, one that carries both an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex`, and one whose `Version` is later than `2.0`, whatever its refusal reason. Fail if the default's binding is not the selected one | An unreadable or doubled field names no single location, the content of a request of a later version is not read, and the metadata default is one the service provider controls, so the error never goes to a location that only the request names. | Core §3.4.1, §4.1.3.1, Profiles §4.1.4.1 | Always |
 | Use the current metadata default ACS, ignoring `ProtocolBinding`, for a request that names no endpoint the metadata publishes: an index or `AssertionConsumerServiceURL` that metadata does not publish with the request's `ProtocolBinding`, or only a `ProtocolBinding` that metadata does not publish. Do it only for an error and when the default's binding matches the chosen delivery | Assertions go only to the endpoint the request names. Profiles §4.1.4.1 still requires an error `Response`, and E85 leaves the acceptable location to the identity provider: current metadata authorizes the default, while a location that only the request names is not verified. | Core §3.4.1, Profiles §4.1.4.1, E85 | Always |
 | Answer a request that names only a `ProtocolBinding` at the first SAML 2.0 service provider role that publishes that binding, at the endpoint the `isDefault` rule chooses among that role's endpoints of that binding | The role default can use another binding, and the requested binding must be honored, so the default rule applies to that binding's endpoints. | Core §3.4.1, Profiles §4.1.3.5, Metadata §2.2.3 | Always |
+| Take the default `AssertionConsumerService` for Web Browser SSO from the first SAML 2.0 service provider role that publishes an HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact endpoint, at the endpoint the `isDefault` rule chooses among that role's endpoints of those bindings. Skip endpoints of other bindings, such as PAOS, HTTP-Redirect, SAML 1.1, or an unknown URI | Core §3.4.1 asks for the default "for the profile of use", and Profiles §4.2.6 (E20) lists PAOS endpoints of the ECP profile in the same element. E37 defines the default of the whole sequence and does not say which applies when it belongs to another profile. Profiles §4.1.2 allows only HTTP-POST and HTTP-Artifact for the response, and CS-01 adds HTTP-POST-SimpleSign. | Core §3.4.1, Profiles §4.1.2, §4.1.6, §4.2.6, Metadata §2.2.3, §2.3.2, E20, E37 | Always |
+| Fail when the binding of that default is not the selected response binding | Another endpoint would depart from the default that the service provider marked. | Core §3.4.1, Profiles §4.1.5 | Always |
+
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86)
+resolves the endpoint with OpenSAML 5.3.0, which
+[puts the role's default first](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L304-L309),
+[drops endpoints](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java)
+outside HTTP-POST, HTTP-POST-SimpleSign, and HTTP-Artifact, and takes the
+first that remains. For `[POST isDefault="false", PAOS, POST]` it answers at
+the first POST endpoint, and this crate at the second.
+[SimpleSAMLphp 2.4.13](https://github.com/simplesamlphp/simplesamlphp/blob/v2.4.13/modules/saml/src/IdP/SAML2.php#L198-L296)
+applies the `isDefault` order to the endpoints of the bindings it is
+configured to send, and
+[crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1301-L1354)
+to its HTTP-POST and HTTP-POST-SimpleSign endpoints, across all service
+provider roles.
 
 #### Signing
 
