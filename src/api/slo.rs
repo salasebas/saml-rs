@@ -264,10 +264,10 @@ impl ServiceProvider {
     /// accepts a response over any of those bindings that the local metadata
     /// publishes. A SOAP request accepts only its SOAP response.
     ///
-    /// A present `Destination` must name the local `SingleLogoutService` that
-    /// received the response. For a SOAP response, that is the local SOAP
-    /// `SingleLogoutService` location; a SOAP response without `Destination`
-    /// needs no local SOAP endpoint.
+    /// A present `Destination` on a browser response must name the local
+    /// `SingleLogoutService` that received it. A SOAP response arrives on the
+    /// exchange that sent the request, so its `Destination` is not compared
+    /// and it needs no local SOAP endpoint.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -640,10 +640,10 @@ impl IdentityProvider {
     /// accepts a response over any of those bindings that the local metadata
     /// publishes. A SOAP request accepts only its SOAP response.
     ///
-    /// A present `Destination` must name the local `SingleLogoutService` that
-    /// received the response. For a SOAP response, that is the local SOAP
-    /// `SingleLogoutService` location; a SOAP response without `Destination`
-    /// needs no local SOAP endpoint.
+    /// A present `Destination` on a browser response must name the local
+    /// `SingleLogoutService` that received it. A SOAP response arrives on the
+    /// exchange that sent the request, so its `Destination` is not compared
+    /// and it needs no local SOAP endpoint.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -1006,25 +1006,16 @@ fn finish_slo_impl(
     let binding = logout_response_binding(input.binding(), pending.request_binding())?;
     let relay_state = relay_state_from_input(&input)?;
     ensure_relay_state(pending.relay_state(), relay_state.as_ref())?;
-    let (expected_recipient, unresolved_recipient) = match binding {
-        LogoutBinding::Soap => match logout_recipient_endpoint(
-            local_metadata,
-            LogoutBinding::Soap,
-            EndpointDirection::Request,
-            &validation,
-        ) {
-            Ok(recipient) => (Some(recipient), None),
-            Err(error) => (None, Some(error)),
-        },
-        binding @ (LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign) => (
+    let expected_recipient = match binding {
+        LogoutBinding::Soap => None,
+        binding @ (LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign) => {
             Some(logout_recipient_endpoint(
                 local_metadata,
                 binding,
                 EndpointDirection::Response,
                 &validation,
-            )?),
-            None,
-        ),
+            )?)
+        }
     };
     let receipt = LogoutReceipt::of_input(&input)?;
     let request =
@@ -1041,7 +1032,6 @@ fn finish_slo_impl(
             validation.clock_skew(),
             peer.hmac_secret,
         ),
-        unresolved_recipient,
     )?;
     let response = LogoutResponse::from_flow(&parsed.flow, parsed.status, parsed.status_message)?;
     validation.check_and_store_message_replay(ReplayKey::LogoutResponse(response.id().clone()))?;

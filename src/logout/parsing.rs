@@ -11,7 +11,6 @@ use crate::flow::{
 };
 use crate::metadata::Metadata;
 use crate::model::{ClockSkew, Status, StatusMessage};
-use crate::xml::fields;
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::status::read_status;
 use std::time::SystemTime;
@@ -154,7 +153,6 @@ pub(crate) fn parse_logout_response_at(
     request: &HttpRequest,
     request_id: &str,
     validation: LogoutFlowValidation<'_>,
-    unresolved_recipient: Option<SamlError>,
 ) -> Result<ParsedLogoutResponse, SamlError> {
     if request_id.is_empty() {
         return Err(SamlError::InvalidInResponseTo);
@@ -178,15 +176,6 @@ pub(crate) fn parse_logout_response_at(
         validation.expected_recipient,
         receipt.signed_destination,
     )?;
-    if let Some(error) = unresolved_recipient {
-        if flow
-            .extract
-            .get_str(fields::response::DESTINATION)
-            .is_some()
-        {
-            return Err(error);
-        }
-    }
     let status = read_status(&flow.saml_content, self_setting.xml_limits)
         .and_then(|status| status.clone().require_success().map(|()| status));
     let status_message = correlated_status_message(

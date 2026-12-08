@@ -1794,19 +1794,31 @@ fn typed_facades_reject_signed_logout_response_without_destination_before_replay
 }
 
 #[test]
-fn typed_facades_reject_mismatched_logout_response_destination_before_replay(
+fn typed_facades_reject_a_mismatched_browser_logout_response_destination_before_replay_and_accept_a_soap_one(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
         for receiver_role in LOCAL_SLO_ROLES {
             let mut cache = RecordingReplayCache::default();
-            match finish_custom_logout_response(
-                receiver_role,
+            match (
                 binding,
-                Some("https://wrong.example/slo"),
-                ResponseProtection::Signed,
-                validation_with_cache(&mut cache),
+                finish_custom_logout_response(
+                    receiver_role,
+                    binding,
+                    Some("https://wrong.example/slo"),
+                    ResponseProtection::Signed,
+                    validation_with_cache(&mut cache),
+                ),
             ) {
-                Err(SamlError::DestinationMismatch { expected, actual }) => {
+                (LogoutBinding::Soap, Ok(completed)) => {
+                    assert_eq!(
+                        completed.response().destination().map(EndpointUrl::as_str),
+                        Some("https://wrong.example/slo")
+                    );
+                }
+                (
+                    LogoutBinding::Post | LogoutBinding::Redirect | LogoutBinding::SimpleSign,
+                    Err(SamlError::DestinationMismatch { expected, actual }),
+                ) => {
                     assert_eq!(expected, receiver_role.endpoint(binding));
                     assert_eq!(actual.as_deref(), Some("https://wrong.example/slo"));
                     assert!(cache.seen.is_empty());
@@ -3894,7 +3906,7 @@ fn a_soap_logout_request_without_destination_needs_no_receiving_url(
 }
 
 #[test]
-fn a_soap_requester_without_a_soap_endpoint_checks_only_a_present_destination(
+fn a_soap_requester_without_a_soap_endpoint_accepts_a_present_destination(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(
         SpConfig::builder(
@@ -3965,8 +3977,14 @@ fn a_soap_requester_without_a_soap_endpoint_checks_only_a_present_destination(
         signed_logout_response_input(&responder_error, LogoutBinding::Soap)?,
         validation(),
     ) {
-        Err(SamlError::MissingMetadata(element)) if element == "SingleLogoutService" => Ok(()),
-        other => Err(format!("expected MissingMetadata, got {other:?}").into()),
+        Err(SamlError::StatusNotSuccess { status, .. }) => {
+            assert_eq!(
+                status.top_level().as_uri(),
+                saml_rs::constants::status_code::RESPONDER
+            );
+            Ok(())
+        }
+        other => Err(format!("expected StatusNotSuccess, got {other:?}").into()),
     }
 }
 
