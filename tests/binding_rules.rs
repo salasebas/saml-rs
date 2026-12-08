@@ -17,7 +17,7 @@
 #[path = "common/post_validation.rs"]
 mod post_validation;
 use post_validation::post_validation;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -26,11 +26,12 @@ use saml_rs::{
     AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequest,
     AuthnRequestRefusalReason, AuthnRequestSigningPolicy, AuthnRequestValidationPolicy,
     Credentials, DeliveredArtifact, EntityId, ExtensionElement, FormField, IdentityProvider,
-    IdpConfig, IdpDescriptor, IdpValidationPolicy, Inbound, MessageAuthentication,
-    MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState, ReplayPolicy, RespondSso,
-    SamlError, SamlValidationContext, ServiceProvider, SpConfig, SpConfigBuilder, SpDescriptor,
-    SpValidationPolicy, SsoAssertion, SsoEndpoint, StartSso, X509Credential,
-    MAX_RECEIVED_RELAY_STATE_BYTES, MAX_RELAY_STATE_BYTES,
+    IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound, LogoutSubject,
+    MessageAuthentication, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState,
+    ReplayPolicy, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
+    SloEndpoint, SpConfig, SpConfigBuilder, SpDescriptor, SpValidationPolicy, SsoAssertion,
+    SsoEndpoint, StartSlo, StartSso, X509Credential, MAX_RECEIVED_RELAY_STATE_BYTES,
+    MAX_RELAY_STATE_BYTES,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -40,6 +41,7 @@ const SP_ACS_SIMPLESIGN: &str = "https://sp.example.com/acs/simple-sign";
 const IDP_SSO_POST: &str = "https://idp.example.com/sso/post";
 const IDP_SSO_REDIRECT: &str = "https://idp.example.com/sso/redirect";
 const IDP_SSO_SIMPLESIGN: &str = "https://idp.example.com/sso/simple-sign";
+const IDP_SLO_REDIRECT: &str = "https://idp.example.com/slo/redirect";
 
 const PRIVKEY: &str = include_str!("fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer");
@@ -102,6 +104,7 @@ fn idp_with_redirect_endpoint(
         )
         .sso_endpoint(SsoEndpoint::redirect(redirect_endpoint)?)
         .sso_endpoint(SsoEndpoint::simple_sign(IDP_SSO_SIMPLESIGN)?)
+        .slo_endpoint(SloEndpoint::redirect(IDP_SLO_REDIRECT)?)
         .credentials(credentials())
         .validation(validation)
         .build()?,
@@ -729,6 +732,50 @@ fn typed_simplesign_reads_sig_alg_without_signature_as_unsigned(
     expect_read_as_unsigned(&sp, started.pending.request_id(), || {
         Inbound::simple_sign(without_signature.clone())
     })
+}
+
+#[test]
+fn typed_redirect_logout_request_with_sig_alg_without_signature_is_unsigned(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default())?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let subject =
+        LogoutSubject::new(principal()).with_session_index(SessionIndex::try_new("_session")?);
+    let started = sp.start_slo(&idp_descriptor, subject, StartSlo::redirect())?;
+    let signed = redirect_query(started.outbound.redirect_url()?)?;
+    assert_eq!(
+        query_names(started.outbound.redirect_url()?)?,
+        ["SAMLRequest", "SigAlg", "Signature"]
+    );
+    let without_signature = signed
+        .split('&')
+        .filter(|segment| !segment.starts_with("Signature="))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let mut cache = InMemoryReplayCache::new();
+    let stripped = idp.receive_slo(
+        &sp_descriptor,
+        Inbound::redirect(without_signature),
+        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(&mut cache))
+            .with_replay_retention(Duration::from_secs(300)),
+    );
+    if !matches!(stripped, Err(SamlError::SignatureMissing)) {
+        return Err(format!("expected SignatureMissing, got {stripped:?}").into());
+    }
+
+    let received = idp.receive_slo(
+        &sp_descriptor,
+        Inbound::redirect(signed),
+        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(&mut cache))
+            .with_replay_retention(Duration::from_secs(300)),
+    )?;
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Authenticated
+    );
+    Ok(())
 }
 
 #[test]

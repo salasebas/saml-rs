@@ -28,3 +28,11 @@ In 0.8, a SimpleSign message without `SigAlg` returned
 If your application matched `SamlError::MissingSigAlg` to detect an unsigned
 SimpleSign message, match `SamlError::SignatureMissing` instead, and handle
 `StatusNotSuccess` for an unsigned SSO error response.
+
+An identity provider never gets `SignatureMissing` for an unsigned SimpleSign
+`AuthnRequest`: `receive_sso` returns the request with
+`MessageAuthentication::Unauthenticated`, or, when a signed request is
+required, `SamlError::AuthnRequestRefused` with the reason
+`AuthnRequestRefusalReason::Unsigned`, which
+[Send SAML errors when an SP omits a required request signature](authn-request-refusals.md)
+shows how to answer.
