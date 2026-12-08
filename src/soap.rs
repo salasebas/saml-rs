@@ -372,8 +372,8 @@ impl SoapBodyElement {
     ///
     /// A typed receive operation that verifies a signed payload refuses the
     /// envelope when an element after the `Body` and another element outside
-    /// the `Header`, a second trailing element included, carry the same value
-    /// in attributes whose local name is `ID`, `Id`, `id`, or `AssertionID`.
+    /// the `Header`, a second trailing element included, carry the same
+    /// identifier attribute value.
     pub fn from_envelope(envelope: &str) -> Result<Self, SamlError> {
         let body = read_soap_body(envelope, XmlLimits::default())?;
         Ok(Self {
