@@ -217,6 +217,17 @@ impl SpMetadata {
             .find(|endpoint| endpoint.binding == binding && endpoint.location == location)
     }
 
+    pub(crate) fn publishes_assertion_consumer_service(
+        &self,
+        location: Option<&str>,
+        binding: Option<Binding>,
+    ) -> bool {
+        self.assertion_consumer_service_endpoints().any(|endpoint| {
+            location.is_none_or(|location| endpoint.location == location)
+                && binding.is_none_or(|binding| endpoint.binding == binding)
+        })
+    }
+
     #[cfg(crypto)]
     pub(crate) fn encryption_key_certificates(&self, acs: &AcsMetadataEndpoint) -> &[Vec<String>] {
         self.inner.role_encryption_key_certificates(acs.role)
