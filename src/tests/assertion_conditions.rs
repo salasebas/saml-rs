@@ -1,6 +1,7 @@
 #![cfg(crypto)]
 
 mod condition_content;
+mod exclusive_canonicalization;
 mod in_response_to;
 mod replay;
 mod session_evidence;
