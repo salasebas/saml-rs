@@ -82,6 +82,7 @@ the algorithms that each build verifies and decrypts, and
 | `AuthnContextDecl` by value | Core §2.7.2.2 | [Partial](#authncontextdecl-by-value) |
 | `SessionNotOnOrAfter` | Core §2.7.2, Profiles §4.1.4.3, E26 | Supported |
 | `AttributeStatement` | Core §2.7.3, Profiles §4.1.4.2 | Supported |
+| Statements other than the `AuthnStatement` and the `AttributeStatement` | Core §2.7.1, §2.7.4, Profiles §4.1.4.2, E26 | [Partial](#other-statements) |
 | `Advice` | Core §2.6.1 | Not supported |
 | Check of scoped attribute values after acceptance | Subject Identifier §4.2, saml2int SDP-SP17 | Supported |
 
@@ -208,6 +209,17 @@ passes normalized DOM names to its HTTP-POST message reader.
   an `AuthnContextDecl`, under the content rule below, and
   `AuthnContext::has_declaration` reports it.
 - **Not supported:** no accessor returns the content of the declaration.
+
+### Other statements
+
+- **Supported:** the service provider accepts a bearer assertion that holds
+  an `AuthzDecisionStatement`, or a `Statement` of an extension type, beside
+  its `AuthnStatement`.
+- **Not supported:** no accessor returns such a statement or reports that
+  the assertion holds one. A generic `Statement` whose `xsi:type` names
+  `AuthnStatementType` or `AttributeStatementType` is such a statement too.
+  The service provider does not count it as an `AuthnStatement`, and the
+  session reads no value from it.
 
 ## Rules
 
