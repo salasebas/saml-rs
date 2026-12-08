@@ -341,7 +341,9 @@ impl ServiceProvider {
     /// [`SamlValidationContext::with_recipient_endpoint`]; it must be published
     /// for the pending request's binding, and it can differ from the location
     /// [`PendingAuthnRequest::acs`] asked for. When omitted, the expected URL
-    /// is the requested assertion consumer.
+    /// is the requested assertion consumer. An application whose assertion
+    /// consumers differ in what they grant compares the location of
+    /// [`PendingAuthnRequest::acs`] with its handler's URL itself.
     ///
     /// HTTP-POST requires [`crate::ReplayPolicy::RequireCache`]. After response
     /// parsing and verification, a missing cache returns

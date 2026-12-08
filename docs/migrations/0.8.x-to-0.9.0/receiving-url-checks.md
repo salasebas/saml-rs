@@ -56,7 +56,9 @@ supplied URL, nothing changes.
 With a supplied URL, a present `Destination` and the bearer `Recipient` must
 name that URL. It can be any assertion consumer that the service provider
 publishes for the pending request's binding, including one that the request
-did not ask for. A supplied URL now returns:
+did not ask for. An application whose assertion consumers differ in what they
+grant compares the location of `PendingAuthnRequest::acs` with its handler's
+URL itself. A supplied URL now returns:
 
 - `SamlError::DestinationMismatch` when the response's `Destination` names
   another URL. `expected` is the supplied URL.
