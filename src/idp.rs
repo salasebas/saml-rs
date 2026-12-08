@@ -579,6 +579,8 @@ impl Engine {
     }
 }
 
+const AUTHN_INSTANT_LEAD_TOLERANCE_SECS: i64 = 180;
+
 fn written_authn_instant(
     authenticated: SystemTime,
     window: &IdpIssuanceWindow,
@@ -590,9 +592,10 @@ fn written_authn_instant(
             SamlError::Invalid("AuthnInstant is outside the supported SAML time range".into())
         })?;
     let written = format_saml_utc_date_time(authenticated);
-    if authenticated > window.issued_at {
+    let lead_secs = authenticated.unix_timestamp() - window.issued_at.unix_timestamp();
+    if lead_secs > AUTHN_INSTANT_LEAD_TOLERANCE_SECS {
         return Err(SamlError::Invalid(format!(
-            "AuthnInstant {written} is later than the response IssueInstant {}",
+            "AuthnInstant {written} is more than {AUTHN_INSTANT_LEAD_TOLERANCE_SECS} seconds later than the response IssueInstant {}",
             window.issue_instant
         )));
     }

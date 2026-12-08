@@ -324,7 +324,7 @@ fn typed_sso_response_writes_the_caller_authentication_instant(
     respond(SystemTime::now())?;
     let later = respond(SystemTime::now() + Duration::from_secs(3600));
     assert!(
-        matches!(&later, Err(SamlError::Invalid(message)) if message.contains("later than the response IssueInstant")),
+        matches!(&later, Err(SamlError::Invalid(message)) if message.contains("seconds later than the response IssueInstant")),
         "{later:?}"
     );
 

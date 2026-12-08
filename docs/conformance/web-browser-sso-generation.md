@@ -398,7 +398,7 @@ Code: `src/idp.rs`, `src/model/subject.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a supplied session deadline outside years 1 through 9999 | This is the date range supported by the session time parser. | Core §1.3.3 | `SsoAssertion::session_not_on_or_after` |
-| Reject an authentication time later than the moment the response is issued, compared before rounding to the second | An assertion cannot report an authentication after it was issued. | Core §2.7.2 | `SsoAssertion::new` |
+| Reject an authentication time more than 180 seconds later than the response `IssueInstant`, both counted in whole seconds | Another clock often records the authentication. 180 seconds is the smallest skew E92 calls reasonable, so a receiver that allows it accepts every written time. A later time makes an old session look fresh. | Core §2.7.2, E92 | `SsoAssertion::new` |
 | Reject an `AuthnInstant` before year 1 | The formatter writes a four-digit non-negative year. | Core §1.3.3 | `SsoAssertion::new` |
 | Write the unspecified class as the authentication context when the caller sets none | The schema requires a context, and that class is the Authentication Context class for unspecified means. | Core §2.7.2.2 | `SsoAssertion::authn_context` |
 | When the issued `NameId` has no format, write the first configured NameID format, and omit `Format` when none is configured | The identifier then has the format that the identity provider metadata advertises first and meets a `NameIDPolicy` that requests it, and with no configured format it stays `unspecified`, which an omitted `Format` means. | Core §2.2.2, E60 | `IdpConfigBuilder::name_id_format`, `IdpConfigBuilder::name_id_formats` |
