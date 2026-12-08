@@ -163,8 +163,8 @@ the caller passes a replay cache.
 
 [Browser bindings](browser-bindings.md#application-duties) keeps the other
 duties of an artifact delivery: the HTTP 302 or 303 status of
-`Outbound::redirect_url`, the XHTML form of `Outbound::post_form` with hidden
-controls, no HTTP error status for a SAML failure, safe URL schemes for a
+`Outbound::redirect_url`, the page of `PostForm::to_html_document` or an
+equivalent XHTML form, no HTTP error status for a SAML failure, safe URL schemes for a
 `RelayState`, no sensitive state attached to a `RelayState` without a further
 check, and the integrity of a `RelayState` the application sets.
 

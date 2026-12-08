@@ -32,9 +32,10 @@ pub const MAX_RECEIVED_RELAY_STATE_BYTES: usize = 4096;
 /// [`SamlError::RelayStateNotRepresentable`] for a value with a character
 /// outside the XML `Char` production, such as U+0000, or with a CR or LF
 /// outside a CRLF pair, which HTML form submission sends as CRLF. That
-/// includes a received value the operation must return. Render the form in a
-/// UTF-8 page, and escape tab, CR, and LF as character references so the
-/// parser keeps them.
+/// includes a received value the operation must return.
+/// [`PostForm::to_html_document`](crate::PostForm::to_html_document) writes a
+/// UTF-8 page that escapes tab, CR, and LF as character references so the
+/// parser keeps them. A page you render yourself must do the same.
 ///
 /// # Examples
 ///

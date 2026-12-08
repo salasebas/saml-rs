@@ -2,7 +2,8 @@
 
 `Outbound` holds a message that the identity provider or the service
 provider sends over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign:
-`redirect_url`, `post_form`, and `headers`. `Inbound::redirect`,
+`redirect_url`, `post_form`, and `headers`. `PostForm::to_html_document`
+writes the page of a form. `Inbound::redirect`,
 `Inbound::post`, `Inbound::simple_sign`, and `DeliveredArtifact` read a
 received one, `RelayState` holds the relay state of every browser exchange,
 and `Artifact` decodes the base64 value of an HTTP-Artifact. The flow records
@@ -37,6 +38,7 @@ message only unsigned and builds no HTTP-POST-SimpleSign form, which needs
 | The URL encodings an endpoint supports, in metadata | Bindings §3.4.4 | — | Not supported |
 | HTTP-Redirect signature in `SigAlg` and `Signature` | Bindings §3.4.4.1 | [Partial](#detached-signatures) | [Partial](#detached-signatures) |
 | HTTP-POST message in a form | Bindings §3.5.4 | Supported | Supported |
+| XHTML page that submits a form | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Supported | — |
 | Line-wrapped base64 in a form | Bindings §3.5.4, CS-01 §2.4 | Not supported | Supported |
 | HTTP-POST-SimpleSign message in a form | CS-01 §2.4 | Supported | Supported |
 | SimpleSign signature in `SigAlg` and `Signature` | CS-01 §2.4 to §2.6 | [Partial](#detached-signatures) | [Partial](#detached-signatures) |
@@ -109,6 +111,20 @@ Code: `src/browser/outbound.rs`, `src/binding/signing.rs`, `src/binding/simplesi
 | Put the base64 message in a `SAMLRequest` or `SAMLResponse` field and a present `RelayState` in a `RelayState` field of the same form, with the recipient endpoint as the form action | Mandatory | Bindings §3.5.4, CS-01 §2.4 | Always |
 | To sign a SimpleSign message, sign the raw XML, then `RelayState` when present, then `SigAlg`, and send `SigAlg` and the base64 `Signature` as fields. Leave every XML signature in the message intact | Mandatory | CS-01 §2.4, §2.5, CD-04 §2.5 | Always |
 
+<a id="form-page-rules"></a>
+
+### Sender: `PostForm::to_html_document`
+
+Code: `src/browser/forms.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Write an XHTML document with one form whose `method` is `post`, whose `action` is `PostForm::action`, and that has one control for each `PostForm::fields` entry, in order | Mandatory | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
+| Make each field control hidden | Mandatory | Bindings §3.5.4, §3.6.3.3 | Always |
+| Escape the action and each field name and value for an XHTML attribute, quotes included | Mandatory | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
+| Write a tab, CR, or LF as a character reference, so that a returned `RelayState` arrives unchanged | Mandatory | Bindings §3.5.3, CS-01 §2.3 | Always |
+| Leave out `enctype`, so that a SimpleSign form is sent as `application/x-www-form-urlencoded` | Mandatory | CS-01 §2.4 | Always |
+
 <a id="base64"></a>
 
 ### Receiver: browser binding receive operations
@@ -160,6 +176,17 @@ Code: `src/browser/forms.rs`, `src/browser/outbound.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Refuse to send a `RelayState` in a form when it has a CR or LF outside a CRLF pair, a received one included | HTML form submission sends the character as CRLF, so the receiver would get another value and a SimpleSign signature over the sent value would fail. | Bindings §3.1.1, §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
+
+<a id="form-page-policies"></a>
+
+### Sender: `PostForm::to_html_document`
+
+Code: `src/browser/forms.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Submit the form with one constant script, and show a **Continue** button that submits it when the script does not run | The bindings let the sender choose the technique. A constant script has one Content-Security-Policy hash, `PostForm::AUTO_SUBMIT_SCRIPT_HASH`. When scripting is off or a policy blocks the script, the button keeps the exchange going, where `<noscript>` content would not show under a blocking policy. | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
+| Declare UTF-8 in the document | The browser encodes the submitted fields in the document's encoding, so a non-ASCII `RelayState` arrives as UTF-8 even when the response has no charset. | Bindings §3.5.4, CS-01 §2.4 | Always |
 
 <a id="returning-relaystate-policies"></a>
 
@@ -234,11 +261,7 @@ sends the HTTP response.
 | Duty | Level | Section |
 | --- | --- | --- |
 | Send `Outbound::redirect_url` as the `Location` of an HTTP 302 or 303 response | Mandatory | Bindings §3.4.5, §3.6.5 |
-| Render `Outbound::post_form` as an XHTML document whose form has `method="POST"`, `PostForm::action` as its `action`, and one control for each `PostForm::fields` entry | Mandatory | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 |
-| Make those controls hidden in an HTTP-POST form and in an artifact form | Mandatory | Bindings §3.5.4, §3.6.3.3 |
-| Escape each value for an XHTML attribute, quotes included | Mandatory | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 |
-| Write a tab, CR, or LF in a form value as a character reference, so that a returned `RelayState` arrives unchanged | Mandatory | Bindings §3.5.3, CS-01 §2.3 |
-| Keep the `enctype` of a SimpleSign form as `application/x-www-form-urlencoded`, the HTML default | Mandatory | CS-01 §2.4 |
+| Send `PostForm::to_html_document` as `text/html; charset=utf-8`, or render `Outbound::post_form` in an XHTML document that meets the [`PostForm::to_html_document` rules](#form-page-rules) | Mandatory | Bindings §3.5.3, §3.5.4, §3.6.3.3, CS-01 §2.3, §2.4 |
 | Send `Outbound::headers` with the redirect or the form | Recommended | Bindings §3.4.5.1, §3.5.5.1, §3.6.5.1, CS-01 §2.7.1 |
 | Report no failure in SAML processing with an HTTP error status. Return a SAML response through the browser, or an application page | Mandatory | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
 | When the application refuses a message exchange with a status it passes, give that status the second-level `RequestDenied` code with `Status::with_subordinate` | Recommended | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
