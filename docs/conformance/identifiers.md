@@ -134,7 +134,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Reject an accepted `<Attribute>` without an unqualified `Name` | Mandatory | `AttributeType` | Always |
+| Reject an accepted `<Attribute>` without an unqualified `Name` | Recommended | `AttributeType`, Profiles §4.1.4.3, E26 | Always |
 | Read a received `NameFormat` with XML Schema whitespace collapse, and the `Name` as sent | Mandatory | `AttributeType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |

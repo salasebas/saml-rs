@@ -74,12 +74,18 @@ The levels follow the RFC 2119 keywords, as Conformance §1.2 applies them:
   requirement.
 
 A schema constraint or a `[Required]` listing makes input invalid but sets no
-level. The level of a rejection comes from the clause that tells the receiver
-what to do with invalid input; when no clause does, report the level as an open
-question. In Web Browser SSO, Profiles §4.1.4.3 requires the service provider
-to verify signatures and the bearer `Recipient`, `NotOnOrAfter`, and
-`InResponseTo`, so those rejections are Mandatory. It says an assertion invalid
-in other respects SHOULD be discarded, so that rejection is Recommended.
+level. The level of a rejection comes from the clause that names the check or
+tells the receiver what to do with invalid input. When no clause does, report
+the level as an open question.
+
+In Web Browser SSO, a check that a clause names with `MUST` makes the service
+provider's rejection of the assertion it relies on Mandatory. These checks
+include the signature (Profiles §4.1.4.3, Core §2.3.3), the bearer `Recipient`,
+`NotOnOrAfter`, and `InResponseTo` (Profiles §4.1.4.3, E26), the `Conditions`
+(Core §2.5.1.1), and replay (Profiles §4.1.4.5). The `MUST` in Profiles
+§4.1.4.3 to verify that the assertion is "valid in other respects" names no
+check. A defect that only a schema type or a `[Required]` listing states takes
+the level of "SHOULD be discarded" in Profiles §4.1.4.3: Recommended.
 
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.
