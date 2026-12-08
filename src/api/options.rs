@@ -15,6 +15,7 @@ pub struct StartSso {
     pub(super) relay_state: Option<RelayState>,
     pub(super) force_authn: Option<ForceAuthn>,
     pub(super) acs_index: Option<u16>,
+    pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
     pub(super) sp_name_qualifier: Option<EntityId>,
@@ -55,6 +56,7 @@ impl StartSso {
             relay_state: None,
             force_authn: None,
             acs_index: None,
+            attribute_consuming_service_index: None,
             passive: None,
             provider_name: None,
             sp_name_qualifier: None,
@@ -179,6 +181,28 @@ impl StartSso {
     /// Set the `AssertionConsumerServiceIndex` of the AuthnRequest.
     pub fn acs_index(mut self, acs_index: u16) -> Self {
         self.acs_index = Some(acs_index);
+        self
+    }
+
+    /// Set the `AttributeConsumingServiceIndex` of the AuthnRequest. Omitted
+    /// by default.
+    ///
+    /// The identity provider needs a trusted means to map the index to the
+    /// attributes the service provider requests (Core §3.4.1). The means
+    /// SAML defines is an `<AttributeConsumingService>` with that index in
+    /// the service provider metadata it trusts (Metadata §2.4.4.1). The
+    /// crate's metadata generation writes none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::StartSso;
+    ///
+    /// let options = StartSso::post().attribute_consuming_service_index(2);
+    /// # let _ = options;
+    /// ```
+    pub fn attribute_consuming_service_index(mut self, index: u16) -> Self {
+        self.attribute_consuming_service_index = Some(index);
         self
     }
 

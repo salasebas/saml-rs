@@ -165,6 +165,7 @@ impl Engine {
             protocol_binding: protocol_binding.as_deref(),
             assertion_consumer_service_url: acs_url.as_deref(),
             assertion_consumer_service_index: options.assertion_consumer_service_index,
+            attribute_consuming_service_index: preferences.attribute_consuming_service_index,
             is_passive: preferences.is_passive,
             provider_name: preferences.provider_name,
             requested_authn_context: preferences.requested_authn_context,

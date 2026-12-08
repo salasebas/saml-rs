@@ -590,6 +590,17 @@ fn typed_builder_authn_request_options_render_force_authn_and_acs_index(
     assert!(xml.contains("AssertionConsumerServiceIndex=\"1\""));
     assert!(!xml.contains("AssertionConsumerServiceURL="));
     assert!(!xml.contains("ProtocolBinding="));
+    assert!(!xml.contains("AttributeConsumingServiceIndex="));
+
+    let xml = authn_request_xml(
+        &sp.start_sso(
+            &idp_descriptor,
+            StartSso::post().attribute_consuming_service_index(0),
+        )?
+        .outbound,
+    )?;
+    assert!(xml.contains("AttributeConsumingServiceIndex=\"0\""));
+    assert!(xml.contains("AssertionConsumerServiceURL="));
     Ok(())
 }
 

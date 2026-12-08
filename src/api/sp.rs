@@ -304,6 +304,7 @@ impl ServiceProvider {
                 is_passive: options.passive.map(super::IsPassive::as_bool),
                 provider_name: options.provider_name.as_deref(),
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
+                attribute_consuming_service_index: options.attribute_consuming_service_index,
                 requested_authn_context: options.requested_authn_context.as_ref(),
                 extensions: &options.extensions,
             },

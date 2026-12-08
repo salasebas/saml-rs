@@ -12,6 +12,7 @@ pub(crate) struct AuthnRequestPreferences<'a> {
     pub(crate) is_passive: Option<bool>,
     pub(crate) provider_name: Option<&'a str>,
     pub(crate) sp_name_qualifier: Option<&'a str>,
+    pub(crate) attribute_consuming_service_index: Option<u16>,
     pub(crate) requested_authn_context: Option<&'a RequestedAuthnContext>,
     pub(crate) extensions: &'a [ExtensionElement],
 }
@@ -60,6 +61,7 @@ pub(super) struct AuthnRequestXml<'a> {
     pub(super) protocol_binding: Option<&'a str>,
     pub(super) assertion_consumer_service_url: Option<&'a str>,
     pub(super) assertion_consumer_service_index: Option<u16>,
+    pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) is_passive: Option<bool>,
     pub(super) provider_name: Option<&'a str>,
     pub(super) requested_authn_context: Option<&'a RequestedAuthnContext>,
@@ -80,6 +82,9 @@ pub(super) fn render_default_authn_request_xml(
         .map(|value| if value { "true" } else { "false" });
     let assertion_consumer_service_index = input
         .assertion_consumer_service_index
+        .map(|value| value.to_string());
+    let attribute_consuming_service_index = input
+        .attribute_consuming_service_index
         .map(|value| value.to_string());
     let allow_create = (!is_name_id_format(input.name_id_format, name_id_format::TRANSIENT))
         .then_some(if input.allow_create { "true" } else { "false" });
@@ -126,6 +131,12 @@ pub(super) fn render_default_authn_request_xml(
         attrs.push((
             "AssertionConsumerServiceIndex",
             assertion_consumer_service_index,
+        ));
+    }
+    if let Some(attribute_consuming_service_index) = attribute_consuming_service_index.as_deref() {
+        attrs.push((
+            "AttributeConsumingServiceIndex",
+            attribute_consuming_service_index,
         ));
     }
 
