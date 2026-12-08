@@ -351,6 +351,38 @@ fn writer_keeps_valid_history_and_omits_invalid_entity_ids(
 }
 
 #[test]
+fn writer_skips_unreadable_existing_entries_and_keeps_the_rest(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ARCHIVE: &str = "dXJuOmV4YW1wbGU6YXJjaGl2ZS1pZHA%3D";
+    const OTHER: &str = "aHR0cHM6Ly9vdGhlci5leGFtcGxlLm5ldC9tZXRhZGF0YQ%3D%3D";
+    let kept = format!("{ARCHIVE}%20{OTHER}%20{IDP_ENTITY_COOKIE_VALUE}");
+
+    let cases = [
+        (format!("{ARCHIVE}%20%20{OTHER}"), &kept),
+        (format!("{ARCHIVE}%20not-valid%20{OTHER}"), &kept),
+        (format!("{ARCHIVE}%20%ZZ%20{OTHER}"), &kept),
+        (
+            format!("{ARCHIVE}%20%{OTHER}"),
+            &format!("{ARCHIVE}%20{IDP_ENTITY_COOKIE_VALUE}"),
+        ),
+        (format!("{ARCHIVE}%20{OTHER}%20%2"), &kept),
+        (format!("{ARCHIVE}%20%FF%20{OTHER}"), &kept),
+        (format!("{ARCHIVE}%20\u{e9}%20{OTHER}"), &kept),
+        (format!("{ARCHIVE}+not-valid+{OTHER}"), &kept),
+    ];
+    for (existing, expected) in cases {
+        let cookie = remember(
+            IDP_ENTITY_ID,
+            "example.org",
+            CommonDomainCookieLifetime::Session,
+            Some(&existing),
+        )?;
+        assert_eq!(cookie.value(), expected.as_str(), "existing {existing:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn writer_filters_existing_entity_ids_above_1024_characters(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let prefix = "https://archive.example/";
@@ -491,42 +523,6 @@ fn discovery_cookie_rejects_input_that_cannot_be_written() -> Result<(), Box<dyn
     assert!(longest
         .set_cookie_header()
         .ends_with("; Max-Age=2147483647"));
-    assert_invalid(
-        remember(
-            IDP_ENTITY_ID,
-            "example.org",
-            CommonDomainCookieLifetime::Session,
-            Some("%"),
-        ),
-        "truncated percent escape",
-    )?;
-    assert_invalid(
-        remember(
-            IDP_ENTITY_ID,
-            "example.org",
-            CommonDomainCookieLifetime::Session,
-            Some("%ZZ"),
-        ),
-        "not hexadecimal",
-    )?;
-    assert_invalid(
-        remember(
-            IDP_ENTITY_ID,
-            "example.org",
-            CommonDomainCookieLifetime::Session,
-            Some("%20"),
-        ),
-        "empty entry",
-    )?;
-    assert_invalid(
-        remember(
-            IDP_ENTITY_ID,
-            "example.org",
-            CommonDomainCookieLifetime::Session,
-            Some("not-valid"),
-        ),
-        "not base64",
-    )?;
     assert_invalid(
         remember(
             IDP_ENTITY_ID,
