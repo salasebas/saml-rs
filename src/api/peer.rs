@@ -6,12 +6,11 @@ use crate::browser::{
 use crate::config::{EntityId, HmacSecret, IdpDescriptor, SpDescriptor};
 use crate::constants::{url_params, Binding};
 use crate::idp;
-use crate::metadata::{DefaultMarking, Metadata, RoleLocation};
-use crate::model::{is_https, RelayState};
+use crate::metadata::{DefaultMarking, Metadata};
+use crate::model::RelayState;
 use crate::sp;
 use std::time::SystemTime;
 
-use super::options::PeerEndpointTransport;
 use super::SamlError;
 
 pub(super) fn idp_engine_at(
@@ -146,42 +145,6 @@ pub(super) fn ensure_entity_id(expected: &EntityId, actual: &EntityId) -> Result
         expected.as_str(),
         Some(actual.as_str()),
     ))
-}
-
-pub(super) fn peer_endpoint_for_transport(
-    endpoints: Vec<RoleLocation>,
-    transport: PeerEndpointTransport,
-    profile: &str,
-    service: &str,
-) -> Result<RoleLocation, SamlError> {
-    let first_https = endpoints
-        .iter()
-        .position(|endpoint| is_https(&endpoint.location));
-    let chosen = match (transport, first_https) {
-        (PeerEndpointTransport::PreferHttps | PeerEndpointTransport::RequireHttps, Some(index)) => {
-            index
-        }
-        (PeerEndpointTransport::PreferHttps, None) => 0,
-        (PeerEndpointTransport::RequireHttps, None) => {
-            return Err(match endpoints.first() {
-                Some(endpoint) => not_https_error(&endpoint.location, profile, service),
-                None => SamlError::MissingMetadata(service.into()),
-            });
-        }
-    };
-    endpoints
-        .into_iter()
-        .nth(chosen)
-        .ok_or_else(|| SamlError::MissingMetadata(service.into()))
-}
-
-fn not_https_error(endpoint: &str, profile: &str, service: &str) -> SamlError {
-    match url::Url::parse(endpoint) {
-        Ok(_) => SamlError::ProtocolProfile(format!(
-            "{profile} sends the user agent only to an https {service} when require_https is selected"
-        )),
-        Err(error) => SamlError::Invalid(format!("{service} location is not a URL: {error}")),
-    }
 }
 
 pub(super) fn ensure_sso_response_binding(

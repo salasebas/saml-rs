@@ -11,19 +11,16 @@ use crate::logout::{
 };
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
-    IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse, LogoutSubject, Received,
-    RefusedLogoutRequest, RelayState, ReplayKey, SamlInstant, SamlValidationContext, SessionIndex,
-    Status,
+    choose_peer_endpoint, IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse,
+    LogoutSubject, PeerEndpointTransport, Received, RefusedLogoutRequest, RelayState, ReplayKey,
+    SamlInstant, SamlValidationContext, SessionIndex, Status,
 };
 use crate::xml::fields;
 use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::OutboundNameIdQualifiers;
 use std::time::SystemTime;
 
-use super::options::PeerEndpointTransport;
-use super::peer::{
-    ensure_entity_id, ensure_relay_state, peer_endpoint_for_transport, relay_state_from_input, Peer,
-};
+use super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input, Peer};
 use super::{IdentityProvider, RespondSlo, SamlError, ServiceProvider, StartSlo};
 
 impl ServiceProvider {
@@ -1064,8 +1061,9 @@ fn peer_logout_endpoint(
             .next()
             .ok_or_else(|| SamlError::MissingMetadata("SingleLogoutService".into())),
         LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {
-            peer_endpoint_for_transport(
+            choose_peer_endpoint(
                 endpoints,
+                |endpoint| endpoint.location.as_str(),
                 transport,
                 "Single Logout",
                 "SingleLogoutService",

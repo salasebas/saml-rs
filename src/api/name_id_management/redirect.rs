@@ -7,7 +7,8 @@ use crate::entity::{generate_id, EntitySetting};
 use crate::flow::MessageAuthentication;
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
-    MessageId, NameId, Received, RelayState, ReplayKey, SamlValidationContext, Status,
+    choose_peer_endpoint, MessageId, NameId, PeerEndpointTransport, Received, RelayState,
+    ReplayKey, SamlValidationContext, Status,
 };
 use crate::name_id_management::redirect::{
     create_request, create_response, parse_request, parse_response, request_from_flow,
@@ -20,10 +21,7 @@ use crate::name_id_management::{
 };
 use std::time::SystemTime;
 
-use super::super::options::PeerEndpointTransport;
-use super::super::peer::{
-    ensure_entity_id, ensure_relay_state, peer_endpoint_for_transport, relay_state_from_input, Peer,
-};
+use super::super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input, Peer};
 use super::super::{
     IdentityProvider, ReceiveNameIdManagement, RespondNameIdManagement, SamlError, ServiceProvider,
     StartNameIdManagement,
@@ -734,8 +732,9 @@ fn peer_destination(
     let endpoints = peer
         .metadata
         .manage_name_id_services(Binding::from(NameIdManagementBinding::Redirect), direction);
-    peer_endpoint_for_transport(
+    choose_peer_endpoint(
         endpoints,
+        |endpoint| endpoint.location.as_str(),
         transport,
         "name identifier management",
         "ManageNameIDService",

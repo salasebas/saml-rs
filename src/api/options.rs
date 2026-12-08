@@ -1,7 +1,7 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
 use crate::idp::ResponseMessageSignature;
-use crate::model::{ExtensionElement, RelayState, RequestedAuthnContext};
+use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
 
 pub use crate::model::{ForceAuthn, IsPassive};
 
@@ -21,6 +21,7 @@ pub struct StartSso {
     pub(super) requested_authn_context: Option<RequestedAuthnContext>,
     pub(super) require_exact_authn_context: bool,
     pub(super) extensions: Vec<ExtensionElement>,
+    pub(super) transport: PeerEndpointTransport,
 }
 
 impl StartSso {
@@ -60,7 +61,20 @@ impl StartSso {
             requested_authn_context: None,
             require_exact_authn_context: false,
             extensions: Vec::new(),
+            transport: PeerEndpointTransport::default(),
         }
+    }
+
+    /// Refuse to send the AuthnRequest to an `http` endpoint.
+    ///
+    /// By default the request goes to the identity provider's first
+    /// `SingleSignOnService` for the binding with an `https` `Location`, and
+    /// to the first one when none is `https`. With this option,
+    /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
+    /// returns an error instead of using an `http` endpoint.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
+        self
     }
 
     /// Set the expected SAML Response binding.
@@ -361,13 +375,6 @@ impl<Delivery> RespondSso<Delivery> {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum PeerEndpointTransport {
-    #[default]
-    PreferHttps,
-    RequireHttps,
 }
 
 /// Options for issuing a signed LogoutRequest. A service provider must

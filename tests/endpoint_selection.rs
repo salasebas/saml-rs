@@ -577,9 +577,10 @@ const THIRD_IDP_SSO: &str = "https://idp.example.com/sso/third";
 fn started_sso_destination(
     sp: &ServiceProvider,
     idp: &IdentityProvider,
+    options: StartSso,
 ) -> Result<(String, String), Box<dyn std::error::Error>> {
     let (_, idp_descriptor) = descriptors(sp, idp)?;
-    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let started = sp.start_sso(&idp_descriptor, options)?;
     let form = started.outbound.post_form()?;
     let request = form.value("SAMLRequest").ok_or("missing SAMLRequest")?;
     let xml = String::from_utf8(STANDARD.decode(request)?)?;
@@ -591,27 +592,35 @@ fn start_sso_prefers_a_later_https_sso_endpoint_to_an_earlier_http_one(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with_default_acs()?;
     let idp = idp_with_sso(PLAIN_IDP_SSO, &[IDP_SSO_SECOND, THIRD_IDP_SSO])?;
-    let (action, xml) = started_sso_destination(&sp, &idp)?;
-    assert_eq!(action, IDP_SSO_SECOND);
-    assert!(
-        xml.contains(&format!(r#"Destination="{IDP_SSO_SECOND}""#)),
-        "{xml}"
-    );
+    for options in [StartSso::post(), StartSso::post().require_https()] {
+        let (action, xml) = started_sso_destination(&sp, &idp, options)?;
+        assert_eq!(action, IDP_SSO_SECOND);
+        assert!(
+            xml.contains(&format!(r#"Destination="{IDP_SSO_SECOND}""#)),
+            "{xml}"
+        );
+    }
     Ok(())
 }
 
 #[test]
-fn start_sso_sends_to_an_http_sso_endpoint_when_none_is_https(
+fn start_sso_sends_to_an_http_sso_endpoint_when_none_is_https_unless_https_is_required(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with_default_acs()?;
     let idp = idp_with_sso(PLAIN_IDP_SSO, &[SECOND_PLAIN_IDP_SSO])?;
-    let (action, xml) = started_sso_destination(&sp, &idp)?;
+    let (action, xml) = started_sso_destination(&sp, &idp, StartSso::post())?;
     assert_eq!(action, PLAIN_IDP_SSO);
     assert!(
         xml.contains(&format!(r#"Destination="{PLAIN_IDP_SSO}""#)),
         "{xml}"
     );
-    Ok(())
+    match started_sso_destination(&sp, &idp, StartSso::post().require_https()) {
+        Err(error) => match error.downcast_ref::<SamlError>() {
+            Some(SamlError::ProtocolProfile(message)) if message.contains("https") => Ok(()),
+            other => Err(format!("expected an https rejection, got {other:?}").into()),
+        },
+        Ok(other) => Err(format!("expected an https rejection, got {other:?}").into()),
+    }
 }
 
 #[test]
