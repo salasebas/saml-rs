@@ -343,6 +343,8 @@ Code: `src/api/name_id_management.rs`, `src/logout/creation.rs`
 | --- | --- | --- | --- |
 | Reject a `RelayState` | The SOAP binding has no place to carry `RelayState`, so it is rejected rather than dropped. | Bindings §3.2, §3.4.3 | `StartNameIdManagement::relay_state` |
 
+<a id="received-request-policies"></a>
+
 ### Identity provider and service provider: `receive_name_id_management`, `receive_name_id_management_redirect`
 
 Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/model/validation.rs`, `src/xml/protocol_element.rs`

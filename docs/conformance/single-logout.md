@@ -349,7 +349,7 @@ apply.
 | Use the `text/xml` media type for a SOAP entity body. The crate sends `charset=utf-8` | Mandatory | SOAP 1.1 §6 | `SoapRequest::headers`, `SoapResponse::headers` |
 | Send `Cache-Control: no-cache, no-store` and `Pragma: no-cache` on the request | Recommended | Bindings §3.2.3.2 | `SoapRequest::headers` |
 | Send `Cache-Control: no-cache, no-store, must-revalidate, private` and `Pragma: no-cache` on the response | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers` |
-| Report a SAML-domain error as a `LogoutResponse` status, not a SOAP fault | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | `respond_slo` `status` |
+| Report a SAML-domain error as a `LogoutResponse` status, not a SOAP fault | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | `respond_slo` `status`, `respond_slo_refusal` |
 
 The deployment owns the connection, TLS, and HTTP authentication of the SOAP
 exchange, as [SOAP and URI security models](idp-sp-operational-modes.md#soap-and-uri-security-models)
@@ -409,6 +409,7 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 | --- | --- | --- | --- |
 | Reject a `LogoutResponse` `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | `finish_slo` |
 | Over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, return an error and no refusal for an authenticated `LogoutRequest` without `ID` | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | `receive_slo` |
+| Return an error, with no `LogoutResponse`, for an authenticated request with an empty `SessionIndex`, or whose decrypted `EncryptedID` is not one `NameID` or `BaseID` | Reason not recorded. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `receive_slo` |
 | Accept an `IssueInstant` with a leap second | Core §1.3.3 forbids only writing one, `xs:dateTime` admits second 60, and no logout check compares `IssueInstant` with the clock, so a message from a peer whose clock wrote a leap second still completes the exchange. | Core §1.3.3, XML Schema Part 2 §D.1 | Always |
 | Reject a `LogoutRequest` `NotOnOrAfter` the runtime clock cannot represent, a leap second included | The expiration check fails closed on a value it cannot compare. | Core §1.3.3, §3.7.1 | Always |
 | Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
@@ -460,6 +461,10 @@ Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/flow.rs`, `src/model/logo
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` that is not from the peer, or that the `SoapChannel` does not authenticate and whose signature is missing or does not verify | Only an authenticated request identifies the requester that Profiles §4.4.3.4 and §4.4.3.5 have the responder answer. | Profiles §4.4.3.4, §4.4.3.5, §4.4.4.1 | `Inbound::soap` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` whose present signature does not verify, on a `SoapChannel` that attests mutual authentication and integrity | Reason not recorded. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `Inbound::soap` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` that is misaddressed or at or after its skew-adjusted `NotOnOrAfter` | Core §3.2.1 discards a misaddressed request, and Core §3.7.1 lets the recipient discard an expired one. | Core §3.2.1, §3.7.1 | `Inbound::soap` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` whose `ID` is stored | The first copy of a repeated request was already answered. | Core §3.2.1 | `ReplayPolicy::RequireCache` |
 | Accept a present `LogoutResponse` `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
 | Refuse a `LogoutResponse` `Destination` that is not an absolute HTTP(S) URL | The completed `LogoutResponse` then never drops a `Destination` that its `EndpointUrl` accessor cannot hold. | Core §3.2.2 | Always |
 

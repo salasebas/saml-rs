@@ -225,7 +225,11 @@ These rows cover `answer_artifact_resolve`, `receive_slo` with
 | Require no header entry to process the SAML message | Mandatory | Bindings §3.2.2.2 | Always |
 | Process the request independently of the `SOAPAction` value | Mandatory | Bindings §3.2.3 | Always |
 | Process the SAML message without any HTTP request header. The receive operations take none | Mandatory | Bindings §3.2.3.1 | Always |
-| Return a SAML-domain error as a status in a SAML response, not as a SOAP fault | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | Always |
+| Report a SAML-domain error in a request that the operation answers as a status in a SAML response, not as a SOAP fault | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | `AnsweredArtifact::response`, `NameIdManagementReceipt::Refused`, `respond_name_id_management`, `respond_slo`, `respond_slo_refusal` |
+
+The [logout](single-logout.md#soap-binding-policies) and
+[name identifier management](name-id-management.md#received-request-policies)
+policies record the requests that get an error and no SAML response.
 
 ### SOAP requester: `ArtifactResolution::finish`, `StartedNameIdManagement::finish`, `finish_slo`
 
@@ -374,7 +378,8 @@ describes.
 | POST `SoapRequest::envelope` with `SoapRequest::headers` to `SoapRequest::endpoint`, and pass the body of the HTTP response to `ArtifactResolution::finish` | Mandatory | Profiles §5.3.1, Bindings §3.2.3 |
 | Pass `SoapChannel` only the protection that the TLS and HTTP authentication of the exchange established | Mandatory | Profiles §4.1.4.4, §5.3.2, §5.4.2 |
 | Send `AnsweredArtifact::response` as the HTTP 200 body with `SoapResponse::headers`, also when it withholds the message, reports an error status, or follows a store failure | Recommended | Bindings §3.2.3.3, E19 |
-| Answer a SOAP processing failure with a `SoapFault::new` envelope, `SoapFault::headers`, and HTTP 500. Pass the fault code of `SamlError::SoapEnvelope`, or for another error `Client` or `Server` as the `SoapFault` rustdoc describes | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 |
+| Answer `SamlError::SoapEnvelope` for a received SOAP request with a `SoapFault::new` envelope of its `fault` code, `SoapFault::headers`, and HTTP 500 | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 |
+| Answer another error for a received SOAP request, other than `SamlError::SoapChannelProtection` and `SamlError::LogoutRequestRefused`, with a `Client` or `Server` `SoapFault::new` envelope as the `SoapFault` rustdoc describes, `SoapFault::headers`, and HTTP 500 | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19, SOAP 1.1 §6.2 |
 | Answer HTTP 403 Forbidden when a receive operation refuses the channel with `SamlError::SoapChannelProtection` | Recommended | Bindings §3.2.3.3 |
 | Add no validator, such as `Last-Modified` or `ETag`, to a SOAP response | Recommended | Bindings §3.2.3.2 |
 | Send the responder no SOAP fault or other error message after `ArtifactResolution::finish`, `StartedNameIdManagement::finish`, or `finish_slo` reads its SAML response | Mandatory | Bindings §3.2.2.1 |
