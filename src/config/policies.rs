@@ -151,8 +151,12 @@ pub enum AuthnRequestSigningPolicy {
     /// HMAC algorithm. A build without a crypto provider returns
     /// [`crate::SamlError::Unsupported`].
     SignWhenIdpWants,
-    /// Send unsigned AuthnRequests unless the IdP advertises `WantAuthnRequestsSigned`.
-    /// In that case, request creation returns [`crate::SamlError::AuthnRequestSigningRequired`].
+    /// Send unsigned AuthnRequests, whatever `WantAuthnRequestsSigned` says in
+    /// the identity provider's metadata.
+    ///
+    /// An identity provider that sets the flag can refuse the unsigned
+    /// request. Use [`Self::SignWhenIdpWants`] to sign for such an identity
+    /// provider.
     #[default]
     DoNotSign,
 }

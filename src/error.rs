@@ -640,10 +640,6 @@ pub enum SamlError {
         /// Data for a correlated SAML error response.
         refusal: Box<RefusedAuthnRequest>,
     },
-    /// The identity provider's metadata sets `WantAuthnRequestsSigned`, and
-    /// this service provider does not sign its `AuthnRequest`.
-    #[error("identity provider requires signed AuthnRequests and this service provider does not sign them")]
-    AuthnRequestSigningRequired,
     /// Signature verification failed for a semantic SAML validation reason.
     #[error("signature verification failed: {reason}")]
     #[non_exhaustive]

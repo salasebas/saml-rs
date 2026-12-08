@@ -302,17 +302,6 @@ fn flow_conformance_signing_sp_without_idp_requirement_simplesign(
 ) -> Result<(), Box<dyn std::error::Error>> {
     signing_sp_against_idp_without_requirement(Binding::SimpleSign)
 }
-#[test]
-fn flow_conformance_unsigned_sp_against_requiring_idp() -> Result<(), Box<dyn std::error::Error>> {
-    match sp(false, false)?.create_login_request(
-        &idp(true)?,
-        Binding::Redirect,
-        &LoginRequestOptions::default(),
-    ) {
-        Err(SamlError::AuthnRequestSigningRequired) => Ok(()),
-        other => Err(format!("expected conflict, got {other:?}").into()),
-    }
-}
 
 fn detached_signature_rejects_mismatched_login_request(
     binding: Binding,

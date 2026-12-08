@@ -64,7 +64,7 @@ outcome. A refused step also logs the `SamlError` it returned:
 ```text
 INFO operation="start_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="sent"
 INFO operation="finish_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="signed_in" issuer="http://127.0.0.1:8080/realms/saml-rs" assertion_id="ID_c14bcc9b-5952-4f62-a8c4-d5d8735e3488"
-WARN operation="start_sso" outcome="error" error=AuthnRequestSigningRequired
+WARN operation="start_sso" outcome="error" error=MissingMetadata("SingleSignOnService")
 WARN operation="finish_sso" outcome="bad_request" reason="the pending-login cookie is missing or differs from RelayState"
 ```
 

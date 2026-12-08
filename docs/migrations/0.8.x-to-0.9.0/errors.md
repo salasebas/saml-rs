@@ -204,7 +204,6 @@ the variant in the right column:
 | `Invalid` when several receiving endpoints are published and none is selected | `RecipientEndpointAmbiguous` |
 | `Invalid` with `ERR_AMBIGUOUS_FLOW_INPUT`, `ambiguous form field`, `ambiguous Redirect field {name}`, `ambiguous SAMLart`, or `ambiguous RelayState` | `DuplicateBindingParameter { name, .. }` |
 | `Invalid` with `missing form field {name}`, `missing Redirect field {name}`, or `missing SAMLart` | `MissingBindingParameter { name, .. }` |
-| `Invalid` with `ERR_METADATA_CONFLICT_REQUEST_SIGNED_FLAG` | `AuthnRequestSigningRequired` |
 | `Xml` for elements nested deeper than 65,535 levels, with `XmlLimits::max_depth` above 65,535 | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 65,535 |
 | `Crypto` from signature verification, or `Xml` from encryption or decryption, for elements nested deeper than 128 levels | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 128 |
 | `Xml` with `ERR_EMPTY_ASSERTION` | `AssertionMissing` |
