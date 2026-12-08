@@ -152,6 +152,11 @@ impl DataEncryptionAlgorithm {
 /// Custom URI values are forwarded to the configured crypto backend and can
 /// still fail at runtime when unsupported by that backend.
 ///
+/// The encrypter writes `ds:DigestMethod` under the key's `EncryptionMethod`
+/// for both RSA-OAEP URIs, as XML Encryption 1.1 §5.5.2 recommends, also for
+/// a [`Self::Custom`] RSA-OAEP URI. Without selected parameters it names
+/// SHA-1, the digest that URI implies.
+///
 /// [`Default`](Default::default) is [`Self::RsaOaepMgf1p`]. With
 /// `crypto-fips` it is [`Self::RsaOaep`] with [`DigestAlgorithm::Sha256`]
 /// and [`MaskGenerationFunction::Mgf1Sha256`].

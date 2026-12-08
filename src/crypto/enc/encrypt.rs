@@ -6,7 +6,7 @@ use super::{
 };
 use crate::binding::xml_escape;
 use crate::config::AssertionElementEncryption;
-use crate::constants::namespace;
+use crate::constants::{digest_algorithm, key_encryption_algorithm, namespace};
 use crate::crypto::document::parse_document;
 use crate::crypto::keys::load_entity_certificate;
 use crate::entity::EntitySetting;
@@ -31,10 +31,7 @@ impl<'a> KeyTransport<'a> {
             parameters: setting
                 .rsa_oaep_parameters
                 .as_ref()
-                .filter(|_| {
-                    setting.key_encryption_algorithm
-                        == crate::constants::key_encryption_algorithm::RSA_OAEP
-                })
+                .filter(|_| setting.key_encryption_algorithm == key_encryption_algorithm::RSA_OAEP)
                 .map(|(digest, mgf)| (digest.as_uri(), mgf.as_uri())),
         }
     }
@@ -128,12 +125,23 @@ fn encrypted_data_xml(
 ) -> Result<String, SamlError> {
     let key_alg = recipient.key_transport;
     let data_alg = xml_escape(recipient.data_algorithm);
-    let parameters = match key_alg.parameters {
-        Some((digest, mgf)) => format!(
-            "<ds:DigestMethod Algorithm=\"{}\"/><xenc11:MGF xmlns:xenc11=\"http://www.w3.org/2009/xmlenc11#\" Algorithm=\"{}\"/>",
-            xml_escape(digest), xml_escape(mgf),
+    let digest_method = |digest: &str| {
+        format!(
+            "<ds:DigestMethod xmlns:ds=\"{}\" Algorithm=\"{}\"/>",
+            namespace::DSIG,
+            xml_escape(digest)
+        )
+    };
+    let parameters = match (key_alg.uri, key_alg.parameters) {
+        (_, Some((digest, mgf))) => format!(
+            "{}<xenc11:MGF xmlns:xenc11=\"http://www.w3.org/2009/xmlenc11#\" Algorithm=\"{}\"/>",
+            digest_method(digest),
+            xml_escape(mgf),
         ),
-        None => String::new(),
+        (key_encryption_algorithm::RSA_OAEP_MGF1P | key_encryption_algorithm::RSA_OAEP, None) => {
+            digest_method(digest_algorithm::SHA1)
+        }
+        (_, None) => String::new(),
     };
     let key_alg = xml_escape(key_alg.uri);
     let key_info = &recipient.key_info;
