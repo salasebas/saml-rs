@@ -1,4 +1,5 @@
-use super::{parse_xml_document, ENC};
+use super::ENC;
+use crate::crypto::document::parse_document;
 use crate::error::{ResourceLimit, SamlError};
 use bergshamra::xml::{Document as XmlDocument, NodeId};
 
@@ -25,7 +26,7 @@ fn element_count(document: &XmlDocument<'_>, root: NodeId) -> usize {
 }
 
 pub(super) fn revealed_elements(wrapper: &str) -> Result<usize, SamlError> {
-    let document = parse_xml_document(wrapper)?;
+    let document = parse_document(wrapper)?;
     let root = document
         .document_element()
         .ok_or_else(|| SamlError::xml("no document element"))?;

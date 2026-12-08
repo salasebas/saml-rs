@@ -157,3 +157,99 @@ fn a_document_at_the_parser_depth_cap_is_read_on_a_2_mib_thread(
         .map_err(|_| "reading the document panicked")??;
     Ok(())
 }
+
+#[cfg(crypto)]
+fn nested_in_root(xml: &str, root_end: &str, levels: usize) -> String {
+    xml.replacen(
+        root_end,
+        &format!(
+            "{}{}{root_end}",
+            "<a>".repeat(levels),
+            "</a>".repeat(levels)
+        ),
+        1,
+    )
+}
+
+#[cfg(crypto)]
+fn assert_crypto_depth_limit<T>(result: Result<T, SamlError>) {
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::LimitExceeded {
+                limit: saml_rs::ResourceLimit::XmlDepth,
+                maximum: 128,
+            })
+        ),
+        "expected the signature and decryption depth limit of 128, got {:?}",
+        result.map(drop)
+    );
+}
+
+#[cfg(crypto)]
+#[test]
+fn signature_verification_reads_128_levels_and_refuses_deeper_as_a_depth_limit(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::crypto::{keys::read_private_key, sign_saml_xml, verify_signature_with_limits};
+    const KEY: &str = include_str!("../../tests/fixtures/key/prime256v1/privkey.pkcs8.pem");
+    const CERT: &str = include_str!("../../tests/fixtures/key/prime256v1/cert.pem");
+    const ROOT_END: &str = "</samlp:Response>";
+    let unsigned = nested_in_root(
+        r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_r" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"></samlp:Response>"#,
+        ROOT_END,
+        127,
+    );
+    let signed = sign_saml_xml(
+        &unsigned,
+        true,
+        &read_private_key(KEY, None)?,
+        CERT,
+        saml_rs::constants::signature_algorithm::ECDSA_SHA256,
+        &[],
+        None,
+    )?;
+    let certificate: String = CERT
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect();
+    let certificates = [certificate];
+
+    let (verified, _) = verify_signature_with_limits(&signed, &certificates, XmlLimits::default())?;
+    assert!(verified, "a signed document 128 levels deep should verify");
+
+    assert_crypto_depth_limit(verify_signature_with_limits(
+        &signed.replacen("</a>", "<a></a></a>", 1),
+        &certificates,
+        XmlLimits::default(),
+    ));
+    Ok(())
+}
+
+#[cfg(all(
+    any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"),
+    not(feature = "crypto-fips")
+))]
+#[test]
+fn decryption_refuses_nesting_past_128_levels_as_a_depth_limit(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::{
+        data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
+    };
+    use saml_rs::crypto::enc::{
+        decrypt_assertion_with_limits, encrypt_assertion, AssertionDecryptionOptions,
+    };
+    use saml_rs::crypto::keys::read_private_key;
+    const KEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
+    const CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+    const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
+    let encrypted = encrypt_assertion(RESPONSE, CERT, AES_256_GCM, RSA_OAEP_MGF1P, "saml")?;
+    let key = read_private_key(KEY, None)?;
+
+    assert_crypto_depth_limit(decrypt_assertion_with_limits(
+        &nested_in_root(&encrypted, "</samlp:Response>", 128),
+        &key,
+        AssertionDecryptionOptions::default(),
+        XmlLimits::default(),
+    ));
+    Ok(())
+}

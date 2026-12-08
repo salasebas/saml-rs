@@ -1,12 +1,13 @@
 use std::ops::Range;
 
 use super::{
-    assertion_elements, namespace_complete, node_range, parse_xml_document, root_children,
-    selected_kinds, splice, EncryptedElementKind, ENC, LOGOUT_REQUEST_ENCRYPTED_ID,
+    assertion_elements, namespace_complete, node_range, root_children, selected_kinds, splice,
+    EncryptedElementKind, ENC, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
 use crate::binding::xml_escape;
 use crate::config::AssertionElementEncryption;
 use crate::constants::namespace;
+use crate::crypto::document::parse_document;
 use crate::crypto::keys::load_entity_certificate;
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, SamlError};
@@ -237,7 +238,7 @@ fn encrypt_selected(
     select: impl FnOnce(&XmlDocument<'_>) -> Result<Vec<(NodeId, EncryptedElementKind)>, SamlError>,
 ) -> Result<String, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
-    let document = parse_xml_document(xml)?;
+    let document = parse_document(xml)?;
     let mut key = None;
     let mut replacements = Vec::new();
     for (element, kind) in select(&document)? {

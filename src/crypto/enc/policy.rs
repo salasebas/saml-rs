@@ -1,10 +1,11 @@
-use super::{parse_xml_document, root_children, ENC};
+use super::{root_children, ENC};
 use crate::constants::{self, namespace};
+use crate::crypto::document::parse_document;
 use crate::error::SamlError;
 use bergshamra::xml::{Document as XmlDocument, NodeId};
 
 pub(crate) fn response_uses_cbc_encrypted_assertion(xml: &str) -> Result<bool, SamlError> {
-    let document = parse_xml_document(xml)?;
+    let document = parse_document(xml)?;
     let mut uses_cbc = false;
     for assertion in root_children(&document, namespace::ASSERTION, "EncryptedAssertion")? {
         let algorithm = encrypted_data_algorithm(&document, assertion)?;
@@ -26,7 +27,7 @@ pub(super) fn encrypted_data_algorithm(
     element: NodeId,
 ) -> Result<String, SamlError> {
     let wrapper = super::decrypt::encrypted_wrapper(document, element)?;
-    let encrypted = parse_xml_document(&wrapper)?;
+    let encrypted = parse_document(&wrapper)?;
     let data = encrypted
         .descendants(encrypted.root())
         .into_iter()

@@ -26,8 +26,9 @@ pub struct XmlLimits {
     pub max_bytes: usize,
     /// Maximum nested element depth.
     ///
-    /// The parser refuses nesting deeper than 65,535 levels even when this
-    /// value is higher.
+    /// The parser refuses nesting deeper than 65,535 levels, and signature
+    /// verification and decryption refuse nesting deeper than 128 levels,
+    /// even when this value is higher.
     ///
     /// Defaults to 1,024.
     pub max_depth: usize,
@@ -55,8 +56,7 @@ pub struct XmlLimits {
 impl XmlLimits {
     /// Disable parser resource limits. Intended only for trusted local input.
     ///
-    /// The parser still refuses nesting deeper than 65,535 levels, as
-    /// [`Self::max_depth`] says.
+    /// The depth caps that [`Self::max_depth`] describes still apply.
     pub const fn unbounded() -> Self {
         Self {
             max_bytes: usize::MAX,
