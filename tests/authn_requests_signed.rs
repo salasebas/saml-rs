@@ -357,7 +357,7 @@ fn default_idp_reports_whether_a_signature_authenticated_the_request(
 }
 
 #[test]
-fn strict_idp_can_refuse_an_unsigned_request_but_cannot_use_a_removed_acs(
+fn strict_idp_refuses_an_unsigned_request_for_a_removed_acs_at_the_current_default(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let unsigned_sp = sp(AuthnRequestSigningPolicy::DoNotSign)?;
     let permissive = idp(IdpValidationPolicy::default())?;
@@ -384,10 +384,19 @@ fn strict_idp_can_refuse_an_unsigned_request_but_cannot_use_a_removed_acs(
             )
         }
     };
-    assert!(matches!(
-        strict.respond_sso_refusal(&updated_descriptor, &refusal, RespondSso::post()),
-        Err(SamlError::DestinationMismatch { .. })
-    ));
+    let response = strict.respond_sso_refusal(&updated_descriptor, &refusal, RespondSso::post())?;
+    let form = response.post_form()?;
+    let current = "https://sp.example.com/acs/current";
+    assert_eq!(form.action().as_str(), current);
+    let xml = base64::engine::general_purpose::STANDARD
+        .decode(form.value("SAMLResponse").ok_or("missing SAMLResponse")?)?;
+    let document = roxmltree::Document::parse(std::str::from_utf8(&xml)?)?;
+    let root = document.root_element();
+    assert_eq!(root.attribute("Destination"), Some(current));
+    assert_eq!(
+        root.attribute("InResponseTo"),
+        Some(started.pending.request_id().as_str())
+    );
     Ok(())
 }
 

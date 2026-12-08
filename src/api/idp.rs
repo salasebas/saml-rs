@@ -270,10 +270,19 @@ impl IdentityProvider {
     /// writes a response with that error status and no assertion. `options`
     /// selects delivery and response signing. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
-    /// If the request's ACS index is absent from current SP metadata, or names
-    /// an endpoint whose binding is not the request's `ProtocolBinding`, an
+    /// If the request names no ACS that current SP metadata publishes, an
     /// error response uses the metadata default ACS if it supports the chosen
-    /// binding, and a success response fails.
+    /// binding, and a success response fails. Such a request carries an ACS
+    /// index or `AssertionConsumerServiceURL` that the metadata does not
+    /// publish with the request's `ProtocolBinding`, or only a
+    /// `ProtocolBinding` that the metadata does not publish. The error never
+    /// goes to a location that only the request names. The status is the one
+    /// you pass. When the metadata does not publish the request's
+    /// `ProtocolBinding` at the requested location, or at all, Core §3.2.2.2
+    /// defines `Requester` with the subordinate status `UnsupportedBinding`:
+    /// pass [`Status::requester`](crate::Status::requester) with
+    /// [`SubordinateStatusCode::try_new`](crate::SubordinateStatusCode::try_new)
+    /// of [`UNSUPPORTED_BINDING`](crate::constants::status_code::UNSUPPORTED_BINDING).
     ///
     /// This does not write the Identity Provider Discovery cookie. Call
     /// [`Self::common_domain_cookie`] after authentication when the
@@ -398,9 +407,8 @@ impl IdentityProvider {
     /// `2.0`, also for [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned),
     /// the response goes to the default assertion consumer service of the SP
     /// metadata, whose binding must be the one `options` selects. So does the
-    /// response to a request whose `AssertionConsumerServiceIndex` the SP
-    /// metadata does not publish, or whose index names an endpoint whose
-    /// binding is not the request's `ProtocolBinding`.
+    /// response to a request that names no ACS the SP metadata publishes, as
+    /// [`Self::respond_sso`] describes.
     ///
     /// # Examples
     ///

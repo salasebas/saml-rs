@@ -2,6 +2,7 @@ use crate::browser::SsoResponseBinding;
 use crate::constants::Binding;
 use crate::metadata::{AcsMetadataEndpoint, SpMetadata};
 use crate::model::AuthnRequest;
+use crate::EndpointUrl;
 
 use super::{SamlError, SsoOutcome};
 
@@ -15,7 +16,7 @@ pub(super) fn resolve_response_acs(
     let acs_index = request.and_then(AuthnRequest::acs_index);
     let protocol_binding = request.and_then(AuthnRequest::protocol_binding);
     if matches!(outcome, SsoOutcome::Failure(_))
-        && names_no_indexed_endpoint(metadata, acs_index, protocol_binding)?
+        && names_no_published_endpoint(metadata, acs_url, acs_index, protocol_binding)?
     {
         return default_response_acs(metadata, binding);
     }
@@ -59,20 +60,26 @@ pub(super) fn resolve_response_acs(
     default_response_acs(metadata, binding)
 }
 
-fn names_no_indexed_endpoint(
+fn names_no_published_endpoint(
     metadata: &SpMetadata,
+    acs_url: Option<&EndpointUrl>,
     acs_index: Option<u16>,
     protocol_binding: Option<SsoResponseBinding>,
 ) -> Result<bool, SamlError> {
-    let Some(index) = acs_index else {
+    let protocol_binding = protocol_binding.map(Binding::from);
+    if let Some(index) = acs_index {
+        return Ok(match metadata.assertion_consumer_service_by_index(index)? {
+            None => true,
+            Some(endpoint) => {
+                protocol_binding.is_some_and(|requested| requested != endpoint.binding)
+            }
+        });
+    }
+    let location = acs_url.map(EndpointUrl::as_str);
+    if location.is_none() && protocol_binding.is_none() {
         return Ok(false);
-    };
-    Ok(match metadata.assertion_consumer_service_by_index(index)? {
-        None => true,
-        Some(endpoint) => {
-            protocol_binding.is_some_and(|requested| Binding::from(requested) != endpoint.binding)
-        }
-    })
+    }
+    Ok(!metadata.publishes_assertion_consumer_service(location, protocol_binding))
 }
 
 fn default_response_acs(
