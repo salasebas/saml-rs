@@ -283,21 +283,23 @@ use the Assertion Query/Request profile (Profiles §6) over SOAP.
 ### Attribute profiles
 
 Table 1 lists four attribute profiles, and no cell of Tables 2 to 4 names
-them. Profiles §8.1 defines a fifth, Basic, which Table 1 does not list. A
-message carries no indicator of the profile in use (Core §2.7.3.1, E49).
+them. Profiles §8.1 defines a fifth, Basic, which Table 1 does not list, and
+the [identifiers record](identifiers.md#attributes) owns its status. A message
+carries no indicator of the profile in use (Core §2.7.3.1, E49).
 
-The identity provider writes a `basic` attribute with an `xs:Name` and
-`xsi:type="xs:string"` on each value, as Profiles §8.1 requires. For the
-other profiles, it writes their names with the `uri` format, but no value
-type other than `xs:string` and none of these XML attributes:
+For the other profiles, the identity provider writes their names with the
+`uri` format, but
+[no value type other than `xs:string`](identifiers.md#attribute-values-that-the-identity-provider-writes)
+and none of these XML attributes:
 
 - `x500:Encoding` on `Attribute`, which the X.500/LDAP profile requires.
 - The XACML `DataType`.
 - The DCE `dce:Realm` and `dce:FriendlyName`.
 
-The service provider reads each name and the text of each value, and drops
-those XML attributes. E53 deprecates Profiles §8.2 as schema-invalid and
-points to the separate X.500/LDAP profile.
+The service provider reads each name and
+[the text of each value, whatever its `xsi:type`](xml-schema-validation.md#receiver-typed-receive-operations),
+and drops those XML attributes. E53 deprecates Profiles §8.2 as
+schema-invalid and points to the separate X.500/LDAP profile.
 
 | Profile | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
