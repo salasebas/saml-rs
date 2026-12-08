@@ -151,22 +151,23 @@ impl ServiceProvider {
     ///
     /// A request must carry exactly one `<BaseID>`, `<NameID>`, or
     /// `<EncryptedID>` as a direct child in the SAML assertion namespace.
-    /// Any other count returns [`SamlError::ProtocolProfile`].
+    /// An authenticated request with any other count is refused, as the
+    /// errors below describe.
     ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, IdP metadata cannot be parsed,
-    /// XML parsing or signature/trust validation fails, an optional
-    /// `NotOnOrAfter` is not conformant, `NotOnOrAfter` has expired under
-    /// saml-rs' fail-closed policy, the destination does not match the
+    /// XML parsing or signature/trust validation fails, `NotOnOrAfter` has
+    /// expired under saml-rs' fail-closed policy, the destination does not match the
     /// receiving `SingleLogoutService` location, the receiving URL is
     /// unpublished, a `Destination` is compared while multiple local endpoints
     /// have no explicit receiving URL, or replay validation detects a duplicate
     /// or unusable expiration.
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
-    /// of a newer version, or without `ID`, a `major.minor` `Version`, or a UTC
-    /// `IssueInstant`, as
+    /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
+    /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
+    /// or without exactly one principal identifier, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
@@ -471,17 +472,17 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, SP metadata cannot be parsed, XML
-    /// parsing or signature/trust validation fails, an optional `NotOnOrAfter`
-    /// is not conformant, `NotOnOrAfter` has expired under saml-rs'
-    /// fail-closed policy, the destination does not match the
+    /// parsing or signature/trust validation fails, `NotOnOrAfter` has expired
+    /// under saml-rs' fail-closed policy, the destination does not match the
     /// receiving `SingleLogoutService` location, the receiving URL is
     /// unpublished, a `Destination` is compared while multiple local
     /// endpoints have no explicit receiving URL, or replay validation detects
     /// a duplicate or unusable expiration. The identity provider processes an
     /// `<EncryptedID>` as described in [`ServiceProvider::receive_slo`].
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
-    /// of a newer version, or without `ID`, a `major.minor` `Version`, or a UTC
-    /// `IssueInstant`, as
+    /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
+    /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
+    /// or without exactly one principal identifier, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
@@ -939,12 +940,9 @@ fn receive_slo_impl(
     );
     let document = parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?;
     let asynchronous = recognizes_async && has_async_slo_marker(&document);
-    if let Some(refusal) = RefusedLogoutRequest::for_root_attributes(
-        &document,
-        peer.entity_id,
-        relay_state.as_ref(),
-        binding,
-    )? {
+    if let Some(refusal) =
+        RefusedLogoutRequest::for_request(&document, peer.entity_id, relay_state.as_ref(), binding)?
+    {
         if asynchronous {
             return Err(SamlError::ProtocolProfile(
                 "Asynchronous LogoutRequest is refused, and Async SLO sends no LogoutResponse"
@@ -955,7 +953,7 @@ fn receive_slo_impl(
             refusal: Box::new(refusal),
         });
     }
-    let replay_deadline = crate::validator::logout_request_not_on_or_after_deadline(
+    let replay_deadline = crate::validator::utc_logout_request_not_on_or_after_deadline(
         &flow.extract,
         validation.now_offset()?,
         validation.clock_skew().not_on_or_after_millis(),

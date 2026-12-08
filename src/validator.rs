@@ -3,7 +3,7 @@ use crate::error::{SamlError, TimeWindowField};
 use crate::model::ClockSkew;
 use crate::util::Value;
 use crate::xml::status::read_status;
-use crate::xml::{fields, parse_saml_utc_instant, XmlLimits};
+use crate::xml::{fields, parse_saml_utc_date_time, parse_saml_utc_instant, XmlLimits};
 use std::time::SystemTime;
 use time::{Duration, OffsetDateTime};
 
@@ -23,12 +23,15 @@ pub(crate) fn offset_datetime_from_system_time(
     })
 }
 
-pub(crate) fn logout_request_not_on_or_after_deadline(
+pub(crate) fn utc_logout_request_not_on_or_after_deadline(
     extracted: &Value,
     now: OffsetDateTime,
     not_on_or_after_skew_ms: i64,
 ) -> Result<Option<OffsetDateTime>, SamlError> {
-    let Some(value) = extracted.get_str(fields::request::NOT_ON_OR_AFTER) else {
+    let Some(value) = extracted
+        .get_str(fields::request::NOT_ON_OR_AFTER)
+        .filter(|value| parse_saml_utc_date_time(value).is_some())
+    else {
         return Ok(None);
     };
     let deadline = parse_saml_utc_instant(value).ok_or(SamlError::TimeWindowInvalid {

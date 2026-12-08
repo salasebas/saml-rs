@@ -17,8 +17,9 @@ the subordinate status when required by the request version.
 
 `receive_slo` also returns this refusal, with a `Requester` status, for an
 authenticated request without `Version`, with a `Version` that is not a
-`major.minor` number such as `2`, or without a UTC `IssueInstant`, and, over
-SOAP, for one without `ID`. Before, these requests returned
+`major.minor` number such as `2`, without a UTC `IssueInstant`, with a
+`NotOnOrAfter` that is not a UTC `xs:dateTime`, or without exactly one direct
+`BaseID`, `NameID`, or `EncryptedID`, and, over SOAP, for one without `ID`. Before, these requests returned
 `SamlError::ProtocolProfile`, before the signature was checked, and you had no
 response to send. A SOAP response to a request without `ID` has no
 `InResponseTo`. Read `refusal.reason()` to tell
@@ -52,6 +53,8 @@ These requests still return an error:
   endpoint. The signature check now runs first, so an unsigned malformed
   browser request returns `SamlError::SignatureMissing`.
 - A request whose `Version` declares a major version below 2.
+- A request whose `NotOnOrAfter` has passed, or that the runtime clock cannot
+  represent, such as a leap second.
 - A request without `ID` over HTTP-Redirect, HTTP-POST, or
   HTTP-POST-SimpleSign, because nothing would tie the response to the
   request.

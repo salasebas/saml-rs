@@ -26,11 +26,11 @@ use saml_rs::constants::status_code;
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdentifierEncryptionPolicy,
     IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, Inbound, LogoutBinding,
-    LogoutRequest, LogoutResponse, LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat,
-    Outbound, OutboundDelivery, OutstandingLogout, PrivateKeyPem, Received, ReplayPolicy,
-    RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
-    SloEndpoint, SoapBodyElement, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion,
-    SsoEndpoint, StartSlo, StartSso, Status, SubordinateStatusCode, X509Credential,
+    LogoutRequest, LogoutRequestRefusalReason, LogoutResponse, LogoutSubject, MetadataTrustPolicy,
+    NameId, NameIdFormat, Outbound, OutboundDelivery, OutstandingLogout, PrivateKeyPem, Received,
+    ReplayPolicy, RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider,
+    SessionIndex, SloEndpoint, SoapBodyElement, SoapChannel, SoapRequest, SpConfig, SpDescriptor,
+    SsoAssertion, SsoEndpoint, StartSlo, StartSso, Status, SubordinateStatusCode, X509Credential,
     XmlEncryptionPolicy, XmlPolicy,
 };
 use url::Url;
@@ -697,8 +697,12 @@ fn idp_without_decryption_key_requires_a_single_identifier(
         soap_request_with_identifier(&sent, &format!("{encrypted}{BASE_ID}"))?,
     );
     assert!(
-        matches!(result, Err(SamlError::ProtocolProfile(_))),
-        "expected ProtocolProfile for mixed identifiers, got {:?}",
+        matches!(
+            &result,
+            Err(SamlError::LogoutRequestRefused { refusal, .. })
+                if refusal.reason() == LogoutRequestRefusalReason::MalformedRequest
+        ),
+        "expected a MalformedRequest refusal for mixed identifiers, got {:?}",
         result.err()
     );
     let received = receive(

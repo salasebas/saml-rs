@@ -10,6 +10,7 @@ use super::subject::NameId;
 use super::{EndpointUrl, Received, RelayState};
 use crate::browser::LogoutBinding;
 use crate::config::EntityId;
+use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
@@ -44,13 +45,14 @@ pub struct RefusedLogoutRequest {
 }
 
 impl RefusedLogoutRequest {
-    /// Read `ID`, `Version`, and `IssueInstant` of an authenticated request,
-    /// and return the refusal they call for, if any.
+    /// Read `ID`, `Version`, `IssueInstant`, `NotOnOrAfter`, and the principal
+    /// identifier of an authenticated request, and return the refusal they
+    /// call for, if any.
     ///
     /// A version below 2.0 returns an error, because no SAML 2.0 response can
     /// answer it. A request without `ID` returns an error on a browser
     /// binding, where only `InResponseTo` ties the response to the request.
-    pub(crate) fn for_root_attributes(
+    pub(crate) fn for_request(
         request: &SamlElement,
         issuer: &EntityId,
         relay_state: Option<&RelayState>,
@@ -75,6 +77,8 @@ impl RefusedLogoutRequest {
                 if mismatch.is_none() {
                     request_id()?;
                     request.required_issue_instant()?;
+                    require_utc_not_on_or_after(request)?;
+                    require_one_principal_identifier(request)?;
                 }
                 Ok(mismatch)
             });
@@ -131,12 +135,41 @@ pub enum LogoutRequestRefusalReason {
     /// later major version.
     VersionMismatch,
     /// The request has no `Version`, a `Version` that is not a `major.minor`
-    /// number, no `ID`, or no UTC `IssueInstant`. The status is `Requester`,
+    /// number, no `ID`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not a
+    /// UTC `xs:dateTime`, or not exactly one `BaseID`, `NameID`, or
+    /// `EncryptedID`. The status is `Requester`,
     /// and a response to a request without `ID` has no `InResponseTo`. Only a
     /// SOAP request without `ID` is refused this way: on a browser binding,
     /// `receive_slo` returns an error instead.
     /// [`RefusedLogoutRequest::content_error`] says what was wrong.
     MalformedRequest,
+}
+
+fn require_utc_not_on_or_after(request: &SamlElement) -> Result<(), SamlError> {
+    match request.attr("NotOnOrAfter") {
+        Some(value) if SamlInstant::parse_utc(value).is_none() => Err(SamlError::ProtocolProfile(
+            "LogoutRequest NotOnOrAfter must be a UTC xs:dateTime".into(),
+        )),
+        Some(_) | None => Ok(()),
+    }
+}
+
+fn require_one_principal_identifier(request: &SamlElement) -> Result<(), SamlError> {
+    let identifiers = request
+        .children
+        .iter()
+        .filter(|child| {
+            ["BaseID", "NameID", "EncryptedID"]
+                .into_iter()
+                .any(|name| child.is(namespace::ASSERTION, name))
+        })
+        .count();
+    if identifiers != 1 {
+        return Err(SamlError::ProtocolProfile(
+            "LogoutRequest requires one BaseID, NameID, or EncryptedID".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Subject data used to issue a Single Logout request.

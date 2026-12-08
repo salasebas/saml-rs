@@ -10,7 +10,7 @@ use crate::error::SamlError;
 use crate::metadata::Metadata;
 use crate::model::{ClockSkew, StatusMessage};
 use crate::util::Value;
-use crate::validator::{check_status, logout_request_not_on_or_after_deadline};
+use crate::validator::{check_status, utc_logout_request_not_on_or_after_deadline};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::protocol_element::{parse_saml_with_limits, read_status_message};
 use crate::xml::signature_placement::saml_signature_candidates;
@@ -533,7 +533,7 @@ fn validate_context(
         )?;
     }
     if parser_type == ParserType::LogoutRequest {
-        logout_request_not_on_or_after_deadline(
+        utc_logout_request_not_on_or_after_deadline(
             extracted,
             opts.validation_now()?,
             opts.clock_skew.not_on_or_after_millis(),
