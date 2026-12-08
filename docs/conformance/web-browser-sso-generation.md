@@ -89,7 +89,7 @@ success or error.
 | `Conditions` with `NotBefore` and `NotOnOrAfter` | Core §2.5.1.2 | Supported |
 | Conditions other than the `AudienceRestriction`, and other `Audience` values | Core §2.5.1, Profiles §4.1.4.2, E26 | Not supported |
 | The `Conditions` that the `AuthnRequest` requests | Core §3.4.1, Profiles §4.1.4.2, E26 | Not supported |
-| `Advice` | Core §2.3.3 | Not supported |
+| `Advice` | Core §2.6.1 | Not supported |
 | `SessionIndex` | Core §2.7.2, Profiles §4.1.4.2, E26 | Supported |
 | `SessionNotOnOrAfter` | Core §2.7.2, E79 | Supported |
 | An authentication context class reference or declaration reference | Core §2.7.2.2 | Supported |
