@@ -486,15 +486,15 @@ fn validate_context(
     signed_destination: SignedMessageDestination,
 ) -> Result<(), SamlError> {
     if let Some(expected) = opts.from_issuer {
-        let issuer = match parser_type {
-            ParserType::SamlResponse => fields::login_response::ASSERTION_ISSUER,
-            ParserType::SamlRequest
-            | ParserType::LogoutRequest
-            | ParserType::LogoutResponse
-            | ParserType::ManageNameIdRequest
-            | ParserType::ManageNameIdResponse => fields::ISSUER,
+        let (issuer, element) = match parser_type {
+            ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
+            ParserType::SamlRequest => (fields::ISSUER, "AuthnRequest"),
+            ParserType::LogoutRequest => (fields::ISSUER, "LogoutRequest"),
+            ParserType::LogoutResponse => (fields::ISSUER, "LogoutResponse"),
+            ParserType::ManageNameIdRequest => (fields::ISSUER, "ManageNameIDRequest"),
+            ParserType::ManageNameIdResponse => (fields::ISSUER, "ManageNameIDResponse"),
         };
-        let actual = extracted.get_str(issuer);
+        let actual = response_issuer::sole_issuer(extracted, issuer, element)?;
         if actual != Some(expected) {
             if parser_type == ParserType::SamlResponse
                 && actual.is_none()

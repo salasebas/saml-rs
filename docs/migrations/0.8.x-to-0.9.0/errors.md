@@ -237,6 +237,15 @@ fn http_status(error: &SamlError) -> u16 {
 A signed success `Response` without an assertion used to return
 `IssuerMismatch { actual: None, .. }`. It now returns `AssertionMissing`.
 
+A received `Response`, selected assertion, `AuthnRequest`, `LogoutRequest`,
+`LogoutResponse`, `ManageNameIDRequest`, or `ManageNameIDResponse` with a
+second `Issuer` used to return `IssuerMismatch { actual: None, .. }`, the
+value of a missing `Issuer`, even when both name the expected peer. It now
+returns `ProtocolProfile` with the message
+`<element> allows at most one Issuer`, at the same point in the checks. The
+message is still rejected. If you count `IssuerMismatch` as a trust or
+configuration failure, a repeated `Issuer` no longer reaches that count.
+
 A signed error `Response` sent to a service provider that requires encrypted
 assertions used to fail with `Crypto` and
 `ERR_UNDEFINED_ENCRYPTED_ASSERTION`, which hid the identity provider's status.
