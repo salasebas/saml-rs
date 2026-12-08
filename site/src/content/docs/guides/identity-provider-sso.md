@@ -66,6 +66,34 @@ The response carries the exact `RelayState` that arrived with the request. `Resp
 
 A successful response carries an authentication statement. An IdP that advertises Single Logout includes its session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
+## Decide whether to authenticate
+
+The request can limit how you authenticate the user. `receive_sso` reads these limits, and your application applies them, because only your application knows its sessions, its login methods, and how strong each method is. Check them before you show a login page or reuse a session:
+
+- When `request.message().force_authn()` is `Some(ForceAuthn::Required)`, authenticate the user again. Do not reuse the identity provider session.
+- When `request.message().passive()` is `Some(IsPassive::Required)`, show no login page. Reuse a session, or use a method without user interaction, such as a client certificate that the browser sends without a prompt. When both flags are required, only a method without user interaction can authenticate the user.
+- When `request.message().requested_authn_context()` is set, take its references in order, most preferred first. A reused session meets the request only when the context it was authenticated with meets it.
+
+The comparison of the requested context decides which context meets it:
+
+- With `AuthnContextComparison::Exact`, pass one of the requested references to `SsoAssertion::authn_context`. `respond_sso` rejects a success response with any other context.
+- With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. `respond_sso` does not check these comparisons.
+
+When you cannot meet a limit, answer with a failure. For `IsPassive`, add the `NoPassive` status code:
+
+```rust
+let no_passive = Status::responder()
+    .with_subordinate(SubordinateStatusCode::try_new(status_code::NO_PASSIVE)?);
+let response = idp.respond_sso(
+    &sp,
+    &request,
+    SsoOutcome::Failure(no_passive),
+    RespondSso::post(),
+)?;
+```
+
+For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_context()` in place of `NoPassive`.
+
 ## Encrypted assertions
 
 A typed identity provider signs the Response when it generates an `EncryptedAssertion` with a known CBC-mode algorithm. That follows Approved Errata 05 E93. To keep an unsigned CBC response for a legacy peer:
