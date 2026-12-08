@@ -170,8 +170,8 @@ pub(crate) fn load_entity_certificate(certificates: &[&str]) -> Result<Key, Saml
         .collect();
     let issues_another = |issuer: usize| {
         ders[issuer].is_some_and(|issuer_der| {
-            ders.iter().enumerate().any(|(subject, subject_der)| {
-                subject != issuer && subject_der.is_some_and(|der| issued_by(der, issuer_der))
+            ders.iter().any(|subject_der| {
+                subject_der.is_some_and(|der| der != issuer_der && issued_by(der, issuer_der))
             })
         })
     };
