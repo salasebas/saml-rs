@@ -200,6 +200,25 @@ let response = idp.respond_sso(
 
 A `Basic` name that is not an XML name is rejected.
 
+The response carries only the attributes that you pass. Choose them for each service provider before you call `SsoAssertion::attributes`. Pass no attributes to a service provider that your release rules do not name.
+
+A federation can tag a service provider with an entity category, such as REFEDS Research and Scholarship, in its metadata. `SpDescriptor::entity_attributes` reads the categories. In this example, `bundle` holds the attribute names that your federation releases for the category:
+
+```rust
+const RESEARCH_AND_SCHOLARSHIP: &str = "http://refeds.org/category/research-and-scholarship";
+
+let research_and_scholarship = sp
+    .entity_attributes()?
+    .entity_categories()
+    .contains(&RESEARCH_AND_SCHOLARSHIP);
+let released: Attributes = user_attributes
+    .into_iter()
+    .filter(|attribute| research_and_scholarship && bundle.contains(&attribute.name()))
+    .collect();
+```
+
+An entity category is a claim in the metadata. Act on it only when the metadata comes from a party that you trust to vouch for the category, such as your federation. Import the federation's aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`, or authenticate it through another channel before you import it with `MetadataTrustPolicy::Unverified`. A service provider can write any category into metadata that it signs or sends itself.
+
 To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The response is rejected when the scope has an upper case letter, or the unique ID has both upper and lower case letters.
 
 ```rust
@@ -210,6 +229,8 @@ let attributes = Attributes::new([
 ```
 
 Give each subject one stable `pairwise-id` value for each service provider, and a different value for every other service provider. The `PairwiseId` documentation shows one way to derive `unique_id`.
+
+A service provider can name the identifier it needs with the `subject-id:req` entity attribute. Read it with `sp.entity_attributes()?.subject_id_requirement()?`, and send what it requires. If you cannot or will not meet the requirement, leave the identifier out or answer with a failure. A saml2int identity provider must read this requirement.
 
 If you publish metadata for these identifiers, pass the scopes you issue to `IdpConfigBuilder::scopes`. For a saml2int deployment, list each lowercase scope as a `MetadataScope` with `regexp: false`. The scopes appear in the IdP role's `Extensions`. See [IdP scope declarations](../reference/conformance/metadata-and-replay.md#idp-scope-declarations).
 

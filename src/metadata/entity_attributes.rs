@@ -84,6 +84,15 @@ impl EntityAttributes {
     /// Like [`Self::subject_id_requirement`], this reads an attribute with the
     /// URI `NameFormat`, the unspecified one, or none. Values compare as exact
     /// strings.
+    ///
+    /// A category is a claim in the metadata, and the values are returned
+    /// under every [`crate::MetadataTrustPolicy`]. Act on a category, for
+    /// example to release attributes, only when the metadata comes from a
+    /// party you trust to vouch for the category, such as your federation
+    /// (RFC 8409 §6). Import it under that party's signature, or authenticate
+    /// it through another channel before you import it with
+    /// [`crate::MetadataTrustPolicy::Unverified`]. Metadata that the entity
+    /// signs or sends itself carries a self-asserted category.
     pub fn entity_categories(&self) -> Vec<&str> {
         self.values(ENTITY_CATEGORY)
     }

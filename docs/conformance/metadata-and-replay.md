@@ -450,6 +450,8 @@ application that keeps the session keeps its assertions and owns the
 | Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
 | Under `MetadataTrustPolicy::Unverified`, establish trust in the document through another channel, such as a file the operator provisions, before the import | Recommended | Metadata §4 |
 | In a saml2int deployment, pass each scope of the subject identifiers the identity provider issues to `IdpConfigBuilder::scopes` as a `MetadataScope` with `regexp: false` | Mandatory | saml2int SDP-IDP14 |
+| In a saml2int deployment, read the service provider's `subject-id:req` with `EntityAttributes::subject_id_requirement` and issue what it requires | Mandatory | saml2int SDP-IDP15 |
+| When the identity provider cannot or will not meet that requirement, omit the identifier or answer with an error | Optional | saml2int SDP-IDP16 |
 | For HTTP-POST SSO, pass a `ReplayCache` whose storage every node that accepts HTTP-POST responses shares, such as `InMemoryReplayCache` in a single process. It atomically refuses a duplicate bearer assertion `ID` and keeps each key until the `expires_at` it receives | Mandatory | Profiles §4.1.4.5 |
 | Do not keep an assertion that carries `OneTimeUse`, or the information it carries in another form, for future use. `SsoSession::is_one_time_use` reports the condition on the consumed assertion only | Mandatory | Core §2.5.1.5 |
 | Use an assertion that carries `OneTimeUse` immediately | Recommended | Core §2.5.1.5 |
