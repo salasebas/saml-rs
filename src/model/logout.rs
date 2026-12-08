@@ -86,28 +86,37 @@ impl RefusedLogoutRequest {
                 }
                 Ok(mismatch)
             });
-        let (reason, status, error) = match content {
-            Ok(None) => return Ok(None),
-            Ok(Some(mismatch)) => (
-                LogoutRequestRefusalReason::VersionMismatch,
-                mismatch.status(),
-                None,
-            ),
-            Err(error) => (
-                LogoutRequestRefusalReason::MalformedRequest,
-                Status::requester(),
-                Some(Arc::new(error)),
-            ),
-        };
-        Ok(Some(Self {
+        Ok(match content {
+            Ok(None) => None,
+            Ok(Some(mismatch)) => Some(Self {
+                id,
+                issuer: issuer.clone(),
+                relay_state: relay_state.cloned(),
+                binding,
+                reason: LogoutRequestRefusalReason::VersionMismatch,
+                status: mismatch.status(),
+                error: None,
+            }),
+            Err(error) => Some(Self::malformed(id, issuer, relay_state, binding, error)),
+        })
+    }
+
+    pub(crate) fn malformed(
+        id: Option<MessageId>,
+        issuer: &EntityId,
+        relay_state: Option<&RelayState>,
+        binding: LogoutBinding,
+        error: SamlError,
+    ) -> Self {
+        Self {
             id,
             issuer: issuer.clone(),
             relay_state: relay_state.cloned(),
             binding,
-            reason,
-            status,
-            error,
-        }))
+            reason: LogoutRequestRefusalReason::MalformedRequest,
+            status: Status::requester(),
+            error: Some(Arc::new(error)),
+        }
     }
 
     pub(crate) fn expired(
@@ -192,9 +201,12 @@ pub enum LogoutRequestRefusalReason {
     /// The request has no `Version`, a `Version` that is not a `major.minor`
     /// number, no `ID` that is an `xs:NCName`, no UTC `IssueInstant`, a
     /// `NotOnOrAfter` that is not a UTC `xs:dateTime`, not exactly one
-    /// `BaseID`, `NameID`, or `EncryptedID`, or a `SessionIndex` that is empty
-    /// or has only XML whitespace. The status is `Requester`, and a response
-    /// to a request without such an `ID` has no `InResponseTo`. Only a SOAP request without such an `ID` is refused
+    /// `BaseID`, `NameID`, or `EncryptedID`, a `SessionIndex` that is empty
+    /// or has only XML whitespace, or, when this provider has a decryption
+    /// key, an `EncryptedID` that is malformed or that a configured key
+    /// decrypts to something other than one `NameID`, `BaseID`, or
+    /// `Assertion`. The status is `Requester`, and a response to a request
+    /// without such an `ID` has no `InResponseTo`. Only a SOAP request without such an `ID` is refused
     /// this way: on a browser binding, `receive_slo` returns an error instead.
     /// [`RefusedLogoutRequest::content_error`] says what was wrong.
     MalformedRequest,
@@ -340,8 +352,9 @@ impl LogoutRequest {
 
     /// The plaintext or decrypted `NameID`.
     ///
-    /// Returns `None` for a `BaseID`, including a decrypted `BaseID`, or when
-    /// the request's `EncryptedID` could not be decrypted. See
+    /// Returns `None` for a `BaseID`, including a decrypted `BaseID`, when
+    /// the request's `EncryptedID` could not be decrypted, or when it carries
+    /// an `Assertion`. See
     /// [`crate::ServiceProvider::receive_slo`] for the receive contract.
     pub fn name_id(&self) -> Option<&NameId> {
         self.name_id.as_ref()
@@ -366,6 +379,7 @@ impl LogoutRequest {
         self.reason.as_deref()
     }
 
+    #[cfg_attr(not(crypto), allow(dead_code))]
     pub(crate) fn raw_flow(&self) -> &FlowResult {
         &self.raw_flow
     }
@@ -421,7 +435,8 @@ impl Received<LogoutRequest> {
     /// An omitted format is equivalent to `unspecified`. If the request
     /// carries indexes, at least one must match an index in the stored subject.
     /// A request with no indexes can match each session with the same issuer
-    /// and `NameID`. A `BaseID` or an undecryptable `EncryptedID` returns `false`.
+    /// and `NameID`. A `BaseID`, an undecryptable `EncryptedID`, or one that
+    /// carries an `Assertion` returns `false`.
     /// The application owns session lookup and invalidation.
     ///
     /// # Examples

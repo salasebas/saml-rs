@@ -267,43 +267,89 @@ pub(crate) fn decrypt_assertion_elements(
     Ok(decrypted.map_or_else(|| xml.to_owned(), |decrypted| decrypted.xml))
 }
 
+#[derive(Debug)]
+pub(crate) enum LogoutRequestEncryptedId {
+    Decrypted(String),
+    /// No configured key decrypts it, or it carries an `Assertion`, which
+    /// Core §2.2.4 allows and saml-rs does not read.
+    Unread,
+    /// The `EncryptedID`, or what a configured key decrypts from it, breaks
+    /// Core §2.2.4 or `EncryptedElementType`.
+    Malformed(SamlError),
+}
+
+enum EncryptedIdContent {
+    Decrypted(DecryptedElement),
+    Unread,
+    Malformed(SamlError),
+}
+
 pub(crate) fn decrypt_logout_request_encrypted_id(
     xml: &str,
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
-) -> Result<Option<String>, SamlError> {
+) -> Result<LogoutRequestEncryptedId, SamlError> {
+    let mut malformed = None;
     let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document| {
-        let encrypted_ids = root_children(document, namespace::ASSERTION, "EncryptedID")?;
-        let [encrypted_id] = encrypted_ids.as_slice() else {
-            return Err(SamlError::ProtocolProfile(
-                "LogoutRequest decryption requires one EncryptedID".into(),
-            ));
-        };
-        let kind = LOGOUT_REQUEST_ENCRYPTED_ID;
-        let peer_keys = require_encrypted_element_children(document, *encrypted_id, kind)?;
-        let Ok(decrypted) = decrypt_with_keys(
-            &encrypted_wrapper(document, *encrypted_id)?,
-            enc_keys,
-            options,
-        ) else {
-            return Ok(None);
-        };
-        let plaintext = decrypted_child(&decrypted, peer_keys, kind, limits)?;
-        match plaintext.local_name.as_str() {
-            "NameID" => {}
-            "BaseID"
-                if !root_children(&parse_document(&decrypted)?, kind.namespace, "BaseID")?
-                    .is_empty() => {}
-            _ => return Err(must_carry(kind)),
+        match logout_request_encrypted_id(document, enc_keys, options, limits)? {
+            EncryptedIdContent::Decrypted(element) => Ok(Some(vec![element])),
+            EncryptedIdContent::Unread => Ok(None),
+            EncryptedIdContent::Malformed(error) => {
+                malformed = Some(error);
+                Ok(None)
+            }
         }
-        Ok(Some(vec![DecryptedElement {
-            range: node_range(document, *encrypted_id)?,
-            plaintext: decrypted[plaintext.start..plaintext.end].to_string(),
-            revealed_elements: work::revealed_elements(&decrypted)?,
-        }]))
     })?;
-    Ok(decrypted.map(|decrypted| decrypted.xml))
+    Ok(match (decrypted, malformed) {
+        (Some(decrypted), _) => LogoutRequestEncryptedId::Decrypted(decrypted.xml),
+        (None, Some(error)) => LogoutRequestEncryptedId::Malformed(error),
+        (None, None) => LogoutRequestEncryptedId::Unread,
+    })
+}
+
+fn logout_request_encrypted_id(
+    document: &XmlDocument<'_>,
+    enc_keys: &[Key],
+    options: AssertionDecryptionOptions,
+    limits: XmlLimits,
+) -> Result<EncryptedIdContent, SamlError> {
+    let kind = LOGOUT_REQUEST_ENCRYPTED_ID;
+    let [encrypted_id] = root_children(document, kind.namespace, kind.encrypted)?[..] else {
+        return Err(SamlError::ProtocolProfile(
+            "LogoutRequest decryption requires one EncryptedID".into(),
+        ));
+    };
+    let peer_keys = match require_encrypted_element_children(document, encrypted_id, kind) {
+        Ok(peer_keys) => peer_keys,
+        Err(error) => return Ok(EncryptedIdContent::Malformed(error)),
+    };
+    let Ok(decrypted) = decrypt_with_keys(
+        &encrypted_wrapper(document, encrypted_id)?,
+        enc_keys,
+        options,
+    ) else {
+        return Ok(EncryptedIdContent::Unread);
+    };
+    let plaintext = match decrypted_child(&decrypted, peer_keys, kind, limits) {
+        Ok(plaintext) => plaintext,
+        Err(error @ SamlError::LimitExceeded { .. }) => return Err(error),
+        Err(error) => return Ok(EncryptedIdContent::Malformed(error)),
+    };
+    let carries = |name| -> Result<bool, SamlError> {
+        Ok(!root_children(&parse_document(&decrypted)?, kind.namespace, name)?.is_empty())
+    };
+    match plaintext.local_name.as_str() {
+        "NameID" => {}
+        "BaseID" if carries("BaseID")? => {}
+        "Assertion" if carries("Assertion")? => return Ok(EncryptedIdContent::Unread),
+        _ => return Ok(EncryptedIdContent::Malformed(must_carry(kind))),
+    }
+    Ok(EncryptedIdContent::Decrypted(DecryptedElement {
+        range: node_range(document, encrypted_id)?,
+        plaintext: decrypted[plaintext.start..plaintext.end].to_string(),
+        revealed_elements: work::revealed_elements(&decrypted)?,
+    }))
 }
 
 struct DecryptedElement {

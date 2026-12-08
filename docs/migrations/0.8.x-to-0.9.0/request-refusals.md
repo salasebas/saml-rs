@@ -27,7 +27,17 @@ returned `SamlError::Invalid` after the signature was checked. Over SOAP, it
 also returns this refusal for an authenticated request whose `ID` is not an
 `xs:NCName`, such as `1abc` or a UUID that starts with a digit. Before,
 `receive_slo` returned `Ok` for such a request, and `respond_slo` then
-returned `SamlError::ProtocolProfile` after you had ended the sessions. A SOAP
+returned `SamlError::ProtocolProfile` after you had ended the sessions. With a
+decryption key configured, it also returns this refusal when a configured key decrypts the request's
+`EncryptedID` and it holds something other than one `NameID`, `BaseID`, or
+`Assertion`, or the decrypted identifier fails the protocol checks or your
+`SchemaValidator`, or when the `EncryptedID` does not hold one `EncryptedData`
+followed only by `EncryptedKey`. These requests returned
+`SamlError::ProtocolProfile` or your validator's error. The refusal comes
+after the request `ID` is stored, so a resent request returns
+`SamlError::ReplayDetected`. A
+decrypted `Assertion` now produces a received request whose `name_id()`
+returns `None`, as for a `BaseID`. A SOAP
 response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `refusal.reason()` to tell
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
@@ -115,6 +125,9 @@ These requests still return an error:
 - A request with the asynchronous marker, through `receive_slo_with_async`,
   because the initiator expects no `LogoutResponse`. An expired one still
   returns `SamlError::TimeWindowInvalid`.
+- A request whose `EncryptedID` exceeds `max_decryption_work` or an XML limit
+  when decrypted, which returns `SamlError::LimitExceeded`, or a local
+  decryption key that fails to load.
 
 ## Name identifier management
 

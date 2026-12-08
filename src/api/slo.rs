@@ -8,7 +8,8 @@ use crate::logout::{
     create_logout_request_for_subject_inner, create_logout_response_inner, decrypt_encrypted_id,
     has_async_slo_marker, parse_logout_request_at, parse_logout_response_at,
     refuse_failed_signature, CreatedLogoutRequest, LogoutFlowValidation, LogoutReceipt,
-    LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation, LogoutResponseInput,
+    LogoutRequestContent, LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation,
+    LogoutResponseInput,
 };
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
@@ -169,8 +170,11 @@ impl ServiceProvider {
     /// of a newer version, without an `ID` that is an `xs:NCName`, a
     /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
     /// without exactly one principal identifier, with a `SessionIndex` that
-    /// is empty or has only XML whitespace, or received at or after its
-    /// `NotOnOrAfter` with the clock-skew allowance, as
+    /// is empty or has only XML whitespace, received at or after its
+    /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
+    /// key configured, with an `<EncryptedID>` that is malformed or that a
+    /// configured key decrypts to something other than one `<NameID>`,
+    /// `<BaseID>`, or `<Assertion>`, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. The same applies over SOAP to a request whose present
     /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
@@ -187,10 +191,13 @@ impl ServiceProvider {
     /// [`SoapFault`](crate::SoapFault) describes.
     ///
     /// A decrypted `<NameID>` is available through [`LogoutRequest::name_id`].
-    /// If no configured key decrypts the `<EncryptedID>`, or it contains a
-    /// `<BaseID>`, the request has no `NameID`. You can still answer it with
-    /// [`Self::respond_slo`]. If decryption succeeds, plaintext other than
-    /// one `<NameID>` or `<BaseID>` returns [`SamlError::ProtocolProfile`].
+    /// Without a decryption key, or if no configured key decrypts the
+    /// `<EncryptedID>`, or it contains a `<BaseID>` or an `<Assertion>`, the
+    /// request has no `NameID`. You can
+    /// still answer it with [`Self::respond_slo`]. A decryption that exceeds
+    /// [`XmlEncryptionPolicy::max_decryption_work`](crate::XmlEncryptionPolicy::max_decryption_work)
+    /// or an XML limit returns [`SamlError::LimitExceeded`], and a key that
+    /// fails to load returns its error.
     pub fn receive_slo(
         &self,
         idp: &IdpDescriptor,
@@ -493,8 +500,11 @@ impl IdentityProvider {
     /// of a newer version, without an `ID` that is an `xs:NCName`, a
     /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
     /// without exactly one principal identifier, with a `SessionIndex` that
-    /// is empty or has only XML whitespace, or received at or after its
-    /// `NotOnOrAfter` with the clock-skew allowance, as
+    /// is empty or has only XML whitespace, received at or after its
+    /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
+    /// key configured, with an `<EncryptedID>` that is malformed or that a
+    /// configured key decrypts to something other than one `<NameID>`,
+    /// `<BaseID>`, or `<Assertion>`, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. The same applies over SOAP to a request whose present
     /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
@@ -977,18 +987,21 @@ fn receive_slo_impl(
     );
     let document = parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?;
     let asynchronous = recognizes_async && has_async_slo_marker(&document);
+    let refused = |refusal: RefusedLogoutRequest| {
+        if asynchronous {
+            return SamlError::ProtocolProfile(
+                "Asynchronous LogoutRequest is refused, and Async SLO sends no LogoutResponse"
+                    .into(),
+            );
+        }
+        SamlError::LogoutRequestRefused {
+            refusal: Box::new(refusal),
+        }
+    };
     if let Some(refusal) =
         RefusedLogoutRequest::for_request(&document, peer.entity_id, relay_state.as_ref(), binding)?
     {
-        if asynchronous {
-            return Err(SamlError::ProtocolProfile(
-                "Asynchronous LogoutRequest is refused, and Async SLO sends no LogoutResponse"
-                    .into(),
-            ));
-        }
-        return Err(SamlError::LogoutRequestRefused {
-            refusal: Box::new(refusal),
-        });
+        return Err(refused(refusal));
     }
     let replay_deadline = crate::validator::logout_request_not_on_or_after_deadline(
         &flow.extract,
@@ -1016,7 +1029,19 @@ fn receive_slo_impl(
         ReplayKey::LogoutRequest(logout.id().clone()),
         replay_deadline,
     )?;
-    let logout = decrypt_encrypted_id(logout, local_setting, &document)?;
+    let id = logout.id().clone();
+    let logout = match decrypt_encrypted_id(logout, local_setting, &document)? {
+        LogoutRequestContent::Readable(logout) => *logout,
+        LogoutRequestContent::Malformed(error) => {
+            return Err(refused(RefusedLogoutRequest::malformed(
+                Some(id),
+                peer.entity_id,
+                relay_state.as_ref(),
+                binding,
+                error,
+            )));
+        }
+    };
     Ok((
         Received::new(
             logout,

@@ -18,7 +18,7 @@ use bergshamra::xml::{Document as XmlDocument, NodeId, NodeSet};
 pub(crate) use decrypt::{
     carries_encrypted_assertion_elements, decrypt_assertion_elements,
     decrypt_assertions_with_limits, decrypt_authn_request_encrypted_id,
-    decrypt_logout_request_encrypted_id, decrypt_root_child,
+    decrypt_logout_request_encrypted_id, decrypt_root_child, LogoutRequestEncryptedId,
 };
 #[cfg(all(test, not(feature = "crypto-fips")))]
 pub(crate) use decrypt::{decrypt_assertion_with_limits, AssertionDecryptionOptions};
@@ -549,7 +549,10 @@ mod tests {
             XmlLimits::default(),
         );
         assert!(
-            matches!(&decrypted, Ok(Some(xml)) if xml.contains(">alice</n:NameID>")),
+            matches!(
+                &decrypted,
+                Ok(LogoutRequestEncryptedId::Decrypted(xml)) if xml.contains(">alice</n:NameID>")
+            ),
             "{decrypted:?}"
         );
         Ok(())
