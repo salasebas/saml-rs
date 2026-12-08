@@ -51,8 +51,7 @@ Code: `src/model/status.rs`, `src/xml/status.rs`, `src/xml/write.rs`
   its assertions, as Profiles §4.1.4.5 and E26 allow, and an unsigned error
   `Response` leave `Extensions` outside every signature, so the user agent
   or a cross-site form can choose its content. An API for them would have to
-  return only the extensions of a `Response` whose own signature verified.
-  The crate reports no
-  extension of a received message, apart from the
+  return only the extensions of a message that was itself authenticated.
+  The crate reports no extension of a received message, apart from the
   [asynchronous logout marker](single-logout.md#asynchronous-single-logout-at-the-session-authority),
   which the identity provider reads from an authenticated `LogoutRequest`.

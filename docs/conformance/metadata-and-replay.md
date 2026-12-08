@@ -468,15 +468,14 @@ application that keeps the session keeps its assertions and owns the
   Metadata §3, when no other context authenticates the document. The
   application signs the XML that `metadata_xml` returns, or delivers it over
   an authenticated channel.
-- Publication at, and resolution from, the well-known location or DNS,
+- Publication at, and resolution from, the well-known location or DNS.
   Optional, Metadata §4.1 and §4.2. Resolving the entity ID that a received
   message names would make the server fetch a URL that an unauthenticated
   sender chose. Metadata §4.3.3 leaves trust in the fetched document to its
-  signature or to TLS, which shows control of that host, not admission to
-  the caller's federation. The crate makes no network request:
-  the application serves the XML that `metadata_xml` returns, fetches a
-  peer's document from a source it trusts, and passes it to a descriptor
-  import.
+  signature, a signed DNS zone, or TLS, and none of them shows admission to
+  the caller's federation. The crate makes no network request: the
+  application serves the XML that `metadata_xml` returns, fetches a peer's
+  document from a source it trusts, and passes it to a descriptor import.
 - Trust processing for Metadata §4 publication and resolution: document
   integrity at the publisher (Mandatory, Metadata §4.3.3), a signature on
   each published document (Recommended, Metadata §4.3.3.2), validation of a

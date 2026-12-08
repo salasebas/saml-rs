@@ -695,8 +695,8 @@ decisions are in
   §3.4.1, §3.4.1.2. `receive_sso` exposes none of them.
 - Identity provider: proxying the request to another identity provider.
   Optional, Core §3.4.1.5. No crate API returns `Scoping` or
-  `ProxyRestriction`, so an application that answers a request on the basis
-  of a login at another identity provider cannot meet Core §3.4.1.5.1, which
-  forbids proxying a request whose `ProxyCount` is zero, or Core §2.5.1.6,
-  which forbids issuing an assertion that breaks the `ProxyRestriction` of
-  the assertion it is based on.
+  `ProxyRestriction`. Core §3.4.1.5.1 forbids proxying a request whose
+  `ProxyCount` is zero, and Core §2.5.1.6 forbids issuing an assertion that
+  breaks the `ProxyRestriction` of the assertion it is based on. The crate
+  gives an application that answers a request on the basis of a login at
+  another identity provider nothing to meet either rule with.
