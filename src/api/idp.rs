@@ -54,7 +54,8 @@ impl IdentityProvider {
         }
     }
 
-    /// Read the current time from `clock` instead of [`SystemTime::now`].
+    /// Replace the time source this provider reads, [`SystemTime::now`] by
+    /// default.
     ///
     /// An operation that takes no [`SamlValidationContext`] reads `clock`
     /// once and checks the service provider's metadata `validUntil` at that

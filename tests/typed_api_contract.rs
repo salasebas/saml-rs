@@ -1,3 +1,5 @@
+use std::panic::{RefUnwindSafe, UnwindSafe};
+
 use saml_rs::{
     AcsEndpoint, AuthnRequest, EndpointUrl, FormField, IdentityProvider, Inbound, LogoutBinding,
     MessageId, NameIdCreationRequest, PendingAuthnRequest, PendingAuthnRequestSnapshot,
@@ -8,12 +10,16 @@ use saml_rs::{
 
 fn assert_send_sync<T: Send + Sync>() {}
 
+fn assert_unwind_safe<T: UnwindSafe + RefUnwindSafe>() {}
+
 fn assert_eq_trait<T: Eq>() {}
 
 #[test]
 fn typed_api_contract_exposes_role_markers() {
     assert_send_sync::<ServiceProvider>();
     assert_send_sync::<IdentityProvider>();
+    assert_unwind_safe::<ServiceProvider>();
+    assert_unwind_safe::<IdentityProvider>();
     let _: Option<SamlError> = None;
 }
 
