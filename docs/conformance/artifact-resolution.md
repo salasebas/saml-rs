@@ -274,6 +274,7 @@ Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/model/status.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Refuse the exchange before reading the request when `SoapChannel` does not attest mutual authentication and integrity | `SoapChannel` cannot attest responder-only authentication, and the issuer needs the presenter authenticated before it releases a message. | Profiles §5.3.2, §5.4.1 | Always |
+| Reject a SOAP body that holds anything but one `ArtifactResolve` | A `Body` without one `ArtifactResolve` does not identify the request to answer. | Bindings §3.2.2.1 | Always |
 | Reject a receiving URL that this identity provider does not publish as a SOAP `ArtifactResolutionService` | The URL is caller input, and the restriction keeps the handler from naming an endpoint this identity provider does not operate. | Core §3.2.1 | Always |
 | Treat a missing or different `Issuer`, or one with a `Format` other than omitted or `entity`, as an unauthorized presenter | The presenter check ties the request to the service provider the artifact was issued to. | Profiles §5.4.1, Bindings §3.6.6 | Always |
 | Require `SoapChannel` to attest confidentiality, too, before releasing any stored `<Response>`, whatever profile stored it | The issuer cannot tell from the element which profile produced it, and every `<Response>` can carry an assertion. | Profiles §4.1.4.4 | Always |

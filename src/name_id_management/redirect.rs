@@ -15,9 +15,10 @@ use crate::flow::{
 };
 use crate::metadata::Metadata;
 use crate::model::{
-    ClockSkew, MessageId, ReplayKey, RequestVersionMismatch, SamlInstant, SamlValidationContext,
+    answerable_statuses, ClockSkew, MessageId, ReplayKey, RequestVersionMismatch, SamlInstant,
+    SamlValidationContext,
 };
-use crate::xml::protocol_element::{issuer, parse_saml_with_limits};
+use crate::xml::protocol_element::{issuer, parse_saml_with_limits, SamlElement};
 use crate::xml::write::Prefixes;
 use crate::xml::XmlLimits;
 
@@ -115,14 +116,17 @@ pub(crate) fn parse_response(
 pub(crate) struct UndecryptedRequest {
     pub(crate) id: MessageId,
     pub(crate) issuer: EntityId,
-    issue_instant: SamlInstant,
     content: RequestContent,
 }
 
 enum RequestContent {
     VersionMismatch(RequestVersionMismatch),
     Malformed(SamlError),
-    Identifiers(Identifier, Change),
+    Identifiers {
+        issue_instant: SamlInstant,
+        identifier: Identifier,
+        change: Change,
+    },
 }
 
 pub(crate) enum ParsedRequest {
@@ -136,24 +140,37 @@ pub(crate) fn request_from_flow(
 ) -> Result<UndecryptedRequest, SamlError> {
     let request = parse_saml_with_limits(&flow.saml_content, setting.xml_limits)?;
     let id = MessageId::try_new(request.required_attr("ID")?)?;
-    let issue_instant = request.required_issue_instant()?;
     let issuer = issuer(&request)?.ok_or_else(|| {
         SamlError::ProtocolProfile("ManageNameIDRequest is missing Issuer".into())
     })?;
     let issuer = EntityId::try_new(issuer.value)?;
-    let content = match RequestVersionMismatch::for_request(&request.required_attr("Version")?)? {
-        Some(mismatch) => RequestContent::VersionMismatch(mismatch),
-        None => match identifier_and_change(&request) {
-            Ok((identifier, change)) => RequestContent::Identifiers(identifier, change),
-            Err(error) => RequestContent::Malformed(error),
-        },
-    };
+    answerable_statuses(request.attr("Version"))?;
     Ok(UndecryptedRequest {
         id,
         issuer,
-        issue_instant,
-        content,
+        content: request_content(&request),
     })
+}
+
+fn request_content(request: &SamlElement) -> RequestContent {
+    let read = request
+        .required_attr("Version")
+        .and_then(|version| RequestVersionMismatch::for_request(&version))
+        .and_then(|mismatch| {
+            Ok(match mismatch {
+                Some(mismatch) => RequestContent::VersionMismatch(mismatch),
+                None => {
+                    let issue_instant = request.required_issue_instant()?;
+                    let (identifier, change) = identifier_and_change(request)?;
+                    RequestContent::Identifiers {
+                        issue_instant,
+                        identifier,
+                        change,
+                    }
+                }
+            })
+        });
+    read.unwrap_or_else(RequestContent::Malformed)
 }
 
 impl UndecryptedRequest {
@@ -163,17 +180,21 @@ impl UndecryptedRequest {
         setting: &EntitySetting,
         mut validation: SamlValidationContext<'_>,
     ) -> Result<ParsedRequest, SamlError> {
-        let (identifier, change) = match self.content {
+        let (issue_instant, identifier, change) = match self.content {
             RequestContent::VersionMismatch(mismatch) => {
                 return Ok(ParsedRequest::Refused(Refusal::VersionMismatch(mismatch)));
             }
             RequestContent::Malformed(error) => {
                 return Ok(ParsedRequest::Refused(Refusal::Malformed(error)));
             }
-            RequestContent::Identifiers(identifier, change) => (identifier, change),
+            RequestContent::Identifiers {
+                issue_instant,
+                identifier,
+                change,
+            } => (issue_instant, identifier, change),
         };
         if validation
-            .check_manage_name_id_request_issue_instant(&self.issue_instant)
+            .check_manage_name_id_request_issue_instant(&issue_instant)
             .is_err()
         {
             return Ok(ParsedRequest::Refused(Refusal::RequestAgeOutsideWindow));

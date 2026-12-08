@@ -117,9 +117,12 @@ pub enum NameIdManagementRefusal {
     /// The request's `NewEncryptedID` does not decrypt, with this provider's
     /// decryption key, to one `NewID`. The status is `Requester`.
     UndecryptableNewIdentifier,
-    /// The authenticated request does not carry one `NameID` or `EncryptedID`
+    /// The authenticated request lacks a `major.minor` `Version`, an `ID`, or
+    /// a UTC `IssueInstant`, or does not carry one `NameID` or `EncryptedID`
     /// and one `NewID`, `NewEncryptedID`, or `Terminate`, in schema order and
-    /// with the content their types allow. The status is `Requester`.
+    /// with the content their types allow. The status is `Requester`. Over
+    /// HTTP-Redirect, a request without an `ID` returns an error instead,
+    /// because the response must name it in `InResponseTo`.
     MalformedRequest,
     /// The request signature did not verify. The status is `Requester` with
     /// `RequestDenied`.
@@ -408,9 +411,6 @@ pub(crate) fn receive(
         ));
     }
     let request = parse_saml_with_limits(&body.xml, idp.setting.xml_limits)?;
-    let id = MessageId::try_new(request.required_attr("ID")?)?;
-    let version = request.required_attr("Version")?;
-    let issue_instant = request.required_issue_instant()?;
     let sp_entity_id = service_provider.entity_id();
     require_peer_issuer(&request, sp_entity_id.as_str())?;
     let recipient = match validation.resolve_recipient_endpoint(&locations) {
@@ -437,7 +437,8 @@ pub(crate) fn receive(
         service_provider.provider().setting.hmac_secret.as_ref(),
         idp.setting.xml_signatures,
     );
-    let signature_refusal = match (signature, answerable_statuses(Some(&version))?) {
+    let in_response_to = request.attr("ID");
+    let signature_refusal = match (signature, answerable_statuses(request.attr("Version"))?) {
         (
             RequestSignature::Accepted,
             AnswerableStatuses::Any | AnswerableStatuses::RequestVersionTooHigh,
@@ -454,20 +455,35 @@ pub(crate) fn receive(
         }
     };
     if let Some(refusal) = signature_refusal {
-        return refused(idp, &id, refusal);
+        return refused(idp, in_response_to, refusal);
     }
-    if let Some(mismatch) = RequestVersionMismatch::for_request(&version)? {
-        return refused(idp, &id, Refusal::VersionMismatch(mismatch));
+    match request
+        .required_attr("Version")
+        .and_then(|version| RequestVersionMismatch::for_request(&version))
+    {
+        Ok(None) => {}
+        Ok(Some(mismatch)) => {
+            return refused(idp, in_response_to, Refusal::VersionMismatch(mismatch))
+        }
+        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
     }
+    let id = match request.required_attr("ID").and_then(MessageId::try_new) {
+        Ok(id) => id,
+        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+    };
+    let issue_instant = match request.required_issue_instant() {
+        Ok(issue_instant) => issue_instant,
+        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+    };
     let (identifier, change) = match identifier_and_change(&request) {
         Ok(content) => content,
-        Err(error) => return refused(idp, &id, Refusal::Malformed(error)),
+        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
     };
     if validation
         .check_manage_name_id_request_issue_instant(&issue_instant)
         .is_err()
     {
-        return refused(idp, &id, Refusal::RequestAgeOutsideWindow);
+        return refused(idp, in_response_to, Refusal::RequestAgeOutsideWindow);
     }
     validation.check_and_store_message_replay(ReplayKey::ManageNameIdRequest(id.clone()))?;
     match plaintext_content(&body.xml, identifier, change, idp.setting) {
@@ -482,7 +498,7 @@ pub(crate) fn receive(
             None,
             MessageAuthentication::Authenticated,
         )))),
-        Err(undecryptable) => refused(idp, &id, Refusal::Undecryptable(undecryptable)),
+        Err(undecryptable) => refused(idp, in_response_to, Refusal::Undecryptable(undecryptable)),
     }
 }
 
@@ -505,22 +521,22 @@ pub(crate) fn respond(
             Some(issuer.as_str()),
         ));
     }
-    response(idp, request.message().id(), status)
+    response(idp, Some(request.message().id().as_str()), status)
 }
 
 fn refused(
     idp: &LocalIdentityProvider<'_>,
-    in_response_to: &MessageId,
+    request_id: Option<&str>,
     refusal: Refusal,
 ) -> Result<NameIdManagementReceipt, SamlError> {
     Ok(NameIdManagementReceipt::Refused(
-        RefusedNameIdManagement::new(response(idp, in_response_to, &refusal.status())?, refusal),
+        RefusedNameIdManagement::new(response(idp, request_id, &refusal.status())?, refusal),
     ))
 }
 
 fn response(
     idp: &LocalIdentityProvider<'_>,
-    request_id: &MessageId,
+    request_id: Option<&str>,
     status: &Status,
 ) -> Result<SoapResponse, SamlError> {
     SoapResponse::try_new(&render_response(
@@ -530,7 +546,7 @@ fn response(
             issued_at: idp.issued_at,
             issuer: idp.entity_id,
             destination: None,
-            in_response_to: writable_in_response_to(request_id.as_str()),
+            in_response_to: request_id.and_then(writable_in_response_to),
             status,
         },
     )?)

@@ -1276,6 +1276,103 @@ fn a_request_without_one_identifier_and_one_change_is_answered_with_requester() 
 }
 
 #[test]
+fn a_request_without_id_version_or_a_utc_issue_instant_is_answered_with_requester() -> TestResult {
+    let idp = identity_provider(Some(IDP_NIM_URL))?;
+    let sp = soap_service_provider()?;
+    let request = sp_request(&format!("{}<samlp:Terminate/>", current_name_id_xml()))?;
+    let id = format!(r#" ID="{SP_REQUEST_ID}""#);
+    let issue_instant = r#" IssueInstant="2024-01-01T00:00:00Z""#;
+
+    for (defect, envelope, in_response_to) in [
+        ("no ID", request.replacen(&id, "", 1), None),
+        (
+            "no Version",
+            request.replacen(r#" Version="2.0""#, "", 1),
+            Some(SP_REQUEST_ID),
+        ),
+        (
+            "Version 2",
+            request.replacen(r#"Version="2.0""#, r#"Version="2""#, 1),
+            Some(SP_REQUEST_ID),
+        ),
+        (
+            "no IssueInstant",
+            request.replacen(issue_instant, "", 1),
+            Some(SP_REQUEST_ID),
+        ),
+        (
+            "IssueInstant with an offset",
+            request.replacen("2024-01-01T00:00:00Z", "2024-01-01T01:00:00+01:00", 1),
+            Some(SP_REQUEST_ID),
+        ),
+    ] {
+        let mut cache = RecordingReplayCache::default();
+        let validation =
+            SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(&mut cache))
+                .with_replay_retention(Duration::from_secs(300));
+        let NameIdManagementReceipt::Refused(refused) =
+            idp.receive_name_id_management(&sp, &envelope, authenticated(), validation)?
+        else {
+            return Err(format!("a request with {defect} was accepted").into());
+        };
+        assert!(cache.seen.is_empty(), "{defect}");
+        assert_eq!(
+            refused.reason(),
+            NameIdManagementRefusal::MalformedRequest,
+            "{defect}"
+        );
+        assert!(refused.content_error().is_some(), "{defect}");
+        let xml = body(refused.response().envelope())?;
+        assert_eq!(attribute(&xml, "InResponseTo"), in_response_to, "{defect}");
+        assert!(
+            xml.contains(&format!(
+                r#"<samlp:Status><samlp:StatusCode Value="{REQUESTER}"/></samlp:Status>"#
+            )),
+            "{defect}: {xml}"
+        );
+    }
+
+    let later_major = request
+        .replacen(r#"Version="2.0""#, r#"Version="3.0""#, 1)
+        .replacen(issue_instant, "", 1);
+    let NameIdManagementReceipt::Refused(refused) =
+        idp.receive_name_id_management(&sp, &later_major, authenticated(), validation())?
+    else {
+        return Err("a later major version without IssueInstant was accepted".into());
+    };
+    assert_eq!(refused.reason(), NameIdManagementRefusal::VersionMismatch);
+    let older = request
+        .replacen(r#"Version="2.0""#, r#"Version="1.1""#, 1)
+        .replacen(&id, "", 1);
+    let received = idp.receive_name_id_management(&sp, &older, authenticated(), validation());
+    assert!(
+        matches!(received, Err(SamlError::ProtocolProfile(_))),
+        "{received:?}"
+    );
+
+    let from_other = request
+        .replacen(&id, "", 1)
+        .replacen(SP_ENTITY_ID, OTHER_ENTITY_ID, 1);
+    let received = idp.receive_name_id_management(&sp, &from_other, authenticated(), validation());
+    assert!(
+        matches!(received, Err(SamlError::IssuerMismatch { .. })),
+        "{received:?}"
+    );
+    let misaddressed = request.replacen(issue_instant, "", 1).replacen(
+        IDP_NIM_URL,
+        "https://idp.example.com/elsewhere",
+        1,
+    );
+    let received =
+        idp.receive_name_id_management(&sp, &misaddressed, authenticated(), validation());
+    assert!(
+        matches!(received, Err(SamlError::DestinationMismatch { .. })),
+        "{received:?}"
+    );
+    Ok(())
+}
+
+#[test]
 #[cfg(not(crypto))]
 fn a_present_signature_without_a_crypto_provider_is_refused_with_responder() -> TestResult {
     let idp = identity_provider(Some(IDP_NIM_URL))?;

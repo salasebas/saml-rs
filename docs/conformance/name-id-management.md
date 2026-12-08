@@ -182,6 +182,7 @@ the request, and over HTTP-Redirect its verified signature does.
 | --- | --- | --- | --- |
 | Require at most one `Issuer`, `ds:Signature`, and `Extensions` in that order, then one `NameID` or `EncryptedID`, then one `NewID`, `NewEncryptedID`, or `Terminate`, with text-only `NameID` and `NewID` and an empty `Terminate` | Mandatory | `RequestAbstractType`, `ManageNameIDRequestType`, `TerminateType` | Always |
 | Answer a `2.0` request whose content breaks those rules with `Requester` | Mandatory | Profiles §4.5.3.2, Core §3.2.1 | `NameIdManagementRefusal::MalformedRequest` |
+| Answer a request without `Version`, or whose `Version` is not a `major.minor` number, and a `2.0` request without a UTC `IssueInstant` or, over SOAP, without `ID`, with `Requester` | Mandatory | `RequestAbstractType`, Core §1.3.3, §3.2.1, §4.1.3, Profiles §4.5.3.2 | `NameIdManagementRefusal::MalformedRequest` |
 | Reject an unsupported major request version | Mandatory | Core §4.1.3.1 | Always |
 | Reject a higher minor request version | Optional | Core §4.1.3.1 | Always |
 | Answer a newer request version with `VersionMismatch`. Add `RequestVersionTooHigh` for a newer major version | Mandatory | Core §4.1.3.2, Profiles §4.5.3.2 | `NameIdManagementRefusal::VersionMismatch` |
@@ -198,7 +199,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | --- | --- | --- | --- |
 | Verify a present request signature, including on a protected channel, and pass no change from a request whose signature is invalid | Mandatory | Core §3.2.1 | Always |
 | Require the verified signature to cover the request element | Mandatory | Core §3.2.1 | Always |
-| Answer a request from the service provider, on its attested `SoapChannel` and at this identity provider's endpoint, whose `Version` has major version 2 or is a nonempty value that is not `major.minor`, and whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestDenied` |
+| Answer a request from the service provider, on its attested `SoapChannel` and at this identity provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestDenied` |
 | Add the second-level status `RequestDenied` to that answer | Optional | Core §3.2.2.2 | Always |
 | Answer such a request whose present signature this build cannot verify, because it has no crypto provider or the provider fails to start, with `Responder`, before replay storage | Mandatory | Core §3.2.2.2, Profiles §4.5.3.2 | `NameIdManagementRefusal::VerificationUnavailable` |
 | Answer a request that declares a later major version with neither `Requester` nor `Responder`, also when its signature does not verify or cannot be verified | Mandatory | Core §4.1.3.2 | Always |
@@ -241,7 +242,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/xml/name.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Omit `InResponseTo` from the response, a refusal included, to a request whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
+| Omit `InResponseTo` from the response, a refusal included, to a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
 | Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate does not sign the response and returns it on the request's mutually authenticated, integrity-protected `SoapChannel` | Mandatory | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
 | Omit `Destination` | Optional | Core §3.2.2 | Always |
 
@@ -346,7 +347,6 @@ Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `RequestAbstractType`, Core §1.3.3 | Always |
 | Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
 | Refuse an authenticated 2.0 request outside the configured age window, before replay storage and decryption, so its `ID` stays out of the replay cache | The age window limits acceptance after replay storage expires. | Core §1.3.3 | `SamlValidationContext::with_manage_name_id_request_age`. Disabled by default |
 | Add no subordinate code to the `Requester` status of that refusal | Core defines no subordinate code for a stale request, and the caller reads the reason from the refusal. | Core §3.2.2.2 | Always |
@@ -397,7 +397,7 @@ Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `sr
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Over HTTP-Redirect, for a request whose `ID` is not an `xs:NCName`, return an error and write no response, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. | Core §3.2.1, §3.2.2 | Always |
+| Over HTTP-Redirect, for a request without an `ID` or whose `ID` is not an `xs:NCName`, return an error and write no response, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. | Core §3.2.1, §3.2.2 | Always |
 | Answer only a request received from the given peer | The receipt records the peer that sent the request, and a response built for another descriptor would answer for a peer that did not send it, at another party's endpoint on HTTP-Redirect. | — | Always |
 | Answer only a request received over the operation's binding: SOAP for `respond_name_id_management`, and HTTP-Redirect for `respond_name_id_management_redirect` | A SOAP response answers the synchronous exchange of its request. | Profiles §4.5.3.2 | Always |
 
