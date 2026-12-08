@@ -1411,6 +1411,62 @@ fn a_present_signature_without_a_crypto_provider_is_refused_with_responder() -> 
 }
 
 #[test]
+#[cfg(not(crypto))]
+fn an_encrypted_identifier_without_a_crypto_provider_is_refused_with_responder() -> TestResult {
+    let decryption = saml_rs::X509Credential::new(
+        saml_rs::CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
+        saml_rs::PrivateKeyPem::new(include_str!(
+            "fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
+        )),
+    );
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::redirect("https://idp.example.com/sso")?,
+        )
+        .credentials(saml_rs::Credentials::default().with_decryption_credential(decryption))
+        .manage_name_id_service(ManageNameIdService::soap(EndpointUrl::try_new(
+            IDP_NIM_URL,
+        )?))
+        .build()?,
+    );
+    assert!(idp.metadata_xml().contains(r#"use="encryption""#));
+    let sp = soap_service_provider()?;
+    let encrypted_id = "<saml:EncryptedID><xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"/></saml:EncryptedID>";
+    let new_encrypted_id = "<samlp:NewEncryptedID><xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"/></samlp:NewEncryptedID>";
+
+    for content in [
+        format!("{encrypted_id}<samlp:Terminate/>"),
+        format!("{}{new_encrypted_id}", current_name_id_xml()),
+    ] {
+        let NameIdManagementReceipt::Refused(refused) = idp.receive_name_id_management(
+            &sp,
+            &sp_request(&content)?,
+            authenticated(),
+            validation(),
+        )?
+        else {
+            return Err("an encrypted identifier was accepted without a crypto provider".into());
+        };
+        assert_eq!(
+            refused.reason(),
+            NameIdManagementRefusal::DecryptionUnavailable
+        );
+        assert!(
+            matches!(refused.decryption_error(), Some(SamlError::Unsupported(_))),
+            "{refused:?}"
+        );
+        let xml = body(refused.response().envelope())?;
+        assert!(
+            xml.contains(r#"<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Responder"/></samlp:Status>"#),
+            "{xml}"
+        );
+        assert_eq!(attribute(&xml, "InResponseTo"), Some(SP_REQUEST_ID));
+    }
+    Ok(())
+}
+
+#[test]
 fn soap_envelopes_are_read_under_the_configured_xml_limits() -> TestResult {
     let mut xml = saml_rs::XmlPolicy::default();
     xml.limits.max_depth = 6;

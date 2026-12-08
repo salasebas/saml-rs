@@ -49,7 +49,11 @@ fn decrypted(
     child: EncryptedChild,
     setting: &EntitySetting,
 ) -> Result<(Identifier, Change), SamlError> {
-    let request = decrypt(xml, child, setting)?;
+    let key_pem = setting
+        .enc_private_key
+        .as_deref()
+        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
+    let request = decrypt(xml, child, key_pem, setting)?;
     crate::schema::document(&request, setting.xml_limits, setting.schema_validator)?;
     identifier_and_change(&parse_saml_with_limits(&request, setting.xml_limits)?)
 }
@@ -71,14 +75,15 @@ fn encrypt(
 }
 
 #[cfg(crypto)]
-fn decrypt(xml: &str, child: EncryptedChild, setting: &EntitySetting) -> Result<String, SamlError> {
+fn decrypt(
+    xml: &str,
+    child: EncryptedChild,
+    key_pem: &str,
+    setting: &EntitySetting,
+) -> Result<String, SamlError> {
     use crate::crypto::enc::{decrypt_root_child, MANAGED_NAME_ID, NEW_ID};
     use crate::crypto::keys::load_decryption_keys;
 
-    let key_pem = setting
-        .enc_private_key
-        .as_deref()
-        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
     let keys = load_decryption_keys(
         key_pem,
         setting.enc_private_key_pass.as_deref(),
@@ -103,13 +108,27 @@ fn encrypt(
     ))
 }
 
+#[cfg(crypto)]
+pub(crate) fn decryption_available() -> Result<(), SamlError> {
+    crate::crypto::initialize_crypto_provider().map(|_| ())
+}
+
+#[cfg(not(crypto))]
+pub(crate) fn decryption_available() -> Result<(), SamlError> {
+    Err(decryption_unsupported())
+}
+
 #[cfg(not(crypto))]
 fn decrypt(
     _xml: &str,
     _child: EncryptedChild,
+    _key_pem: &str,
     _setting: &EntitySetting,
 ) -> Result<String, SamlError> {
-    Err(SamlError::Unsupported(
-        "XML decryption requires a crypto provider feature".into(),
-    ))
+    Err(decryption_unsupported())
+}
+
+#[cfg(not(crypto))]
+fn decryption_unsupported() -> SamlError {
+    SamlError::Unsupported("XML decryption requires a crypto provider feature".into())
 }
