@@ -299,9 +299,11 @@ impl SpConfigBuilder {
     /// - with a crypto provider, a key or certificate in the credentials does
     ///   not load, a key holds only a public key, or a key does not match its
     ///   certificate ([`SamlError::Crypto`]);
-    /// - an ECDSA or Ed25519 signature method does not match the configured
-    ///   signing key ([`SamlError::Invalid`]), or the `crypto-fips` build selects
-    ///   Ed25519 signing ([`SamlError::Unsupported`]);
+    /// - `SignatureAlgorithm::EcdsaSha256`, `EcdsaSha384`, `EcdsaSha512`, or
+    ///   `Ed25519` does not match the configured signing key
+    ///   ([`SamlError::Invalid`]), or the `crypto-fips` build selects
+    ///   `SignatureAlgorithm::Ed25519` ([`SamlError::Unsupported`]). A
+    ///   `SignatureAlgorithm::Custom` URI is not checked;
     /// - without a crypto provider, a certificate is empty or has malformed
     ///   base64 ([`SamlError::Invalid`] or [`SamlError::Base64`]);
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
@@ -319,10 +321,7 @@ impl SpConfigBuilder {
     ///   outside the years 0001 through 9999.
     pub fn build(self) -> Result<SpConfig, SamlError> {
         #[cfg(crypto)]
-        crate::crypto::keys::check_credentials(
-            &self.credentials,
-            self.algorithms.signature.as_uri(),
-        )?;
+        crate::crypto::keys::check_credentials(&self.credentials, &self.algorithms.signature)?;
         let engine = self.engine()?;
         validate_sp_policy(&self)?;
         Ok(SpConfig {
@@ -650,9 +649,11 @@ impl IdpConfigBuilder {
     /// - with a crypto provider, a key or certificate in the credentials does
     ///   not load, a key holds only a public key, or a key does not match its
     ///   certificate ([`SamlError::Crypto`]);
-    /// - an ECDSA or Ed25519 signature method does not match the configured
-    ///   signing key ([`SamlError::Invalid`]), or the `crypto-fips` build selects
-    ///   Ed25519 signing ([`SamlError::Unsupported`]);
+    /// - `SignatureAlgorithm::EcdsaSha256`, `EcdsaSha384`, `EcdsaSha512`, or
+    ///   `Ed25519` does not match the configured signing key
+    ///   ([`SamlError::Invalid`]), or the `crypto-fips` build selects
+    ///   `SignatureAlgorithm::Ed25519` ([`SamlError::Unsupported`]). A
+    ///   `SignatureAlgorithm::Custom` URI is not checked;
     /// - without a crypto provider, a certificate is empty or has malformed
     ///   base64 ([`SamlError::Invalid`] or [`SamlError::Base64`]);
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
@@ -671,10 +672,7 @@ impl IdpConfigBuilder {
     pub fn build(self) -> Result<IdpConfig, SamlError> {
         let issuance_lifetime = validated_idp_issuance_lifetime(self.issuance_lifetime)?;
         #[cfg(crypto)]
-        crate::crypto::keys::check_credentials(
-            &self.credentials,
-            self.algorithms.signature.as_uri(),
-        )?;
+        crate::crypto::keys::check_credentials(&self.credentials, &self.algorithms.signature)?;
         let engine = self.engine()?;
         validate_idp_policy(&self)?;
         Ok(IdpConfig {

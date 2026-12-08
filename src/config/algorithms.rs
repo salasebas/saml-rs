@@ -8,6 +8,13 @@ use crate::constants::{
 /// [`Self::RsaSha256`] is the default. [`Self::RsaSha1`], [`Self::DsaSha1`],
 /// and [`Self::HmacSha1`] are used only when selected.
 ///
+/// Config builders reject [`Self::EcdsaSha256`], [`Self::EcdsaSha384`],
+/// [`Self::EcdsaSha512`], or [`Self::Ed25519`] with a signing key of another
+/// family, and [`Self::Ed25519`] on `crypto-fips`. A message signed with
+/// another method the provider cannot sign with, such as [`Self::RsaSha1`]
+/// on `crypto-aws-lc` or a [`Self::Custom`] ECDSA URI with an RSA key, fails
+/// with [`crate::SamlError::Crypto`] when it is created.
+///
 /// The crypto backend must support the [`Self::Custom`] URI to sign a
 /// message. For embedded XML signatures, `saml-rs` selects the reference
 /// digest by algorithm URI. RSA-SHA1, DSA-SHA1, and HMAC-SHA1 use SHA-1.
@@ -177,8 +184,9 @@ pub enum KeyEncryptionAlgorithm {
     /// XML Encryption 1.1 RSA-OAEP with explicit digest and mask generation.
     ///
     /// With a crypto provider, config builders reject parameters it does not
-    /// support. A build without one accepts any parameters, because it does
-    /// not encrypt.
+    /// support. `crypto-aws-lc` and `crypto-fips` encrypt only when `digest`
+    /// names the same hash as `mgf`. A build without a provider accepts any
+    /// parameters, because it does not encrypt.
     RsaOaep {
         /// Digest used by OAEP.
         digest: DigestAlgorithm,

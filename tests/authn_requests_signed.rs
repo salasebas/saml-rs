@@ -111,12 +111,7 @@ fn redirect_input(
 fn elliptic_curve_signing_rejects_incompatible_credentials_during_configuration(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (signature, credentials) in [
-        (
-            SignatureAlgorithm::Custom(
-                "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256".into(),
-            ),
-            signing_credentials(),
-        ),
+        (SignatureAlgorithm::EcdsaSha256, signing_credentials()),
         (SignatureAlgorithm::EcdsaSha384, signing_credentials()),
         (SignatureAlgorithm::EcdsaSha512, signing_credentials()),
         #[cfg(not(feature = "crypto-fips"))]
@@ -153,6 +148,46 @@ fn elliptic_curve_signing_rejects_incompatible_credentials_during_configuration(
         assert!(
             matches!(idp, Err(SamlError::Invalid(_))),
             "IdP {signature:?}: {idp:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn custom_elliptic_curve_uri_with_another_key_family_fails_at_the_first_signed_message(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let idp_descriptor = {
+        let sp = sp(AuthnRequestSigningPolicy::DoNotSign)?;
+        descriptors(&sp, &idp(IdpValidationPolicy::default())?)?.1
+    };
+    for uri in [
+        "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
+        "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519",
+    ] {
+        let mut algorithms = AlgorithmPolicy::default();
+        algorithms.signature = SignatureAlgorithm::Custom(uri.into());
+        let mut policy = SpValidationPolicy::default();
+        policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+        let sp = ServiceProvider::new(
+            SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, AcsEndpoint::post(SP_ACS)?)
+                .credentials(signing_credentials())
+                .algorithms(algorithms.clone())
+                .validation(policy)
+                .build()?,
+        );
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::post(IDP_SSO_POST)?,
+        )
+        .credentials(signing_credentials())
+        .algorithms(algorithms)
+        .build()?;
+
+        let started = sp.start_sso(&idp_descriptor, StartSso::post());
+
+        assert!(
+            matches!(started, Err(SamlError::Crypto { .. })),
+            "{uri}: {started:?}"
         );
     }
     Ok(())
