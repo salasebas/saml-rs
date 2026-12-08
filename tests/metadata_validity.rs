@@ -140,17 +140,16 @@ fn posted_authn_request(
 }
 
 #[test]
-fn start_sso_refuses_identity_provider_metadata_after_valid_until(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp(None)?;
-    let expired = idp_descriptor(&idp(Some(MetadataLifetime::ValidUntil(at(Y2001))))?)?;
-    let an_hour_from_now = whole_seconds_from_now(3600)?;
-    let current = idp_descriptor(&idp(Some(MetadataLifetime::ValidUntil(an_hour_from_now)))?)?;
+fn start_sso_compares_valid_until_with_the_provider_clock() -> Result<(), Box<dyn std::error::Error>>
+{
+    let valid_until = whole_seconds_from_now(3600)?;
+    let descriptor = idp_descriptor(&idp(Some(MetadataLifetime::ValidUntil(valid_until)))?)?;
+    let sp_at = |now| sp(None).map(|sp| sp.with_clock(move || now));
 
-    assert!(is_valid_until_error(
-        &sp.start_sso(&expired, StartSso::post())
-    ));
-    sp.start_sso(&current, StartSso::post())?;
+    sp_at(valid_until - Duration::from_secs(1))?.start_sso(&descriptor, StartSso::post())?;
+    let at_valid_until = sp_at(valid_until)?.start_sso(&descriptor, StartSso::post());
+
+    assert!(is_valid_until_error(&at_valid_until));
     Ok(())
 }
 
@@ -208,11 +207,14 @@ fn resolve_artifact_compares_valid_until_with_the_context_clock(
 }
 
 #[test]
-fn soap_artifact_and_name_id_flows_refuse_expired_metadata(
+fn soap_artifact_and_name_id_flows_refuse_metadata_at_valid_until(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let expired = Some(MetadataLifetime::ValidUntil(at(Y2001)));
-    let expired_sp = soap_name_id_sp_descriptor(&sp(expired)?)?;
-    let expired_idp = idp_descriptor(&idp(expired)?)?;
+    let valid_until = whole_seconds_from_now(3600)?;
+    let expiring = Some(MetadataLifetime::ValidUntil(valid_until));
+    let expiring_sp = soap_name_id_sp_descriptor(&sp(expiring)?)?;
+    let expiring_idp = idp_descriptor(&idp(expiring)?)?;
+    let idp_at_expiry = idp(None)?.with_clock(move || valid_until);
+    let at_expiry = || SamlValidationContext::new(valid_until, ReplayPolicy::NoCache);
     let sp = sp(None)?;
     let idp = idp(None)?;
     let current_sp = soap_name_id_sp_descriptor(&sp)?;
@@ -235,44 +237,53 @@ fn soap_artifact_and_name_id_flows_refuse_expired_metadata(
     let results = [
         (
             "issue_artifact",
-            idp.issue_artifact(&expired_sp, &artifact_message(), 0, &mut issued)
+            idp_at_expiry
+                .issue_artifact(&expiring_sp, &artifact_message(), 0, &mut issued)
                 .map(drop),
         ),
         (
             "answer_artifact_resolve",
-            idp.answer_artifact_resolve(
-                &expired_sp,
-                &resolve_envelope,
-                &EndpointUrl::try_new("https://idp.example.com/artifact")?,
-                &mut issued,
-                channel,
-            )
-            .map(drop),
+            idp_at_expiry
+                .answer_artifact_resolve(
+                    &expiring_sp,
+                    &resolve_envelope,
+                    &EndpointUrl::try_new("https://idp.example.com/artifact")?,
+                    &mut issued,
+                    channel,
+                )
+                .map(drop),
         ),
         (
             "resolve_artifact",
-            sp.resolve_artifact(&expired_idp, &artifact, channel, now())
+            sp.resolve_artifact(&expiring_idp, &artifact, channel, at_expiry())
                 .map(drop),
         ),
         (
             "start_name_id_management",
-            idp.start_name_id_management(
-                &expired_sp,
-                &NameId::new("current-value"),
-                &NameIdChange::Terminate,
-                StartNameIdManagement::new(),
+            idp_at_expiry
+                .start_name_id_management(
+                    &expiring_sp,
+                    &NameId::new("current-value"),
+                    &NameIdChange::Terminate,
+                    StartNameIdManagement::new(),
+                    channel,
+                )
+                .map(drop),
+        ),
+        (
+            "receive_name_id_management",
+            idp.receive_name_id_management(
+                &expiring_sp,
+                &sp_terminate_request()?,
                 channel,
+                at_expiry(),
             )
             .map(drop),
         ),
         (
-            "receive_name_id_management",
-            idp.receive_name_id_management(&expired_sp, &sp_terminate_request()?, channel, now())
-                .map(drop),
-        ),
-        (
             "respond_name_id_management",
-            idp.respond_name_id_management(&expired_sp, &name_id_request, &Status::success())
+            idp_at_expiry
+                .respond_name_id_management(&expiring_sp, &name_id_request, &Status::success())
                 .map(drop),
         ),
     ];
@@ -362,14 +373,15 @@ fn redirect_query<Message>(outbound: &Outbound<Message>) -> Result<String, SamlE
 }
 
 #[test]
-fn browser_peer_outbound_operations_check_expiry_before_flow_validation(
+fn browser_peer_outbound_operations_check_expiry_at_the_provider_clock_before_flow_validation(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (sp, idp) = browser_facades(whole_seconds_from_now(3600)?)?;
+    let valid_until = whole_seconds_from_now(3600)?;
+    let (sp, idp) = browser_facades(valid_until)?;
     let current_sp = sp_descriptor(&sp)?;
     let current_idp = idp_descriptor(&idp)?;
-    let (expired_sp, expired_idp) = browser_facades(at(Y2001))?;
-    let expired_sp = sp_descriptor(&expired_sp)?;
-    let expired_idp = idp_descriptor(&expired_idp)?;
+    let (sp_at_expiry, idp_at_expiry) = browser_facades(valid_until)?;
+    let sp_at_expiry = sp_at_expiry.with_clock(move || valid_until);
+    let idp_at_expiry = idp_at_expiry.with_clock(move || valid_until);
     let now = || SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache);
     let name_id = NameId::new("alice").with_format(NameIdFormat::EmailAddress);
     let subject =
@@ -398,68 +410,76 @@ fn browser_peer_outbound_operations_check_expiry_before_flow_validation(
     let results = [
         (
             "SP start_slo",
-            sp.start_slo(&expired_idp, subject.clone(), StartSlo::soap())
+            sp_at_expiry
+                .start_slo(&current_idp, subject.clone(), StartSlo::soap())
                 .map(drop),
         ),
         (
             "IdP start_slo",
-            idp.start_slo(&expired_sp, subject, StartSlo::soap())
+            idp_at_expiry
+                .start_slo(&current_sp, subject, StartSlo::soap())
                 .map(drop),
         ),
         (
             "SP respond_slo",
-            sp.respond_slo(
-                &expired_idp,
-                &logout,
-                &Status::success(),
-                RespondSlo::soap(),
-            )
-            .map(drop),
+            sp_at_expiry
+                .respond_slo(
+                    &current_idp,
+                    &logout,
+                    &Status::success(),
+                    RespondSlo::soap(),
+                )
+                .map(drop),
         ),
         (
             "IdP respond_slo",
-            idp.respond_slo(&expired_sp, &logout, &Status::success(), RespondSlo::soap())
+            idp_at_expiry
+                .respond_slo(&current_sp, &logout, &Status::success(), RespondSlo::soap())
                 .map(drop),
         ),
         (
             "SP start_name_id_management_redirect",
-            sp.start_name_id_management_redirect(
-                &expired_idp,
-                &NameId::new("transient").with_format(NameIdFormat::Transient),
-                &NameIdChange::Terminate,
-                StartNameIdManagement::new(),
-            )
-            .map(drop),
+            sp_at_expiry
+                .start_name_id_management_redirect(
+                    &current_idp,
+                    &NameId::new("transient").with_format(NameIdFormat::Transient),
+                    &NameIdChange::Terminate,
+                    StartNameIdManagement::new(),
+                )
+                .map(drop),
         ),
         (
             "IdP start_name_id_management_redirect",
-            idp.start_name_id_management_redirect(
-                &expired_sp,
-                &NameId::new("transient").with_format(NameIdFormat::Transient),
-                &NameIdChange::Terminate,
-                StartNameIdManagement::new(),
-            )
-            .map(drop),
+            idp_at_expiry
+                .start_name_id_management_redirect(
+                    &current_sp,
+                    &NameId::new("transient").with_format(NameIdFormat::Transient),
+                    &NameIdChange::Terminate,
+                    StartNameIdManagement::new(),
+                )
+                .map(drop),
         ),
         (
             "SP respond_name_id_management_redirect",
-            sp.respond_name_id_management_redirect(
-                &expired_idp,
-                &manage,
-                &Status::success(),
-                RespondNameIdManagement::new(),
-            )
-            .map(drop),
+            sp_at_expiry
+                .respond_name_id_management_redirect(
+                    &current_idp,
+                    &manage,
+                    &Status::success(),
+                    RespondNameIdManagement::new(),
+                )
+                .map(drop),
         ),
         (
             "IdP respond_name_id_management_redirect",
-            idp.respond_name_id_management_redirect(
-                &expired_sp,
-                &manage,
-                &Status::success(),
-                RespondNameIdManagement::new(),
-            )
-            .map(drop),
+            idp_at_expiry
+                .respond_name_id_management_redirect(
+                    &current_sp,
+                    &manage,
+                    &Status::success(),
+                    RespondNameIdManagement::new(),
+                )
+                .map(drop),
         ),
     ];
     for (operation, result) in results {

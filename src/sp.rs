@@ -1,7 +1,7 @@
 use crate::binding::{build_redirect_url, encode_base64};
 use crate::config::AuthnRequestSigningPolicy;
 use crate::constants::{Binding, CertUse, ParserType};
-use crate::entity::{generate_id, now_iso8601, BindingContext, EntitySetting};
+use crate::entity::{generate_id, issue_instant_at, BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
     validate_received_message, AssertionSignatureRequirement, FlowOptions,
@@ -119,6 +119,7 @@ impl Engine {
     pub(crate) fn create_typed_login_request(
         &self,
         idp: &idp::Engine,
+        now: SystemTime,
         binding: Binding,
         options: &LoginRequestOptions<'_>,
         preferences: &AuthnRequestPreferences<'_>,
@@ -154,7 +155,7 @@ impl Engine {
         let protocol_binding = (!uses_acs_index).then(|| response_binding.urn().to_string());
         validate_name_id_format(name_id_format)?;
         let id = generate_id();
-        let issue_instant = now_iso8601();
+        let issue_instant = issue_instant_at(now)?;
         let issuer = self.entity_id();
         let request = AuthnRequestXml {
             id: &id,

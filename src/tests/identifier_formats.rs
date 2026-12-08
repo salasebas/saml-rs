@@ -21,13 +21,13 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use saml_rs::constants::name_id_format::{PERSISTENT, TRANSIENT};
 use saml_rs::constants::Binding;
-use saml_rs::entity::iso8601_offset;
 use saml_rs::entity::User;
 use saml_rs::idp::LoginResponseOptions;
 use saml_rs::metadata::{
     generate_idp_metadata, generate_sp_metadata, Endpoint, IdpMetadataInput, SpMetadataInput,
 };
 use saml_rs::sp::LoginRequestOptions;
+use saml_rs::tests::engine::iso8601_offset;
 use saml_rs::{
     AcsEndpoint, AssertionSignaturePolicy, Attribute, AttributeNameFormat, AttributeValue,
     Attributes, AudienceValidationPolicy, EntityId, FormField, IdentityProvider, IdpConfig,

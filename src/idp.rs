@@ -1,7 +1,7 @@
 use crate::constants::{Binding, ParserType};
 use crate::entity::{
-    capture_idp_issuance_window, format_idp_issuance_instant, format_saml_utc_date_time,
-    generate_id, BindingContext, EntitySetting, IdpIssuanceWindow, User,
+    format_idp_issuance_instant, format_saml_utc_date_time, generate_id, idp_issuance_window,
+    BindingContext, EntitySetting, IdpIssuanceWindow, User,
 };
 use crate::error::SamlError;
 use crate::flow::{FlowOptions, FlowResultWithSignatureEvidence, HttpRequest, SignatureCheck};
@@ -81,6 +81,7 @@ pub(crate) struct IssuedLoginResponse {
 struct LoginResponseRendering<'a> {
     name_id_format: Option<&'a str>,
     name_id_qualifiers: OutboundNameIdQualifiers<'a>,
+    issued_at: SystemTime,
     issuance_lifetime: time::Duration,
     status: Option<&'a Status>,
     status_message: Option<&'a str>,
@@ -160,7 +161,7 @@ impl Engine {
                 in_response_to,
                 status,
                 rendering.status_message,
-                rendering.issuance_lifetime,
+                &idp_issuance_window(rendering.issued_at, rendering.issuance_lifetime)?,
             );
         }
         let qualifiers = rendering.name_id_qualifiers;
@@ -181,7 +182,7 @@ impl Engine {
             &authn_context,
             recipient_entity_id,
         )?;
-        let window = capture_idp_issuance_window(rendering.issuance_lifetime)?;
+        let window = idp_issuance_window(rendering.issued_at, rendering.issuance_lifetime)?;
         let authenticated = rendering.authn_instant.ok_or_else(|| {
             SamlError::Invalid("a success response needs the authentication instant".into())
         })?;
@@ -242,9 +243,8 @@ impl Engine {
         in_response_to: Option<&str>,
         status: &Status,
         status_message: Option<&str>,
-        issuance_lifetime: time::Duration,
+        window: &IdpIssuanceWindow,
     ) -> Result<RenderedLoginResponse, SamlError> {
-        let window = capture_idp_issuance_window(issuance_lifetime)?;
         let id = generate_id();
         let issuer = self.entity_id();
         let xml = render_error_login_response(&ErrorLoginResponseXml {
@@ -299,6 +299,7 @@ impl Engine {
     pub(crate) fn create_login_response_with_overrides(
         &self,
         sp: &sp::Engine,
+        issued_at: SystemTime,
         binding: Binding,
         user: &User,
         options: &LoginResponseOptions<'_>,
@@ -322,6 +323,7 @@ impl Engine {
             LoginResponseRendering {
                 name_id_format: overrides.name_id_format,
                 name_id_qualifiers: overrides.name_id_qualifiers,
+                issued_at,
                 issuance_lifetime: overrides
                     .issuance_lifetime
                     .unwrap_or(time::Duration::seconds(300)),

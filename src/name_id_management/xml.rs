@@ -1,6 +1,6 @@
 use crate::config::NameIdFormat;
 use crate::constants::{name_id_format, namespace};
-use crate::entity::now_iso8601;
+use crate::entity::issue_instant_at;
 use crate::error::SamlError;
 use crate::model::{
     is_name_id_format, validate_issued_name_id, validate_name_id_format, validate_name_id_strings,
@@ -10,6 +10,7 @@ use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::check_in_response_to;
 use crate::xml::write::{Prefixes, XmlWriter};
 use crate::xml::OutboundNameIdQualifiers;
+use std::time::SystemTime;
 
 use super::NameIdChange;
 
@@ -21,6 +22,7 @@ pub(crate) enum Requester {
 
 pub(crate) struct RequestXml<'a> {
     pub(crate) id: &'a str,
+    pub(crate) issued_at: SystemTime,
     pub(crate) issuer: &'a str,
     pub(crate) destination: &'a str,
     pub(crate) name_id: &'a NameId,
@@ -33,6 +35,7 @@ pub(crate) struct RequestXml<'a> {
 
 pub(crate) struct ResponseXml<'a> {
     pub(crate) id: &'a str,
+    pub(crate) issued_at: SystemTime,
     pub(crate) issuer: &'a str,
     pub(crate) destination: Option<&'a str>,
     pub(crate) in_response_to: Option<&'a str>,
@@ -89,7 +92,7 @@ pub(crate) fn render_request(
     let root = prefixes.protocol("ManageNameIDRequest");
     let xmlns_protocol = prefixes.xmlns_protocol();
     let xmlns_assertion = prefixes.xmlns_assertion();
-    let issue_instant = now_iso8601();
+    let issue_instant = issue_instant_at(request.issued_at)?;
     let mut writer = XmlWriter::new();
     writer.start(
         &root,
@@ -138,7 +141,7 @@ pub(crate) fn render_response(
     let root = prefixes.protocol("ManageNameIDResponse");
     let xmlns_protocol = prefixes.xmlns_protocol();
     let xmlns_assertion = prefixes.xmlns_assertion();
-    let issue_instant = now_iso8601();
+    let issue_instant = issue_instant_at(response.issued_at)?;
     let mut attributes = vec![
         (xmlns_protocol.as_str(), namespace::PROTOCOL),
         (xmlns_assertion.as_str(), namespace::ASSERTION),

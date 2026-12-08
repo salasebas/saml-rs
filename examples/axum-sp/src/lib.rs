@@ -10,6 +10,7 @@ mod return_url;
 mod store;
 
 use std::{
+    panic::RefUnwindSafe,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -29,8 +30,9 @@ use crate::store::Store;
 
 /// The time source of the request handlers.
 ///
-/// Pending-request expiry, session deadlines, and SAML validation all read it.
-pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+/// Pending-request expiry, session deadlines, the messages the service
+/// provider sends, and SAML validation all read it.
+pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync + RefUnwindSafe>;
 
 /// What the service provider needs to run.
 #[derive(Debug, Clone)]
@@ -131,7 +133,11 @@ impl AppState {
             )
             .validation(validation)
             .build()?,
-        );
+        )
+        .with_clock({
+            let clock = Arc::clone(&clock);
+            move || clock()
+        });
         let idp = IdpDescriptor::from_metadata_xml(
             EntityId::try_new(config.idp_entity_id)?,
             &config.idp_metadata_xml,

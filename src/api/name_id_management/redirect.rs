@@ -106,8 +106,9 @@ impl ServiceProvider {
         change: &NameIdChange,
         options: StartNameIdManagement,
     ) -> Result<Started<ManageNameIdRequest>, SamlError> {
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
-        start(self.local(), peer, name_id, change, options)
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
+        start(self.local(), peer, now, name_id, change, options)
     }
 
     /// Read an identity provider's `ManageNameIDRequest` sent over
@@ -169,6 +170,7 @@ impl ServiceProvider {
         receive(
             self.local(),
             peer,
+            self.now(),
             input,
             options.into_transport(),
             validation,
@@ -216,10 +218,12 @@ impl ServiceProvider {
         status: &Status,
         options: RespondNameIdManagement,
     ) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
         respond(
             self.local(),
             peer,
+            now,
             request,
             status,
             options.into_transport(),
@@ -353,8 +357,9 @@ impl IdentityProvider {
         change: &NameIdChange,
         options: StartNameIdManagement,
     ) -> Result<Started<ManageNameIdRequest>, SamlError> {
-        let peer = Peer::from_sp(sp, SystemTime::now())?;
-        start(self.local(), peer, name_id, change, options)
+        let now = self.now();
+        let peer = Peer::from_sp(sp, now)?;
+        start(self.local(), peer, now, name_id, change, options)
     }
 
     /// Read a service provider's `ManageNameIDRequest` sent over
@@ -437,6 +442,7 @@ impl IdentityProvider {
         receive(
             self.local(),
             peer,
+            self.now(),
             input,
             options.into_transport(),
             validation,
@@ -466,10 +472,12 @@ impl IdentityProvider {
         status: &Status,
         options: RespondNameIdManagement,
     ) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
-        let peer = Peer::from_sp(sp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_sp(sp, now)?;
         respond(
             self.local(),
             peer,
+            now,
             request,
             status,
             options.into_transport(),
@@ -529,6 +537,7 @@ impl Local<'_> {
 fn start(
     local: Local<'_>,
     peer: Peer<'_>,
+    issued_at: SystemTime,
     name_id: &NameId,
     change: &NameIdChange,
     options: StartNameIdManagement,
@@ -550,6 +559,7 @@ fn start(
         receiver.role,
         &RequestXml {
             id: &id,
+            issued_at,
             issuer: &issuer,
             destination: &receiver.location,
             name_id,
@@ -574,6 +584,7 @@ fn start(
 fn receive(
     local: Local<'_>,
     peer: Peer<'_>,
+    issued_at: SystemTime,
     input: Inbound<ManageNameIdRequest>,
     transport: PeerEndpointTransport,
     validation: SamlValidationContext<'_>,
@@ -609,6 +620,7 @@ fn receive(
         ParsedRequest::Refused(refusal) => refuse(
             local,
             &peer,
+            issued_at,
             &id,
             relay_state.as_ref().map(RelayState::as_str),
             refusal,
@@ -620,6 +632,7 @@ fn receive(
 fn refuse(
     local: Local<'_>,
     peer: &Peer<'_>,
+    issued_at: SystemTime,
     in_response_to: &MessageId,
     relay_state: Option<&str>,
     refusal: Refusal,
@@ -628,6 +641,7 @@ fn refuse(
     let response = response_outbound(
         local,
         peer,
+        issued_at,
         in_response_to.as_str(),
         &refusal.status(),
         relay_state,
@@ -641,6 +655,7 @@ fn refuse(
 fn respond(
     local: Local<'_>,
     peer: Peer<'_>,
+    issued_at: SystemTime,
     request: &Received<ManageNameIdRequest>,
     status: &Status,
     transport: PeerEndpointTransport,
@@ -654,6 +669,7 @@ fn respond(
     response_outbound(
         local,
         &peer,
+        issued_at,
         request.message().id().as_str(),
         status,
         request.relay_state().map(RelayState::as_str),
@@ -664,6 +680,7 @@ fn respond(
 fn response_outbound(
     local: Local<'_>,
     peer: &Peer<'_>,
+    issued_at: SystemTime,
     in_response_to: &str,
     status: &Status,
     relay_state: Option<&str>,
@@ -674,6 +691,7 @@ fn response_outbound(
         local.setting,
         &ResponseXml {
             id: &generate_id(),
+            issued_at,
             issuer: &local.entity_id()?,
             destination: Some(&destination),
             in_response_to: Some(in_response_to),

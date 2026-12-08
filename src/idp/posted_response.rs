@@ -3,17 +3,20 @@ use crate::constants::Binding;
 use crate::entity::User;
 use crate::error::SamlError;
 use crate::sp;
+use std::time::SystemTime;
 
 impl Engine {
     pub(crate) fn render_posted_sso_response(
         &self,
         sp: &sp::Engine,
+        issued_at: SystemTime,
         user: &User,
         in_response_to: Option<&str>,
         overrides: LoginResponseOverrides<'_>,
     ) -> Result<RenderedLoginResponse, SamlError> {
         let issued = self.create_login_response_with_overrides(
             sp,
+            issued_at,
             Binding::Post,
             user,
             &LoginResponseOptions {

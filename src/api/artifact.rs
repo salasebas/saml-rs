@@ -7,7 +7,6 @@ use crate::model::{
     AuthnRequest, EndpointUrl, Received, RefusedAuthnRequest, SamlValidationContext, SsoResponse,
 };
 use crate::soap::SoapChannel;
-use std::time::SystemTime;
 
 use super::idp::{ResponseTransport, SsoResponseTo};
 use super::{IdentityProvider, RespondSso, SamlError, ServiceProvider, SsoOutcome};
@@ -42,7 +41,7 @@ impl IdentityProvider {
         endpoint_index: u16,
         issued: &mut (impl ArtifactStore + ?Sized),
     ) -> Result<Artifact, SamlError> {
-        service_provider.ensure_valid_at(SystemTime::now())?;
+        service_provider.ensure_valid_at(self.now())?;
         artifact::issue(
             &self.engine().metadata,
             service_provider,
@@ -344,15 +343,16 @@ impl IdentityProvider {
         issued: &mut (impl ArtifactStore + ?Sized),
         channel: SoapChannel,
     ) -> Result<AnsweredArtifact, SamlError> {
-        presenter.ensure_valid_at(SystemTime::now())?;
+        let now = self.now();
+        presenter.ensure_valid_at(now)?;
         artifact::answer(
-            &self.engine().metadata,
+            self.engine(),
             presenter,
             request_envelope,
             received_at,
             issued,
             channel,
-            &self.engine().setting,
+            now,
         )
     }
 }
@@ -475,20 +475,14 @@ impl ServiceProvider {
         signing: ArtifactResolveSigning,
     ) -> Result<ArtifactResolution, SamlError> {
         identity_provider.ensure_valid_at(validation.now())?;
-        let entity_id = self
-            .engine()
-            .metadata
-            .as_metadata()
-            .entity_id()
-            .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
         artifact::resolve(
-            entity_id,
+            self.engine(),
             identity_provider,
             artifact,
             channel,
             &mut validation,
-            &self.engine().setting,
             signing,
+            self.now(),
         )
     }
 }

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use crate::binding::sign_message;
 use crate::constants::{Binding, ParserType};
-use crate::entity::{generate_id, now_iso8601, BindingContext, EntitySetting, User};
+use crate::entity::{format_saml_utc_date_time, generate_id, BindingContext, EntitySetting, User};
 use crate::error::SamlError;
 use crate::flow::{flow_with_authentication, FlowOptions, FlowResult, HttpRequest};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides, ResponseMessageSignature};
@@ -17,6 +17,10 @@ use crate::metadata::Metadata;
 use crate::model::{validate_name_id_format, ClockSkew, Status};
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::tests::template::LOGIN_RESPONSE_TEMPLATE;
+
+pub(crate) fn iso8601_offset(seconds: i64) -> String {
+    format_saml_utc_date_time(time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds))
+}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LogoutUser {
@@ -64,7 +68,13 @@ impl SpMessages for sp::Engine {
         binding: Binding,
         options: &LoginRequestOptions<'_>,
     ) -> Result<BindingContext, SamlError> {
-        self.create_typed_login_request(idp, binding, options, &AuthnRequestPreferences::default())
+        self.create_typed_login_request(
+            idp,
+            SystemTime::now(),
+            binding,
+            options,
+            &AuthnRequestPreferences::default(),
+        )
     }
 
     fn parse_login_response_with_request_id(
@@ -134,14 +144,16 @@ impl IdpMessages for idp::Engine {
         user: &User,
         options: &LoginResponseOptions<'_>,
     ) -> Result<BindingContext, SamlError> {
+        let now = SystemTime::now();
         Ok(self
             .create_login_response_with_overrides(
                 sp,
+                now,
                 binding,
                 user,
                 options,
                 LoginResponseOverrides {
-                    authn_instant: Some(SystemTime::now()),
+                    authn_instant: Some(now),
                     ..LoginResponseOverrides::default()
                 },
             )?
@@ -225,7 +237,7 @@ pub(crate) fn create_logout_request_with_id(
     want_signed: bool,
     message_id: Option<&str>,
 ) -> Result<BindingContext, SamlError> {
-    let issue_instant = now_iso8601();
+    let issue_instant = iso8601_offset(0);
     let subject = LogoutRequestSubject {
         name_id: &user.name_id,
         qualifiers: Default::default(),
@@ -298,6 +310,7 @@ pub(crate) fn create_logout_response(
     let input = LogoutResponseInput {
         init_setting,
         init_meta,
+        issued_at: SystemTime::now(),
         binding,
         destination: destination.as_deref(),
         in_response_to,
