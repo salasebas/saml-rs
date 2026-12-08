@@ -409,7 +409,7 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 | Reject an `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | Always |
 | Accept an `IssueInstant` with a leap second | Core §1.3.3 forbids only writing one, `xs:dateTime` admits second 60, and no logout check compares `IssueInstant` with the clock, so a message from a peer whose clock wrote a leap second still completes the exchange. | Core §1.3.3, XML Schema Part 2 §D.1 | Always |
 | Reject a `LogoutRequest` `NotOnOrAfter` the runtime clock cannot represent, a leap second included | The expiration check fails closed on a value it cannot compare. | Core §1.3.3, §3.7.1 | Always |
-| Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. A SOAP response ignores it | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 | Without a supplied URL, reject several published URLs for the binding and direction when a `Destination` is compared. A SOAP request without `Destination` needs no unique local endpoint | The library is not told which endpoint received the message, and accepting any published one would not check the location that received it. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 | Keep a SOAP response on the SOAP request's exchange, and reject crossing between SOAP and browser delivery | A SOAP response answers the synchronous exchange of its request. | Profiles §4.4.3.4, §4.4.3.5 | Always |
 | Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request `ID` | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
@@ -453,13 +453,13 @@ Code: `src/logout/creation.rs`, `src/logout/encrypted_id.rs`, `src/crypto/enc/en
 
 ### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
 
-Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/flow.rs`
+Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/flow.rs`, `src/model/logout.rs`, `src/model/endpoint.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
 | Accept a present `LogoutResponse` `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
-| Refuse a `LogoutResponse` `Destination` that is not an absolute HTTP(S) URL | `LogoutResponse::destination` returns an `EndpointUrl`, which holds only such a URL. | Core §3.2.2 | Always |
+| Refuse a `LogoutResponse` `Destination` that is not an absolute HTTP(S) URL | The completed `LogoutResponse` then never drops a `Destination` that its `EndpointUrl` accessor cannot hold. | Core §3.2.2 | Always |
 
 [Artifact resolution](artifact-resolution.md#service-provider-acceptance)
 gives the reading of Core §3.2.2 for a SOAP reply that this record shares.

@@ -294,7 +294,9 @@ impl ServiceProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. Browser responses require a verified signature.
+    /// retention. A SOAP response whose `Destination` is not an absolute
+    /// HTTP(S) URL returns [`SamlError::Invalid`]. Browser responses require a
+    /// verified signature.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
@@ -671,7 +673,9 @@ impl IdentityProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. Browser responses require a verified signature.
+    /// retention. A SOAP response whose `Destination` is not an absolute
+    /// HTTP(S) URL returns [`SamlError::Invalid`]. Browser responses require a
+    /// verified signature.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
