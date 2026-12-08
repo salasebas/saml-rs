@@ -47,6 +47,7 @@ management either role encrypts identifiers for its peer.
 | DSAwithSHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | RSAwithSHA1 and DSAwithSHA1 as the `SigAlg` of HTTP-Redirect and HTTP-POST-SimpleSign | Bindings §3.4.4.1, CS-01 §2.5 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | Exclusive canonicalization without comments, in `SignedInfo` and as a reference transform | Core §5.4.3, E83 | Supported | Supported |
+| Exclusive canonicalization with comments, in `SignedInfo` and as a reference transform | Core §5.4.3, §5.4.4 | Not supported | [Partial](#exclusive-canonicalization-with-comments) |
 | RSA-SHA256, RSA-SHA384, and RSA-SHA512 | E50 | Supported | Supported |
 | ECDSA-SHA256, ECDSA-SHA384, and ECDSA-SHA512 | E50, RFC 9231 §2.3.6 | [Partial](#generation-by-provider) | Supported |
 | Ed25519 | E50, RFC 9231 §2.3.12 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
@@ -181,6 +182,17 @@ the same names in the xmlsec namespace
 | SHA3-256, SHA3-384, SHA3-512 | Yes | Yes | No |
 | SHA3-224 | Yes | No | No |
 | MD5, RIPEMD-160 | Legacy | No | No |
+
+### Exclusive canonicalization with comments
+
+- **Supported:** the verifier accepts `xml-exc-c14n#WithComments` as the
+  `CanonicalizationMethod` and as a reference transform. A reference whose
+  `URI` is `#` followed by an `ID` selects no comments (XMLDSig 1.1
+  §4.4.3.3), so its digest covers the same content as without comments.
+- **Not supported:** the verifier canonicalizes `SignedInfo` without
+  comments whatever `CanonicalizationMethod` names. A signature whose signer
+  canonicalized a comment inside `SignedInfo` does not verify, and a comment
+  added to `SignedInfo` after signing does not change the result.
 
 ### Encryption algorithms by provider
 
