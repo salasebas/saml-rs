@@ -8,7 +8,7 @@ use crate::constants::{namespace, status_code};
 use crate::error::SamlError;
 use crate::xml::any_uri::is_absolute_uri_reference;
 use crate::xml::dom::{parse_document, Document, XmlLimits};
-use crate::xml::name::is_ncname;
+use crate::xml::name::{check_in_response_to, is_ncname};
 use crate::xml::parse_generated_saml_utc_date_time;
 use quick_xml::events::BytesStart;
 use quick_xml::NsReader;
@@ -180,7 +180,7 @@ fn validate_outbound_logout_root(
     }
 
     let actual_in_response_to = attribute_value(&attributes, b"InResponseTo");
-    if actual_in_response_to.is_some_and(|value| !is_ncname(value)) {
+    if actual_in_response_to.is_some_and(|value| check_in_response_to(value).is_err()) {
         return Err(profile_error(
             "LogoutResponse InResponseTo must use the XML Schema NCName lexical form",
         ));

@@ -166,8 +166,8 @@ impl ServiceProvider {
     /// have no explicit receiving URL, or replay validation detects a duplicate
     /// or unusable expiration.
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
-    /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
-    /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
+    /// of a newer version, without an `ID` that is an `xs:NCName`, a
+    /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
     /// without exactly one principal identifier, with a `SessionIndex` that
     /// is empty or has only XML whitespace, or received at or after its
     /// `NotOnOrAfter` with the clock-skew allowance, as
@@ -180,7 +180,7 @@ impl ServiceProvider {
     /// anywhere else, a failed signature returns the error. Send its refusal with
     /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
-    /// request without `ID` over HTTP-Redirect, HTTP-POST, or
+    /// request without such an `ID` over HTTP-Redirect, HTTP-POST, or
     /// HTTP-POST-SimpleSign.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
@@ -264,8 +264,8 @@ impl ServiceProvider {
     /// carries [`RefusedLogoutRequest::status`]: `VersionMismatch`, with
     /// `RequestVersionTooHigh` for a newer major version, `Requester` with
     /// `RequestDenied` for a SOAP request whose signature did not verify, or
-    /// `Requester` for a malformed or expired request. A response to a request without `ID` has no
-    /// `InResponseTo`.
+    /// `Requester` for a malformed or expired request. A response to a request without an `ID`
+    /// that is an `xs:NCName` has no `InResponseTo`.
     ///
     /// # Errors
     ///
@@ -490,8 +490,8 @@ impl IdentityProvider {
     /// a duplicate or unusable expiration. The identity provider processes an
     /// `<EncryptedID>` as described in [`ServiceProvider::receive_slo`].
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
-    /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
-    /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
+    /// of a newer version, without an `ID` that is an `xs:NCName`, a
+    /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
     /// without exactly one principal identifier, with a `SessionIndex` that
     /// is empty or has only XML whitespace, or received at or after its
     /// `NotOnOrAfter` with the clock-skew allowance, as
@@ -504,7 +504,7 @@ impl IdentityProvider {
     /// anywhere else, a failed signature returns the error. Send its refusal with
     /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
-    /// request without `ID` over HTTP-Redirect, HTTP-POST, or
+    /// request without such an `ID` over HTTP-Redirect, HTTP-POST, or
     /// HTTP-POST-SimpleSign.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
