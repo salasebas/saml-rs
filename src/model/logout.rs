@@ -5,7 +5,9 @@ use super::extract::{
     required_str, saml_utc_instant, session_indexes_from_value,
 };
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
-use super::status::{answerable_statuses, RequestVersionMismatch, Status, StatusMessage};
+use super::status::{
+    answerable_statuses, RequestVersionMismatch, Status, StatusMessage, SubordinateStatusCode,
+};
 use super::subject::NameId;
 use super::{EndpointUrl, Received, RelayState};
 use crate::browser::LogoutBinding;
@@ -14,6 +16,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
+use crate::xml::name::writable_in_response_to;
 use crate::xml::protocol_element::SamlElement;
 
 /// How the IdP completes an authenticated SP logout request.
@@ -41,7 +44,7 @@ pub struct RefusedLogoutRequest {
     pub(crate) binding: LogoutBinding,
     reason: LogoutRequestRefusalReason,
     status: Status,
-    content_error: Option<Arc<SamlError>>,
+    error: Option<Arc<SamlError>>,
 }
 
 impl RefusedLogoutRequest {
@@ -83,7 +86,7 @@ impl RefusedLogoutRequest {
                 }
                 Ok(mismatch)
             });
-        let (reason, status, content_error) = match content {
+        let (reason, status, error) = match content {
             Ok(None) => return Ok(None),
             Ok(Some(mismatch)) => (
                 LogoutRequestRefusalReason::VersionMismatch,
@@ -103,8 +106,46 @@ impl RefusedLogoutRequest {
             binding,
             reason,
             status,
-            content_error,
+            error,
         }))
+    }
+
+    pub(crate) fn expired(
+        request: &SamlElement,
+        issuer: &EntityId,
+        relay_state: Option<&RelayState>,
+        binding: LogoutBinding,
+    ) -> Self {
+        Self {
+            id: request
+                .attr("ID")
+                .and_then(|id| MessageId::try_new(id).ok()),
+            issuer: issuer.clone(),
+            relay_state: relay_state.cloned(),
+            binding,
+            reason: LogoutRequestRefusalReason::Expired,
+            status: Status::requester(),
+            error: None,
+        }
+    }
+
+    pub(crate) fn signature_denied(
+        request: &SamlElement,
+        issuer: &EntityId,
+        error: SamlError,
+    ) -> Self {
+        Self {
+            id: request
+                .attr("ID")
+                .and_then(writable_in_response_to)
+                .and_then(|id| MessageId::try_new(id).ok()),
+            issuer: issuer.clone(),
+            relay_state: None,
+            binding: LogoutBinding::Soap,
+            reason: LogoutRequestRefusalReason::RequestDenied,
+            status: Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+            error: Some(Arc::new(error)),
+        }
     }
 
     /// Why this provider refuses the request.
@@ -122,7 +163,25 @@ impl RefusedLogoutRequest {
     ///
     /// The error stays local: the response carries only the SAML status.
     pub fn content_error(&self) -> Option<&SamlError> {
-        self.content_error.as_deref()
+        match self.reason {
+            LogoutRequestRefusalReason::MalformedRequest => self.error.as_deref(),
+            LogoutRequestRefusalReason::VersionMismatch
+            | LogoutRequestRefusalReason::RequestDenied
+            | LogoutRequestRefusalReason::Expired => None,
+        }
+    }
+
+    /// Why the request signature did not verify, for
+    /// [`LogoutRequestRefusalReason::RequestDenied`].
+    ///
+    /// The error stays local: the response carries only the SAML status.
+    pub fn signature_error(&self) -> Option<&SamlError> {
+        match self.reason {
+            LogoutRequestRefusalReason::RequestDenied => self.error.as_deref(),
+            LogoutRequestRefusalReason::VersionMismatch
+            | LogoutRequestRefusalReason::MalformedRequest
+            | LogoutRequestRefusalReason::Expired => None,
+        }
     }
 }
 
@@ -145,6 +204,18 @@ pub enum LogoutRequestRefusalReason {
     /// `receive_slo` returns an error instead.
     /// [`RefusedLogoutRequest::content_error`] says what was wrong.
     MalformedRequest,
+    /// The request's present XML signature did not verify. It arrived over SOAP
+    /// on a [`SoapChannel`](crate::SoapChannel) that attests mutual
+    /// authentication and integrity, its `Issuer` names the peer, any
+    /// `Destination` names this endpoint, and its `Version` declares major
+    /// version 2 or no `major.minor` version. The status is `Requester` with
+    /// `RequestDenied`, and a response to a request whose `ID` is not an
+    /// `xs:NCName` has no `InResponseTo`.
+    /// [`RefusedLogoutRequest::signature_error`] says why.
+    RequestDenied,
+    /// The request arrived at or after its `NotOnOrAfter`, after the
+    /// clock-skew allowance. The status is `Requester`.
+    Expired,
 }
 
 fn require_utc_not_on_or_after(request: &SamlElement) -> Result<(), SamlError> {

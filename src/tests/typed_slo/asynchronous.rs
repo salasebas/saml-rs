@@ -272,6 +272,50 @@ fn async_slo_requires_authentication_and_refuses_newer_or_malformed_requests_loc
 }
 
 #[test]
+fn an_expired_asynchronous_request_returns_a_local_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+    for binding in UNSIGNED_BINDINGS {
+        let ordinary = logout_request_with_expiration(
+            LocalSloRole::Idp.endpoint(binding),
+            "2000-01-01T00:00:00Z",
+        );
+        let asynchronous = ordinary.replacen(
+            "<saml:NameID>",
+            &format!(
+                r#"<samlp:Extensions><flag:Asynchronous xmlns:flag="{ASYNC_NAMESPACE}"/></samlp:Extensions><saml:NameID>"#
+            ),
+            1,
+        );
+        let receive = |xml: &str| {
+            idp.receive_slo_with_async(
+                &sp_descriptor,
+                signed_logout_request_input(xml, binding)?,
+                validation(),
+            )
+        };
+        let result = receive(&asynchronous);
+        assert!(
+            matches!(
+                result,
+                Err(SamlError::TimeWindowInvalid {
+                    field: TimeWindowField::LogoutRequestNotOnOrAfter
+                })
+            ),
+            "{binding:?}: {result:?}"
+        );
+        let result = receive(&ordinary);
+        assert!(
+            matches!(&result, Err(SamlError::LogoutRequestRefused { refusal })
+                if refusal.reason() == LogoutRequestRefusalReason::Expired),
+            "{binding:?}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn async_slo_keeps_soap_and_simple_sign_on_the_ordinary_path(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;

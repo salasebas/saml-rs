@@ -2,12 +2,13 @@ use crate::browser::{Inbound, LogoutBinding, Outbound, PendingLogoutRequest, Sta
 use crate::config::{IdpDescriptor, NameIdFormat, SpDescriptor};
 use crate::constants::Binding;
 use crate::entity::{idp_issuance_window, issue_instant_at, EntitySetting};
+use crate::error::TimeWindowField;
 use crate::flow::MessageAuthentication;
 use crate::logout::{
     create_logout_request_for_subject_inner, create_logout_response_inner, decrypt_encrypted_id,
-    has_async_slo_marker, parse_logout_request_at, parse_logout_response_at, CreatedLogoutRequest,
-    LogoutFlowValidation, LogoutReceipt, LogoutRequestInput, LogoutRequestSubject,
-    LogoutRequestValidation, LogoutResponseInput,
+    has_async_slo_marker, parse_logout_request_at, parse_logout_response_at,
+    refuse_failed_signature, CreatedLogoutRequest, LogoutFlowValidation, LogoutReceipt,
+    LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation, LogoutResponseInput,
 };
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
@@ -158,8 +159,8 @@ impl ServiceProvider {
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, IdP metadata cannot be parsed,
-    /// XML parsing or signature/trust validation fails, `NotOnOrAfter` has
-    /// expired under saml-rs' fail-closed policy, the destination does not match the
+    /// XML parsing or signature/trust validation fails, `NotOnOrAfter` cannot
+    /// be represented as a time on this platform, the destination does not match the
     /// receiving `SingleLogoutService` location, the receiving URL is
     /// unpublished, a `Destination` is compared while multiple local endpoints
     /// have no explicit receiving URL, or replay validation detects a duplicate
@@ -167,10 +168,17 @@ impl ServiceProvider {
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
     /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
     /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
-    /// without exactly one principal identifier, or with a `SessionIndex`
-    /// that is empty or has only XML whitespace, as
+    /// without exactly one principal identifier, with a `SessionIndex` that
+    /// is empty or has only XML whitespace, or received at or after its
+    /// `NotOnOrAfter` with the clock-skew allowance, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
-    /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
+    /// describes. The same applies over SOAP to a request whose present
+    /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
+    /// attests mutual authentication and integrity, the request names the
+    /// peer as its issuer, any `Destination` names this endpoint, and its
+    /// `Version` declares major version 2 or no `major.minor` version;
+    /// anywhere else, a failed signature returns the error. Send its refusal with
+    /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
     /// request without `ID` over HTTP-Redirect, HTTP-POST, or
     /// HTTP-POST-SimpleSign.
@@ -254,8 +262,9 @@ impl ServiceProvider {
     ///
     /// The response uses the built-in XML and the request's RelayState. It
     /// carries [`RefusedLogoutRequest::status`]: `VersionMismatch`, with
-    /// `RequestVersionTooHigh` for a newer major version, or `Requester` for a
-    /// malformed request. A response to a request without `ID` has no
+    /// `RequestVersionTooHigh` for a newer major version, `Requester` with
+    /// `RequestDenied` for a SOAP request whose signature did not verify, or
+    /// `Requester` for a malformed or expired request. A response to a request without `ID` has no
     /// `InResponseTo`.
     ///
     /// # Errors
@@ -473,8 +482,8 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, SP metadata cannot be parsed, XML
-    /// parsing or signature/trust validation fails, `NotOnOrAfter` has expired
-    /// under saml-rs' fail-closed policy, the destination does not match the
+    /// parsing or signature/trust validation fails, `NotOnOrAfter` cannot be
+    /// represented as a time on this platform, the destination does not match the
     /// receiving `SingleLogoutService` location, the receiving URL is
     /// unpublished, a `Destination` is compared while multiple local
     /// endpoints have no explicit receiving URL, or replay validation detects
@@ -483,10 +492,17 @@ impl IdentityProvider {
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
     /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
     /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
-    /// without exactly one principal identifier, or with a `SessionIndex`
-    /// that is empty or has only XML whitespace, as
+    /// without exactly one principal identifier, with a `SessionIndex` that
+    /// is empty or has only XML whitespace, or received at or after its
+    /// `NotOnOrAfter` with the clock-skew allowance, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
-    /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
+    /// describes. The same applies over SOAP to a request whose present
+    /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
+    /// attests mutual authentication and integrity, the request names the
+    /// peer as its issuer, any `Destination` names this endpoint, and its
+    /// `Version` declares major version 2 or no `major.minor` version;
+    /// anywhere else, a failed signature returns the error. Send its refusal with
+    /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
     /// request without `ID` over HTTP-Redirect, HTTP-POST, or
     /// HTTP-POST-SimpleSign.
@@ -555,7 +571,8 @@ impl IdentityProvider {
     /// Applies the same validation as [`Self::receive_slo`]. A request with the
     /// asynchronous marker that [`Self::receive_slo`] would refuse returns
     /// [`SamlError::ProtocolProfile`] for local error feedback, because no
-    /// `LogoutResponse` goes to the initiator. An ordinary request still
+    /// `LogoutResponse` goes to the initiator. An expired one returns
+    /// [`SamlError::TimeWindowInvalid`] for the same reason. An ordinary request still
     /// returns the refusal to send.
     pub fn receive_slo_with_async(
         &self,
@@ -914,6 +931,7 @@ fn receive_slo_impl(
         ),
     };
     let receipt = LogoutReceipt::of_input(&input)?;
+    let attested_soap_envelope = input.attested_soap_envelope().map(str::to_owned);
     let request =
         input.into_http_request(local_setting.xml_limits, local_setting.schema_validator)?;
     let flow = parse_logout_request_at(
@@ -927,7 +945,24 @@ fn receive_slo_impl(
             validation.clock_skew(),
             peer.hmac_secret,
         ),
-    )?;
+    )
+    .map_err(|error| {
+        attested_soap_envelope
+            .as_deref()
+            .and_then(|envelope| {
+                refuse_failed_signature(
+                    envelope,
+                    local_setting,
+                    peer.entity_id,
+                    peer.metadata,
+                    peer.hmac_secret,
+                    expected_recipient.as_deref(),
+                )
+            })
+            .map_or(error, |refusal| SamlError::LogoutRequestRefused {
+                refusal: Box::new(refusal),
+            })
+    })?;
     if let Some(error) = unresolved_recipient {
         if flow.extract.get_str(fields::request::DESTINATION).is_some() {
             return Err(error);
@@ -955,11 +990,26 @@ fn receive_slo_impl(
             refusal: Box::new(refusal),
         });
     }
-    let replay_deadline = crate::validator::utc_logout_request_not_on_or_after_deadline(
+    let replay_deadline = crate::validator::logout_request_not_on_or_after_deadline(
         &flow.extract,
-        validation.now_offset()?,
         validation.clock_skew().not_on_or_after_millis(),
     )?;
+    let now = validation.now_offset()?;
+    if replay_deadline.is_some_and(|deadline| now >= deadline) {
+        if asynchronous {
+            return Err(SamlError::TimeWindowInvalid {
+                field: TimeWindowField::LogoutRequestNotOnOrAfter,
+            });
+        }
+        return Err(SamlError::LogoutRequestRefused {
+            refusal: Box::new(RefusedLogoutRequest::expired(
+                &document,
+                peer.entity_id,
+                relay_state.as_ref(),
+                binding,
+            )),
+        });
+    }
     let reason = document.attr("Reason").map(str::to_owned);
     let logout = LogoutRequest::from_flow(flow, reason)?;
     validation.check_and_store_message_replay_until(

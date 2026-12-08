@@ -23,9 +23,8 @@ pub(crate) fn offset_datetime_from_system_time(
     })
 }
 
-pub(crate) fn utc_logout_request_not_on_or_after_deadline(
+pub(crate) fn logout_request_not_on_or_after_deadline(
     extracted: &Value,
-    now: OffsetDateTime,
     not_on_or_after_skew_ms: i64,
 ) -> Result<Option<OffsetDateTime>, SamlError> {
     let Some(value) = extracted
@@ -37,13 +36,7 @@ pub(crate) fn utc_logout_request_not_on_or_after_deadline(
     let deadline = parse_saml_utc_instant(value).ok_or(SamlError::TimeWindowInvalid {
         field: TimeWindowField::LogoutRequestNotOnOrAfter,
     })?;
-    let effective_deadline = effective_not_on_or_after(deadline, not_on_or_after_skew_ms)?;
-    if now >= effective_deadline {
-        return Err(SamlError::TimeWindowInvalid {
-            field: TimeWindowField::LogoutRequestNotOnOrAfter,
-        });
-    }
-    Ok(Some(effective_deadline))
+    effective_not_on_or_after(deadline, not_on_or_after_skew_ms).map(Some)
 }
 
 pub(crate) fn effective_not_on_or_after(

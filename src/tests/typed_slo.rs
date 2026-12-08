@@ -27,6 +27,12 @@ mod version_refusals;
 #[path = "typed_slo/malformed_requests.rs"]
 mod malformed_requests;
 
+#[path = "typed_slo/signature_denied.rs"]
+mod signature_denied;
+
+#[path = "typed_slo/expired_requests.rs"]
+mod expired_requests;
+
 use super::common;
 use saml_rs::tests::engine::LogoutUser;
 
@@ -66,13 +72,13 @@ use saml_rs::{
     AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
     AuthnRequestValidationPolicy, ClockSkew, Credentials, EndpointUrl, EntityId, FormField,
     IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, Inbound, LogoutBinding,
-    LogoutCompleted, LogoutRequest, LogoutResponse, LogoutSubject, MessageConfidentiality,
-    MessageIntegrity, MetadataTrustPolicy, NameId, NameIdFormat, Outbound, OutboundDelivery,
-    PartyAuthentication, PendingLogoutRequest, PendingLogoutRequestSnapshot, Received, RelayState,
-    ReplayCache, ReplayPolicy, RespondSlo, RespondSso, SamlError, SamlValidationContext,
-    ServiceProvider, SessionIndex, SloEndpoint, SoapBodyElement, SoapChannel, SoapRequest,
-    SoapResponse, SpConfig, SpDescriptor, SpValidationPolicy, SsoAssertion, SsoEndpoint,
-    SsoSession, StartSlo, Status, StatusMessage, SubordinateStatusCode,
+    LogoutCompleted, LogoutRequest, LogoutRequestRefusalReason, LogoutResponse, LogoutSubject,
+    MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, NameIdFormat, Outbound,
+    OutboundDelivery, PartyAuthentication, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+    Received, RelayState, ReplayCache, ReplayPolicy, RespondSlo, RespondSso, SamlError,
+    SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapBodyElement,
+    SoapChannel, SoapRequest, SoapResponse, SpConfig, SpDescriptor, SpValidationPolicy,
+    SsoAssertion, SsoEndpoint, SsoSession, StartSlo, Status, StatusMessage, SubordinateStatusCode,
     MAX_RECEIVED_RELAY_STATE_BYTES,
 };
 use time::format_description::well_known::Rfc3339;
@@ -1207,7 +1213,7 @@ fn typed_facade_receive_slo_checks_logout_request_replay() -> Result<(), Box<dyn
 }
 
 #[test]
-fn typed_facade_rejects_expired_signed_logout_request_before_replay_for_all_bindings(
+fn an_expired_logout_request_is_answered_with_requester_before_replay_on_every_binding(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let expiration = "2026-07-15T12:00:00Z";
     for binding in ALL_LOGOUT_BINDINGS {
@@ -1218,9 +1224,31 @@ fn typed_facade_rejects_expired_signed_logout_request_before_replay_for_all_bind
         )
         .with_clock_skew(ClockSkew::strict());
         match receive_signed_logout_request_with_expiration(binding, expiration, validation) {
-            Err(SamlError::TimeWindowInvalid { field }) => {
-                assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+            Err(SamlError::LogoutRequestRefused { refusal }) => {
+                assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
                 assert!(cache.seen.is_empty());
+                let sp = ServiceProvider::new(sp_config()?);
+                let idp = IdentityProvider::new(idp_config()?);
+                let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+                let response = idp.respond_slo_refusal(
+                    &sp_descriptor,
+                    &refusal,
+                    respond_slo_for_binding(binding),
+                )?;
+                let answer = outbound_xml(&response, "SAMLResponse")?;
+                let document = roxmltree::Document::parse(&answer)?;
+                let root = document.root_element();
+                assert_eq!(root.attribute("InResponseTo"), Some("_fixture"));
+                let codes: Vec<_> = root
+                    .descendants()
+                    .filter(|node| node.has_tag_name("StatusCode"))
+                    .filter_map(|node| node.attribute("Value"))
+                    .collect();
+                assert_eq!(
+                    codes,
+                    [saml_rs::constants::status_code::REQUESTER],
+                    "{binding:?}"
+                );
             }
             other => {
                 return Err(format!(
@@ -1251,8 +1279,8 @@ fn new_validation_context_allows_five_minutes_on_logout_request_not_on_or_after(
         boundary,
         SamlValidationContext::new(now, ReplayPolicy::NoCache),
     ) {
-        Err(SamlError::TimeWindowInvalid { field }) => {
-            assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+        Err(SamlError::LogoutRequestRefused { refusal }) => {
+            assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
             Ok(())
         }
         other => Err(format!(
@@ -1272,12 +1300,40 @@ fn clock_skew_strict_allows_no_logout_request_skew() -> Result<(), Box<dyn std::
         SamlValidationContext::new(system_time("2026-07-15T12:00:00Z")?, ReplayPolicy::NoCache)
             .with_clock_skew(ClockSkew::strict()),
     ) {
-        Err(SamlError::TimeWindowInvalid { field }) => {
-            assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+        Err(SamlError::LogoutRequestRefused { refusal }) => {
+            assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
             Ok(())
         }
         other => Err(format!("expected strict LogoutRequest rejection, got {other:?}").into()),
     }
+}
+
+#[test]
+fn an_unrepresentable_logout_request_not_on_or_after_stays_a_time_window_error(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for expiration in [
+        "2025-01-01T00:00:60Z",
+        "2025-01-01T24:00:00Z",
+        "12345-01-01T00:00:00Z",
+    ] {
+        match receive_signed_logout_request_with_expiration(
+            LogoutBinding::Post,
+            expiration,
+            SamlValidationContext::new(system_time("2025-01-01T00:00:00Z")?, ReplayPolicy::NoCache)
+                .with_clock_skew(ClockSkew::strict()),
+        ) {
+            Err(SamlError::TimeWindowInvalid { field }) => {
+                assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+            }
+            other => {
+                return Err(format!(
+                    "expected a time-window error for {expiration}, got {other:?}"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -1299,8 +1355,8 @@ fn explicit_clock_skew_replaces_logout_request_five_minute_default(
         beyond,
         SamlValidationContext::new(now, ReplayPolicy::NoCache).with_clock_skew(skew),
     ) {
-        Err(SamlError::TimeWindowInvalid { field }) => {
-            assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+        Err(SamlError::LogoutRequestRefused { refusal }) => {
+            assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
             Ok(())
         }
         other => Err(format!(
@@ -1558,8 +1614,8 @@ fn typed_facade_replay_deadline_includes_not_on_or_after_skew(
         SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache))
             .with_clock_skew(skew),
     ) {
-        Err(SamlError::TimeWindowInvalid { field }) => {
-            assert_eq!(field, TimeWindowField::LogoutRequestNotOnOrAfter);
+        Err(SamlError::LogoutRequestRefused { refusal }) => {
+            assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
             Ok(())
         }
         other => Err(format!("expected exact effective deadline rejection, got {other:?}").into()),
@@ -4188,32 +4244,6 @@ fn soap_logout_accepts_unsigned_messages_only_over_an_attested_mutual_channel(
         validation(),
     )?;
     Ok(())
-}
-
-#[test]
-fn soap_logout_verifies_a_present_signature_over_an_attested_mutual_channel(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (sp, idp) = facades()?;
-    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
-    let signed_xml = soap_body_xml(started.outbound.soap_request()?.envelope())?;
-    let tampered = signed_xml.replace("alice@example.com", "mallory@example.com");
-    if tampered == signed_xml {
-        return Err("failed to tamper the signed LogoutRequest".into());
-    }
-    match idp.receive_slo(
-        &sp_descriptor,
-        Inbound::soap(
-            SoapResponse::try_new(&tampered)?.envelope().to_string(),
-            mutual_tls(),
-        ),
-        validation(),
-    ) {
-        Err(SamlError::SignatureVerification {
-            reason: SignatureVerificationReason::ReferenceDigest,
-        }) => Ok(()),
-        other => Err(format!("expected ReferenceDigest failure, got {other:?}").into()),
-    }
 }
 
 #[test]

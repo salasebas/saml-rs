@@ -167,57 +167,6 @@ fn logout_request_extracts_future_not_on_or_after() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn logout_request_rejects_not_on_or_after_at_exact_boundary(
-) -> Result<(), Box<dyn std::error::Error>> {
-    match parse_attested_soap_logout_request_at(
-        "2000-01-01T00:00:00Z",
-        Some("2025-01-01T00:00:00Z"),
-        unix_time(1_735_689_600)?,
-        ClockSkew::strict(),
-    ) {
-        Err(SamlError::TimeWindowInvalid { field }) => {
-            assert_eq!(
-                field,
-                crate::error::TimeWindowField::LogoutRequestNotOnOrAfter
-            );
-            Ok(())
-        }
-        other => Err(format!("expected LogoutRequest NotOnOrAfter error, got {other:?}").into()),
-    }
-}
-
-#[test]
-fn logout_request_runtime_unrepresentable_not_on_or_after_fails_as_time_window_policy(
-) -> Result<(), Box<dyn std::error::Error>> {
-    for not_on_or_after in [
-        "2025-01-01T00:00:60Z",
-        "2025-01-01T24:00:00Z",
-        "12345-01-01T00:00:00Z",
-    ] {
-        match parse_attested_soap_logout_request_at(
-            "2000-01-01T00:00:00Z",
-            Some(not_on_or_after),
-            unix_time(1_735_689_600)?,
-            ClockSkew::strict(),
-        ) {
-            Err(SamlError::TimeWindowInvalid { field }) => {
-                assert_eq!(
-                    field,
-                    crate::error::TimeWindowField::LogoutRequestNotOnOrAfter
-                );
-            }
-            other => {
-                return Err(format!(
-                    "expected runtime time-window failure for {not_on_or_after}, got {other:?}"
-                )
-                .into());
-            }
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn logout_request_redirect_encodes_the_subject_and_endpoint(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = (sp()?, idp()?);

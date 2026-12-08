@@ -2,6 +2,7 @@ mod creation;
 mod encrypted_id;
 mod parsing;
 mod rendering;
+mod soap_signature;
 
 #[cfg(test)]
 mod tests;
@@ -18,5 +19,6 @@ pub(crate) use parsing::{
 pub(crate) use rendering::LogoutRequestSubject;
 #[cfg(test)]
 pub(crate) use rendering::{issuer_of, render_logout_request, LogoutRequestAttributes};
+pub(crate) use soap_signature::refuse_failed_signature;
 
 const ASYNC_SLO_NAMESPACE: &str = "urn:oasis:names:tc:SAML:2.0:protocol:ext:async-slo";
