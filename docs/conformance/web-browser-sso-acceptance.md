@@ -502,7 +502,7 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 
 ### Service provider: assertion selection and content
 
-Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`, `src/api/sp.rs`
+Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`, `src/model/authn_details.rs`, `src/api/sp.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -512,6 +512,7 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 | Permit other assertions beside the selected one, with or without a bearer confirmation, whatever their `Subject`. Apply the issuer and signature rules to each. The session reads no value from them | E26 leaves their processing outside the profile and lets their `Subject` content differ, and these rules keep every assertion of one response tied to one IdP. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response if any assertion's `Issuer` differs from the responding identity provider's entity ID | All assertion IDs recorded for one session must belong to the same identity provider. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a selected assertion whose `Subject` names the principal with a `BaseID` | Core §3.7.3.1 requires the SP to apply a logout that names this `BaseID`, and the library cannot interpret or compare an extension identifier. | Core §2.2.1, §2.4.1, §3.7.3.1 | Always |
+| Accept an `AuthnContextClassRef` or `AuthnContextDeclRef` that is not an absolute URI reference, and report it | A login whose assertion names a relative context, such as `local-context`, still succeeds, and the caller still sees that reference. | Core §1.3.2, §2.7.2.2 | Always |
 | For a solicited login, require at least one validated `AuthnStatement` of the consumed assertion to match a requested class or declaration reference stored in pending state | Core §3.3.2.2.1 obligates the IdP, and step-up logins need to reject weaker or missing contexts. | Core §3.3.2.2.1, E45 | `StartSso::require_exact_authn_context` |
 | With a replay cache, store every direct assertion `ID`. Use each sibling's latest bearer expiration plus skew, or the selected assertion's [replay deadline](metadata-and-replay.md#sso-replay-deadlines) when the sibling has no bearer expiration that is still ahead | It keeps each identifier at least as long as the confirmation that satisfied the checks. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
 
