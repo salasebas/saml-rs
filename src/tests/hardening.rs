@@ -700,7 +700,7 @@ fn hardening_signed_metadata_verifies_against_trust_anchor(
             trust,
         ),
         Err(SamlError::SignatureVerification {
-            reason: SignatureVerificationReason::XmlSignature
+            reason: SignatureVerificationReason::ReferenceDigest
         })
     ));
     Ok(())

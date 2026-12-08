@@ -18,6 +18,7 @@ use saml_rs::{SamlError, XmlLimits};
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+const OTHER_CERT: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
 const FAILED: &str = include_str!("../../tests/fixtures/misc/failed_response.xml");
 
 #[derive(Debug, Clone)]
@@ -255,7 +256,7 @@ fn error_taxonomy_unsigned_post_response_returns_signature_missing(
 }
 
 #[test]
-fn error_taxonomy_invalid_xml_signature_returns_xml_signature_reason(
+fn error_taxonomy_changed_signed_content_returns_reference_digest_reason(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let response = signed_response(&ResponseShape::default())?;
     let xml = String::from_utf8(STANDARD.decode(&response)?)?.replacen(
@@ -263,14 +264,43 @@ fn error_taxonomy_invalid_xml_signature_returns_xml_signature_reason(
         "evil@example.com",
         1,
     );
-    let response = STANDARD.encode(xml.as_bytes());
 
-    match parse_response(response, "_request123") {
+    match parse_raw_response(&xml, "_request123") {
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::ReferenceDigest,
+            ..
+        }) => Ok(()),
+        other => Err(format!("expected a reference digest failure, got {other:?}").into()),
+    }
+}
+
+#[test]
+fn error_taxonomy_untrusted_signing_key_returns_xml_signature_reason(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let response = signed_response(&ResponseShape::default())?;
+    let sp = sp()?;
+    let idp_with_other_certificate = idp::Engine::from_config(
+        &IdpMetadataInput {
+            entity_id: "https://idp.example.com/metadata".into(),
+            signing_certs: vec![OTHER_CERT.into()],
+            single_sign_on_services: vec![Endpoint::new(Binding::Post, "https://idp/sso")],
+            ..IdpMetadataInput::default()
+        },
+        signing(),
+    )?;
+    let request = HttpRequest::post(vec![("SAMLResponse".into(), response)]);
+
+    match sp.parse_login_response_with_request_id(
+        &idp_with_other_certificate,
+        Binding::Post,
+        &request,
+        "_request123",
+    ) {
         Err(SamlError::SignatureVerification {
             reason: SignatureVerificationReason::XmlSignature,
             ..
         }) => Ok(()),
-        other => Err(format!("expected XML signature verification failure, got {other:?}").into()),
+        other => Err(format!("expected an XML signature failure, got {other:?}").into()),
     }
 }
 

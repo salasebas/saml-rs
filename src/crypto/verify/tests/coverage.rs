@@ -15,24 +15,30 @@ fn authn_request_uses_only_the_single_direct_signature_result(
         let first = document_signatures(&document)
             .next()
             .ok_or("missing test signature")?;
-        let results = [
-            VerifyResult::Valid {
-                signature_node: first,
-                references: Vec::new(),
-                key_info: bergshamra::VerifiedKeyInfo {
-                    algorithm: "RSA".into(),
-                    key_name: None,
-                    x509_chain: Vec::new(),
-                },
+        let first_verified = || VerifyResult::Valid {
+            signature_node: first,
+            references: Vec::new(),
+            key_info: bergshamra::VerifiedKeyInfo {
+                algorithm: "RSA".into(),
+                key_name: None,
+                x509_chain: Vec::new(),
             },
-            VerifyResult::Invalid {
-                reason: "unverified".into(),
-            },
-        ];
-        assert!(
-            verified_authn_request_signature(&document, &results).is_none(),
-            "{children}"
-        );
+        };
+        let unverified = || VerifyResult::Invalid {
+            reason: "unverified".into(),
+        };
+        for results in [
+            [first_verified(), unverified()],
+            [unverified(), first_verified()],
+        ] {
+            assert!(
+                !matches!(
+                    authn_request_signature_result(&document, &results),
+                    Some(VerifyResult::Valid { .. })
+                ),
+                "{children}"
+            );
+        }
     }
     Ok(())
 }

@@ -202,7 +202,7 @@ pub(super) fn verify_and_prepare(
     let response_signature_required = response_signature_is_required(response_signature, &xml)?;
     let key = encrypted_assertion_key(root, parser_type, opts);
     let verified = match (verification, key) {
-        (SignatureVerification::Absent | SignatureVerification::Unverified, Some(key))
+        (SignatureVerification::Absent | SignatureVerification::Unverified(_), Some(key))
             if !response_signature_required =>
         {
             return prepare_decrypted_then_verified(

@@ -1037,11 +1037,11 @@ fn with_name_id_changed(xml: &str) -> Result<String, Box<dyn std::error::Error>>
     Ok(xml.replacen(">alice@example.com<", ">mallory@example.com<", 1))
 }
 
-fn is_xml_signature_failure(error: &SamlError) -> bool {
+fn is_reference_digest_failure(error: &SamlError) -> bool {
     matches!(
         error,
         SamlError::SignatureVerification {
-            reason: SignatureVerificationReason::XmlSignature
+            reason: SignatureVerificationReason::ReferenceDigest
         }
     )
 }
@@ -1065,7 +1065,7 @@ fn an_assertion_signature_that_does_not_verify_rejects_a_signed_response(
         accept(&exchange, &sign_response(&signed)?)?;
         expect_error(
             accept(&exchange, &sign_response(&with_name_id_changed(&signed)?)?),
-            is_xml_signature_failure,
+            is_reference_digest_failure,
         )?;
     }
     Ok(())
@@ -1086,7 +1086,7 @@ fn an_assertion_signature_that_does_not_verify_rejects_a_simple_sign_response(
         accept_simple_sign(&exchange, &signed)?;
         expect_error(
             accept_simple_sign(&exchange, &with_name_id_changed(&signed)?),
-            is_xml_signature_failure,
+            is_reference_digest_failure,
         )?;
     }
     Ok(())
@@ -1623,7 +1623,7 @@ mod encrypted_assertions {
         let altered = encrypt_first(&with_name_id_changed(&signed)?, AES_256, CERT)?;
         expect_error(
             accept(&exchange, &resign_response(&altered)?),
-            is_xml_signature_failure,
+            is_reference_digest_failure,
         )
     }
 
@@ -1643,7 +1643,7 @@ mod encrypted_assertions {
         let altered = encrypt_first(&with_name_id_changed(&signed)?, AES_256, CERT)?;
         expect_error(
             accept_simple_sign(&exchange, &altered),
-            is_xml_signature_failure,
+            is_reference_digest_failure,
         )
     }
 }

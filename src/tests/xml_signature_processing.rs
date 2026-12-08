@@ -6,7 +6,7 @@ use saml_rs::constants::Binding;
 use saml_rs::constants::ParserType;
 use saml_rs::crypto::keys::read_private_key;
 use saml_rs::crypto::verify_signature;
-use saml_rs::error::ReferenceResolutionReason;
+use saml_rs::error::{ReferenceResolutionReason, SignatureVerificationReason};
 use saml_rs::flow::FlowOptions;
 use saml_rs::flow::HttpRequest;
 use saml_rs::flow::SignatureCheck;
@@ -101,11 +101,12 @@ fn verification_returns_the_covered_root_for_protocol_documents(
 #[test]
 fn verification_requires_a_trusted_key() -> Result<(), Box<dyn std::error::Error>> {
     let xml = sign(&message("Response", &signature("#_root"), ""))?;
-    assert_eq!(
-        verify_signature(&xml, &[OTHER_CERT.to_string()])?,
-        (false, None)
-    );
-    Ok(())
+    match verify_signature(&xml, &[OTHER_CERT.to_string()]) {
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::XmlSignature,
+        }) => Ok(()),
+        other => Err(format!("expected an XML signature failure, got {other:?}").into()),
+    }
 }
 
 #[test]

@@ -1985,7 +1985,9 @@ fn typed_session_authority_slo_signatures_cover_expiration_for_every_binding(
         let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
         let started = idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
         let expected_reason = match binding {
-            LogoutBinding::Post | LogoutBinding::Soap => SignatureVerificationReason::XmlSignature,
+            LogoutBinding::Post | LogoutBinding::Soap => {
+                SignatureVerificationReason::ReferenceDigest
+            }
             LogoutBinding::Redirect | LogoutBinding::SimpleSign => {
                 SignatureVerificationReason::BindingSignature
             }
@@ -4028,9 +4030,9 @@ fn soap_logout_rejects_an_inclusive_c14n_signature_made_outside_the_envelope(
         validation(),
     ) {
         Err(SamlError::SignatureVerification {
-            reason: SignatureVerificationReason::XmlSignature,
+            reason: SignatureVerificationReason::ReferenceDigest,
         }) => Ok(()),
-        other => Err(format!("expected XmlSignature failure, got {other:?}").into()),
+        other => Err(format!("expected ReferenceDigest failure, got {other:?}").into()),
     }
 }
 
@@ -4199,9 +4201,9 @@ fn soap_logout_verifies_a_present_signature_over_an_attested_mutual_channel(
         validation(),
     ) {
         Err(SamlError::SignatureVerification {
-            reason: SignatureVerificationReason::XmlSignature,
+            reason: SignatureVerificationReason::ReferenceDigest,
         }) => Ok(()),
-        other => Err(format!("expected XmlSignature failure, got {other:?}").into()),
+        other => Err(format!("expected ReferenceDigest failure, got {other:?}").into()),
     }
 }
 

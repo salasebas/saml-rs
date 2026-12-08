@@ -542,8 +542,8 @@ fn first_invalid_signature_prevents_later_valid_signature_from_authorizing_respo
     let result = verify_signature(
         &response_with_first_invalid_signature()?,
         &[IDP_CERT.to_string()],
-    )?;
-    assert_eq!(result, (false, None));
+    );
+    assert_signature_failure(&result, SignatureVerificationReason::ReferenceDigest);
     Ok(())
 }
 
@@ -552,22 +552,27 @@ fn verified(
 ) -> Result<&VerifiedSignedContent, Box<dyn std::error::Error>> {
     match result {
         SignatureVerification::Verified(verified) => Ok(verified),
-        SignatureVerification::Absent | SignatureVerification::Unverified => {
+        SignatureVerification::Absent | SignatureVerification::Unverified(_) => {
             Err(format!("expected a verified signature, got {result:?}").into())
         }
     }
 }
 
-fn assert_xml_signature_failure(result: &Result<SignatureVerification, SamlError>) {
+fn assert_signature_failure<T: std::fmt::Debug>(
+    result: &Result<T, SamlError>,
+    expected: SignatureVerificationReason,
+) {
     assert!(
         matches!(
             result,
-            Err(SamlError::SignatureVerification {
-                reason: SignatureVerificationReason::XmlSignature,
-            })
+            Err(SamlError::SignatureVerification { reason }) if *reason == expected
         ),
         "{result:?}"
     );
+}
+
+fn assert_xml_signature_failure(result: &Result<SignatureVerification, SamlError>) {
+    assert_signature_failure(result, SignatureVerificationReason::XmlSignature);
 }
 
 #[test]
@@ -580,7 +585,7 @@ fn detailed_verification_rejects_invalid_first_signature_before_later_assertion_
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
     );
-    assert_xml_signature_failure(&result);
+    assert_signature_failure(&result, SignatureVerificationReason::ReferenceDigest);
     Ok(())
 }
 
@@ -787,8 +792,8 @@ fn rejects_signed_request_without_root_coverage() -> Result<(), Box<dyn std::err
 
 #[test]
 fn rejects_tampered_signature() -> Result<(), Box<dyn std::error::Error>> {
-    let (verified, _) = verify_signature(FALSE_SIGNED, &[SP_CERT.to_string()])?;
-    assert!(!verified, "tampered message must not verify");
+    let result = verify_signature(FALSE_SIGNED, &[SP_CERT.to_string()]);
+    assert_signature_failure(&result, SignatureVerificationReason::ReferenceDigest);
     Ok(())
 }
 
@@ -797,10 +802,9 @@ fn rolling_cert_unloadable_peer_keeps_invalid_verdict() -> Result<(), Box<dyn st
     let garbage = "not a certificate".to_string();
     let signer = SP_CERT.to_string();
     for certs in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
-        assert_eq!(
-            verify_signature(FALSE_SIGNED, &certs)?,
-            (false, None),
-            "unloadable leftover must not replace Invalid with Crypto"
+        assert_signature_failure(
+            &verify_signature(FALSE_SIGNED, &certs),
+            SignatureVerificationReason::ReferenceDigest,
         );
     }
     Ok(())
@@ -821,7 +825,7 @@ fn detailed_rolling_cert_unloadable_peer_keeps_invalid_verdict(
         )?;
         assert_eq!(
             result,
-            SignatureVerification::Unverified,
+            SignatureVerification::Unverified(SignatureVerificationReason::ReferenceDigest),
             "unloadable leftover must not replace Invalid with Crypto"
         );
     }
@@ -880,7 +884,10 @@ fn rolling_cert_rejects_signer_outside_the_trusted_keys() -> Result<(), Box<dyn 
     let key = read_private_key(UNTRUSTED_PRIVKEY, None)?;
     let signed = sign_saml_xml(RESPONSE, false, &key, SP_CERT, RSA_SHA256, &[], None)?;
     let certs = [SP_SIGNING_CERT.to_string(), SP_CERT.to_string()];
-    assert_eq!(verify_signature(&signed, &certs)?, (false, None));
+    assert_signature_failure(
+        &verify_signature(&signed, &certs),
+        SignatureVerificationReason::XmlSignature,
+    );
     let detailed = verify_signatures_detailed_with_profile(
         &signed,
         &certs,

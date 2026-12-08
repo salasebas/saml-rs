@@ -44,12 +44,20 @@ impl fmt::Display for IdpResolutionReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SignatureVerificationReason {
-    /// Enveloped XML-DSig verification failed.
+    /// An embedded XML signature failed verification for a reason other than
+    /// a [`Self::ReferenceDigest`] mismatch, such as no trusted key verifying
+    /// `SignatureValue` over `SignedInfo`. A trusted certificate that is not
+    /// the signer's is the usual cause.
     XmlSignature,
     /// The `Signature` that HTTP-Redirect or HTTP-POST-SimpleSign carries
     /// beside the message failed verification.
     BindingSignature,
-    /// Signed reference digest verification failed.
+    /// A `DigestValue` of an embedded XML signature does not match the
+    /// referenced content as received. The content changed after signing, or
+    /// it canonicalizes differently in the received document, as a message
+    /// signed alone with Canonical XML and then wrapped in SOAP does. The
+    /// digest is checked before any key, so this reason says nothing about the
+    /// trusted keys.
     ReferenceDigest,
 }
 

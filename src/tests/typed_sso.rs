@@ -1133,14 +1133,15 @@ fn signed_authn_request_age_check_does_not_replace_signature_verification(
         validation,
     ) {
         Err(SamlError::SignatureVerification {
-            reason: saml_rs::error::SignatureVerificationReason::XmlSignature,
+            reason: saml_rs::error::SignatureVerificationReason::ReferenceDigest,
         }) => {
             assert!(cache.seen.is_empty());
             Ok(())
         }
-        other => Err(
-            format!("expected XML signature failure before the age check, got {other:?}").into(),
-        ),
+        other => Err(format!(
+            "expected a reference digest failure before the age check, got {other:?}"
+        )
+        .into()),
     }
 }
 

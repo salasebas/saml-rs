@@ -16,6 +16,7 @@ gone.
 | `Invalid(message)` or `Xml(message)` compared with an `ERR_*` code or a fixed message | A typed variant | [Match the new variants](#match-the-new-variants-instead-of-message-text) |
 | `UndefinedBinding`, `UndefinedStatus` | Removed or renamed | [Replace the binding and status variants](#replace-the-binding-and-status-variants) |
 | `SignatureVerificationReason::DetachedMessageSignature` | Renamed `BindingSignature` | [Match `BindingSignature`](#match-bindingsignature) |
+| `SignatureVerificationReason::XmlSignature` for an embedded signature over changed content | Now `ReferenceDigest` | [Match `ReferenceDigest`](#match-referencedigest-for-changed-signed-content) |
 | `SignatureVerificationReason::RelayStateCorrelation` | Removed. Match `RelayStateMismatch` or `LimitExceeded` for `RelayStateBytes` | [Handle Redirect RelayState errors](#handle-redirect-relaystate-errors) |
 | `Xml(message)`, `Crypto(message)` | Struct variants with a source | [Read the cause](#read-the-cause-from-source) |
 | `Base64(error)`, `Deflate(error)`, or `?` on a `base64::DecodeError` or `std::io::Error` | Opaque sources, no `From` | [Convert the errors yourself](#convert-base64-and-io-errors-yourself) |
@@ -316,6 +317,51 @@ For HTTP-Redirect and HTTP-POST-SimpleSign, handle a malformed base64
 signature and none verifies it, the error is still `BindingSignature`.
 If all configured certificates fail before a verdict, the verifier returns
 the first verification error so you can diagnose the key or provider.
+
+## Match `ReferenceDigest` for changed signed content
+
+An embedded XML signature fails in one of two ways. A `DigestValue` does not
+match the referenced content as received, or no trusted key verifies
+`SignatureValue`. Before the
+upgrade, both returned `SignatureVerificationReason::XmlSignature`, and
+`ReferenceDigest` was never returned.
+
+Now each failure has its own reason:
+
+| Failure | Reason |
+| --- | --- |
+| The signed content changed after signing | `ReferenceDigest` |
+| The content canonicalizes differently in the received document, such as a message signed alone with Canonical XML and then wrapped in SOAP | `ReferenceDigest` |
+| The configured certificate is not the signer's, or `SignatureValue` changed | `XmlSignature` |
+
+The verifier checks the digests before it tries a key. A message signed by
+another key whose content also changed returns `ReferenceDigest`.
+
+The change applies to SSO responses and assertions, logout and NameID
+Management messages, `AuthnRequest` signatures, SOAP messages, and signed
+metadata. Both reasons still reject the message.
+
+If your code matches `XmlSignature` to detect any failed embedded signature,
+match `ReferenceDigest` too:
+
+```rust
+use saml_rs::{SamlError, SignatureVerificationReason};
+
+fn embedded_signature_failed(error: &SamlError) -> bool {
+	matches!(
+		error,
+		SamlError::SignatureVerification {
+			reason: SignatureVerificationReason::XmlSignature
+				| SignatureVerificationReason::ReferenceDigest,
+			..
+		}
+	)
+}
+```
+
+The `Display` text of the new case is
+`signature verification failed: reference digest`. Update log filters that
+look for `xml signature`.
 
 ## Handle Redirect RelayState errors
 

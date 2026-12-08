@@ -1,7 +1,8 @@
 use super::{
     allows_digest_method, allows_signature_method, bergshamra_ns, crypto_err, reference_resolution,
     verified_target_from_uri, BergshamraDocument, BergshamraNodeId, DsigContext,
-    ReferenceResolutionReason, SamlError, VerifyResult, XmlSignatureProfile,
+    ReferenceResolutionReason, SamlError, SignatureVerificationReason, VerifyResult,
+    XmlSignatureProfile,
 };
 use crate::constants::transform_algorithm;
 use bergshamra::c14n::C14nMode;
@@ -20,7 +21,7 @@ pub(super) fn exactly_one_dsig_child(
     children.next().is_none().then_some(only)
 }
 
-pub(super) fn verified_authn_request_signature<'a>(
+pub(super) fn authn_request_signature_result<'a>(
     document: &BergshamraDocument<'_>,
     results: &'a [VerifyResult],
 ) -> Option<&'a VerifyResult> {
@@ -29,10 +30,28 @@ pub(super) fn verified_authn_request_signature<'a>(
         document.document_element()?,
         bergshamra_ns::node::SIGNATURE,
     )?;
-    results.iter().find(|result| match result {
-        VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
-        VerifyResult::Invalid { .. } => false,
-    })
+    // `verify_all_document_with_source` returns one result per `ds:Signature`
+    // element, in document order.
+    document_signatures(document)
+        .zip(results)
+        .find_map(|(node, result)| (node == signature).then_some(result))
+        .filter(|result| match result {
+            VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
+            VerifyResult::Invalid { .. } => true,
+        })
+}
+
+/// Bergshamra checks every `Reference` digest before `SignatureValue` and
+/// reports a digest mismatch only as `VerifyResult::Invalid` text with this
+/// prefix.
+const REFERENCE_DIGEST_FAILURE: &str = "Reference digest failed";
+
+pub(super) fn invalid_signature_reason(invalid_reason: &str) -> SignatureVerificationReason {
+    if invalid_reason.starts_with(REFERENCE_DIGEST_FAILURE) {
+        SignatureVerificationReason::ReferenceDigest
+    } else {
+        SignatureVerificationReason::XmlSignature
+    }
 }
 
 fn dsig_algorithm<'a>(
