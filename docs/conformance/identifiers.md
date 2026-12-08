@@ -138,6 +138,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Read a received `NameFormat` with XML Schema whitespace collapse, and the `Name` as sent | Mandatory | `AttributeType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
+| Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
 
 <a id="subject-identifier-attributes"></a>
 <a id="identity-provider"></a>
@@ -377,7 +378,7 @@ The crate has no identifier store or log.
 | Identity provider: bind a `subject-id` or `pairwise-id` value to one subject and never reassign it. For a pairwise value, keep it stable within each relying party, vary it across relying parties, and prevent mapping to a non-pairwise identifier | Mandatory | Subject Identifier §3.3.2, §3.4.2 |
 | Service provider: omit `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` on an `entity`-format `NameId` that it builds for a `LogoutRequest` or a `ManageNameIDRequest`, which write every qualifier they are given | Mandatory | Core §8.3.6 |
 | Service provider: treat a transient value as opaque and temporary | Recommended | Core §8.3.8 |
-| Service provider: identify an attribute by its `Name` and `NameFormat`, not its `FriendlyName`. Use `Attributes::get_by_friendly_name` for display and mapping only | Mandatory | Core §2.7.3.1 |
+| Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::get_by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
 | Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::scoped_attribute_violations` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |
 
 The [name identifier management duties](name-id-management.md#after-the-exchange)

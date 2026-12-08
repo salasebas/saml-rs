@@ -143,6 +143,8 @@ Pass the attributes with `SsoAssertion::attributes`. `with_name_format` sets an 
 
 `with_friendly_name` adds a `FriendlyName`, a readable label such as `mail` for an OID name. The service provider still identifies the attribute by its `Name` and `NameFormat`.
 
+Service providers can expect different names for the same field. Store the `Name` and `NameFormat` of each field you release to a service provider with that service provider's configuration. Release no attribute for a field that has no stored name, rather than writing your local field name as the `Name`.
+
 ```rust
 let attributes = Attributes::new([
     Attribute::new(

@@ -505,6 +505,57 @@ fn service_provider_keeps_one_attribute_for_each_name_and_name_format(
 }
 
 #[test]
+fn attributes_are_found_by_name_and_name_format() -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&format!(
+        "<saml:AttributeStatement>\
+         <saml:Attribute Name=\"role\" NameFormat=\"{URI}\"><saml:AttributeValue>admin</saml:AttributeValue></saml:Attribute>\
+         <saml:Attribute Name=\"role\" NameFormat=\"{BASIC}\"><saml:AttributeValue>auditor</saml:AttributeValue></saml:Attribute>\
+         <saml:Attribute Name=\"role\"><saml:AttributeValue>viewer</saml:AttributeValue></saml:Attribute>\
+         <saml:Attribute Name=\"role\" NameFormat=\"{UNSPECIFIED}\"><saml:AttributeValue>owner</saml:AttributeValue></saml:Attribute>\
+         </saml:AttributeStatement>"
+    ))?;
+    let received = session.attributes();
+    let built =
+        Attributes::new(
+            [Attribute::new("role", values(&["owner"])).with_name_format(
+                AttributeNameFormat::Custom(format!(" {DEPLOYMENT_FORMAT}\t")),
+            )],
+        );
+
+    for (attributes, format, expected) in [
+        (received, AttributeNameFormat::Basic, vec!["auditor"]),
+        (
+            received,
+            AttributeNameFormat::Unspecified,
+            vec!["viewer", "owner"],
+        ),
+        (
+            received,
+            AttributeNameFormat::Custom(format!(" {URI}\n")),
+            vec!["admin"],
+        ),
+        (
+            &built,
+            AttributeNameFormat::Custom(DEPLOYMENT_FORMAT.into()),
+            vec!["owner"],
+        ),
+    ] {
+        let found = attributes
+            .get_by_name_and_format("role", &format)
+            .ok_or_else(|| format!("missing role in {format:?}"))?;
+        assert_eq!(found.values(), values(&expected).as_slice(), "{format:?}");
+    }
+    assert_eq!(
+        received.get_by_name_and_format(
+            "role",
+            &AttributeNameFormat::Custom(DEPLOYMENT_FORMAT.into())
+        ),
+        None
+    );
+    Ok(())
+}
+
+#[test]
 fn service_provider_reads_a_name_format_by_its_schema_value(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let padded_uri = format!(" {URI}\t ");

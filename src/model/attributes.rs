@@ -288,12 +288,55 @@ impl Attributes {
     /// Find the first attribute with `name`.
     ///
     /// A received response has one attribute for each `Name` and `NameFormat`
-    /// pair, so the same name can appear more than once. To select an
-    /// attribute by both, compare [`Attribute::name`] and
-    /// [`Attribute::name_format`] in [`Self::iter`], and read a `None` format
-    /// as [`AttributeNameFormat::Unspecified`].
+    /// pair, so the same name can appear more than once.
+    /// [`Self::get_by_name_and_format`] selects an attribute by both.
     pub fn get(&self, name: &str) -> Option<&Attribute> {
         self.0.iter().find(|attribute| attribute.name() == name)
+    }
+
+    /// Find the first attribute with `name` and `name_format`, the pair that
+    /// identifies a SAML attribute.
+    ///
+    /// An attribute without `NameFormat` has the
+    /// [`AttributeNameFormat::Unspecified`] format. Formats compare by their
+    /// URI after XML Schema whitespace collapse, as a received `NameFormat`
+    /// is read, so [`AttributeNameFormat::Custom`] with the `uri` format's URI
+    /// finds an [`AttributeNameFormat::Uri`] attribute. The name compares as
+    /// sent.
+    ///
+    /// A received response has one attribute for each pair, so this finds
+    /// every value the identity provider sent under it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
+    ///
+    /// let attributes = Attributes::new([
+    ///     Attribute::new("role", [AttributeValue::new("staff")]),
+    ///     Attribute::new("role", [AttributeValue::new("admin")])
+    ///         .with_name_format(AttributeNameFormat::Basic),
+    /// ]);
+    ///
+    /// let basic = attributes.get_by_name_and_format("role", &AttributeNameFormat::Basic);
+    /// assert_eq!(basic.map(Attribute::values), Some(&[AttributeValue::new("admin")][..]));
+    ///
+    /// let unspecified = attributes.get_by_name_and_format("role", &AttributeNameFormat::Unspecified);
+    /// assert_eq!(unspecified.map(Attribute::values), Some(&[AttributeValue::new("staff")][..]));
+    /// ```
+    pub fn get_by_name_and_format(
+        &self,
+        name: &str,
+        name_format: &AttributeNameFormat,
+    ) -> Option<&Attribute> {
+        let name_format = collapse_whitespace(name_format.as_uri());
+        self.0.iter().find(|attribute| {
+            attribute.name() == name
+                && collapse_whitespace(attribute.name_format().map_or(
+                    attribute_name_format::UNSPECIFIED,
+                    AttributeNameFormat::as_uri,
+                )) == name_format
+        })
     }
 
     /// Find the first attribute whose `FriendlyName` is `friendly_name`.
@@ -301,7 +344,7 @@ impl Attributes {
     /// A friendly name is a label, not an identifier. The identity provider
     /// chooses it, attributes with different names can share it, and it can
     /// equal the name of another attribute. Select an attribute whose values
-    /// decide access by its [`Attribute::name`] and [`Attribute::name_format`].
+    /// decide access with [`Self::get_by_name_and_format`].
     ///
     /// # Examples
     ///
