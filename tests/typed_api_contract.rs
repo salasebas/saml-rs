@@ -5,7 +5,7 @@ use saml_rs::{
     MessageId, NameIdCreationRequest, PendingAuthnRequest, PendingAuthnRequestSnapshot,
     PendingLogoutRequest, PendingLogoutRequestSnapshot, RelayState, SamlError, SamlInstant,
     ServiceProvider, SloEndpoint, SsoEndpoint, SsoRequestBinding, SsoResponse, SsoResponseBinding,
-    VerifiedXmlSignature, VerifiedXmlSignatureCoverage,
+    SubordinateStatusCode, VerifiedXmlSignature, VerifiedXmlSignatureCoverage,
 };
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -154,4 +154,71 @@ fn typed_api_contract_reexports_browser_and_model_types() {
     let _ = std::any::type_name::<saml_rs::Status>();
     let _ = std::any::type_name::<saml_rs::SubordinateStatusCode>();
     let _ = std::any::type_name::<saml_rs::TopLevelStatusCode>();
+}
+
+#[test]
+fn typed_api_contract_builds_each_core_second_level_status_code() {
+    let cases = [
+        (SubordinateStatusCode::authn_failed(), "AuthnFailed"),
+        (
+            SubordinateStatusCode::invalid_attr_name_or_value(),
+            "InvalidAttrNameOrValue",
+        ),
+        (
+            SubordinateStatusCode::invalid_name_id_policy(),
+            "InvalidNameIDPolicy",
+        ),
+        (SubordinateStatusCode::no_authn_context(), "NoAuthnContext"),
+        (SubordinateStatusCode::no_available_idp(), "NoAvailableIDP"),
+        (SubordinateStatusCode::no_passive(), "NoPassive"),
+        (SubordinateStatusCode::no_supported_idp(), "NoSupportedIDP"),
+        (SubordinateStatusCode::partial_logout(), "PartialLogout"),
+        (
+            SubordinateStatusCode::proxy_count_exceeded(),
+            "ProxyCountExceeded",
+        ),
+        (SubordinateStatusCode::request_denied(), "RequestDenied"),
+        (
+            SubordinateStatusCode::request_unsupported(),
+            "RequestUnsupported",
+        ),
+        (
+            SubordinateStatusCode::request_version_deprecated(),
+            "RequestVersionDeprecated",
+        ),
+        (
+            SubordinateStatusCode::request_version_too_high(),
+            "RequestVersionTooHigh",
+        ),
+        (
+            SubordinateStatusCode::request_version_too_low(),
+            "RequestVersionTooLow",
+        ),
+        (
+            SubordinateStatusCode::resource_not_recognized(),
+            "ResourceNotRecognized",
+        ),
+        (
+            SubordinateStatusCode::too_many_responses(),
+            "TooManyResponses",
+        ),
+        (
+            SubordinateStatusCode::unknown_attr_profile(),
+            "UnknownAttrProfile",
+        ),
+        (
+            SubordinateStatusCode::unknown_principal(),
+            "UnknownPrincipal",
+        ),
+        (
+            SubordinateStatusCode::unsupported_binding(),
+            "UnsupportedBinding",
+        ),
+    ];
+    for (code, name) in cases {
+        assert_eq!(
+            code.as_uri(),
+            format!("urn:oasis:names:tc:SAML:2.0:status:{name}")
+        );
+    }
 }

@@ -103,7 +103,7 @@ When you cannot meet a limit, answer with a failure. For `IsPassive`, add the `N
 
 ```rust
 let no_passive = Status::responder()
-    .with_subordinate(SubordinateStatusCode::try_new(status_code::NO_PASSIVE)?);
+    .with_subordinate(SubordinateStatusCode::no_passive());
 let response = idp.respond_sso(
     &sp,
     &request,
