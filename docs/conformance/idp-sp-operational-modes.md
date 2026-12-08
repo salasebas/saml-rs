@@ -251,7 +251,7 @@ the item names one role.
 - Request for Assertion by Identifier and the SAML URI Binding. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
-  modes, and the attribute profiles, in the tables below.
+  modes, and the attribute profiles other than Basic, in the tables below.
 
 <a id="extended-authority-and-requester-modes"></a>
 
@@ -283,13 +283,26 @@ use the Assertion Query/Request profile (Profiles §6) over SOAP.
 ### Attribute profiles
 
 Table 1 lists four attribute profiles, and no cell of Tables 2 to 4 names
-them. E53 deprecates the X.500/LDAP profile. An X.500/LDAP attribute is
-written and read with `AttributeNameFormat::Uri`, and the crate neither
-generates nor exposes `x500:Encoding`.
+them. Profiles §8.1 defines a fifth, Basic, which Table 1 does not list. A
+message carries no indicator of the profile in use (Core §2.7.3.1, E49).
+
+The identity provider writes a `basic` attribute with an `xs:Name` and
+`xsi:type="xs:string"` on each value, as Profiles §8.1 requires. For the
+other profiles, it writes their names with the `uri` format, but no value
+type other than `xs:string` and none of these XML attributes:
+
+- `x500:Encoding` on `Attribute`, which the X.500/LDAP profile requires.
+- The XACML `DataType`.
+- The DCE `dce:Realm` and `dce:FriendlyName`.
+
+The service provider reads each name and the text of each value, and drops
+those XML attributes. E53 deprecates Profiles §8.2 as schema-invalid and
+points to the separate X.500/LDAP profile.
 
 | Profile | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| X.500/LDAP | Profiles §8.2 | Not supported | Not supported |
+| Basic | Profiles §8.1, E51 | Supported | Supported |
+| X.500/LDAP | [X.500/LDAP Attribute Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf) §2 | Not supported | Not supported |
 | UUID | Profiles §8.3 | Not supported | Not supported |
 | DCE PAC | Profiles §8.4 | Not supported | Not supported |
 | XACML | Profiles §8.5 | Not supported | Not supported |
