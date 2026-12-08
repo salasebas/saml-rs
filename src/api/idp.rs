@@ -270,8 +270,10 @@ impl IdentityProvider {
     /// writes a response with that error status and no assertion. `options`
     /// selects delivery and response signing. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
-    /// If the request's ACS index is absent from current SP metadata, an error
-    /// response uses the metadata default ACS if it supports the chosen binding.
+    /// If the request's ACS index is absent from current SP metadata, or names
+    /// an endpoint whose binding is not the request's `ProtocolBinding`, an
+    /// error response uses the metadata default ACS if it supports the chosen
+    /// binding, and a success response fails.
     ///
     /// This does not write the Identity Provider Discovery cookie. Call
     /// [`Self::common_domain_cookie`] after authentication when the
@@ -395,7 +397,10 @@ impl IdentityProvider {
     /// `AssertionConsumerServiceIndex`, and when its `Version` is later than
     /// `2.0`, also for [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned),
     /// the response goes to the default assertion consumer service of the SP
-    /// metadata, whose binding must be the one `options` selects.
+    /// metadata, whose binding must be the one `options` selects. So does the
+    /// response to a request whose `AssertionConsumerServiceIndex` the SP
+    /// metadata does not publish, or whose index names an endpoint whose
+    /// binding is not the request's `ProtocolBinding`.
     ///
     /// # Examples
     ///
