@@ -371,7 +371,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | Require the verified signature to reference the request's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the request it reads. | Core §5.4.2 | Always |
 | Allow enveloped signature and canonicalization transforms | A signature must cover the entire request. | Core §5.4.4 | Always |
 | Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.1 | Always |
-| Refuse an `Issuer` whose `Format` is neither omitted nor `entity` | Reason not recorded. | Profiles §4.5.4.1 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The caller binds the authenticated `SoapChannel` to the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
@@ -420,7 +420,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`
 | Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3, §3.2.2 | Always |
 | Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Require an `Issuer` equal to the service provider | The requester attributes the response to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.2 | Always |
-| Refuse an `Issuer` whose `Format` is neither omitted nor `entity` | Reason not recorded. | Profiles §4.5.4.2 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start authenticates the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
 | Accept a present `Destination` without comparing it | [Artifact resolution](artifact-resolution.md#service-provider-acceptance) gives the reason and the reading of Core §3.2.2 for a SOAP reply. | Core §3.2.2, Bindings §3.2 | Always |
 | Require the mutually authenticated, integrity-protected `SoapChannel` attested at start, for a signed response as well | The crate sends the request unsigned, so the channel must authenticate the identity provider to the service provider under Profiles §4.5.4.1, and `SoapChannel` can attest that only as mutual authentication. | Profiles §4.5.4.1, §4.5.4.2 | `SoapChannel` |
 | Verify a response signature with the SP's signing keys captured at start, or its HMAC secret | The caller binds the response to the authenticated peer and its pending SOAP exchange. | Profiles §4.5.4.2 | SP metadata or HMAC secret |

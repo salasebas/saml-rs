@@ -20,9 +20,7 @@ use crate::soap::{
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::writable_in_response_to;
-use crate::xml::protocol_element::{
-    issuer, issuer_format_is_entity, parse_saml_with_limits, SamlElement,
-};
+use crate::xml::protocol_element::{issuer, parse_saml_with_limits, SamlElement};
 use crate::xml::status::read_status;
 use crate::xml::write::Prefixes;
 use crate::xml::XmlLimits;
@@ -650,12 +648,6 @@ fn require_peer_issuer(element: &SamlElement, expected: &str) -> Result<(), Saml
     let issuer = issuer(element)?.ok_or_else(|| SamlError::issuer_mismatch(expected, None))?;
     if issuer.value != expected {
         return Err(SamlError::issuer_mismatch(expected, Some(&issuer.value)));
-    }
-    if !issuer_format_is_entity(issuer.format.as_deref()) {
-        return Err(SamlError::ProtocolProfile(format!(
-            "{} Issuer Format must be omitted or entity",
-            element.local_name
-        )));
     }
     Ok(())
 }
