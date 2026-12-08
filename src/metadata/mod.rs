@@ -1,5 +1,6 @@
 //! SAML metadata parsing and shared SP/IdP metadata accessors.
 
+mod bound_extensions;
 pub(crate) mod description;
 mod description_read;
 mod endpoints;
@@ -9,6 +10,7 @@ mod idp;
 mod key_certificates;
 mod lifetime;
 mod read;
+mod registration_info;
 mod role;
 mod scope;
 mod sp;
@@ -134,7 +136,7 @@ pub struct Metadata {
     signing_flags: SigningFlags,
     scope_elements: Vec<SamlElement>,
     description: description_read::EntityDescription,
-    entity_attributes: Vec<SamlElement>,
+    bound_extensions: Vec<SamlElement>,
 }
 
 impl Metadata {
@@ -214,7 +216,31 @@ impl Metadata {
     /// Returns [`SamlError::Invalid`] for an attribute without `Name`. Import
     /// itself does not reject entity attributes.
     pub fn entity_attributes(&self) -> Result<EntityAttributes, SamlError> {
-        entity_attributes::entity_attributes(&self.entity_attributes)
+        entity_attributes::entity_attributes(&self.bound_extensions)
+    }
+
+    /// Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` that
+    /// applies to the entity, without changing the XML.
+    ///
+    /// The element applies when it is in the `Extensions` of the entity's
+    /// `EntityDescriptor` or of an enclosing `EntitiesDescriptor`. The value
+    /// is returned as published, and callers compare it exactly. `None` means
+    /// the metadata names no registrar.
+    ///
+    /// The value is a statement inside the metadata, as trustworthy as the
+    /// document's provenance. It is not a signature by the authority it
+    /// names: an interfederation aggregate is signed by one publisher and
+    /// lists entities that other federations registered.
+    /// [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`](crate::MetadataTrustPolicy::RequireRegistrationAuthoritySignature)
+    /// verifies the signer and does not read this value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] when more than one
+    /// `mdrpi:RegistrationInfo` applies to the entity, or when it has no
+    /// `registrationAuthority`. Import itself does not reject either.
+    pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
+        registration_info::registration_authority(&self.bound_extensions)
     }
 
     /// `<NameIDFormat>` values of the SSO role descriptors read, in document

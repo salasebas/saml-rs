@@ -498,6 +498,21 @@ impl IdpDescriptor {
         self.raw_metadata().entity_attributes()
     }
 
+    /// The registrar that the imported metadata names for this entity, from
+    /// the entity or an enclosing `EntitiesDescriptor`.
+    ///
+    /// See [`Metadata::registration_authority`] for how far to trust the
+    /// value and how it differs from
+    /// [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] when more than one
+    /// `mdrpi:RegistrationInfo` applies or it has no `registrationAuthority`.
+    pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
+        self.raw_metadata().registration_authority()
+    }
+
     /// Scope declarations on the entity and its selected SAML 2.0 IdP roles.
     ///
     /// Returns the declarations in the imported metadata, including regular
@@ -758,6 +773,21 @@ impl SpDescriptor {
     /// Returns [`SamlError::Invalid`] for an attribute without `Name`.
     pub fn entity_attributes(&self) -> Result<crate::metadata::EntityAttributes, SamlError> {
         self.raw_metadata().entity_attributes()
+    }
+
+    /// The registrar that the imported metadata names for this entity, from
+    /// the entity or an enclosing `EntitiesDescriptor`.
+    ///
+    /// See [`Metadata::registration_authority`] for how far to trust the
+    /// value and how it differs from
+    /// [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] when more than one
+    /// `mdrpi:RegistrationInfo` applies or it has no `registrationAuthority`.
+    pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
+        self.raw_metadata().registration_authority()
     }
 
     /// First non-empty logout request location for this peer's SAML 2.0 role and binding.

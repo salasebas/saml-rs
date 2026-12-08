@@ -278,6 +278,9 @@
 //! registration authority and import with
 //! [`MetadataTrustPolicy::RequireRegistrationAuthoritySignature`]. Use the
 //! descriptor with [`SsoSession::scoped_attribute_violations`].
+//! The policy checks who signed the metadata. It does not read the registrar
+//! that the metadata names, which [`IdpDescriptor::registration_authority`]
+//! returns.
 //!
 //! The documented modules and crate-root re-exports are the supported public API.
 //!

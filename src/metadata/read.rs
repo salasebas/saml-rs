@@ -10,7 +10,7 @@ use crate::xml::{dom, XmlLimits};
 use super::description_read::EntityDescription;
 use super::role::{self, SelectedDescriptors, SsoDescriptorRole};
 use super::validity::ValidUntilBounds;
-use super::{endpoints, entity_attributes, Metadata};
+use super::{bound_extensions, endpoints, Metadata};
 
 const MULTIPLE_ENTITY_DESCRIPTORS: &str = "metadata has more than one EntityDescriptor";
 
@@ -84,7 +84,7 @@ impl Metadata {
             Arc::from(xml),
             descriptors,
             EntityDescription::read(xml, entity, limits)?,
-            entity_attributes::read_bound_attributes(xml, &roots, entity, limits)?,
+            bound_extensions::read(xml, &roots, entity, limits)?,
         ))
     }
 
@@ -103,7 +103,7 @@ impl Metadata {
             Arc::clone(xml),
             descriptors,
             EntityDescription::from_entity(member),
-            entity_attributes::bound_attributes(path),
+            bound_extensions::from_path(path),
         ))
     }
 
@@ -111,7 +111,7 @@ impl Metadata {
         xml: Arc<str>,
         descriptors: SelectedDescriptors,
         description: EntityDescription,
-        entity_attributes: Vec<SamlElement>,
+        bound_extensions: Vec<SamlElement>,
     ) -> (Self, Vec<SamlElement>) {
         let mut meta = Value::Object(Vec::new());
         meta.insert(
@@ -150,7 +150,7 @@ impl Metadata {
             signing_flags: descriptors.signing_flags,
             scope_elements: descriptors.scope_elements,
             description,
-            entity_attributes,
+            bound_extensions,
         };
         (metadata, descriptors.namespaced)
     }
