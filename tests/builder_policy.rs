@@ -41,6 +41,10 @@ fn builders_reject_unsupported_xmlenc11_parameters() -> Result<(), Box<dyn std::
             "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p".into(),
         );
         algorithms.push(sha1_oaep_uri);
+        let mut parameterless_xmlenc11_oaep = AlgorithmPolicy::default();
+        parameterless_xmlenc11_oaep.key_encryption =
+            KeyEncryptionAlgorithm::Custom("http://www.w3.org/2009/xmlenc11#rsa-oaep".into());
+        algorithms.push(parameterless_xmlenc11_oaep);
     }
     for algorithms in algorithms {
         let sp = SpConfig::builder(

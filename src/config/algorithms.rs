@@ -184,6 +184,11 @@ pub enum KeyEncryptionAlgorithm {
     /// Inbound use requires [`crate::Rsa15KeyTransportPolicy::AllowDecryption`].
     Rsa15,
     /// Backend-specific key transport algorithm URI.
+    ///
+    /// With `crypto-fips`, config builders reject the RSA-OAEP-MGF1P URI and
+    /// the XML Encryption 1.1 RSA-OAEP URI with
+    /// [`crate::SamlError::Unsupported`], because both imply SHA-1 as the
+    /// OAEP digest and in MGF1.
     Custom(String),
 }
 
