@@ -1183,14 +1183,6 @@ fn the_service_provider_rejects_an_artifact_response_it_cannot_attribute(
         resolution.finish(&padded_issuer),
         Err(SamlError::IssuerMismatch { .. })
     ));
-    let email_issuer = envelope.replace(
-        "<saml:Issuer>",
-        "<saml:Issuer Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">",
-    );
-    assert!(matches!(
-        resolution.finish(&email_issuer),
-        Err(SamlError::ProtocolProfile(_))
-    ));
     let repeated_issuer = envelope.replace(&issuer, &issuer.repeat(2));
     assert!(matches!(
         resolution.finish(&repeated_issuer),
@@ -1201,6 +1193,37 @@ fn the_service_provider_rejects_an_artifact_response_it_cannot_attribute(
         resolution.finish(&without_correlation),
         Err(SamlError::InResponseToMismatch { .. })
     ));
+    Ok(())
+}
+
+#[test]
+fn an_artifact_response_issuer_is_compared_by_its_value_whatever_its_format(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let parties = parties()?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let artifact = issue(&parties, &web_sso_response(), &mut issued)?;
+    let channel = confidential();
+    let resolution = parties.sp.resolve_artifact(
+        &parties.idp_metadata,
+        &artifact,
+        channel,
+        without_replay_cache(),
+    )?;
+    let answer = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        resolution.request().envelope(),
+        resolution.request().endpoint(),
+        &mut issued,
+        channel,
+    )?;
+    let email_issuer = answer.response().envelope().replacen(
+        "<saml:Issuer>",
+        "<saml:Issuer Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">",
+        1,
+    );
+    assert_ne!(email_issuer, answer.response().envelope());
+    let resolved = resolution.finish(&email_issuer)?;
+    assert!(resolved.xml().contains(WEB_SSO_MARKER));
     Ok(())
 }
 
