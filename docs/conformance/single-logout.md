@@ -231,7 +231,7 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 | Answer a `LogoutRequest` with a `LogoutResponse` | Mandatory | Core §3.7.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo` |
 | Answer an authenticated request with a newer major version with `VersionMismatch` and the second-level `RequestVersionTooHigh` | Mandatory | Core §4.1.3.1, §4.1.3.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo_refusal` |
 | Answer an authenticated request of a later 2.x version, such as 2.1, with `VersionMismatch` rather than process it | Optional | Core §4.1.3.1, §4.1.3.2 | `respond_slo_refusal` |
-| Answer an authenticated request without `Version`, or whose `Version` is not a `major.minor` number, and a `2.0` request without a UTC `IssueInstant` or, over SOAP, without `ID`, with `Requester` | Mandatory | `RequestAbstractType`, Core §1.3.3, §3.2.1, §4.1.3, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::MalformedRequest`, `respond_slo_refusal` |
+| Answer an authenticated request with `Requester` when it has no `major.minor` `Version` or, at `2.0`, lacks a UTC `IssueInstant`, has a non-UTC `NotOnOrAfter`, lacks exactly one direct principal identifier, or, over SOAP, lacks `ID` | Mandatory | `RequestAbstractType`, `LogoutRequestType`, Core §1.3.3, §3.2.1, §3.7.1, §3.7.2, §4.1.3, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::MalformedRequest`, `respond_slo_refusal` |
 | Write `Issuer` without `Format` or with the `entity` format. Typed configuration holds its value to the [entity identifier rule](identifiers.md#entity-identifiers) | Mandatory | Profiles §4.4.4.2, Core §8.3.6 | Always |
 | Write `ID`, `Version` `2.0`, a UTC `IssueInstant` without a leap second, and `InResponseTo` equal to the request `ID`. Omit `InResponseTo` from the refusal of a SOAP request without `ID` | Mandatory | `StatusResponseType`, Core §3.2.2, §1.3.3 | Always |
 | Sign the response on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires the responder to authenticate by signing | Mandatory | Profiles §4.4.3.4, §4.4.4.2, CS-01 §2.4 | Always |
@@ -286,7 +286,7 @@ and the `receive_slo` rules above also apply.
 | Accept `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation` on the marker | Mandatory | Async SLO §2.1, `AsynchronousType`, XML Schema Part 1 §3.4.4 | `receive_slo_with_async` |
 | Accept an `xsi:type` of `AsynchronousType` written with any prefix bound to the extension namespace, or unprefixed under it as the default namespace | Mandatory | Async SLO §2.1, §2.2, `AsynchronousType`, XML Schema Part 1 §3.3.4 | `receive_slo_with_async` |
 | Return a request with the marker as `IdpLogoutAction::CompleteLocally`, which sends no `LogoutResponse` to the initiator | Mandatory | Async SLO §2.2, Core §3.7.3.2 | `IdpLogoutAction::CompleteLocally` |
-| When it refuses a request with the marker, for its version or a missing or malformed `ID`, `Version`, or `IssueInstant`, return an error and no refusal to send | Mandatory | Async SLO §2.2, Core §3.2.1, §4.1.3.1 | Always |
+| When it refuses a request with the marker, for its version, a missing or malformed `ID`, `Version`, or `IssueInstant`, a malformed `NotOnOrAfter`, or not exactly one principal identifier, return an error and no refusal to send | Mandatory | Async SLO §2.2, Core §3.2.1, §4.1.3.1 | Always |
 
 <a id="sp-session-selection"></a>
 

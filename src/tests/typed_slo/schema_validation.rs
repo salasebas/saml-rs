@@ -1,7 +1,8 @@
 use super::*;
+use saml_rs::LogoutRequestRefusalReason;
 
 #[test]
-fn receive_slo_requires_one_direct_principal_identifier_before_replay() {
+fn receive_slo_refuses_a_request_without_one_direct_principal_identifier_before_replay() {
     let role = LocalSloRole::Idp;
     let binding = LogoutBinding::Post;
     let xml = logout_request_xml(
@@ -29,6 +30,12 @@ fn receive_slo_requires_one_direct_principal_identifier_before_replay() {
                 r#"{name_id}<saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:other="urn:example:extension" xsi:type="other:AccountId">opaque</saml:BaseID>"#
             ),
         ),
+        (
+            "mixed with a character reference in the namespace",
+            format!(
+                r#"{name_id}<x:BaseID xmlns:x="urn:oasis:names:tc:SAML:2.0:asserti&#111;n" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:other="urn:example:extension" xsi:type="other:AccountId">opaque</x:BaseID>"#
+            ),
+        ),
     ] {
         let mut cache = RecordingReplayCache::default();
         let result = receive_crafted_logout_request(
@@ -39,8 +46,12 @@ fn receive_slo_requires_one_direct_principal_identifier_before_replay() {
             validation_with_cache(&mut cache),
         );
         assert!(
-            matches!(result, Err(SamlError::ProtocolProfile(_))),
-            "{case}: expected ProtocolProfile, got {:?}",
+            matches!(
+                &result,
+                Err(SamlError::LogoutRequestRefused { refusal, .. })
+                    if refusal.reason() == LogoutRequestRefusalReason::MalformedRequest
+            ),
+            "{case}: expected a MalformedRequest refusal, got {:?}",
             result.err()
         );
         assert!(cache.seen.is_empty(), "{case}: stored the invalid request");

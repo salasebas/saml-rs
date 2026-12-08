@@ -224,22 +224,6 @@ fn require_issue_instant(
     Ok(())
 }
 
-fn require_optional_saml_utc_date_time(
-    values: &[(Vec<u8>, String)],
-    element: &BytesStart<'_>,
-    attribute: &[u8],
-) -> Result<(), SamlError> {
-    let value = attribute_value(values, attribute);
-    if value.is_some_and(|value| parse_saml_utc_date_time(value).is_none()) {
-        return Err(profile_error(format!(
-            "{} {} must use the SAML-conformant UTC xs:dateTime form ending in Z",
-            element_label(element),
-            String::from_utf8_lossy(attribute),
-        )));
-    }
-    Ok(())
-}
-
 fn validate_outbound_entity_issuer(
     reader: &NsReader<&[u8]>,
     element: &BytesStart<'_>,
@@ -419,10 +403,7 @@ fn validate_root(
         required,
     )?;
     match parser_type {
-        ParserType::LogoutRequest => {
-            require_optional_saml_utc_date_time(&attributes, element, b"NotOnOrAfter")
-        }
-        ParserType::ManageNameIdRequest => Ok(()),
+        ParserType::LogoutRequest | ParserType::ManageNameIdRequest => Ok(()),
         ParserType::SamlRequest => require_issue_instant(&attributes, element),
         ParserType::SamlResponse
         | ParserType::LogoutResponse
@@ -659,7 +640,6 @@ pub(crate) fn validate_protocol_profile(
     };
     let mut stack = Vec::new();
     let mut saw_root = false;
-    let mut logout_identifiers = 0usize;
 
     loop {
         let event = reader.read_event().map_err(reader_err)?;
@@ -684,13 +664,6 @@ pub(crate) fn validate_protocol_profile(
                     namespace_values,
                 )?;
                 let local = local.into_inner().as_bytes();
-                if parser_type == ParserType::LogoutRequest
-                    && stack.len() == 1
-                    && element_namespace == NamespaceKind::Assertion
-                    && matches!(local, b"BaseID" | b"NameID" | b"EncryptedID")
-                {
-                    logout_identifiers += 1;
-                }
                 if matches!(event, Event::Empty(_)) {
                     resolver.pop();
                 } else {
@@ -718,11 +691,6 @@ pub(crate) fn validate_protocol_profile(
 
     if !saw_root {
         return Err(profile_error("missing SAML protocol root"));
-    }
-    if parser_type == ParserType::LogoutRequest && logout_identifiers != 1 {
-        return Err(profile_error(
-            "LogoutRequest requires one BaseID, NameID, or EncryptedID",
-        ));
     }
     Ok(())
 }

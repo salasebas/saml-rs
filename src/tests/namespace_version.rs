@@ -37,8 +37,6 @@ const LOGOUT_RESPONSE_MISSING_ISSUE_INSTANT_CONTEXT: &str =
     "LogoutResponse is missing required unqualified attribute IssueInstant";
 const LOGOUT_RESPONSE_MALFORMED_ISSUE_INSTANT_CONTEXT: &str =
     "LogoutResponse IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z";
-const LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT: &str =
-    "LogoutRequest NotOnOrAfter must use the SAML-conformant UTC xs:dateTime form ending in Z";
 #[cfg(all(
     not(feature = "crypto-fips"),
     any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc")
@@ -147,15 +145,12 @@ fn logout_response_xml(issue_instant: Option<&str>) -> String {
     )
 }
 
-fn logout_request_xml(issue_instant: Option<&str>, not_on_or_after: Option<&str>) -> String {
+fn logout_request_xml(issue_instant: Option<&str>) -> String {
     let issue_instant = issue_instant
         .map(|value| format!(r#" IssueInstant="{value}""#))
         .unwrap_or_default();
-    let not_on_or_after = not_on_or_after
-        .map(|value| format!(r#" NotOnOrAfter="{value}""#))
-        .unwrap_or_default();
     format!(
-        r#"<p:LogoutRequest xmlns:p="{PROTOCOL_NS}" xmlns:a="{ASSERTION_NS}" ID="_request" Version="2.0"{issue_instant}{not_on_or_after}>
+        r#"<p:LogoutRequest xmlns:p="{PROTOCOL_NS}" xmlns:a="{ASSERTION_NS}" ID="_request" Version="2.0"{issue_instant}>
 <a:NameID>alice</a:NameID>
 </p:LogoutRequest>"#
     )
@@ -272,29 +267,6 @@ fn authn_request_issue_instant_validation_precedes_signature_handling_for_suppor
                 ParserType::SamlRequest,
                 binding,
                 context,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn logout_request_not_on_or_after_precedes_signature_handling_for_supported_bindings(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let cases = [
-        logout_request_xml(Some("2024-01-01T00:00:00Z"), Some("not-an-instant")),
-        logout_request_xml(
-            Some("2024-01-01T00:00:00Z"),
-            Some("2024-01-01T00:00:00+00:00"),
-        ),
-    ];
-    for binding in [Binding::Post, Binding::Redirect, Binding::SimpleSign] {
-        for xml in &cases {
-            expect_profile_rejection_with_binding_and_context(
-                xml,
-                ParserType::LogoutRequest,
-                binding,
-                LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT,
             )?;
         }
     }
@@ -826,7 +798,7 @@ fn all_parser_roots_accept_version_2() -> Result<(), Box<dyn std::error::Error>>
         ),
         (
             ParserType::LogoutRequest,
-            logout_request_xml(Some("2024-01-01T00:00:00Z"), None),
+            logout_request_xml(Some("2024-01-01T00:00:00Z")),
         ),
         (
             ParserType::LogoutResponse,

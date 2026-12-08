@@ -32,7 +32,7 @@ fn status_codes(xml: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn an_authenticated_request_without_version_or_a_utc_issue_instant_is_answered_with_requester(
+fn an_authenticated_malformed_request_is_answered_with_requester(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
@@ -51,6 +51,18 @@ fn an_authenticated_request_without_version_or_a_utc_issue_instant_is_answered_w
             (
                 "IssueInstant with an offset",
                 xml.replacen("2000-01-01T00:00:00Z", "2000-01-01T01:00:00+01:00", 1),
+            ),
+            (
+                "NotOnOrAfter with an offset",
+                xml.replacen(
+                    r#"Version="2.0""#,
+                    r#"Version="2.0" NotOnOrAfter="2999-01-01T00:00:00+00:00""#,
+                    1,
+                ),
+            ),
+            (
+                "no NameID",
+                xml.replacen("<saml:NameID>alice@example.com</saml:NameID>", "", 1),
             ),
         ] {
             let refusal = refusal_of(sp.receive_slo(

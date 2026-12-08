@@ -2202,24 +2202,6 @@ fn typed_session_participant_slo_keeps_generated_expiration_unset_for_every_bind
 }
 
 #[test]
-fn typed_receive_slo_rejects_a_malformed_request_expiration() {
-    let xml = logout_request_xml("_bad_expiration", SP_ENTITY_ID, Some(IDP_SLO_POST)).replace(
-        r#"Version="2.0""#,
-        r#"Version="2.0" NotOnOrAfter="not-a-date""#,
-    );
-    let result = receive_crafted_logout_request(
-        &xml,
-        LogoutBinding::Post,
-        LocalSloRole::Idp,
-        RequestProtection::Signed,
-        validation(),
-    );
-    assert!(
-        matches!(result, Err(SamlError::ProtocolProfile(message)) if message.contains("LogoutRequest NotOnOrAfter"))
-    );
-}
-
-#[test]
 fn typed_session_authority_slo_rejects_issuance_expiration_overflow(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(sp_config()?);
