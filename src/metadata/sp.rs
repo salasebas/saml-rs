@@ -5,7 +5,7 @@ use crate::constants::Binding;
 use crate::error::SamlError;
 use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::XmlLimits;
+use crate::xml::{xs_unsigned_short, XmlLimits};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AcsMetadataEndpoint {
@@ -267,9 +267,7 @@ fn acs_metadata_endpoint_from_value(
 }
 
 fn endpoint_index(value: &Value) -> Option<u16> {
-    value
-        .get_str("index")
-        .and_then(|index| index.parse::<u16>().ok())
+    value.get_str("index").and_then(xs_unsigned_short)
 }
 
 fn select_indexed_default<T>(
