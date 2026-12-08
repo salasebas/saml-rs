@@ -115,6 +115,14 @@ propagates the logout, ends the local sessions, and builds the status. When the
 initiating SP is the only participant and local logout succeeds, return
 `Status::success()`.
 
+Propagation over HTTP-Redirect or HTTP-POST sends the browser to each other
+participant, so `respond_slo` runs several HTTP requests after `receive_slo`.
+Keep the `Received<LogoutRequest>` across them as the identity provider keeps
+an `AuthnRequest` across a login, in
+[Keep the request while the user signs in](identity-provider-sso.md#keep-the-request-while-the-user-signs-in).
+When you call `receive_slo` again, the stored time also keeps the request
+inside its `NotOnOrAfter`.
+
 ### Receive asynchronous logout
 
 Use `IdentityProvider::receive_slo_with_async` on an IdP endpoint that supports

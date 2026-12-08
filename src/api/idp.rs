@@ -125,6 +125,14 @@ impl IdentityProvider {
     /// for [`SamlValidationContext::with_replay_retention`]. An unauthenticated
     /// request and a refused request are not stored.
     ///
+    /// When the user signs in over several HTTP requests, keep the returned
+    /// value, or keep the input and the time of this call on the server, and
+    /// use either one once. To answer a kept input, call this method again
+    /// with that time and
+    /// [`ReplayPolicy::NoCache`](crate::ReplayPolicy::NoCache): a second call
+    /// with the same cache returns [`SamlError::ReplayDetected`] for an
+    /// authenticated request.
+    ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid, the

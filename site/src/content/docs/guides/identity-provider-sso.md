@@ -114,6 +114,36 @@ let response = idp.respond_sso(
 
 For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_context()` in place of `NoPassive`.
 
+## Keep the request while the user signs in
+
+A login page takes several HTTP requests, and `respond_sso` needs the `Received<AuthnRequest>` that `receive_sso` returned. That value is `Clone`, `Send`, and `Sync`, but it cannot be serialized. Keep it in one of two ways:
+
+- **In server memory.** Store it under a random ID that a cookie carries, and take it out when you answer. Every request of one login must reach the same process, and a restart loses the logins in progress.
+- **As the message that arrived.** Store the binding, the raw input, and the time you passed to the first call in your server-side session store. The raw input is the query string for HTTP-Redirect, and every form field for HTTP-POST and HTTP-POST-SimpleSign. After the login, call `receive_sso` again with that input, and answer the request that it returns. Any node can make the second call.
+
+Build the context of the second call as you built the first, with the stored time and `ReplayPolicy::NoCache`:
+
+```rust
+let first = idp.receive_sso(
+    &sp,
+    Inbound::post(fields.clone()),
+    SamlValidationContext::new(received_at, ReplayPolicy::RequireCache(&mut cache))
+        .with_replay_retention(retention),
+)?;
+session.store(login_id, StoredRequest { fields, received_at });
+
+// After the login, on any node:
+let stored = session.take(login_id)?;
+let request = idp.receive_sso(
+    &sp,
+    Inbound::post(stored.fields),
+    SamlValidationContext::new(stored.received_at, ReplayPolicy::NoCache),
+)?;
+let response = idp.respond_sso(&sp, &request, assertion, RespondSso::post())?;
+```
+
+The first call stored the `ID` of a signed request in the cache, so a second call with the same cache returns `SamlError::ReplayDetected`. The stored time keeps a slow login inside the `RequestAgePolicy` window. Keep the stored input on the server, not in the browser, because the second call trusts the stored time and skips the replay cache. Take the stored input out when you answer, so that one request gets one response. The second call checks the request against the `sp` descriptor you pass then. When it returns `SamlError::AuthnRequestRefused`, send the refusal as you would after a first call. When it fails another way, for example because refreshed metadata no longer holds the key that signed the request, show a local error page.
+
 ## Encrypted assertions
 
 A typed identity provider signs the Response when it generates an `EncryptedAssertion` with a known CBC-mode algorithm. That follows Approved Errata 05 E93. To keep an unsigned CBC response for a legacy peer:
