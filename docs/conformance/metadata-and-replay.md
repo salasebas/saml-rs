@@ -239,7 +239,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | For each role, take the earliest `validUntil` on the role, its entity, or an enclosing group | Mandatory | `EntitiesDescriptorType`, `EntityDescriptorType`, `RoleDescriptorType`, E76, E94 | Always |
-| Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock | Mandatory | E94 | Always |
+| Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
 | Read only the unqualified `validUntil` | Mandatory | `EntityDescriptorType` | Always |
 | Require an `xs:dateTime` value, including the prohibition on year 0000 | Mandatory | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
 | Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |

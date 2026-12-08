@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::config::{
     EntityId, HmacSecret, IdentifierEncryptionPolicy, NameIdFormat, SpDescriptor,
@@ -329,6 +330,7 @@ pub(crate) struct LocalIdentityProvider<'a> {
     pub(crate) entity_id: &'a str,
     pub(crate) metadata: &'a Metadata,
     pub(crate) setting: &'a EntitySetting,
+    pub(crate) issued_at: SystemTime,
 }
 
 pub(crate) fn start(
@@ -354,6 +356,7 @@ pub(crate) fn start(
         &Prefixes::of(idp.setting)?,
         &RequestXml {
             id: &request_id,
+            issued_at: idp.issued_at,
             issuer: idp.entity_id,
             destination: &receiver.location,
             name_id,
@@ -524,6 +527,7 @@ fn response(
         &Prefixes::of(idp.setting)?,
         &ResponseXml {
             id: &generate_id(),
+            issued_at: idp.issued_at,
             issuer: idp.entity_id,
             destination: None,
             in_response_to: writable_in_response_to(request_id.as_str()),

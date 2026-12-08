@@ -1,7 +1,7 @@
 use crate::browser::{Inbound, LogoutBinding, Outbound, PendingLogoutRequest, Started};
 use crate::config::{IdpDescriptor, NameIdFormat, SpDescriptor};
 use crate::constants::Binding;
-use crate::entity::{capture_idp_issuance_window, now_iso8601, EntitySetting};
+use crate::entity::{idp_issuance_window, issue_instant_at, EntitySetting};
 use crate::flow::MessageAuthentication;
 use crate::logout::{
     create_logout_request_for_subject_inner, create_logout_response_inner, decrypt_encrypted_id,
@@ -82,11 +82,13 @@ impl ServiceProvider {
         subject: LogoutSubject,
         options: StartSlo,
     ) -> Result<Started<LogoutRequest>, SamlError> {
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
         start_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             &subject,
             options,
             StartSloRole::SessionParticipant {
@@ -124,11 +126,13 @@ impl ServiceProvider {
                 });
             }
         }
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
         let created = issue_logout_request(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             &subject,
             &options,
             StartSloRole::SessionParticipant { asynchronous: true },
@@ -222,11 +226,13 @@ impl ServiceProvider {
         status: &Status,
         options: RespondSlo,
     ) -> Result<Outbound<LogoutResponse>, SamlError> {
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
         respond_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             LogoutResponseTo::Request { request, status },
             options,
         )
@@ -248,11 +254,13 @@ impl ServiceProvider {
         refusal: &RefusedLogoutRequest,
         options: RespondSlo,
     ) -> Result<Outbound<LogoutResponse>, SamlError> {
-        let peer = Peer::from_idp(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_idp(idp, now)?;
         respond_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             LogoutResponseTo::Refusal(refusal),
             options,
         )
@@ -418,11 +426,13 @@ impl IdentityProvider {
         subject: LogoutSubject,
         options: StartSlo,
     ) -> Result<Started<LogoutRequest>, SamlError> {
-        let peer = Peer::from_sp(sp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_sp(sp, now)?;
         start_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             &subject,
             options,
             StartSloRole::SessionAuthority {
@@ -602,11 +612,13 @@ impl IdentityProvider {
         status: &Status,
         options: RespondSlo,
     ) -> Result<Outbound<LogoutResponse>, SamlError> {
-        let peer = Peer::from_sp(sp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_sp(sp, now)?;
         respond_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             LogoutResponseTo::Request { request, status },
             options,
         )
@@ -627,11 +639,13 @@ impl IdentityProvider {
         refusal: &RefusedLogoutRequest,
         options: RespondSlo,
     ) -> Result<Outbound<LogoutResponse>, SamlError> {
-        let peer = Peer::from_sp(sp, SystemTime::now())?;
+        let now = self.now();
+        let peer = Peer::from_sp(sp, now)?;
         respond_slo_impl(
             &self.engine().setting,
             self.engine().metadata.as_metadata(),
             peer,
+            now,
             LogoutResponseTo::Refusal(refusal),
             options,
         )
@@ -739,12 +753,20 @@ fn start_slo_impl(
     local_setting: &EntitySetting,
     local_metadata: &Metadata,
     peer: Peer<'_>,
+    now: SystemTime,
     subject: &LogoutSubject,
     options: StartSlo,
     role: StartSloRole,
 ) -> Result<Started<LogoutRequest>, SamlError> {
-    let created =
-        issue_logout_request(local_setting, local_metadata, peer, subject, &options, role)?;
+    let created = issue_logout_request(
+        local_setting,
+        local_metadata,
+        peer,
+        now,
+        subject,
+        &options,
+        role,
+    )?;
     let outbound = Outbound::<LogoutRequest>::from_context(created.context)?;
     let pending = PendingLogoutRequest::new(
         outbound.id().clone(),
@@ -763,6 +785,7 @@ fn issue_logout_request(
     local_setting: &EntitySetting,
     local_metadata: &Metadata,
     peer: Peer<'_>,
+    now: SystemTime,
     subject: &LogoutSubject,
     options: &StartSlo,
     role: StartSloRole,
@@ -778,12 +801,12 @@ fn issue_logout_request(
     )?;
     let (issue_instant, not_on_or_after, request_validation) = match role {
         StartSloRole::SessionParticipant { .. } => (
-            now_iso8601(),
+            issue_instant_at(now)?,
             None,
             LogoutRequestValidation::SessionParticipant,
         ),
         StartSloRole::SessionAuthority { issuance_lifetime } => {
-            let window = capture_idp_issuance_window(issuance_lifetime)?;
+            let window = idp_issuance_window(now, issuance_lifetime)?;
             (
                 window.issue_instant,
                 Some(window.expiration),
@@ -953,6 +976,7 @@ fn respond_slo_impl(
     local_setting: &EntitySetting,
     local_metadata: &Metadata,
     peer: Peer<'_>,
+    now: SystemTime,
     response_to: LogoutResponseTo<'_>,
     options: RespondSlo,
 ) -> Result<Outbound<LogoutResponse>, SamlError> {
@@ -990,6 +1014,7 @@ fn respond_slo_impl(
     let context = create_logout_response_inner(&LogoutResponseInput {
         init_setting: local_setting,
         init_meta: local_metadata,
+        issued_at: now,
         binding: binding.into(),
         destination: destination.as_deref(),
         in_response_to: Some(in_response_to.as_str()),

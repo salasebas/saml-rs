@@ -14,8 +14,10 @@ use crate::model::{
 };
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::xml::XmlLimits;
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
+use super::clock::ProviderClock;
 use super::peer::{
     ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at,
     relay_state_from_input, selected_acs,
@@ -143,15 +145,43 @@ impl ResponseParseInput {
 #[derive(Debug)]
 pub struct ServiceProvider {
     config: SpConfig,
+    clock: ProviderClock,
 }
 
 impl ServiceProvider {
-    /// A service provider that runs on `config`.
+    /// A service provider that runs on `config` and reads [`SystemTime::now`].
     ///
     /// [`SpConfigBuilder::build`](crate::SpConfigBuilder::build) has already
     /// validated `config`, so this cannot fail.
     pub fn new(config: SpConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            clock: ProviderClock::default(),
+        }
+    }
+
+    /// Read the current time from `clock` instead of [`SystemTime::now`].
+    ///
+    /// An operation that takes no [`SamlValidationContext`] reads `clock`
+    /// once and checks the identity provider's metadata `validUntil` at that
+    /// instant. Every operation writes the `IssueInstant` of the message it
+    /// sends from `clock`. An operation that takes a context checks what it
+    /// receives at [`SamlValidationContext::now`], so build each context from
+    /// the same time source. A closure can read a shared test clock without
+    /// sleeps.
+    ///
+    /// An operation returns [`SamlError::Invalid`] when `clock` reads a time
+    /// outside the years 1 through 9999.
+    pub fn with_clock(
+        mut self,
+        clock: impl Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
+    ) -> Self {
+        self.clock = ProviderClock::new(clock);
+        self
+    }
+
+    pub(super) fn now(&self) -> SystemTime {
+        self.clock.now()
     }
 
     /// Local SP metadata XML.
@@ -253,7 +283,8 @@ impl ServiceProvider {
         } else {
             None
         };
-        let peer_idp = idp_engine_at(idp, SystemTime::now())?;
+        let now = self.now();
+        let peer_idp = idp_engine_at(idp, now)?;
         let acs = selected_acs(self.engine(), options.response_binding, options.acs_index)?;
         let response_binding = acs.binding();
         let raw_options = LoginRequestOptions {
@@ -265,6 +296,7 @@ impl ServiceProvider {
         };
         let context = self.engine().create_typed_login_request(
             peer_idp,
+            now,
             Binding::from(options.binding),
             &raw_options,
             &AuthnRequestPreferences {

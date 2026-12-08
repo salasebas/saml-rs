@@ -110,6 +110,7 @@
 //! ```
 
 mod artifact;
+mod clock;
 mod idp;
 mod name_id_management;
 mod options;

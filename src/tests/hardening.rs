@@ -5,14 +5,14 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::constants::Binding;
-use saml_rs::entity::{iso8601_offset, EntitySetting, User};
+use saml_rs::entity::{EntitySetting, User};
 use saml_rs::error::SubjectConfirmationReason;
 use saml_rs::flow::HttpRequest;
 use saml_rs::idp;
 use saml_rs::idp::LoginResponseOptions;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use saml_rs::sp;
-use saml_rs::tests::engine::{IdpMessages, SpMessages};
+use saml_rs::tests::engine::{iso8601_offset, IdpMessages, SpMessages};
 use saml_rs::SamlError;
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");

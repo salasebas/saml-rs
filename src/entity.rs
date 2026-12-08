@@ -1,4 +1,5 @@
 use core::fmt;
+use std::time::SystemTime;
 
 use crate::binding::MAX_DEFLATE_RAW_DECODE_BYTES;
 use crate::config::{AssertionElementEncryption, AuthnRequestSigningPolicy, XmlSignatureProfile};
@@ -7,6 +8,7 @@ use crate::constants::{
     data_encryption_algorithm, key_encryption_algorithm, signature_algorithm, transform_algorithm,
 };
 use crate::error::{SamlError, TimeWindowField};
+use crate::validator::offset_datetime_from_system_time;
 use crate::xml::XmlLimits;
 
 #[non_exhaustive]
@@ -202,13 +204,17 @@ impl User {
     }
 }
 
-pub(crate) fn now_iso8601() -> String {
-    iso8601_offset(0)
+pub(crate) fn issue_instant_at(now: SystemTime) -> Result<String, SamlError> {
+    issue_time(now).map(format_saml_utc_date_time)
 }
 
-pub fn iso8601_offset(seconds: i64) -> String {
-    let t = time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds);
-    format_saml_utc_date_time(t)
+fn issue_time(now: SystemTime) -> Result<time::OffsetDateTime, SamlError> {
+    offset_datetime_from_system_time(now)
+        .ok()
+        .filter(|instant| (1..=9999).contains(&instant.year()))
+        .ok_or_else(|| {
+            SamlError::Invalid("the provider clock is outside the supported SAML time range".into())
+        })
 }
 
 #[derive(Debug, Clone)]
@@ -218,10 +224,11 @@ pub(crate) struct IdpIssuanceWindow {
     pub(crate) expiration: String,
 }
 
-pub(crate) fn capture_idp_issuance_window(
+pub(crate) fn idp_issuance_window(
+    now: SystemTime,
     lifetime: time::Duration,
 ) -> Result<IdpIssuanceWindow, SamlError> {
-    let issue_instant = time::OffsetDateTime::now_utc();
+    let issue_instant = issue_time(now)?;
     let expiration = issue_instant
         .checked_add(lifetime)
         .ok_or(SamlError::TimeWindowInvalid {

@@ -1,6 +1,7 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use sha1::{Digest, Sha1};
+use std::time::SystemTime;
 
 mod store;
 pub use store::{ArtifactChannelRequirement, ArtifactStore, IssuedArtifact, IssuedArtifacts};
@@ -8,8 +9,9 @@ pub use store::{ArtifactChannelRequirement, ArtifactStore, IssuedArtifact, Issue
 use crate::binding::sign_soap_message;
 use crate::config::{HmacSecret, IdpDescriptor, SpDescriptor, XmlSignatureProfile};
 use crate::constants::{namespace, CertUse};
-use crate::entity::{generate_id, now_iso8601, EntitySetting};
+use crate::entity::{generate_id, issue_instant_at, EntitySetting};
 use crate::error::SamlError;
+use crate::idp;
 use crate::metadata::IdpMetadata;
 use crate::model::{
     answerable_statuses, AnswerableStatuses, EndpointUrl, ReplayKey, RequestVersionMismatch,
@@ -19,6 +21,7 @@ use crate::soap::{
     read_soap_body, read_soap_status_response, reject_processing_instructions,
     MessageConfidentiality, RequestSignature, SoapChannel, SoapRequest, SoapResponse,
 };
+use crate::sp;
 use crate::xml::fragment::standalone_element;
 use crate::xml::name::{check_in_response_to, writable_in_response_to};
 use crate::xml::protocol_element::{
@@ -388,8 +391,10 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
     let prefixes = Prefixes::of(setting)?;
     // A schema-valid xs:ID needs no XML escaping. Reserve the largest one the response can echo.
     let request_id = "_".repeat(XmlLimits::default().max_attribute_value_bytes);
+    let fixed_width_issue_instant = SystemTime::UNIX_EPOCH;
     answered(
         &prefixes,
+        fixed_width_issue_instant,
         entity_id,
         Some(&request_id),
         &Status::success(),
@@ -432,14 +437,20 @@ pub(crate) enum ArtifactResolveSigning {
 }
 
 pub(crate) fn resolve(
-    requester_entity_id: &str,
+    requester: &sp::Engine,
     identity_provider: &IdpDescriptor,
     artifact: &Artifact,
     channel: SoapChannel,
     validation: &mut SamlValidationContext<'_>,
-    setting: &EntitySetting,
     signing: ArtifactResolveSigning,
+    issued_at: SystemTime,
 ) -> Result<ArtifactResolution, SamlError> {
+    let setting = &requester.setting;
+    let requester_entity_id = requester
+        .metadata
+        .as_metadata()
+        .entity_id()
+        .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
     if !channel_allows(channel, ArtifactChannelRequirement::Confidential) {
         return Err(SamlError::SoapChannelProtection);
     }
@@ -451,7 +462,7 @@ pub(crate) fn resolve(
     let prefixes = Prefixes::of(setting)?;
     let service = soap_service(identity_provider.metadata(), artifact.endpoint_index())?;
     let request_id = generate_id();
-    let issue_instant = now_iso8601();
+    let issue_instant = issue_instant_at(issued_at)?;
     let mut writer = XmlWriter::new();
     writer.start(
         &prefixes.protocol("ArtifactResolve"),
@@ -492,14 +503,16 @@ pub(crate) fn resolve(
 }
 
 pub(crate) fn answer<S: ArtifactStore + ?Sized>(
-    metadata: &IdpMetadata,
+    responder: &idp::Engine,
     presenter: &SpDescriptor,
     request_envelope: &str,
     received_at: &EndpointUrl,
     issued: &mut S,
     channel: SoapChannel,
-    setting: &EntitySetting,
+    issued_at: SystemTime,
 ) -> Result<AnsweredArtifact, SamlError> {
+    let metadata = &responder.metadata;
+    let setting = &responder.setting;
     if !channel.authenticates_peer() {
         return Err(SamlError::SoapChannelProtection);
     }
@@ -527,10 +540,16 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let prefixes = Prefixes::of(setting)?;
     let in_response_to = element.attr("ID").and_then(writable_in_response_to);
     let refuse = |status: &Status, release, error| {
-        Ok(
-            answered(&prefixes, &entity_id, in_response_to, status, None, release)?
-                .caused_by(error),
-        )
+        Ok(answered(
+            &prefixes,
+            issued_at,
+            &entity_id,
+            in_response_to,
+            status,
+            None,
+            release,
+        )?
+        .caused_by(error))
     };
     let signature = body.check_request_signature(
         request_envelope,
@@ -574,6 +593,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         Ok(Some(mismatch)) => {
             return answered(
                 &prefixes,
+                issued_at,
                 &entity_id,
                 in_response_to,
                 &mismatch.status(),
@@ -602,6 +622,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let success_without = |reason| {
         answered(
             &prefixes,
+            issued_at,
             &entity_id,
             Some(&request.id),
             &Status::success(),
@@ -650,6 +671,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     }
     let response = answered(
         &prefixes,
+        issued_at,
         &entity_id,
         Some(&request.id),
         &Status::success(),
@@ -672,6 +694,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
 
 fn answered(
     prefixes: &Prefixes<'_>,
+    issued_at: SystemTime,
     issuer: &str,
     in_response_to: Option<&str>,
     status: &Status,
@@ -681,7 +704,7 @@ fn answered(
     let xmlns_protocol = prefixes.xmlns_protocol();
     let xmlns_assertion = prefixes.xmlns_assertion();
     let id = generate_id();
-    let issue_instant = now_iso8601();
+    let issue_instant = issue_instant_at(issued_at)?;
     let mut attributes = vec![
         (xmlns_protocol.as_str(), namespace::PROTOCOL),
         (xmlns_assertion.as_str(), namespace::ASSERTION),

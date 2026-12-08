@@ -10,8 +10,10 @@ use crate::model::{
     Received, Refusal, RefusedAuthnRequest, RelayState, ReplayKey, RequestAge,
     RequestVersionMismatch, SamlValidationContext, SsoResponse,
 };
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
+use super::clock::ProviderClock;
 use super::peer::{ensure_entity_id, relay_state_from_input, sp_engine_at};
 use super::requested_subject::decrypt_requested_subject;
 use super::response_acs::resolve_response_acs;
@@ -37,15 +39,43 @@ pub(super) enum SsoResponseTo<'a> {
 #[derive(Debug)]
 pub struct IdentityProvider {
     config: IdpConfig,
+    clock: ProviderClock,
 }
 
 impl IdentityProvider {
-    /// An identity provider that runs on `config`.
+    /// An identity provider that runs on `config` and reads [`SystemTime::now`].
     ///
     /// [`IdpConfigBuilder::build`](crate::IdpConfigBuilder::build) has
     /// already validated `config`, so this cannot fail.
     pub fn new(config: IdpConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            clock: ProviderClock::default(),
+        }
+    }
+
+    /// Read the current time from `clock` instead of [`SystemTime::now`].
+    ///
+    /// An operation that takes no [`SamlValidationContext`] reads `clock`
+    /// once and checks the service provider's metadata `validUntil` at that
+    /// instant. Every operation writes the `IssueInstant` of the message it
+    /// sends from `clock`, and an assertion's validity window starts there.
+    /// An operation that takes a context checks what it receives at
+    /// [`SamlValidationContext::now`], so build each context from the same
+    /// time source. A closure can read a shared test clock without sleeps.
+    ///
+    /// An operation returns [`SamlError::Invalid`] when `clock` reads a time
+    /// outside the years 1 through 9999.
+    pub fn with_clock(
+        mut self,
+        clock: impl Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
+    ) -> Self {
+        self.clock = ProviderClock::new(clock);
+        self
+    }
+
+    pub(super) fn now(&self) -> SystemTime {
+        self.clock.now()
     }
 
     /// Local IdP metadata XML.
@@ -556,7 +586,8 @@ impl IdentityProvider {
             }
             (None, None) => None,
         };
-        let peer_sp = sp_engine_at(sp, SystemTime::now())?;
+        let now = self.now();
+        let peer_sp = sp_engine_at(sp, now)?;
         let binding = options.binding;
         let acs = resolve_response_acs(&peer_sp.metadata, request, binding, outcome)?;
         let in_response_to = request.map(|request| request.id().as_str());
@@ -581,6 +612,7 @@ impl IdentityProvider {
             ResponseTransport::Browser => {
                 let issued = self.engine().create_login_response_with_overrides(
                     peer_sp,
+                    now,
                     Binding::from(binding),
                     &user,
                     &LoginResponseOptions {
@@ -598,6 +630,7 @@ impl IdentityProvider {
             ResponseTransport::Artifact(delivery, issued) => {
                 let rendered = self.engine().render_posted_sso_response(
                     peer_sp,
+                    now,
                     &user,
                     in_response_to,
                     overrides,

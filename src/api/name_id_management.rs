@@ -114,9 +114,10 @@ impl IdentityProvider {
             Binding::Soap,
             relay_state.as_ref().map(RelayState::as_str),
         )?;
-        sp.ensure_valid_at(SystemTime::now())?;
+        let now = self.now();
+        sp.ensure_valid_at(now)?;
         name_id_management::start(
-            &self.local_identity_provider()?,
+            &self.local_identity_provider(now)?,
             sp,
             name_id,
             change,
@@ -201,7 +202,7 @@ impl IdentityProvider {
     ) -> Result<NameIdManagementReceipt, SamlError> {
         sp.ensure_valid_at(validation.now())?;
         name_id_management::receive(
-            &self.local_identity_provider()?,
+            &self.local_identity_provider(self.now())?,
             sp,
             request_envelope,
             channel,
@@ -280,11 +281,15 @@ impl IdentityProvider {
         request: &Received<ManageNameIdRequest>,
         status: &Status,
     ) -> Result<SoapResponse, SamlError> {
-        sp.ensure_valid_at(SystemTime::now())?;
-        name_id_management::respond(&self.local_identity_provider()?, sp, request, status)
+        let now = self.now();
+        sp.ensure_valid_at(now)?;
+        name_id_management::respond(&self.local_identity_provider(now)?, sp, request, status)
     }
 
-    fn local_identity_provider(&self) -> Result<LocalIdentityProvider<'_>, SamlError> {
+    fn local_identity_provider(
+        &self,
+        issued_at: SystemTime,
+    ) -> Result<LocalIdentityProvider<'_>, SamlError> {
         let idp = self.engine();
         Ok(LocalIdentityProvider {
             entity_id: idp
@@ -294,6 +299,7 @@ impl IdentityProvider {
                 .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?,
             metadata: idp.metadata.as_metadata(),
             setting: &idp.setting,
+            issued_at,
         })
     }
 }

@@ -1766,9 +1766,11 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
             [saml_rs::AttributeValue::new("examplerole1")],
         ),
     ];
+    let now = std::time::SystemTime::now();
     let context = idp
         .create_login_response_with_overrides(
             &sp,
+            now,
             Binding::Post,
             &User::new("alice@example.com"),
             &LoginResponseOptions {
@@ -1777,7 +1779,7 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
             },
             crate::idp::LoginResponseOverrides {
                 typed_attributes: &attributes,
-                authn_instant: Some(std::time::SystemTime::now()),
+                authn_instant: Some(now),
                 ..Default::default()
             },
         )?

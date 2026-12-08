@@ -7,7 +7,7 @@ use base64::Engine;
 use saml_rs::binding::{deflate_raw_decode, deflate_raw_encode, MAX_DEFLATE_RAW_DECODE_BYTES};
 use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::constants::Binding;
-use saml_rs::entity::{iso8601_offset, BindingContext, EntitySetting, User};
+use saml_rs::entity::{BindingContext, EntitySetting, User};
 use saml_rs::error::SignatureVerificationReason;
 use saml_rs::flow::{FlowResult, HttpRequest};
 use saml_rs::idp;
@@ -15,6 +15,7 @@ use saml_rs::idp::LoginResponseOptions;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
+use saml_rs::tests::engine::iso8601_offset;
 use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::LogoutUser;
 use saml_rs::tests::engine::{

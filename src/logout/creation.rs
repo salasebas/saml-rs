@@ -1,7 +1,9 @@
 use crate::binding::sign_message;
 use crate::config::IdentifierEncryptionPolicy;
 use crate::constants::{Binding, ParserType};
-use crate::entity::{generate_id, now_iso8601, BindingContext, EntitySetting};
+use std::time::SystemTime;
+
+use crate::entity::{generate_id, issue_instant_at, BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::metadata::Metadata;
 use crate::model::{
@@ -181,6 +183,7 @@ pub(crate) fn create_logout_request_for_subject_inner(
 pub(crate) struct LogoutResponseInput<'a> {
     pub(crate) init_setting: &'a EntitySetting,
     pub(crate) init_meta: &'a Metadata,
+    pub(crate) issued_at: SystemTime,
     pub(crate) binding: Binding,
     pub(crate) destination: Option<&'a str>,
     pub(crate) in_response_to: Option<&'a str>,
@@ -201,6 +204,7 @@ impl LogoutResponseInput<'_> {
         let Self {
             init_setting,
             init_meta,
+            issued_at,
             binding,
             destination,
             in_response_to,
@@ -218,7 +222,7 @@ impl LogoutResponseInput<'_> {
             ));
         }
         let id = generate_id();
-        let issue_instant = now_iso8601();
+        let issue_instant = issue_instant_at(issued_at)?;
         let issuer = issuer_of(init_setting, init_meta);
         let xml = render_logout_response(
             init_setting,
