@@ -20,6 +20,7 @@ mod issue_instant;
 
 mod prefixes;
 mod session_matching;
+mod soap_response_destination;
 
 #[path = "typed_slo/version_refusals.rs"]
 mod version_refusals;

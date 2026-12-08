@@ -308,9 +308,9 @@ impl ServiceProvider {
     ///
     /// A present `Destination` on a browser response must name the local
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
-    /// exchange that sent the request, so its `Destination` is not compared
-    /// and it needs no local SOAP endpoint. A present `Destination` must still
-    /// be an absolute HTTP(S) URL.
+    /// exchange that sent the request, so its `Destination` is not compared,
+    /// whatever URI it holds, and it needs no local SOAP endpoint.
+    /// [`LogoutResponse::destination`] returns only an absolute HTTP(S) URL.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -336,9 +336,7 @@ impl ServiceProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. A SOAP response whose `Destination` is not an absolute
-    /// HTTP(S) URL returns [`SamlError::Invalid`]. Browser responses require a
-    /// verified signature.
+    /// retention. Browser responses require a verified signature.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
@@ -718,9 +716,9 @@ impl IdentityProvider {
     ///
     /// A present `Destination` on a browser response must name the local
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
-    /// exchange that sent the request, so its `Destination` is not compared
-    /// and it needs no local SOAP endpoint. A present `Destination` must still
-    /// be an absolute HTTP(S) URL.
+    /// exchange that sent the request, so its `Destination` is not compared,
+    /// whatever URI it holds, and it needs no local SOAP endpoint.
+    /// [`LogoutResponse::destination`] returns only an absolute HTTP(S) URL.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -746,9 +744,7 @@ impl IdentityProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. A SOAP response whose `Destination` is not an absolute
-    /// HTTP(S) URL returns [`SamlError::Invalid`]. Browser responses require a
-    /// verified signature.
+    /// retention. Browser responses require a verified signature.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
