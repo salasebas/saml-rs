@@ -450,7 +450,7 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
+| Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 ## Not supported
@@ -477,4 +477,9 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
   in the message. Mandatory, XML Encryption 1.0 §3.3.1. Core §6, the SAML
   profiles and bindings, and Approved Errata 05 do not mention
   `CipherReference`, and the E43 examples carry the ciphertext in
-  `CipherValue`.
+  `CipherValue`. A signature over the encrypted element covers the reference
+  but not that ciphertext (XML Encryption 1.1 §6.2), so a peer could replace
+  the ciphertext under a verified signature, against the integrity
+  protection that Core §6.2, as E93 replaces it, asks for before decryption.
+  The decrypter receives only the encrypted element, so such a reference
+  does not resolve and the element does not decrypt.

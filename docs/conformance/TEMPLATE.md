@@ -147,10 +147,14 @@ value that a crate API returns, name that API in the duty. `Level` is
 
 <!--
 One item per `Not supported` cell whose feature is Mandatory, whose caller
-does something in its place, or that another document defines. One item can
-cover several cells when it names the actor and each missing feature. Give the
+does something in its place, that another document defines, or that the
+crate leaves out because supporting it would be unsafe. One item can cover
+several cells when it names the actor and each missing feature. Give the
 level and section when the specification sets a level, then what the caller
-does instead or which document defines the feature.
+does instead or which document defines the feature. For an unsafe feature,
+state the risk in one or two sentences, grounded in a primary source or a
+concrete attack, and what the crate does with the input instead.
 -->
 
 - <Feature>. <Level>, <Section>. <What the caller does instead.>
+- <Feature>. <Level>, <Section>. <The risk of supporting it.> <What the crate does instead.>

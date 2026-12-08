@@ -82,6 +82,7 @@ the algorithms that each build verifies and decrypts, and
 | `AuthnContextDecl` by value | Core §2.7.2.2 | [Partial](#authncontextdecl-by-value) |
 | `SessionNotOnOrAfter` | Core §2.7.2, Profiles §4.1.4.3, E26 | Supported |
 | `AttributeStatement` | Core §2.7.3, Profiles §4.1.4.2 | Supported |
+| `Advice` | Core §2.6.1 | Not supported |
 | Check of scoped attribute values after acceptance | Subject Identifier §4.2, saml2int SDP-SP17 | Supported |
 
 [Identifiers](identifiers.md) has the rules for the `NameID` and the
@@ -670,6 +671,14 @@ decisions are in
   defines a holder-of-key login, and E26 leaves other confirmation methods
   outside this profile. The service provider confirms an assertion only by a
   bearer `SubjectConfirmation`.
+- Service provider: the content of `Advice`. Optional, Core §2.6.1. An
+  assertion in `Advice` can come from another issuer, with its own signature
+  and conditions that no check of the service provider covers. A signed
+  assertion moved below the selected one is also the shape that XML
+  signature wrapping uses. Core §2.6.1 lets an application ignore `Advice`
+  without changing the meaning or validity of the assertion. The service
+  provider reports nothing from it and consumes only assertions that are
+  direct children of the `Response`.
 - Both roles: the identifier in a `BaseID`, and in an `EncryptedID` that
   carries a `BaseID` or an `Assertion`, as
   [identifiers](identifiers.md#not-supported) records. Decoding a `BaseID` in
@@ -684,4 +693,9 @@ decisions are in
   `AttributeConsumingServiceIndex` in a received request. Optional, Core
   §3.4.1, §3.4.1.2. `receive_sso` exposes none of them.
 - Identity provider: proxying the request to another identity provider.
-  Optional, Core §3.4.1.5.
+  Optional, Core §3.4.1.5. `receive_sso` reports no `Scoping`, and
+  `SsoSession` reports no `ProxyRestriction`. An application that answers a
+  request on the basis of a login at another identity provider reads both
+  from the received messages: Core §3.4.1.5.1 forbids proxying a request
+  whose `ProxyCount` is zero, and Core §2.5.1.6 forbids issuing an assertion
+  that breaks the `ProxyRestriction` of the assertion it is based on.

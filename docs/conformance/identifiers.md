@@ -385,8 +385,17 @@ cover the `SPProvidedID` after a `NewID`.
 
 ## Not supported
 
+- The identifier in an `EncryptedID` that carries an `Assertion`, for both
+  roles. Optional, Core §2.2.4. The identifier is the `Subject` of that
+  assertion, and Core §2.2.4 makes the enclosing assertion invalid when the
+  identifying one is. Returning the identifier would trust an assertion,
+  possibly from another issuer, whose signature, `Issuer`, and conditions no
+  check of the crate covers. The service provider rejects a response whose
+  assertion `Subject` carries one, and rejects a `LogoutRequest` that
+  carries one. A `ManageNameIDRequest` that carries one is answered with
+  `Requester`, and the identity provider keeps a requested one unread.
 - The identifier in a `BaseID`, and in an `EncryptedID` that carries a
-  `BaseID` or an `Assertion`, for both roles. Core §2.2.1 defines `BaseID` as
+  `BaseID`, for both roles. Core §2.2.1 defines `BaseID` as
   an extension point with no SAML-defined type. Neither role writes one, and
   no API returns the identifier in one. The identity provider reports a
   requested `BaseID` as `RequestedSubjectIdentifier::BaseId`, the service
