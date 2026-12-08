@@ -62,7 +62,15 @@ fn signature_slot(xml: &str, target: &Node) -> Result<SignatureSlot, SamlError> 
         Event::Start(_) => Ok(SignatureSlot::At(
             target.start + usize::try_from(reader.buffer_position()).map_err(xml_err)?,
         )),
-        other => Err(SamlError::xml(format!(
+        other @ (Event::End(_)
+        | Event::Text(_)
+        | Event::CData(_)
+        | Event::Comment(_)
+        | Event::Decl(_)
+        | Event::PI(_)
+        | Event::DocType(_)
+        | Event::GeneralRef(_)
+        | Event::Eof) => Err(SamlError::xml(format!(
             "signing target does not start with an element tag: {other:?}"
         ))),
     }

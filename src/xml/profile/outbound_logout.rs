@@ -430,7 +430,15 @@ fn finish_outbound_logout_element(
         OutboundLogoutElement::Extensions { child_seen: false } => Err(profile_error(
             "Extensions must contain at least one extension element",
         )),
-        _ => Ok(()),
+        OutboundLogoutElement::Root
+        | OutboundLogoutElement::Issuer
+        | OutboundLogoutElement::Signature
+        | OutboundLogoutElement::Extensions { child_seen: true }
+        | OutboundLogoutElement::Status
+        | OutboundLogoutElement::StatusCode { .. }
+        | OutboundLogoutElement::StatusMessage
+        | OutboundLogoutElement::StatusDetail
+        | OutboundLogoutElement::ExtensionContent => Ok(()),
     }
 }
 
