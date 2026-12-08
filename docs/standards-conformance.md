@@ -13,7 +13,9 @@ Use the sources in this order:
    A schema takes precedence over its listing in prose. A binding or profile
    can narrow or add to Core. For an extension, use its approved publication
    in the [post-2.0 index](https://docs.oasis-open.org/security/saml/Post2.0/).
-   Target a draft only for an explicitly experimental feature.
+   A draft of an extension sets no rule. A record cites a later draft of that
+   extension next to the approved section only to read text that the approved
+   publication leaves unclear, and names it as a draft.
 2. **Underlying standards,** where the SAML binding or profile leaves a point
    open: [SOAP 1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/),
    [XML](https://www.w3.org/TR/xml/),
