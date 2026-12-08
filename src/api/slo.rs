@@ -26,7 +26,7 @@ use super::{IdentityProvider, RespondSlo, SamlError, ServiceProvider, StartSlo};
 impl ServiceProvider {
     /// Start SP-initiated Single Logout.
     ///
-    /// One call runs the exchange with one identity provider. To end sessions
+    /// One call starts the exchange with one identity provider. To end sessions
     /// that several identity providers established, call it once for each
     /// provider with the subject from that provider's session.
     ///
