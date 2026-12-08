@@ -1,11 +1,22 @@
 # Coding standards
 
-## Doc comments
+## Comments
 
-A doc comment says what the caller can do with the item.
+A doc comment says what the caller can do with the item. A code comment names
+the behaviour, not why the implementation was chosen.
 
 The OASIS section, the obligated actor, and a note that a check is library
-policy go in the pull request or in `docs/`.
+policy go in the pull request or in `docs/`. A claimed rule is a row in
+`docs/conformance/`.
+
+## Modules
+
+Keep modules private and export the public API explicitly from the crate root.
+Put new behaviour in a focused module instead of a large module listed in
+[the module map](docs/module-map.md).
+
+Parse and build XML with the local DOM, extractor, metadata, or binding
+helpers, not with string search.
 
 ## Caller-visible changes
 
@@ -22,6 +33,9 @@ A compatible addition stays in the commit message. release-plz writes
 When the diff rejects a message the cited section accepts, the pull request
 says so in its own sentence: library policy, the section it exceeds, and why
 the looser rule cannot be applied.
+
+Before you add an option that relaxes such a rule for one deployment, weigh
+its interoperability benefit against the protection it gives up.
 
 ## Public enums that can grow
 
@@ -108,6 +122,11 @@ These rules apply when an API is added or redesigned.
   `StartSso::extension` does. A bulk append takes an `IntoIterator` and appends
   in iteration order. Start the doc comment with `Replace`, `Set`, or `Append`.
 
+## Parameters
+
+A public or SAML flow API takes an enum, a named builder method, or a typed
+option instead of a `bool` or an ambiguous `Option`.
+
 ## Configuration types
 
 - An option that relaxes a rule is named for what it allows, such as
@@ -132,3 +151,11 @@ These rules apply when an API is added or redesigned.
   `Box<dyn Error + Send + Sync>`. A third-party type or a `From` impl from one
   never appears in `SamlError`.
 - `Display` says what failed at this layer and leaves the cause to `source`.
+
+## Tests
+
+- A test checks one behaviour and compares whole values where practical.
+- Test helpers live in test code, not in implementation modules.
+- Tests that build signed, encrypted, or malformed input with crate-private
+  helpers go in `src/tests/`. They import through `saml_rs::`, as integration
+  tests in `tests/` do.

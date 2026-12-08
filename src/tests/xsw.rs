@@ -179,7 +179,7 @@ fn xsw_duplicate_id_wrapping_rejected() -> Result<(), Box<dyn std::error::Error>
         Err(SamlError::PotentialWrappingAttack) => Ok(()),
         Ok((false, _)) => Ok(()),
         Ok((true, content)) => {
-            Err(format!("duplicate-ID wrapper must not verify: {:?}", content).into())
+            Err(format!("duplicate-ID wrapper must not verify: {content:?}").into())
         }
         Err(other) => Err(format!("unexpected error: {other:?}").into()),
     }

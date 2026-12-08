@@ -40,11 +40,16 @@ cargo nextest run -p saml-rs --features serde
 
 `--all-features` does not apply. Document-crypto providers are mutually
 exclusive. AWS-LC, FIPS, and provider-specific rustdoc run in the Linux
-`provider-matrix` job in `.github/workflows/ci.yml`.
+`provider-matrix` job in `.github/workflows/ci.yml`. `crypto-aws-lc` also
+builds on macOS. `kryptering` rejects `crypto-fips` at compile time outside
+Linux, so on macOS leave it to that job and say so in the pull request.
 
 `unwrap_used`, `expect_used`, and `panic` are package `warn` lints, so under
 `-D warnings` they fail the build, including tests. In tests, return
 `Result<_, Box<dyn std::error::Error>>` and use `?` rather than `.unwrap()`.
+
+`codecov/patch` is a signal, not a merge gate. When it is red, the pull
+request names the changed lines that no test runs and says why.
 
 ## How to change SAML behaviour
 
@@ -61,7 +66,8 @@ explicit `SamlError` variant where practical. The sensitive surface is listed
 in [Security](SECURITY.md#scope).
 
 Propose new dependencies before adding them, and keep optional integrations
-behind feature flags. Generated or vendor trees stay out of the repository.
+behind feature flags. Generated or vendor trees and fetched upstream clones
+stay out of the repository.
 
 Historical fixture provenance is recorded in
 [`tests/fixtures/PROVENANCE.md`](tests/fixtures/PROVENANCE.md).
