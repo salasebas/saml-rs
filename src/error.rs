@@ -262,6 +262,13 @@ impl fmt::Display for ResourceLimit {
 /// [`crate::ReplayCache`] or [`crate::ArtifactStore`] implementation returns
 /// them.
 ///
+/// `Display` and `Debug` can include values read from the received message,
+/// such as an issuer, a `Destination` URL, or a message ID. `Debug` can also
+/// include a `RelayState`. For a log field or a metric label that holds none
+/// of them, match the variants the application handles and give the rest one
+/// fallback label, as `metric_label` does below. Reason enums such as
+/// [`SignatureVerificationReason`] hold no value from the message.
+///
 /// # Examples
 ///
 /// ```
@@ -279,7 +286,18 @@ impl fmt::Display for ResourceLimit {
 ///         _ => 400,
 ///     }
 /// }
-/// # let _ = http_status;
+///
+/// fn metric_label(error: &SamlError) -> &'static str {
+///     match error {
+///         SamlError::SignatureVerification { .. } => "signature",
+///         SamlError::IssuerMismatch { .. } => "issuer",
+///         SamlError::TimeWindowInvalid { .. } => "time_window",
+///         SamlError::ReplayDetected { .. } => "replay",
+///         SamlError::StatusNotSuccess { .. } => "status",
+///         _ => "other",
+///     }
+/// }
+/// # let _ = (http_status, metric_label);
 /// ```
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
