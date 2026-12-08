@@ -113,8 +113,11 @@ impl DigestAlgorithm {
 
 /// XML-Enc content encryption algorithm.
 ///
-/// Custom URI values are forwarded to the configured crypto backend and can
-/// still fail at runtime when unsupported by that backend.
+/// Config builders do not check that the crypto provider encrypts with the
+/// selected algorithm. A message that encrypts with an algorithm the provider
+/// lacks, such as [`Self::TripleDesCbc`] on `crypto-aws-lc` or an unknown
+/// [`Self::Custom`] URI, fails with [`crate::SamlError::Crypto`] when it is
+/// created.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DataEncryptionAlgorithm {
@@ -149,8 +152,12 @@ impl DataEncryptionAlgorithm {
 
 /// XML-Enc key transport algorithm.
 ///
-/// Custom URI values are forwarded to the configured crypto backend and can
-/// still fail at runtime when unsupported by that backend.
+/// Config builders reject only the RSA-OAEP selections that
+/// [`Self::RsaOaepMgf1p`], [`Self::RsaOaep`], and [`Self::Custom`] describe.
+/// A message that encrypts with another key transport the crypto provider
+/// lacks, such as [`Self::Rsa15`] without `crypto-legacy-algorithms` or an
+/// unknown [`Self::Custom`] URI, fails with [`crate::SamlError::Crypto`] when
+/// it is created.
 ///
 /// The encrypter writes `ds:DigestMethod` under the key's `EncryptionMethod`
 /// for both RSA-OAEP URIs, as XML Encryption 1.1 §5.5.2 recommends, also for
