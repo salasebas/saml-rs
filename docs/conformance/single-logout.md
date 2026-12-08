@@ -428,12 +428,13 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 
 ### Identity provider: `receive_slo_with_async`
 
-Code: `src/logout/parsing.rs`
+Code: `src/logout/parsing.rs`, `src/api/slo.rs`, `src/model/logout.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Recognize the marker by its element name whatever its `xsi:type` value names | The element name identifies the extension, as Shibboleth IdP 5.2.3 and simplesamlphp/saml2 at `9576aff` also read it, so the type value is not compared. | Async SLO §2.1, XML Schema Part 1 §3.3.4 | Always |
 | Treat a marker with any other attribute, `xsi:nil` included, as absent, and keep the request on the response path | `AsynchronousType` declares no attributes and the element is not nillable, so that element is not the empty marker §2.1 defines. | Async SLO §2.1, XML Schema Part 1 §3.3.4 | Always |
+| Return an error for an authenticated request with the marker without an `ID` that is an `xs:NCName`, although no `LogoutResponse` is written for it | `RequestAbstractType` makes such a request invalid, and Core §3.2.1 lets a responder refuse it. One `ID` rule for every `LogoutRequest` keeps the outcome independent of the marker. | Async SLO §2.2, Core §3.2.1, `RequestAbstractType` | Always |
 
 <a id="session-matching-policies"></a>
 
