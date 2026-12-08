@@ -31,12 +31,18 @@ Use the sources in this order for the flow under review.
    [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html),
    cite the specific requirement and identify the setting or deployment that
    adopts it.
-4. **Implementations.** When a design or interoperability decision needs an
-   example, read a maintained project that implements the same flow, role,
-   direction, and binding, such as OpenSAML, Shibboleth, PySAML2,
-   `simplesamlphp/saml2`, `crewjam/saml`, or `ruby-saml`. Cite the code, test,
-   or documentation at the version you read, and say what applies to this
-   crate.
+4. **Implementations.** For a design or interoperability decision, read how
+   maintained projects implement the same flow, role, direction, and binding:
+   OpenSAML, Shibboleth, Keycloak, Spring Security, PySAML2, python3-saml,
+   simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael. Cite the code,
+   test, or documentation at the version you read.
+
+Choose the behaviour that the SAML text and most compared implementations
+agree on, and state the count in the pull request, such as "4 of 6
+implementations reject it". When they split, ask a council: three independent
+reviews of the options, each from a different model provider. Take the option
+that most of them support, and record the evidence and the outcome in the pull
+request.
 
 The approved HTTP-POST-SimpleSign publication is
 [Committee Specification 01](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-binding-simplesign-cs-01.html).
