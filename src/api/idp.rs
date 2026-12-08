@@ -565,6 +565,7 @@ impl IdentityProvider {
             authn_context,
             authn_instant,
             session_not_on_or_after,
+            bearer_address,
         } = outcome.parts()?;
         if let Some(request) = request {
             ensure_entity_id(request.issuer(), sp.entity_id())?;
@@ -603,6 +604,7 @@ impl IdentityProvider {
             authn_context,
             authn_instant,
             session_not_on_or_after,
+            bearer_address,
             requested_authn_context: request.and_then(AuthnRequest::requested_authn_context),
             requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
             requested_subject: request.and_then(AuthnRequest::requested_subject),

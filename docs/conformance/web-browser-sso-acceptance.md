@@ -658,7 +658,10 @@ decisions are in
 ## Not supported
 
 - Service provider: the check of the bearer `Address` against the client
-  address. Optional, Profiles §4.1.4.3. `SsoSession::subject_confirmations`
+  address. Optional, Profiles §4.1.4.3. The address that the identity
+  provider recorded and the one the service provider sees can differ for the
+  same user agent, behind a proxy, NAT, or a dual-stack network, and only the
+  application knows which proxy to trust. `SsoSession::subject_confirmations`
   returns each `SubjectConfirmation` as XML for an application that checks
   it.
 - Service provider: confirmation by holder-of-key, sender-vouches, or another
