@@ -267,7 +267,8 @@ impl ServiceProvider {
     /// A present `Destination` on a browser response must name the local
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
     /// exchange that sent the request, so its `Destination` is not compared
-    /// and it needs no local SOAP endpoint.
+    /// and it needs no local SOAP endpoint. A present `Destination` must still
+    /// be an absolute HTTP(S) URL.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -643,7 +644,8 @@ impl IdentityProvider {
     /// A present `Destination` on a browser response must name the local
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
     /// exchange that sent the request, so its `Destination` is not compared
-    /// and it needs no local SOAP endpoint.
+    /// and it needs no local SOAP endpoint. A present `Destination` must still
+    /// be an absolute HTTP(S) URL.
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),

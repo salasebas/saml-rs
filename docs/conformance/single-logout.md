@@ -458,7 +458,16 @@ Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
-| Accept a present `LogoutResponse` `Destination` without comparing it, and require no local SOAP `SingleLogoutService` | [Artifact resolution](artifact-resolution.md#service-provider-acceptance) gives the reason and the reading of Core §3.2.2 for a SOAP reply. | Core §3.2.2, Bindings §3.2 | Always |
+| Accept a present `LogoutResponse` `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
+| Refuse a `LogoutResponse` `Destination` that is not an absolute HTTP(S) URL | `LogoutResponse::destination` returns an `EndpointUrl`, which holds only such a URL. | Core §3.2.2 | Always |
+
+[Artifact resolution](artifact-resolution.md#service-provider-acceptance)
+gives the reading of Core §3.2.2 for a SOAP reply that this record shares.
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L916-L941)
+checks only the signature, `Issuer`, and `InResponseTo` of a SOAP
+`LogoutResponse` it requested.
+[crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377)
+compares that `Destination`, and also accepts the requester's entity ID there.
 
 ## Application duties
 

@@ -1799,6 +1799,14 @@ fn typed_facades_reject_a_mismatched_browser_logout_response_destination_before_
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
         for receiver_role in LOCAL_SLO_ROLES {
             let mut cache = RecordingReplayCache::default();
+            let validation = match binding {
+                LogoutBinding::Soap => validation_with_cache(&mut cache).with_recipient_endpoint(
+                    EndpointUrl::try_new("https://unpublished.example/slo")?,
+                ),
+                LogoutBinding::Post | LogoutBinding::Redirect | LogoutBinding::SimpleSign => {
+                    validation_with_cache(&mut cache)
+                }
+            };
             match (
                 binding,
                 finish_custom_logout_response(
@@ -1806,7 +1814,7 @@ fn typed_facades_reject_a_mismatched_browser_logout_response_destination_before_
                     binding,
                     Some("https://wrong.example/slo"),
                     ResponseProtection::Signed,
-                    validation_with_cache(&mut cache),
+                    validation,
                 ),
             ) {
                 (LogoutBinding::Soap, Ok(completed)) => {
@@ -1825,7 +1833,7 @@ fn typed_facades_reject_a_mismatched_browser_logout_response_destination_before_
                 }
                 other => {
                     return Err(format!(
-                        "expected {receiver_role:?} response DestinationMismatch for {binding:?}, got {other:?}"
+                        "unexpected {receiver_role:?} logout response result for {binding:?}: {other:?}"
                     )
                     .into());
                 }
@@ -3906,7 +3914,7 @@ fn a_soap_logout_request_without_destination_needs_no_receiving_url(
 }
 
 #[test]
-fn a_soap_requester_without_a_soap_endpoint_accepts_a_present_destination(
+fn a_soap_requester_without_a_soap_endpoint_reads_an_addressed_reply(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(
         SpConfig::builder(
@@ -3977,10 +3985,17 @@ fn a_soap_requester_without_a_soap_endpoint_accepts_a_present_destination(
         signed_logout_response_input(&responder_error, LogoutBinding::Soap)?,
         validation(),
     ) {
-        Err(SamlError::StatusNotSuccess { status, .. }) => {
+        Err(SamlError::StatusNotSuccess {
+            status,
+            status_message,
+        }) => {
             assert_eq!(
                 status.top_level().as_uri(),
                 saml_rs::constants::status_code::RESPONDER
+            );
+            assert_eq!(
+                status_message.as_ref().map(|message| message.as_str()),
+                Some("logout failed")
             );
             Ok(())
         }

@@ -314,15 +314,10 @@ as received at no location.
 and [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/response.py#L414-L419),
 which [skips that check for SOAP](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1412-L1416),
 do not compare it on an `ArtifactResponse`, a `ManageNameIDResponse`, or a
-`LogoutResponse`.
-[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L916-L941)
-checks only the signature, `Issuer`, and `InResponseTo` of a SOAP
 `LogoutResponse`, and
 [simplesamlphp/saml2 v6.0.0](https://github.com/simplesamlphp/saml2/blob/v6.0.0/src/Binding/HTTPArtifact.php#L130-L209)
 and [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider.go#L1487-L1519)
-do not on an `ArtifactResponse`. crewjam/saml does compare it on a
-[SOAP `LogoutResponse`](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377),
-and also accepts the requester's entity ID there.
+do not on an `ArtifactResponse`.
 
 <a id="soap-envelope-policies"></a>
 

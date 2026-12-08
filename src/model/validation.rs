@@ -271,11 +271,10 @@ impl<'a> SamlValidationContext<'a> {
     /// request without `Destination` needs no unique local endpoint, but a
     /// supplied URL must still be published. `finish_slo` ignores it for a
     /// SOAP response, whose `Destination` is not compared. When omitted,
-    /// `finish_sso` expects the
-    /// assertion consumer of the pending request, `accept_unsolicited_sso`
-    /// expects the default assertion consumer for the incoming binding, and
-    /// the other methods infer a unique published URL and reject ambiguous
-    /// metadata.
+    /// `finish_sso` expects the assertion consumer of the pending request,
+    /// `accept_unsolicited_sso` expects the default assertion consumer for the
+    /// incoming binding, and the other methods infer a unique published URL
+    /// and reject ambiguous metadata.
     pub fn with_recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
         self.recipient_endpoint = Some(endpoint);
         self
