@@ -50,6 +50,7 @@ Issues live in `salasebas/saml-rs`. Report confirmed pre-existing bugs and
 conformance gaps found during a task. Follow [the security policy](SECURITY.md)
 for a suspected vulnerability. For other findings, search open and closed
 issues, then link the match or file one with the observed behaviour, the
-expected behaviour, and the evidence. The issue skills read
+expected behaviour, the evidence, and the recommended fix with its reason.
+The issue skills read
 `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, and
 `docs/agents/domain.md`. Domain terms are in `GLOSSARY.md`.
