@@ -405,32 +405,32 @@ fn validate_root(
             element_label(element),
         )));
     }
-    if parser_type == ParserType::ManageNameIdRequest {
-        validate_unqualified_attributes(
-            resolver,
-            element,
-            root_consumed_attributes(parser_type),
-            &[],
-        )?;
-        return Ok(());
-    }
+    let required: &[&[u8]] = match parser_type {
+        ParserType::LogoutRequest | ParserType::ManageNameIdRequest => &[],
+        ParserType::SamlRequest
+        | ParserType::SamlResponse
+        | ParserType::LogoutResponse
+        | ParserType::ManageNameIdResponse => &[b"ID", b"Version", b"IssueInstant"],
+    };
     let attributes = validate_unqualified_attributes(
         resolver,
         element,
         root_consumed_attributes(parser_type),
-        &[b"ID", b"Version", b"IssueInstant"],
+        required,
     )?;
-    if !matches!(
-        parser_type,
-        ParserType::SamlRequest | ParserType::LogoutRequest
-    ) {
-        require_version_2(&attributes, element)?;
+    match parser_type {
+        ParserType::LogoutRequest => {
+            require_optional_saml_utc_date_time(&attributes, element, b"NotOnOrAfter")
+        }
+        ParserType::ManageNameIdRequest => Ok(()),
+        ParserType::SamlRequest => require_issue_instant(&attributes, element),
+        ParserType::SamlResponse
+        | ParserType::LogoutResponse
+        | ParserType::ManageNameIdResponse => {
+            require_version_2(&attributes, element)?;
+            require_issue_instant(&attributes, element)
+        }
     }
-    require_issue_instant(&attributes, element)?;
-    if parser_type == ParserType::LogoutRequest {
-        require_optional_saml_utc_date_time(&attributes, element, b"NotOnOrAfter")?;
-    }
-    Ok(())
 }
 
 fn expected_child_namespace(stack: &[ExpandedName], child: &[u8]) -> Option<NamespaceKind> {

@@ -15,6 +15,49 @@ and `RespondSlo` options you use for `respond_slo`. Send the resulting
 The response echoes the request's RelayState on browser bindings and includes
 the subordinate status when required by the request version.
 
+`receive_slo` also returns this refusal, with a `Requester` status, for an
+authenticated request without `Version`, with a `Version` that is not a
+`major.minor` number such as `2`, or without a UTC `IssueInstant`, and, over
+SOAP, for one without `ID`. Before, these requests returned
+`SamlError::ProtocolProfile`, before the signature was checked, and you had no
+response to send. A SOAP response to a request without `ID` has no
+`InResponseTo`. Read `refusal.reason()` to tell
+`LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
+`refusal.content_error()` for the error that `receive_slo` returned before.
+
+```rust
+// Before: the request was rejected, and nothing answered the peer.
+match sp.receive_slo(&idp, inbound, validation) {
+    Ok(request) => end_sessions_and_respond(request),
+    Err(SamlError::ProtocolProfile(message)) => render_logout_error(&message),
+    Err(error) => render_logout_error(&error.to_string()),
+}
+
+// After: an authenticated malformed request carries a LogoutResponse to send.
+match sp.receive_slo(&idp, inbound, validation) {
+    Ok(request) => end_sessions_and_respond(request),
+    Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
+        if let Some(error) = refusal.content_error() {
+            log::warn!("refused logout request: {error}");
+        }
+        send(sp.respond_slo_refusal(&idp, &refusal, RespondSlo::post())?)
+    }
+    Err(error) => render_logout_error(&error.to_string()),
+}
+```
+
+These requests still return an error:
+
+- A request that is not authenticated, not from the peer, or sent to another
+  endpoint. The signature check now runs first, so an unsigned malformed
+  browser request returns `SamlError::SignatureMissing`.
+- A request whose `Version` declares a major version below 2.
+- A request without `ID` over HTTP-Redirect, HTTP-POST, or
+  HTTP-POST-SimpleSign, because nothing would tie the response to the
+  request.
+- A request with the asynchronous marker, through `receive_slo_with_async`,
+  because the initiator expects no `LogoutResponse`.
+
 ## Name identifier management
 
 If your handler catches `TimeWindowInvalid` for

@@ -37,10 +37,6 @@ const LOGOUT_RESPONSE_MISSING_ISSUE_INSTANT_CONTEXT: &str =
     "LogoutResponse is missing required unqualified attribute IssueInstant";
 const LOGOUT_RESPONSE_MALFORMED_ISSUE_INSTANT_CONTEXT: &str =
     "LogoutResponse IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z";
-const LOGOUT_REQUEST_MISSING_ISSUE_INSTANT_CONTEXT: &str =
-    "LogoutRequest is missing required unqualified attribute IssueInstant";
-const LOGOUT_REQUEST_MALFORMED_ISSUE_INSTANT_CONTEXT: &str =
-    "LogoutRequest IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z";
 const LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT: &str =
     "LogoutRequest NotOnOrAfter must use the SAML-conformant UTC xs:dateTime form ending in Z";
 #[cfg(all(
@@ -283,40 +279,22 @@ fn authn_request_issue_instant_validation_precedes_signature_handling_for_suppor
 }
 
 #[test]
-fn logout_request_time_attributes_precede_signature_handling_for_supported_bindings(
+fn logout_request_not_on_or_after_precedes_signature_handling_for_supported_bindings(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let cases = [
-        (
-            logout_request_xml(None, None),
-            LOGOUT_REQUEST_MISSING_ISSUE_INSTANT_CONTEXT,
-        ),
-        (
-            logout_request_xml(Some("not-an-instant"), None),
-            LOGOUT_REQUEST_MALFORMED_ISSUE_INSTANT_CONTEXT,
-        ),
-        (
-            logout_request_xml(Some("2024-01-01T00:00:00+00:00"), None),
-            LOGOUT_REQUEST_MALFORMED_ISSUE_INSTANT_CONTEXT,
-        ),
-        (
-            logout_request_xml(Some("2024-01-01T00:00:00Z"), Some("not-an-instant")),
-            LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT,
-        ),
-        (
-            logout_request_xml(
-                Some("2024-01-01T00:00:00Z"),
-                Some("2024-01-01T00:00:00+00:00"),
-            ),
-            LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT,
+        logout_request_xml(Some("2024-01-01T00:00:00Z"), Some("not-an-instant")),
+        logout_request_xml(
+            Some("2024-01-01T00:00:00Z"),
+            Some("2024-01-01T00:00:00+00:00"),
         ),
     ];
     for binding in [Binding::Post, Binding::Redirect, Binding::SimpleSign] {
-        for (xml, context) in &cases {
+        for xml in &cases {
             expect_profile_rejection_with_binding_and_context(
                 xml,
                 ParserType::LogoutRequest,
                 binding,
-                context,
+                LOGOUT_REQUEST_MALFORMED_NOT_ON_OR_AFTER_CONTEXT,
             )?;
         }
     }
@@ -343,29 +321,6 @@ fn logout_request_time_attributes_reject_qualified_aliases(
         ParserType::LogoutRequest,
         "attribute NotOnOrAfter on LogoutRequest must be unqualified",
     )
-}
-
-#[test]
-fn logout_request_accepts_old_issue_instant_without_age_policy(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let xml = logout_request_xml(Some("2000-01-01T00:00:00Z"), None);
-
-    run_flow(&xml, ParserType::LogoutRequest)?;
-    Ok(())
-}
-
-#[test]
-fn logout_request_issue_instant_accepts_lexical_leap_second_and_whitespace(
-) -> Result<(), Box<dyn std::error::Error>> {
-    for issue_instant in [
-        "2024-01-01T00:00:60Z",
-        " \t\n\r2000-01-01T00:00:00Z \t\n\r",
-        "&#x9;&#xA;&#xD;2000-01-01T00:00:00Z&#x20;&#x9;",
-    ] {
-        let xml = logout_request_xml(Some(issue_instant), None);
-        run_flow(&xml, ParserType::LogoutRequest)?;
-    }
-    Ok(())
 }
 
 #[test]
@@ -837,16 +792,11 @@ fn foreign_extension_name_collisions_are_not_consumed() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn response_and_logout_request_roots_require_version_2() -> Result<(), Box<dyn std::error::Error>> {
+fn response_roots_require_version_2() -> Result<(), Box<dyn std::error::Error>> {
     let cases = [
         (
             ParserType::SamlResponse,
             response_xml(PROTOCOL_NS, ASSERTION_NS, "Version=\"1.0\""),
-        ),
-        (
-            ParserType::LogoutRequest,
-            logout_request_xml(Some("2024-01-01T00:00:00Z"), None)
-                .replace(r#"Version="2.0""#, r#"Version="1.0""#),
         ),
         (
             ParserType::LogoutResponse,

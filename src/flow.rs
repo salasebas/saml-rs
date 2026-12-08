@@ -91,7 +91,6 @@ pub enum SignatureCheck {
 pub struct FlowOptions<'a> {
     pub binding: Binding,
     pub parser_type: ParserType,
-    pub(crate) defer_logout_request_version: bool,
     pub redirect_inflate_max_bytes: usize,
     pub xml_limits: XmlLimits,
     pub schema_validator: Option<crate::SchemaValidator>,
@@ -119,7 +118,6 @@ impl<'a> FlowOptions<'a> {
         Self {
             binding,
             parser_type,
-            defer_logout_request_version: false,
             redirect_inflate_max_bytes: MAX_DEFLATE_RAW_DECODE_BYTES,
             xml_limits: XmlLimits::default(),
             schema_validator: None,
@@ -655,14 +653,6 @@ pub(crate) fn validate_received_message(
     let parser_type = opts.parser_type;
     let document = crate::schema::document(&xml, opts.xml_limits, opts.schema_validator)?;
     validate_protocol_profile(&xml, parser_type, opts.xml_limits)?;
-    if parser_type == ParserType::LogoutRequest
-        && !opts.defer_logout_request_version
-        && document.root.attr("Version") != Some("2.0")
-    {
-        return Err(SamlError::ProtocolProfile(
-            "LogoutRequest Version must be 2.0".into(),
-        ));
-    }
     if parser_type == ParserType::SamlResponse {
         if let Err(status) = check_status(&xml, parser_type, opts.xml_limits) {
             let status_message = error_response::validate_error_response(

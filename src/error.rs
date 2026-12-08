@@ -572,11 +572,12 @@ pub enum SamlError {
         /// Operator diagnostic from a verified login or logout response, when available.
         status_message: Option<StatusMessage>,
     },
-    /// The authenticated LogoutRequest requires a version mismatch response.
-    #[error("logout request has an unsupported newer SAML version")]
+    /// The authenticated LogoutRequest is refused with a `LogoutResponse` to
+    /// send, as [`RefusedLogoutRequest::reason`] describes.
+    #[error("logout request is refused with a LogoutResponse to send")]
     #[non_exhaustive]
     LogoutRequestRefused {
-        /// Data for the version mismatch response.
+        /// Data for the refusal response.
         refusal: Box<RefusedLogoutRequest>,
     },
     /// A SAML message, assertion, session, or replay time bound is not satisfied.

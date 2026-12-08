@@ -231,8 +231,9 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 | Answer a `LogoutRequest` with a `LogoutResponse` | Mandatory | Core §3.7.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo` |
 | Answer an authenticated request with a newer major version with `VersionMismatch` and the second-level `RequestVersionTooHigh` | Mandatory | Core §4.1.3.1, §4.1.3.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo_refusal` |
 | Answer an authenticated request of a later 2.x version, such as 2.1, with `VersionMismatch` rather than process it | Optional | Core §4.1.3.1, §4.1.3.2 | `respond_slo_refusal` |
+| Answer an authenticated request without `Version`, or whose `Version` is not a `major.minor` number, and a `2.0` request without a UTC `IssueInstant` or, over SOAP, without `ID`, with `Requester` | Mandatory | `RequestAbstractType`, Core §1.3.3, §3.2.1, §4.1.3, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::MalformedRequest`, `respond_slo_refusal` |
 | Write `Issuer` without `Format` or with the `entity` format. Typed configuration holds its value to the [entity identifier rule](identifiers.md#entity-identifiers) | Mandatory | Profiles §4.4.4.2, Core §8.3.6 | Always |
-| Write `ID`, `Version` `2.0`, a UTC `IssueInstant` without a leap second, and `InResponseTo` equal to the request `ID` | Mandatory | `StatusResponseType`, Core §3.2.2, §1.3.3 | Always |
+| Write `ID`, `Version` `2.0`, a UTC `IssueInstant` without a leap second, and `InResponseTo` equal to the request `ID`. Omit `InResponseTo` from the refusal of a SOAP request without `ID` | Mandatory | `StatusResponseType`, Core §3.2.2, §1.3.3 | Always |
 | Sign the response on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires the responder to authenticate by signing | Mandatory | Profiles §4.4.3.4, §4.4.4.2, CS-01 §2.4 | Always |
 | Return the exact `RelayState` of the request, including a value over 80 bytes up to the receive limit, with no setter to replace or drop it | Mandatory | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 | Return a SOAP reply on the request's exchange, without reading a peer `SingleLogoutService`. Return a reply to a browser request through the user agent | Mandatory | Profiles §4.4.3.4, §4.4.3.5 | `respond_slo`, `respond_slo_refusal` |
@@ -285,7 +286,7 @@ and the `receive_slo` rules above also apply.
 | Accept `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation` on the marker | Mandatory | Async SLO §2.1, `AsynchronousType`, XML Schema Part 1 §3.4.4 | `receive_slo_with_async` |
 | Accept an `xsi:type` of `AsynchronousType` written with any prefix bound to the extension namespace, or unprefixed under it as the default namespace | Mandatory | Async SLO §2.1, §2.2, `AsynchronousType`, XML Schema Part 1 §3.3.4 | `receive_slo_with_async` |
 | Return a request with the marker as `IdpLogoutAction::CompleteLocally`, which sends no `LogoutResponse` to the initiator | Mandatory | Async SLO §2.2, Core §3.7.3.2 | `IdpLogoutAction::CompleteLocally` |
-| When it refuses a request with the marker for its version, return an error and no `VersionMismatch` refusal to send | Mandatory | Async SLO §2.2, Core §4.1.3.1 | Always |
+| When it refuses a request with the marker, for its version or a missing or malformed `ID`, `Version`, or `IssueInstant`, return an error and no refusal to send | Mandatory | Async SLO §2.2, Core §3.2.1, §4.1.3.1 | Always |
 
 <a id="sp-session-selection"></a>
 
@@ -406,7 +407,8 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject an `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | Always |
+| Reject a `LogoutResponse` `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | `finish_slo` |
+| Over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, return an error and no refusal for an authenticated `LogoutRequest` without `ID` | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | `receive_slo` |
 | Accept an `IssueInstant` with a leap second | Core §1.3.3 forbids only writing one, `xs:dateTime` admits second 60, and no logout check compares `IssueInstant` with the clock, so a message from a peer whose clock wrote a leap second still completes the exchange. | Core §1.3.3, XML Schema Part 2 §D.1 | Always |
 | Reject a `LogoutRequest` `NotOnOrAfter` the runtime clock cannot represent, a leap second included | The expiration check fails closed on a value it cannot compare. | Core §1.3.3, §3.7.1 | Always |
 | Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
