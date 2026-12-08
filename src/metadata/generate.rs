@@ -81,7 +81,8 @@ pub struct SpMetadataInput {
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
-    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`.
+    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
+    /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
 }
 
@@ -118,7 +119,8 @@ pub struct IdpMetadataInput {
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
-    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`.
+    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
+    /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// Use lowercase letters in literal scopes (`regexp: false`).

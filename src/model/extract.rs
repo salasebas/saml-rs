@@ -2,17 +2,19 @@ use std::collections::HashMap;
 
 use super::attributes::{Attribute, AttributeValue, Attributes};
 use super::audience_restriction::AudienceRestriction;
+use super::authn_details::selected_assertion;
 use super::authn_statement::AuthnStatement;
 use super::endpoint::EndpointUrl;
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
 use super::subject::{NameId, NameIdPolicy, SubjectConfirmation};
 use crate::config::{EntityId, NameIdFormat};
-use crate::constants::attribute_name_format;
+use crate::constants::{attribute_name_format, namespace};
 use crate::error::{SamlError, TimeWindowField};
 use crate::util::Value;
 use crate::validator::conditions_time_window;
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::fields::{attribute, authn_request, authn_statement, login_response, name_id};
+use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::xml::{dom, xs_boolean, xs_unsigned_short, XmlLimits};
 
 pub(super) fn required_str<'a>(extract: &'a Value, path: &str) -> Result<&'a str, SamlError> {
@@ -191,7 +193,10 @@ fn value_strings(value: &Value) -> Vec<String> {
     }
 }
 
-pub(super) fn attributes_from_extract(extract: &Value) -> Result<Attributes, SamlError> {
+pub(super) fn attributes_from_extract(
+    extract: &Value,
+    saml_content: &str,
+) -> Result<Attributes, SamlError> {
     let elements: Vec<&Value> = match extract.get(login_response::ATTRIBUTE_ELEMENTS) {
         Some(Value::Array(elements)) => elements.iter().collect(),
         Some(element @ Value::Object(_)) => vec![element],
@@ -204,9 +209,25 @@ pub(super) fn attributes_from_extract(extract: &Value) -> Result<Attributes, Sam
             "extracted attributes are missing attributeNameFormats".into(),
         ));
     }
+    let texts = elements
+        .iter()
+        .map(|element| {
+            element
+                .get(attribute::VALUES)
+                .map(value_strings)
+                .ok_or_else(|| {
+                    SamlError::Invalid("extracted Attribute is missing attributeValue".into())
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let name_ids = if texts.iter().flatten().any(|text| is_blank(text)) {
+        attribute_value_name_ids(extract, saml_content, &texts)?
+    } else {
+        vec![Vec::new(); texts.len()]
+    };
     let mut attributes: Vec<Attribute> = Vec::new();
     let mut positions: HashMap<(&str, String), usize> = HashMap::new();
-    for element in elements {
+    for ((element, texts), name_ids) in elements.into_iter().zip(texts).zip(name_ids) {
         let name = element.get_str(attribute::NAME).ok_or_else(|| {
             SamlError::ProtocolProfile(
                 "Attribute is missing required unqualified attribute Name".into(),
@@ -216,14 +237,10 @@ pub(super) fn attributes_from_extract(extract: &Value) -> Result<Attributes, Sam
             .get_str(attribute::NAME_FORMAT)
             .map(collapse_whitespace);
         let friendly_name = element.get_str(attribute::FRIENDLY_NAME);
-        let values = element
-            .get(attribute::VALUES)
-            .map(value_strings)
-            .ok_or_else(|| {
-                SamlError::Invalid("extracted Attribute is missing attributeValue".into())
-            })?
+        let mut name_ids = name_ids.into_iter();
+        let values = texts
             .into_iter()
-            .map(AttributeValue::new);
+            .map(|text| AttributeValue::received(text, name_ids.next().flatten()));
         let identity = (
             name,
             name_format
@@ -244,6 +261,66 @@ pub(super) fn attributes_from_extract(extract: &Value) -> Result<Attributes, Sam
         }
     }
     Ok(Attributes::new(attributes))
+}
+
+fn is_blank(text: &str) -> bool {
+    text.chars().all(dom::is_xml_whitespace_char)
+}
+
+fn attribute_value_name_ids(
+    extract: &Value,
+    saml_content: &str,
+    texts: &[Vec<String>],
+) -> Result<Vec<Vec<Option<NameId>>>, SamlError> {
+    let mismatch = || SamlError::Invalid("extracted attributes do not match the assertion".into());
+    let document = parse_saml_with_limits(saml_content, XmlLimits::unbounded())?;
+    let assertion = selected_assertion(&document, extract).ok_or_else(mismatch)?;
+    let name_ids: Vec<Vec<Option<NameId>>> = assertion
+        .children
+        .iter()
+        .filter(|child| child.is(namespace::ASSERTION, "AttributeStatement"))
+        .flat_map(|statement| &statement.children)
+        .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
+        .map(|attribute| {
+            attribute
+                .children
+                .iter()
+                .filter(|child| child.is(namespace::ASSERTION, "AttributeValue"))
+                .map(name_id_content)
+                .collect()
+        })
+        .collect();
+    let same_shape = name_ids.len() == texts.len()
+        && name_ids
+            .iter()
+            .zip(texts)
+            .all(|(name_ids, texts)| name_ids.len() == texts.len());
+    if !same_shape {
+        return Err(mismatch());
+    }
+    Ok(name_ids)
+}
+
+fn name_id_content(value: &SamlElement) -> Option<NameId> {
+    let [name_id] = value.children.as_slice() else {
+        return None;
+    };
+    if !is_blank(&value.text)
+        || !name_id.is(namespace::ASSERTION, "NameID")
+        || !name_id.children.is_empty()
+    {
+        return None;
+    }
+    let attribute = |name| name_id.attr(name).map(str::to_owned);
+    Some(NameId::received(
+        name_id.text.clone(),
+        name_id
+            .attr("Format")
+            .map(|format| NameIdFormat::from_uri(&collapse_whitespace(format))),
+        attribute("NameQualifier"),
+        attribute("SPNameQualifier"),
+        attribute("SPProvidedID"),
+    ))
 }
 
 pub(super) fn subject_confirmations_from_extract(extract: &Value) -> Vec<SubjectConfirmation> {

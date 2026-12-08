@@ -47,6 +47,7 @@ const URI: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
 const BASIC: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:basic";
 const DEPLOYMENT_FORMAT: &str = "https://example.com/attribute-name-format";
 const MAIL_OID: &str = "urn:oid:0.9.2342.19200300.100.1.3";
+const EPTID_OID: &str = "urn:oid:1.3.6.1.4.1.5923.1.1.1.10";
 
 fn validation() -> SamlValidationContext<'static> {
     SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache)
@@ -291,6 +292,101 @@ fn signed_sso_preserves_xml_characters_in_attribute_names_formats_and_values(
     )?;
     assert_eq!(exchange.xml.matches("<saml:AttributeValue ").count(), 1);
     assert_eq!(exchange.session.attributes().as_slice(), [attribute]);
+    Ok(())
+}
+
+#[test]
+fn identity_provider_writes_and_service_provider_reads_a_name_id_attribute_value(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let targeted_id = NameId::persistent(
+        "https://idp.example.com/metadata!https://sp.example.com/metadata!6f1ed002ab5595859014ebf0951522d9",
+    )?
+    .with_name_qualifier(IDP_ENTITY_ID)
+    .with_sp_name_qualifier(SP_ENTITY_ID);
+    let eptid = Attribute::new(
+        EPTID_OID,
+        [
+            AttributeValue::from(targeted_id.clone()),
+            AttributeValue::new("text & more"),
+        ],
+    )
+    .with_name_format(AttributeNameFormat::Uri);
+
+    let exchange = exchange(
+        SsoAssertion::new(alice(), SystemTime::now()).attributes(Attributes::new([eptid.clone()])),
+        RespondSso::post(),
+    )?;
+
+    let written = format!(
+        "<saml:Attribute Name=\"{EPTID_OID}\" NameFormat=\"{URI}\">\
+         <saml:AttributeValue><saml:NameID NameQualifier=\"{IDP_ENTITY_ID}\" \
+         SPNameQualifier=\"{SP_ENTITY_ID}\" Format=\"{PERSISTENT}\">{}</saml:NameID>\
+         </saml:AttributeValue><saml:AttributeValue>text &amp; more</saml:AttributeValue>\
+         </saml:Attribute>",
+        targeted_id.value()
+    );
+    assert!(exchange.xml.contains(&written), "{}", exchange.xml);
+    assert_eq!(exchange.session.attributes().as_slice(), [eptid]);
+    Ok(())
+}
+
+#[test]
+fn identity_provider_rejects_a_name_id_attribute_value_that_breaks_the_name_id_rules(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (case, name_id) in [
+        ("blank value", NameId::new(" \t")),
+        (
+            "persistent value over 256 characters",
+            NameId::new("a".repeat(257)).with_format(NameIdFormat::Persistent),
+        ),
+    ] {
+        let attribute = Attribute::new(EPTID_OID, [AttributeValue::from(name_id)]);
+        match respond(
+            SsoAssertion::new(alice(), SystemTime::now()).attributes(Attributes::new([attribute])),
+            RespondSso::post(),
+        ) {
+            Err(SamlError::Invalid(_)) => {}
+            other => return Err(format!("expected an error for {case}, got {other:?}").into()),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn service_provider_reads_a_name_id_attribute_value_only_in_the_assertion_namespace(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let value = |content: &str| {
+        format!(
+            "<saml:AttributeStatement><saml:Attribute Name=\"{EPTID_OID}\" NameFormat=\"{URI}\">\
+             <saml:AttributeValue>{content}</saml:AttributeValue></saml:Attribute>\
+             </saml:AttributeStatement>"
+        )
+    };
+    let session = accept_peer_attribute_statement(&value(&format!(
+        "\n  <saml:NameID Format=\" {PERSISTENT} \">https://idp!https://sp!0a1b</saml:NameID>\n"
+    )))?;
+    let [read] = attribute(&session, EPTID_OID)?.values() else {
+        return Err("expected one value".into());
+    };
+    assert_eq!(
+        (read.as_str(), read.name_id()),
+        (
+            "\n  \n",
+            Some(&NameId::persistent("https://idp!https://sp!0a1b")?)
+        )
+    );
+
+    for content in [
+        "<x:NameID xmlns:x=\"urn:example:other\">0a1b</x:NameID>",
+        "<saml:NameID>0a1b</saml:NameID><saml:NameID>2c3d</saml:NameID>",
+    ] {
+        let session = accept_peer_attribute_statement(&value(content))?;
+        assert_eq!(
+            attribute(&session, EPTID_OID)?.values(),
+            [AttributeValue::new("")],
+            "{content}"
+        );
+    }
     Ok(())
 }
 

@@ -187,6 +187,16 @@ pub(super) fn exchange_between(
     idp: &saml_rs::IdentityProvider,
     idp_descriptor: &IdpDescriptor,
 ) -> Result<Exchange, Box<dyn std::error::Error>> {
+    exchange_attributes(sp, sp_descriptor, idp, idp_descriptor, attributes())
+}
+
+fn exchange_attributes(
+    sp: &saml_rs::ServiceProvider,
+    sp_descriptor: &SpDescriptor,
+    idp: &saml_rs::IdentityProvider,
+    idp_descriptor: &IdpDescriptor,
+    attributes: Attributes,
+) -> Result<Exchange, Box<dyn std::error::Error>> {
     let started = sp.start_sso(idp_descriptor, StartSso::post())?;
     let received = idp.receive_sso(
         sp_descriptor,
@@ -196,7 +206,7 @@ pub(super) fn exchange_between(
     let response = idp.respond_sso(
         sp_descriptor,
         &received,
-        SsoAssertion::new(alice(), SystemTime::now()).attributes(attributes()),
+        SsoAssertion::new(alice(), SystemTime::now()).attributes(attributes),
         RespondSso::post(),
     )?;
     let xml = response_xml(&response)?;
@@ -374,20 +384,41 @@ fn encrypted_attribute_carries_each_attribute_to_the_service_provider(
         attributes: AttributeEncryptionPolicy::EncryptAttributes,
         ..XmlEncryptionPolicy::default()
     };
-    let exchange = exchange(encryption, encryption)?;
+    let sp = sp(encryption)?;
+    let idp = idp(encryption)?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let targeted_id = Attribute::new(
+        "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
+        vec![AttributeValue::from(
+            NameId::new("alice-targeted-id")
+                .with_format(NameIdFormat::Persistent)
+                .with_name_qualifier(IDP_ENTITY_ID)
+                .with_sp_name_qualifier(SP_ENTITY_ID),
+        )],
+    )
+    .with_name_format(AttributeNameFormat::Uri);
+    let attributes = Attributes::new(attributes().iter().cloned().chain([targeted_id]));
+    let exchange = exchange_attributes(
+        &sp,
+        &sp_descriptor,
+        &idp,
+        &idp_descriptor,
+        attributes.clone(),
+    )?;
 
-    assert_eq!(exchange.xml.matches("<saml:EncryptedAttribute>").count(), 2);
+    assert_eq!(exchange.xml.matches("<saml:EncryptedAttribute>").count(), 3);
     assert!(
         !exchange.xml.contains("<saml:Attribute "),
         "{}",
         exchange.xml
     );
     assert!(!exchange.xml.contains("alice@example.com"));
+    assert!(!exchange.xml.contains("alice-targeted-id"));
     assert!(exchange.xml.contains("<saml:NameID"));
 
     let session = exchange.session?;
     assert_eq!(session.name_id(), Some(&alice()));
-    assert_eq!(session.attributes(), &attributes());
+    assert_eq!(session.attributes(), &attributes);
     Ok(())
 }
 

@@ -43,6 +43,7 @@ in a protocol message.
 | `EncryptedAttribute` | Core §2.7.3.2 | Supported | Supported |
 | The `subject-id` attribute | Subject Identifier §3.3 | Supported | Supported |
 | The `pairwise-id` attribute | Subject Identifier §3.4 | Supported | Supported |
+| An `AttributeValue` whose content is a `NameID`, the SAML 2.0 form of `eduPersonTargetedID` | Core §2.7.3.1.1, §2.2.3 | Supported | Supported |
 
 Metadata carries the `subject-id:req` requirement and the scope declarations
 of Subject Identifier §3.5, as the
@@ -51,7 +52,8 @@ of Subject Identifier §3.5, as the
 ### Attribute values that the identity provider writes
 
 `AttributeValue::new` takes a string, which the identity provider writes as
-escaped text.
+escaped text. `AttributeValue::from` takes a `NameId`, which it writes as a
+`NameID` element.
 
 | Feature | Section | Identity provider |
 | --- | --- | --- |
@@ -128,6 +130,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | Write an empty value as an empty `AttributeValue` | Mandatory | Core §2.7.3.1.1 | Always |
 | When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer uses `xs:string` when it declares a type | Mandatory | Core §2.7.3.1, E49 | Always |
 | Write a `FriendlyName`, XML-escaped, only when the caller sets one | Optional | Core §2.7.3.1 | `Attribute::with_friendly_name` |
+| Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
 | Write no `AttributeStatement` in an error `Response` | Mandatory | Profiles §4.1.4.2 | Always |
 
 ### Service provider: `SsoSession::attributes`
@@ -141,6 +144,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
 | Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
+| Read an `AttributeValue` whose content is a `NameID` as that `NameID` in `AttributeValue::name_id`. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
 
 <a id="subject-identifier-attributes"></a>
 <a id="identity-provider"></a>
@@ -193,15 +197,19 @@ Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `
 | --- | --- | --- | --- |
 | Reject a written `Format` that is not an absolute URI reference, in a `Response`, an `AuthnRequest` `NameIDPolicy`, a `LogoutRequest`, a `ManageNameIDRequest`, and metadata `NameIDFormat` | Mandatory | Core §1.3.2 | Always |
 
+<a id="issued-name-identifiers"></a>
+
 ### Identity provider: `NameId` in a `Response`, a `LogoutRequest`, or a `ManageNameIDRequest`
 
-Code: `src/model/subject.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+Code: `src/model/subject.rs`, `src/model/attributes.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 
-The rows cover the `NameID` of each of these messages and the `NewID` of a
-`ManageNameIDRequest`. The 256-character and 1024-character limits count
-Unicode scalar values and apply to the effective format after XML whitespace
-collapse, including the identity provider's first configured format when the
-issued `NameId` omits one.
+The rows cover the `NameID` of each of these messages, the `NewID` of a
+`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The
+256-character and 1024-character limits count Unicode scalar values and apply
+to the effective format after XML whitespace collapse, including the identity
+provider's first configured format when the issued `NameId` omits one. That
+configured format does not apply to an attribute value, which is written with
+its own `Format` or none.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -295,6 +303,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
+| Read a value as a `NameID` in `AttributeValue::name_id` only when the `NameID` is in the SAML assertion namespace, is the value's only element, and has no child element, and the value has no other text. Keep the value's direct text in `AttributeValue::as_str` either way | A `NameID` in another namespace is a different element. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp) reads the `NameID` child of a value, and its [string decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/StringAttributeDecoder.cpp) does not read the text of a value with child elements. Shibboleth SP also reads each `NameID` beside other elements or text. Here an `AttributeValue` holds one `NameID`, and the response is parsed again only when a value has no text of its own, so such a value keeps only its text. | Core §2.7.3.1.1, §2.2.3 | Always |
 
 ### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
 

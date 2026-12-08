@@ -10,8 +10,8 @@ use saml_rs::constants::Binding;
 use saml_rs::metadata::{generate_sp_metadata, Endpoint, Metadata, SpMetadataInput};
 use saml_rs::{
     AcsEndpoint, Attribute, AttributeNameFormat, AttributeValue, EntityAttributes, EntityId,
-    IdentityProvider, IdpConfig, IdpDescriptor, MetadataTrustPolicy, SamlError, ServiceProvider,
-    SpConfig, SpDescriptor, SsoEndpoint, SubjectIdRequirement,
+    IdentityProvider, IdpConfig, IdpDescriptor, MetadataTrustPolicy, NameId, SamlError,
+    ServiceProvider, SpConfig, SpDescriptor, SsoEndpoint, SubjectIdRequirement,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -385,6 +385,14 @@ fn generation_rejects_entity_attributes_it_cannot_write() -> TestResult {
         (
             "control character",
             uri_attribute(ENTITY_CATEGORY, &["http://example.org/\u{1}"]),
+        ),
+        (
+            "NameID value",
+            Attribute::new(
+                ENTITY_CATEGORY,
+                [AttributeValue::from(NameId::new(RESEARCH_AND_SCHOLARSHIP))],
+            )
+            .with_name_format(AttributeNameFormat::Uri),
         ),
     ] {
         let builder = SpConfig::builder(

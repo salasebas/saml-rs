@@ -20,9 +20,8 @@ const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 /// document order: the outermost group first and the entity last. A
 /// `saml:Assertion` inside `mdattr:EntityAttributes` is not read.
 ///
-/// Each [`AttributeValue`] is the direct text of its `saml:AttributeValue`,
-/// as for the attributes of an assertion. Child elements of a value are not
-/// read.
+/// Each [`AttributeValue`] is the direct text of its `saml:AttributeValue`.
+/// Child elements of a value, a `saml:NameID` included, are not read.
 ///
 /// # Examples
 ///
@@ -309,6 +308,16 @@ pub(super) fn entity_attributes(elements: &[SamlElement]) -> Result<EntityAttrib
 pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(), SamlError> {
     for attribute in attributes {
         attribute.check_writable()?;
+        if attribute
+            .values()
+            .iter()
+            .any(|value| value.name_id().is_some())
+        {
+            return Err(SamlError::Invalid(format!(
+                "entity attribute `{}` value must be text, not a NameID",
+                attribute.name()
+            )));
+        }
         let text = attribute
             .values()
             .iter()
