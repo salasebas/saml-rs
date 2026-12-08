@@ -203,7 +203,8 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is not `uniqueID@scope`.
+    /// do not have exactly one value, or the value is a `NameID` or is not
+    /// `uniqueID@scope`.
     pub fn subject_id(&self) -> Result<Option<SubjectId>, SamlError> {
         SubjectId::received(&self.attributes)
     }
@@ -223,7 +224,8 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is not `uniqueID@scope`.
+    /// do not have exactly one value, or the value is a `NameID` or is not
+    /// `uniqueID@scope`.
     pub fn pairwise_id(&self) -> Result<Option<PairwiseId>, SamlError> {
         PairwiseId::received(&self.attributes)
     }

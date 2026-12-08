@@ -202,13 +202,15 @@ Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `
 
 ### Identity provider: `NameId` in a `Response`, a `LogoutRequest`, or a `ManageNameIDRequest`
 
-Code: `src/model/subject.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+Code: `src/model/subject.rs`, `src/model/attributes.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 
 The rows cover the `NameID` of each of these messages, the `NewID` of a
-`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The 256-character and 1024-character limits count
-Unicode scalar values and apply to the effective format after XML whitespace
-collapse, including the identity provider's first configured format when the
-issued `NameId` omits one.
+`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The
+256-character and 1024-character limits count Unicode scalar values and apply
+to the effective format after XML whitespace collapse, including the identity
+provider's first configured format when the issued `NameId` omits one. That
+configured format does not apply to an attribute value, which is written with
+its own `Format` or none.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

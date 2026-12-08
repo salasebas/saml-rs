@@ -254,11 +254,11 @@ let eptid = Attribute::new(
 
 For a new principal, create the value with `NameId::generate_persistent()` and store it for that principal and service provider.
 
-To keep account links after a move from another identity provider, send each principal the value that the old identity provider sent:
+To keep account links after a move from another identity provider, send each principal the same `NameID` that the old identity provider sent:
 
-1. Copy each value from the old identity provider into your store, keyed by principal and service provider. PySAML2 keeps them in its `edu_person_targeted_id` database under `<SP entity ID>__<user ID>`, and each value is `<IdP entity ID>!<SP entity ID>!<hex digest>`. Send the value unchanged.
-2. Keep the identity provider's entity ID.
-3. Set `NameQualifier` to your entity ID and `SPNameQualifier` to the service provider's entity ID. Shibboleth SP keys an account on `NameQualifier!SPNameQualifier!value`, and fills a missing qualifier with those entity IDs. PySAML2 omits both qualifiers by default, so these settings give the same key.
+1. Copy each value from the old identity provider into your store, keyed by principal and service provider. [PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/eptid.py) keeps them in its `edu_person_targeted_id` database under `<SP entity ID>__<user ID>`, and each value is `<IdP entity ID>!<SP entity ID>!<hex digest>`. Send the value unchanged.
+2. Send the same `Format` and qualifiers that the old identity provider sent. PySAML2 sends the persistent format and no qualifiers by default, so build the `NameId` with `NameId::persistent(stored_value)` and add no qualifier. A service provider that compares the whole `NameID` then sees the identifier it stored. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp) keys an account on `NameQualifier!SPNameQualifier!value` and, with its default attribute map, fills a missing qualifier with the entity IDs.
+3. Keep the identity provider's entity ID, because Shibboleth SP puts it in that key.
 4. Send `pairwise-id` in the same assertion, so that each service provider can map its accounts to `pairwise-id` before it stops reading `eduPersonTargetedID`.
 
 ## Discovery cookie
