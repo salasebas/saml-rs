@@ -9,8 +9,8 @@ from `SsoSession`. [Name identifier management](name-id-management.md) and
 record claims neither operational mode.
 
 Normative text is Conformance Requirements §3.3, Core §1.3, §2.2, §2.7.2,
-§2.7.3, §8.2, and §8.3, and Metadata §2.2.1, as corrected by Approved Errata
-05 E49, E55, E60, E78, and E86, and the
+§2.7.3, §8.2, and §8.3, Profiles §8.1, and Metadata §2.2.1, as corrected by
+Approved Errata 05 E49, E51, E55, E60, E78, and E86, and the
 [Subject Identifier Attributes Profile](https://docs.oasis-open.org/security/saml-subject-id-attr/v1.0/cs01/saml-subject-id-attr-v1.0-cs01.html)
 (Committee Specification 01). A URI reference, such as a `Format`, is read as
 an `xs:anyURI` (XML Schema 1.0 Part 2 §3.2.17 and §4.3.6) with the escaping
@@ -37,6 +37,7 @@ in a protocol message.
 | --- | --- | --- | --- |
 | `Attribute` with a `Name` in an `AttributeStatement` | Core §2.7.3.1 | Supported | Supported |
 | The `unspecified`, `uri`, and `basic` name formats | Conformance §3.3, Core §8.2 | Supported | Supported |
+| The Basic attribute profile: a `basic` name, and an `xsi:type` from XML Schema Part 2 §3 on each value | Profiles §8.1, E51 | Supported | Supported |
 | Another `NameFormat` URI, or an omitted `NameFormat`, which means `unspecified` | Core §2.7.3.1 | Supported | Supported |
 | `FriendlyName` | Core §2.7.3.1 | Supported | Supported |
 | `EncryptedAttribute` | Core §2.7.3.2 | Supported | Supported |
@@ -118,6 +119,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | --- | --- | --- | --- |
 | Reject a written `NameFormat` that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 | Reject a `basic` attribute name that is not an `xs:Name` | Mandatory | Core §8.2.3 | Always |
+| Declare `xsi:type="xs:string"` on each value of a `basic` attribute | Mandatory | Profiles §8.1.4, E51 | Always |
 | Reject a `uri` attribute name that is not an absolute URI reference, checked as written, without whitespace collapse | Mandatory | Core §1.3.2, §8.2.2, `AttributeType` | Always |
 | Reject a written `Name`, `FriendlyName`, or nonempty value with no non-whitespace character | Mandatory | Core §1.3.1, §2.7.3.1.1, `AttributeType` | Always |
 | Omit `AttributeStatement` when the assertion has no attributes | Mandatory | Core §2.7.3, `AttributeStatementType` | Always |
