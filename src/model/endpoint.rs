@@ -26,3 +26,51 @@ impl EndpointUrl {
         &self.0
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum PeerEndpointTransport {
+    #[default]
+    PreferHttps,
+    RequireHttps,
+}
+
+pub(crate) fn choose_peer_endpoint<T>(
+    endpoints: Vec<T>,
+    location: impl Fn(&T) -> &str,
+    transport: PeerEndpointTransport,
+    profile: &str,
+    service: &str,
+) -> Result<T, SamlError> {
+    let first_https = endpoints
+        .iter()
+        .position(|endpoint| is_https(location(endpoint)));
+    let chosen = match (transport, first_https) {
+        (PeerEndpointTransport::PreferHttps | PeerEndpointTransport::RequireHttps, Some(index)) => {
+            index
+        }
+        (PeerEndpointTransport::PreferHttps, None) => 0,
+        (PeerEndpointTransport::RequireHttps, None) => {
+            return Err(match endpoints.first() {
+                Some(endpoint) => not_https_error(location(endpoint), profile, service),
+                None => SamlError::MissingMetadata(service.into()),
+            });
+        }
+    };
+    endpoints
+        .into_iter()
+        .nth(chosen)
+        .ok_or_else(|| SamlError::MissingMetadata(service.into()))
+}
+
+fn is_https(location: &str) -> bool {
+    url::Url::parse(location).is_ok_and(|url| url.scheme() == "https")
+}
+
+fn not_https_error(endpoint: &str, profile: &str, service: &str) -> SamlError {
+    match url::Url::parse(endpoint) {
+        Ok(_) => SamlError::ProtocolProfile(format!(
+            "{profile} sends the user agent only to an https {service} when require_https is selected"
+        )),
+        Err(error) => SamlError::Invalid(format!("{service} location is not a URL: {error}")),
+    }
+}

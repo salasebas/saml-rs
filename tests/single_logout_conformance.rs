@@ -120,11 +120,8 @@ fn logout_request_receipt_requires_a_signature() -> Result<(), Box<dyn std::erro
     let service_provider = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let identity_provider = idp(IDP_SLO_HTTP, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&service_provider, &identity_provider)?;
-    let started = service_provider.start_slo(
-        &idp_descriptor,
-        subject_with_session()?,
-        StartSlo::post().allow_http(),
-    )?;
+    let started =
+        service_provider.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
     let input = Inbound::post(unsigned_post_fields(&started.outbound, "SAMLRequest")?);
     match identity_provider.receive_slo(&sp_descriptor, input, validation()) {
         Err(SamlError::SignatureMissing) => Ok(()),
@@ -136,35 +133,31 @@ fn logout_request_receipt_requires_a_signature() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn http_logout_request_relaxes_transport_without_dropping_the_other_rules(
+fn logout_request_goes_to_an_http_only_identity_provider_unless_https_is_required(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let idp = idp(IDP_SLO_HTTP, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    match sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post()) {
+    match sp.start_slo(
+        &idp_descriptor,
+        subject_with_session()?,
+        StartSlo::post().require_https(),
+    ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
         other => {
             return Err(format!("expected an https rejection, got {other:?}").into());
         }
     }
 
-    match sp.start_slo(
-        &idp_descriptor,
-        subject_without_session(),
-        StartSlo::post().allow_http(),
-    ) {
+    match sp.start_slo(&idp_descriptor, subject_without_session(), StartSlo::post()) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("SessionIndex") => {}
         other => {
             return Err(format!("expected SessionIndex to stay required, got {other:?}").into());
         }
     }
 
-    let started = sp.start_slo(
-        &idp_descriptor,
-        subject_with_session()?,
-        StartSlo::post().allow_http(),
-    )?;
+    let started = sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
     let xml = post_xml(&started.outbound)?;
     assert!(xml.contains("ds:Signature"));
     assert!(xml.contains("SessionIndex"));
@@ -193,6 +186,14 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
     let idp = idp(IDP_SLO_HTTPS, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
+    match idp.start_slo(
+        &sp_descriptor,
+        subject_without_session(),
+        StartSlo::post().require_https(),
+    ) {
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
+        other => return Err(format!("expected an https rejection, got {other:?}").into()),
+    }
     let started = idp.start_slo(&sp_descriptor, subject_without_session(), StartSlo::post())?;
     let xml = post_xml(&started.outbound)?;
     assert!(xml.contains("NotOnOrAfter="));
@@ -221,6 +222,15 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
         Inbound::post(post_input(&participant_started.outbound)?),
         validation(),
     )?;
+    match idp.respond_slo(
+        &sp_descriptor,
+        &received_by_authority,
+        &Status::success(),
+        RespondSlo::post().require_https(),
+    ) {
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
+        other => return Err(format!("expected an https rejection, got {other:?}").into()),
+    }
     let response = idp.respond_slo(
         &sp_descriptor,
         &received_by_authority,
@@ -242,7 +252,7 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
 }
 
 #[test]
-fn session_participant_response_requires_https_unless_that_recommendation_is_relaxed(
+fn session_participant_response_goes_to_an_http_only_identity_provider_unless_https_is_required(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let idp = idp(IDP_SLO_HTTP, IdpValidationPolicy::default())?;
@@ -258,7 +268,7 @@ fn session_participant_response_requires_https_unless_that_recommendation_is_rel
         &idp_descriptor,
         &received,
         &Status::success(),
-        RespondSlo::post(),
+        RespondSlo::post().require_https(),
     ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
         other => {
@@ -270,7 +280,7 @@ fn session_participant_response_requires_https_unless_that_recommendation_is_rel
         &idp_descriptor,
         &received,
         &Status::success(),
-        RespondSlo::post().allow_http(),
+        RespondSlo::post(),
     )?;
     let xml = post_xml(&response)?;
     assert!(xml.contains("ds:Signature"));
@@ -288,62 +298,95 @@ fn session_participant_response_requires_https_unless_that_recommendation_is_rel
 }
 
 #[test]
-fn session_participant_sends_to_an_https_endpoint_listed_after_an_http_one(
+fn a_browser_logout_message_goes_to_an_https_endpoint_listed_after_an_http_one(
 ) -> Result<(), Box<dyn std::error::Error>> {
     const POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
     const IDP_SLO_RESPONSE_HTTP: &str = "http://idp.example.com/slo/post/response";
     const IDP_SLO_RESPONSE_HTTPS: &str = "https://idp.example.com/slo/post/response";
     let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let idp = idp(IDP_SLO_HTTPS, IdpValidationPolicy::default())?;
-    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
-    let published =
-        format!(r#"<SingleLogoutService Binding="{POST}" Location="{IDP_SLO_HTTPS}"/>"#);
-    let idp_metadata = idp.metadata_xml();
-    if !idp_metadata.contains(&published) {
-        return Err("identity provider metadata does not publish the expected endpoint".into());
-    }
+    let with_endpoints = |metadata: &str, location: &str, endpoints: &str| {
+        let published = format!(r#"<SingleLogoutService Binding="{POST}" Location="{location}"/>"#);
+        if metadata.contains(&published) {
+            Ok(metadata.replace(&published, endpoints))
+        } else {
+            Err("metadata does not publish the expected endpoint")
+        }
+    };
     let idp_descriptor = IdpDescriptor::from_metadata_xml(
         EntityId::try_new(IDP_ENTITY_ID)?,
-        &idp_metadata.replace(
-            &published,
+        &with_endpoints(
+            idp.metadata_xml(),
+            IDP_SLO_HTTPS,
             &format!(
                 r#"<SingleLogoutService Binding="{POST}" Location="{IDP_SLO_HTTP}"/><SingleLogoutService Binding="{POST}" Location="{IDP_SLO_HTTPS}" ResponseLocation="{IDP_SLO_RESPONSE_HTTP}"/><SingleLogoutService Binding="{POST}" Location="{IDP_SLO_HTTP}" ResponseLocation="{IDP_SLO_RESPONSE_HTTPS}"/><SingleLogoutService Binding="{POST}" Location="https://idp.example.com/slo/post/later" ResponseLocation="https://idp.example.com/slo/post/later/response"/>"#
             ),
-        ),
+        )?,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let sp_descriptor = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(SP_ENTITY_ID)?,
+        &with_endpoints(
+            sp.metadata_xml(),
+            SP_SLO_HTTPS,
+            &format!(
+                r#"<SingleLogoutService Binding="{POST}" Location="{SP_SLO_HTTP}"/><SingleLogoutService Binding="{POST}" Location="{SP_SLO_HTTPS}"/>"#
+            ),
+        )?,
         MetadataTrustPolicy::Unverified,
     )?;
 
-    for (options, expected) in [
-        (StartSlo::post(), IDP_SLO_HTTPS),
-        (StartSlo::post().allow_http(), IDP_SLO_HTTP),
-    ] {
+    for options in [StartSlo::post(), StartSlo::post().require_https()] {
         let started = sp.start_slo(&idp_descriptor, subject_with_session()?, options)?;
-        assert_eq!(started.outbound.post_form()?.action().as_str(), expected);
+        assert_eq!(
+            started.outbound.post_form()?.action().as_str(),
+            IDP_SLO_HTTPS
+        );
         let xml = post_xml(&started.outbound)?;
         assert!(
-            xml.contains(&format!("Destination=\"{expected}\"")),
+            xml.contains(&format!("Destination=\"{IDP_SLO_HTTPS}\"")),
+            "{xml}"
+        );
+    }
+    let authority_started =
+        idp.start_slo(&sp_descriptor, subject_with_session()?, StartSlo::post())?;
+    assert_eq!(
+        authority_started.outbound.post_form()?.action().as_str(),
+        SP_SLO_HTTPS
+    );
+
+    let received = sp.receive_slo(
+        &idp_descriptor,
+        Inbound::post(post_input(&authority_started.outbound)?),
+        validation(),
+    )?;
+    for options in [RespondSlo::post(), RespondSlo::post().require_https()] {
+        let response = sp.respond_slo(&idp_descriptor, &received, &Status::success(), options)?;
+        assert_eq!(
+            response.post_form()?.action().as_str(),
+            IDP_SLO_RESPONSE_HTTPS
+        );
+        let xml = post_xml(&response)?;
+        assert!(
+            xml.contains(&format!("Destination=\"{IDP_SLO_RESPONSE_HTTPS}\"")),
             "{xml}"
         );
     }
 
-    let started = idp.start_slo(&sp_descriptor, subject_with_session()?, StartSlo::post())?;
-    let received = sp.receive_slo(
-        &idp_descriptor,
-        Inbound::post(post_input(&started.outbound)?),
+    let participant_started =
+        sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+    let received_by_authority = idp.receive_slo(
+        &sp_descriptor,
+        Inbound::post(post_input(&participant_started.outbound)?),
         validation(),
     )?;
-    for (options, expected) in [
-        (RespondSlo::post(), IDP_SLO_RESPONSE_HTTPS),
-        (RespondSlo::post().allow_http(), IDP_SLO_HTTP),
-    ] {
-        let response = sp.respond_slo(&idp_descriptor, &received, &Status::success(), options)?;
-        assert_eq!(response.post_form()?.action().as_str(), expected);
-        let xml = post_xml(&response)?;
-        assert!(
-            xml.contains(&format!("Destination=\"{expected}\"")),
-            "{xml}"
-        );
-    }
+    let response = idp.respond_slo(
+        &sp_descriptor,
+        &received_by_authority,
+        &Status::success(),
+        RespondSlo::post(),
+    )?;
+    assert_eq!(response.post_form()?.action().as_str(), SP_SLO_HTTPS);
     Ok(())
 }
 

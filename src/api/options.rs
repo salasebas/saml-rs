@@ -1,7 +1,7 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
 use crate::idp::ResponseMessageSignature;
-use crate::model::{ExtensionElement, RelayState, RequestedAuthnContext};
+use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
 
 pub use crate::model::{ForceAuthn, IsPassive};
 
@@ -21,6 +21,7 @@ pub struct StartSso {
     pub(super) requested_authn_context: Option<RequestedAuthnContext>,
     pub(super) require_exact_authn_context: bool,
     pub(super) extensions: Vec<ExtensionElement>,
+    pub(super) transport: PeerEndpointTransport,
 }
 
 impl StartSso {
@@ -60,7 +61,20 @@ impl StartSso {
             requested_authn_context: None,
             require_exact_authn_context: false,
             extensions: Vec::new(),
+            transport: PeerEndpointTransport::default(),
         }
+    }
+
+    /// Refuse to send the AuthnRequest to an `http` endpoint.
+    ///
+    /// By default the request goes to the identity provider's first
+    /// `SingleSignOnService` for the binding with an `https` `Location`, and
+    /// to the first one when none is `https`. With this option,
+    /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
+    /// returns an error instead of using an `http` endpoint.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
+        self
     }
 
     /// Set the expected SAML Response binding.
@@ -363,13 +377,6 @@ impl<Delivery> RespondSso<Delivery> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum PeerEndpointTransport {
-    #[default]
-    RequireHttps,
-    AllowHttp,
-}
-
 /// Options for issuing a signed LogoutRequest. A service provider must
 /// include at least one session index. A session authority includes an expiration.
 #[derive(Debug, Clone)]
@@ -407,8 +414,8 @@ impl StartSlo {
     /// The request carries an XML signature. A service provider includes at
     /// least one `SessionIndex`.
     /// The request carries no RelayState, so a present
-    /// [`Self::relay_state`] is rejected. The `https` check and
-    /// [`Self::allow_http`] apply only to the browser bindings.
+    /// [`Self::relay_state`] is rejected. The `https` endpoint preference and
+    /// [`Self::require_https`] apply only to the browser bindings.
     ///
     /// POST [`Outbound::soap_request`](crate::Outbound::soap_request) with the
     /// deployment's HTTP client, then pass the SOAP response body to
@@ -479,16 +486,15 @@ impl StartSlo {
         self
     }
 
-    /// Allow a session participant to deliver this LogoutRequest to an `http`
-    /// endpoint.
+    /// Refuse to deliver this LogoutRequest to an `http` endpoint.
     ///
-    /// A browser request then goes to the peer's first `SingleLogoutService`
-    /// for the binding, even when a later one is `https`. This relaxes the Single
-    /// Logout recommendation to protect the HTTP exchange with TLS. It does
-    /// not remove `SessionIndex`, the request signature, or session-authority
-    /// `NotOnOrAfter`.
-    pub fn allow_http(mut self) -> Self {
-        self.transport = PeerEndpointTransport::AllowHttp;
+    /// By default a browser request goes to the peer's first
+    /// `SingleLogoutService` for the binding with an `https` `Location`, and
+    /// to the first one when none is `https`. With this option, `start_slo`
+    /// returns an error instead of using an `http` endpoint. It has no effect
+    /// over SOAP.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
         self
     }
 
@@ -557,15 +563,15 @@ impl RespondSlo {
         self
     }
 
-    /// Allow a service provider to deliver this LogoutResponse to an `http`
-    /// endpoint.
+    /// Refuse to deliver this LogoutResponse to an `http` endpoint.
     ///
-    /// A browser response then goes to the peer's first `SingleLogoutService`
-    /// for the binding, even when a later one is `https`. This relaxes the Single
-    /// Logout recommendation to protect that HTTP exchange with TLS. The
-    /// response remains signed.
-    pub fn allow_http(mut self) -> Self {
-        self.transport = PeerEndpointTransport::AllowHttp;
+    /// By default a browser response goes to the peer's first
+    /// `SingleLogoutService` for the binding whose response URL is `https`,
+    /// and to the first one when none is `https`. With this option,
+    /// `respond_slo` and `respond_slo_refusal` return an error instead of
+    /// using an `http` endpoint. It has no effect over SOAP.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
         self
     }
 
@@ -579,8 +585,8 @@ impl RespondSlo {
 /// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)
 /// sends the request over SOAP, and `start_name_id_management_redirect` sends
 /// it over HTTP-Redirect. Over HTTP-Redirect the request is always signed and
-/// goes to an `https` peer `ManageNameIDService` unless [`Self::allow_http`]
-/// is selected.
+/// goes to the first peer `ManageNameIDService` with an `https` `Location`,
+/// or to the first one when none is `https`.
 #[derive(Debug, Clone, Default)]
 pub struct StartNameIdManagement {
     pub(super) relay_state: Option<RelayState>,
@@ -590,7 +596,7 @@ pub struct StartNameIdManagement {
 
 impl StartNameIdManagement {
     /// Start with no RelayState, plaintext identifiers, and an `https` peer
-    /// endpoint.
+    /// endpoint when the peer publishes one.
     pub fn new() -> Self {
         Self::default()
     }
@@ -629,13 +635,14 @@ impl StartNameIdManagement {
         self
     }
 
-    /// Allow delivery over HTTP-Redirect to an `http` `ManageNameIDService`.
+    /// Refuse to deliver the request over HTTP-Redirect to an `http`
+    /// `ManageNameIDService`.
     ///
-    /// This relaxes the recommendation to protect the HTTP exchange with TLS.
-    /// The request stays signed. It has no effect over SOAP, where the
+    /// The start operation then returns an error when no peer endpoint for
+    /// the binding is `https`. It has no effect over SOAP, where the
     /// deployment sends the request itself.
-    pub fn allow_http(mut self) -> Self {
-        self.transport = PeerEndpointTransport::AllowHttp;
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
         self
     }
 
@@ -647,26 +654,28 @@ impl StartNameIdManagement {
 /// Options for reading a `<ManageNameIDRequest>` over HTTP-Redirect.
 ///
 /// A request that the provider answers without processing it, see
-/// [`crate::NameIdManagementRefusal`], gets a signed response to an `https`
-/// peer `ManageNameIDService` unless [`Self::allow_http`] is selected.
+/// [`crate::NameIdManagementRefusal`], gets a signed response at the first peer
+/// `ManageNameIDService` whose response URL is `https`, or at the first one
+/// when none is `https`.
 #[derive(Debug, Clone, Default)]
 pub struct ReceiveNameIdManagement {
     transport: PeerEndpointTransport,
 }
 
 impl ReceiveNameIdManagement {
-    /// Answer a refused request at an `https` peer endpoint only.
+    /// Answer a refused request at an `https` peer endpoint when the peer
+    /// publishes one.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Allow the response to a refused request to go to an `http`
+    /// Refuse to send the response to a refused request to an `http`
     /// `ManageNameIDService`.
     ///
-    /// This relaxes the recommendation to protect the HTTP exchange with TLS.
-    /// The response stays signed.
-    pub fn allow_http(mut self) -> Self {
-        self.transport = PeerEndpointTransport::AllowHttp;
+    /// Reading the request then returns an error, in place of the refusal,
+    /// when no peer endpoint for the binding is `https`.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
         self
     }
 
@@ -678,25 +687,25 @@ impl ReceiveNameIdManagement {
 /// Options for answering a `<ManageNameIDRequest>` over HTTP-Redirect.
 ///
 /// The response is always signed, carries the exact RelayState received with
-/// the request, and goes to an `https` peer `ManageNameIDService` unless
-/// [`Self::allow_http`] is selected.
+/// the request, and goes to the first peer `ManageNameIDService` whose response
+/// URL is `https`, or to the first one when none is `https`.
 #[derive(Debug, Clone, Default)]
 pub struct RespondNameIdManagement {
     transport: PeerEndpointTransport,
 }
 
 impl RespondNameIdManagement {
-    /// Answer at an `https` peer endpoint only.
+    /// Answer at an `https` peer endpoint when the peer publishes one.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Allow delivery to an `http` `ManageNameIDService`.
+    /// Refuse to deliver the response to an `http` `ManageNameIDService`.
     ///
-    /// This relaxes the recommendation to protect the HTTP exchange with TLS.
-    /// The response stays signed.
-    pub fn allow_http(mut self) -> Self {
-        self.transport = PeerEndpointTransport::AllowHttp;
+    /// Responding then returns an error when no peer endpoint for the
+    /// binding is `https`.
+    pub fn require_https(mut self) -> Self {
+        self.transport = PeerEndpointTransport::RequireHttps;
         self
     }
 

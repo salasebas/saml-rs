@@ -7,7 +7,8 @@ use crate::entity::{generate_id, EntitySetting};
 use crate::flow::MessageAuthentication;
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
-    MessageId, NameId, Received, RelayState, ReplayKey, SamlValidationContext, Status,
+    choose_peer_endpoint, MessageId, NameId, PeerEndpointTransport, Received, RelayState,
+    ReplayKey, SamlValidationContext, Status,
 };
 use crate::name_id_management::redirect::{
     create_request, create_response, parse_request, parse_response, request_from_flow,
@@ -20,10 +21,7 @@ use crate::name_id_management::{
 };
 use std::time::SystemTime;
 
-use super::super::options::PeerEndpointTransport;
-use super::super::peer::{
-    ensure_entity_id, ensure_relay_state, peer_endpoint_for_transport, relay_state_from_input, Peer,
-};
+use super::super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input, Peer};
 use super::super::{
     IdentityProvider, ReceiveNameIdManagement, RespondNameIdManagement, SamlError, ServiceProvider,
     StartNameIdManagement,
@@ -51,8 +49,8 @@ impl ServiceProvider {
     /// and `entity` checks the identity provider applies.
     ///
     /// The request goes to the identity provider's first HTTP-Redirect
-    /// `ManageNameIDService` with an `https` `Location`. With
-    /// [`StartNameIdManagement::allow_http`], it goes to the first one.
+    /// `ManageNameIDService` with an `https` `Location`, or to the first one
+    /// when none is `https`.
     ///
     /// Store [`Started::pending`] and redirect the browser to
     /// [`Started::outbound`]. [`Self::finish_name_id_management_redirect`]
@@ -64,15 +62,15 @@ impl ServiceProvider {
     /// the identity provider publishes no HTTP-Redirect `ManageNameIDService`.
     /// Returns [`SamlError::ProtocolProfile`] for a transient identifier.
     /// When no identity-provider endpoint is `https` and
-    /// [`StartNameIdManagement::allow_http`] is not selected, the first
+    /// [`StartNameIdManagement::require_https`] is selected, the first
     /// endpoint decides the error: [`SamlError::ProtocolProfile`] for a
     /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
     /// a URL.
     /// Returns [`SamlError::Invalid`] when the NameID format is not an
     /// absolute URI reference, when the `name_id` value, `NameQualifier`,
     /// `SPNameQualifier`, or `SPProvidedID`, or a [`NameIdChange::NewId`]
-    /// value, is empty or made only of XML whitespace, or when `allow_http` is
-    /// selected and the first endpoint is not an `http` or `https` URL. With
+    /// value, is empty or made only of XML whitespace, or when no endpoint is
+    /// `https` and the first is not an `http` or `https` URL. With
     /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`](crate::IdentifierEncryptionPolicy::EncryptIdentifiers),
     /// returns [`SamlError::MissingMetadata`] when the identity provider role
     /// that publishes the receiving `ManageNameIDService` has no encryption
@@ -188,8 +186,8 @@ impl ServiceProvider {
     ///
     /// The response goes to the first of the identity provider's
     /// HTTP-Redirect `ManageNameIDService` endpoints whose `ResponseLocation`,
-    /// or `Location` when it has none, is `https`. With
-    /// [`RespondNameIdManagement::allow_http`], it goes to the first one.
+    /// or `Location` when it has none, is `https`, or to the first one when
+    /// none is `https`.
     ///
     /// The caller's duties after the exchange, such as which identifier to
     /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
@@ -202,12 +200,11 @@ impl ServiceProvider {
     /// the identity provider publishes no HTTP-Redirect `ManageNameIDService`,
     /// the signing key is missing, or no crypto provider is enabled. When none
     /// of its endpoints is `https` and
-    /// [`RespondNameIdManagement::allow_http`] is not selected, the first
+    /// [`RespondNameIdManagement::require_https`] is selected, the first
     /// endpoint decides the error: [`SamlError::ProtocolProfile`] for a
     /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
-    /// a URL. With
-    /// `allow_http`, returns [`SamlError::Invalid`] when the first endpoint is
-    /// not an `http` or `https` URL. Returns [`SamlError::Invalid`] when
+    /// a URL. Without it, returns [`SamlError::Invalid`] when no endpoint is
+    /// `https` and the first is not an `http` or `https` URL. Returns [`SamlError::Invalid`] when
     /// `status` has a subordinate code that is not an absolute URI, such as a
     /// relative code read from a peer's response, or when the request `ID` is
     /// not an `xs:NCName`, because the response cannot name it in
@@ -301,8 +298,8 @@ impl IdentityProvider {
     /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
     ///
     /// The request goes to the service provider's first HTTP-Redirect
-    /// `ManageNameIDService` with an `https` `Location`. With
-    /// [`StartNameIdManagement::allow_http`], it goes to the first one.
+    /// `ManageNameIDService` with an `https` `Location`, or to the first one
+    /// when none is `https`.
     ///
     /// # Errors
     ///
@@ -310,7 +307,7 @@ impl IdentityProvider {
     /// the service provider publishes no HTTP-Redirect `ManageNameIDService`.
     /// Returns [`SamlError::ProtocolProfile`] for a transient identifier.
     /// When no service-provider endpoint is `https` and
-    /// [`StartNameIdManagement::allow_http`] is not selected, the first
+    /// [`StartNameIdManagement::require_https`] is selected, the first
     /// endpoint decides the error: [`SamlError::ProtocolProfile`] for a
     /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
     /// a URL.
@@ -319,8 +316,8 @@ impl IdentityProvider {
     /// longer than 256 characters, an `entity` value or new value is not an
     /// absolute URI reference of at most 1024 characters with collapsed
     /// whitespace, an `entity` `name_id` has a qualifier, the NameID format is
-    /// not an absolute URI reference, or `allow_http` is selected and the first
-    /// endpoint is not an `http` or `https` URL.
+    /// not an absolute URI reference, or no endpoint is `https` and the first
+    /// is not an `http` or `https` URL.
     /// With
     /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`](crate::IdentifierEncryptionPolicy::EncryptIdentifiers),
     /// returns [`SamlError::MissingMetadata`] when the service provider role
@@ -735,8 +732,9 @@ fn peer_destination(
     let endpoints = peer
         .metadata
         .manage_name_id_services(Binding::from(NameIdManagementBinding::Redirect), direction);
-    peer_endpoint_for_transport(
+    choose_peer_endpoint(
         endpoints,
+        |endpoint| endpoint.location.as_str(),
         transport,
         "name identifier management",
         "ManageNameIDService",

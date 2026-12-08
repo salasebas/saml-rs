@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use axum_sp::{Config, IdpLogoutTransport};
+use axum_sp::Config;
 use saml_rs::{CertificatePem, InMemoryReplayCache, PrivateKeyPem, X509Credential};
 use url::Url;
 
@@ -27,13 +27,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         max_session_lifetime: Duration::from_secs(
             setting("SESSION_MAX_LIFETIME_SECONDS", "28800")?.parse()?,
         ),
-        idp_logout_transport: match setting("IDP_LOGOUT_ALLOW_HTTP", "true")?.as_str() {
-            "true" => IdpLogoutTransport::AllowHttp,
-            "false" => IdpLogoutTransport::HttpsOnly,
-            other => {
-                return Err(format!("IDP_LOGOUT_ALLOW_HTTP is {other:?}, not true or false").into())
-            }
-        },
     };
     let listen_address = setting("LISTEN_ADDRESS", "127.0.0.1:3000")?;
 

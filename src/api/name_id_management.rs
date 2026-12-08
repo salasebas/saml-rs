@@ -36,7 +36,7 @@ impl IdentityProvider {
     /// The default, [`IdentifierEncryptionPolicy::PlaintextIdentifiers`](crate::IdentifierEncryptionPolicy::PlaintextIdentifiers),
     /// sends `NameID` and `NewID`. A SOAP request carries no RelayState, so
     /// [`StartNameIdManagement::relay_state`] must stay unset.
-    /// [`StartNameIdManagement::allow_http`] has no effect here: the
+    /// [`StartNameIdManagement::require_https`] has no effect here: the
     /// deployment sends the request and chooses its transport.
     ///
     /// To end the principal's sessions before [`NameIdChange::Terminate`],

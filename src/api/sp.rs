@@ -172,7 +172,11 @@ impl ServiceProvider {
     /// # Errors
     ///
     /// Returns [`SamlError::MissingMetadata`] when the identity provider
-    /// publishes no `SingleSignOnService` for the binding.
+    /// publishes no `SingleSignOnService` for the binding. When none for the
+    /// binding is `https` and [`StartSso::require_https`] is selected, the
+    /// first endpoint decides the error: [`SamlError::ProtocolProfile`] for a
+    /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
+    /// a URL.
     /// Returns [`SamlError`] when relay state is invalid, the IdP metadata
     /// cannot be parsed or trusted, the requested ACS is missing or conflicts
     /// with the selected binding, a requested authentication reference is not an absolute URI,
@@ -257,6 +261,7 @@ impl ServiceProvider {
             force_authn: options.force_authn.map(ForceAuthn::as_bool),
             assertion_consumer_service_index: options.acs_index,
             response_binding: Some(Binding::from(response_binding)),
+            endpoint_transport: options.transport,
         };
         let context = self.engine().create_typed_login_request(
             peer_idp,

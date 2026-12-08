@@ -86,12 +86,11 @@ Environment variables override the defaults, which match the committed realm.
 | `SP_CERTIFICATE_FILE` | `keys/sp-cert.pem` |
 | `SP_PRIVATE_KEY_FILE` | `keys/sp-key.pem` |
 | `SESSION_MAX_LIFETIME_SECONDS` | `28800` |
-| `IDP_LOGOUT_ALLOW_HTTP` | `true` |
 
 The service provider reads the IdP metadata file as trusted, without a
-signature. Load it only from a file you control. `IDP_LOGOUT_ALLOW_HTTP=true`
-lets logout reach the `http` Keycloak endpoint. Set it to `false` for an IdP
-that serves `https`.
+signature. Load it only from a file you control. Logout goes to the IdP's
+first `https` `SingleLogoutService`, or to the local Keycloak's `http` one when
+the IdP publishes no `https` endpoint.
 
 The keys in `keys/` and in `keycloak/realm.json` are for this example only.
 Anyone can read them, so never use them anywhere else. If you change the realm

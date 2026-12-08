@@ -718,7 +718,8 @@ fn a_replayed_or_stale_request_is_rejected_before_its_identifier_is_decrypted() 
 }
 
 #[test]
-fn the_answer_to_a_refused_request_goes_to_an_http_endpoint_only_when_allowed() -> TestResult {
+fn the_answer_to_a_refused_request_goes_to_an_http_only_endpoint_unless_https_is_required(
+) -> TestResult {
     let sp = sp()?;
     let idp = idp()?;
     let http_idp_peer = idp_descriptor_from(
@@ -737,7 +738,7 @@ fn the_answer_to_a_refused_request_goes_to_an_http_endpoint_only_when_allowed() 
     match sp.receive_name_id_management_redirect(
         &http_idp_peer,
         input()?,
-        ReceiveNameIdManagement::new(),
+        ReceiveNameIdManagement::new().require_https(),
         validation(),
     ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
@@ -747,7 +748,7 @@ fn the_answer_to_a_refused_request_goes_to_an_http_endpoint_only_when_allowed() 
     let NameIdManagementReceipt::Refused(refused) = sp.receive_name_id_management_redirect(
         &http_idp_peer,
         input()?,
-        ReceiveNameIdManagement::new().allow_http(),
+        ReceiveNameIdManagement::new(),
         validation(),
     )?
     else {

@@ -6,12 +6,11 @@ use crate::browser::{
 use crate::config::{EntityId, HmacSecret, IdpDescriptor, SpDescriptor};
 use crate::constants::{url_params, Binding};
 use crate::idp;
-use crate::metadata::{DefaultMarking, Metadata, RoleLocation};
+use crate::metadata::{DefaultMarking, Metadata};
 use crate::model::RelayState;
 use crate::sp;
 use std::time::SystemTime;
 
-use super::options::PeerEndpointTransport;
 use super::SamlError;
 
 pub(super) fn idp_engine_at(
@@ -146,40 +145,6 @@ pub(super) fn ensure_entity_id(expected: &EntityId, actual: &EntityId) -> Result
         expected.as_str(),
         Some(actual.as_str()),
     ))
-}
-
-pub(super) fn peer_endpoint_for_transport(
-    endpoints: Vec<RoleLocation>,
-    transport: PeerEndpointTransport,
-    profile: &str,
-    service: &str,
-) -> Result<RoleLocation, SamlError> {
-    let mut first_error = None;
-    for endpoint in endpoints {
-        match transport {
-            PeerEndpointTransport::AllowHttp => return Ok(endpoint),
-            PeerEndpointTransport::RequireHttps => {
-                match ensure_https_endpoint(&endpoint.location, profile, service) {
-                    Ok(()) => return Ok(endpoint),
-                    Err(error) => {
-                        first_error.get_or_insert(error);
-                    }
-                }
-            }
-        }
-    }
-    Err(first_error.unwrap_or_else(|| SamlError::MissingMetadata(service.into())))
-}
-
-fn ensure_https_endpoint(endpoint: &str, profile: &str, service: &str) -> Result<(), SamlError> {
-    let url = url::Url::parse(endpoint)
-        .map_err(|error| SamlError::Invalid(format!("{service} location is not a URL: {error}")))?;
-    if url.scheme() == "https" {
-        return Ok(());
-    }
-    Err(SamlError::ProtocolProfile(format!(
-        "{profile} sends the user agent to an https {service} unless allow_http is selected"
-    )))
 }
 
 pub(super) fn ensure_sso_response_binding(

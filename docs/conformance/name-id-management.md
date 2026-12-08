@@ -139,7 +139,6 @@ Code: `src/config/descriptors.rs`, `src/config/builders.rs`, `src/metadata/gener
 | --- | --- | --- | --- |
 | Publish a `ManageNameIDService` for each configured endpoint: SOAP and HTTP-Redirect at the identity provider, and HTTP-Redirect at the service provider | Optional | Metadata §2.4.2 | `IdpConfigBuilder::manage_name_id_service`, `SpConfigBuilder::manage_name_id_redirect_service` |
 | Address the peer by its role descriptor: the `Binding` and `Location` of a `ManageNameIDService` for a request, and its `ResponseLocation`, else `Location`, for an HTTP-Redirect response | Optional | Profiles §4.5.3.1, §4.5.3.2, Metadata §2.2.2, E41 | Always |
-| On HTTP-Redirect, send a request or a response only to an `https` peer endpoint | Recommended | Profiles §4.5.3.1, §4.5.3.2 | `StartNameIdManagement::allow_http`, `RespondNameIdManagement::allow_http`, `ReceiveNameIdManagement::allow_http` for a refusal |
 
 [Metadata generation](metadata-and-replay.md#roles-endpoints-and-keys) writes
 `ManageNameIDService` in schema order, after `SingleLogoutService` and before
@@ -328,7 +327,8 @@ Code: `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Neither send nor accept the protocol on a binding without a published `ManageNameIDService` for it | Table 2 prohibits the protocol for IdP Lite and SP Lite, and only the endpoint tells a full configuration from a Lite one. | Conformance Table 2 | `IdpConfigBuilder::manage_name_id_service`, `SpConfigBuilder::manage_name_id_redirect_service` |
-| On HTTP-Redirect, send a request to the peer's first `ManageNameIDService` whose `Location` is `https`, and a response to the first whose response endpoint is `https`, or to the first one under `allow_http` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.5.3.1, §4.5.3.2 | `StartNameIdManagement::allow_http`, `RespondNameIdManagement::allow_http`, `ReceiveNameIdManagement::allow_http` for a refusal |
+| On HTTP-Redirect, send a request to the peer's first `ManageNameIDService` whose `Location` is `https`, and a response to the first whose response endpoint is `https` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.5.3.1, §4.5.3.2 | Always |
+| On HTTP-Redirect, when no peer `ManageNameIDService` has an `https` URL, send to the first one, even an `http` one | The exchange keeps working with a peer that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS, as for the [`AuthnRequest`](web-browser-sso-generation.md#library-policies). | Profiles §4.5.3.1, §4.5.3.2 | `StartNameIdManagement::require_https`, `RespondNameIdManagement::require_https`, `ReceiveNameIdManagement::require_https` for a refusal |
 | Reject a supplied receiving URL that this provider does not publish as a `ManageNameIDService` for the binding and direction | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 | Without a supplied URL, reject several published `ManageNameIDService` locations for the binding and direction when a `Destination` is compared. A SOAP request without `Destination` needs no unique local endpoint | The library is not told which endpoint received the message, and accepting any published one would not check the location that received it. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 
@@ -371,7 +371,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | Require the verified signature to reference the request's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the request it reads. | Core §5.4.2 | Always |
 | Allow enveloped signature and canonicalization transforms | A signature must cover the entire request. | Core §5.4.4 | Always |
 | Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.1 | Always |
-| Refuse an `Issuer` whose `Format` is neither omitted nor `entity` | Reason not recorded. | Profiles §4.5.4.1 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The caller binds the authenticated `SoapChannel` to the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
@@ -420,7 +420,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`
 | Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3, §3.2.2 | Always |
 | Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Require an `Issuer` equal to the service provider | The requester attributes the response to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.2 | Always |
-| Refuse an `Issuer` whose `Format` is neither omitted nor `entity` | Reason not recorded. | Profiles §4.5.4.2 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start authenticates the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
 | Accept a present `Destination` without comparing it | [Artifact resolution](artifact-resolution.md#service-provider-acceptance) gives the reason and the reading of Core §3.2.2 for a SOAP reply. | Core §3.2.2, Bindings §3.2 | Always |
 | Require the mutually authenticated, integrity-protected `SoapChannel` attested at start, for a signed response as well | The crate sends the request unsigned, so the channel must authenticate the identity provider to the service provider under Profiles §4.5.4.1, and `SoapChannel` can attest that only as mutual authentication. | Profiles §4.5.4.1, §4.5.4.2 | `SoapChannel` |
 | Verify a response signature with the SP's signing keys captured at start, or its HMAC secret | The caller binds the response to the authenticated peer and its pending SOAP exchange. | Profiles §4.5.4.2 | SP metadata or HMAC secret |
@@ -474,6 +474,7 @@ that sent or received the request.
 | Receiver, after `Terminate`: carry out later operations for that sender about the principal, such as a later `AuthnRequest`, as if no previous state existed | Recommended | Core §3.6.3, E14 |
 | Receiver, after `Terminate`: keep the principal's active sessions. A receiving identity provider also keeps the principal's sessions with other service providers | Recommended | E8 |
 | Requester: reveal as little as possible in `StartNameIdManagement::relay_state`, unless the deployment needs no privacy | Recommended | Profiles §4.5.3.1 |
+| Make the HTTP exchanges that carry an HTTP-Redirect request or response over TLS: publish `https` `ManageNameIDService` locations, and serve the redirect over `https` | Recommended | Profiles §4.5.3.1, §4.5.3.2 |
 
 Core §3.6.1 and §3.6.3, as E12 and E55 change them, state without an RFC 2119
 keyword that an identity provider's `NewID` becomes the `NameID` content of its

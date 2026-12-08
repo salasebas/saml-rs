@@ -20,3 +20,7 @@ uses.
 No option restores the first endpoint. If the request must reach the `http`
 endpoint, the identity provider metadata must stop publishing an `https`
 endpoint for that binding.
+
+`StartSso::require_https()` makes `start_sso` return
+`SamlError::ProtocolProfile` instead of sending the request to an `http`
+endpoint when no `SingleSignOnService` for the binding is `https`.

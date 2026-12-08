@@ -954,13 +954,6 @@ fn a_request_the_service_provider_did_not_issue_is_rejected() -> TestResult {
         assert!(matches!(received, Err(SamlError::IssuerMismatch { .. })));
     }
 
-    let non_entity = format!(
-        r#"<saml:Issuer Format="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">{SP_ENTITY_ID}</saml:Issuer>"#
-    );
-    let envelope = sp_request_with(&version, &non_entity, &content)?;
-    let received = idp.receive_name_id_management(&sp, &envelope, authenticated(), validation());
-    assert!(matches!(received, Err(SamlError::ProtocolProfile(_))));
-
     let other_sp = service_provider(OTHER_ENTITY_ID, &[(SOAP_BINDING, SP_NIM_URL)])?;
     let request = received_request(idp.receive_name_id_management(
         &sp,
@@ -970,6 +963,47 @@ fn a_request_the_service_provider_did_not_issue_is_rejected() -> TestResult {
     )?)?;
     let answered = idp.respond_name_id_management(&other_sp, &request, &Status::success());
     assert!(matches!(answered, Err(SamlError::IssuerMismatch { .. })));
+    Ok(())
+}
+
+#[test]
+fn an_issuer_is_compared_by_its_value_whatever_its_format() -> TestResult {
+    const UNSPECIFIED: &str = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified";
+    let idp = identity_provider(Some(IDP_NIM_URL))?;
+    let sp = soap_service_provider()?;
+    let issuer = format!(r#"<saml:Issuer Format="{UNSPECIFIED}">{SP_ENTITY_ID}</saml:Issuer>"#);
+
+    let envelope = sp_request_with(
+        &format!(r#"Version="2.0" Destination="{IDP_NIM_URL}""#),
+        &issuer,
+        &format!("{}<samlp:Terminate/>", current_name_id_xml()),
+    )?;
+    let request = received_request(idp.receive_name_id_management(
+        &sp,
+        &envelope,
+        authenticated(),
+        validation(),
+    )?)?;
+    assert_eq!(request.message().issuer().as_str(), SP_ENTITY_ID);
+
+    let started = idp.start_name_id_management(
+        &sp,
+        &NameId::persistent("current-value")?,
+        &NameIdChange::Terminate,
+        StartNameIdManagement::new(),
+        authenticated(),
+    )?;
+    let request_id = attribute(&body(started.request().envelope())?, "ID")
+        .ok_or("request ID is missing")?
+        .to_string();
+    let response = sp_response(&request_id, SP_ENTITY_ID, &success_status())?;
+    let formatted = response.replacen(
+        "<saml:Issuer>",
+        &format!(r#"<saml:Issuer Format="{UNSPECIFIED}">"#),
+        1,
+    );
+    assert_ne!(formatted, response);
+    started.finish(&formatted)?;
     Ok(())
 }
 

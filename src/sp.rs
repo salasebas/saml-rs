@@ -10,7 +10,9 @@ use crate::flow::{
 };
 use crate::idp;
 use crate::metadata::{generate_sp_metadata, SpMetadata, SpMetadataInput};
-use crate::model::{validate_name_id_format, ClockSkew};
+use crate::model::{
+    choose_peer_endpoint, validate_name_id_format, ClockSkew, PeerEndpointTransport,
+};
 use std::time::SystemTime;
 
 mod authn_request;
@@ -31,6 +33,7 @@ pub struct LoginRequestOptions<'a> {
     pub force_authn: Option<bool>,
     pub assertion_consumer_service_index: Option<u16>,
     pub response_binding: Option<Binding>,
+    pub endpoint_transport: PeerEndpointTransport,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -69,18 +72,6 @@ impl<'a> LoginResponseParseOptions<'a> {
         self.expected_recipient = Some(expected_recipient);
         self
     }
-}
-
-fn https_preferred_location(locations: Vec<String>) -> Result<String, SamlError> {
-    let first_https = locations.iter().position(|location| is_https(location));
-    locations
-        .into_iter()
-        .nth(first_https.unwrap_or(0))
-        .ok_or_else(|| SamlError::MissingMetadata("SingleSignOnService".into()))
-}
-
-fn is_https(location: &str) -> bool {
-    url::Url::parse(location).is_ok_and(|url| url.scheme() == "https")
 }
 
 impl Engine {
@@ -142,8 +133,13 @@ impl Engine {
         if idp_wants_signature && !signs {
             return Err(SamlError::AuthnRequestSigningRequired);
         }
-        let destination =
-            https_preferred_location(idp.metadata.single_sign_on_service_locations(binding))?;
+        let destination = choose_peer_endpoint(
+            idp.metadata.single_sign_on_service_locations(binding),
+            String::as_str,
+            options.endpoint_transport,
+            "Web Browser SSO",
+            "SingleSignOnService",
+        )?;
         let uses_acs_index = options.assertion_consumer_service_index.is_some();
         let response_binding = options.response_binding.unwrap_or(Binding::Post);
         let acs_url = if uses_acs_index {
