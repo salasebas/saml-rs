@@ -39,9 +39,10 @@ pub(crate) fn later_request_version(
 /// `ForceAuthn` on an `<AuthnRequest>` (Core §3.4.1).
 ///
 /// [`Self::Required`] is `true`. [`Self::NotRequired`] is `false`. Omission
-/// leaves [`AuthnRequest::force_authn`] as `None`. When this and [`IsPassive`]
-/// are both required, do not freshly authenticate the presenter unless
-/// `IsPassive` can be met.
+/// leaves [`AuthnRequest::force_authn`] as `None`. When `ForceAuthn` is
+/// required, authenticate the presenter again instead of reusing an identity
+/// provider session. When this and [`IsPassive`] are both required, do not
+/// freshly authenticate the presenter unless `IsPassive` can be met.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForceAuthn {
     /// `ForceAuthn="true"`.
@@ -72,6 +73,11 @@ impl ForceAuthn {
 /// [`Self::Required`] is `true`: do not take visible control of the user
 /// interface. [`Self::NotRequired`] is `false`. Omission leaves
 /// [`AuthnRequest::passive`] as `None`.
+///
+/// A reused session or an authentication method without user interaction can
+/// meet it. When neither can, answer with [`crate::SsoOutcome::Failure`] and
+/// [`crate::Status::responder`], optionally with the subordinate
+/// [`crate::constants::status_code::NO_PASSIVE`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IsPassive {
     /// `IsPassive="true"`.
