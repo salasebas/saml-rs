@@ -2637,17 +2637,6 @@ fn typed_finish_sso_verifies_a_simplesign_error_without_a_detached_signature_as_
         SsoOutcome::Failure(auth_failed_status()?),
         RespondSso::simple_sign(),
     )?;
-    let finish = |xml: &str| {
-        exchange.sp.finish_sso(
-            &exchange.idp_descriptor,
-            &exchange.pending,
-            Inbound::simple_sign(vec![FormField::new(
-                "SAMLResponse",
-                STANDARD.encode(xml.as_bytes()),
-            )]),
-            validation(),
-        )
-    };
     let xml_signed = sign_saml_xml(
         &response_xml_from_fields(&exchange.response_fields)?,
         true,
@@ -2658,19 +2647,48 @@ fn typed_finish_sso_verifies_a_simplesign_error_without_a_detached_signature_as_
         None,
     )?;
 
-    match finish(&xml_signed) {
-        Err(SamlError::StatusNotSuccess { status, .. }) => {
-            assert_eq!(status, auth_failed_status()?);
+    for kept in [&["SAMLResponse"][..], &["SAMLResponse", "SigAlg"]] {
+        let fields: Vec<FormField> = exchange
+            .response_fields
+            .iter()
+            .filter(|field| kept.contains(&field.name()))
+            .cloned()
+            .collect();
+        let finish = |xml: &str| -> Result<_, Box<dyn std::error::Error>> {
+            Ok(exchange.sp.finish_sso(
+                &exchange.idp_descriptor,
+                &exchange.pending,
+                Inbound::simple_sign(response_fields_with_xml(fields.clone(), xml)?),
+                validation(),
+            ))
+        };
+
+        match finish(&xml_signed)? {
+            Err(SamlError::StatusNotSuccess { status, .. }) => {
+                assert_eq!(status, auth_failed_status()?, "{kept:?}");
+            }
+            other => {
+                return Err(
+                    format!("expected StatusNotSuccess with {kept:?}, got {other:?}").into(),
+                );
+            }
         }
-        other => return Err(format!("expected StatusNotSuccess, got {other:?}").into()),
-    }
-    match finish(&corrupt_signature_value(&xml_signed)?) {
-        Err(SamlError::SignatureVerification { reason }) => {
-            assert_eq!(reason, SignatureVerificationReason::XmlSignature);
-            Ok(())
+        match finish(&corrupt_signature_value(&xml_signed)?)? {
+            Err(SamlError::SignatureVerification { reason }) => {
+                assert_eq!(
+                    reason,
+                    SignatureVerificationReason::XmlSignature,
+                    "{kept:?}"
+                );
+            }
+            other => {
+                return Err(
+                    format!("expected SignatureVerification with {kept:?}, got {other:?}").into(),
+                );
+            }
         }
-        other => Err(format!("expected SignatureVerification, got {other:?}").into()),
     }
+    Ok(())
 }
 
 #[test]
