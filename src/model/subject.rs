@@ -185,7 +185,10 @@ impl NameId {
     /// derived from the principal. Each call returns a different value: store
     /// it for that principal and service provider, and pass the stored value
     /// to [`Self::persistent`] on later responses. Do not issue it for another
-    /// principal.
+    /// principal. When several processes can handle the first sign-in of the
+    /// same principal at the same service provider, store the value under a
+    /// uniqueness constraint on that pair and issue the stored value, so the
+    /// service provider receives one identifier.
     pub fn generate_persistent() -> Self {
         Self::new(generate_id()).with_format(NameIdFormat::Persistent)
     }

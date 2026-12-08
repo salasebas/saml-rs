@@ -368,7 +368,8 @@ The crate has no identifier store or log.
 | Duty | Level | Section |
 | --- | --- | --- |
 | Give the provider an entity identifier that is a URL containing its own domain name. `SpConfig::builder` and `IdpConfig::builder` accept any absolute URI, such as a URN, and check no domain | Recommended | Core §8.3.6 |
-| Identity provider: assign a persistent value to one principal only, and store it so later responses reuse it through `NameId::persistent` | Mandatory | Core §8.3.7, E78 |
+| Identity provider: assign a persistent value to one principal only, and never to another | Mandatory | Core §8.3.7, E78 |
+| Identity provider: store a value from `NameId::generate_persistent` and reuse it through `NameId::persistent`, or derive the value with a keyed function from a principal identifier that is never reassigned and from the service provider or affiliation | Optional | E86 |
 | Identity provider and service provider: keep a persistent value out of clear text shared with providers other than those that established it, and out of log files without appropriate controls | Mandatory | Core §8.3.7 |
 | Identity provider: do not use the persistent format for values that are not opaque | Mandatory | Core §8.3.7 |
 | Identity provider: generate a transient value passed to `NameId::new` under the Core §1.3.4 rules, as `NameId::generate_transient` does | Mandatory | Core §8.3.8, §1.3.4 |

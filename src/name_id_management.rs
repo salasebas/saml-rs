@@ -72,6 +72,14 @@ impl ManageNameIdRequest {
     }
 
     /// The identifier as both providers currently know it.
+    ///
+    /// A saml-rs requester writes both qualifiers of a persistent identifier,
+    /// which the assertion that established it can omit. Another requester
+    /// can omit a qualifier equal to its `Issuer`. Look the identifier up by
+    /// [`Self::issuer`], the value, `NameQualifier`, and `SPNameQualifier`,
+    /// reading an absent `NameQualifier` as the identity provider's entity ID
+    /// and an absent `SPNameQualifier` as the service provider's. Ignore
+    /// `SPProvidedID`, and do not compare it with a stored `NameId` using `==`.
     pub fn name_id(&self) -> &NameId {
         &self.name_id
     }
