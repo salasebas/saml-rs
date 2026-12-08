@@ -12,8 +12,8 @@ use crate::logout::{
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
     choose_peer_endpoint, IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse,
-    LogoutSubject, PeerEndpointTransport, Received, RefusedLogoutRequest, RelayState, ReplayKey,
-    SamlInstant, SamlValidationContext, SessionIndex, Status,
+    LogoutSubject, MessageId, PeerEndpointTransport, Received, RefusedLogoutRequest, RelayState,
+    ReplayKey, SamlInstant, SamlValidationContext, SessionIndex, Status,
 };
 use crate::xml::fields;
 use crate::xml::protocol_element::parse_saml_with_limits;
@@ -157,16 +157,21 @@ impl ServiceProvider {
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, IdP metadata cannot be parsed,
-    /// XML parsing or signature/trust validation fails, required
-    /// `IssueInstant` or optional `NotOnOrAfter` is not conformant,
-    /// `NotOnOrAfter` has expired under saml-rs' fail-closed policy, the
-    /// destination does not match the receiving `SingleLogoutService` location,
-    /// the receiving URL is unpublished, a `Destination` is compared while
-    /// multiple local endpoints have no explicit receiving URL, or replay
-    /// validation detects a duplicate or unusable expiration.
-    /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated newer
-    /// version. Send its refusal with [`Self::respond_slo_refusal`].
-    /// A version below 2.0 returns [`SamlError::ProtocolProfile`].
+    /// XML parsing or signature/trust validation fails, an optional
+    /// `NotOnOrAfter` is not conformant, `NotOnOrAfter` has expired under
+    /// saml-rs' fail-closed policy, the destination does not match the
+    /// receiving `SingleLogoutService` location, the receiving URL is
+    /// unpublished, a `Destination` is compared while multiple local endpoints
+    /// have no explicit receiving URL, or replay validation detects a duplicate
+    /// or unusable expiration.
+    /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
+    /// of a newer version, or without `ID`, a `major.minor` `Version`, or a UTC
+    /// `IssueInstant`, as
+    /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
+    /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
+    /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
+    /// request without `ID` over HTTP-Redirect, HTTP-POST, or
+    /// HTTP-POST-SimpleSign.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
     /// [`SoapFault`](crate::SoapFault) describes.
@@ -242,11 +247,14 @@ impl ServiceProvider {
         )
     }
 
-    /// Answer an authenticated IdP LogoutRequest with a version mismatch.
+    /// Answer an authenticated IdP LogoutRequest that [`Self::receive_slo`]
+    /// refused.
     ///
     /// The response uses the built-in XML and the request's RelayState. It
-    /// carries `VersionMismatch`, with `RequestVersionTooHigh` for a newer
-    /// major version.
+    /// carries [`RefusedLogoutRequest::status`]: `VersionMismatch`, with
+    /// `RequestVersionTooHigh` for a newer major version, or `Requester` for a
+    /// malformed request. A response to a request without `ID` has no
+    /// `InResponseTo`.
     ///
     /// # Errors
     ///
@@ -463,17 +471,22 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError`] when the inbound message or relay state is invalid,
     /// the binding is unsupported for logout, SP metadata cannot be parsed, XML
-    /// parsing or signature/trust validation fails, required `IssueInstant` or
-    /// optional `NotOnOrAfter` is not conformant, `NotOnOrAfter` has expired
-    /// under saml-rs' fail-closed policy, the destination does not match the
+    /// parsing or signature/trust validation fails, an optional `NotOnOrAfter`
+    /// is not conformant, `NotOnOrAfter` has expired under saml-rs'
+    /// fail-closed policy, the destination does not match the
     /// receiving `SingleLogoutService` location, the receiving URL is
     /// unpublished, a `Destination` is compared while multiple local
     /// endpoints have no explicit receiving URL, or replay validation detects
     /// a duplicate or unusable expiration. The identity provider processes an
     /// `<EncryptedID>` as described in [`ServiceProvider::receive_slo`].
-    /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated newer
-    /// version. Send its refusal with [`Self::respond_slo_refusal`].
-    /// A version below 2.0 returns [`SamlError::ProtocolProfile`].
+    /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
+    /// of a newer version, or without `ID`, a `major.minor` `Version`, or a UTC
+    /// `IssueInstant`, as
+    /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
+    /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
+    /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
+    /// request without `ID` over HTTP-Redirect, HTTP-POST, or
+    /// HTTP-POST-SimpleSign.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
     /// [`SoapFault`](crate::SoapFault) describes.
@@ -536,10 +549,11 @@ impl IdentityProvider {
     ///
     /// # Errors
     ///
-    /// Applies the same validation as [`Self::receive_slo`]. An authenticated
-    /// newer version with the asynchronous marker returns
-    /// [`SamlError::ProtocolProfile`] for local error feedback. An ordinary
-    /// request with a newer version still returns a refusal to send.
+    /// Applies the same validation as [`Self::receive_slo`]. A request with the
+    /// asynchronous marker that [`Self::receive_slo`] would refuse returns
+    /// [`SamlError::ProtocolProfile`] for local error feedback, because no
+    /// `LogoutResponse` goes to the initiator. An ordinary request still
+    /// returns the refusal to send.
     pub fn receive_slo_with_async(
         &self,
         sp: &SpDescriptor,
@@ -628,7 +642,8 @@ impl IdentityProvider {
         )
     }
 
-    /// Answer an authenticated SP LogoutRequest with a version mismatch.
+    /// Answer an authenticated SP LogoutRequest that [`Self::receive_slo`]
+    /// refused.
     ///
     /// The response uses the built-in XML and the request's RelayState. Its
     /// status codes are the same as for [`ServiceProvider::respond_slo_refusal`].
@@ -922,18 +937,18 @@ fn receive_slo_impl(
             LogoutBinding::Redirect | LogoutBinding::Post
         )
     );
-    let parse_document = || parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits);
-    let async_document = recognizes_async.then(parse_document).transpose()?;
-    let asynchronous = match &async_document {
-        Some(document) => has_async_slo_marker(document),
-        None => false,
-    };
-    if let Some(refusal) =
-        RefusedLogoutRequest::for_version(&flow, peer.entity_id, relay_state.as_ref(), binding)?
-    {
+    let document = parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?;
+    let asynchronous = recognizes_async && has_async_slo_marker(&document);
+    if let Some(refusal) = RefusedLogoutRequest::for_root_attributes(
+        &document,
+        peer.entity_id,
+        relay_state.as_ref(),
+        binding,
+    )? {
         if asynchronous {
             return Err(SamlError::ProtocolProfile(
-                "Asynchronous LogoutRequest uses an unsupported SAML version".into(),
+                "Asynchronous LogoutRequest is refused, and Async SLO sends no LogoutResponse"
+                    .into(),
             ));
         }
         return Err(SamlError::LogoutRequestRefused {
@@ -945,10 +960,6 @@ fn receive_slo_impl(
         validation.now_offset()?,
         validation.clock_skew().not_on_or_after_millis(),
     )?;
-    let document = match async_document {
-        Some(document) => document,
-        None => parse_document()?,
-    };
     let reason = document.attr("Reason").map(str::to_owned);
     let logout = LogoutRequest::from_flow(flow, reason)?;
     validation.check_and_store_message_replay_until(
@@ -988,14 +999,14 @@ fn respond_slo_impl(
         LogoutResponseTo::Request { request, status } => (
             LogoutBinding::try_from(request.binding())?,
             request.message().issuer(),
-            request.message().id(),
+            Some(request.message().id()),
             request.relay_state(),
             status,
         ),
         LogoutResponseTo::Refusal(refusal) => (
             refusal.binding,
             &refusal.issuer,
-            &refusal.id,
+            refusal.id.as_ref(),
             refusal.relay_state.as_ref(),
             refusal.status(),
         ),
@@ -1021,7 +1032,7 @@ fn respond_slo_impl(
         issued_at: now,
         binding: binding.into(),
         destination: destination.as_deref(),
-        in_response_to: Some(in_response_to.as_str()),
+        in_response_to: in_response_to.map(MessageId::as_str),
         relay_state: relay_state.map(RelayState::as_str),
         status,
         status_message: status_message.as_deref(),

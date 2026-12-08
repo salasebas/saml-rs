@@ -220,17 +220,24 @@ fn a_marker_with_schema_instance_hints_selects_local_completion(
 }
 
 #[test]
-fn async_slo_requires_authentication_and_refuses_newer_versions_locally(
+fn async_slo_requires_authentication_and_refuses_newer_or_malformed_requests_locally(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
-    for binding in UNSIGNED_BINDINGS {
+    let defects = [
+        (r#"Version="2.0""#, r#"Version="2.1""#),
+        (r#" IssueInstant="2000-01-01T00:00:00Z""#, ""),
+    ];
+    for (binding, (valid, defect)) in UNSIGNED_BINDINGS
+        .into_iter()
+        .flat_map(|binding| defects.map(|defect| (binding, defect)))
+    {
         let ordinary = logout_request_xml(
             "_asynchronous",
             SP_ENTITY_ID,
             Some(LocalSloRole::Idp.endpoint(binding)),
         )
-        .replacen(r#"Version="2.0""#, r#"Version="2.1""#, 1);
+        .replacen(valid, defect, 1);
         let asynchronous = ordinary.replacen(
             "<saml:NameID>",
             &format!(

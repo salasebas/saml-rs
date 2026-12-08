@@ -121,7 +121,6 @@ pub(crate) fn parse_logout_request_at(
 ) -> Result<FlowResult, SamlError> {
     run_logout_flow(
         &FlowOptions {
-            defer_logout_request_version: true,
             signature_check: receipt.signature,
             require_audience_restriction: true,
             ..FlowOptions::for_peer(

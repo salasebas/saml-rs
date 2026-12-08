@@ -24,6 +24,9 @@ mod session_matching;
 #[path = "typed_slo/version_refusals.rs"]
 mod version_refusals;
 
+#[path = "typed_slo/malformed_requests.rs"]
+mod malformed_requests;
+
 use super::common;
 use saml_rs::tests::engine::LogoutUser;
 

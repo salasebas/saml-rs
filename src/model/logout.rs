@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use super::extract::{
     name_id_from_extract, optional_endpoint, optional_request_id, required_saml_utc_instant,
     required_str, saml_utc_instant, session_indexes_from_value,
 };
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
-use super::status::{RequestVersionMismatch, Status, StatusMessage};
+use super::status::{answerable_statuses, RequestVersionMismatch, Status, StatusMessage};
 use super::subject::NameId;
 use super::{EndpointUrl, Received, RelayState};
 use crate::browser::LogoutBinding;
@@ -11,6 +13,7 @@ use crate::config::EntityId;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
+use crate::xml::protocol_element::SamlElement;
 
 /// How the IdP completes an authenticated SP logout request.
 #[derive(Debug, Clone)]
@@ -22,40 +25,118 @@ pub enum IdpLogoutAction {
     CompleteLocally(LogoutRequest),
 }
 
-/// An authenticated LogoutRequest that requires a version mismatch response.
+/// An authenticated LogoutRequest that this provider answers without
+/// processing it.
+///
+/// Send its `LogoutResponse` with
+/// [`ServiceProvider::respond_slo_refusal`](crate::ServiceProvider::respond_slo_refusal)
+/// or
+/// [`IdentityProvider::respond_slo_refusal`](crate::IdentityProvider::respond_slo_refusal).
 #[derive(Debug, Clone)]
 pub struct RefusedLogoutRequest {
-    pub(crate) id: MessageId,
+    pub(crate) id: Option<MessageId>,
     pub(crate) issuer: EntityId,
     pub(crate) relay_state: Option<RelayState>,
     pub(crate) binding: LogoutBinding,
-    pub(crate) status: Status,
+    reason: LogoutRequestRefusalReason,
+    status: Status,
+    content_error: Option<Arc<SamlError>>,
 }
 
 impl RefusedLogoutRequest {
-    pub(crate) fn for_version(
-        flow: &FlowResult,
+    /// Read `ID`, `Version`, and `IssueInstant` of an authenticated request,
+    /// and return the refusal they call for, if any.
+    ///
+    /// A version below 2.0 returns an error, because no SAML 2.0 response can
+    /// answer it. A request without `ID` returns an error on a browser
+    /// binding, where only `InResponseTo` ties the response to the request.
+    pub(crate) fn for_root_attributes(
+        request: &SamlElement,
         issuer: &EntityId,
         relay_state: Option<&RelayState>,
         binding: LogoutBinding,
     ) -> Result<Option<Self>, SamlError> {
-        let version = required_str(&flow.extract, request::VERSION)?;
-        let Some(mismatch) = RequestVersionMismatch::for_request(version)? else {
-            return Ok(None);
+        answerable_statuses(request.attr("Version"))?;
+        let request_id = || request.required_attr("ID").and_then(MessageId::try_new);
+        let id = match (request_id(), binding) {
+            (Ok(id), _) => Some(id),
+            (Err(_), LogoutBinding::Soap) => None,
+            (
+                Err(error),
+                LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign,
+            ) => {
+                return Err(error);
+            }
+        };
+        let content = request
+            .required_attr("Version")
+            .and_then(|version| RequestVersionMismatch::for_request(&version))
+            .and_then(|mismatch| {
+                if mismatch.is_none() {
+                    request_id()?;
+                    request.required_issue_instant()?;
+                }
+                Ok(mismatch)
+            });
+        let (reason, status, content_error) = match content {
+            Ok(None) => return Ok(None),
+            Ok(Some(mismatch)) => (
+                LogoutRequestRefusalReason::VersionMismatch,
+                mismatch.status(),
+                None,
+            ),
+            Err(error) => (
+                LogoutRequestRefusalReason::MalformedRequest,
+                Status::requester(),
+                Some(Arc::new(error)),
+            ),
         };
         Ok(Some(Self {
-            id: MessageId::try_new(required_str(&flow.extract, request::ID)?)?,
+            id,
             issuer: issuer.clone(),
             relay_state: relay_state.cloned(),
             binding,
-            status: mismatch.status(),
+            reason,
+            status,
+            content_error,
         }))
+    }
+
+    /// Why this provider refuses the request.
+    pub fn reason(&self) -> LogoutRequestRefusalReason {
+        self.reason
     }
 
     /// Status the LogoutResponse will report.
     pub fn status(&self) -> &Status {
         &self.status
     }
+
+    /// What was wrong with the request, for
+    /// [`LogoutRequestRefusalReason::MalformedRequest`].
+    ///
+    /// The error stays local: the response carries only the SAML status.
+    pub fn content_error(&self) -> Option<&SamlError> {
+        self.content_error.as_deref()
+    }
+}
+
+/// Why `receive_slo` refuses an authenticated LogoutRequest with a
+/// `LogoutResponse` to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LogoutRequestRefusalReason {
+    /// The request's `Version` is later than `2.0`, such as `2.1` or `3.0`.
+    /// The status is `VersionMismatch`, with `RequestVersionTooHigh` for a
+    /// later major version.
+    VersionMismatch,
+    /// The request has no `Version`, a `Version` that is not a `major.minor`
+    /// number, no `ID`, or no UTC `IssueInstant`. The status is `Requester`,
+    /// and a response to a request without `ID` has no `InResponseTo`. Only a
+    /// SOAP request without `ID` is refused this way: on a browser binding,
+    /// `receive_slo` returns an error instead.
+    /// [`RefusedLogoutRequest::content_error`] says what was wrong.
+    MalformedRequest,
 }
 
 /// Subject data used to issue a Single Logout request.
