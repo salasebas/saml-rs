@@ -100,22 +100,16 @@ SHA-1 in OAEP. The FIPS provider refuses SHA-1 there, so every encrypted
 assertion, identifier, or attribute failed with `SamlError::Crypto` when the
 message was built. Other providers keep `RsaOaepMgf1p` as the default.
 
-`SpConfigBuilder::build` and `IdpConfigBuilder::build` with `crypto-fips` now
-return `SamlError::Unsupported` when `AlgorithmPolicy::key_encryption` is
-`KeyEncryptionAlgorithm::RsaOaepMgf1p`, or a `KeyEncryptionAlgorithm::Custom`
-with its URI or with the XML Encryption 1.1 RSA-OAEP URI
-`http://www.w3.org/2009/xmlenc11#rsa-oaep`. Without parameters, both URIs
-use SHA-1 as the OAEP digest and in MGF1. Before, the builders accepted
-them and encryption failed later.
+The change affects `crypto-fips` deployments that encrypt with the default
+key transport. Check that each peer you encrypt for supports XML Encryption
+1.1 RSA-OAEP with SHA-256. OpenSAML and the Shibboleth service provider do.
 
-The change affects `crypto-fips` deployments:
-
-- If your code sets `key_encryption` to `RsaOaepMgf1p`, or to a `Custom`
-  with either URI, the config no longer builds, even when it never
-  encrypts. Remove that line or select `KeyEncryptionAlgorithm::RsaOaep`
-  with SHA-256, SHA-384, or SHA-512.
-- If you encrypt for a peer, check that the peer supports XML Encryption 1.1
-  RSA-OAEP with SHA-256. OpenSAML and the Shibboleth service provider do.
+If your code sets `key_encryption` to `RsaOaepMgf1p`, or to a
+`KeyEncryptionAlgorithm::Custom` with its URI or with the XML Encryption 1.1
+RSA-OAEP URI, nothing changes: the config builds, and a message that
+encrypts still fails with `SamlError::Crypto`. To encrypt on `crypto-fips`,
+remove that line or select `KeyEncryptionAlgorithm::RsaOaep` with SHA-256,
+SHA-384, or SHA-512.
 
 ## RSA-v1.5 key transport on AWS-LC
 

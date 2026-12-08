@@ -912,7 +912,7 @@ fn rsa15_key_transport_is_decrypted_only_when_selected() -> Result<(), Box<dyn s
 
 #[cfg(not(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms")))]
 #[test]
-fn builds_without_triple_des_or_rsa15_do_not_encrypt_with_them(
+fn builds_accept_an_algorithm_the_provider_cannot_encrypt_with_and_fail_when_encrypting(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut triple_des = AlgorithmPolicy::default();
     triple_des.data_encryption = DataEncryptionAlgorithm::TripleDesCbc;
@@ -924,6 +924,21 @@ fn builds_without_triple_des_or_rsa15_do_not_encrypt_with_them(
         let mut rsa15 = AlgorithmPolicy::default();
         rsa15.key_encryption = KeyEncryptionAlgorithm::Rsa15;
         unavailable.push(rsa15);
+    }
+    if cfg!(feature = "crypto-fips") {
+        for key_encryption in [
+            KeyEncryptionAlgorithm::RsaOaepMgf1p,
+            KeyEncryptionAlgorithm::Custom(
+                saml_rs::constants::key_encryption_algorithm::RSA_OAEP_MGF1P.into(),
+            ),
+            KeyEncryptionAlgorithm::Custom(
+                saml_rs::constants::key_encryption_algorithm::RSA_OAEP.into(),
+            ),
+        ] {
+            let mut sha1_oaep = AlgorithmPolicy::default();
+            sha1_oaep.key_encryption = key_encryption;
+            unavailable.push(sha1_oaep);
+        }
     }
     for idp_algorithms in unavailable {
         let peers = peers(

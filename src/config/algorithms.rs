@@ -152,10 +152,10 @@ impl DataEncryptionAlgorithm {
 
 /// XML-Enc key transport algorithm.
 ///
-/// Config builders reject only the RSA-OAEP selections that
-/// [`Self::RsaOaepMgf1p`], [`Self::RsaOaep`], and [`Self::Custom`] describe.
-/// A message that encrypts with another key transport the crypto provider
-/// lacks, such as [`Self::Rsa15`] without `crypto-legacy-algorithms` or an
+/// Config builders reject only [`Self::RsaOaep`] parameters that the crypto
+/// provider does not encrypt with. A message that encrypts with another key
+/// transport the provider lacks, such as [`Self::RsaOaepMgf1p`] on
+/// `crypto-fips`, [`Self::Rsa15`] without `crypto-legacy-algorithms`, or an
 /// unknown [`Self::Custom`] URI, fails with [`crate::SamlError::Crypto`] when
 /// it is created.
 ///
@@ -172,8 +172,7 @@ impl DataEncryptionAlgorithm {
 pub enum KeyEncryptionAlgorithm {
     /// RSA-OAEP-MGF1P, with SHA-1 as the OAEP digest and in MGF1.
     ///
-    /// With `crypto-fips`, config builders reject it, and a
-    /// [`Self::Custom`] with its URI, with [`crate::SamlError::Unsupported`].
+    /// `crypto-fips` does not encrypt with it.
     RsaOaepMgf1p,
     /// XML Encryption 1.1 RSA-OAEP with explicit digest and mask generation.
     ///
@@ -192,10 +191,9 @@ pub enum KeyEncryptionAlgorithm {
     Rsa15,
     /// Backend-specific key transport algorithm URI.
     ///
-    /// With `crypto-fips`, config builders reject the RSA-OAEP-MGF1P URI and
-    /// the XML Encryption 1.1 RSA-OAEP URI with
-    /// [`crate::SamlError::Unsupported`], because both imply SHA-1 as the
-    /// OAEP digest and in MGF1.
+    /// The RSA-OAEP-MGF1P URI and the XML Encryption 1.1 RSA-OAEP URI imply
+    /// SHA-1 as the OAEP digest and in MGF1, which `crypto-fips` does not
+    /// encrypt with.
     Custom(String),
 }
 
