@@ -17,12 +17,13 @@ use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::tests::policies_without_crypto::sp_validation_without_crypto;
 use saml_rs::xml::{extract, ExtractorField};
 use saml_rs::{
-    AcsEndpoint, AssertionEncryptionPolicy, AssertionSignaturePolicy, AuthnRequestSigningPolicy,
-    AuthnRequestValidationPolicy, CertificatePem, EntityId, IdentityProvider, IdpConfig,
-    IdpDescriptor, Inbound, LogoutSubject, MessageConfidentiality, MessageIntegrity,
-    MetadataTrustPolicy, NameId, PartyAuthentication, RelayState, ReplayPolicy,
-    ResponseSignaturePolicy, SamlError, SamlValidationContext, ServiceProvider, SloEndpoint,
-    SoapChannel, SpConfig, SpDescriptor, SsoEndpoint, StartSlo, StartSso, XmlPolicy,
+    AcsEndpoint, AssertionEncryptionPolicy, AssertionSignaturePolicy, AuthnRequest,
+    AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, CertificatePem, EntityId, FormField,
+    IdentityProvider, IdpConfig, IdpDescriptor, Inbound, LogoutSubject, MessageAuthentication,
+    MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, PartyAuthentication,
+    RelayState, ReplayPolicy, ResponseSignaturePolicy, SamlError, SamlValidationContext,
+    ServiceProvider, SloEndpoint, SoapChannel, SpConfig, SpDescriptor, SsoEndpoint, StartSlo,
+    StartSso, XmlPolicy,
 };
 use std::time::SystemTime;
 
@@ -97,6 +98,7 @@ fn typed_idp_config() -> Result<IdpConfig, SamlError> {
         EntityId::try_new("https://idp.example.com/metadata")?,
         SsoEndpoint::post("https://idp.example.com/sso")?,
     )
+    .sso_endpoint(SsoEndpoint::simple_sign("https://idp.example.com/sso")?)
     .slo_endpoint(SloEndpoint::post("https://idp.example.com/slo")?)
     .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo/soap")?)
     .build()
@@ -229,23 +231,37 @@ fn typed_config_builders_construct_protocol_only_without_default_crypto(
 fn typed_facade_creates_and_receives_unsigned_protocol_sso_without_default_crypto(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp, sp_descriptor, idp_descriptor) = typed_protocol_facades()?;
-    let relay_state = RelayState::try_new("protocol-only")?;
-    let started = sp.start_sso(&idp_descriptor, StartSso::post().relay_state(relay_state))?;
+    let bindings = [
+        (
+            StartSso::post(),
+            Inbound::<AuthnRequest>::post as fn(_) -> _,
+        ),
+        (StartSso::simple_sign(), Inbound::simple_sign),
+    ];
+    for (start, inbound) in bindings {
+        let relay_state = RelayState::try_new("protocol-only")?;
+        let started = sp.start_sso(&idp_descriptor, start.relay_state(relay_state))?;
 
-    let form = started.outbound.post_form()?;
-    assert_eq!(form.action().as_str(), "https://idp.example.com/sso");
-    assert!(form.value("SAMLRequest").is_some());
-    let received = idp.receive_sso(
-        &sp_descriptor,
-        Inbound::post(form.fields().to_vec()),
-        typed_validation(),
-    )?;
+        let form = started.outbound.post_form()?;
+        assert_eq!(form.action().as_str(), "https://idp.example.com/sso");
+        let names: Vec<&str> = form.fields().iter().map(FormField::name).collect();
+        assert_eq!(names, ["SAMLRequest", "RelayState"]);
+        let received = idp.receive_sso(
+            &sp_descriptor,
+            inbound(form.fields().to_vec()),
+            typed_validation(),
+        )?;
 
-    assert_eq!(
-        received.message().issuer().as_str(),
-        "https://sp.example.com/metadata"
-    );
-    assert_eq!(received.message().id(), started.pending.request_id());
+        assert_eq!(
+            received.message().issuer().as_str(),
+            "https://sp.example.com/metadata"
+        );
+        assert_eq!(received.message().id(), started.pending.request_id());
+        assert_eq!(
+            received.authentication(),
+            MessageAuthentication::Unauthenticated
+        );
+    }
     Ok(())
 }
 
