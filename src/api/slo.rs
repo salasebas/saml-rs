@@ -487,6 +487,9 @@ impl IdentityProvider {
     /// the other service providers with [`Self::start_slo`]. A request received over
     /// SOAP has no browser, so propagate it with [`StartSlo::soap`]. After a
     /// browser request, choose a binding each service provider supports.
+    /// Browser propagation spans several HTTP requests: keep the returned
+    /// value as [`IdentityProvider::receive_sso`](crate::IdentityProvider::receive_sso)
+    /// describes for a request that waits for a login.
     ///
     /// # Errors
     ///

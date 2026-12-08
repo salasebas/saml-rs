@@ -587,6 +587,34 @@ fn a_signed_request_replayed_after_its_replay_entry_expired_is_refused_for_its_a
 }
 
 #[test]
+fn a_kept_request_received_again_after_a_long_login_is_checked_at_its_stored_time(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let signing_sp = sp(AuthnRequestSigningPolicy::Sign)?;
+    let started_at = SystemTime::now();
+    let idp = idp(IdpValidationPolicy::default())?
+        .with_clock(move || started_at + Duration::from_secs(60 * 60));
+    let (sp_descriptor, idp_descriptor) = descriptors(&signing_sp, &idp)?;
+    let started = signing_sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let received_at = SystemTime::now();
+    let at_stored_time = SamlValidationContext::new(received_at, ReplayPolicy::NoCache)
+        .with_authn_request_age(RequestAgePolicy::Bounded {
+            max_age: Duration::from_secs(60),
+        });
+
+    let request = idp.receive_sso(
+        &sp_descriptor,
+        post_input(&started.outbound)?,
+        at_stored_time,
+    )?;
+
+    assert_eq!(
+        request.authentication(),
+        MessageAuthentication::Authenticated
+    );
+    Ok(())
+}
+
+#[test]
 fn unsigned_request_refusal_reaches_an_artifact_acs() -> Result<(), Box<dyn std::error::Error>> {
     let signing_sp = sp_with_acs(
         AuthnRequestSigningPolicy::Sign,

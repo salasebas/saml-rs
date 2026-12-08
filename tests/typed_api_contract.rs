@@ -50,6 +50,8 @@ fn typed_api_contract_reexports_typed_binding_building_blocks(
     assert_send_sync::<PendingLogoutRequest>();
     assert_send_sync::<PendingLogoutRequestSnapshot>();
     assert_send_sync::<NameIdCreationRequest>();
+    assert_send_sync::<saml_rs::Received<AuthnRequest>>();
+    assert_send_sync::<saml_rs::Received<saml_rs::LogoutRequest>>();
 
     let mut snapshot = PendingAuthnRequestSnapshot::new(
         "_request123",
