@@ -72,6 +72,16 @@ or a conformance requirement makes the input invalid or tells the receiver to
 reject it. When a rule's condition holds, apply the rule at its stated level: a
 receiver still compares an optional `Destination` when it is present.
 
+When the text leaves open whether a rule applies, because its actor, condition,
+or binding is ambiguous, read it as most maintained implementations of the same
+flow do. Record that reading as library policy and cite the implementations at
+the version read. For example, Core §3.2.2 has the recipient compare
+`Destination` with the location at which it received the message. A SOAP reply
+returns on the requester's own HTTP exchange, so the SOAP response readers
+accept it without comparing, as OpenSAML, PySAML2, and Keycloak do. A rule whose
+condition clearly holds stays at its stated level, however many implementations
+skip it.
+
 ## Implement the level
 
 Conformance §1.2 applies the RFC 2119 keywords to every SAML V2.0
