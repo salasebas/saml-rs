@@ -165,6 +165,15 @@ needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
 | RSA-MD5, RSA-RIPEMD160, ECDSA-RIPEMD160, HMAC-MD5, HMAC-RIPEMD160 | Legacy | No | No |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87, and the SLH-DSA-SHA2 parameter sets | Post-quantum | No | No |
 
+No approved specification names an XML Signature identifier for ML-DSA or
+SLH-DSA. Bergshamra accepts the ML-DSA identifiers of §3.3.15 and the
+SLH-DSA-SHA2 identifiers of §3.3.16 of
+[draft-eastlake-rfc9231bis-xmlsec-uris-11](https://datatracker.ietf.org/doc/html/draft-eastlake-rfc9231bis-xmlsec-uris-11),
+an individual Internet-Draft. They are in the
+`http://www.w3.org/2026/08/xmldsig-more#` namespace. Bergshamra also accepts
+the same names in the xmlsec namespace
+`http://www.aleksey.com/xmlsec/2025/12/xmldsig-more#`.
+
 | `DigestMethod` | Default build | `crypto-aws-lc` | `crypto-fips` |
 | --- | --- | --- | --- |
 | SHA-224, SHA-256, SHA-384, SHA-512 | Yes | Yes | Yes |
