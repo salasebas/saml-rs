@@ -365,7 +365,9 @@ impl SoapBodyElement {
     /// Invalid XML under the default [`XmlLimits`], a root other than
     /// `Envelope`, or an envelope structure other than an optional `Header`
     /// followed by one `Body` with exactly one child element returns it with
-    /// [`SoapFaultCode::Client`].
+    /// [`SoapFaultCode::Client`]. An element after the `Body` is ignored when
+    /// it is in a namespace other than SOAP 1.1. One that is unqualified or in
+    /// the SOAP 1.1 namespace also returns [`SoapFaultCode::Client`].
     pub fn from_envelope(envelope: &str) -> Result<Self, SamlError> {
         let body = read_soap_body(envelope, XmlLimits::default())?;
         Ok(Self {
@@ -511,7 +513,17 @@ fn read_envelope_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, Sam
     let child_namespace = scan
         .child
         .ok_or_else(|| SamlError::xml("SOAP body must contain one SAML protocol element"))?;
-    let child = single_element_child(envelope_body(&document.root)?)?;
+    let body = scan
+        .body_index
+        .filter(|_| !scan.misplaced_header_or_body)
+        .and_then(|index| document.root.children.get(index))
+        .filter(|body| body.local_name == "Body")
+        .ok_or_else(|| {
+            SamlError::ProtocolProfile(
+                "SOAP envelope must contain an optional Header followed by one Body".into(),
+            )
+        })?;
+    let child = single_element_child(body)?;
     if child.local_name != child_namespace.local_name {
         return Err(SamlError::xml(
             "SOAP body element does not match its namespace declaration",
@@ -558,16 +570,6 @@ pub(crate) fn read_soap_status_response(
         ));
     }
     Ok((body, response))
-}
-
-fn envelope_body(envelope: &Node) -> Result<&Node, SamlError> {
-    match envelope.children.as_slice() {
-        [body] if body.local_name == "Body" => Ok(body),
-        [header, body] if header.local_name == "Header" && body.local_name == "Body" => Ok(body),
-        _ => Err(SamlError::ProtocolProfile(
-            "SOAP envelope must contain an optional Header followed by one Body".into(),
-        )),
-    }
 }
 
 fn envelope(element_xml: &str) -> String {
@@ -687,6 +689,9 @@ struct SoapScan {
     body_depth: usize,
     body_children: usize,
     child: Option<NamedNamespace>,
+    envelope_children: usize,
+    body_index: Option<usize>,
+    misplaced_header_or_body: bool,
 }
 
 fn observe_start(
@@ -713,23 +718,35 @@ fn observe_start(
 
     if depth == 2 && scan.saw_envelope {
         let (local_name, namespace) = expanded_name(resolver, element);
-        if namespace.as_deref() != Some(SOAP_NAMESPACE) {
-            return Err(SamlError::xml(
-                "SOAP Header and Body must use the SOAP 1.1 namespace",
-            ));
-        }
-        match local_name.as_str() {
-            "Header" => {
+        let index = scan.envelope_children;
+        scan.envelope_children += 1;
+        let after_body = scan.body_index.is_some();
+        match (namespace.as_deref(), local_name.as_str()) {
+            (Some(SOAP_NAMESPACE), "Header") => {
                 scan.in_header = !empty;
                 scan.header_depth = depth;
+                scan.misplaced_header_or_body |= index != 0;
             }
-            "Body" => {
+            (Some(SOAP_NAMESPACE), "Body") => {
                 scan.in_body = !empty;
                 scan.body_depth = depth;
+                scan.misplaced_header_or_body |= after_body;
+                scan.body_index.get_or_insert(index);
             }
-            _ => {
+            (Some(SOAP_NAMESPACE), _) => {
                 return Err(SamlError::xml(
-                    "SOAP envelope contains an element other than Header or Body",
+                    "SOAP envelope contains a SOAP 1.1 element other than Header or Body",
+                ));
+            }
+            (Some(_), _) if after_body => {}
+            (None, _) if after_body => {
+                return Err(SamlError::xml(
+                    "an element after the SOAP Body must be namespace-qualified",
+                ));
+            }
+            (Some(_) | None, _) => {
+                return Err(SamlError::xml(
+                    "SOAP Header and Body must use the SOAP 1.1 namespace",
                 ));
             }
         }
