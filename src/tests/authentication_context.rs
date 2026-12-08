@@ -452,6 +452,59 @@ fn unsolicited_sso_exposes_the_asserted_context() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn an_accepted_assertion_exposes_a_relative_or_empty_context_value(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp, sp_descriptor, idp_descriptor) = parties()?;
+    for (reference, value) in [
+        (AuthnContextReference::class(MFA)?, "local-context"),
+        (AuthnContextReference::declaration(MFA)?, "local-context"),
+        (AuthnContextReference::class(MFA)?, ""),
+    ] {
+        let response = idp.initiate_sso(
+            &sp_descriptor,
+            SsoAssertion::new(principal(), SystemTime::now()).authn_context(reference.clone()),
+            RespondSso::post(),
+        )?;
+        let xml = String::from_utf8(
+            STANDARD.decode(
+                response
+                    .post_form()?
+                    .value("SAMLResponse")
+                    .ok_or("missing SAMLResponse")?,
+            )?,
+        )?;
+        let edited = xml.replace(MFA, value).replace(
+            "</saml:AuthnContext>",
+            &format!(
+                "<saml:AuthenticatingAuthority>{value}</saml:AuthenticatingAuthority></saml:AuthnContext>"
+            ),
+        );
+        let signed = resign_response_xml(&edited)?;
+        let session = sp.accept_unsolicited_sso(
+            &idp_descriptor,
+            Inbound::post(vec![FormField::new(
+                "SAMLResponse",
+                STANDARD.encode(signed.as_bytes()),
+            )]),
+            post_validation(&mut Default::default()),
+        )?;
+        let context = session
+            .authn_statements()
+            .first()
+            .ok_or("missing AuthnStatement")?
+            .authn_context();
+        let received = context
+            .class_reference()
+            .or(context.declaration_reference())
+            .ok_or("missing reference")?;
+        assert_eq!(received.kind(), reference.kind());
+        assert_eq!(received.uri(), value);
+        assert_eq!(context.authenticating_authorities(), [value]);
+    }
+    Ok(())
+}
+
+#[test]
 fn repeated_statements_keep_their_context_locality_and_session_values(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp, sp_descriptor, idp_descriptor) = parties()?;

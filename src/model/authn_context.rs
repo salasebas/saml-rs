@@ -19,7 +19,7 @@ pub enum AuthnContextReferenceKind {
 /// `AuthnContext`. [`RequestedAuthnContext::references`] lists the ones a
 /// service provider asked for. [`Self::class`] and [`Self::declaration`]
 /// require an absolute URI. A received reference is read with its XML
-/// whitespace collapsed and may be relative.
+/// whitespace collapsed and may be relative or empty.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AuthnContextReference {
     kind: AuthnContextReferenceKind,
