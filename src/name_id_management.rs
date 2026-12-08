@@ -218,7 +218,8 @@ impl<Response> RefusedNameIdManagement<Response> {
     /// [`NameIdManagementRefusal::UndecryptableNewIdentifier`].
     ///
     /// The error stays local: the response carries only the SAML status. A
-    /// missing decryption key or an unreadable key is reported here.
+    /// missing decryption key, or a build without a crypto provider, is
+    /// reported here.
     pub fn decryption_error(&self) -> Option<&SamlError> {
         self.decryption_error.as_deref()
     }
