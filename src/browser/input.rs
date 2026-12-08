@@ -319,7 +319,11 @@ impl Inbound<AuthnRequest> {
                 }
                 (Binding::Post, Transport::Post { fields })
             }
-            transport => (binding, transport),
+            transport @ (Transport::Redirect { .. }
+            | Transport::Post { .. }
+            | Transport::SimpleSign { .. }
+            | Transport::Artifact { .. }
+            | Transport::Soap { .. }) => (binding, transport),
         };
         Ok((
             encoding,

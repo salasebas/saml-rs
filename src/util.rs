@@ -36,7 +36,7 @@ impl Value {
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
-            _ => None,
+            Value::Null | Value::Array(_) | Value::Object(_) => None,
         }
     }
 
@@ -131,7 +131,7 @@ pub(crate) fn zip_object(keys: &[String], values: Vec<Value>, skip_duplicated: b
         }
         match slot {
             Value::Array(items) => items.push(value),
-            existing => {
+            existing @ (Value::Null | Value::Str(_) | Value::Object(_)) => {
                 let prev = std::mem::take(existing);
                 *existing = Value::Array(vec![prev, value]);
             }

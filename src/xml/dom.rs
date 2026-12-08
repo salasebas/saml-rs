@@ -186,7 +186,12 @@ fn check_xml_chars(text: &str) -> Result<(), SamlError> {
 pub(crate) fn reader_err(error: quick_xml::Error) -> SamlError {
     match error {
         quick_xml::Error::Namespace(error) => namespace_error(error),
-        other => xml_err(other),
+        other @ (quick_xml::Error::Io(_)
+        | quick_xml::Error::Syntax(_)
+        | quick_xml::Error::IllFormed(_)
+        | quick_xml::Error::InvalidAttr(_)
+        | quick_xml::Error::Encoding(_)
+        | quick_xml::Error::Escape(_)) => xml_err(other),
     }
 }
 
@@ -196,7 +201,12 @@ fn namespace_error(error: NamespaceError) -> SamlError {
             limit: ResourceLimit::XmlNamespaceBindings,
             maximum: max,
         },
-        other => xml_err(other),
+        other @ (NamespaceError::UnknownPrefix(_)
+        | NamespaceError::InvalidXmlPrefixBind(_)
+        | NamespaceError::InvalidXmlnsPrefixBind(_)
+        | NamespaceError::InvalidPrefixForXml(_)
+        | NamespaceError::InvalidPrefixForXmlns(_)
+        | NamespaceError::TooDeeplyNested(_)) => xml_err(other),
     }
 }
 
