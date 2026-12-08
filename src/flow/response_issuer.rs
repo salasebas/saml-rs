@@ -13,11 +13,24 @@ pub(super) fn validate_response_issuer(
 ) -> Result<(), SamlError> {
     let issuer = [ExtractorField::new(fields::ISSUER, &["Response", "Issuer"])];
     let extracted = extract_with_limits(xml, &issuer, limits)?;
-    match extracted.get(fields::ISSUER) {
-        None | Some(Value::Null) => Ok(()),
-        Some(Value::Str(actual)) if actual == expected => Ok(()),
-        Some(Value::Str(actual)) => Err(SamlError::issuer_mismatch(expected, Some(actual))),
-        Some(Value::Array(_) | Value::Object(_)) => Err(SamlError::issuer_mismatch(expected, None)),
+    match sole_issuer(&extracted, fields::ISSUER, "Response")? {
+        None => Ok(()),
+        Some(actual) if actual == expected => Ok(()),
+        Some(actual) => Err(SamlError::issuer_mismatch(expected, Some(actual))),
+    }
+}
+
+pub(super) fn sole_issuer<'a>(
+    extracted: &'a Value,
+    field: &str,
+    element: &str,
+) -> Result<Option<&'a str>, SamlError> {
+    match extracted.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Str(issuer)) => Ok(Some(issuer)),
+        Some(Value::Array(_) | Value::Object(_)) => Err(SamlError::ProtocolProfile(format!(
+            "{element} allows at most one Issuer"
+        ))),
     }
 }
 

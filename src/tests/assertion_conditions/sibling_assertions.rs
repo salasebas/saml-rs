@@ -186,7 +186,7 @@ fn the_selected_assertion_has_one_issuer_and_at_most_one_subject(
 
     let two_issuers = replace_in_last_assertion(&xml, "</saml:Issuer>", &second_issuer())?;
     expect_error(accept(&exchange, &resigned(&two_issuers)?), |error| {
-        matches!(error, SamlError::IssuerMismatch { .. })
+        matches!(error, SamlError::ProtocolProfile(message) if message == "Assertion allows at most one Issuer")
     })
     .map_err(|error| format!("second Issuer: {error}"))?;
     Ok(())

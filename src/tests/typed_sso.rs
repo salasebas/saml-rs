@@ -2455,12 +2455,11 @@ fn typed_finish_sso_rejects_an_error_status_with_two_issuers(
         );
 
     match finish_sso_with_response_xml(&exchange, &xml) {
-        Err(SamlError::IssuerMismatch { expected, actual }) => {
-            assert_eq!(expected, IDP_ENTITY_ID);
-            assert_eq!(actual, None);
+        Err(SamlError::ProtocolProfile(message)) => {
+            assert_eq!(message, "Response allows at most one Issuer");
             Ok(())
         }
-        other => Err(format!("expected IssuerMismatch, got {other:?}").into()),
+        other => Err(format!("expected ProtocolProfile, got {other:?}").into()),
     }
 }
 

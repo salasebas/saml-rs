@@ -11,8 +11,10 @@ HTTP-Artifact, artifact resolution still returns the resolved response, and
 Before, the session was created with the `NameID` of the `Subject` that held
 one.
 
-A second `Issuer` in the selected assertion is refused as before, with
-`SamlError::IssuerMismatch`. When `accept_unsolicited_sso_with_resolver`
+A second `Issuer` in the selected assertion is refused as before, now with
+`SamlError::ProtocolProfile` instead of `SamlError::IssuerMismatch`, as
+[Match typed `SamlError` variants](errors.md#match-the-new-variants-instead-of-message-text)
+describes. When `accept_unsolicited_sso_with_resolver`
 identifies the identity provider by the assertion issuers, because an
 unsigned response omits its own `Issuer`, a second `Issuer` in any assertion
 returns `SamlError::IdpResolution`. Otherwise another assertion of the

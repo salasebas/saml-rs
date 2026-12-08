@@ -2264,6 +2264,30 @@ fn typed_session_authority_logout_request_round_trips_escaped_subject_values(
 }
 
 #[test]
+fn typed_receive_slo_rejects_a_signed_request_with_two_issuers(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = logout_request_xml("_two_issuers", IDP_ENTITY_ID, Some(SP_SLO_POST)).replacen(
+        "</saml:Issuer>",
+        &format!("</saml:Issuer><saml:Issuer>{IDP_ENTITY_ID}</saml:Issuer>"),
+        1,
+    );
+
+    match receive_crafted_logout_request(
+        &xml,
+        LogoutBinding::Post,
+        LocalSloRole::Sp,
+        RequestProtection::Signed,
+        validation(),
+    ) {
+        Err(SamlError::ProtocolProfile(message)) => {
+            assert_eq!(message, "LogoutRequest allows at most one Issuer");
+            Ok(())
+        }
+        other => Err(format!("expected ProtocolProfile, got {other:?}").into()),
+    }
+}
+
+#[test]
 fn typed_receive_slo_accepts_a_signed_request_with_extensions(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let xml = logout_request_xml("_extended", IDP_ENTITY_ID, Some(SP_SLO_POST)).replace(

@@ -393,7 +393,11 @@ pub enum SamlError {
     IssuerMismatch {
         /// Expected peer entity ID.
         expected: String,
-        /// Actual issuer value extracted from the message, when available.
+        /// Actual issuer value extracted from the message. `None` when the
+        /// message has no `Issuer` value, or when the mismatch was found
+        /// without one, as with an artifact `SourceID`. A repeated `Issuer`
+        /// never gives `None`: the checks that reject it return another
+        /// variant, such as [`SamlError::ProtocolProfile`].
         actual: Option<String>,
     },
     /// An unsolicited HTTP-POST response could not be matched to a trusted IdP.

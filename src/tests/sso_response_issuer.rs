@@ -211,12 +211,11 @@ fn two_response_issuers_are_rejected_on_success() -> TestResult {
     let own = format!("<saml:Issuer>{IDP_ENTITY_ID}</saml:Issuer>");
     let xml = assertion_signed_with_response_issuer(&exchange, &format!("{own}{own}"))?;
     match accept(&exchange, &xml) {
-        Err(SamlError::IssuerMismatch { expected, actual }) => {
-            assert_eq!(expected, IDP_ENTITY_ID);
-            assert_eq!(actual, None);
+        Err(SamlError::ProtocolProfile(message)) => {
+            assert_eq!(message, "Response allows at most one Issuer");
             Ok(())
         }
-        other => Err(format!("expected IssuerMismatch, got {other:?}").into()),
+        other => Err(format!("expected ProtocolProfile, got {other:?}").into()),
     }
 }
 
