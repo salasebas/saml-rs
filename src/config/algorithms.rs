@@ -177,8 +177,9 @@ pub enum KeyEncryptionAlgorithm {
     /// XML Encryption 1.1 RSA-OAEP with explicit digest and mask generation.
     ///
     /// With a crypto provider, config builders reject parameters it does not
-    /// support. A build without one accepts any parameters, because it does
-    /// not encrypt.
+    /// support. `crypto-aws-lc` and `crypto-fips` encrypt only when `digest`
+    /// names the same hash as `mgf`. A build without a provider accepts any
+    /// parameters, because it does not encrypt.
     RsaOaep {
         /// Digest used by OAEP.
         digest: DigestAlgorithm,
