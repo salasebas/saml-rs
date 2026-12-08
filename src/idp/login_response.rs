@@ -1,3 +1,4 @@
+use crate::config::NameIdFormat;
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::model::{
@@ -82,19 +83,13 @@ pub(super) fn render_default_login_response(
     );
     writer.text_element(&prefixes.assertion("Issuer"), &[], input.issuer);
     writer.start(&prefixes.assertion("Subject"), &[]);
-    let name_id_attrs: Vec<(&str, &str)> = [
-        ("NameQualifier", input.name_id_qualifiers.name_qualifier),
-        (
-            "SPNameQualifier",
-            input.name_id_qualifiers.sp_name_qualifier,
-        ),
-        ("Format", input.name_id_format),
-        ("SPProvidedID", input.name_id_qualifiers.sp_provided_id),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| value.map(|value| (name, value)))
-    .collect();
-    writer.text_element(&prefixes.assertion("NameID"), &name_id_attrs, input.name_id);
+    write_name_id(
+        &mut writer,
+        &prefixes.assertion("NameID"),
+        input.name_id_format,
+        input.name_id,
+        input.name_id_qualifiers,
+    );
     writer.start(
         &prefixes.assertion("SubjectConfirmation"),
         &[("Method", BEARER_CONFIRMATION)],
@@ -259,19 +254,52 @@ fn write_attribute_statement(
             writer.empty(&attribute_name, &attrs);
             continue;
         }
-        let value_attrs: &[(&str, &str)] = if is_subject_identifier(attribute) {
-            &[]
-        } else {
-            &string_value_attrs
-        };
+        let untyped = is_subject_identifier(attribute)
+            || attribute
+                .values()
+                .iter()
+                .any(|value| value.name_id().is_some());
+        let value_attrs: &[(&str, &str)] = if untyped { &[] } else { &string_value_attrs };
         writer.start(&attribute_name, &attrs);
         for value in attribute.values() {
-            writer.text_element(&value_name, value_attrs, value.as_str());
+            match value.name_id() {
+                None => writer.text_element(&value_name, value_attrs, value.as_str()),
+                Some(name_id) => {
+                    writer.start(&value_name, &[]);
+                    write_name_id(
+                        writer,
+                        &qname(prefix, "NameID"),
+                        name_id.format().map(NameIdFormat::as_uri),
+                        name_id.value(),
+                        name_id.into(),
+                    );
+                    writer.end(&value_name);
+                }
+            }
         }
         writer.end(&attribute_name);
     }
     writer.end(&statement_name);
     Ok(())
+}
+
+fn write_name_id(
+    writer: &mut XmlWriter,
+    name: &str,
+    format: Option<&str>,
+    value: &str,
+    qualifiers: OutboundNameIdQualifiers<'_>,
+) {
+    let attrs: Vec<(&str, &str)> = [
+        ("NameQualifier", qualifiers.name_qualifier),
+        ("SPNameQualifier", qualifiers.sp_name_qualifier),
+        ("Format", format),
+        ("SPProvidedID", qualifiers.sp_provided_id),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| value.map(|value| (name, value)))
+    .collect();
+    writer.text_element(name, &attrs, value);
 }
 
 fn qname(prefix: &str, local_name: &str) -> String {

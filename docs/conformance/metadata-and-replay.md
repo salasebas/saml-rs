@@ -141,7 +141,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Publish entity attributes as `saml:Attribute` children of one `mdattr:EntityAttributes` in the entity's `Extensions`. Values have no `xsi:type`, and a set `FriendlyName` is written | Optional | MDAttr §2.3 | `SpMetadataInput::entity_attributes`, `IdpMetadataInput::entity_attributes`, the builders' `entity_attribute` and `entity_attributes` |
+| Publish entity attributes as `saml:Attribute` children of one `mdattr:EntityAttributes` in the entity's `Extensions`. Values are text without `xsi:type`, a `NameID` value is refused, and a set `FriendlyName` is written | Optional | MDAttr §2.3 | `SpMetadataInput::entity_attributes`, `IdpMetadataInput::entity_attributes`, the builders' `entity_attribute` and `entity_attributes` |
 | Write at most one `EntityAttributes` in one `Extensions` | Mandatory | MDAttr §2.3 | Always |
 | Write that `Extensions` after any `ds:Signature` and before the role descriptors | Mandatory | Metadata §2.3.2, `EntityDescriptorType` | Always |
 | Write them in the entity's `Extensions`, not in the SP role's `Extensions` that saml2int SDP-SP39 uses | Optional | MDAttr §2.3, Subject Identifier §3.5.1 | Always |

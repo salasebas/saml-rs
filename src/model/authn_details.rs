@@ -157,19 +157,25 @@ pub(super) fn statement_children(
     xml: &str,
 ) -> Result<Vec<StatementChildren>, SamlError> {
     let document = parse_saml_with_limits(xml, XmlLimits::unbounded())?;
-    let assertion_id = extract.get_str(crate::xml::fields::login_response::ASSERTION_ID);
-    let assertion = std::iter::once(&document)
-        .chain(document.children.iter())
-        .find(|element| {
-            element.is(namespace::ASSERTION, "Assertion") && element.attr("ID") == assertion_id
-        })
-        .ok_or_else(|| {
-            SamlError::Invalid("extracted AuthnStatement has no matching assertion".into())
-        })?;
+    let assertion = selected_assertion(&document, extract).ok_or_else(|| {
+        SamlError::Invalid("extracted AuthnStatement has no matching assertion".into())
+    })?;
     assertion
         .children
         .iter()
         .filter(|child| child.is(namespace::ASSERTION, "AuthnStatement"))
         .map(StatementChildren::from_element)
         .collect()
+}
+
+pub(super) fn selected_assertion<'d>(
+    document: &'d SamlElement,
+    extract: &Value,
+) -> Option<&'d SamlElement> {
+    let assertion_id = extract.get_str(crate::xml::fields::login_response::ASSERTION_ID);
+    std::iter::once(document)
+        .chain(document.children.iter())
+        .find(|element| {
+            element.is(namespace::ASSERTION, "Assertion") && element.attr("ID") == assertion_id
+        })
 }

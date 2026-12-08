@@ -360,11 +360,12 @@ pub enum AssertionEncryptionPolicy {
 /// Whether a `<NameID>` is carried as an `<EncryptedID>`.
 ///
 /// In [`XmlEncryptionPolicy::identifiers`], an identity provider encrypts the
-/// `<NameID>` of each assertion `<Subject>` in a generated response. A service
-/// provider with a decryption key decrypts each `<EncryptedID>` after the
-/// signature that covers it verifies, under either value. Selected, it also
-/// rejects a response whose assertion `<Subject>` carries a plaintext
-/// `<NameID>`.
+/// `<NameID>` of each assertion `<Subject>` in a generated response. A
+/// `<NameID>` that is an attribute value is encrypted with its attribute under
+/// [`XmlEncryptionPolicy::attributes`]. A service provider with a decryption
+/// key decrypts each `<EncryptedID>` after the signature that covers it
+/// verifies, under either value. Selected, it also rejects a response whose
+/// assertion `<Subject>` carries a plaintext `<NameID>`.
 ///
 /// [`crate::StartSlo::identifier_encryption`] selects it for one
 /// `LogoutRequest`, on either role.

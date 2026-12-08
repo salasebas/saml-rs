@@ -236,6 +236,31 @@ If you publish metadata for these identifiers, pass the scopes you issue to `Idp
 
 `NameId::generate_transient()` returns a new opaque value on every call. For a persistent identifier, call `NameId::generate_persistent()` once for a principal and service provider, store the value, and pass it to `NameId::persistent(stored)` on later responses. Do not issue a stored value for another principal. When several processes can handle the first sign-in of the same principal, store the value under a uniqueness constraint on the principal and service provider, and issue the stored value. `NameId::new` takes any value and `with_format` takes any format, but a persistent or transient value longer than 256 characters is rejected when the response is generated. `with_name_qualifier`, `with_sp_name_qualifier`, and `with_sp_provided_id` set the qualifier attributes. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
 
+### Send `eduPersonTargetedID`
+
+`eduPersonTargetedID` is deprecated in favor of `pairwise-id`, but some service providers still identify accounts by it. Its value is a persistent `NameID` element inside the `AttributeValue`. Shibboleth SP 3 reads only that form. Build the value from a `NameId` with `AttributeValue::from`:
+
+```rust
+let targeted_id = NameId::persistent(stored_value)?
+    .with_name_qualifier("https://idp.example.org/idp")
+    .with_sp_name_qualifier(sp_entity_id);
+let eptid = Attribute::new(
+    "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
+    [AttributeValue::from(targeted_id)],
+)
+.with_name_format(AttributeNameFormat::Uri)
+.with_friendly_name("eduPersonTargetedID");
+```
+
+For a new principal, create the value with `NameId::generate_persistent()` and store it for that principal and service provider.
+
+To keep account links after a move from another identity provider, send each principal the value that the old identity provider sent:
+
+1. Copy each value from the old identity provider into your store, keyed by principal and service provider. PySAML2 keeps them in its `edu_person_targeted_id` database under `<SP entity ID>__<user ID>`, and each value is `<IdP entity ID>!<SP entity ID>!<hex digest>`. Send the value unchanged.
+2. Keep the identity provider's entity ID.
+3. Set `NameQualifier` to your entity ID and `SPNameQualifier` to the service provider's entity ID. Shibboleth SP keys an account on `NameQualifier!SPNameQualifier!value`, and fills a missing qualifier with those entity IDs. PySAML2 omits both qualifiers by default, so these settings give the same key.
+4. Send `pairwise-id` in the same assertion, so that each service provider can map its accounts to `pairwise-id` before it stops reading `eduPersonTargetedID`.
+
 ## Discovery cookie
 
 After authentication, ask the identity provider above for the `_saml_idp` cookie and write the header yourself. `respond_sso` does not write it. A service provider has no method that sets or reads it.

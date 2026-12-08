@@ -1,24 +1,76 @@
+use crate::config::NameIdFormat;
 use crate::constants::attribute_name_format;
 use crate::error::SamlError;
+use crate::model::{validate_issued_name_id, validate_name_id_format, NameId};
 use crate::xml::any_uri::{
     collapse_whitespace, is_absolute_uri_reference, is_absolute_uri_reference_ascii,
 };
 use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::is_name;
 
-/// A single SAML attribute value.
+/// A single SAML attribute value: text, or a `<saml:NameID>` element.
+///
+/// [`Self::new`] makes a text value. `AttributeValue::from` with a [`NameId`]
+/// makes a value whose content is a `<saml:NameID>`, the form that
+/// `eduPersonTargetedID` takes in SAML 2.0.
+///
+/// # Examples
+///
+/// ```
+/// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, NameId};
+///
+/// let stored = "https://idp.example.com!https://sp.example.com!6f1ed002ab5595859014ebf0951522d9";
+/// let targeted_id = NameId::persistent(stored)?
+///     .with_name_qualifier("https://idp.example.com")
+///     .with_sp_name_qualifier("https://sp.example.com");
+/// let eptid = Attribute::new(
+///     "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
+///     [AttributeValue::from(targeted_id.clone())],
+/// )
+/// .with_name_format(AttributeNameFormat::Uri);
+///
+/// assert_eq!(eptid.values()[0].name_id(), Some(&targeted_id));
+/// assert_eq!(eptid.values()[0].as_str(), stored);
+/// # Ok::<(), saml_rs::SamlError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttributeValue(String);
+pub struct AttributeValue(Content);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Content {
+    Text(String),
+    NameId(NameId),
+}
 
 impl AttributeValue {
-    /// Wrap an attribute value.
+    /// Wrap a text attribute value.
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(Content::Text(value.into()))
     }
 
-    /// Borrow the attribute value.
+    /// Borrow the text of the value. For a `<saml:NameID>` value, this is the
+    /// `NameID` text without its `Format` and qualifiers; compare the whole
+    /// [`NameId`] from [`Self::name_id`] to identify the principal.
     pub fn as_str(&self) -> &str {
-        &self.0
+        match &self.0 {
+            Content::Text(text) => text,
+            Content::NameId(name_id) => name_id.value(),
+        }
+    }
+
+    /// The `<saml:NameID>` that is the value's content, or `None` for a text
+    /// value.
+    pub fn name_id(&self) -> Option<&NameId> {
+        match &self.0 {
+            Content::Text(_) => None,
+            Content::NameId(name_id) => Some(name_id),
+        }
+    }
+}
+
+impl From<NameId> for AttributeValue {
+    fn from(name_id: NameId) -> Self {
+        Self(Content::NameId(name_id))
     }
 }
 
@@ -202,15 +254,21 @@ impl Attribute {
                 self.name
             )));
         }
-        if self
-            .values
-            .iter()
-            .any(|value| !value.0.is_empty() && is_blank(&value.0))
-        {
-            return Err(SamlError::Invalid(format!(
-                "attribute `{}` value must be empty or contain a non-whitespace character",
-                self.name
-            )));
+        for value in &self.values {
+            match &value.0 {
+                Content::Text(text) if !text.is_empty() && is_blank(text) => {
+                    return Err(SamlError::Invalid(format!(
+                        "attribute `{}` value must be empty or contain a non-whitespace character",
+                        self.name
+                    )));
+                }
+                Content::Text(_) => {}
+                Content::NameId(name_id) => {
+                    let format = name_id.format().map(NameIdFormat::as_uri);
+                    validate_name_id_format(format)?;
+                    validate_issued_name_id(format, name_id.value(), name_id.into())?;
+                }
+            }
         }
         if let Some(name_format) = self.name_format.as_ref().map(AttributeNameFormat::as_uri) {
             if !is_absolute_uri_reference(name_format) {

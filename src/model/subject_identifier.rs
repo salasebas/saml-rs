@@ -227,7 +227,12 @@ fn received_value<'a>(
         .flat_map(|attribute| attribute.values())
         .collect();
     match values.as_slice() {
-        [value] => Ok(Some(value.as_str().trim_matches(is_xml_whitespace_char))),
+        [value] if value.name_id().is_none() => {
+            Ok(Some(value.as_str().trim_matches(is_xml_whitespace_char)))
+        }
+        [_] => Err(SamlError::ProtocolProfile(format!(
+            "`{name}` attribute value must be text, not a NameID"
+        ))),
         _ => Err(SamlError::ProtocolProfile(format!(
             "`{name}` attribute must have exactly one AttributeValue"
         ))),
@@ -261,6 +266,11 @@ pub(crate) fn check_issued_subject_identifiers(attributes: &[Attribute]) -> Resu
                 "`{name}` attribute must have exactly one value"
             )));
         };
+        if value.name_id().is_some() {
+            return Err(SamlError::Invalid(format!(
+                "`{name}` attribute value must be text, not a NameID"
+            )));
+        }
         let value = value.as_str();
         let separator = scope_separator(value).ok_or_else(|| {
             SamlError::Invalid(format!("`{name}` attribute value must be uniqueID@scope"))

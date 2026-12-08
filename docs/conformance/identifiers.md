@@ -43,6 +43,7 @@ in a protocol message.
 | `EncryptedAttribute` | Core §2.7.3.2 | Supported | Supported |
 | The `subject-id` attribute | Subject Identifier §3.3 | Supported | Supported |
 | The `pairwise-id` attribute | Subject Identifier §3.4 | Supported | Supported |
+| An `AttributeValue` whose content is a `NameID`, the SAML 2.0 form of `eduPersonTargetedID` | Core §2.7.3.1.1, §2.2.3 | Supported | Supported |
 
 Metadata carries the `subject-id:req` requirement and the scope declarations
 of Subject Identifier §3.5, as the
@@ -51,7 +52,8 @@ of Subject Identifier §3.5, as the
 ### Attribute values that the identity provider writes
 
 `AttributeValue::new` takes a string, which the identity provider writes as
-escaped text.
+escaped text. `AttributeValue::from` takes a `NameId`, which it writes as a
+`NameID` element.
 
 | Feature | Section | Identity provider |
 | --- | --- | --- |
@@ -128,6 +130,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | Write an empty value as an empty `AttributeValue` | Mandatory | Core §2.7.3.1.1 | Always |
 | When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer uses `xs:string` when it declares a type | Mandatory | Core §2.7.3.1, E49 | Always |
 | Write a `FriendlyName`, XML-escaped, only when the caller sets one | Optional | Core §2.7.3.1 | `Attribute::with_friendly_name` |
+| Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
 | Write no `AttributeStatement` in an error `Response` | Mandatory | Profiles §4.1.4.2 | Always |
 
 ### Service provider: `SsoSession::attributes`
@@ -141,6 +144,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
 | Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
+| Read an `AttributeValue` whose content is one `NameID` in the SAML assertion namespace, with no other element and only XML whitespace beside it, as that `NameID` in `AttributeValue::name_id`. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent. Read any other value as its direct text | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
 
 <a id="subject-identifier-attributes"></a>
 <a id="identity-provider"></a>
@@ -158,6 +162,7 @@ writer applies these rows to every attribute with either profile name and the
 | --- | --- | --- | --- |
 | Write the profile's `subject-id` or `pairwise-id` name with the `uri` `NameFormat` | Mandatory | Subject Identifier §3.3, §3.4 | Always |
 | Write each of these attributes at most once per assertion, with exactly one value | Mandatory | Subject Identifier §3.2, §3.3.1, §3.4.1 | Always |
+| Reject a `NameId` value for these attributes | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Write a `uniqueID@scope` value. Each part starts with an ASCII letter or digit and has 1 to 127 characters. The unique ID also allows `=` and `-`. The scope also allows `-` and `.` | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Omit `xsi:type` from these values | Recommended | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Write the scope in lowercase | Recommended | Subject Identifier §3.3.1, §3.5.2 | Always |
@@ -193,12 +198,14 @@ Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `
 | --- | --- | --- | --- |
 | Reject a written `Format` that is not an absolute URI reference, in a `Response`, an `AuthnRequest` `NameIDPolicy`, a `LogoutRequest`, a `ManageNameIDRequest`, and metadata `NameIDFormat` | Mandatory | Core §1.3.2 | Always |
 
+<a id="issued-name-identifiers"></a>
+
 ### Identity provider: `NameId` in a `Response`, a `LogoutRequest`, or a `ManageNameIDRequest`
 
 Code: `src/model/subject.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 
-The rows cover the `NameID` of each of these messages and the `NewID` of a
-`ManageNameIDRequest`. The 256-character and 1024-character limits count
+The rows cover the `NameID` of each of these messages, the `NewID` of a
+`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The 256-character and 1024-character limits count
 Unicode scalar values and apply to the effective format after XML whitespace
 collapse, including the identity provider's first configured format when the
 issued `NameId` omits one.
@@ -303,7 +310,7 @@ Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, as Okta does by default, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
-| Require exactly one value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
+| Require exactly one text value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
 | Read a received identifier by its text regardless of `xsi:type` | Reason not recorded. | Subject Identifier §3.3.1 | Always |
 
 [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
