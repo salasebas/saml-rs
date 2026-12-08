@@ -26,6 +26,10 @@ use super::{IdentityProvider, RespondSlo, SamlError, ServiceProvider, StartSlo};
 impl ServiceProvider {
     /// Start SP-initiated Single Logout.
     ///
+    /// One call starts the exchange with one identity provider. To end sessions
+    /// that several identity providers established, call it once for each
+    /// provider with the subject from that provider's session.
+    ///
     /// The subject `NameId` is sent as the identity provider issued it, without
     /// the length and `entity` checks the identity provider applies. A value or
     /// qualifier made only of XML whitespace is refused.
