@@ -53,7 +53,9 @@ fn sign_in_envelope(
     c14n: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let message = SoapBodyElement::from_envelope(envelope)?;
-    let id = crate::xml::protocol_element::parse_saml(message.xml())?.required_attr("ID")?;
+    let id = crate::xml::protocol_element::parse_saml(message.xml())?
+        .required_attr("ID")?
+        .replace('\n', "&#10;");
     let signature = format!(
         r##"<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
           <ds:SignedInfo>
