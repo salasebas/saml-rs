@@ -529,6 +529,99 @@ fn typed_simplesign_binds_relay_state_to_the_raw_xml_signature(
     }
 }
 
+const XHTML: &str = "http://www.w3.org/1999/xhtml";
+
+fn parse_form_page(page: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+    roxmltree::Document::parse_with_options(
+        page,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..roxmltree::ParsingOptions::default()
+        },
+    )
+}
+
+#[test]
+fn typed_form_page_posts_each_field_and_the_action_unchanged(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let endpoint = "https://idp.example.com/sso/simple-sign?a=1&b='\"<>";
+    let sp = sp_with(signing_sp_validation())?;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::simple_sign(endpoint)?,
+        )
+        .credentials(credentials())
+        .validation(signed_authn_request_idp_validation())
+        .build()?,
+    );
+    let (_, idp_descriptor) = descriptors(&sp, &idp)?;
+    let relay_state = RelayState::try_new("a\tb\r\nc\"'<>&")?;
+    let started = sp.start_sso(
+        &idp_descriptor,
+        StartSso::simple_sign().relay_state(relay_state),
+    )?;
+    let form = started.outbound.post_form()?;
+    assert_eq!(form.action().as_str(), endpoint);
+
+    let page = form.to_html_document();
+    let document = parse_form_page(&page)?;
+    let html_form = document
+        .descendants()
+        .find(|node| node.has_tag_name((XHTML, "form")))
+        .ok_or("the page has no XHTML form")?;
+    assert_eq!(html_form.attribute("method"), Some("post"));
+    assert_eq!(html_form.attribute("action"), Some(endpoint));
+    assert_eq!(html_form.attribute("enctype"), None);
+
+    let inputs: Vec<_> = html_form
+        .descendants()
+        .filter(|node| node.has_tag_name((XHTML, "input")))
+        .collect();
+    let (submit, hidden) = inputs.split_last().ok_or("the form has no controls")?;
+    assert_eq!(submit.attribute("type"), Some("submit"));
+    assert!(hidden
+        .iter()
+        .all(|input| input.attribute("type") == Some("hidden")));
+    let posted: Vec<FormField> = hidden
+        .iter()
+        .map(|input| {
+            FormField::new(
+                input.attribute("name").unwrap_or_default(),
+                input.attribute("value").unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(posted, form.fields());
+    let names: Vec<&str> = posted.iter().map(FormField::name).collect();
+    assert_eq!(names, ["SAMLRequest", "RelayState", "SigAlg", "Signature"]);
+    Ok(())
+}
+
+#[test]
+fn typed_form_page_script_matches_its_csp_hash() -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default())?;
+    let (_, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let page = started.outbound.post_form()?.to_html_document();
+    let document = parse_form_page(&page)?;
+    let script = document
+        .descendants()
+        .find(|node| node.has_tag_name((XHTML, "script")))
+        .and_then(|node| node.text())
+        .ok_or("the page has no script")?;
+    let digest = bergshamra::crypto::digest::digest(
+        "http://www.w3.org/2001/04/xmlenc#sha256",
+        script.as_bytes(),
+    )?;
+    assert_eq!(
+        saml_rs::PostForm::AUTO_SUBMIT_SCRIPT_HASH,
+        format!("'sha256-{}'", STANDARD.encode(digest))
+    );
+    Ok(())
+}
+
 #[test]
 fn typed_simplesign_requires_the_sig_alg_field() -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with(signing_sp_validation())?;

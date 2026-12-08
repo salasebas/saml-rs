@@ -121,7 +121,7 @@ elements and attributes with your XML library.
 | Old helper | Use instead |
 | --- | --- |
 | `binding::build_redirect_url`, `build_redirect_octet`, `redirect_binding_query`, `append_signature` | Get the complete URL from `Outbound::redirect_url()`. It includes the signature parameters when required. |
-| `binding::saml_post_binding_form`, `try_saml_post_binding_form` | Render the form in your application using the action and fields from `Outbound::post_form()`. |
+| `binding::saml_post_binding_form`, `try_saml_post_binding_form` | `Outbound::post_form()?.to_html_document()`. |
 | `binding::deflate_raw_encode`, `deflate_raw_decode`, `deflate_raw_decode_with_limit`, `MAX_DEFLATE_RAW_DECODE_BYTES` | Use `flate2`'s raw `DeflateEncoder` or `DeflateDecoder`. For bounded reads, take up to one byte beyond your limit and reject outputs longer than the limit. The old constant and one-argument decoder used a 1 MiB limit. |
 | `binding::xml_escape`, `binding::html_escape` | Use an XML writer or an HTML template engine that escapes attribute values. |
 | `validator::verify_time` | Use the typed receive operations with the `ClockSkew` of `SamlValidationContext`. |

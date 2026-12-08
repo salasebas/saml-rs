@@ -31,8 +31,8 @@ request or the response uses a form. A request sent over HTTP-Redirect still
 fails when the responder answers with a form. A responder must return the
 received value exactly. It can answer only over another delivery the exchange
 permits, such as an HTTP-Redirect `LogoutResponse` or an artifact URL. A CRLF pair and a tab are still
-accepted. When you render the form, escape tab, CR, and LF as character
-references.
+accepted. `PostForm::to_html_document` escapes tab, CR, and LF as character
+references. A form you render yourself must do the same.
 
 ## SAML parameters in a Redirect endpoint query
 

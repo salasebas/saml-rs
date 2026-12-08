@@ -76,8 +76,9 @@ impl OutboundAction {
 pub enum OutboundDelivery<'a> {
     /// Redirect the browser to this URL, with HTTP 302 or 303.
     Redirect(&'a str),
-    /// Render this form so the browser POSTs it, for HTTP-POST, SimpleSign,
-    /// or an artifact delivered in a form.
+    /// Send the page of [`PostForm::to_html_document`] so the browser POSTs
+    /// the form, for HTTP-POST, SimpleSign, or an artifact delivered in a
+    /// form.
     PostForm(&'a PostForm),
     /// POST this SOAP request to its endpoint.
     SoapRequest(&'a SoapRequest),

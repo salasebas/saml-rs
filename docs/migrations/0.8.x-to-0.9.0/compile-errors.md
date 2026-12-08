@@ -524,18 +524,21 @@ carries `InResponseTo`, including an empty one.
 This also affects callers of `BindingContext::post_form` and `try_post_form`.
 
 **Now:** these helpers are removed. For an outgoing POST or SimpleSign message,
-get the form data from `Outbound::post_form()` and render it in your
-application:
+send the page that `PostForm::to_html_document` writes:
 
 ```rust
-let form = outbound.post_form()?;
-let action = form.action();
-let fields = form.fields();
+let page = outbound.post_form()?.to_html_document();
 ```
 
-Configure an absolute HTTP(S) URL for the peer's POST endpoint. If you render
-forms for XML outside the typed flows, escape the action and field names and
-values in your HTML template.
+Send it as `text/html; charset=utf-8` with `outbound.headers()`. A
+Content-Security-Policy that blocks inline scripts needs
+`PostForm::AUTO_SUBMIT_SCRIPT_HASH` in `script-src` for the page to submit
+itself; otherwise the page shows a **Continue** button.
+
+To write your own page, read `form.action()` and `form.fields()`. Escape the
+action and each field name and value for an XHTML attribute, and write tab,
+CR, and LF as character references. Configure an absolute HTTP(S) URL for the
+peer's POST endpoint.
 
 ## 1.16 Rename the relaxed policy and algorithm variants
 

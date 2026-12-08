@@ -45,7 +45,7 @@ let response = idp.respond_sso(
 )?;
 ```
 
-Send `response` back through the browser to the service provider's assertion consumer service. The identity provider writes the assertion `Subject` itself: the `NameId` of the `SsoAssertion` and one bearer `SubjectConfirmation`.
+Send `response` back through the browser to the service provider's assertion consumer service: return `response.post_form()?.to_html_document()` as `text/html; charset=utf-8` with the headers of `response.headers()`. The page submits itself, and a Content-Security-Policy that blocks inline scripts needs `PostForm::AUTO_SUBMIT_SCRIPT_HASH` in `script-src`. The identity provider writes the assertion `Subject` itself: the `NameId` of the `SsoAssertion` and one bearer `SubjectConfirmation`.
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
