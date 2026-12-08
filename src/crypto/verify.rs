@@ -26,18 +26,14 @@ use processing::{
     verify_all_signatures, SignatureSelection,
 };
 
-fn has_descendant(node: &Node, names: &[&str]) -> bool {
-    node.children
-        .iter()
-        .any(|c| names.contains(&c.local_name.as_str()) || has_descendant(c, names))
-}
-
 fn wrapping_detected(root: &Node) -> bool {
     for assertion in root.children_named("Assertion") {
         for subject in assertion.children_named("Subject") {
             for sc in subject.children_named("SubjectConfirmation") {
                 for scd in sc.children_named("SubjectConfirmationData") {
-                    if has_descendant(scd, &["Assertion", "Signature"]) {
+                    if scd.descendants().skip(1).any(|element| {
+                        matches!(element.local_name.as_str(), "Assertion" | "Signature")
+                    }) {
                         return true;
                     }
                 }
@@ -52,17 +48,11 @@ fn saml_id_attr(name: &str) -> bool {
 }
 
 fn duplicate_saml_id(node: &Node, seen: &mut HashSet<String>) -> Option<String> {
-    for attribute in &node.attrs {
-        if saml_id_attr(&attribute.name)
-            && !attribute.value.is_empty()
-            && !seen.insert(attribute.value.clone())
-        {
-            return Some(attribute.value.clone());
-        }
-    }
-    node.children
-        .iter()
-        .find_map(|child| duplicate_saml_id(child, seen))
+    node.descendants()
+        .flat_map(|element| &element.attrs)
+        .filter(|attribute| saml_id_attr(&attribute.name) && !attribute.value.is_empty())
+        .find(|attribute| !seen.insert(attribute.value.clone()))
+        .map(|attribute| attribute.value.clone())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

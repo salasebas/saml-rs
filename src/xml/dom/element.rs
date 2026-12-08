@@ -1,3 +1,4 @@
+use std::fmt;
 use std::ops::Range;
 
 use quick_xml::events::{BytesDecl, BytesStart};
@@ -13,7 +14,6 @@ use crate::xml::name::is_ncname;
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
-#[derive(Debug, Clone)]
 pub(crate) struct Element<N, A> {
     pub(crate) namespace: N,
     pub(crate) local_name: String,
@@ -32,6 +32,78 @@ pub(crate) struct LocalAttribute {
     pub(crate) name: String,
     pub(crate) value: String,
     pub(super) qualified: bool,
+}
+
+impl<N, A> Element<N, A> {
+    /// This element and every element below it, in document order.
+    pub(crate) fn descendants(&self) -> impl Iterator<Item = &Self> {
+        let mut pending = vec![self];
+        std::iter::from_fn(move || {
+            let element = pending.pop()?;
+            pending.extend(element.children.iter().rev());
+            Some(element)
+        })
+    }
+}
+
+impl<N: Clone, A: Clone> Element<N, A> {
+    fn clone_without_children(&self) -> Self {
+        Self {
+            namespace: self.namespace.clone(),
+            local_name: self.local_name.clone(),
+            attrs: self.attrs.clone(),
+            children: Vec::with_capacity(self.children.len()),
+            text: self.text.clone(),
+            start: self.start,
+            end: self.end,
+        }
+    }
+}
+
+impl<N: Clone, A: Clone> Clone for Element<N, A> {
+    fn clone(&self) -> Self {
+        let mut root = self.clone_without_children();
+        let mut open: Vec<(Self, std::slice::Iter<'_, Self>)> = Vec::new();
+        let mut children = self.children.iter();
+        loop {
+            if let Some(child) = children.next() {
+                let parent_children = std::mem::replace(&mut children, child.children.iter());
+                open.push((child.clone_without_children(), parent_children));
+                continue;
+            }
+            let Some((copy, parent_children)) = open.pop() else {
+                return root;
+            };
+            children = parent_children;
+            match open.last_mut() {
+                Some((parent, _)) => parent.children.push(copy),
+                None => root.children.push(copy),
+            }
+        }
+    }
+}
+
+impl<N, A> Drop for Element<N, A> {
+    fn drop(&mut self) {
+        let mut pending = std::mem::take(&mut self.children);
+        while let Some(mut element) = pending.pop() {
+            pending.append(&mut element.children);
+        }
+    }
+}
+
+impl<N: fmt::Debug, A: fmt::Debug> fmt::Debug for Element<N, A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Element")
+            .field("namespace", &self.namespace)
+            .field("local_name", &self.local_name)
+            .field("attrs", &self.attrs)
+            .field("child_count", &self.children.len())
+            .field("text", &self.text)
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .finish()
+    }
 }
 
 impl Node {

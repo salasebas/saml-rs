@@ -99,16 +99,15 @@ fn at_most_one_child<'a>(
 
 pub(crate) fn read_status_message(response: SamlElement) -> Option<StatusMessage> {
     let status = sole_protocol_child(response, "Status")?;
-    let message = sole_protocol_child(status, "StatusMessage")?;
+    let mut message = sole_protocol_child(status, "StatusMessage")?;
     if !message.children.is_empty() || !message.attrs.is_empty() || message.text.is_empty() {
         return None;
     }
-    Some(StatusMessage(message.text))
+    Some(StatusMessage(std::mem::take(&mut message.text)))
 }
 
-fn sole_protocol_child(parent: SamlElement, name: &str) -> Option<SamlElement> {
-    let mut matches = parent
-        .children
+fn sole_protocol_child(mut parent: SamlElement, name: &str) -> Option<SamlElement> {
+    let mut matches = std::mem::take(&mut parent.children)
         .into_iter()
         .filter(|child| child.is(namespace::PROTOCOL, name));
     let child = matches.next()?;
