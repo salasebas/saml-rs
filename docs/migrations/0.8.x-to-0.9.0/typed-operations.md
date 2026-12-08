@@ -23,16 +23,17 @@ setter used the `is_` prefix of a `bool` getter.
 | `StartSso::assertion_consumer_service_index(index)` | `StartSso::acs_index(index)` |
 | `StartSso::apply_web_browser_sso_generation_rules()`, `RespondSso::apply_web_browser_sso_generation_rules()` | Remove the call. All bindings enforce the producer rules. |
 | `StartSlo::apply_single_logout_generation_rules()`, `RespondSlo::apply_single_logout_generation_rules()` | Remove the call. All bindings enforce the producer rules. |
-| `StartSlo::allow_http_single_logout()`, `RespondSlo::allow_http_single_logout()` | `allow_http()` |
-| `allow_http_name_id_management()` on `StartNameIdManagement`, `ReceiveNameIdManagement`, or `RespondNameIdManagement` | `allow_http()` |
+| `StartSlo::allow_http_single_logout()`, `RespondSlo::allow_http_single_logout()` | Remove the call. See [Send logout and name identifier management messages to a published https endpoint](logout-and-nim-https-endpoint.md) |
+| `allow_http_name_id_management()` on `StartNameIdManagement`, `ReceiveNameIdManagement`, or `RespondNameIdManagement` | Remove the call. See [Send logout and name identifier management messages to a published https endpoint](logout-and-nim-https-endpoint.md) |
 
 The getters use the same names. `AuthnRequest::acs_index()` is unchanged, and
 `AuthnRequest::is_passive()` is renamed `passive()`, as
 [Read audiences per restriction and call the renamed accessors](sso-results-and-identities.md#read-audiences-per-restriction-and-call-the-renamed-accessors)
 shows.
 
-The `SamlError::ProtocolProfile` that an `http` peer endpoint returns now names
-`allow_http` in its message. Match the variant, not the message.
+The `SamlError::ProtocolProfile` that an `http` peer endpoint returns under
+`require_https()` names `require_https` in its message. Match the variant, not
+the message.
 
 **Upgrade:** replace or remove each call as shown in the table.
 
@@ -51,8 +52,7 @@ assertion fails an exact `RequestedAuthnContext`, omits or changes a required
 context defaults to the `unspecified` class.
 
 Both roles sign logout requests. An SP returns `SamlError::ProtocolProfile` if
-it starts logout without a session index or sends a browser logout request or
-response to an HTTP endpoint without selecting `allow_http()`. If your
+it starts logout without a session index. If your
 configuration uses custom XML, see how to
 [replace logout templates with typed operations](config.md#replace-logout-templates-with-typed-operations).
 
@@ -123,7 +123,7 @@ let started = sp.start_name_id_management_redirect(
 - A SOAP request carries no RelayState. `start_name_id_management` returns
   `SamlError::ProtocolProfile` when `StartNameIdManagement::relay_state` is
   set, as `start_slo` does for `StartSlo::soap()`.
-- `StartNameIdManagement::allow_http()` has no effect over SOAP. The
+- `StartNameIdManagement::require_https()` has no effect over SOAP. The
   deployment sends the request itself.
 
 `receive_name_id_management` and `respond_name_id_management` take the same

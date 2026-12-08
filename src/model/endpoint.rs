@@ -26,3 +26,7 @@ impl EndpointUrl {
         &self.0
     }
 }
+
+pub(crate) fn is_https(location: &str) -> bool {
+    url::Url::parse(location).is_ok_and(|url| url.scheme() == "https")
+}

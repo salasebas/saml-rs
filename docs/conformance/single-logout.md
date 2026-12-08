@@ -160,14 +160,13 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 
 ### Service provider: `start_slo`
 
-Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/creation.rs`, `src/model/subject.rs`
+Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/model/subject.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Omit `Format` when the `NameId` has none | Optional | Core §2.2.2, E60 | Always |
 | Reject a value or qualifier with only XML whitespace, under the [service provider request rule](identifiers.md#service-provider-name-id-strings) | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
 | Include at least one `SessionIndex` | Mandatory | Profiles §4.4.4.1, E38 | Always |
-| Send the user agent to an `https` `SingleLogoutService`. A recipient does not reject an `http` `Destination` | Recommended | Profiles §4.4.3.1 | `StartSlo::allow_http` |
 | Omit `NotOnOrAfter` | Optional | Core §3.7.1, §3.7.3.2 | Always |
 | Refuse the `global-timeout` and `sp-timeout` reasons, which only the session authority sends, after whitespace collapse, on ordinary and asynchronous logout | Mandatory | Core §3.7.3.2, E0 | Always |
 
@@ -211,10 +210,6 @@ Code: `src/api/slo.rs`, `src/entity.rs`, `src/logout/creation.rs`, `src/model/su
 | After choosing the `Format` and before encrypting and signing, reject a value or qualifier with only XML whitespace, a persistent or transient value over 256 characters, an `entity` value that is not an absolute URI reference of at most 1024 characters, and an `entity` `NameID` with a qualifier | Mandatory | Core §1.3.1, §1.3.2, §8.3.6, §8.3.7, §8.3.8 | Always |
 | Omit every `SessionIndex` to end all applicable sessions of the principal | Optional | Profiles §4.4.4.1, E38 | Always |
 
-Profiles §4.4.3.3 and §4.4.3.5 do not repeat the `https` recommendation of
-§4.4.3.1 and §4.4.3.4, so the identity provider's request and response have
-no `https` check.
-
 <a id="peer-endpoints"></a>
 
 ### Identity provider and service provider: peer endpoints
@@ -249,14 +244,6 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 
 The application chooses the `status` argument, as
 [application duties](#application-duties) describe.
-
-### Service provider: `respond_slo`, `respond_slo_refusal`
-
-Code: `src/api/slo.rs`, `src/api/peer.rs`
-
-| Rule | Level | Section | Option |
-| --- | --- | --- | --- |
-| Send the response to an `https` `SingleLogoutService` | Recommended | Profiles §4.4.3.4 | `RespondSlo::allow_http` |
 
 <a id="logout-acceptance"></a>
 
@@ -365,18 +352,17 @@ apply.
 
 The deployment owns the connection, TLS, and HTTP authentication of the SOAP
 exchange, as [SOAP and URI security models](idp-sp-operational-modes.md#soap-and-uri-security-models)
-describes. `allow_http` has no effect on SOAP.
+describes. `require_https` has no effect on SOAP.
 
 ## Library policies
 
 ### Service provider: `start_slo`
 
-Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/creation.rs`
+Code: `src/api/slo.rs`, `src/logout/creation.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Send the `NameId` value and qualifiers unchanged, without the identity provider's length and `entity` checks | The request identifies the principal as the identity provider issued it, as the [service provider request policy](identifiers.md#service-provider-request-policy) records. | Profiles §4.4.4.1, Conformance §3.3 | Always |
-| On a browser binding, send to the first peer `SingleLogoutService` for the binding with an `https` `Location`, or the first one under `allow_http` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.4.3.1 | `StartSlo::allow_http` |
 
 ### Service provider: `start_async_slo`
 
@@ -402,7 +388,9 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/metadata/mod.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Send the response to `ResponseLocation` when present, otherwise `Location`, after `anyURI` whitespace collapse. A request uses `Location` | The peer's metadata names where it handles responses, so the response goes to the endpoint the peer operates for them. | Metadata §2.2.2, E41 | Always |
-| A session authority's browser messages and SOAP requests from either role use the first endpoint for the binding. A session participant's browser messages use the endpoint its `start_slo` and `respond_slo` policies describe | Metadata order is the only preference the peer publishes for endpoints of one binding, and OpenSAML 5.2.3 and crewjam/saml v0.4.14 also take the first. | Metadata §2.2.2 | Always |
+| Send a SOAP request to the first peer `SingleLogoutService` for the binding | Metadata order is the only preference the peer publishes for endpoints of one binding, and OpenSAML 5.2.3 and crewjam/saml v0.4.14 also take the first. | Metadata §2.2.2 | Always |
+| On a browser binding, send a request to the first peer `SingleLogoutService` for the binding whose `Location` is `https`, and a response to the first whose response URL is `https` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.4.3.1, §4.4.3.4 | Always |
+| On a browser binding, when no peer `SingleLogoutService` for the binding has an `https` URL, send to the first one, even an `http` one | Logout keeps working with a peer that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS, as for the [`AuthnRequest`](web-browser-sso-generation.md#library-policies). | Profiles §4.4.3.1, §4.4.3.4 | `StartSlo::require_https`, `RespondSlo::require_https` |
 
 ### Identity provider and service provider: `respond_slo`, `respond_slo_refusal`
 
@@ -411,14 +399,6 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a `LogoutRequest` whose issuer is not the peer descriptor entity | A response must not go to another party's `SingleLogoutService`. | — | Always |
-
-### Service provider: `respond_slo`, `respond_slo_refusal`
-
-Code: `src/api/slo.rs`, `src/api/peer.rs`
-
-| Policy | Reason | Section | Option |
-| --- | --- | --- | --- |
-| On a browser binding, answer at the first peer endpoint for the binding whose response URL is `https`, or the first one under `allow_http` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.4.3.4 | `RespondSlo::allow_http` |
 
 ### Identity provider and service provider: `receive_slo`, `finish_slo`
 
@@ -515,6 +495,11 @@ validate each exchange with one service provider.
 | Duty | Level | Section |
 | --- | --- | --- |
 | Send `Outbound::soap_response` from `respond_slo` or `respond_slo_refusal` as the HTTP 200 body of the SOAP request, for an error status too | Recommended | Bindings §3.2.3.3, E19 |
+| Make the HTTP exchanges that carry a browser logout request or response to the identity provider over TLS: the service provider serves its redirect or form over `https`, and the identity provider publishes `https` `SingleLogoutService` locations | Recommended | Profiles §4.4.3.1, §4.4.3.4 |
+
+Profiles §4.4.3.3 and §4.4.3.5 do not repeat that recommendation for the
+messages the identity provider sends. The `https` preference on those messages
+is the [peer endpoint policy](#library-policies).
 
 <a id="outside-this-flow"></a>
 

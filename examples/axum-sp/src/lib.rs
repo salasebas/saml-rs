@@ -49,17 +49,6 @@ pub struct Config {
     pub sp_signing_credential: X509Credential,
     /// The longest a session lasts, whatever `SessionNotOnOrAfter` says.
     pub max_session_lifetime: Duration,
-    /// Whether logout may use an identity provider endpoint that is not `https`.
-    pub idp_logout_transport: IdpLogoutTransport,
-}
-
-/// The transports a logout request to the identity provider may use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdpLogoutTransport {
-    /// Send logout requests only to an `https` endpoint.
-    HttpsOnly,
-    /// Also send logout requests to an `http` endpoint, as a local Keycloak has.
-    AllowHttp,
 }
 
 /// The SP's own URLs below [`Config::public_base_url`].
@@ -109,7 +98,6 @@ struct AppState {
     idp: IdpDescriptor,
     public_base_url: Url,
     max_session_lifetime: Duration,
-    idp_logout_transport: IdpLogoutTransport,
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     pending_logins: Store<handlers::PendingLogin>,
@@ -154,7 +142,6 @@ impl AppState {
             idp,
             public_base_url: config.public_base_url,
             max_session_lifetime: config.max_session_lifetime,
-            idp_logout_transport: config.idp_logout_transport,
             clock,
             replay_cache,
             pending_logins: Store::default(),

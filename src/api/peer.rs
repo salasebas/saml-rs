@@ -7,7 +7,7 @@ use crate::config::{EntityId, HmacSecret, IdpDescriptor, SpDescriptor};
 use crate::constants::{url_params, Binding};
 use crate::idp;
 use crate::metadata::{DefaultMarking, Metadata, RoleLocation};
-use crate::model::RelayState;
+use crate::model::{is_https, RelayState};
 use crate::sp;
 use std::time::SystemTime;
 
@@ -154,32 +154,34 @@ pub(super) fn peer_endpoint_for_transport(
     profile: &str,
     service: &str,
 ) -> Result<RoleLocation, SamlError> {
-    let mut first_error = None;
-    for endpoint in endpoints {
-        match transport {
-            PeerEndpointTransport::AllowHttp => return Ok(endpoint),
-            PeerEndpointTransport::RequireHttps => {
-                match ensure_https_endpoint(&endpoint.location, profile, service) {
-                    Ok(()) => return Ok(endpoint),
-                    Err(error) => {
-                        first_error.get_or_insert(error);
-                    }
-                }
-            }
+    let first_https = endpoints
+        .iter()
+        .position(|endpoint| is_https(&endpoint.location));
+    let chosen = match (transport, first_https) {
+        (PeerEndpointTransport::PreferHttps | PeerEndpointTransport::RequireHttps, Some(index)) => {
+            index
         }
-    }
-    Err(first_error.unwrap_or_else(|| SamlError::MissingMetadata(service.into())))
+        (PeerEndpointTransport::PreferHttps, None) => 0,
+        (PeerEndpointTransport::RequireHttps, None) => {
+            return Err(match endpoints.first() {
+                Some(endpoint) => not_https_error(&endpoint.location, profile, service),
+                None => SamlError::MissingMetadata(service.into()),
+            });
+        }
+    };
+    endpoints
+        .into_iter()
+        .nth(chosen)
+        .ok_or_else(|| SamlError::MissingMetadata(service.into()))
 }
 
-fn ensure_https_endpoint(endpoint: &str, profile: &str, service: &str) -> Result<(), SamlError> {
-    let url = url::Url::parse(endpoint)
-        .map_err(|error| SamlError::Invalid(format!("{service} location is not a URL: {error}")))?;
-    if url.scheme() == "https" {
-        return Ok(());
+fn not_https_error(endpoint: &str, profile: &str, service: &str) -> SamlError {
+    match url::Url::parse(endpoint) {
+        Ok(_) => SamlError::ProtocolProfile(format!(
+            "{profile} sends the user agent only to an https {service} when require_https is selected"
+        )),
+        Err(error) => SamlError::Invalid(format!("{service} location is not a URL: {error}")),
     }
-    Err(SamlError::ProtocolProfile(format!(
-        "{profile} sends the user agent to an https {service} unless allow_http is selected"
-    )))
 }
 
 pub(super) fn ensure_sso_response_binding(

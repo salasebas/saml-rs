@@ -1180,7 +1180,8 @@ fn a_request_without_one_identifier_and_one_change_is_answered_with_requester() 
 }
 
 #[test]
-fn http_name_identifier_management_endpoint_needs_an_explicit_relaxation() -> TestResult {
+fn an_http_only_name_identifier_management_endpoint_is_used_unless_https_is_required() -> TestResult
+{
     const HTTP_SP_METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com/metadata"><SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><ManageNameIDService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://sp.example.com/manage-name-id"/><AssertionConsumerService index="0" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs"/></SPSSODescriptor></EntityDescriptor>"#;
     let idp = idp()?;
     let sp_peer = SpDescriptor::from_metadata_xml(
@@ -1192,7 +1193,7 @@ fn http_name_identifier_management_endpoint_needs_an_explicit_relaxation() -> Te
         &sp_peer,
         &alice(),
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        StartNameIdManagement::new().require_https(),
     ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
         other => return Err(format!("expected an https rejection, got {other:?}").into()),
@@ -1201,7 +1202,7 @@ fn http_name_identifier_management_endpoint_needs_an_explicit_relaxation() -> Te
         &sp_peer,
         &alice(),
         &NameIdChange::Terminate,
-        StartNameIdManagement::new().allow_http(),
+        StartNameIdManagement::new(),
     )?;
     assert!(started
         .outbound
@@ -1245,16 +1246,16 @@ fn an_https_peer_endpoint_is_chosen_over_an_earlier_http_one() -> TestResult {
         .outbound
         .redirect_url()?
         .starts_with(&format!("{SP_MANAGE}?")));
-    let relaxed = idp.start_name_id_management_redirect(
+    let strict = idp.start_name_id_management_redirect(
         &sp_peer,
         &alice(),
         &NameIdChange::Terminate,
-        StartNameIdManagement::new().allow_http(),
+        StartNameIdManagement::new().require_https(),
     )?;
-    assert!(relaxed
+    assert!(strict
         .outbound
         .redirect_url()?
-        .starts_with(&format!("{SP_MANAGE_HTTP}?")));
+        .starts_with(&format!("{SP_MANAGE}?")));
 
     let request = request(sp.receive_name_id_management_redirect(
         &idp_peer,

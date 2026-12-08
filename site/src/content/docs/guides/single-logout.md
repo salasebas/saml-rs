@@ -36,7 +36,7 @@ let status = completed.response().status();
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_slo` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
-The service provider includes at least one session index, signs the request and sends the browser to an `https` logout URL. `StartSlo::allow_http()` relaxes the `https` recommendation only.
+The service provider includes at least one session index and signs the request. It sends the browser to the identity provider's first `https` logout URL for the binding, or to the first one when none is `https`. `StartSlo::require_https()` refuses an `http` logout URL instead.
 
 ### Let the IdP present the result
 

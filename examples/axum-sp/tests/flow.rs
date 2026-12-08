@@ -19,7 +19,7 @@ use axum::{
     http::{header, Request, Response, StatusCode},
     Router,
 };
-use axum_sp::{paths, Config, IdpLogoutTransport, PENDING_LIFETIME};
+use axum_sp::{paths, Config, PENDING_LIFETIME};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use saml_rs::{
     AcsEndpoint, AssertionId, AuthnRequest, AuthnRequestValidationPolicy, CertificatePem,
@@ -98,7 +98,6 @@ impl Harness {
                     PrivateKeyPem::new(SP_PRIVATE_KEY),
                 ),
                 max_session_lifetime: MAX_SESSION_LIFETIME,
-                idp_logout_transport: IdpLogoutTransport::HttpsOnly,
             },
             Arc::new(clock),
             Arc::clone(&replay_cache),

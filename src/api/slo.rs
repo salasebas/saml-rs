@@ -37,8 +37,8 @@ impl ServiceProvider {
     /// the identity provider's request.
     ///
     /// A browser request goes to the identity provider's first
-    /// `SingleLogoutService` for the binding with an `https` `Location`. With
-    /// [`StartSlo::allow_http`], it goes to the first one.
+    /// `SingleLogoutService` for the binding with an `https` `Location`, or to
+    /// the first one when none is `https`.
     ///
     /// # Errors
     ///
@@ -51,7 +51,7 @@ impl ServiceProvider {
     /// subject `NameId` value, `NameQualifier`, `SPNameQualifier`, or
     /// `SPProvidedID` is empty or made only of XML whitespace.
     /// The participant must supply a `SessionIndex`. When no browser endpoint
-    /// for the binding is `https` and [`StartSlo::allow_http`] is not
+    /// for the binding is `https` and [`StartSlo::require_https`] is
     /// selected, the first endpoint decides the error:
     /// [`SamlError::ProtocolProfile`] for a URL that is not `https`,
     /// [`SamlError::Invalid`] for a value that is not a URL.
@@ -202,8 +202,8 @@ impl ServiceProvider {
     ///
     /// A browser response goes to the first of the identity provider's
     /// `SingleLogoutService` endpoints for the binding whose
-    /// `ResponseLocation`, or `Location` when it has none, is `https`. With
-    /// [`RespondSlo::allow_http`], it goes to the first one.
+    /// `ResponseLocation`, or `Location` when it has none, is `https`, or to
+    /// the first one when none is `https`.
     ///
     /// # Errors
     ///
@@ -215,7 +215,7 @@ impl ServiceProvider {
     /// binding crosses between SOAP and browser delivery.
     /// Returns [`SamlError::Invalid`] when the status message has only XML
     /// whitespace. When no browser endpoint for the binding is `https` and
-    /// [`RespondSlo::allow_http`] is not selected, the first endpoint decides
+    /// [`RespondSlo::require_https`] is selected, the first endpoint decides
     /// the error: [`SamlError::ProtocolProfile`] for a URL that is not
     /// `https`, [`SamlError::Invalid`] for a value that is not a URL.
     pub fn respond_slo(
@@ -232,7 +232,6 @@ impl ServiceProvider {
             peer,
             LogoutResponseTo::Request { request, status },
             options,
-            LogoutResponseTransport::SessionParticipant,
         )
     }
 
@@ -259,7 +258,6 @@ impl ServiceProvider {
             peer,
             LogoutResponseTo::Refusal(refusal),
             options,
-            LogoutResponseTransport::SessionParticipant,
         )
     }
 
@@ -369,6 +367,10 @@ impl IdentityProvider {
     /// assertion, including any of those attributes that [`Self::respond_sso`]
     /// wrote.
     ///
+    /// A browser request goes to the service provider's first
+    /// `SingleLogoutService` for the binding with an `https` `Location`, or to
+    /// the first one when none is `https`.
+    ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when relay state is invalid, SP metadata cannot be
@@ -382,6 +384,10 @@ impl IdentityProvider {
     /// or transient value is longer than 256 characters, or an `entity` value
     /// is not an absolute URI reference of at most 1024 characters with
     /// collapsed whitespace or has a qualifier.
+    /// When no browser endpoint for the binding is `https` and
+    /// [`StartSlo::require_https`] is selected, the first endpoint decides the
+    /// error: [`SamlError::ProtocolProfile`] for a URL that is not `https`,
+    /// [`SamlError::Invalid`] for a value that is not a URL.
     /// [`StartSlo::identifier_encryption`] returns
     /// [`SamlError::MissingMetadata`] when the peer role that publishes the
     /// receiving `SingleLogoutService` has no encryption certificate.
@@ -555,6 +561,11 @@ impl IdentityProvider {
     /// [`Status::responder`], when the session could not be ended.
     /// Use [`RespondSlo::status_message`] to include a diagnostic.
     ///
+    /// A browser response goes to the first of the service provider's
+    /// `SingleLogoutService` endpoints for the binding whose
+    /// `ResponseLocation`, or `Location` when it has none, is `https`, or to
+    /// the first one when none is `https`.
+    ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when the `LogoutRequest` issuer does not match the
@@ -564,7 +575,10 @@ impl IdentityProvider {
     /// Returns [`SamlError::UnsupportedBinding`] when the selected response
     /// binding crosses between SOAP and browser delivery.
     /// Returns [`SamlError::Invalid`] when the status message has only XML
-    /// whitespace.
+    /// whitespace. When no browser endpoint for the binding is `https` and
+    /// [`RespondSlo::require_https`] is selected, the first endpoint decides
+    /// the error: [`SamlError::ProtocolProfile`] for a URL that is not
+    /// `https`, [`SamlError::Invalid`] for a value that is not a URL.
     ///
     /// # Examples
     ///
@@ -595,7 +609,6 @@ impl IdentityProvider {
             peer,
             LogoutResponseTo::Request { request, status },
             options,
-            LogoutResponseTransport::SessionAuthority,
         )
     }
 
@@ -621,7 +634,6 @@ impl IdentityProvider {
             peer,
             LogoutResponseTo::Refusal(refusal),
             options,
-            LogoutResponseTransport::SessionAuthority,
         )
     }
 
@@ -755,15 +767,11 @@ fn issue_logout_request(
     if let Some(relay_state) = &options.relay_state {
         relay_state.ensure_sendable()?;
     }
-    let transport = match role {
-        StartSloRole::SessionParticipant { .. } => options.transport(),
-        StartSloRole::SessionAuthority { .. } => PeerEndpointTransport::AllowHttp,
-    };
     let receiver = peer_logout_endpoint(
         peer.metadata,
         options.binding,
         EndpointDirection::Request,
-        transport,
+        options.transport(),
     )?;
     let (issue_instant, not_on_or_after, request_validation) = match role {
         StartSloRole::SessionParticipant { .. } => (
@@ -944,7 +952,6 @@ fn respond_slo_impl(
     peer: Peer<'_>,
     response_to: LogoutResponseTo<'_>,
     options: RespondSlo,
-    transport: LogoutResponseTransport,
 ) -> Result<Outbound<LogoutResponse>, SamlError> {
     let (request_binding, issuer, in_response_to, relay_state, status) = match response_to {
         LogoutResponseTo::Request { request, status } => (
@@ -964,10 +971,6 @@ fn respond_slo_impl(
     };
     let binding = logout_response_binding(options.binding.into(), request_binding)?;
     ensure_entity_id(issuer, peer.entity_id)?;
-    let transport = match transport {
-        LogoutResponseTransport::SessionParticipant => options.transport(),
-        LogoutResponseTransport::SessionAuthority => PeerEndpointTransport::AllowHttp,
-    };
     let destination = match binding {
         LogoutBinding::Soap => None,
         LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => Some(
@@ -975,7 +978,7 @@ fn respond_slo_impl(
                 peer.metadata,
                 binding,
                 EndpointDirection::Response,
-                transport,
+                options.transport(),
             )?
             .location,
         ),
@@ -1048,28 +1051,27 @@ fn finish_slo_impl(
     Ok(LogoutCompleted::new(response, relay_state))
 }
 
-#[derive(Debug, Clone, Copy)]
-enum LogoutResponseTransport {
-    SessionParticipant,
-    SessionAuthority,
-}
-
 fn peer_logout_endpoint(
     peer_metadata: &Metadata,
     binding: LogoutBinding,
     direction: EndpointDirection,
     transport: PeerEndpointTransport,
 ) -> Result<RoleLocation, SamlError> {
-    let transport = match binding {
-        LogoutBinding::Soap => PeerEndpointTransport::AllowHttp,
-        LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => transport,
-    };
-    peer_endpoint_for_transport(
-        peer_metadata.single_logout_services(Binding::from(binding), direction),
-        transport,
-        "Single Logout",
-        "SingleLogoutService",
-    )
+    let endpoints = peer_metadata.single_logout_services(Binding::from(binding), direction);
+    match binding {
+        LogoutBinding::Soap => endpoints
+            .into_iter()
+            .next()
+            .ok_or_else(|| SamlError::MissingMetadata("SingleLogoutService".into())),
+        LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {
+            peer_endpoint_for_transport(
+                endpoints,
+                transport,
+                "Single Logout",
+                "SingleLogoutService",
+            )
+        }
+    }
 }
 
 fn logout_response_binding(

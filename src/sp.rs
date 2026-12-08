@@ -10,7 +10,7 @@ use crate::flow::{
 };
 use crate::idp;
 use crate::metadata::{generate_sp_metadata, SpMetadata, SpMetadataInput};
-use crate::model::{validate_name_id_format, ClockSkew};
+use crate::model::{is_https, validate_name_id_format, ClockSkew};
 use std::time::SystemTime;
 
 mod authn_request;
@@ -77,10 +77,6 @@ fn https_preferred_location(locations: Vec<String>) -> Result<String, SamlError>
         .into_iter()
         .nth(first_https.unwrap_or(0))
         .ok_or_else(|| SamlError::MissingMetadata("SingleSignOnService".into()))
-}
-
-fn is_https(location: &str) -> bool {
-    url::Url::parse(location).is_ok_and(|url| url.scheme() == "https")
 }
 
 impl Engine {

@@ -19,7 +19,7 @@ use url::{form_urlencoded, Url};
 
 use crate::{
     cookie, paths, return_url::same_origin_return_url, store::StoreUnavailable, AppState,
-    IdpLogoutTransport, PENDING_LIFETIME,
+    PENDING_LIFETIME,
 };
 
 type App = State<Arc<AppState>>;
@@ -210,13 +210,9 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
     };
 
     let relay_state = random_token(OPERATION)?;
-    let mut options = StartSlo::redirect().relay_state(
+    let options = StartSlo::redirect().relay_state(
         RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
     );
-    match app.idp_logout_transport {
-        IdpLogoutTransport::HttpsOnly => {}
-        IdpLogoutTransport::AllowHttp => options = options.allow_http(),
-    }
     let started = app
         .sp
         .start_slo(&app.idp, session.logout_subject, options)

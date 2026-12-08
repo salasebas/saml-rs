@@ -45,6 +45,7 @@ pub use authn_context::{
 };
 pub use authn_details::{AuthnContext, SubjectLocality};
 pub use authn_statement::AuthnStatement;
+pub(crate) use endpoint::is_https;
 pub use endpoint::EndpointUrl;
 pub use extension::ExtensionElement;
 pub use identifiers::{AssertionId, MessageId, SamlInstant, SessionIndex};
