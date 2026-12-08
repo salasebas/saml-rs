@@ -365,11 +365,15 @@ fn service_provider_reads_a_name_id_attribute_value_only_in_the_assertion_namesp
     let session = accept_peer_attribute_statement(&value(&format!(
         "\n  <saml:NameID Format=\" {PERSISTENT} \">https://idp!https://sp!0a1b</saml:NameID>\n"
     )))?;
+    let [read] = attribute(&session, EPTID_OID)?.values() else {
+        return Err("expected one value".into());
+    };
     assert_eq!(
-        attribute(&session, EPTID_OID)?.values(),
-        [AttributeValue::from(NameId::persistent(
-            "https://idp!https://sp!0a1b"
-        )?)]
+        (read.as_str(), read.name_id()),
+        (
+            "\n  \n",
+            Some(&NameId::persistent("https://idp!https://sp!0a1b")?)
+        )
     );
 
     for content in [

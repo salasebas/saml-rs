@@ -8,11 +8,13 @@ use crate::xml::any_uri::{
 use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::is_name;
 
-/// A single SAML attribute value: text, or a `<saml:NameID>` element.
+/// A single SAML attribute value: its text, and the `<saml:NameID>` it holds,
+/// if any.
 ///
 /// [`Self::new`] makes a text value. `AttributeValue::from` with a [`NameId`]
 /// makes a value whose content is a `<saml:NameID>`, the form that
-/// `eduPersonTargetedID` takes in SAML 2.0.
+/// `eduPersonTargetedID` takes in SAML 2.0. Such a value has no text of its
+/// own: [`Self::as_str`] is empty and [`Self::name_id`] returns the `NameID`.
 ///
 /// # Examples
 ///
@@ -20,9 +22,7 @@ use crate::xml::name::is_name;
 /// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, NameId};
 ///
 /// let stored = "https://idp.example.com!https://sp.example.com!6f1ed002ab5595859014ebf0951522d9";
-/// let targeted_id = NameId::persistent(stored)?
-///     .with_name_qualifier("https://idp.example.com")
-///     .with_sp_name_qualifier("https://sp.example.com");
+/// let targeted_id = NameId::persistent(stored)?;
 /// let eptid = Attribute::new(
 ///     "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
 ///     [AttributeValue::from(targeted_id.clone())],
@@ -30,47 +30,49 @@ use crate::xml::name::is_name;
 /// .with_name_format(AttributeNameFormat::Uri);
 ///
 /// assert_eq!(eptid.values()[0].name_id(), Some(&targeted_id));
-/// assert_eq!(eptid.values()[0].as_str(), stored);
+/// assert_eq!(eptid.values()[0].as_str(), "");
 /// # Ok::<(), saml_rs::SamlError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttributeValue(Content);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Content {
-    Text(String),
-    NameId(NameId),
+pub struct AttributeValue {
+    text: String,
+    name_id: Option<NameId>,
 }
 
 impl AttributeValue {
     /// Wrap a text attribute value.
     pub fn new(value: impl Into<String>) -> Self {
-        Self(Content::Text(value.into()))
+        Self {
+            text: value.into(),
+            name_id: None,
+        }
     }
 
-    /// Borrow the text of the value. For a `<saml:NameID>` value, this is the
-    /// `NameID` text without its `Format` and qualifiers; compare the whole
-    /// [`NameId`] from [`Self::name_id`] to identify the principal.
+    pub(crate) fn received(text: String, name_id: Option<NameId>) -> Self {
+        Self { text, name_id }
+    }
+
+    /// Borrow the direct text of the value. A value that holds a
+    /// `<saml:NameID>` has only XML whitespace or nothing here; read it with
+    /// [`Self::name_id`].
     pub fn as_str(&self) -> &str {
-        match &self.0 {
-            Content::Text(text) => text,
-            Content::NameId(name_id) => name_id.value(),
-        }
+        &self.text
     }
 
     /// The `<saml:NameID>` that is the value's content, or `None` for a text
-    /// value.
+    /// value. Compare the whole [`NameId`], `Format` and qualifiers included,
+    /// to identify the principal.
     pub fn name_id(&self) -> Option<&NameId> {
-        match &self.0 {
-            Content::Text(_) => None,
-            Content::NameId(name_id) => Some(name_id),
-        }
+        self.name_id.as_ref()
     }
 }
 
 impl From<NameId> for AttributeValue {
     fn from(name_id: NameId) -> Self {
-        Self(Content::NameId(name_id))
+        Self {
+            text: String::new(),
+            name_id: Some(name_id),
+        }
     }
 }
 
@@ -255,15 +257,15 @@ impl Attribute {
             )));
         }
         for value in &self.values {
-            match &value.0 {
-                Content::Text(text) if !text.is_empty() && is_blank(text) => {
+            match &value.name_id {
+                None if !value.text.is_empty() && is_blank(&value.text) => {
                     return Err(SamlError::Invalid(format!(
                         "attribute `{}` value must be empty or contain a non-whitespace character",
                         self.name
                     )));
                 }
-                Content::Text(_) => {}
-                Content::NameId(name_id) => {
+                None => {}
+                Some(name_id) => {
                     let format = name_id.format().map(NameIdFormat::as_uri);
                     validate_name_id_format(format)?;
                     validate_issued_name_id(format, name_id.value(), name_id.into())?;

@@ -162,7 +162,6 @@ writer applies these rows to every attribute with either profile name and the
 | --- | --- | --- | --- |
 | Write the profile's `subject-id` or `pairwise-id` name with the `uri` `NameFormat` | Mandatory | Subject Identifier §3.3, §3.4 | Always |
 | Write each of these attributes at most once per assertion, with exactly one value | Mandatory | Subject Identifier §3.2, §3.3.1, §3.4.1 | Always |
-| Reject a `NameId` value for these attributes | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Write a `uniqueID@scope` value. Each part starts with an ASCII letter or digit and has 1 to 127 characters. The unique ID also allows `=` and `-`. The scope also allows `-` and `.` | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Omit `xsi:type` from these values | Recommended | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Write the scope in lowercase | Recommended | Subject Identifier §3.3.1, §3.5.2 | Always |
@@ -304,7 +303,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
-| Read a value as a `NameID` only when that `NameID` is in the SAML assertion namespace and is the value's only element, and otherwise read the value's direct text | A `NameID` in another namespace is a different element, and a value with several elements holds no single `NameID`, so such a value keeps the text that the service provider read before it read `NameID` values. | Core §2.7.3.1.1, §2.2.3 | Always |
+| Read a value as a `NameID` only when that `NameID` is in the SAML assertion namespace and is the value's only element. Keep the value's direct text in `AttributeValue::as_str` either way, so a `NameID` value has empty or whitespace text | A `NameID` in another namespace is a different element. OpenSAML C++ keeps the `NameID` as a typed child of the value, and [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp) reads it from that child, while its [string decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/StringAttributeDecoder.cpp) does not read the text of a value with child elements. Shibboleth SP reads each `NameID` child of a value, and an `AttributeValue` holds one, so a value with several elements keeps only its text. | Core §2.7.3.1.1, §2.2.3 | Always |
 
 ### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
 
@@ -313,7 +312,7 @@ Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, as Okta does by default, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
-| Require exactly one text value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
+| Require exactly one value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
 | Read a received identifier by its text regardless of `xsi:type` | Reason not recorded. | Subject Identifier §3.3.1 | Always |
 
 [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)

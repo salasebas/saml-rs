@@ -240,10 +240,7 @@ pub(super) fn attributes_from_extract(
         let mut name_ids = name_ids.into_iter();
         let values = texts
             .into_iter()
-            .map(|text| match name_ids.next().flatten() {
-                Some(name_id) => AttributeValue::from(name_id),
-                None => AttributeValue::new(text),
-            });
+            .map(|text| AttributeValue::received(text, name_ids.next().flatten()));
         let identity = (
             name,
             name_format

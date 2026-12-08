@@ -179,10 +179,12 @@ impl SsoSession {
     /// `NameFormat` has the same identity as one with the `unspecified`
     /// format. The attribute reports the `NameFormat` of its first element.
     ///
-    /// A value is the text of its `<AttributeValue>`. When the value holds only
-    /// a SAML `<NameID>`, [`AttributeValue::name_id`] returns that `NameID`
-    /// with its `Format` and qualifiers. Other child elements are not read.
+    /// A value's [`AttributeValue::as_str`] is the direct text of its
+    /// `<AttributeValue>`. When the value holds only a SAML `<NameID>`,
+    /// [`AttributeValue::name_id`] also returns that `NameID` with its `Format`
+    /// and qualifiers. Other child elements are not read.
     ///
+    /// [`AttributeValue::as_str`]: crate::AttributeValue::as_str
     /// [`AttributeValue::name_id`]: crate::AttributeValue::name_id
     pub fn attributes(&self) -> &Attributes {
         &self.attributes
@@ -203,8 +205,7 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is a `NameID` or is not
-    /// `uniqueID@scope`.
+    /// do not have exactly one value, or the value is not `uniqueID@scope`.
     pub fn subject_id(&self) -> Result<Option<SubjectId>, SamlError> {
         SubjectId::received(&self.attributes)
     }
@@ -224,8 +225,7 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is a `NameID` or is not
-    /// `uniqueID@scope`.
+    /// do not have exactly one value, or the value is not `uniqueID@scope`.
     pub fn pairwise_id(&self) -> Result<Option<PairwiseId>, SamlError> {
         PairwiseId::received(&self.attributes)
     }
