@@ -89,6 +89,14 @@ states the rules that callers rely on.
   hold. When one of those tests fails, change the code. Edit the JSON only to
   add a new optional field.
 
+## API shape
+
+Before you add a public type or option for a SAML element or exchange, read
+how the references in [Standards conformance](docs/standards-conformance.md#find-the-rule)
+model it, OpenSAML first: which values they type, validate, and require. Name
+and shape the API by the rules below. The pull request says where the API
+differs from OpenSAML and why.
+
 ## Type names
 
 - Prefer the OASIS term for a SAML concept, such as `ServiceProvider`.
