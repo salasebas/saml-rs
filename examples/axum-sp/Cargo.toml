@@ -18,7 +18,6 @@ crypto-fips = ["saml-rs/crypto-fips"]
 saml-rs = { path = "../..", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 getrandom = "0.4"
-time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt"] }

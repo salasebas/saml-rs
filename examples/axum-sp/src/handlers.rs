@@ -12,9 +12,8 @@ use axum::{
 };
 use saml_rs::{
     FormField, HttpHeader, Inbound, LogoutSubject, NameId, PendingAuthnRequest, RelayState,
-    ReplayPolicy, SamlInstant, SamlValidationContext, StartSlo, StartSso,
+    ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
 };
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
 
@@ -352,17 +351,12 @@ fn append_cookie<E: Debug>(
 fn session_deadline(
     now: SystemTime,
     max_session_lifetime: Duration,
-    session_not_on_or_after: Option<&SamlInstant>,
-) -> Result<SystemTime, String> {
+    session_not_on_or_after: Option<SystemTime>,
+) -> Result<SystemTime, &'static str> {
     let lifetime_end = now
         .checked_add(max_session_lifetime)
         .ok_or("the maximum session lifetime overflows the clock")?;
-    let Some(session_not_on_or_after) = session_not_on_or_after else {
-        return Ok(lifetime_end);
-    };
-    let idp_end = OffsetDateTime::parse(session_not_on_or_after.as_str(), &Rfc3339)
-        .map_err(|error| format!("SessionNotOnOrAfter is not an RFC 3339 instant: {error}"))?;
-    Ok(lifetime_end.min(idp_end.into()))
+    Ok(session_not_on_or_after.map_or(lifetime_end, |idp_end| lifetime_end.min(idp_end)))
 }
 
 fn query_value(query: &str, name: &str) -> Option<String> {

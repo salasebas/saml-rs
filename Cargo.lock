@@ -233,7 +233,6 @@ dependencies = [
  "getrandom 0.4.3",
  "roxmltree",
  "saml-rs",
- "time",
  "tokio",
  "tower",
  "tracing",

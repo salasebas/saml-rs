@@ -257,8 +257,11 @@ fn credentials(certificate: &str, private_key: &str) -> Credentials {
     ))
 }
 
-fn alice() -> SsoAssertion {
-    SsoAssertion::new(NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress))
+fn alice(authn_instant: SystemTime) -> SsoAssertion {
+    SsoAssertion::new(
+        NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress),
+        authn_instant,
+    )
 }
 
 fn form_pairs(fields: &[saml_rs::FormField]) -> Vec<(String, String)> {
@@ -357,7 +360,7 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
         "the IdP's cross-site POST to the ACS must carry the pending cookie"
     );
 
-    let session_cookie = harness.sign_in(alice()).await?;
+    let session_cookie = harness.sign_in(alice(harness.start)).await?;
 
     let page = harness.get("/", Some(&session_cookie)).await?;
     assert_eq!(page.status(), StatusCode::OK);
@@ -376,7 +379,7 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
 async fn a_response_with_one_changed_byte_creates_no_session() -> TestResult {
     let harness = Harness::new().await?;
     let login = harness.start_login(None).await?;
-    let fields = harness.respond(&login, alice())?;
+    let fields = harness.respond(&login, alice(harness.start))?;
     let xml = decoded_response(&fields)?;
     let tampered = xml.replacen(NAME_ID, "alicf@example.com", 1);
     assert_ne!(tampered, xml);
@@ -395,7 +398,7 @@ async fn a_response_with_one_changed_byte_creates_no_session() -> TestResult {
 async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestResult {
     let harness = Harness::new().await?;
     let login = harness.start_login(None).await?;
-    let fields = harness.respond(&login, alice())?;
+    let fields = harness.respond(&login, alice(harness.start))?;
 
     let without_cookie = harness.post(paths::ACS, &fields, None).await?;
     assert!(
@@ -427,7 +430,7 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
 async fn pending_state_finishes_one_login() -> TestResult {
     let harness = Harness::new().await?;
     let login = harness.start_login(None).await?;
-    let first = harness.respond(&login, alice())?;
+    let first = harness.respond(&login, alice(harness.start))?;
     let finished = harness
         .post(paths::ACS, &first, Some(&login.pending_cookie))
         .await?;
@@ -435,7 +438,7 @@ async fn pending_state_finishes_one_login() -> TestResult {
 
     // A second response to the same request carries a new assertion ID, so
     // only the used-up pending entry can refuse it.
-    let second = harness.respond(&login, alice())?;
+    let second = harness.respond(&login, alice(harness.start))?;
     let again = harness
         .post(paths::ACS, &second, Some(&login.pending_cookie))
         .await?;
@@ -449,7 +452,7 @@ async fn pending_state_finishes_one_login() -> TestResult {
 async fn the_shared_replay_cache_refuses_a_seen_assertion() -> TestResult {
     let harness = Harness::new().await?;
     let login = harness.start_login(None).await?;
-    let fields = harness.respond(&login, alice())?;
+    let fields = harness.respond(&login, alice(harness.start))?;
     let xml = decoded_response(&fields)?;
     let document = roxmltree::Document::parse(&xml)?;
     let assertion_id = document
@@ -480,8 +483,8 @@ async fn a_pending_login_expires() -> TestResult {
     let harness = Harness::new().await?;
     let live = harness.start_login(None).await?;
     let expired = harness.start_login(None).await?;
-    let live_fields = harness.respond(&live, alice())?;
-    let expired_fields = harness.respond(&expired, alice())?;
+    let live_fields = harness.respond(&live, alice(harness.start))?;
+    let expired_fields = harness.respond(&expired, alice(harness.start))?;
 
     harness.set_clock(PENDING_LIFETIME - Duration::from_secs(1))?;
     let before_expiry = harness
@@ -507,7 +510,7 @@ async fn an_unsolicited_response_creates_no_session() -> TestResult {
     let harness = Harness::new().await?;
     let response = harness.idp.initiate_sso(
         &harness.sp_descriptor,
-        alice(),
+        alice(harness.start),
         RespondSso::post().relay_state(RelayState::try_new("unsolicited")?),
     )?;
     let fields = form_pairs(response.post_form()?.fields());
@@ -535,7 +538,7 @@ async fn login_returns_only_to_this_origin() -> TestResult {
     ];
     for (return_to, expected) in cases {
         let login = harness.start_login(Some(return_to)).await?;
-        let fields = harness.respond(&login, alice())?;
+        let fields = harness.respond(&login, alice(harness.start))?;
         let response = harness
             .post(paths::ACS, &fields, Some(&login.pending_cookie))
             .await?;
@@ -561,8 +564,8 @@ async fn a_session_ends_at_the_earlier_of_its_deadlines() -> TestResult {
     for (session_not_on_or_after, expected_lifetime) in cases {
         harness.set_clock(Duration::ZERO)?;
         let assertion = match session_not_on_or_after {
-            Some(after) => alice().session_not_on_or_after(harness.start + after),
-            None => alice(),
+            Some(after) => alice(harness.start).session_not_on_or_after(harness.start + after),
+            None => alice(harness.start),
         };
         let session_cookie = harness.sign_in(assertion).await?;
 
@@ -585,7 +588,7 @@ async fn a_session_ends_at_the_earlier_of_its_deadlines() -> TestResult {
 async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
     let harness = Harness::new().await?;
 
-    let session_cookie = harness.sign_in(alice()).await?;
+    let session_cookie = harness.sign_in(alice(harness.start)).await?;
     let logout = harness.logout(&session_cookie, Some(SP_ORIGIN)).await?;
     assert_eq!(logout.status(), StatusCode::SEE_OTHER);
     assert_eq!(harness.protected_page(&session_cookie).await?, None);
@@ -620,7 +623,7 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
 
     // A signed response for another logout request, sent with this logout's
     // live RelayState.
-    let session_cookie = harness.sign_in(alice()).await?;
+    let session_cookie = harness.sign_in(alice(harness.start)).await?;
     let logout = harness.logout(&session_cookie, Some(SP_ORIGIN)).await?;
     let relay_state =
         query_value(&Url::parse(location(&logout)?)?, "RelayState").ok_or("no RelayState")?;
@@ -666,7 +669,7 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
 #[tokio::test]
 async fn logout_posted_from_another_origin_changes_nothing() -> TestResult {
     let harness = Harness::new().await?;
-    let session_cookie = harness.sign_in(alice()).await?;
+    let session_cookie = harness.sign_in(alice(harness.start)).await?;
 
     for origin in [
         Some("https://evil.example"),
