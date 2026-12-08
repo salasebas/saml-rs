@@ -650,8 +650,8 @@ fn name_id(element: &SamlElement) -> NameId {
 
 fn require_peer_issuer(element: &SamlElement, expected: &str) -> Result<(), SamlError> {
     let issuer = issuer(element)?.ok_or_else(|| SamlError::issuer_mismatch(expected, None))?;
-    if issuer.value != expected {
-        return Err(SamlError::issuer_mismatch(expected, Some(&issuer.value)));
+    if issuer != expected {
+        return Err(SamlError::issuer_mismatch(expected, Some(issuer)));
     }
     Ok(())
 }

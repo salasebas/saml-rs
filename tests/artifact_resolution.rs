@@ -1302,7 +1302,7 @@ fn the_service_provider_does_not_compare_a_present_artifact_response_destination
 }
 
 #[test]
-fn a_non_entity_resolve_issuer_does_not_receive_the_message(
+fn a_resolve_request_without_the_presenter_as_its_issuer_does_not_receive_the_message(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
     let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
@@ -1314,50 +1314,59 @@ fn a_non_entity_resolve_issuer_does_not_receive_the_message(
         channel,
         without_replay_cache(),
     )?;
-    let email_issuer = resolution.request().envelope().replace(
+    let envelope = resolution.request().envelope();
+    let missing_issuer =
+        envelope.replace(&format!("<saml:Issuer>{SP_ENTITY_ID}</saml:Issuer>"), "");
+    let padded_issuer = envelope.replace(
+        &format!("{SP_ENTITY_ID}</saml:Issuer>"),
+        &format!(" {SP_ENTITY_ID} </saml:Issuer>"),
+    );
+    for request in [missing_issuer, padded_issuer] {
+        assert_ne!(request, envelope);
+        let withheld = parties.idp.answer_artifact_resolve(
+            &parties.sp_metadata,
+            &request,
+            &EndpointUrl::try_new(RESOLUTION_URL)?,
+            &mut issued,
+            channel,
+        )?;
+        assert_eq!(
+            withheld.release(),
+            ArtifactRelease::Withheld(ArtifactWithheld::DifferentPresenter)
+        );
+        assert!(!withheld.response().envelope().contains(WEB_SSO_MARKER));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_artifact_resolve_issuer_is_compared_by_its_value_whatever_its_format(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let parties = parties()?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let artifact = issue(&parties, &web_sso_response(), &mut issued)?;
+    let channel = confidential();
+    let resolution = parties.sp.resolve_artifact(
+        &parties.idp_metadata,
+        &artifact,
+        channel,
+        without_replay_cache(),
+    )?;
+    let email_issuer = resolution.request().envelope().replacen(
         "<saml:Issuer>",
         "<saml:Issuer Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">",
+        1,
     );
-    let withheld = parties.idp.answer_artifact_resolve(
+    assert_ne!(email_issuer, resolution.request().envelope());
+    let answer = parties.idp.answer_artifact_resolve(
         &parties.sp_metadata,
         &email_issuer,
         &EndpointUrl::try_new(RESOLUTION_URL)?,
         &mut issued,
         channel,
     )?;
-    assert_eq!(
-        withheld.release(),
-        ArtifactRelease::Withheld(ArtifactWithheld::DifferentPresenter)
-    );
-    assert!(!withheld.response().envelope().contains(WEB_SSO_MARKER));
-    let padded_issuer = resolution.request().envelope().replace(
-        &format!("{SP_ENTITY_ID}</saml:Issuer>"),
-        &format!(" {SP_ENTITY_ID} </saml:Issuer>"),
-    );
-    assert_ne!(padded_issuer, resolution.request().envelope());
-    let withheld = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
-        &padded_issuer,
-        &EndpointUrl::try_new(RESOLUTION_URL)?,
-        &mut issued,
-        channel,
-    )?;
-    assert_eq!(
-        withheld.release(),
-        ArtifactRelease::Withheld(ArtifactWithheld::DifferentPresenter)
-    );
-    let padded_entity_format = resolution.request().envelope().replace(
-        "<saml:Issuer>",
-        "<saml:Issuer Format=\"&#9;urn:oasis:names:tc:SAML:2.0:nameid-format:entity \">",
-    );
-    let accepted = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
-        &padded_entity_format,
-        &EndpointUrl::try_new(RESOLUTION_URL)?,
-        &mut issued,
-        channel,
-    )?;
-    assert_eq!(accepted.release(), ArtifactRelease::Returned);
+    assert_eq!(answer.release(), ArtifactRelease::Returned);
+    assert!(answer.response().envelope().contains(WEB_SSO_MARKER));
     Ok(())
 }
 

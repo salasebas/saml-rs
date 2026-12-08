@@ -24,9 +24,7 @@ use crate::soap::{
 use crate::sp;
 use crate::xml::fragment::standalone_element;
 use crate::xml::name::{check_in_response_to, writable_in_response_to};
-use crate::xml::protocol_element::{
-    issuer, issuer_format_is_entity, parse_saml, parse_saml_with_limits, PartyName, SamlElement,
-};
+use crate::xml::protocol_element::{issuer, parse_saml, parse_saml_with_limits, SamlElement};
 use crate::xml::status::read_status;
 use crate::xml::write::{Prefixes, XmlWriter};
 use crate::xml::XmlLimits;
@@ -260,10 +258,10 @@ impl ArtifactResolution {
         )?;
         let issuer = issuer(&response)?
             .ok_or_else(|| SamlError::issuer_mismatch(&self.identity_provider, None))?;
-        if issuer.value != self.identity_provider {
+        if issuer != self.identity_provider {
             return Err(SamlError::issuer_mismatch(
                 &self.identity_provider,
-                Some(&issuer.value),
+                Some(issuer),
             ));
         }
         body.verify_signature_if_present(
@@ -646,10 +644,9 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         Err(error) => return store_unavailable(error),
     };
     let presenter_id = presenter.entity_id().as_str();
-    let issuer_matches = request.issuer.as_ref().is_some_and(|issuer| {
-        issuer.value == presenter_id && issuer_format_is_entity(issuer.format.as_deref())
-    });
-    if !issuer_matches || presenter_id != entry.service_provider().as_str() {
+    if request.issuer.as_deref() != Some(presenter_id)
+        || presenter_id != entry.service_provider().as_str()
+    {
         return success_without(ArtifactWithheld::DifferentPresenter);
     }
     match issued.now() {
@@ -779,7 +776,7 @@ fn encode_artifact(
 struct ResolveRequest {
     id: String,
     destination: Option<String>,
-    issuer: Option<PartyName>,
+    issuer: Option<String>,
     artifact: String,
 }
 
@@ -814,7 +811,7 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
     Ok(ResolveRequest {
         id,
         destination: element.attr("Destination").map(collapse_whitespace),
-        issuer: issuer(element)?,
+        issuer: issuer(element)?.map(str::to_owned),
         artifact,
     })
 }

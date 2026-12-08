@@ -251,7 +251,7 @@ Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Compare a received `Issuer` with the expected entity ID exactly, including in SOAP | Mandatory | Core §1.3.1, `NameIDType` | Always |
-| Read an `Issuer`'s `Format` with [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) where the flow checks that format | Mandatory | `NameIDType`, XML Schema Part 2 §4.3.6 | Always |
+| Read an `Issuer`'s `Format` with [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) in IdP lookup, the one flow that checks that format | Mandatory | `NameIDType`, XML Schema Part 2 §4.3.6 | Always |
 
 <a id="generated-message-and-assertion-identifiers"></a>
 

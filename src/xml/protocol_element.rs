@@ -1,7 +1,6 @@
 use crate::constants::{name_id_format, namespace};
 use crate::error::SamlError;
 use crate::model::{SamlInstant, StatusMessage};
-use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::XmlLimits;
 pub(crate) use crate::xml::dom::{
     parse_qualified_document as parse_saml_with_limits, QualifiedElement as SamlElement,
@@ -49,26 +48,15 @@ impl SamlElement {
     }
 }
 
-pub(crate) struct PartyName {
-    pub(crate) value: String,
-    pub(crate) format: Option<String>,
-}
-
 pub(crate) fn parse_saml(xml: &str) -> Result<SamlElement, SamlError> {
     parse_saml_with_limits(xml, XmlLimits::default())
 }
 
-pub(crate) fn issuer(element: &SamlElement) -> Result<Option<PartyName>, SamlError> {
-    let Some(issuer) = at_most_one_child(element, namespace::ASSERTION, "Issuer")? else {
-        return Ok(None);
-    };
-    if issuer.text.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(PartyName {
-        value: issuer.text.clone(),
-        format: issuer.attr("Format").map(collapse_whitespace),
-    }))
+pub(crate) fn issuer(element: &SamlElement) -> Result<Option<&str>, SamlError> {
+    let issuer = at_most_one_child(element, namespace::ASSERTION, "Issuer")?;
+    Ok(issuer
+        .map(|issuer| issuer.text.as_str())
+        .filter(|value| !value.is_empty()))
 }
 
 pub(crate) fn issuer_format_is_entity(format: Option<&str>) -> bool {

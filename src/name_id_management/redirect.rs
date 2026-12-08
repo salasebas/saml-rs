@@ -140,7 +140,7 @@ pub(crate) fn request_from_flow(
     let issuer = issuer(&request)?.ok_or_else(|| {
         SamlError::ProtocolProfile("ManageNameIDRequest is missing Issuer".into())
     })?;
-    let issuer = EntityId::try_new(issuer.value)?;
+    let issuer = EntityId::try_new(issuer)?;
     let content = match RequestVersionMismatch::for_request(&request.required_attr("Version")?)? {
         Some(mismatch) => RequestContent::VersionMismatch(mismatch),
         None => match identifier_and_change(&request) {
