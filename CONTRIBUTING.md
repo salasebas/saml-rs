@@ -23,28 +23,20 @@ Commit (`!`) with a note in the current [migration guide](docs/migrations/README
 
 ## How to run the checks
 
-Verify the package plus plausible side effects:
-
 ```bash
 cargo fmt --all --check
-cargo clippy -p saml-rs --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run -p saml-rs
-cargo test -p saml-rs --doc
-RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc -p saml-rs --lib --no-deps
-cargo test -p saml-rs --doc --no-default-features
-RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc -p saml-rs --lib --no-deps --no-default-features
-cargo check -p saml-rs --no-default-features
-cargo nextest run -p saml-rs --no-default-features --features crypto-rustcrypto
-cargo nextest run -p saml-rs --features serde
 ```
 
-`--all-features` does not apply. Document-crypto providers are mutually
-exclusive. AWS-LC, FIPS, and provider-specific rustdoc run in the Linux
-`provider-matrix` job in `.github/workflows/ci.yml`.
+When a change touches doc comments, feature boundaries, or another crate in
+`crates/`, also run the matching job in `.github/workflows/ci.yml`. Build one
+crypto provider at a time, never with `--all-features`, because the providers
+are mutually exclusive. `kryptering` builds `crypto-fips` only on Linux, so on
+macOS leave it to CI and say so in the pull request.
 
-`unwrap_used`, `expect_used`, and `panic` are package `warn` lints, so under
-`-D warnings` they fail the build, including tests. In tests, return
-`Result<_, Box<dyn std::error::Error>>` and use `?` rather than `.unwrap()`.
+`codecov/patch` is a signal, not a merge gate. When it is red, the pull
+request names the changed lines that no test runs and says why.
 
 ## How to change SAML behaviour
 
@@ -53,15 +45,14 @@ exclusive. AWS-LC, FIPS, and provider-specific rustdoc run in the Linux
    [standards conformance](docs/standards-conformance.md#review-checklist).
 2. Write a focused Rust test.
 3. Implement an idiomatic Rust equivalent with explicit errors.
-4. Keep XML cryptography (XML-DSig, XML-Enc, C14N) delegated to `bergshamra`
-   behind the optional `crypto-bergshamra` feature.
 
 A security-sensitive fix includes a regression test and fails closed with an
 explicit `SamlError` variant where practical. The sensitive surface is listed
 in [Security](SECURITY.md#scope).
 
 Propose new dependencies before adding them, and keep optional integrations
-behind feature flags. Generated or vendor trees stay out of the repository.
+behind feature flags. Generated or vendor trees and fetched upstream clones
+stay out of the repository.
 
 Historical fixture provenance is recorded in
 [`tests/fixtures/PROVENANCE.md`](tests/fixtures/PROVENANCE.md).

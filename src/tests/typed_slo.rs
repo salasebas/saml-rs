@@ -69,7 +69,8 @@ use saml_rs::{
     ReplayCache, ReplayPolicy, RespondSlo, RespondSso, SamlError, SamlValidationContext,
     ServiceProvider, SessionIndex, SloEndpoint, SoapBodyElement, SoapChannel, SoapRequest,
     SoapResponse, SpConfig, SpDescriptor, SpValidationPolicy, SsoAssertion, SsoEndpoint,
-    SsoSession, StartSlo, Status, SubordinateStatusCode, MAX_RECEIVED_RELAY_STATE_BYTES,
+    SsoSession, StartSlo, Status, StatusMessage, SubordinateStatusCode,
+    MAX_RECEIVED_RELAY_STATE_BYTES,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -3994,7 +3995,7 @@ fn a_soap_requester_without_a_soap_endpoint_reads_an_addressed_reply(
                 saml_rs::constants::status_code::RESPONDER
             );
             assert_eq!(
-                status_message.as_ref().map(|message| message.as_str()),
+                status_message.as_ref().map(StatusMessage::as_str),
                 Some("logout failed")
             );
             Ok(())
