@@ -8,9 +8,8 @@ Record template.
 4. Add the record to docs/conformance/README.md and to
    site/versions/next/conformance.mjs.
 
-docs/standards-conformance.md, "Record it", defines each status and each
-level, says where a behaviour goes, and says how to word a row, a note, and
-a Code line. identity-provider-discovery.md is a record in this layout.
+docs/standards-conformance.md defines each level and each status and how to
+word rows and notes. identity-provider-discovery.md is a record in this layout.
 -->
 
 # <Exchange, binding, or shared layer>
