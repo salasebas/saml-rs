@@ -299,7 +299,9 @@ fn element_namespace(resolved: &quick_xml::name::ResolveResult<'_>) -> ElementNa
         {
             ElementNamespace::Assertion
         }
-        _ => ElementNamespace::Other,
+        quick_xml::name::ResolveResult::Bound(_)
+        | quick_xml::name::ResolveResult::Unbound
+        | quick_xml::name::ResolveResult::Unknown(_) => ElementNamespace::Other,
     }
 }
 

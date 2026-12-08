@@ -476,6 +476,10 @@ fn crypto_provider_required() -> SamlError {
 /// Read the single XML element of a SOAP 1.1 body.
 ///
 /// A locally addressed header entry with SOAP `mustUnderstand` set is refused.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every error other than a SOAP envelope error becomes a Client fault"
+)]
 pub(crate) fn read_soap_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, SamlError> {
     read_envelope_body(envelope, limits).map_err(|error| match error {
         SamlError::SoapEnvelope { .. } => error,
