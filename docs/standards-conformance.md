@@ -24,7 +24,9 @@ Use the sources in this order:
    [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110).
 3. **Interoperability profiles.**
    [WS-I Basic Profile 1.1](https://ws-i.org/Profiles/BasicProfile-1.1.html)
-   applies as library policy where SOAP 1.1 leaves a choice. For a deployment
+   applies as library policy where SOAP 1.1 leaves a choice. The
+   [SOAP envelope rules](conformance/artifact-resolution.md#soap-envelope-rules)
+   record how SOAP 1.1 and WS-I apply to every supported SOAP exchange. For a deployment
    profile such as
    [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html),
    cite the requirement and the setting that adopts it.
