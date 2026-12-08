@@ -144,7 +144,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
 | Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
-| Read an `AttributeValue` whose content is one `NameID` in the SAML assertion namespace, with no other element and only XML whitespace beside it, as that `NameID` in `AttributeValue::name_id`. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent. Read any other value as its direct text | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
+| Read an `AttributeValue` whose content is a `NameID` as that `NameID` in `AttributeValue::name_id`. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
 
 <a id="subject-identifier-attributes"></a>
 <a id="identity-provider"></a>
@@ -304,6 +304,7 @@ Code: `src/model/extract.rs`, `src/model/attributes.rs`
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
+| Read a value as a `NameID` only when that `NameID` is in the SAML assertion namespace and is the value's only element, and otherwise read the value's direct text | A `NameID` in another namespace is a different element, and a value with several elements holds no single `NameID`, so such a value keeps the text that the service provider read before it read `NameID` values. | Core §2.7.3.1.1, §2.2.3 | Always |
 
 ### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
 

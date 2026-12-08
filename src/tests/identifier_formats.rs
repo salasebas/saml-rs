@@ -331,7 +331,8 @@ fn identity_provider_writes_and_service_provider_reads_a_name_id_attribute_value
 }
 
 #[test]
-fn identity_provider_rejects_a_name_id_attribute_value_that_breaks_the_name_id_rules() {
+fn identity_provider_rejects_a_name_id_attribute_value_that_breaks_the_name_id_rules(
+) -> Result<(), Box<dyn std::error::Error>> {
     for (case, name_id) in [
         ("blank value", NameId::new(" \t")),
         (
@@ -340,18 +341,15 @@ fn identity_provider_rejects_a_name_id_attribute_value_that_breaks_the_name_id_r
         ),
     ] {
         let attribute = Attribute::new(EPTID_OID, [AttributeValue::from(name_id)]);
-        assert!(
-            matches!(
-                respond(
-                    SsoAssertion::new(alice(), SystemTime::now())
-                        .attributes(Attributes::new([attribute])),
-                    RespondSso::post(),
-                ),
-                Err(SamlError::Invalid(_))
-            ),
-            "{case}"
-        );
+        match respond(
+            SsoAssertion::new(alice(), SystemTime::now()).attributes(Attributes::new([attribute])),
+            RespondSso::post(),
+        ) {
+            Err(SamlError::Invalid(_)) => {}
+            other => return Err(format!("expected an error for {case}, got {other:?}").into()),
+        }
     }
+    Ok(())
 }
 
 #[test]
@@ -379,8 +377,11 @@ fn service_provider_reads_a_name_id_attribute_value_only_in_the_assertion_namesp
         "<saml:NameID>0a1b</saml:NameID><saml:NameID>2c3d</saml:NameID>",
     ] {
         let session = accept_peer_attribute_statement(&value(content))?;
-        let read = attribute(&session, EPTID_OID)?;
-        assert_eq!(read.values()[0].name_id(), None, "{content}");
+        assert_eq!(
+            attribute(&session, EPTID_OID)?.values(),
+            [AttributeValue::new("")],
+            "{content}"
+        );
     }
     Ok(())
 }
