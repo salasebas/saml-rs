@@ -344,3 +344,22 @@ entries and keeps the valid entries in order.
 If your own identity provider's identifier contains invalid URI syntax,
 `common_domain_cookie` returns `SamlError::Invalid`. Use a valid URI as the
 entity ID and update the metadata and peer configurations that refer to it.
+
+## Pass a common domain that does not end in a number
+
+**Affects:** identity providers that pass `IdentityProvider::common_domain_cookie`
+a common domain whose last label is a number.
+
+**Before:** the writer rejected only a dotted-decimal IPv4 address with four
+parts, such as `1.2.3.4`. It accepted `example.123`, `1.2.3`, `2130706433`,
+and `0x7f.1`.
+
+**Now:** the writer returns `SamlError::Invalid` when the last label of the
+common domain holds only digits, or holds `0x` or `0X` alone or followed only
+by hexadecimal digits. Browsers read such a name as an IPv4 address or refuse it
+as a host, so no browser host can share a cookie under it. Rust call sites
+stay the same.
+
+**Upgrade:** pass the DNS name that the identity provider and service
+providers share, such as `example.org`. A label before the last one can be a
+number, such as `123.example`.

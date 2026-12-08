@@ -160,8 +160,18 @@ fn writer_appends_this_identity_provider_and_moves_it_to_the_end(
 }
 
 #[test]
-fn common_domain_must_be_a_hostname_not_an_ip_address() -> Result<(), Box<dyn std::error::Error>> {
-    for domain in ["192.168.1.1", "127.0.0.1", "10.0.0.1", "1.2.3.4"] {
+fn common_domain_must_not_be_an_ip_address_or_end_in_a_number(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for domain in [
+        "192.168.1.1",
+        "127.0.0.1",
+        "10.0.0.1",
+        "1.2.3.4",
+        "example.123",
+        "2130706433",
+        "example.0x1f",
+        "example.0X",
+    ] {
         assert_invalid(
             remember(
                 IDP_ENTITY_ID,
@@ -169,25 +179,21 @@ fn common_domain_must_be_a_hostname_not_an_ip_address() -> Result<(), Box<dyn st
                 CommonDomainCookieLifetime::Session,
                 None,
             ),
-            "ASCII hostname",
-        )?;
+            "must not end in a number",
+        )
+        .map_err(|error| format!("{domain}: {error}"))?;
     }
 
-    let local = remember(
-        IDP_ENTITY_ID,
-        "localhost",
-        CommonDomainCookieLifetime::Session,
-        None,
-    )?;
-    assert_eq!(local.domain(), ".localhost");
-
-    let numeric_label = remember(
-        IDP_ENTITY_ID,
-        "example.123",
-        CommonDomainCookieLifetime::Session,
-        None,
-    )?;
-    assert_eq!(numeric_label.domain(), ".example.123");
+    for domain in ["localhost", "123.example", "example.1a", "example.0xg"] {
+        let cookie = remember(
+            IDP_ENTITY_ID,
+            domain,
+            CommonDomainCookieLifetime::Session,
+            None,
+        )
+        .map_err(|error| format!("{domain}: {error}"))?;
+        assert_eq!(cookie.domain(), format!(".{domain}"));
+    }
     Ok(())
 }
 
