@@ -29,8 +29,8 @@ These requests still return an error:
   endpoint.
 - A request whose `Version` declares a major version below 2, which no SAML
   2.0 response can answer.
-- An HTTP-Redirect request without `ID`, because its response must name the
-  request in `InResponseTo`.
+- An HTTP-Redirect request without `ID`, or whose `ID` is not an
+  `xs:NCName`, because its response must name the request in `InResponseTo`.
 - A request that a configured `SchemaValidator` rejects. The validator runs
   before these checks.
 - A repeated request `ID` that the replay cache holds. A malformed request is

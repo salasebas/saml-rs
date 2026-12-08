@@ -394,21 +394,21 @@ implement no name identifier management.
 
 ### Identity provider and service provider: `receive_name_id_management_redirect`
 
-Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`
+Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/xml/name.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject an unsigned request | The Redirect signature authenticates the peer and protects the message across the browser redirect. | Profiles §4.5.3.1, §4.5.4.1 | Always. An HMAC signature uses the secret from `with_hmac_secret` on the peer descriptor |
 | Require an `Issuer` equal to the peer descriptor's entity ID | Profiles §4.5.4.1 requires an `Issuer` and does not name the descriptor, and the signature is verified with that descriptor's keys, so the change is attributed to it. | Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The signature verified with the peer descriptor's keys attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
+| Return an error, with no response and before replay storage, for an authenticated request without an `ID` or whose `ID` is not an `xs:NCName`, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Returning the error before the caller applies the change keeps a request from being applied without an answer. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | Always |
 
 ### Identity provider and service provider: `respond_name_id_management`, `respond_name_id_management_redirect`
 
-Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/xml/name.rs`
+Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Over HTTP-Redirect, for a request without an `ID` or whose `ID` is not an `xs:NCName`, return an error and write no response, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. | Core §3.2.1, §3.2.2 | Always |
 | Answer only a request received from the given peer | The receipt records the peer that sent the request, and a response built for another descriptor would answer for a peer that did not send it, at another party's endpoint on HTTP-Redirect. | — | Always |
 | Answer only a request received over the operation's binding: SOAP for `respond_name_id_management`, and HTTP-Redirect for `respond_name_id_management_redirect` | A SOAP response answers the synchronous exchange of its request. | Profiles §4.5.3.2 | Always |
 | Over SOAP, sign the response only when the request's `SoapChannel` does not attest mutual authentication and integrity | That channel already authenticates the identity provider, and an unsigned response also works on a build without a crypto provider or an identity provider without a signing key. | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |

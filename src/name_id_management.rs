@@ -167,8 +167,9 @@ pub enum NameIdManagementRefusal {
     /// a UTC `IssueInstant`, or does not carry one `NameID` or `EncryptedID`
     /// and one `NewID`, `NewEncryptedID`, or `Terminate`, in schema order and
     /// with the content their types allow. The status is `Requester`. Over
-    /// HTTP-Redirect, a request without an `ID` returns an error instead,
-    /// because the response must name it in `InResponseTo`.
+    /// HTTP-Redirect, a request without an `ID`, or whose `ID` is not an
+    /// `xs:NCName`, returns an error instead, because the response must name
+    /// it in `InResponseTo`.
     MalformedRequest,
     /// The request signature did not verify. The status is `Requester` with
     /// `RequestDenied`.

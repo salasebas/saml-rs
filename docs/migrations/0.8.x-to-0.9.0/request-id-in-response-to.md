@@ -17,11 +17,12 @@ writes them too, where 0.8 returned an error.
 - `IdentityProvider::receive_name_id_management` and
   `respond_name_id_management` write their SOAP response without
   `InResponseTo`. The response returns on the request's HTTP exchange.
-- `respond_name_id_management_redirect` on both providers returns
-  `SamlError::Invalid`, and `receive_name_id_management_redirect` returns it
-  when it would have returned `NameIdManagementReceipt::Refused`. An
-  HTTP-Redirect response reaches the requester through the user agent, and
-  without `InResponseTo` nothing ties it to the request.
+- `receive_name_id_management_redirect` on both providers returns
+  `SamlError::ProtocolProfile` for such a request, before it reaches the
+  replay cache and before you apply the change. In 0.8 it returned the
+  request, and `respond_name_id_management_redirect` wrote its `ID` as
+  `InResponseTo`. An HTTP-Redirect response reaches the requester through
+  the user agent, and without `InResponseTo` nothing ties it to the request.
 - `receive_slo` on both providers refuses such a `LogoutRequest` before you
   end any session: over SOAP with a `Requester` refusal without
   `InResponseTo`, and over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign

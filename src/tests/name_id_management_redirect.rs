@@ -1542,7 +1542,7 @@ fn an_issuer_is_compared_by_its_value_whatever_its_format() -> TestResult {
 }
 
 #[test]
-fn a_request_id_that_is_not_an_ncname_is_received_but_not_answered() -> TestResult {
+fn a_request_id_that_is_not_an_ncname_is_rejected_before_replay_storage() -> TestResult {
     let sp = sp()?;
     let idp_peer = idp_descriptor(&idp()?)?;
     let request_xml = idp_request_xml(
@@ -1550,24 +1550,41 @@ fn a_request_id_that_is_not_an_ncname_is_received_but_not_answered() -> TestResu
         "<samlp:Terminate/>",
     )
     .replacen(r#"ID="_manage1""#, r#"ID="1bad:id""#, 1);
-    assert!(request_xml.contains(r#"ID="1bad:id""#));
+    let other_version = request_xml.replacen(r#"Version="2.0""#, r#"Version="2.1""#, 1);
+    assert!(other_version.contains(r#"ID="1bad:id" Version="2.1""#));
 
+    let mut cache = RecordingReplayCache::default();
+    for xml in [request_xml, other_version] {
+        let received = sp.receive_name_id_management_redirect(
+            &idp_peer,
+            signed_request_input(&xml)?,
+            ReceiveNameIdManagement::new(),
+            validation_with_cache(&mut cache),
+        );
+        assert!(
+            matches!(received, Err(SamlError::ProtocolProfile(_))),
+            "{received:?}"
+        );
+    }
+    assert!(cache.seen.is_empty(), "{:?}", cache.seen);
+
+    let padded = idp_request_xml(
+        r#"<saml:NameID>alice@example.com</saml:NameID>"#,
+        "<samlp:Terminate/>",
+    )
+    .replacen(r#"ID="_manage1""#, r#"ID=" _manage1&#9;""#, 1);
     let received = request(sp.receive_name_id_management_redirect(
         &idp_peer,
-        signed_request_input(&request_xml)?,
+        signed_request_input(&padded)?,
         ReceiveNameIdManagement::new(),
         validation(),
     )?)?;
-    let answered = sp.respond_name_id_management_redirect(
+    sp.respond_name_id_management_redirect(
         &idp_peer,
         &received,
         &Status::success(),
         RespondNameIdManagement::new(),
-    );
-    assert!(
-        matches!(answered, Err(SamlError::Invalid(_))),
-        "{answered:?}"
-    );
+    )?;
     Ok(())
 }
 

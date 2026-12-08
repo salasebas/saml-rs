@@ -151,9 +151,10 @@ impl ServiceProvider {
     /// `ID` or `Issuer`, its version is too low for a SAML 2.0 response, or replay
     /// validation detects a duplicate. Returns the endpoint errors of
     /// [`Self::respond_name_id_management_redirect`], under `options`, when a
-    /// refused request would be answered. A request that would be refused
-    /// returns [`SamlError::Invalid`] instead when its `ID` is not an
-    /// `xs:NCName`, because the response cannot name it in `InResponseTo`.
+    /// refused request would be answered. Returns
+    /// [`SamlError::ProtocolProfile`] for a request whose `ID` is not an
+    /// `xs:NCName`, before replay detection and before any refusal, because
+    /// the response cannot name it in `InResponseTo`.
     /// Returns [`SamlError::TimeWindowInvalid`] when
     /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache) is
     /// selected and `validation` has no
@@ -207,9 +208,7 @@ impl ServiceProvider {
     /// a URL. Without it, returns [`SamlError::Invalid`] when no endpoint is
     /// `https` and the first is not an `http` or `https` URL. Returns [`SamlError::Invalid`] when
     /// `status` has a subordinate code that is not an absolute URI, such as a
-    /// relative code read from a peer's response, or when the request `ID` is
-    /// not an `xs:NCName`, because the response cannot name it in
-    /// `InResponseTo`.
+    /// relative code read from a peer's response.
     pub fn respond_name_id_management_redirect(
         &self,
         idp: &IdpDescriptor,
