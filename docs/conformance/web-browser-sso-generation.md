@@ -158,6 +158,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 | --- | --- | --- | --- |
 | Sign the request, and publish `AuthnRequestsSigned="true"` in the service provider metadata | Optional | Profiles §4.1.4.1, Bindings §3.4.5.2, §3.5.5.2, Metadata §2.4.4, E7 | `AuthnRequestSigningPolicy::Sign` |
 | Sign the request only when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1`, and publish `AuthnRequestsSigned="false"` in the service provider metadata | Optional | Profiles §4.1.3.3, §4.1.4.1, Metadata §2.4.3, §2.4.4, E7 | `AuthnRequestSigningPolicy::SignWhenIdpWants` |
+| Send the request unsigned, also when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` | Optional | Profiles §4.1.4.1, Metadata §2.4.3, E7 | `AuthnRequestSigningPolicy::DoNotSign` |
 
 [Browser bindings](browser-bindings.md#sending-a-relaystate) keeps the rules
 for the `RelayState` of the request, and for its encoding and detached
