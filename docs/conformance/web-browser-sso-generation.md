@@ -447,7 +447,6 @@ none of these duties.
 | Make the HTTP requests that deliver the `Response` or its artifact over TLS: the service provider publishes `https` `AssertionConsumerService` locations, and the identity provider serves its form or redirect over `https` | Recommended | Profiles §4.1.3.5, E93 |
 | When `AuthnRequest::force_authn` is true, authenticate the principal directly. When `ForceAuthn` and `IsPassive` are both true, do not freshly authenticate unless the `IsPassive` constraints can be met | Mandatory | Core §3.4.1 |
 | When `AuthnRequest::passive` is true, do not let the identity provider or the user agent visibly take control of the user interface | Mandatory | Core §3.4.1 |
-| When `IsPassive` cannot be met, pass `SsoOutcome::Failure`, optionally with `NoPassive` | Mandatory | Core §3.2.2.2, §3.4.1, §3.4.1.4 |
 | Evaluate the references of `AuthnRequest::requested_authn_context` as an ordered set, with the first reference most preferred | Mandatory | Core §3.3.2.2.1, E45 |
 | Judge the `minimum`, `better`, and `maximum` comparisons of `AuthnRequest::requested_authn_context` by the identity provider's own order of strength. For `maximum`, choose the strongest context that does not exceed a requested one | Mandatory | Core §3.3.2.2.1, E45 |
 | When no requested context can be met, pass `SsoOutcome::Failure` with a top-level `Responder` status, optionally with `NoAuthnContext` | Mandatory | Core §3.3.2.2.1, E65 |
