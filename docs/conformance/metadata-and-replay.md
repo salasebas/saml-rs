@@ -88,7 +88,8 @@ descriptor imports and `MetadataAggregate`.
 | REFEDS security contact | REFEDS Security Contact | Supported | Supported |
 | `mdui:UIInfo` and `mdui:DiscoHints` | MDUI §2.1, §2.2 | Not supported | Not supported |
 | `alg:DigestMethod` and `alg:SigningMethod` | Algorithm Support §2.4 | Not supported | Not supported |
-| `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` | RPI §2.1 to §2.3 | Not supported | Not supported |
+| `registrationAuthority` of `mdrpi:RegistrationInfo` | RPI §2.1 | Not supported | Supported |
+| `registrationInstant` and `mdrpi:RegistrationPolicy` of `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` | RPI §2.1 to §2.3 | Not supported | Not supported |
 
 ### Replay detection
 
@@ -247,7 +248,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`
 
 These rows do not claim saml2int. Releasing attributes by entity category is
 the application's.
@@ -259,6 +260,7 @@ the application's.
 | Combine the values of every matching attribute into one list | Recommended | RFC 8409 §3.1, §4.1 | Always |
 | Compare the values as opaque strings, with no order between versions | Mandatory | RFC 8409 §3.2, §4.2 | Always |
 | Return assurance certification framework URIs in order, such as REFEDS Sirtfi's `https://refeds.org/sirtfi` | Optional | Identity Assurance §§3.2–3.5 | `EntityAttributes::assurance_certifications` |
+| Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` in the `Extensions` of the `EntityDescriptor` or of an enclosing `EntitiesDescriptor`, which applies to every entity below it. Import adds no rejection, and no trust policy reads the value | Optional | RPI §2.1 | `Metadata::registration_authority`, `SpDescriptor::registration_authority`, `IdpDescriptor::registration_authority` |
 | Read direct `shibmd:Scope` declarations in the entity's `Extensions` and in the selected SAML 2.0 IdP roles' `Extensions`, so a relying party can accept scoped values by their authorized scopes | Mandatory | Subject Identifier §3.5.2, §4.2 | `IdpMetadata::scopes`, `IdpDescriptor::scopes` |
 | Preserve the scope text and the `regexp` flag. Treat an omitted flag as false and report malformed declarations when scopes are read | Mandatory | Subject Identifier §3.5.2.1 | Always |
 
@@ -392,7 +394,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -400,6 +402,10 @@ Code: `src/metadata/entity_attributes.rs`
 | Match a well-known entity attribute by its `Name` with the URI `NameFormat`, no `NameFormat`, or `unspecified`, and ignore `FriendlyName` | Core §2.7.3.1 gives an absent `NameFormat` the unspecified meaning, and the Shibboleth `EntityAttributes` predicate matches such an attribute. | RFC 8409 §§3.1, 4.1, Identity Assurance §3.3, Subject Identifier §3.5.1 | Always |
 | Include the values that an enclosing `EntitiesDescriptor` binds | RFC 8409 §3.1 defines the attribute only in the entity's own `Extensions`, and MDAttr §2.3 binds a group's attributes to each member. | RFC 8409 §3.1, MDAttr §2.3 | Always |
 | Reject a read `subject-id:req` without exactly one value, with a value outside the four, or repeated with a different requirement. Import does not reject it | The profile rules these out, and one requirement cannot be chosen from them. | Subject Identifier §3.5.1 | `EntityAttributes::subject_id_requirement` |
+| Ignore `RegistrationInfo` in a role descriptor's `Extensions` or nested in another extension element | RPI §2.1 leaves its meaning undefined outside the `Extensions` of an entity or group. | RPI §2.1 | Always |
+| When more than one `RegistrationInfo` applies to the entity, read the nearest: the entity's, then the innermost group's, and the first within one `Extensions`. Import does not reject the document | RPI §2.1 rules out more than one but sets no reader behaviour, and OpenSAML's registration authority predicate reads the elements in this order. | RPI §2.1 | Always |
+| Reject a read of the registrar when `RegistrationInfo` has no `registrationAuthority`. Import does not reject it | The schema requires the attribute, and without it no registrar is named. | RPI §2.1.1 | `Metadata::registration_authority` |
+| Return `registrationAuthority` as published, with no whitespace collapse | The schema types it `string`, not `anyURI`. | RPI §2.1.1 | Always |
 
 <a id="sso-replay-deadlines"></a>
 
@@ -500,7 +506,9 @@ application that keeps the session keeps its assertions and owns the
   Mandatory, Algorithm Support §2.5. The generators write none of them, import
   ignores them, and the caller selects algorithms with `AlgorithmPolicy`.
 - The login and discovery user interface elements `mdui:UIInfo` and
-  `mdui:DiscoHints` (MDUI §2.1, §2.2), and the registration and publication
-  elements `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and
-  `mdrpi:PublicationPath` (RPI §2.1 to §2.3), at the publisher and the
-  consumer. The generators write none of them, and import ignores them.
+  `mdui:DiscoHints` (MDUI §2.1, §2.2), at the publisher and the consumer.
+  The generators write none of them, and import ignores them.
+- The registration and publication elements `mdrpi:RegistrationInfo`,
+  `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` (RPI §2.1 to §2.3)
+  at the publisher, and all of them except `registrationAuthority` at the
+  consumer. The generators write none of them, and no API reads the rest.
