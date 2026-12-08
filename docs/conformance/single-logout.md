@@ -407,7 +407,7 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`
 
 ### Identity provider and service provider: `receive_slo`, `finish_slo`
 
-Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/model/validation.rs`, `src/model/logout.rs`, `src/validator.rs`, `src/xml/date_time.rs`, `src/crypto/signature_profile.rs`
+Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/logout.rs`, `src/validator.rs`, `src/xml/date_time.rs`, `src/crypto/signature_profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -415,6 +415,7 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 | Over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, return an error and no refusal for an authenticated `LogoutRequest` without an `ID` that is an `xs:NCName` | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | `receive_slo` |
 | Over SOAP, answer an authenticated `LogoutRequest` whose `ID` is not an `xs:NCName` as a malformed request, with `Requester` and without `InResponseTo` | A response that names the request must carry its `ID` as `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the requester learns of the failure before any session ends. | Core §3.2.1, §3.2.2 | `LogoutRequestRefusalReason::MalformedRequest` |
 | Return an error, with no `LogoutResponse`, for an authenticated request whose decrypted `EncryptedID` is not one `NameID` or `BaseID` | Reason not recorded. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `receive_slo` |
+| Return an error and no refusal for an authenticated `LogoutRequest` whose `Issuer` is missing, repeated, or different from the peer descriptor's entity ID | A missing or different `Issuer` does not identify the peer that the caller named. For a repeated `Issuer`, Shibboleth SP 3.6.1 and node-saml v5.2.0 also send no `LogoutResponse`. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5, §4.4.4.1, `RequestAbstractType` | `receive_slo` |
 | Accept an `IssueInstant` with a leap second | Core §1.3.3 forbids only writing one, `xs:dateTime` admits second 60, and no logout check compares `IssueInstant` with the clock, so a message from a peer whose clock wrote a leap second still completes the exchange. | Core §1.3.3, XML Schema Part 2 §D.1 | Always |
 | Reject a `LogoutRequest` `NotOnOrAfter` the runtime clock cannot represent, a leap second included | The expiration check fails closed on a value it cannot compare. | Core §1.3.3, §3.7.1 | Always |
 | Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |

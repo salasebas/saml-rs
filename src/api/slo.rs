@@ -181,7 +181,10 @@ impl ServiceProvider {
     /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
     /// request without such an `ID` over HTTP-Redirect, HTTP-POST, or
-    /// HTTP-POST-SimpleSign.
+    /// HTTP-POST-SimpleSign. An authenticated request whose `Issuer` is
+    /// missing, repeated, or names another entity returns
+    /// [`SamlError::IssuerMismatch`] or [`SamlError::ProtocolProfile`], not a
+    /// refusal.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
     /// [`SoapFault`](crate::SoapFault) describes.
@@ -505,7 +508,10 @@ impl IdentityProvider {
     /// [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
     /// request without such an `ID` over HTTP-Redirect, HTTP-POST, or
-    /// HTTP-POST-SimpleSign.
+    /// HTTP-POST-SimpleSign. An authenticated request whose `Issuer` is
+    /// missing, repeated, or names another entity returns
+    /// [`SamlError::IssuerMismatch`] or [`SamlError::ProtocolProfile`], not a
+    /// refusal.
     /// A SOAP envelope that SOAP processing rejects returns
     /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
     /// [`SoapFault`](crate::SoapFault) describes.
