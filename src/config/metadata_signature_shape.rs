@@ -17,8 +17,12 @@ pub(super) fn ensure_import_signature_shape(
     if !is_metadata_root(root) {
         return Ok(());
     }
-    let mut signatures = Vec::new();
-    collect_signatures(root, namespaced_root, &mut signatures);
+    let signatures: Vec<(&Node, &SamlElement)> = root
+        .descendants()
+        .zip(namespaced_root.descendants())
+        .skip(1)
+        .filter(|(_, namespaced)| namespaced.is(namespace::DSIG, "Signature"))
+        .collect();
     let [(signature, namespaced_signature)] = signatures.as_slice() else {
         return if signatures.is_empty() {
             Ok(())
@@ -93,19 +97,6 @@ const INCLUSIVE_C14N_10_WITH_COMMENTS: &str =
 const INCLUSIVE_C14N_11: &str = "http://www.w3.org/2006/12/xml-c14n11";
 const INCLUSIVE_C14N_11_WITH_COMMENTS: &str = "http://www.w3.org/2006/12/xml-c14n11#WithComments";
 
-fn collect_signatures<'a, 'n>(
-    node: &'a Node,
-    namespaced: &'n SamlElement,
-    found: &mut Vec<(&'a Node, &'n SamlElement)>,
-) {
-    for (child, namespaced_child) in node.children.iter().zip(&namespaced.children) {
-        if namespaced_child.is(namespace::DSIG, "Signature") {
-            found.push((child, namespaced_child));
-        }
-        collect_signatures(child, namespaced_child, found);
-    }
-}
-
 fn signature_references(signature: &Node) -> Vec<&Node> {
     signature
         .children_named("SignedInfo")
@@ -128,7 +119,7 @@ fn transform_algorithms(reference: &Node) -> Result<Vec<&str>, SamlError> {
 
 fn contains_signature_object(element: &SamlElement) -> bool {
     element
-        .children
-        .iter()
-        .any(|child| child.is(namespace::DSIG, "Object") || contains_signature_object(child))
+        .descendants()
+        .skip(1)
+        .any(|descendant| descendant.is(namespace::DSIG, "Object"))
 }

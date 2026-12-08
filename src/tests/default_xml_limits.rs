@@ -85,3 +85,75 @@ fn nesting_past_the_parser_depth_cap_is_a_depth_limit_even_without_limits() {
         result.map(drop)
     );
 }
+
+#[test]
+fn a_document_at_the_parser_depth_cap_is_read_on_a_2_mib_thread(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const IDP_METADATA: &str = include_str!("../../tests/fixtures/metadata/description-idp.xml");
+    const SUPPORT_CONTACT: &str = "<ContactPerson contactType=\"support\">";
+    const IDP: &str = "https://idp.example.com/metadata";
+    const IDP_SSO: &str = "https://idp.example.com/sso";
+    let extension_depth = 30_000;
+    let entity_depth = "EntityDescriptor/ContactPerson/Extensions"
+        .split('/')
+        .count()
+        + extension_depth;
+    let wrappers = usize::from(u16::MAX) - entity_depth;
+    let entity = IDP_METADATA.trim().replacen(
+        SUPPORT_CONTACT,
+        &format!(
+            "{SUPPORT_CONTACT}<Extensions>{}{}</Extensions>",
+            "<a>".repeat(extension_depth),
+            "</a>".repeat(extension_depth),
+        ),
+        1,
+    );
+    let xml = format!(
+        "<EntitiesDescriptor xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">{}{entity}{}",
+        "<EntitiesDescriptor>".repeat(wrappers - 1),
+        "</EntitiesDescriptor>".repeat(wrappers),
+    );
+
+    let read = move || -> Result<(), Box<dyn std::error::Error>> {
+        let policy = saml_rs::XmlPolicy {
+            limits: XmlLimits::unbounded(),
+            ..saml_rs::XmlPolicy::default()
+        };
+        let metadata = saml_rs::metadata::IdpMetadata::from_xml_with_policy(&xml, &policy)?;
+        assert_eq!(
+            metadata
+                .clone()
+                .single_sign_on_location(saml_rs::constants::Binding::Post)
+                .as_deref(),
+            Some(IDP_SSO)
+        );
+        assert!(format!("{metadata:?}").contains(IDP_SSO));
+
+        let aggregate = saml_rs::MetadataAggregate::from_xml(
+            &xml,
+            saml_rs::MetadataTrustPolicy::Unverified,
+            XmlLimits::unbounded(),
+        )?;
+        assert!(format!("{aggregate:?}").contains(IDP));
+        let idp = aggregate.idp_descriptor(&saml_rs::EntityId::try_new(IDP)?)?;
+        assert_eq!(
+            idp.single_sign_on_location(saml_rs::SsoRequestBinding::Post)?
+                .as_ref()
+                .map(saml_rs::EndpointUrl::as_str),
+            Some(IDP_SSO)
+        );
+
+        #[cfg(crypto)]
+        assert_eq!(
+            saml_rs::crypto::verify_signature_with_limits(&xml, &[], XmlLimits::unbounded())?,
+            (false, None)
+        );
+        Ok(())
+    };
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || read().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "reading the document panicked")??;
+    Ok(())
+}

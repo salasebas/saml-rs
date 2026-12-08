@@ -75,8 +75,7 @@ impl MetadataAggregate {
             return Err(SamlError::MissingMetadata("EntitiesDescriptor".into()));
         }
         let trust = ensure_metadata_trust(xml, trust, limits)?;
-        let mut entities = HashMap::new();
-        index_members(&root, &mut Vec::new(), &mut entities);
+        let entities = index_members(&root);
         Ok(Self {
             xml: Arc::from(xml),
             root,
@@ -175,28 +174,36 @@ impl MetadataAggregate {
     }
 }
 
-fn index_members(
-    group: &SamlElement,
-    path: &mut Vec<usize>,
-    entities: &mut HashMap<String, EntityMatch>,
-) {
-    for (index, member) in group.children.iter().enumerate() {
+fn index_members(root: &SamlElement) -> HashMap<String, EntityMatch> {
+    let mut entities = HashMap::new();
+    let mut path = Vec::new();
+    let mut groups = vec![root.children.iter().enumerate()];
+    while let Some(members) = groups.last_mut() {
+        let Some((index, member)) = members.next() else {
+            groups.pop();
+            path.pop();
+            continue;
+        };
         if member.namespace != namespace::METADATA {
             continue;
         }
-        path.push(index);
         match member.local_name.as_str() {
-            "EntitiesDescriptor" => index_members(member, path, entities),
+            "EntitiesDescriptor" => {
+                path.push(index);
+                groups.push(member.children.iter().enumerate());
+            }
             "EntityDescriptor" => {
                 if let Some(entity_id) = member.attr("entityID") {
                     entities
                         .entry(collapse_whitespace(entity_id))
                         .and_modify(|entry| *entry = EntityMatch::Duplicate)
-                        .or_insert_with(|| EntityMatch::Unique(path.clone()));
+                        .or_insert_with(|| {
+                            EntityMatch::Unique([path.as_slice(), &[index]].concat())
+                        });
                 }
             }
             _ => {}
         }
-        path.pop();
     }
+    entities
 }

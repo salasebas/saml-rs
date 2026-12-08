@@ -40,14 +40,15 @@ fn collect_entity_descriptors<'a>(
     descriptor_starts: &HashSet<usize>,
     found: &mut Vec<&'a dom::Node>,
 ) {
-    if !descriptor_starts.contains(&node.start) {
-        return;
-    }
-    if node.local_name == "EntityDescriptor" {
-        found.push(node);
-    } else {
-        for child in &node.children {
-            collect_entity_descriptors(child, descriptor_starts, found);
+    let mut pending = vec![node];
+    while let Some(node) = pending.pop() {
+        if !descriptor_starts.contains(&node.start) {
+            continue;
+        }
+        if node.local_name == "EntityDescriptor" {
+            found.push(node);
+        } else {
+            pending.extend(node.children.iter().rev());
         }
     }
 }

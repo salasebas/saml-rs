@@ -419,7 +419,7 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
 }
 
 fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
-    let element = parse_saml(xml)?;
+    let mut element = parse_saml(xml)?;
     if element.namespace != namespace::PROTOCOL {
         return Err(SamlError::ProtocolProfile(
             "stored artifact message must be a SAML protocol element".into(),
@@ -427,7 +427,7 @@ fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
     }
     let payload = &xml[element.start..element.end];
     reject_processing_instructions(payload)?;
-    Ok((payload.to_owned(), element.local_name))
+    Ok((payload.to_owned(), std::mem::take(&mut element.local_name)))
 }
 
 #[derive(Clone, Copy)]
