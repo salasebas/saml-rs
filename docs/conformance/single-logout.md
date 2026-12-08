@@ -409,8 +409,8 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs
 | Reject an `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | Always |
 | Accept an `IssueInstant` with a leap second | Core §1.3.3 forbids only writing one, `xs:dateTime` admits second 60, and no logout check compares `IssueInstant` with the clock, so a message from a peer whose clock wrote a leap second still completes the exchange. | Core §1.3.3, XML Schema Part 2 §D.1 | Always |
 | Reject a `LogoutRequest` `NotOnOrAfter` the runtime clock cannot represent, a leap second included | The expiration check fails closed on a value it cannot compare. | Core §1.3.3, §3.7.1 | Always |
-| Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. For a SOAP response, only when it has `Destination` | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
-| Without a supplied URL, reject several published URLs for the binding and direction when a `Destination` is compared. A SOAP message without `Destination` needs no unique local endpoint | The library is not told which endpoint received the message, and accepting any published one would not check the location that received it. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Without a supplied URL, reject several published URLs for the binding and direction when a `Destination` is compared. A SOAP request without `Destination` needs no unique local endpoint | The library is not told which endpoint received the message, and accepting any published one would not check the location that received it. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
 | Keep a SOAP response on the SOAP request's exchange, and reject crossing between SOAP and browser delivery | A SOAP response answers the synchronous exchange of its request. | Profiles §4.4.3.4, §4.4.3.5 | Always |
 | Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request `ID` | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
 | Require the returned `RelayState` to equal the one the request carried, an empty value included | Bindings §3.5.5.2 leaves the association with the form's `RelayState` unprotected under an HTTP-POST XML signature. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
@@ -449,15 +449,25 @@ Code: `src/logout/creation.rs`, `src/logout/encrypted_id.rs`, `src/crypto/enc/en
 | Require the plaintext to be one `NameID` or `BaseID` in the assertion namespace. For a `BaseID`, return the authenticated request without a `NameID` | Core §2.2.4 allows extension types, and the library cannot interpret extension element names. | Core §2.2.4 | Always |
 | Decrypt only an authenticated request, and after replay storage when a replay cache is supplied | Unauthenticated ciphertext never reaches the decryptor. | — | Always |
 
+<a id="soap-binding-policies"></a>
+
 ### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
 
-Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/flow.rs`
+Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/flow.rs`, `src/model/logout.rs`, `src/model/endpoint.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
-| Compare a present `LogoutResponse` `Destination` with the location that received the response, after collapsing XML whitespace | A responder that addresses a SOAP reply names the requester it meant, so a reply addressed to another party is discarded, as [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377) also does for a SOAP `LogoutResponse`. | Core §3.2.2, XML Schema Part 2 §4.3.6 | Always |
-| Take the local SOAP `SingleLogoutService` `Location` as the location that received a SOAP response. Without `Destination`, require no local SOAP endpoint | A SOAP response has no HTTP endpoint of its own, and a responder that sets `Destination` names the requester's SOAP endpoint, as [Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlService.java#L742-L745) does. | Core §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Accept a present `LogoutResponse` `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
+| Refuse a `LogoutResponse` `Destination` that is not an absolute HTTP(S) URL | The completed `LogoutResponse` then never drops a `Destination` that its `EndpointUrl` accessor cannot hold. | Core §3.2.2 | Always |
+
+[Artifact resolution](artifact-resolution.md#service-provider-acceptance)
+gives the reading of Core §3.2.2 for a SOAP reply that this record shares.
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L916-L941)
+checks only the signature, `Issuer`, and `InResponseTo` of a SOAP
+`LogoutResponse` it requested.
+[crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377)
+compares that `Destination`, and also accepts the requester's entity ID there.
 
 ## Application duties
 

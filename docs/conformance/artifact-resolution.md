@@ -298,7 +298,8 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/model/status.rs`
 | Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Require `ID` and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3 | Always |
 | Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request `ID` | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
-| Require an `Issuer` equal to the identity provider, without `Format` or with the `entity` format | The requester attributes the responder by this `Issuer` together with `SoapChannel`, so without it `finish` would return a message not attributed to the artifact issuer. | Profiles §5.4.2 | Always |
+| Require an `Issuer` equal to the identity provider | The requester attributes the responder by this `Issuer` together with `SoapChannel`, so without it `finish` would return a message not attributed to the artifact issuer. | Profiles §5.4.2 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start authenticates the identity provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §5.4.2 | Always |
 | Return a message only from a `Success` status that carries one | Core §3.5.3 pairs a returned message with `Success`, so a message under another status has no defined meaning. | Profiles §5.3.2, Core §3.5.3 | Always |
 | Require the message to be one element in the SAML protocol namespace | `finish` returns the dereferenced protocol message, and another element would be presented as that message. | `ArtifactResponseType`, Profiles §5.3.2 | Always |
 | Accept a present `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` and `SoapChannel` tie it to the request. | Core §3.2.2, Bindings §3.2 | Always |
@@ -306,13 +307,15 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/model/status.rs`
 Core §3.2.2 has the actual recipient check that a present `Destination`
 identifies the location at which the message was received. A SOAP reply is the
 HTTP response to the requester's own POST, and Bindings names that location
-only for HTTP-Redirect (§3.4.5.2) and HTTP-POST (§3.5.5.2), so this record and
-[name identifier management](name-id-management.md#soap-managenameidresponse-from-the-service-provider)
-read a SOAP reply as received at no location.
+only for HTTP-Redirect (§3.4.5.2) and HTTP-POST (§3.5.5.2), so this record,
+[name identifier management](name-id-management.md#soap-managenameidresponse-from-the-service-provider),
+and [Single Logout](single-logout.md#soap-binding-policies) read a SOAP reply
+as received at no location.
 [OpenSAML C++ 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2SOAPClient.cpp#L70-L118)
 and [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/response.py#L414-L419),
 which [skips that check for SOAP](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1412-L1416),
-do not compare it on an `ArtifactResponse` or a `ManageNameIDResponse`, and
+do not compare it on an `ArtifactResponse`, a `ManageNameIDResponse`, or a
+`LogoutResponse`, and
 [simplesamlphp/saml2 v6.0.0](https://github.com/simplesamlphp/saml2/blob/v6.0.0/src/Binding/HTTPArtifact.php#L130-L209)
 and [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider.go#L1487-L1519)
 do not on an `ArtifactResponse`.

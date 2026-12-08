@@ -263,11 +263,6 @@ impl ArtifactResolution {
                 Some(&issuer.value),
             ));
         }
-        if !issuer_format_is_entity(issuer.format.as_deref()) {
-            return Err(SamlError::ProtocolProfile(
-                "ArtifactResponse Issuer Format must be omitted or entity".into(),
-            ));
-        }
         body.verify_signature_if_present(
             response_envelope,
             &response,

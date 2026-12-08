@@ -1,6 +1,6 @@
 # Check messages against the URL that received them
 
-Three receivers now compare a present `Destination`, and for SSO the bearer
+Two receivers now compare a present `Destination`, and for SSO the bearer
 `Recipient`, with the endpoint that received the message.
 
 ## Pass the receiving URL to `answer_artifact_resolve`
@@ -49,23 +49,3 @@ A supplied URL now returns:
   the supplied URL.
 - `SamlError::RecipientEndpointNotPublished` when it is not an assertion
   consumer for the pending request's binding.
-
-## Expect `Destination` checks on SOAP logout responses
-
-`finish_slo` on both roles now checks a present `Destination` on a SOAP
-`LogoutResponse`. It must name the local SOAP `SingleLogoutService`
-`Location`. A response without `Destination` is accepted as before, with or
-without a local SOAP endpoint.
-
-After the signature checks, a response with `Destination` can now return:
-
-- `SamlError::DestinationMismatch` when it names another URL.
-- `SamlError::MissingMetadata` when the local party publishes no SOAP
-  `SingleLogoutService`.
-- `SamlError::RecipientEndpointAmbiguous` when the local party publishes
-  several distinct SOAP locations and you supply none with
-  `with_recipient_endpoint`.
-- `SamlError::RecipientEndpointNotPublished` when the local party publishes
-  a SOAP `SingleLogoutService` and the URL you supply with
-  `with_recipient_endpoint` is not its location, such as a browser logout
-  URL.
