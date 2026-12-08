@@ -28,3 +28,104 @@ fn exceeds_depth_cap(error: &XmlError) -> bool {
             if parse.message == format!("Element nesting exceeds maximum depth of {MAX_DEPTH}")
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_document;
+    use crate::xml::dom::{parse_qualified_document, QualifiedElement, XmlLimits};
+    use bergshamra::xml::{Document, NodeId, NodeKind};
+
+    #[derive(Debug, PartialEq)]
+    struct ElementReading {
+        namespace: String,
+        local_name: String,
+        attributes: Vec<(Option<String>, String, String)>,
+        text: String,
+        span: Option<std::ops::Range<usize>>,
+    }
+
+    fn dom_reading(root: &QualifiedElement) -> Vec<ElementReading> {
+        root.descendants()
+            .map(|element| {
+                let mut attributes = element.attrs.clone();
+                attributes.sort();
+                ElementReading {
+                    namespace: element.namespace.clone(),
+                    local_name: element.local_name.clone(),
+                    attributes,
+                    text: element.text.clone(),
+                    span: Some(element.start..element.end),
+                }
+            })
+            .collect()
+    }
+
+    fn crypto_reading(document: &Document<'_>) -> Vec<ElementReading> {
+        let Some(root) = document.document_element() else {
+            return Vec::new();
+        };
+        std::iter::once(root)
+            .chain(document.descendants(root))
+            .filter_map(|id| Some((id, document.element(id)?)))
+            .map(|(id, element)| {
+                let mut attributes: Vec<_> = element
+                    .attributes
+                    .iter()
+                    .map(|attribute| {
+                        (
+                            attribute.name.namespace_uri.as_deref().map(str::to_owned),
+                            attribute.name.local_name.to_string(),
+                            attribute.value.to_string(),
+                        )
+                    })
+                    .collect();
+                attributes.sort();
+                ElementReading {
+                    namespace: element
+                        .name
+                        .namespace_uri
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    local_name: element.name.local_name.to_string(),
+                    attributes,
+                    text: direct_text(document, id),
+                    span: document.node_range(id),
+                }
+            })
+            .collect()
+    }
+
+    fn direct_text(document: &Document<'_>, element: NodeId) -> String {
+        document
+            .children_iter(element)
+            .filter_map(|child| match document.node_kind(child)? {
+                NodeKind::Text(text) | NodeKind::CData(text) => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn signature_processing_reads_the_elements_the_dom_reads(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let inputs = [
+            "<a b=\"1\t2\n3\r4\r\n5\"/>",
+            "<a b=\"1&#9;2&#10;3&#13;4\"/>",
+            "<a>1\r\n2\r3\n4</a>",
+            "<a><![CDATA[1\r\n2\r3]]></a>",
+            "<a>1&#13;2&#xD;&#10;3</a>",
+            "<a b=\"&lt;&amp;&quot;&apos;&gt;\">&lt;&amp;&gt;</a>",
+            "<a>1<!--c-->2<?p d?>3<b/>4</a>",
+            "<p:a xmlns:p=\"urn:1\" xmlns=\"urn:d\">\n  <b p:x=\"1\" y=\"2\"><p:c xmlns:p=\"urn:2\"/></b>\n  <d xmlns=\"\"/>\n</p:a>",
+            "<a xml:lang=\"en\"/>",
+            "\u{feff}<?xml version=\"1.0\"?>\n<!--c-->\n<a><b>1</b></a>",
+        ];
+        for xml in inputs {
+            let dom = parse_qualified_document(xml, XmlLimits::default())?;
+            let document = parse_document(xml)?;
+            assert_eq!(dom_reading(&dom), crypto_reading(&document), "{xml:?}");
+        }
+        Ok(())
+    }
+}

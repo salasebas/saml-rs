@@ -3008,9 +3008,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "uppsala"
-version = "0.12.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95eaea4bf5a4837be1861b8c45913dd6fd33f9ae9d9fcc60716399f7ebfd2122"
+checksum = "d7e0dd379aa09dfa6a64b4d0f4cc86e4565d1f7e711463f234dd0d08cce4a44f"
 
 [[package]]
 name = "url"
