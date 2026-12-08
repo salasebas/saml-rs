@@ -875,8 +875,7 @@ fn typed_sso_error_response_carries_caller_status_and_no_assertions(
         &sp_descriptor,
         &received,
         SsoOutcome::Failure(
-            Status::responder()
-                .with_subordinate(SubordinateStatusCode::try_new(status_code::NO_PASSIVE)?),
+            Status::responder().with_subordinate(SubordinateStatusCode::no_passive()),
         ),
         RespondSso::post(),
     )?;
@@ -1047,8 +1046,7 @@ fn typed_error_response_uses_configured_namespace_prefixes(
     .build()?;
     let idp = IdentityProvider::new(idp_config);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let no_passive = Status::responder()
-        .with_subordinate(SubordinateStatusCode::try_new(status_code::NO_PASSIVE)?);
+    let no_passive = Status::responder().with_subordinate(SubordinateStatusCode::no_passive());
 
     let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
     let received = idp.receive_sso(

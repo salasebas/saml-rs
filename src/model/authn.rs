@@ -76,8 +76,8 @@ impl ForceAuthn {
 ///
 /// A reused session or an authentication method without user interaction can
 /// meet it. When neither can, answer with [`crate::SsoOutcome::Failure`] and
-/// [`crate::Status::responder`], optionally with the subordinate
-/// [`crate::constants::status_code::NO_PASSIVE`].
+/// [`crate::Status::responder`], optionally with
+/// [`crate::SubordinateStatusCode::no_passive`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IsPassive {
     /// `IsPassive="true"`.

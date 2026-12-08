@@ -466,7 +466,7 @@ none of these duties.
 | Judge the `minimum`, `better`, and `maximum` comparisons of `AuthnRequest::requested_authn_context` by the identity provider's own order of strength. For `maximum`, choose the strongest context that does not exceed a requested one | Mandatory | Core §3.3.2.2.1, E45 |
 | When no requested context can be met, pass `SsoOutcome::Failure` with a top-level `Responder` status, optionally with `NoAuthnContext` | Mandatory | Core §3.3.2.2.1, E65 |
 | Pass `SsoOutcome::Failure`, which writes no assertion, when authentication fails, the requested principal is unrecognized, or identity provider policy prevents issuance | Mandatory | Core §3.4.1.4, Profiles §4.1.4.1, §4.1.4.2, E75 |
-| Pass `SsoOutcome::Failure` when the `NameIDPolicy` cannot be met, optionally with `InvalidNameIDPolicy` | Mandatory | Core §3.4.1.1 |
+| Pass `SsoOutcome::Failure` when the `NameIDPolicy` cannot be met, optionally with `SubordinateStatusCode::invalid_name_id_policy` | Mandatory | Core §3.4.1.1 |
 | Pass `SsoOutcome::Failure` when `NameIDPolicy` requests both the `entity` format and an `SPNameQualifier`, which no issued entity identifier can satisfy | Mandatory | Core §8.3.6, E15 |
 | Before issuing a persistent identifier in the namespace that `NameIdPolicy::sp_name_qualifier` names, establish that the requester is one of the providers that share that identifier, such as a member of the named affiliation, and otherwise pass `SsoOutcome::Failure`. The crate reads no `AffiliationDescriptor` | Mandatory | Core §8.3.7, §3.4.1.1 |
 | Pass `SsoAssertion::new` the time at which the subject authenticated, which only the caller knows | Mandatory | Core §2.7.2 |

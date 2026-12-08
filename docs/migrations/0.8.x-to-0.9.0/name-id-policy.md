@@ -71,11 +71,10 @@ If you cannot satisfy the policy, send a failure outcome. SAML allows
 `InvalidNameIDPolicy` as the subordinate status code.
 
 ```rust
-use saml_rs::constants::status_code::INVALID_NAME_ID_POLICY;
 use saml_rs::{RespondSso, SsoOutcome, Status, SubordinateStatusCode};
 
 let status = Status::responder()
-	.with_subordinate(SubordinateStatusCode::try_new(INVALID_NAME_ID_POLICY)?);
+	.with_subordinate(SubordinateStatusCode::invalid_name_id_policy());
 let response = idp.respond_sso(&sp, &request, SsoOutcome::Failure(status), RespondSso::post())?;
 ```
 
