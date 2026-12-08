@@ -1,6 +1,8 @@
 use super::*;
 use saml_rs::xml::dom::parse_qualified_document;
-use saml_rs::IdpLogoutAction;
+use saml_rs::{
+    CertificatePem, IdpLogoutAction, LogoutRequestRefusalReason, PrivateKeyPem, X509Credential,
+};
 
 const ASYNC_NAMESPACE: &str = "urn:oasis:names:tc:SAML:2.0:protocol:ext:async-slo";
 
@@ -346,6 +348,58 @@ fn async_slo_keeps_soap_and_simple_sign_on_the_ordinary_path(
             validation(),
         )?;
         assert!(matches!(action, IdpLogoutAction::Respond(_)), "{binding:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn async_slo_refuses_a_malformed_encrypted_id_locally() -> Result<(), Box<dyn std::error::Error>> {
+    let sp = ServiceProvider::new(sp_config()?);
+    let idp = IdentityProvider::new(
+        idp_config_builder(signed_authn_request_idp_validation())?
+            .credentials(
+                signing_credentials().with_decryption_credential(X509Credential::new(
+                    CertificatePem::new(CERT),
+                    PrivateKeyPem::new(PRIVKEY),
+                )),
+            )
+            .build()?,
+    );
+    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+    let encrypted_data = r#"<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"><xenc:CipherData><xenc:CipherValue>AA==</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"#;
+    for binding in UNSIGNED_BINDINGS {
+        let ordinary = logout_request_xml(
+            "_asynchronous",
+            SP_ENTITY_ID,
+            Some(LocalSloRole::Idp.endpoint(binding)),
+        )
+        .replacen(
+            "<saml:NameID>alice@example.com</saml:NameID>",
+            &format!("<saml:EncryptedID>{encrypted_data}{encrypted_data}</saml:EncryptedID>"),
+            1,
+        );
+        let asynchronous = ordinary.replacen(
+            "<saml:EncryptedID>",
+            &format!(
+                r#"<samlp:Extensions><flag:Asynchronous xmlns:flag="{ASYNC_NAMESPACE}"/></samlp:Extensions><saml:EncryptedID>"#
+            ),
+            1,
+        );
+        let receive = |input| idp.receive_slo_with_async(&sp_descriptor, input, validation());
+        let result = receive(signed_logout_request_input(&asynchronous, binding)?);
+        assert!(
+            matches!(result, Err(SamlError::ProtocolProfile(_))),
+            "{binding:?}: {result:?}"
+        );
+        let result = receive(signed_logout_request_input(&ordinary, binding)?);
+        assert!(
+            matches!(
+                &result,
+                Err(SamlError::LogoutRequestRefused { refusal, .. })
+                    if refusal.reason() == LogoutRequestRefusalReason::MalformedRequest
+            ),
+            "{binding:?}: {result:?}"
+        );
     }
     Ok(())
 }

@@ -391,9 +391,9 @@ cover the `SPProvidedID` after a `NewID`.
   identifying one is. Returning the identifier would trust an assertion,
   possibly from another issuer, whose signature, `Issuer`, and conditions no
   check of the crate covers. The service provider rejects a response whose
-  assertion `Subject` carries one. Both roles reject a `LogoutRequest` whose
-  `EncryptedID` decrypts to one, and answer a `ManageNameIDRequest` that
-  carries one with `Requester`. The identity provider keeps a requested one
+  assertion `Subject` carries one. Both roles return a `LogoutRequest` whose
+  `EncryptedID` decrypts to one without a `NameID`, and answer a
+  `ManageNameIDRequest` that carries one with `Requester`. The identity provider keeps a requested one
   unread.
 - The identifier in a `BaseID`, and in an `EncryptedID` that carries a
   `BaseID`, for both roles. Core §2.2.1 defines `BaseID` as an extension
