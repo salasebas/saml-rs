@@ -167,7 +167,8 @@ impl ServiceProvider {
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
     /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
     /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
-    /// or without exactly one principal identifier, as
+    /// without exactly one principal identifier, or with a `SessionIndex`
+    /// that is empty or has only XML whitespace, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
@@ -482,7 +483,8 @@ impl IdentityProvider {
     /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
     /// of a newer version, without `ID`, a `major.minor` `Version`, or a UTC
     /// `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
-    /// or without exactly one principal identifier, as
+    /// without exactly one principal identifier, or with a `SessionIndex`
+    /// that is empty or has only XML whitespace, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. Send its refusal with [`Self::respond_slo_refusal`]. A
     /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a

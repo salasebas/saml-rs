@@ -64,6 +64,15 @@ fn an_authenticated_malformed_request_is_answered_with_requester(
                 "no NameID",
                 xml.replacen("<saml:NameID>alice@example.com</saml:NameID>", "", 1),
             ),
+            ("empty SessionIndex", xml.replacen("_session123", "", 1)),
+            (
+                "a whitespace-only SessionIndex after a valid one",
+                xml.replacen(
+                    "</samlp:SessionIndex>",
+                    "</samlp:SessionIndex><samlp:SessionIndex> \t\n</samlp:SessionIndex>",
+                    1,
+                ),
+            ),
         ] {
             let refusal = refusal_of(sp.receive_slo(
                 &idp_descriptor,

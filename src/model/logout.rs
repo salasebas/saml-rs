@@ -45,9 +45,9 @@ pub struct RefusedLogoutRequest {
 }
 
 impl RefusedLogoutRequest {
-    /// Read `ID`, `Version`, `IssueInstant`, `NotOnOrAfter`, and the principal
-    /// identifier of an authenticated request, and return the refusal they
-    /// call for, if any.
+    /// Read `ID`, `Version`, `IssueInstant`, `NotOnOrAfter`, the principal
+    /// identifier, and the `SessionIndex` values of an authenticated request,
+    /// and return the refusal they call for, if any.
     ///
     /// A version below 2.0 returns an error, because no SAML 2.0 response can
     /// answer it. A request without `ID` returns an error on a browser
@@ -79,6 +79,7 @@ impl RefusedLogoutRequest {
                     request.required_issue_instant()?;
                     require_utc_not_on_or_after(request)?;
                     require_one_principal_identifier(request)?;
+                    require_nonempty_session_indexes(request)?;
                 }
                 Ok(mismatch)
             });
@@ -136,8 +137,9 @@ pub enum LogoutRequestRefusalReason {
     VersionMismatch,
     /// The request has no `Version`, a `Version` that is not a `major.minor`
     /// number, no `ID`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not a
-    /// UTC `xs:dateTime`, or not exactly one `BaseID`, `NameID`, or
-    /// `EncryptedID`. The status is `Requester`,
+    /// UTC `xs:dateTime`, not exactly one `BaseID`, `NameID`, or
+    /// `EncryptedID`, or a `SessionIndex` that is empty or has only XML
+    /// whitespace. The status is `Requester`,
     /// and a response to a request without `ID` has no `InResponseTo`. Only a
     /// SOAP request without `ID` is refused this way: on a browser binding,
     /// `receive_slo` returns an error instead.
@@ -170,6 +172,14 @@ fn require_one_principal_identifier(request: &SamlElement) -> Result<(), SamlErr
         ));
     }
     Ok(())
+}
+
+fn require_nonempty_session_indexes(request: &SamlElement) -> Result<(), SamlError> {
+    request
+        .children
+        .iter()
+        .filter(|child| child.is(namespace::PROTOCOL, "SessionIndex"))
+        .try_for_each(|index| SessionIndex::try_new(index.text.as_str()).map(drop))
 }
 
 /// Subject data used to issue a Single Logout request.

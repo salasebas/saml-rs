@@ -21,7 +21,9 @@ authenticated request without `Version`, with a `Version` that is not a
 `NotOnOrAfter` that is not a UTC `xs:dateTime`, or without exactly one direct
 `BaseID`, `NameID`, or `EncryptedID`, and, over SOAP, for one without `ID`. Before, these requests returned
 `SamlError::ProtocolProfile`, before the signature was checked, and you had no
-response to send. A SOAP response to a request without `ID` has no
+response to send. It also returns this refusal for an authenticated request
+with a `SessionIndex` that is empty or has only XML whitespace, which before
+returned `SamlError::Invalid` after the signature was checked. A SOAP response to a request without `ID` has no
 `InResponseTo`. Read `refusal.reason()` to tell
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
