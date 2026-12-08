@@ -103,27 +103,46 @@ fn an_authenticated_malformed_request_is_answered_with_requester(
     Ok(())
 }
 
+/// A request without an `ID` that `InResponseTo` can name: none, or one that
+/// is not an `xs:NCName`.
+fn without_writable_id(xml: &str) -> [(&'static str, String); 3] {
+    let id = format!(r#" ID="{REQUEST_ID}""#);
+    [
+        ("no ID", xml.replacen(&id, "", 1)),
+        (
+            "ID starting with a digit",
+            xml.replacen(&id, r#" ID="1abc""#, 1),
+        ),
+        ("ID with a colon", xml.replacen(&id, r#" ID="a:b""#, 1)),
+    ]
+}
+
 #[test]
 fn a_soap_request_without_id_is_answered_without_in_response_to(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let xml =
-        sp_request_xml(LogoutBinding::Soap).replacen(&format!(r#" ID="{REQUEST_ID}""#), "", 1);
-    let input = Inbound::soap(
-        SoapResponse::try_new(&xml)?.envelope().to_string(),
-        SoapChannel::mutually_authenticated_confidential(),
-    );
-    let refusal = refusal_of(sp.receive_slo(&idp_descriptor, input, validation()))?;
-    assert_eq!(
-        refusal.reason(),
-        LogoutRequestRefusalReason::MalformedRequest
-    );
-    let response = sp.respond_slo_refusal(&idp_descriptor, &refusal, RespondSlo::soap())?;
-    let answer = soap_body_xml(response.soap_response()?.envelope())?;
-    let document = roxmltree::Document::parse(&answer)?;
-    assert_eq!(document.root_element().attribute("InResponseTo"), None);
-    assert_eq!(status_codes(&answer)?, [REQUESTER]);
+    for (defect, xml) in without_writable_id(&sp_request_xml(LogoutBinding::Soap)) {
+        let input = Inbound::soap(
+            SoapResponse::try_new(&xml)?.envelope().to_string(),
+            SoapChannel::mutually_authenticated_confidential(),
+        );
+        let refusal = refusal_of(sp.receive_slo(&idp_descriptor, input, validation()))?;
+        assert_eq!(
+            refusal.reason(),
+            LogoutRequestRefusalReason::MalformedRequest,
+            "{defect}"
+        );
+        let response = sp.respond_slo_refusal(&idp_descriptor, &refusal, RespondSlo::soap())?;
+        let answer = soap_body_xml(response.soap_response()?.envelope())?;
+        let document = roxmltree::Document::parse(&answer)?;
+        assert_eq!(
+            document.root_element().attribute("InResponseTo"),
+            None,
+            "{defect}"
+        );
+        assert_eq!(status_codes(&answer)?, [REQUESTER], "{defect}");
+    }
     Ok(())
 }
 
@@ -133,15 +152,54 @@ fn a_browser_request_without_id_returns_an_error_after_its_signature_verifies(
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
     for binding in [LogoutBinding::Redirect, LogoutBinding::SimpleSign] {
-        let xml = sp_request_xml(binding).replacen(&format!(r#" ID="{REQUEST_ID}""#), "", 1);
-        let received = sp.receive_slo(
+        for (defect, xml) in without_writable_id(&sp_request_xml(binding)) {
+            let received = sp.receive_slo(
+                &idp_descriptor,
+                signed_logout_request_input(&xml, binding)?,
+                validation(),
+            );
+            assert!(
+                matches!(received, Err(SamlError::ProtocolProfile(_))),
+                "{binding:?}, {defect}: {received:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_request_id_with_surrounding_whitespace_is_answered_with_it(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (_, idp_descriptor) = descriptors(&sp, &idp)?;
+    for binding in LOGOUT_BINDINGS_WITH_SOAP {
+        let xml = sp_request_xml(binding).replacen(
+            &format!(r#"ID="{REQUEST_ID}""#),
+            &format!(r#"ID=" {REQUEST_ID} ""#),
+            1,
+        );
+        let request = sp.receive_slo(
             &idp_descriptor,
             signed_logout_request_input(&xml, binding)?,
             validation(),
-        );
-        assert!(
-            matches!(received, Err(SamlError::ProtocolProfile(_))),
-            "{binding:?}: {received:?}"
+        )?;
+        let response = sp.respond_slo(
+            &idp_descriptor,
+            &request,
+            &saml_rs::Status::success(),
+            respond_slo_for_binding(binding),
+        )?;
+        let answer = match binding {
+            LogoutBinding::Soap => soap_body_xml(response.soap_response()?.envelope())?,
+            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {
+                outbound_xml(&response, "SAMLResponse")?
+            }
+        };
+        let document = roxmltree::Document::parse(&answer)?;
+        assert_eq!(
+            document.root_element().attribute("InResponseTo"),
+            Some(format!(" {REQUEST_ID} ").as_str()),
+            "{binding:?}"
         );
     }
     Ok(())

@@ -23,8 +23,12 @@ authenticated request without `Version`, with a `Version` that is not a
 `SamlError::ProtocolProfile`, before the signature was checked, and you had no
 response to send. It also returns this refusal for an authenticated request
 with a `SessionIndex` that is empty or has only XML whitespace, which before
-returned `SamlError::Invalid` after the signature was checked. A SOAP response to a request without `ID` has no
-`InResponseTo`. Read `refusal.reason()` to tell
+returned `SamlError::Invalid` after the signature was checked. Over SOAP, it
+also returns this refusal for an authenticated request whose `ID` is not an
+`xs:NCName`, such as `1abc` or a UUID that starts with a digit. Before,
+`receive_slo` returned `Ok` for such a request, and `respond_slo` then
+returned `SamlError::ProtocolProfile` after you had ended the sessions. A SOAP
+response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `refusal.reason()` to tell
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
 
@@ -103,9 +107,11 @@ These requests still return an error:
   that does not attest the peer, is not from the peer, is sent to another
   endpoint, or declares a major version other than 2, and one whose signature
   this build cannot verify.
-- A request without `ID` over HTTP-Redirect, HTTP-POST, or
-  HTTP-POST-SimpleSign, because nothing would tie the response to the
-  request.
+- A request without `ID`, or whose `ID` is not an `xs:NCName`, over
+  HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign, because nothing would
+  tie the response to the request. It returns `SamlError::ProtocolProfile`
+  before the request reaches the replay cache. In 0.8, `receive_slo` returned
+  `Ok` for an `ID` that is not an `xs:NCName`, and `respond_slo` failed.
 - A request with the asynchronous marker, through `receive_slo_with_async`,
   because the initiator expects no `LogoutResponse`. An expired one still
   returns `SamlError::TimeWindowInvalid`.

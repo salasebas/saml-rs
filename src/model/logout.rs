@@ -16,7 +16,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
-use crate::xml::name::writable_in_response_to;
+use crate::xml::name::check_in_response_to;
 use crate::xml::protocol_element::SamlElement;
 
 /// How the IdP completes an authenticated SP logout request.
@@ -53,8 +53,9 @@ impl RefusedLogoutRequest {
     /// and return the refusal they call for, if any.
     ///
     /// A version below 2.0 returns an error, because no SAML 2.0 response can
-    /// answer it. A request without `ID` returns an error on a browser
-    /// binding, where only `InResponseTo` ties the response to the request.
+    /// answer it. A request without an `xs:NCName` `ID` returns an error on a
+    /// browser binding, where only `InResponseTo` ties the response to the
+    /// request.
     pub(crate) fn for_request(
         request: &SamlElement,
         issuer: &EntityId,
@@ -62,8 +63,7 @@ impl RefusedLogoutRequest {
         binding: LogoutBinding,
     ) -> Result<Option<Self>, SamlError> {
         answerable_statuses(request.attr("Version"))?;
-        let request_id = || request.required_attr("ID").and_then(MessageId::try_new);
-        let id = match (request_id(), binding) {
+        let id = match (request_id(request), binding) {
             (Ok(id), _) => Some(id),
             (Err(_), LogoutBinding::Soap) => None,
             (
@@ -78,7 +78,7 @@ impl RefusedLogoutRequest {
             .and_then(|version| RequestVersionMismatch::for_request(&version))
             .and_then(|mismatch| {
                 if mismatch.is_none() {
-                    request_id()?;
+                    request_id(request)?;
                     request.required_issue_instant()?;
                     require_utc_not_on_or_after(request)?;
                     require_one_principal_identifier(request)?;
@@ -117,9 +117,7 @@ impl RefusedLogoutRequest {
         binding: LogoutBinding,
     ) -> Self {
         Self {
-            id: request
-                .attr("ID")
-                .and_then(|id| MessageId::try_new(id).ok()),
+            id: request_id(request).ok(),
             issuer: issuer.clone(),
             relay_state: relay_state.cloned(),
             binding,
@@ -135,10 +133,7 @@ impl RefusedLogoutRequest {
         error: SamlError,
     ) -> Self {
         Self {
-            id: request
-                .attr("ID")
-                .and_then(writable_in_response_to)
-                .and_then(|id| MessageId::try_new(id).ok()),
+            id: request_id(request).ok(),
             issuer: issuer.clone(),
             relay_state: None,
             binding: LogoutBinding::Soap,
@@ -195,13 +190,12 @@ pub enum LogoutRequestRefusalReason {
     /// later major version.
     VersionMismatch,
     /// The request has no `Version`, a `Version` that is not a `major.minor`
-    /// number, no `ID`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not a
-    /// UTC `xs:dateTime`, not exactly one `BaseID`, `NameID`, or
-    /// `EncryptedID`, or a `SessionIndex` that is empty or has only XML
-    /// whitespace. The status is `Requester`,
-    /// and a response to a request without `ID` has no `InResponseTo`. Only a
-    /// SOAP request without `ID` is refused this way: on a browser binding,
-    /// `receive_slo` returns an error instead.
+    /// number, no `ID` that is an `xs:NCName`, no UTC `IssueInstant`, a
+    /// `NotOnOrAfter` that is not a UTC `xs:dateTime`, not exactly one
+    /// `BaseID`, `NameID`, or `EncryptedID`, or a `SessionIndex` that is empty
+    /// or has only XML whitespace. The status is `Requester`, and a response
+    /// to a request without such an `ID` has no `InResponseTo`. Only a SOAP request without such an `ID` is refused
+    /// this way: on a browser binding, `receive_slo` returns an error instead.
     /// [`RefusedLogoutRequest::content_error`] says what was wrong.
     MalformedRequest,
     /// The request's present XML signature did not verify. It arrived over SOAP
@@ -216,6 +210,14 @@ pub enum LogoutRequestRefusalReason {
     /// The request arrived at or after its `NotOnOrAfter`, after the
     /// clock-skew allowance. The status is `Requester`.
     Expired,
+}
+
+/// The request `ID`, when a LogoutResponse can write it as `InResponseTo`.
+fn request_id(request: &SamlElement) -> Result<MessageId, SamlError> {
+    let id = request.required_attr("ID")?;
+    check_in_response_to(&id)
+        .map_err(|_| SamlError::ProtocolProfile("LogoutRequest ID must be an xs:NCName".into()))?;
+    MessageId::try_new(id)
 }
 
 fn require_utc_not_on_or_after(request: &SamlElement) -> Result<(), SamlError> {
