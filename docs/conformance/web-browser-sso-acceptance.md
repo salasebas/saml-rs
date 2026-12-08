@@ -438,6 +438,8 @@ Code: `src/api/response_acs.rs`, `src/metadata/sp.rs`, `src/model/extract.rs`
 against the service provider metadata.
 `respond_sso`, `respond_sso_refusal`, `respond_sso_artifact`, and
 `respond_sso_refusal_artifact` check them before they deliver the response.
+`sso_assertion_location` runs the same check for an assertion before the
+user is authenticated.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

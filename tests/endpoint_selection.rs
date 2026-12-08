@@ -13,8 +13,8 @@ use saml_rs::{
     AcsEndpoint, ArtifactDelivery, ArtifactResolutionService, AuthnRequest, EndpointUrl, EntityId,
     FormField, IdentityProvider, IdpConfig, IdpDescriptor, Inbound, IssuedArtifacts,
     MetadataTrustPolicy, NameId, RelayState, ReplayPolicy, RespondSso, SamlError,
-    SamlValidationContext, ServiceProvider, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, SsoResponseBinding, StartSso, Status,
+    SamlValidationContext, ServiceProvider, SpConfig, SpDescriptor, SsoAssertion,
+    SsoAssertionLocation, SsoEndpoint, SsoOutcome, SsoResponseBinding, StartSso, Status,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -824,7 +824,7 @@ fn a_protocol_binding_default_comes_from_the_first_sp_role_with_that_binding(
 }
 
 #[test]
-fn a_request_that_names_no_published_acs_gets_an_error_at_the_default(
+fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error_at_the_default(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with_default_acs()?;
     let idp = idp_with_sso(IDP_SSO_FIRST, &[])?;
@@ -832,39 +832,67 @@ fn a_request_that_names_no_published_acs_gets_an_error_at_the_default(
     let simple_sign = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign";
     let post = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
     let unpublished = "https://sp.example.com/acs/unpublished";
-    for (selection, error_destination) in [
+    let first_acs = SsoAssertionLocation::Published(EndpointUrl::try_new(FIRST_ACS)?);
+    for (selection, location) in [
         (
             format!("ProtocolBinding=\"{simple_sign}\" AssertionConsumerServiceIndex=\"1\""),
-            DEFAULT_ACS,
+            SsoAssertionLocation::UnpublishedProtocolBinding,
         ),
         (
             format!("ProtocolBinding=\"{simple_sign}\" AssertionConsumerServiceIndex=\"9\""),
-            DEFAULT_ACS,
+            SsoAssertionLocation::UnpublishedAcs,
         ),
         (
             format!("ProtocolBinding=\"{post}\" AssertionConsumerServiceIndex=\"0\""),
-            FIRST_ACS,
+            first_acs.clone(),
         ),
         (
             format!("AssertionConsumerServiceURL=\"{unpublished}\""),
-            DEFAULT_ACS,
+            SsoAssertionLocation::UnpublishedAcs,
+        ),
+        (
+            format!(
+                "ProtocolBinding=\"{simple_sign}\" AssertionConsumerServiceURL=\"{unpublished}\""
+            ),
+            SsoAssertionLocation::UnpublishedAcs,
         ),
         (
             format!(
                 "ProtocolBinding=\"{simple_sign}\" AssertionConsumerServiceURL=\"{FIRST_ACS}\""
             ),
-            DEFAULT_ACS,
+            SsoAssertionLocation::UnpublishedProtocolBinding,
         ),
         (
             format!("ProtocolBinding=\"{post}\" AssertionConsumerServiceURL=\"{FIRST_ACS}\""),
-            FIRST_ACS,
+            first_acs.clone(),
         ),
-        (format!("ProtocolBinding=\"{simple_sign}\""), DEFAULT_ACS),
+        (
+            format!("ProtocolBinding=\"{simple_sign}\""),
+            SsoAssertionLocation::UnpublishedProtocolBinding,
+        ),
     ] {
         let xml =
             authn_request(IDP_SSO_FIRST).replace(" Version=", &format!(" {selection} Version="));
         let request = idp.receive_sso(&sp_descriptor, post_authn_request(&xml), validation())?;
+        assert_eq!(
+            idp.sso_assertion_location(&sp_descriptor, &request, SsoResponseBinding::Post)?,
+            location,
+            "{selection}"
+        );
+        let error_destination = match &location {
+            SsoAssertionLocation::Published(url) => url.as_str(),
+            _ => DEFAULT_ACS,
+        };
         if error_destination == DEFAULT_ACS {
+            assert_eq!(
+                idp.sso_assertion_location(
+                    &sp_descriptor,
+                    &request,
+                    SsoResponseBinding::SimpleSign
+                )?,
+                location,
+                "{selection}"
+            );
             for options in [RespondSso::post(), RespondSso::simple_sign()] {
                 let success = idp.respond_sso(
                     &sp_descriptor,

@@ -68,6 +68,26 @@ A successful response carries an authentication statement. An IdP that advertise
 
 ## Decide whether to authenticate
 
+First check that an assertion can reach the service provider. A request can name an `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, or `ProtocolBinding` that the service provider metadata does not publish. `respond_sso` then sends no assertion, so a login would be wasted. `sso_assertion_location` returns `SsoAssertionLocation::Published` with the location a success response would go to with the binding you will use, or the variant that says what the request names wrongly. For such a variant, skip the login and answer with the status it names. The failure goes to the metadata default assertion consumer service:
+
+```rust
+let status = match idp.sso_assertion_location(&sp, &request, SsoResponseBinding::Post)? {
+    SsoAssertionLocation::Published(_) => return authenticate(&request),
+    SsoAssertionLocation::UnpublishedProtocolBinding => Status::requester().with_subordinate(
+        SubordinateStatusCode::try_new(status_code::UNSUPPORTED_BINDING)?,
+    ),
+    _ => Status::requester(),
+};
+let response = idp.respond_sso(
+    &sp,
+    &request,
+    SsoOutcome::Failure(status),
+    RespondSso::post(),
+)?;
+```
+
+The variant does not depend on the binding you pass, but an error can: when you support more than one response binding, try the next one. When every binding fails, or `respond_sso` with the failure fails too, show a local error page.
+
 The request can limit how you authenticate the user. `receive_sso` reads these limits, and your application applies them, because only your application knows its sessions, its login methods, and how strong each method is. Check them before you show a login page or reuse a session:
 
 - When `request.message().force_authn()` is `Some(ForceAuthn::Required)`, authenticate the user again. Do not reuse the identity provider session.

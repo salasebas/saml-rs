@@ -432,7 +432,7 @@ mod tests;
 pub use api::{
     ForceAuthn, IdentityProvider, IsPassive, MessageDelivery, NameIdManagementRedirectReceipt,
     ReceiveNameIdManagement, RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider,
-    SsoAssertion, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
+    SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
 };
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,

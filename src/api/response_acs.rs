@@ -6,17 +6,55 @@ use crate::EndpointUrl;
 
 use super::{SamlError, SsoOutcome};
 
+/// Where a success response to a received `AuthnRequest` can go, from
+/// [`IdentityProvider::sso_assertion_location`](crate::IdentityProvider::sso_assertion_location).
+///
+/// Every variant other than [`Self::Published`] is a fault of the request,
+/// so top-level `Requester` is a correct status for one you do not handle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SsoAssertionLocation {
+    /// The SP metadata publishes this assertion consumer service location
+    /// for the request and the response binding.
+    Published(EndpointUrl),
+    /// The request's `AssertionConsumerServiceURL` or
+    /// `AssertionConsumerServiceIndex` names no assertion consumer service
+    /// that the SP metadata publishes. Answer with
+    /// [`Status::requester`](crate::Status::requester).
+    UnpublishedAcs,
+    /// The SP metadata does not publish the request's `ProtocolBinding` at the
+    /// requested assertion consumer service, or nowhere when the request names
+    /// none. Core §3.2.2.2 defines `Requester` with the subordinate status
+    /// `UnsupportedBinding` for it.
+    UnpublishedProtocolBinding,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ResponseContent {
+    Assertion,
+    Error,
+}
+
+impl From<&SsoOutcome> for ResponseContent {
+    fn from(outcome: &SsoOutcome) -> Self {
+        match outcome {
+            SsoOutcome::Success(_) => Self::Assertion,
+            SsoOutcome::Failure(_) => Self::Error,
+        }
+    }
+}
+
 pub(super) fn resolve_response_acs(
     metadata: &SpMetadata,
     request: Option<&AuthnRequest>,
     binding: SsoResponseBinding,
-    outcome: &SsoOutcome,
+    content: ResponseContent,
 ) -> Result<AcsMetadataEndpoint, SamlError> {
     let acs_url = request.and_then(AuthnRequest::acs_url);
     let acs_index = request.and_then(AuthnRequest::acs_index);
     let protocol_binding = request.and_then(AuthnRequest::protocol_binding);
-    if matches!(outcome, SsoOutcome::Failure(_))
-        && names_no_published_endpoint(metadata, acs_url, acs_index, protocol_binding)?
+    if matches!(content, ResponseContent::Error)
+        && unpublished_selection(metadata, acs_url, acs_index, protocol_binding)?.is_some()
     {
         return default_response_acs(metadata, binding);
     }
@@ -60,26 +98,53 @@ pub(super) fn resolve_response_acs(
     default_response_acs(metadata, binding)
 }
 
-fn names_no_published_endpoint(
+pub(super) fn sso_assertion_location(
+    metadata: &SpMetadata,
+    request: &AuthnRequest,
+    binding: SsoResponseBinding,
+) -> Result<SsoAssertionLocation, SamlError> {
+    if let Some(unpublished) = unpublished_selection(
+        metadata,
+        request.acs_url(),
+        request.acs_index(),
+        request.protocol_binding(),
+    )? {
+        return Ok(unpublished);
+    }
+    let acs = resolve_response_acs(metadata, Some(request), binding, ResponseContent::Assertion)?;
+    Ok(SsoAssertionLocation::Published(EndpointUrl::try_new(
+        acs.location,
+    )?))
+}
+
+fn unpublished_selection(
     metadata: &SpMetadata,
     acs_url: Option<&EndpointUrl>,
     acs_index: Option<u16>,
     protocol_binding: Option<SsoResponseBinding>,
-) -> Result<bool, SamlError> {
+) -> Result<Option<SsoAssertionLocation>, SamlError> {
     let protocol_binding = protocol_binding.map(Binding::from);
     if let Some(index) = acs_index {
         return Ok(match metadata.assertion_consumer_service_by_index(index)? {
-            None => true,
-            Some(endpoint) => {
-                protocol_binding.is_some_and(|requested| requested != endpoint.binding)
+            None => Some(SsoAssertionLocation::UnpublishedAcs),
+            Some(endpoint)
+                if protocol_binding.is_some_and(|requested| requested != endpoint.binding) =>
+            {
+                Some(SsoAssertionLocation::UnpublishedProtocolBinding)
             }
+            Some(_) => None,
         });
     }
     let location = acs_url.map(EndpointUrl::as_str);
-    if location.is_none() && protocol_binding.is_none() {
-        return Ok(false);
+    if location.is_none() && protocol_binding.is_none()
+        || metadata.publishes_assertion_consumer_service(location, protocol_binding)
+    {
+        return Ok(None);
     }
-    Ok(!metadata.publishes_assertion_consumer_service(location, protocol_binding))
+    if location.is_some() && !metadata.publishes_assertion_consumer_service(location, None) {
+        return Ok(Some(SsoAssertionLocation::UnpublishedAcs));
+    }
+    Ok(Some(SsoAssertionLocation::UnpublishedProtocolBinding))
 }
 
 fn default_response_acs(
