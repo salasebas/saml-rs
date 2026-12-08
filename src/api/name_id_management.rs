@@ -134,8 +134,9 @@ impl IdentityProvider {
     /// to return. The responder refuses an authenticated newer version with
     /// `VersionMismatch` and adds `RequestVersionTooHigh` for a newer major
     /// version. It also refuses a request outside the configured age window,
-    /// with an `EncryptedID` or `NewEncryptedID` that cannot be decrypted, or
-    /// whose identifier and change do not follow `ManageNameIDRequestType`.
+    /// with an `EncryptedID` or `NewEncryptedID` that cannot be decrypted,
+    /// without an `ID`, a `major.minor` `Version`, or a UTC `IssueInstant`,
+    /// or whose identifier and change do not follow `ManageNameIDRequestType`.
     /// Only a request authenticated as `sp`'s and at this identity provider's
     /// endpoint is refused this way: any other request returns an error.
     /// Signature, version, content, and age refusals come before replay
@@ -143,8 +144,8 @@ impl IdentityProvider {
     /// comes after the request `ID` is stored, so a repeated one returns
     /// [`SamlError::ReplayDetected`]. A configured
     /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request
-    /// returns its error first. A response to a request whose `ID` is not an
-    /// `xs:NCName` has no `InResponseTo`.
+    /// returns its error first. A response to a request without an `ID`, or
+    /// whose `ID` is not an `xs:NCName`, has no `InResponseTo`.
     ///
     /// `sp` is the service provider the deployment authenticated on
     /// `channel`. A present XML signature must cover the request and verify

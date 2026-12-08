@@ -405,6 +405,15 @@ fn validate_root(
             element_label(element),
         )));
     }
+    if parser_type == ParserType::ManageNameIdRequest {
+        validate_unqualified_attributes(
+            resolver,
+            element,
+            root_consumed_attributes(parser_type),
+            &[],
+        )?;
+        return Ok(());
+    }
     let attributes = validate_unqualified_attributes(
         resolver,
         element,
@@ -413,7 +422,7 @@ fn validate_root(
     )?;
     if !matches!(
         parser_type,
-        ParserType::SamlRequest | ParserType::LogoutRequest | ParserType::ManageNameIdRequest
+        ParserType::SamlRequest | ParserType::LogoutRequest
     ) {
         require_version_2(&attributes, element)?;
     }

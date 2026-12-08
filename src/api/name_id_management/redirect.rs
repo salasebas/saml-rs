@@ -124,8 +124,8 @@ impl ServiceProvider {
     /// [`NameIdManagementReceipt::Refused`] already carries the browser
     /// action that answers the request. It reports a decryption failure, a
     /// request outside the configured age window, an unsupported newer
-    /// version, or an identifier and change that do not follow
-    /// `ManageNameIDRequestType`. A newer major version adds
+    /// version, a missing or malformed `Version` or `IssueInstant`, or an
+    /// identifier and change that do not follow `ManageNameIDRequestType`. A newer major version adds
     /// `RequestVersionTooHigh` to `VersionMismatch`. Only a request whose
     /// signature verifies, from the identity provider, and at this service
     /// provider's endpoint is refused this way: any other request returns an
@@ -147,9 +147,8 @@ impl ServiceProvider {
     /// not the identity provider, `Destination` is missing or is not the
     /// receiving `ManageNameIDService`, this service provider publishes no
     /// HTTP-Redirect `ManageNameIDService` or several without
-    /// [`SamlValidationContext::with_recipient_endpoint`], the message lacks a
-    /// readable `ID`, `Version`, `IssueInstant`, or `Issuer`, its version is
-    /// too low for a SAML 2.0 response, or replay
+    /// [`SamlValidationContext::with_recipient_endpoint`], the message lacks an
+    /// `ID` or `Issuer`, its version is too low for a SAML 2.0 response, or replay
     /// validation detects a duplicate. Returns the endpoint errors of
     /// [`Self::respond_name_id_management_redirect`], under `options`, when a
     /// refused request would be answered. A request that would be refused

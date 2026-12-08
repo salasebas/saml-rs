@@ -247,6 +247,17 @@ fn soap_manage_name_id_request_verifies_the_sp_signature() -> TestResult {
         SamlValidationContext::new(SystemTime::UNIX_EPOCH, ReplayPolicy::NoCache),
     )?;
     assert_denied(&result, None)?;
+    let without_version = saml_rs::SoapRequest::try_new(
+        destination.clone(),
+        &sign(&xml.replacen(r#" Version="2.0""#, "", 1))?,
+    )?;
+    let result = idp.receive_name_id_management(
+        &stale_sp,
+        without_version.envelope(),
+        channel,
+        SamlValidationContext::new(SystemTime::UNIX_EPOCH, ReplayPolicy::NoCache),
+    )?;
+    assert_denied(&result, Some("_request"))?;
     let older = saml_rs::SoapRequest::try_new(
         destination.clone(),
         &sign(&xml.replacen(r#"Version="2.0""#, r#"Version="1.1""#, 1))?,

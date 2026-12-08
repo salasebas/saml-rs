@@ -1180,6 +1180,106 @@ fn a_request_without_one_identifier_and_one_change_is_answered_with_requester() 
 }
 
 #[test]
+fn a_signed_request_without_version_or_a_utc_issue_instant_is_answered_with_requester() -> TestResult
+{
+    let sp = sp()?;
+    let idp = idp()?;
+    let idp_peer = idp_descriptor(&idp)?;
+    let xml = idp_request_xml(
+        r#"<saml:NameID>alice@example.com</saml:NameID>"#,
+        "<samlp:Terminate/>",
+    );
+    let issue_instant = r#" IssueInstant="2026-01-01T00:00:00Z""#;
+    for (defect, message) in [
+        ("no Version", xml.replacen(r#" Version="2.0""#, "", 1)),
+        (
+            "Version 2",
+            xml.replacen(r#"Version="2.0""#, r#"Version="2""#, 1),
+        ),
+        ("no IssueInstant", xml.replacen(issue_instant, "", 1)),
+        (
+            "IssueInstant with an offset",
+            xml.replacen("2026-01-01T00:00:00Z", "2026-01-01T01:00:00+01:00", 1),
+        ),
+    ] {
+        let NameIdManagementReceipt::Refused(refused) = sp.receive_name_id_management_redirect(
+            &idp_peer,
+            signed_request_input(&message)?,
+            ReceiveNameIdManagement::new(),
+            validation(),
+        )?
+        else {
+            return Err(format!("a request with {defect} was accepted").into());
+        };
+        assert_eq!(
+            refused.reason(),
+            NameIdManagementRefusal::MalformedRequest,
+            "{defect}"
+        );
+        assert!(refused.content_error().is_some(), "{defect}");
+        let answer = redirect_message_xml(refused.response())?;
+        assert!(
+            answer.contains(r#"InResponseTo="_manage1""#),
+            "{defect}: {answer}"
+        );
+        assert!(
+            answer.contains(&format!(
+                r#"<samlp:StatusCode Value="{}"/>"#,
+                status_code::REQUESTER
+            )),
+            "{defect}: {answer}"
+        );
+    }
+
+    let later_major = xml
+        .replacen(r#"Version="2.0""#, r#"Version="3.0""#, 1)
+        .replacen(issue_instant, "", 1);
+    let NameIdManagementReceipt::Refused(refused) = sp.receive_name_id_management_redirect(
+        &idp_peer,
+        signed_request_input(&later_major)?,
+        ReceiveNameIdManagement::new(),
+        validation(),
+    )?
+    else {
+        return Err("a later major version without IssueInstant was accepted".into());
+    };
+    assert_eq!(refused.reason(), NameIdManagementRefusal::VersionMismatch);
+
+    let without_id = xml.replacen(r#" ID="_manage1""#, "", 1);
+    let received = sp.receive_name_id_management_redirect(
+        &idp_peer,
+        signed_request_input(&without_id)?,
+        ReceiveNameIdManagement::new(),
+        validation(),
+    );
+    assert!(
+        matches!(received, Err(SamlError::ProtocolProfile(_))),
+        "{received:?}"
+    );
+
+    let unsigned = saml_rs::binding::build_redirect_url(
+        SP_MANAGE,
+        ParserType::ManageNameIdRequest,
+        &xml.replacen(issue_instant, "", 1),
+        None,
+    )?;
+    let (_, query) = unsigned
+        .split_once('?')
+        .ok_or("redirect URL is missing a query")?;
+    let received = sp.receive_name_id_management_redirect(
+        &idp_peer,
+        Inbound::redirect(query),
+        ReceiveNameIdManagement::new(),
+        validation(),
+    );
+    assert!(
+        matches!(received, Err(SamlError::SignatureMissing)),
+        "{received:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn an_http_only_name_identifier_management_endpoint_is_used_unless_https_is_required() -> TestResult
 {
     const HTTP_SP_METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com/metadata"><SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><ManageNameIDService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://sp.example.com/manage-name-id"/><AssertionConsumerService index="0" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs"/></SPSSODescriptor></EntityDescriptor>"#;
