@@ -314,7 +314,9 @@ Code: `src/crypto/enc/encrypt.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Embed the `EncryptedKey` in the `ds:KeyInfo` of `EncryptedData` | Recommended | XML Encryption 1.0 §3.5.1, E43 | Always |
-| Write `ds:DigestMethod` and `xenc11:MGF` under the key's `EncryptionMethod` | Optional | E50, XML Encryption 1.1 §5.5.2 | `KeyEncryptionAlgorithm::RsaOaep { digest, mgf }` |
+| Write `ds:DigestMethod` under the key's RSA-OAEP `EncryptionMethod`. Without selected parameters, it names the SHA-1 default | Recommended | XML Encryption 1.1 §5.5.2 | Always |
+| Select the RSA-OAEP digest and MGF1 hash, and write the hash as `xenc11:MGF` | Optional | E50, XML Encryption 1.1 §5.5.2 | `KeyEncryptionAlgorithm::RsaOaep { digest, mgf }` |
+| Write no `xenc11:MGF` under RSA-OAEP-MGF1P | Mandatory | XML Encryption 1.1 §5.5.2 | Always |
 
 ### Decrypter: `XmlEncryptionPolicy`
 

@@ -237,10 +237,10 @@ fn signed_redirect_request_then_post_response(
 }
 
 fn algorithm_attributes(xml: &str, element: &str) -> Vec<String> {
-    let opening = format!(":{element} Algorithm=\"");
-    xml.match_indices(&opening)
+    xml.match_indices(&format!(":{element} "))
         .filter_map(|(start, _)| {
-            let value = &xml[start + opening.len()..];
+            let tag = &xml[start..];
+            let (_, value) = tag[..tag.find('>')?].split_once(" Algorithm=\"")?;
             value.split_once('"').map(|(uri, _)| uri.to_string())
         })
         .collect()
@@ -316,64 +316,124 @@ fn xmlenc11_algorithms_round_trip_each_encrypted_element() -> Result<(), Box<dyn
             )?;
             assert!(exchange.response_xml.contains(&format!("<saml:{wrapper}")));
             assert_eq!(exchange.session.attributes(), &attributes);
-            let document = bergshamra::xml::uppsala::parse(&exchange.response_xml)?;
-            let methods: Vec<_> = document
-                .descendants(document.root())
-                .into_iter()
-                .filter(|&node| {
-                    document.element(node).is_some_and(|element| {
-                        element.matches_name_ns(
-                            "http://www.w3.org/2001/04/xmlenc#",
-                            "EncryptionMethod",
-                        )
-                    })
-                })
-                .collect();
-            assert_eq!(methods.len(), 2);
             assert_eq!(
-                document
-                    .element(methods[0])
-                    .ok_or("missing data method")?
-                    .get_attribute("Algorithm"),
-                Some("http://www.w3.org/2009/xmlenc11#aes256-gcm")
-            );
-            assert_eq!(
-                document
-                    .element(methods[1])
-                    .ok_or("missing key method")?
-                    .get_attribute("Algorithm"),
-                Some("http://www.w3.org/2009/xmlenc11#rsa-oaep")
-            );
-            let parameters: Vec<_> = document
-                .children(methods[1])
-                .into_iter()
-                .filter_map(|node| document.element(node))
-                .map(|element| {
-                    (
-                        element.name.namespace_uri.as_deref(),
-                        &*element.name.local_name,
-                        element.get_attribute("Algorithm"),
-                    )
-                })
-                .collect();
-            assert_eq!(
-                parameters,
-                vec![
-                    (
-                        Some("http://www.w3.org/2000/09/xmldsig#"),
-                        "DigestMethod",
-                        Some(digest.as_uri())
-                    ),
-                    (
-                        Some("http://www.w3.org/2009/xmlenc11#"),
-                        "MGF",
-                        Some(mgf.as_uri())
+                encryption_methods(&exchange.response_xml)?,
+                [
+                    method("http://www.w3.org/2009/xmlenc11#aes256-gcm", &[]),
+                    method(
+                        "http://www.w3.org/2009/xmlenc11#rsa-oaep",
+                        &[
+                            (DSIG, "DigestMethod", digest.as_uri()),
+                            (XENC11, "MGF", mgf.as_uri()),
+                        ]
                     ),
                 ]
             );
         }
     }
     Ok(())
+}
+
+#[cfg(not(feature = "crypto-fips"))]
+#[test]
+fn rsa_oaep_key_transport_without_parameters_states_the_sha1_digest(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for key_encryption in [
+        KeyEncryptionAlgorithm::RsaOaepMgf1p,
+        KeyEncryptionAlgorithm::Custom(
+            saml_rs::constants::key_encryption_algorithm::RSA_OAEP_MGF1P.into(),
+        ),
+        KeyEncryptionAlgorithm::Custom(
+            saml_rs::constants::key_encryption_algorithm::RSA_OAEP.into(),
+        ),
+    ] {
+        let mut idp_algorithms = AlgorithmPolicy::default();
+        idp_algorithms.key_encryption = key_encryption.clone();
+        let peers = peers(
+            rsa(AlgorithmPolicy::default()),
+            rsa(idp_algorithms),
+            encrypted_assertions(),
+        )?;
+        let exchange = signed_redirect_request_then_post_response(&peers, alice())?;
+
+        assert_eq!(
+            encryption_methods(&exchange.response_xml)?,
+            [
+                method(DataEncryptionAlgorithm::default().as_uri(), &[]),
+                method(
+                    key_encryption.as_uri(),
+                    &[(
+                        DSIG,
+                        "DigestMethod",
+                        "http://www.w3.org/2000/09/xmldsig#sha1"
+                    )]
+                ),
+            ],
+            "{key_encryption:?}"
+        );
+    }
+    Ok(())
+}
+
+const DSIG: &str = "http://www.w3.org/2000/09/xmldsig#";
+const XENC11: &str = "http://www.w3.org/2009/xmlenc11#";
+
+type EncryptionMethod = (String, Vec<(String, String, String)>);
+
+fn method(algorithm: &str, parameters: &[(&str, &str, &str)]) -> EncryptionMethod {
+    (
+        algorithm.to_string(),
+        parameters
+            .iter()
+            .map(|&(namespace, name, algorithm)| {
+                (
+                    namespace.to_string(),
+                    name.to_string(),
+                    algorithm.to_string(),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn encryption_methods(xml: &str) -> Result<Vec<EncryptionMethod>, Box<dyn std::error::Error>> {
+    let document = bergshamra::xml::uppsala::parse(xml)?;
+    let algorithm = |node| -> Result<String, Box<dyn std::error::Error>> {
+        let element = document.element(node).ok_or("missing element")?;
+        Ok(element
+            .get_attribute("Algorithm")
+            .ok_or("missing Algorithm")?
+            .to_string())
+    };
+    document
+        .descendants(document.root())
+        .into_iter()
+        .filter(|&node| {
+            document.element(node).is_some_and(|element| {
+                element.matches_name_ns("http://www.w3.org/2001/04/xmlenc#", "EncryptionMethod")
+            })
+        })
+        .map(|method| {
+            let parameters = document
+                .children(method)
+                .into_iter()
+                .filter_map(|node| document.element(node).map(|element| (node, element)))
+                .map(|(node, element)| {
+                    Ok((
+                        element
+                            .name
+                            .namespace_uri
+                            .as_deref()
+                            .ok_or("parameter without a namespace")?
+                            .to_string(),
+                        element.name.local_name.to_string(),
+                        algorithm(node)?,
+                    ))
+                })
+                .collect::<Result<_, Box<dyn std::error::Error>>>()?;
+            Ok((algorithm(method)?, parameters))
+        })
+        .collect()
 }
 
 #[test]
@@ -391,14 +451,23 @@ fn recommended_generation_uses_rsa_sha256_aes256_and_rsa_oaep(
         algorithm_attributes(&exchange.response_xml, "SignatureMethod"),
         [signature_algorithm::RSA_SHA256]
     );
-    let oaep_digest: &[&str] = if cfg!(feature = "crypto-fips") {
-        &[saml_rs::constants::digest_algorithm::SHA256]
+    let oaep_digest = if cfg!(feature = "crypto-fips") {
+        saml_rs::constants::digest_algorithm::SHA256
+    } else {
+        saml_rs::constants::digest_algorithm::SHA1
+    };
+    assert_eq!(
+        algorithm_attributes(&exchange.response_xml, "DigestMethod"),
+        [saml_rs::constants::digest_algorithm::SHA256, oaep_digest]
+    );
+    let oaep_mgf: &[&str] = if cfg!(feature = "crypto-fips") {
+        &["http://www.w3.org/2009/xmlenc11#mgf1sha256"]
     } else {
         &[]
     };
     assert_eq!(
-        algorithm_attributes(&exchange.response_xml, "DigestMethod"),
-        [&[saml_rs::constants::digest_algorithm::SHA256], oaep_digest].concat()
+        algorithm_attributes(&exchange.response_xml, "MGF"),
+        oaep_mgf
     );
     assert_eq!(
         algorithm_attributes(&exchange.response_xml, "Transform"),
@@ -422,7 +491,6 @@ fn recommended_generation_uses_rsa_sha256_aes256_and_rsa_oaep(
     for legacy in [
         signature_algorithm::RSA_SHA1,
         signature_algorithm::DSA_SHA1,
-        saml_rs::constants::digest_algorithm::SHA1,
         saml_rs::constants::data_encryption_algorithm::TRIPLE_DES,
         saml_rs::constants::key_encryption_algorithm::RSA_1_5,
     ] {
@@ -770,9 +838,17 @@ fn selected_block_encryption_and_key_transport_round_trip() -> Result<(), Box<dy
             KeyEncryptionAlgorithm::Rsa15,
             KeyEncryptionAlgorithm::RsaOaepMgf1p,
         ] {
+            let key_parameters: &[_] = match key_encryption {
+                KeyEncryptionAlgorithm::RsaOaepMgf1p => &[(
+                    DSIG,
+                    "DigestMethod",
+                    "http://www.w3.org/2000/09/xmldsig#sha1",
+                )],
+                _ => &[],
+            };
             let expected = [
-                data_encryption.as_uri().to_string(),
-                key_encryption.as_uri().to_string(),
+                method(data_encryption.as_uri(), &[]),
+                method(key_encryption.as_uri(), key_parameters),
             ];
             let mut idp_algorithms = AlgorithmPolicy::default();
             idp_algorithms.data_encryption = data_encryption.clone();
@@ -782,10 +858,7 @@ fn selected_block_encryption_and_key_transport_round_trip() -> Result<(), Box<dy
             let peers = peers(rsa(AlgorithmPolicy::default()), rsa(idp_algorithms), xml)?;
             let exchange = signed_redirect_request_then_post_response(&peers, alice())?;
 
-            assert_eq!(
-                algorithm_attributes(&exchange.response_xml, "EncryptionMethod"),
-                expected
-            );
+            assert_eq!(encryption_methods(&exchange.response_xml)?, expected);
         }
     }
     Ok(())
