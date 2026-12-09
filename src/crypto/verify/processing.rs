@@ -6,6 +6,9 @@ use super::{
     verified_target_from_uri, BergshamraDocument, BergshamraNodeId, ReferenceResolutionReason,
     SamlError, XmlSignatureProfile,
 };
+use crate::xml::dom;
+
+const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
 
 fn exactly_one_dsig_child(
     document: &BergshamraDocument<'_>,
@@ -191,20 +194,26 @@ fn enforce_reference_transforms(
         bergshamra_ns::node::TRANSFORMS,
     ) {
         // Bergshamra executes every direct child whose local name is
-        // `Transform`, including elements outside the XML-DSig namespace.
-        // Reject any element it would execute, and any other element child,
-        // unless it is an allowed XML-DSig transform.
+        // `Transform`, including elements outside the XML-DSig namespace. It
+        // digests the canonical form as it writes it only when no transform
+        // follows the canonicalization, and otherwise holds each intermediate
+        // result in memory. Reject any element child that is not an allowed
+        // XML-DSig transform, and any transform after a canonicalization.
+        let mut canonicalized = false;
         for child in document.children_iter(transforms) {
             let Some(element) = document.element(child) else {
                 continue;
             };
-            if !element.matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::TRANSFORM)
-                || !element
-                    .get_attribute(bergshamra_ns::attr::ALGORITHM)
-                    .is_some_and(|algorithm| allows_reference_transform(profile, algorithm))
-            {
-                return Err(SamlError::AlgorithmUnsupported);
-            }
+            let algorithm = element
+                .get_attribute(bergshamra_ns::attr::ALGORITHM)
+                .filter(|_| {
+                    !canonicalized
+                        && element
+                            .matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::TRANSFORM)
+                })
+                .filter(|&algorithm| allows_reference_transform(profile, algorithm))
+                .ok_or(SamlError::AlgorithmUnsupported)?;
+            canonicalized = algorithm != transform_algorithm::ENVELOPED_SIGNATURE;
         }
     }
     Ok(())
@@ -243,6 +252,18 @@ pub(super) fn preflight_signature_processing(
             bergshamra_ns::DSIG,
             bergshamra_ns::node::SIGNED_INFO,
         ) {
+            // Bergshamra canonicalizes the whole `SignedInfo` into memory.
+            let elements = 1 + document
+                .descendants(signed_info)
+                .into_iter()
+                .filter(|&node| document.element(node).is_some())
+                .count();
+            if elements > MAX_SIGNED_INFO_ELEMENTS {
+                return Err(dom::limit_exceeded(
+                    "max SignedInfo elements",
+                    MAX_SIGNED_INFO_ELEMENTS,
+                ));
+            }
             for reference in document.child_elements_by_name_ns(
                 signed_info,
                 bergshamra_ns::DSIG,

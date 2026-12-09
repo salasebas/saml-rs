@@ -239,24 +239,30 @@ fn a_transform_in_an_untrusted_signature_is_refused_before_it_runs() -> TestResu
     );
     let transforms = format!("{}{}", transform(ENVELOPED), transform(EXC_C14N));
     let untrusted = sign(&response(&signature("_assertion", &transforms)), OTHER_KEY)?;
-    let forged = untrusted.replacen(
-        &transform(EXC_C14N),
-        &format!("{stylesheet}{}", transform(EXC_C14N)),
-        1,
-    );
-    assert_ne!(untrusted, forged);
-    let failures: Vec<String> = PROFILES
-        .into_iter()
-        .map(|profile| {
-            Ok(unrefused(
-                &format!("{profile:?}"),
+    let mut failures = Vec::new();
+    for forged_transforms in [
+        format!(
+            "{}{stylesheet}{}",
+            transform(ENVELOPED),
+            transform(EXC_C14N)
+        ),
+        format!(
+            "{}{}{}",
+            transform(ENVELOPED),
+            transform(EXC_C14N),
+            transform(EXC_C14N)
+        ),
+        format!("{}{}", transform(EXC_C14N), transform(ENVELOPED)),
+    ] {
+        let forged = untrusted.replacen(&transforms, &forged_transforms, 1);
+        assert_ne!(untrusted, forged);
+        for profile in PROFILES {
+            failures.extend(unrefused(
+                &format!("{forged_transforms} {profile:?}"),
                 &accepted_name_id(&forged, profile)?,
-            ))
-        })
-        .collect::<TestResult<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect();
+            ));
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

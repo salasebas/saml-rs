@@ -124,6 +124,38 @@ fn assertion_only_sso_signature_still_returns_the_assertion(
 }
 
 #[test]
+fn a_signed_info_of_more_than_64_elements_is_refused_before_it_is_canonicalized(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let template = message("Response", &signature("#_root"), "");
+    let signed_info = template
+        .find("<ds:SignedInfo>")
+        .zip(template.find("</ds:SignedInfo>"))
+        .map(|(start, end)| &template[start..end])
+        .ok_or("missing SignedInfo")?;
+    let elements = signed_info.matches('<').count() - signed_info.matches("</").count();
+    let with_elements = |total: usize| {
+        let extra = r#"<x:e xmlns:x="urn:example:extension"/>"#.repeat(total - elements);
+        sign(&template.replacen("</ds:SignedInfo>", &format!("{extra}</ds:SignedInfo>"), 1))
+    };
+
+    let at_limit = with_elements(64)?;
+    assert_eq!(
+        verify_signature(&at_limit, &[CERT.to_string()])?,
+        (true, Some(at_limit.clone()))
+    );
+    let over_limit = verify_signature(&with_elements(65)?, &[CERT.to_string()]);
+    assert!(
+        matches!(
+            &over_limit,
+            Err(SamlError::Invalid(message))
+                if message == "ERR_XML_LIMIT_EXCEEDED: max SignedInfo elements exceeded (64)"
+        ),
+        "{over_limit:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn all_signature_processing_preflights_extension_references(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let extra = signature("Cargo.toml");
