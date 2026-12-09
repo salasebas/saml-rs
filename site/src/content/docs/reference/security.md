@@ -22,6 +22,7 @@ Properties of the crate. HTTP-POST SSO requires caller-owned replay storage. The
 - Explicit XML HMAC truncation requires at least 160 bits, with higher minimums of 192 bits for HMAC-SHA384 and 256 bits for HMAC-SHA512.
 - The adapter skips X.509 chain and time checks because metadata certificates are pinned key material. Signature, digest, reference, duplicate-ID, and wrapping checks stay on.
 - RSA-v1.5 key-transport decryption is refused before any key is decrypted unless `XmlEncryptionPolicy::rsa15_key_transport` is `Rsa15KeyTransportPolicy::AllowDecryption`.
+- An `EncryptedData` or `EncryptedKey` that names its ciphertext with a `CipherReference` is refused before any key is decrypted.
 
 Schema validation is optional defence in depth through `XmlPolicy::schema_validator`, scoped to each local role. It covers received protocol XML, SOAP envelopes, and decrypted protocol documents. Import metadata with `IdpDescriptor::from_metadata_xml_with_xml_policy` or `SpDescriptor::from_metadata_xml_with_xml_policy` to apply the callback there too. See [XML schema validation](conformance/xml-schema-validation.md) for its scope.
 

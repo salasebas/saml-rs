@@ -447,6 +447,12 @@ pub enum Rsa15KeyTransportPolicy {
 /// transport, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
 /// units of decryption work. Start from it and assign the fields you change.
 ///
+/// A received `<EncryptedData>` or `<EncryptedKey>` that names its ciphertext
+/// with a `<CipherReference>` instead of holding it in a `<CipherValue>` is
+/// refused with [`SamlError::Unsupported`](crate::SamlError::Unsupported)
+/// before any key is decrypted, as [`Rsa15KeyTransportPolicy::Reject`] refuses
+/// RSA-v1.5. No field of this policy changes that.
+///
 /// An identity provider encrypts a response for the service provider role
 /// that publishes the assertion consumer service receiving it, or the first
 /// such role when several publish it. Each `X509Data` in a `KeyDescriptor`

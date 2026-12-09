@@ -18,6 +18,8 @@ use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
+const CIPHER_REFERENCE_REFUSED: &str =
+    "XML-Enc CipherReference is refused before decryption: the ciphertext must be in CipherValue";
 
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -66,9 +68,7 @@ fn decrypt_with_keys(
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
 ) -> Result<String, SamlError> {
-    if !options.allow_rsa15_key_transport_decryption && names_rsa15_key_transport(xml)? {
-        return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
-    }
+    refuse_before_decryption(xml, options)?;
     let mut first_error = None;
     for enc_key in enc_keys {
         let mut manager = KeysManager::new();
@@ -86,20 +86,29 @@ fn decrypt_with_keys(
     ))
 }
 
-fn names_rsa15_key_transport(xml: &str) -> Result<bool, SamlError> {
+fn refuse_before_decryption(
+    xml: &str,
+    options: AssertionDecryptionOptions,
+) -> Result<(), SamlError> {
     let document = parse_document(xml)?;
-    Ok(document
-        .descendants(document.root())
-        .into_iter()
-        .any(|node| {
-            document.element(node).is_some_and(|element| {
-                element.matches_name_ns(ENC, "EncryptionMethod")
-                    && element.attributes.iter().any(|attribute| {
-                        attribute.name.local_name == "Algorithm"
-                            && attribute.value == key_encryption_algorithm::RSA_1_5
-                    })
+    for node in document.descendants(document.root()) {
+        let Some(element) = document.element(node) else {
+            continue;
+        };
+        if element.matches_name_ns(ENC, "CipherReference") {
+            return Err(SamlError::Unsupported(CIPHER_REFERENCE_REFUSED.into()));
+        }
+        if !options.allow_rsa15_key_transport_decryption
+            && element.matches_name_ns(ENC, "EncryptionMethod")
+            && element.attributes.iter().any(|attribute| {
+                attribute.name.local_name == "Algorithm"
+                    && attribute.value == key_encryption_algorithm::RSA_1_5
             })
-        }))
+        {
+            return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(all(test, not(feature = "crypto-fips")))]

@@ -71,7 +71,7 @@ management either role encrypts identifiers for its peer.
 | A `ds:RetrievalMethod` after the first one whose reference resolves | XML Encryption 1.0 §3.5.2, E43 | — | Not supported |
 | `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName` | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
 | `EncryptedKey` beside `EncryptedData` without a `ds:RetrievalMethod` | E43 | Not supported | Not supported |
-| `CipherReference` to ciphertext outside the encrypted element | XML Encryption 1.0 §3.3.1 | Not supported | Not supported |
+| `CipherReference` in place of `CipherValue` | XML Encryption 1.0 §3.3.1 | Not supported | Not supported |
 | An error for `EncryptionMethod` content that its algorithm does not permit | XML Encryption 1.0 §3.2 | — | Not supported |
 
 ## Partial support
@@ -487,6 +487,7 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
+| Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | No SAML text or E43 example uses `CipherReference`, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it in each element they decrypt. | XML Encryption 1.0 §3.3.1 | Always |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 ## Not supported
@@ -509,8 +510,8 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
   permit, or for a `KeySize` inconsistent with the algorithm. Mandatory,
   XML Encryption 1.0 §3.2. The decrypter checks neither. For example, it
   applies an `xenc11:MGF` under `rsa-oaep-mgf1p`.
-- A `CipherReference` to ciphertext outside the encrypted element, elsewhere
-  in the message. Mandatory, XML Encryption 1.0 §3.3.1. Core §6, the SAML
+- A `CipherReference` in place of `CipherValue` in an `EncryptedData` or
+  `EncryptedKey`. Mandatory, XML Encryption 1.0 §3.3.1. Core §6, the SAML
   profiles and bindings, and Approved Errata 05 do not mention
   `CipherReference`, and the E43 examples carry the ciphertext in
   `CipherValue`. An assertion signature covers the reference in an
@@ -518,5 +519,5 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
   assertion (XMLDSig 1.1 §8.1.1), so a party that relays the message could
   replace the ciphertext under a verified signature. Core §6.2, as E93
   replaces it, recommends integrity protection before decrypting CBC
-  ciphertext. The decrypter receives only the encrypted element, so such a
-  reference does not resolve and the element does not decrypt.
+  ciphertext. The decrypter refuses every `CipherReference` before it
+  decrypts any key.
