@@ -128,7 +128,8 @@ impl<Message: PendingMessage> Pending<Message> {
         &self.request_id
     }
 
-    /// RelayState the request carried. The response must return it unchanged.
+    /// RelayState the request carried. The response must return it unchanged,
+    /// or may return none when it is empty.
     pub fn relay_state(&self) -> Option<&RelayState> {
         self.relay_state.as_ref()
     }

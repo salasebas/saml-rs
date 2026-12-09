@@ -89,7 +89,7 @@ impl StartSso {
     /// by default.
     ///
     /// [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso) requires the response
-    /// to return it unchanged. A value longer than
+    /// to return it unchanged, or to return none when it is empty. A value longer than
     /// [`MAX_RELAY_STATE_BYTES`](crate::MAX_RELAY_STATE_BYTES) fails
     /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso).
     pub fn relay_state(mut self, relay_state: RelayState) -> Self {
@@ -483,9 +483,10 @@ impl StartSlo {
     /// reference to local state rather than the state itself, unless the
     /// deployment needs no privacy.
     ///
-    /// `finish_slo` requires the response to return it unchanged. A value
-    /// longer than [`MAX_RELAY_STATE_BYTES`](crate::MAX_RELAY_STATE_BYTES)
-    /// fails `start_slo`.
+    /// `finish_slo` requires the response to return it unchanged, or to
+    /// return none when it is empty. A value longer than
+    /// [`MAX_RELAY_STATE_BYTES`](crate::MAX_RELAY_STATE_BYTES) fails
+    /// `start_slo`.
     pub fn relay_state(mut self, relay_state: RelayState) -> Self {
         self.relay_state = Some(relay_state);
         self
@@ -628,7 +629,8 @@ impl StartNameIdManagement {
     /// Set the RelayState the ManageNameIDRequest carries. The request
     /// carries none by default.
     ///
-    /// The response must return it unchanged. A value longer than
+    /// The response must return it unchanged, or may return none when it is
+    /// empty. A value longer than
     /// [`MAX_RELAY_STATE_BYTES`](crate::MAX_RELAY_STATE_BYTES) fails the start
     /// operation. A SOAP request carries no RelayState:
     /// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)

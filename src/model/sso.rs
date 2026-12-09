@@ -148,8 +148,9 @@ impl SsoSession {
 
     /// RelayState received with the response.
     ///
-    /// When the request carried RelayState, this is the same value. When it
-    /// carried none, this is whatever the identity provider supplied, which
+    /// When the request carried RelayState, this is the same value, or `None`
+    /// when that value was empty and the identity provider returned none. When
+    /// it carried none, this is whatever the identity provider supplied, which
     /// the caller interprets by prior agreement. A caller that redirects to a
     /// URL taken from this value sanitizes the URL first.
     pub fn relay_state(&self) -> Option<&RelayState> {

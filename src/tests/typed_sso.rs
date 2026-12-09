@@ -1954,6 +1954,50 @@ fn typed_facade_rejects_a_response_without_the_relay_state_the_request_carried(
 }
 
 #[test]
+fn typed_facade_accepts_a_missing_relay_state_only_in_place_of_an_empty_one(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let empty = RelayState::try_new("")?;
+    let exchange_with_returned_relay_state = |returned: Option<&str>| {
+        let mut exchange = start_receive_respond_with(
+            StartSso::post().relay_state(empty.clone()),
+            SsoAssertion::new(principal(), SystemTime::now()),
+            RespondSso::post(),
+        )?;
+        exchange
+            .response_fields
+            .retain(|field| field.name() != "RelayState");
+        exchange
+            .response_fields
+            .extend(returned.map(|value| FormField::new("RelayState", value)));
+        Ok::<_, SamlError>(exchange)
+    };
+
+    let dropped = exchange_with_returned_relay_state(None)?;
+    let session = dropped.sp.finish_sso(
+        &dropped.idp_descriptor,
+        &dropped.pending,
+        Inbound::post(dropped.response_fields),
+        post_validation(&mut Default::default()),
+    )?;
+    assert_eq!(session.relay_state(), None);
+
+    let replaced = exchange_with_returned_relay_state(Some("other-state"))?;
+    match replaced.sp.finish_sso(
+        &replaced.idp_descriptor,
+        &replaced.pending,
+        Inbound::post(replaced.response_fields),
+        validation(),
+    ) {
+        Err(SamlError::RelayStateMismatch { expected, actual }) => {
+            assert_eq!(expected, Some(empty));
+            assert_eq!(actual, Some(RelayState::try_new("other-state")?));
+            Ok(())
+        }
+        other => Err(format!("expected RelayStateMismatch, got {other:?}").into()),
+    }
+}
+
+#[test]
 fn typed_finish_sso_reports_a_signed_refusal_when_relay_state_is_missing(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let status = auth_failed_status()?;

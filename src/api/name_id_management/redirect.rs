@@ -234,7 +234,9 @@ impl ServiceProvider {
     ///
     /// `Ok` means the identity provider applied the change. It carries the
     /// RelayState received with the response: the value the request carried,
-    /// or, when it carried none, whatever the identity provider supplied.
+    /// `None` when that value was empty and the identity provider returned
+    /// none, or, when the request carried none, whatever the identity provider
+    /// supplied.
     ///
     /// With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
     /// the `ID` of a `Success` response is stored for
