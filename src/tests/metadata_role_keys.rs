@@ -435,7 +435,7 @@ fn authn_request_signed_with_a_saml11_role_key_is_rejected(
                 true,
                 false,
                 Some(SP_ACS),
-                vec![saml_rs::NameIdFormat::EmailAddress],
+                Vec::new(),
             ),
             "{metadata}"
         );

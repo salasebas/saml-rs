@@ -158,7 +158,6 @@ fn unset_descriptions_leave_existing_output_unchanged() -> TestResult {
     assert_eq!(xml, concat!(
         "<EntityDescriptor entityID=\"https://sp.example.com/metadata\" cacheDuration=\"PT3600S\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:assertion=\"urn:oasis:names:tc:SAML:2.0:assertion\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">",
         "<SPSSODescriptor AuthnRequestsSigned=\"false\" WantAssertionsSigned=\"false\" protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">",
-        "<NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>",
         "<AssertionConsumerService index=\"0\" Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://sp.example.com/acs\"/>",
         "</SPSSODescriptor></EntityDescriptor>"
     ));

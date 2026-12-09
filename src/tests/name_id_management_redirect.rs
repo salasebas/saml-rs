@@ -1635,7 +1635,13 @@ fn a_provider_without_its_own_endpoint_neither_sends_nor_accepts() -> TestResult
 
 #[test]
 fn metadata_publishes_each_endpoint_in_the_schema_order() -> TestResult {
-    let sp = sp()?;
+    let sp = ServiceProvider::new(
+        SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, AcsEndpoint::post(SP_ACS)?)
+            .credentials(signing_credentials())
+            .manage_name_id_redirect_service(EndpointUrl::try_new(SP_MANAGE)?)
+            .name_id_format(NameIdFormat::Persistent)
+            .build()?,
+    );
     let sp_metadata = sp.metadata_xml();
     let sp_positions = [
         "<KeyDescriptor",

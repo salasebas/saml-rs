@@ -49,7 +49,8 @@ success or error.
 | `Extensions` | Core §3.2.1 | Supported |
 | Requested `Subject` | Core §3.4.1, Profiles §4.1.4.1 | Not supported |
 | `NameIDPolicy` with `Format`, `SPNameQualifier`, and `AllowCreate` | Core §3.4.1.1, E14 | Supported |
-| An `AuthnRequest` without `NameIDPolicy`, or a `NameIDPolicy` without `Format` | Core §3.4.1, §3.4.1.1 | Not supported |
+| `NameIDPolicy` without `Format` | Core §3.4.1.1 | Supported |
+| An `AuthnRequest` without `NameIDPolicy` | Core §3.4.1 | Not supported |
 | `Conditions` | Core §3.4.1 | Not supported |
 | `RequestedAuthnContext` | Core §3.3.2.2.1, §3.4.1, E45 | Supported |
 | `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount` | Core §3.4.1.2 | Not supported |
@@ -141,7 +142,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| For a non-transient format, write `AllowCreate="true"`. `NameIdCreationPolicy::DoNotAllowCreate` writes `false` instead | Recommended | Core §3.4.1.1, E14 | `SpValidationPolicy::name_id_creation` |
+| Unless the requested format is transient, write `AllowCreate="true"`, also when no format is requested. `NameIdCreationPolicy::DoNotAllowCreate` writes `false` instead | Recommended | Core §3.4.1.1, E14 | `SpValidationPolicy::name_id_creation` |
 | Omit `AllowCreate` when the `NameIDPolicy` format is transient | Mandatory | Core §3.4.1.1, E14 | Always |
 | Write the requested SP or affiliation as `NameIDPolicy@SPNameQualifier`. Omit it by default | Optional | Core §3.4.1.1, `NameIDPolicyType` | `StartSso::sp_name_qualifier` |
 
@@ -329,7 +330,7 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | Require `SigAlg` and `Signature` to send an `AuthnRequest` over SimpleSign | Choosing SimpleSign commits the SP to authenticating the request and binding any `RelayState` to it. | CS-01 §2.4, §2.7.2 | Always |
 | Refuse to build an unsigned request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` | E7 does not require the refusal, but the service provider can reasonably expect the identity provider to reject an unsigned request. | Metadata §2.4.3, E7 | `SpValidationPolicy::authn_request_signing` |
 | Reject a `ProviderName` with a character XML 1.0 forbids | The XML writer cannot represent the character. | `AuthnRequestType` | Always |
-| Request the first configured NameID format. With none configured, request the `emailAddress` format that the [generated metadata](metadata-and-replay.md#generating-metadata) advertises | The request then asks for a format the service provider metadata advertises. | Core §3.4.1.1 | `name_id_format`, `name_id_formats` |
+| Request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15, saml2int SDP-SP04 | `name_id_format`, `name_id_formats` |
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
 | Return an error when a qualifier is set and the requested format is `entity` | No issued entity identifier can satisfy both request conditions. | Core §8.3.6, E15 | Always |
 | Write `AssertionConsumerServiceURL` and `ProtocolBinding` from the default endpoint of the response binding, unless an index is set | The request then names its endpoint explicitly. | Core §3.4.1 | `StartSso::acs_index` |

@@ -49,10 +49,10 @@ input.single_logout_services = vec![Endpoint::new(Binding::Redirect, "https://sp
 input.manage_name_id_services = vec![Endpoint::new(Binding::Redirect, "https://sp.example.com/mni")];
 ```
 
-Generated XML does not change. Each field writes one element per value in input
-order and keeps its previous empty-list behavior. An empty
-`SpMetadataInput::name_id_formats` still writes the `emailAddress` format, and
-other empty optional lists are omitted. An empty
+Each field writes one element per value in input order. An empty
+`SpMetadataInput::name_id_formats` writes no `NameIDFormat`, as
+[Configure the NameID format your service provider requests](sp-name-id-format-default.md)
+describes. Other empty optional lists are omitted too. An empty
 `SpMetadataInput::assertion_consumer_services` or
 `IdpMetadataInput::single_sign_on_services` still returns
 `SamlError::MissingMetadata`.

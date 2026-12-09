@@ -4,7 +4,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 
 use crate::config::validate_entity_id_syntax;
-use crate::constants::{name_id_format, namespace, Binding};
+use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
 use crate::metadata::description::{validate_description, write_description};
 use crate::metadata::entity_attributes::{validate_entity_attributes, write_entity_attributes};
@@ -64,7 +64,7 @@ pub struct SpMetadataInput {
     pub authn_requests_signed: bool,
     /// `WantAssertionsSigned`.
     pub want_assertions_signed: bool,
-    /// `<NameIDFormat>` values (defaults to email address when empty).
+    /// `<NameIDFormat>` values. Empty writes none.
     pub name_id_formats: Vec<String>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
@@ -370,11 +370,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
     write_endpoints(w, "SingleLogoutService", &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
-    if cfg.name_id_formats.is_empty() {
-        w.text_element("NameIDFormat", name_id_format::EMAIL_ADDRESS);
-    } else {
-        write_name_id_formats(w, &cfg.name_id_formats)?;
-    }
+    write_name_id_formats(w, &cfg.name_id_formats)?;
     write_assertion_consumer_service(w, &cfg.assertion_consumer_services)?;
     w.end("SPSSODescriptor");
     Ok(())

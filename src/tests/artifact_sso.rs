@@ -97,7 +97,9 @@ fn artifact_config_builders(
             0,
             EndpointUrl::try_new(RESOLUTION_URL)?,
         )),
-        SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, post).acs_endpoint(artifact),
+        SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, post)
+            .acs_endpoint(artifact)
+            .name_id_format(NameIdFormat::EmailAddress),
     ))
 }
 

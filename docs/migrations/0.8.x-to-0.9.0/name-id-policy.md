@@ -20,8 +20,8 @@ identifier, and E15 requires the requested qualifier on a successful
 response. [Core §8.3.6](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf#page=79) and
 [Errata 05 E15](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.html).
 
-If the service provider uses the default `emailAddress` request format and
-you issue email addresses, add the format to your `NameId`.
+If the service provider requests the `emailAddress` format and you issue
+email addresses, add the format to your `NameId`.
 
 ```diff
 -let name_id = NameId::new(verified_email, None);
@@ -38,15 +38,13 @@ the requested and issued formats. An omitted effective format is `None`.
 
 ## Configure the request format on a saml-rs service provider
 
-A saml-rs SP with no configured format requests `emailAddress`. If your IdP
-issues persistent identifiers, configure the SP to request `Persistent`.
+A saml-rs SP with no configured format requests none, and the IdP chooses
+the format. If your application needs persistent identifiers, configure the SP
+to request `Persistent`.
 
 ```rust
 let config = builder.name_id_format(NameIdFormat::Persistent).build()?;
 ```
-
-Use `NameIdFormat::Unspecified` if the SP can accept the identifier format the
-IdP chooses.
 
 ## Answer a request for an encrypted identifier
 
