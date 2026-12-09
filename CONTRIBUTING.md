@@ -9,6 +9,12 @@ Identity Provider toolkit.
 cargo install --locked cargo-nextest
 ```
 
+To run the checks before each push, install
+[lefthook](https://lefthook.dev/installation/) and run `lefthook install`. The
+hooks in `lefthook.yml` format the Rust files before a commit and run
+`scripts/check quick` before a push. A push that changes only Markdown files
+skips the check.
+
 All published workspace packages require Rust 1.88. The default
 `crypto-bergshamra` feature uses `bergshamra` 0.12 with `kryptering` 0.7 and
 preserves the RustCrypto-backed defaults.
@@ -24,16 +30,41 @@ Commit (`!`) with a note in the current [migration guide](docs/migrations/README
 ## How to run the checks
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run -p saml-rs
+scripts/check
 ```
 
-When a change touches doc comments, feature boundaries, or another crate in
-`crates/`, also run the matching job in `.github/workflows/ci.yml`. Build one
-crypto provider at a time, never with `--all-features`, because the providers
-are mutually exclusive. `kryptering` builds `crypto-fips` only on Linux, so on
-macOS leave it to CI and say so in the pull request.
+`scripts/check` runs the commands of the required jobs in
+`.github/workflows/ci.yml` and stops at the first command that fails. It
+lints, builds, documents, and tests each feature set that CI builds, one
+crypto provider at a time. Never build with `--all-features`, because the
+providers are mutually exclusive.
+
+`scripts/check quick` runs only the format check, Clippy for each feature set,
+and the tests on the default features. Use it while you iterate, and run
+`scripts/check` before you open a pull request.
+
+The script leaves out three required jobs:
+
+- `provider-matrix` with `crypto-fips`. `kryptering` builds `crypto-fips` only
+  on Linux. On Linux, install the native build dependencies that the job
+  lists, set `CRYPTO_PROVIDER_FEATURES=crypto-fips`, and run the four commands
+  of the job. On macOS, leave the job to CI and say so in the pull request.
+- `msrv`. The job needs the toolchain that `rust-version` names, and its first
+  command rewrites `Cargo.lock` with dependency versions that the toolchain
+  can build. Run it when a change updates a dependency or uses a newer language
+  or standard library feature, then restore `Cargo.lock`:
+
+  ```bash
+  CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.88 update
+  cargo +1.88 nextest run -p saml-rs --locked
+  cargo +1.88 test -p saml-rs --doc --locked
+  cargo +1.88 hack check --rust-version --workspace --all-targets --ignore-private --locked
+  git restore Cargo.lock
+  ```
+
+- `semver`. The job compares the public API with the latest release on
+  crates.io. Leave it to CI, or install `cargo-semver-checks` and pass the
+  options that the job sets.
 
 `scripts/check-repo-rules` checks the rules that need no compiler, such as a
 test that accepts any error, and CI runs it. Each failure names the rule and
