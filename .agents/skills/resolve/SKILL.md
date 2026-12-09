@@ -14,8 +14,8 @@ one as step 1 says. When none holds the request, file one that states it. The
 next run finds the decision in that issue or in its pull request.
 
 **Reviewer:** the model the user names, else the most capable model you can
-start, preferring one other than your own, at `high` effort, as a fresh
-read-only subagent.
+start other than your own, or your own when you can start no other, at
+`high` effort, as a fresh read-only subagent.
 
 ## Steps
 
@@ -45,8 +45,8 @@ read-only subagent.
      not name: the dependency's API around the flaw, and how the compared
      libraries solve it. Compare the fix the issue proposes with at least
      one of them.
-   - **No change:** the case does not occur, is not severe, or `bergshamra`
-     or another dependency already handles it.
+   - **No change:** no real case is verified, the case is not severe, or
+     `bergshamra` or another dependency already handles it.
    - **Upstream:** the fix needs an XML-DSig, XML-Enc, or C14N behaviour
      that `bergshamra` lacks.
 
@@ -66,7 +66,8 @@ read-only subagent.
    breaks callers or changes a default. The level and the default of the
    change still come from `docs/standards-conformance.md`.
 
-   Write the decision down outside the issue, with these parts:
+   Write the decision down outside the repository, and post it nowhere
+   before step 4. It has these parts:
    - the current behaviour, with the run from step 1;
    - the decision, and the behaviour after it;
    - the clause that governs it and its level, or the lack of one;
@@ -87,7 +88,8 @@ read-only subagent.
    user decides.
 4. **Act on it.**
    - **No change:** close the issue with the decision as its comment, then go
-     to step 6.
+     to step 6. When no real case is verified, the comment names the
+     evidence that would reopen it.
    - **Upstream:** label the issue `upstream:bergshamra`, comment the
      decision, then go to step 6.
    - **Change:** implement it. Each new check, option, or helper names the
@@ -100,19 +102,20 @@ read-only subagent.
 5. **Review and open the pull request.** Run the checks that
    `CONTRIBUTING.md` lists for the change. Have a reviewer review the diff,
    check each finding yourself, and repeat with a fresh reviewer until one
-   approves the final diff. Search again for a pull request on the issue.
-   When one exists, open or merged, stop and report it. Otherwise rebase
-   onto the latest `main`, push, and open the pull request. Write its body
-   last, from the final diff and the decision, with the evidence in the
-   source order of `docs/standards-conformance.md`. Read the remote checks
-   once, report their state, and leave the pull request open.
+   approves the final diff. Search again for pull requests on the issue.
+   When one that addresses it has appeared since step 1, stop and report it.
+   Otherwise rebase onto the latest `main`, push, and open the pull request.
+   Write its body last, from the final diff and the decision, with the
+   evidence in the source order of `docs/standards-conformance.md`. Read the
+   remote checks once, report their state, and leave the pull request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
 
-- **A suspected vulnerability stays private.** When you find one that the
-  issue does not already make public, stop. Report it as `SECURITY.md` says,
-  publish no test, decision, or pull request for it, and tell the user.
+- **A suspected vulnerability stays private.** When you find one that no
+  public issue already describes, stop. Report it as `SECURITY.md` says,
+  publish no issue, comment, test, decision, or pull request for it, and
+  tell the user.
 - **End a turn only on a tracked wait.** Before a turn ends with work still
   owed, name what will wake you: a background command the harness tracks, or
   a subagent's completion notice. With neither, run the check in the
@@ -120,8 +123,8 @@ read-only subagent.
 - **A silent reviewer has approved nothing.** A subagent can fail, or finish,
   without its notice reaching you. Before you say you are waiting on one,
   read its status once. Start a new one after fixing the cause of a failure.
-- **A dispute goes to the user.** When two reviewers in a row raise a point
-  that you reject, stop, and put both sides in the report.
+- **A dispute goes to the user.** When two reviewers in a row raise the same
+  point and you reject it, stop, and put both sides in the report.
 - **Follow-ups.** File a separate issue only for a confirmed finding where you
   recommend a change. What you recommend leaving as it is goes in the
   report, as a decision for the user.
