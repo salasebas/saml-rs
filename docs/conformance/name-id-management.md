@@ -205,12 +205,13 @@ when it answers with a SAML error.
 
 ### Identity provider: `receive_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/crypto/verify/processing.rs`, `src/model/status.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present request signature, including on a protected channel, and pass no change from a request whose signature is invalid | Mandatory | Core §3.2.1 | Always |
 | Require the verified signature to cover the request element | Mandatory | Core §3.2.1 | Always |
+| Reject a request signature whose reference has a transform other than the enveloped-signature transform or a canonicalization algorithm | Optional | Core §5.4.4 | Always |
 | Answer a request from the service provider, on a `SoapChannel` that attests mutual authentication and at this identity provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestDenied` |
 | Add the second-level status `RequestDenied` to that answer | Optional | Core §3.2.2.2 | Always |
 | Answer such a request whose present signature this build cannot verify, because it has no crypto provider or the provider fails to start, with `Responder`, before replay storage | Mandatory | Core §3.2.2.2, Profiles §4.5.3.2 | `NameIdManagementRefusal::VerificationUnavailable` |
@@ -273,12 +274,13 @@ Code: `src/api/name_id_management/redirect.rs`, `src/name_id_management/redirect
 
 ### Identity provider: `StartedNameIdManagement::finish`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/crypto/verify/processing.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present response signature, including on a protected channel, and rely on no content of a response whose signature is invalid | Mandatory | Core §3.2.2 | Always |
 | Require the verified signature to cover the response element | Mandatory | Core §3.2.2 | Always |
+| Reject a response signature whose reference has a transform other than the enveloped-signature transform or a canonicalization algorithm | Optional | Core §5.4.4 | Always |
 
 <a id="http-redirect-receiving-a-managenameidresponse"></a>
 
@@ -375,7 +377,6 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, 
 | Require a signed request when `SoapChannel` does not attest mutual authentication and integrity | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request under Profiles §4.5.4.1. | Profiles §4.5.4.1 | `SoapChannel` |
 | Verify a request signature with the SP's configured signing keys or HMAC secret | The caller passes the SP it expects, and only that SP's keys attribute the request to it. | Profiles §4.5.4.1 | SP metadata or HMAC secret |
 | Require the verified signature to reference the request's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the request it reads. | Core §5.4.2 | Always |
-| Allow enveloped signature and canonicalization transforms | A signature must cover the entire request. | Core §5.4.4 | Always |
 | Require one `Issuer`, equal to the service provider | The responder ties the change to the service provider by that `Issuer` and by the `SoapChannel` or the signature, and a second one could name another entity. | `RequestAbstractType`, Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The authenticated `SoapChannel`, or the signature verified with the service provider's keys, attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
@@ -411,11 +412,13 @@ Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `sr
 
 ### Identity provider and service provider: `StartedNameIdManagement::finish`, `finish_name_id_management_redirect`
 
-Code: `src/soap.rs`, `src/name_id_management.rs`, `src/flow.rs`, `src/xml/status.rs`
+Code: `src/soap.rs`, `src/name_id_management.rs`, `src/flow.rs`, `src/xml/profile.rs`, `src/xml/status.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request ID, including on an error response | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
+| Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3, §3.2.2 | Always |
+| Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Report a status other than `Success` as an error that carries the peer's status, after the signature, issuer, and `InResponseTo` checks, and on HTTP-Redirect the `Destination` check | Only `Success` confirms the change, the caller needs the peer's refusal status, and failed authentication or correlation takes precedence over a reported status. | Core §3.2.2.2, §3.6.3 | Always |
 
 ### Identity provider: `StartedNameIdManagement::finish`
@@ -425,15 +428,12 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a SOAP body that holds anything but one `ManageNameIDResponse` | A `Body` without one `ManageNameIDResponse` does not identify the response to read. | Bindings §3.2.2.1 | Always |
-| Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3, §3.2.2 | Always |
-| Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Require an `Issuer` equal to the service provider | The requester attributes the response to the service provider by that `Issuer` and by the `SoapChannel` or the signature. | Profiles §4.5.4.2 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start, or the signature verified with the service provider's keys, attributes the response, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
 | Accept a present `Destination` without comparing it | [Artifact resolution](artifact-resolution.md#service-provider-acceptance) gives the reason and the reading of Core §3.2.2 for a SOAP reply. | Core §3.2.2, Bindings §3.2 | Always |
 | Require a signed response when the `SoapChannel` attested at start does not attest mutual authentication and integrity | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the response under Profiles §4.5.4.2. | Profiles §4.5.4.2 | `SoapChannel` |
 | Verify a response signature with the SP's signing keys captured at start, or its HMAC secret | The caller binds the response to the authenticated peer and its pending SOAP exchange. | Profiles §4.5.4.2 | SP metadata or HMAC secret |
 | Require the verified signature to reference the response's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the response it reads. | Core §5.4.2 | Always |
-| Allow enveloped signature and canonicalization transforms | A signature must cover the entire response. | Core §5.4.4 | Always |
 
 ### Identity provider and service provider: `finish_name_id_management_redirect`
 
