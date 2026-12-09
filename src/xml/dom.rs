@@ -115,7 +115,9 @@ impl Default for XmlLimits {
 pub struct Node {
     /// Local element name (namespace prefix stripped).
     pub local_name: String,
-    /// Attributes as `(local-name, unescaped-value)` pairs.
+    /// Attributes as `(local-name, unescaped-value)` pairs. A namespace
+    /// declaration (`xmlns` or `xmlns:prefix`) is not an attribute and is
+    /// left out.
     pub attrs: Vec<(String, String)>,
     /// Child elements in document order.
     pub children: Vec<Node>,
@@ -303,6 +305,7 @@ fn read_element(
         local_name.into_inner().to_owned(),
         attrs
             .into_iter()
+            .filter(|(name, _)| name.as_namespace_binding().is_none())
             .map(|(name, value)| (local_name_str(name), value))
             .collect(),
     ))
