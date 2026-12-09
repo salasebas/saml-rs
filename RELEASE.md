@@ -32,14 +32,19 @@ bad releases, security issues, or legal reasons.
 Recommended setup is crates.io trusted publishing:
 
 1. In GitHub, allow Actions to create pull requests.
-2. In GitHub, create the `release` environment and allow deployments from the
+2. In GitHub, allow only squash merging, with the default commit message
+   **Pull request title and commit details**. release-plz reads the commits on
+   `main`, and the `Semver` job checks the pull request title. With this
+   setting, GitHub proposes the pull request title as the subject of the one
+   commit that lands on `main`. Keep that subject when you merge.
+3. In GitHub, create the `release` environment and allow deployments from the
    `main` branch. The workflow runs from `main`; the `vX.Y.Z` tag is created
    later by release-plz.
-3. On crates.io, configure trusted publishing for each crate in the release
+4. On crates.io, configure trusted publishing for each crate in the release
    group, including `samlify` for its final release. Use the repository
    `salasebas/saml-rs`, workflow `.github/workflows/release-plz.yml`, and
    environment `release` for each crate.
-4. Do not configure `CARGO_REGISTRY_TOKEN` when using trusted publishing.
+5. Do not configure `CARGO_REGISTRY_TOKEN` when using trusted publishing.
 
 ## How to publish by hand
 

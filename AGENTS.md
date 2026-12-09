@@ -30,8 +30,8 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   rustdoc, `README.md`, `docs/`, `examples/`, and the crates in `crates/`.
   Migration guides describe past releases.
 - When callers must change code, handle a new error or refusal, or extend an
-  exhaustive `match`, mark the commit breaking with `!` and add a migration
-  guide in the same change, as
+  exhaustive `match`, mark the pull request title breaking with `!` and add a
+  migration guide in the same change, as
   [Contributing](CONTRIBUTING.md#how-to-add-a-migration-guide) describes.
 - When `bergshamra` lacks an XML-DSig, XML-Enc, or C14N behaviour, file a
   saml-rs issue with the `upstream:bergshamra` label instead of implementing
