@@ -30,8 +30,8 @@ fi
 cd "$(dirname "$0")/.."
 
 providers=(
-  crypto-rustcrypto,crypto-legacy-algorithms,crypto-post-quantum,crypto-pkcs11
-  crypto-aws-lc
+  "crypto-rustcrypto,crypto-legacy-algorithms,crypto-post-quantum,crypto-pkcs11"
+  "crypto-aws-lc"
 )
 compatibility=(opensaml samlify samlet)
 
