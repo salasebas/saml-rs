@@ -15,6 +15,7 @@ use crate::config::EntityId;
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
+use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
 use crate::xml::protocol_element::SamlElement;
 
@@ -507,8 +508,13 @@ impl LogoutResponse {
         self.in_response_to.as_ref()
     }
 
-    /// `Destination`, when present, with its XML Schema `anyURI` whitespace
-    /// collapsed.
+    /// `Destination`, when it is an absolute HTTP(S) URL, with its XML Schema
+    /// `anyURI` whitespace collapsed.
+    ///
+    /// Returns `None` when the response has no `Destination` and when the
+    /// `Destination` holds another URI. Only a SOAP response can hold one,
+    /// because the other bindings compare a present `Destination` with the
+    /// local `SingleLogoutService` that received the response.
     pub fn destination(&self) -> Option<&EndpointUrl> {
         self.destination.as_ref()
     }
@@ -544,7 +550,10 @@ impl LogoutResponse {
         )?;
         let issuer = EntityId::try_new(required_str(&raw_flow.extract, ISSUER)?)?;
         let in_response_to = optional_request_id(&raw_flow.extract, response::IN_RESPONSE_TO)?;
-        let destination = optional_endpoint(&raw_flow.extract, response::DESTINATION)?;
+        let destination = raw_flow
+            .extract
+            .get_str(response::DESTINATION)
+            .and_then(|value| EndpointUrl::try_new(collapse_whitespace(value)).ok());
         Ok(Self {
             id,
             issuer,
