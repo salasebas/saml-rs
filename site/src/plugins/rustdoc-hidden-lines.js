@@ -3,8 +3,9 @@
 export const hideRustdocHiddenLines = {
 	name: 'hide-rustdoc-hidden-lines',
 	code(node, ctx) {
-		if (node.lang !== 'rust') return;
+		if (!/^rust(,|$)/.test(node.lang ?? '')) return;
 		const shown = node.value.split('\n').filter((line) => !/^\s*#( |$)/.test(line));
+		ctx.setProperty(node, 'lang', 'rust');
 		ctx.setProperty(node, 'value', shown.join('\n'));
 	},
 };
