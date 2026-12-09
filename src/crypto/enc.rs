@@ -331,7 +331,7 @@ mod tests {
         let mut manager = KeysManager::new();
         manager.add_key(read_private_key(SP_PRIVKEY, None)?);
         let plaintext = decrypt(&EncContext::new(manager), only_encrypted_data(&encrypted)?)?;
-        let document = bergshamra::xml::uppsala::parse(&plaintext)?;
+        let document = uppsala::parse(&plaintext)?;
         let root = document.document_element().ok_or("no plaintext element")?;
         let name_id = document
             .element(root)
@@ -537,7 +537,7 @@ mod tests {
             request,
             &EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()),
         )?;
-        let document = bergshamra::xml::uppsala::parse(&encrypted)?;
+        let document = uppsala::parse(&encrypted)?;
         if root_children(&document, namespace::ASSERTION, "EncryptedID")?.len() != 1 {
             return Err(format!("no assertion-namespace EncryptedID: {encrypted}").into());
         }

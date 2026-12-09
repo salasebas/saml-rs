@@ -27,6 +27,7 @@ const SP_ACS: &str = "https://sp.example.com/acs";
 const IDP_SSO_POST: &str = "https://idp.example.com/sso/post";
 const NAME_ID: &str = "alice\nx";
 const ROLE: &str = "user\nadmin";
+const ROLE_LABEL: &str = "User role";
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
@@ -85,7 +86,8 @@ impl SignedExchange {
             Inbound::post(started.outbound.post_form()?.fields().to_vec()),
             validation(),
         )?;
-        let role = Attribute::new("role", vec![AttributeValue::new(ROLE)]);
+        let role =
+            Attribute::new("role", vec![AttributeValue::new(ROLE)]).with_friendly_name(ROLE_LABEL);
         let response = idp.respond_sso(
             &sp_descriptor,
             &received,
@@ -102,6 +104,9 @@ impl SignedExchange {
         let xml = String::from_utf8(STANDARD.decode(encoded)?)?;
         if xml.matches('\n').count() != 2 || xml.contains('\r') {
             return Err("expected the two signed line feeds and no carriage return".into());
+        }
+        if xml.matches(NAME_ID).count() != 1 || xml.matches(ROLE_LABEL).count() != 1 {
+            return Err("expected one signed NameID and one signed FriendlyName".into());
         }
 
         Ok(Self {
@@ -130,11 +135,11 @@ impl SignedExchange {
         )
     }
 
-    fn respelled(&self, line_ending: &str) -> Result<SsoSession, SamlError> {
-        self.finish(&self.xml.replace('\n', line_ending))
+    fn respelled(&self, signed: &str, respelling: &str) -> Result<SsoSession, SamlError> {
+        self.finish(&self.xml.replace(signed, respelling))
     }
 
-    fn resigned(&self, line_ending: &str) -> TestResult<SsoSession> {
+    fn resigned(&self, signed: &str, respelling: &str) -> TestResult<String> {
         let start = self.xml.find("<ds:Signature").ok_or("missing signature")?;
         let end = self
             .xml
@@ -143,17 +148,23 @@ impl SignedExchange {
             + "</ds:Signature>".len();
         let unsigned = format!("{}{}", &self.xml[..start], &self.xml[end..]);
         let key = read_private_key(PRIVKEY, None)?;
-        let signed = sign_saml_xml(
-            &unsigned.replace('\n', line_ending),
+        Ok(sign_saml_xml(
+            &unsigned.replace(signed, respelling),
             false,
             &key,
             CERT,
             RSA_SHA256,
             &[],
             None,
-        )?;
-        Ok(self.finish(&signed)?)
+        )?)
     }
+}
+
+fn respell_once(xml: &str, signed: &str, respelling: &str) -> TestResult<String> {
+    if xml.matches(signed).count() != 1 {
+        return Err(format!("expected {signed:?} once in the signed XML").into());
+    }
+    Ok(xml.replace(signed, respelling))
 }
 
 fn role_values(session: &SsoSession) -> TestResult<Vec<&str>> {
@@ -172,7 +183,7 @@ fn signed_text_line_endings_reach_the_model_as_line_feeds() -> TestResult {
     let exchange = SignedExchange::new()?;
 
     for line_ending in ["\n", "\r\n", "\r"] {
-        let session = exchange.respelled(line_ending)?;
+        let session = exchange.respelled("\n", line_ending)?;
 
         assert_eq!(
             session.name_id().ok_or("missing NameID")?.value(),
@@ -189,7 +200,7 @@ fn signed_line_feed_changed_to_another_value_fails_verification() -> TestResult 
     let exchange = SignedExchange::new()?;
 
     for line_ending in ["&#xD;", "&#xD;\n", "\r\r", "\n\n", ""] {
-        let result = exchange.respelled(line_ending);
+        let result = exchange.respelled("\n", line_ending);
 
         assert!(
             matches!(result, Err(SamlError::SignatureVerification { .. })),
@@ -204,7 +215,7 @@ fn signed_carriage_return_reference_reaches_the_model_as_a_carriage_return() -> 
     let exchange = SignedExchange::new()?;
 
     for (line_ending, value) in [("&#xD;", "\r"), ("&#xD;\r\n", "\r\n"), ("&#xD;\r", "\r\n")] {
-        let session = exchange.resigned(line_ending)?;
+        let session = exchange.finish(&exchange.resigned("\n", line_ending)?)?;
 
         assert_eq!(
             session.name_id().ok_or("missing NameID")?.value(),
@@ -215,6 +226,100 @@ fn signed_carriage_return_reference_reaches_the_model_as_a_carriage_return() -> 
             role_values(&session)?,
             [ROLE.replace('\n', value)],
             "{line_ending:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_attribute_value_whitespace_reaches_the_model_as_a_space() -> TestResult {
+    let exchange = SignedExchange::new()?;
+
+    for whitespace in ["\t", "\n", "\r", "\r\n"] {
+        let session = exchange.respelled(ROLE_LABEL, &ROLE_LABEL.replace(' ', whitespace))?;
+
+        let role = session
+            .attributes()
+            .get("role")
+            .ok_or("missing role attribute")?;
+        assert_eq!(role.friendly_name(), Some(ROLE_LABEL), "{whitespace:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_attribute_whitespace_reference_respelled_as_a_literal_fails_verification() -> TestResult {
+    let exchange = SignedExchange::new()?;
+
+    for (reference, literal) in [("&#x9;", "\t"), ("&#xA;", "\n"), ("&#xD;", "\r")] {
+        let label = ROLE_LABEL.replace(' ', reference);
+        let signed = exchange.resigned(ROLE_LABEL, &label)?;
+        let session = exchange.finish(&signed)?;
+        let role = session
+            .attributes()
+            .get("role")
+            .ok_or("missing role attribute")?;
+        assert_eq!(
+            role.friendly_name(),
+            Some(ROLE_LABEL.replace(' ', literal).as_str()),
+            "{reference:?}"
+        );
+
+        let result = exchange.finish(&respell_once(
+            &signed,
+            &label,
+            &ROLE_LABEL.replace(' ', literal),
+        )?);
+
+        assert!(
+            matches!(result, Err(SamlError::SignatureVerification { .. })),
+            "{reference:?}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_cdata_line_endings_reach_the_model_as_line_feeds() -> TestResult {
+    let exchange = SignedExchange::new()?;
+
+    for line_ending in ["\r\n", "\r"] {
+        let cdata = format!("<![CDATA[{}]]>", NAME_ID.replace('\n', line_ending));
+        let session = exchange.respelled(NAME_ID, &cdata)?;
+
+        assert_eq!(
+            session.name_id().ok_or("missing NameID")?.value(),
+            NAME_ID,
+            "{line_ending:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_carriage_return_reference_respelled_in_cdata_fails_verification() -> TestResult {
+    let exchange = SignedExchange::new()?;
+
+    for (reference, value) in [("&#xD;", "\r"), ("&#xD;\n", "\r\n")] {
+        let name_id = NAME_ID.replace('\n', reference);
+        let signed = exchange.resigned(NAME_ID, &name_id)?;
+        let session = exchange.finish(&signed)?;
+        assert_eq!(
+            session.name_id().ok_or("missing NameID")?.value(),
+            NAME_ID.replace('\n', value),
+            "{reference:?}"
+        );
+
+        let cdata = format!("<![CDATA[{value}]]>");
+        let result = exchange.finish(&respell_once(
+            &signed,
+            &name_id,
+            &NAME_ID.replace('\n', &cdata),
+        )?);
+
+        assert!(
+            matches!(result, Err(SamlError::SignatureVerification { .. })),
+            "{reference:?}: {result:?}"
         );
     }
     Ok(())

@@ -172,7 +172,7 @@ fn unsigned_gcm_acceptance_bounds_key_work_including_rollover(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = encrypted_exchange(DataEncryptionAlgorithm::Aes256Gcm)?;
     let xml = response_xml_from_fields(&exchange.response_fields)?;
-    let document = bergshamra::xml::uppsala::parse(&xml)?;
+    let document = uppsala::parse(&xml)?;
     let key = document
         .descendants(document.root())
         .into_iter()

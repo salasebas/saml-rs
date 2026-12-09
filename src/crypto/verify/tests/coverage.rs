@@ -11,7 +11,7 @@ fn authn_request_uses_only_the_single_direct_signature_result(
             r#"<AuthnRequest xmlns:ds="{}">{children}</AuthnRequest>"#,
             bergshamra_ns::DSIG
         );
-        let document = bergshamra::xml::uppsala::parse(&xml)?;
+        let document = uppsala::parse(&xml)?;
         let first = document_signatures(&document)
             .next()
             .ok_or("missing test signature")?;

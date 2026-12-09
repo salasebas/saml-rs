@@ -521,7 +521,7 @@ fn raw_key_transport_override_drops_typed_oaep_parameters() -> Result<(), Box<dy
         &saml_rs::idp::LoginResponseOptions::default(),
     )?;
     let xml = String::from_utf8(STANDARD.decode(&response.context)?)?;
-    let document = bergshamra::xml::uppsala::parse(&xml)?;
+    let document = uppsala::parse(&xml)?;
     assert!(!document
         .descendants(document.root())
         .into_iter()
