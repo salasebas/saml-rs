@@ -13,6 +13,8 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   SAML behaviour or a conformance record.
 - [Module map](docs/module-map.md): behaviour that a file name does not give
   away.
+- [Resolve issue](.agents/skills/resolve-issue/SKILL.md): when you are asked
+  to resolve an issue end to end.
 
 ## Working rules
 
