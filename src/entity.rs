@@ -180,6 +180,10 @@ pub(crate) fn generate_id() -> String {
     identifier
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the only source of random bytes for generated IDs and artifact handles"
+)]
 pub(crate) fn random_20_bytes() -> [u8; 20] {
     let first = uuid::Uuid::new_v4().into_bytes();
     let second = uuid::Uuid::new_v4().into_bytes();
@@ -202,6 +206,14 @@ impl User {
             name_id: name_id.into(),
         }
     }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the only read of the system clock; each default clock calls it"
+)]
+pub(crate) fn system_time() -> SystemTime {
+    SystemTime::now()
 }
 
 pub(crate) fn issue_instant_at(now: SystemTime) -> Result<String, SamlError> {

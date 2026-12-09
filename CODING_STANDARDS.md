@@ -19,6 +19,20 @@ root. Put new behaviour in a focused module instead of a large module listed in
 Parse and build XML with the local DOM, extractor, metadata, or binding
 helpers, not with string search.
 
+## Time and random identifiers
+
+Library code takes the time from its caller. A default clock, such as the one
+that `ServiceProvider::new` installs, calls `entity::system_time`. That
+function is the only read of the system clock. A generated ID or artifact
+handle takes its random bytes from `entity::generate_id` or
+`entity::random_20_bytes`.
+
+`clippy.toml` bans `SystemTime::now`, `SystemTime::elapsed`,
+`OffsetDateTime::now_utc`, and `Uuid::new_v4` in the workspace. The `saml-rs`
+`Cargo.toml` allows the lint, so tests and examples can read the clock, and
+`src/lib.rs` turns it on for the library. `examples/axum-sp` allows the lint,
+because an application supplies the time.
+
 ## Caller-visible changes
 
 The same pull request updates `docs/migrations/` when a caller must change

@@ -6,6 +6,7 @@ use std::{
 };
 
 use super::{ReplayCache, ReplayKey};
+use crate::entity::system_time;
 use crate::error::SamlError;
 
 /// In-memory replay protection for a single process.
@@ -59,7 +60,7 @@ impl fmt::Debug for InMemoryReplayCache {
 impl InMemoryReplayCache {
     /// Create an empty cache using [`SystemTime::now`] with no entry limit.
     pub fn new() -> Self {
-        Self::with_clock(SystemTime::now)
+        Self::with_clock(system_time)
     }
 
     /// Create an empty cache with a caller-controlled time source and no limit.
