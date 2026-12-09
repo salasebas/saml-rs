@@ -324,7 +324,7 @@ Code: `src/metadata/role.rs`, `src/metadata/idp.rs`, `src/metadata/sp.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Read `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, and `WantAssertionsSigned` as unqualified `xs:boolean`, ignore same-named foreign attributes, and read an omitted one as false | Mandatory | Metadata §2.4.3, §2.4.4, `IDPSSODescriptorType`, `SPSSODescriptorType` | Always |
+| Read `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, and `WantAssertionsSigned` as unqualified `xs:boolean`, ignore same-named foreign attributes, and read an omitted one as false | Mandatory | Metadata §2.4.3, §2.4.4, `IDPSSODescriptorType`, `SPSSODescriptorType`, `RoleDescriptorType` | Always |
 
 ## Library policies
 

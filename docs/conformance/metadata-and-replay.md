@@ -259,7 +259,7 @@ the application's.
 | Return assurance certification framework URIs in order, such as REFEDS Sirtfi's `https://refeds.org/sirtfi` | Optional | Identity Assurance §§3.2–3.5 | `EntityAttributes::assurance_certifications` |
 | Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` in the `Extensions` of the `EntityDescriptor` or of an enclosing `EntitiesDescriptor`, which applies to every entity below it. Import adds no rejection, and no trust policy reads the value | Optional | RPI §2.1 | `Metadata::registration_authority`, `SpDescriptor::registration_authority`, `IdpDescriptor::registration_authority` |
 | Read direct `shibmd:Scope` declarations in the entity's `Extensions` and in the selected SAML 2.0 IdP roles' `Extensions`, so a relying party can accept scoped values by their authorized scopes | Mandatory | Subject Identifier §3.5.2, §4.2 | `IdpMetadata::scopes`, `IdpDescriptor::scopes` |
-| Preserve the scope text and the `regexp` flag. Treat an omitted flag as false and report malformed declarations when scopes are read | Mandatory | Subject Identifier §3.5.2.1 | Always |
+| Preserve the scope text and the `regexp` flag. Treat an omitted flag as false | Mandatory | Subject Identifier §3.5.2.1 | Always |
 
 For the use of scope declarations after login, see
 [scoped attributes](web-browser-sso-acceptance.md#scoped-attributes).
@@ -361,7 +361,7 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 | Import such an endpoint when its `Binding` is empty, its `Binding` or `Location` holds only whitespace, or its `index` is an integer outside 0 to 65535. An assertion consumer service reads such an `index` as none, and the artifact resolution accessors refuse such an `index` | The rest of the peer's metadata stays usable, and a lookup reads such an endpoint without the value, skips it, or refuses it. | Core §1.3.2, Metadata §2.2.2, §2.2.3 | Always |
 | Import an `AssertionConsumerService` whose `Binding` the crate does not support, and skip it in a lookup by binding or URL and in the choice of the default | A service provider that also publishes endpoints of other profiles, such as a PAOS endpoint for ECP, still receives responses at its endpoints of a binding the crate sends. | Metadata §2.2.2, §2.2.3 | Always |
 | Look up an artifact's `EndpointIndex` in each selected `IDPSSODescriptor`, and refuse an index that more than one of them publishes | The artifact names its issuer and index but not the role, so a guessed role could receive an `ArtifactResolve` for an artifact it did not issue. | Metadata §2.2.3, §2.3.2, Bindings §3.6.4 | `IdpMetadata::artifact_resolution_service` |
-| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor` | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service` |
+| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor`. The accessors then return no endpoint of that entity | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service` |
 | Return an `ArtifactResolutionService` whose `Binding` or `Location` is empty after whitespace collapse. Artifact resolution refuses only an artifact whose index names it | A peer that publishes one such endpoint still has its artifacts resolved at its other endpoints. | Core §1.3.2, Metadata §2.2.2 | `IdpMetadata::artifact_resolution_services` |
 | Return a selected endpoint as an `EndpointUrl`. A non-HTTP(S) URL is an error from the accessor, and import accepts it | The typed endpoint contract is absolute HTTP(S), and Metadata §2.2.2 and §2.2.3 use `anyURI` without that restriction. | Metadata §2.2.2, §2.2.3 | Always |
 
@@ -391,7 +391,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -403,6 +403,7 @@ Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, 
 | When more than one `RegistrationInfo` applies to the entity, read the nearest: the entity's, then the innermost group's, and the first within one `Extensions`. Import does not reject the document | RPI §2.1 rules out more than one but sets no reader behaviour, and OpenSAML's registration authority predicate reads the elements in this order. | RPI §2.1 | Always |
 | Reject a read of the registrar when `RegistrationInfo` has no `registrationAuthority`. Import does not reject it | The schema requires the attribute, and without it no registrar is named. | RPI §2.1.1 | `Metadata::registration_authority` |
 | Return `registrationAuthority` as published, with no whitespace collapse | The schema types it `string`, not `anyURI`. | RPI §2.1.1 | Always |
+| Reject a read of the scopes when a `shibmd:Scope` has a child element, a qualified `regexp`, or a `regexp` that is not an `xs:boolean`. Import does not reject it | The scope is the text of the element and the flag says whether that text is a regular expression, so a child or a flag that cannot be read leaves open which scope the publisher declared. | Subject Identifier §3.5.2.1 | `IdpMetadata::scopes`, `IdpDescriptor::scopes` |
 
 <a id="sso-replay-deadlines"></a>
 
