@@ -236,6 +236,38 @@ family, change the method in the same deployment. If the entity never signs
 and sets the credential only to publish its certificate, pass the certificate
 to `Credentials::with_additional_signing_certificate` instead.
 
+## Set the HMAC secret for a `Custom` HMAC signature method
+
+**Affects:** builds with a crypto provider feature that configure a service
+provider with `AuthnRequestSigningPolicy::Sign` and an HMAC URI in
+`SignatureAlgorithm::Custom`, such as
+`http://www.w3.org/2001/04/xmldsig-more#hmac-sha256`, and no HMAC secret.
+
+**Before:** `build()` required the HMAC secret only for
+`SignatureAlgorithm::HmacSha1`. For a `Custom` HMAC URI, it required a signing
+key and a signing certificate instead. A config with both and no HMAC secret
+built, and every AuthnRequest then returned
+`SamlError::MissingKey("hmac_secret")`. A config with the HMAC secret and no
+signing key returned `SamlError::MissingKey("signing_key")` from `build()`.
+
+**Now:** `build()` requires the HMAC secret for each HMAC URI, `Custom` URIs
+included. Without the secret, it returns `SamlError::MissingKey("hmac_secret")`.
+The HMAC secret alone is enough to build.
+
+**Upgrade:** pass the shared secret to `Credentials::with_hmac_secret`. The
+identity provider verifies with the same secret:
+
+```rust
+use saml_rs::HmacSecret;
+
+let credentials = credentials.with_hmac_secret(HmacSecret::try_new(shared_secret)?);
+```
+
+If the service provider signs with its signing key, select a method of that
+key's family instead, as
+[Select a signature method of the signing key's family](#select-a-signature-method-of-the-signing-keys-family)
+describes.
+
 ## Assign fields instead of writing a struct literal
 
 **Affects:** code that builds one of these structs with a struct literal,
