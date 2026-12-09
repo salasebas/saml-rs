@@ -17,10 +17,6 @@ but that it cannot read or answer as asked:
   `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL. The
   reason is `AuthnRequestRefusalReason::MalformedRequest`. In 0.8,
   `receive_sso` returned `SamlError::Invalid`.
-- Both an `AssertionConsumerServiceURL` and an
-  `AssertionConsumerServiceIndex`. The reason is `MalformedRequest`. In 0.8,
-  `receive_sso` returned the request, and `respond_sso` refused it with
-  `SamlError::Invalid`, so the request got no answer.
 - A requested `EncryptedID` whose decrypted `NameID` breaks the protocol
   profile, such as a qualified `NameQualifier`. The reason is
   `MalformedRequest`. In 0.8, `receive_sso` returned the profile or XML error.
@@ -41,11 +37,9 @@ status.
 
 This change affects an identity provider login handler that matches
 `Invalid`, `UndefinedBinding`, or `ProtocolProfile` from `receive_sso` for
-these requests, or `Invalid` from `respond_sso` for a request with both an
-`AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex`. It also
-affects a handler that sends a local error page for every receipt error. No
-code fails to compile. Match `AuthnRequestRefused` before the other errors,
-and pass the refusal to `respond_sso_refusal` or
+these requests. It also affects a handler that sends a local error page for
+every receipt error. No code fails to compile. Match `AuthnRequestRefused`
+before the other errors, and pass the refusal to `respond_sso_refusal` or
 `respond_sso_refusal_artifact`, as
 [Answer AuthnRequests refused for their signature or age](authn-request-signature-and-age-refusals.md)
 shows. To keep showing a local error page for these requests, match the
@@ -59,8 +53,6 @@ at the default assertion consumer service of the service provider metadata:
 
 - A request whose `AssertionConsumerServiceURL`, `ProtocolBinding`, or
   `AssertionConsumerServiceIndex` cannot be read.
-- A request with both an `AssertionConsumerServiceURL` and an
-  `AssertionConsumerServiceIndex`.
 - A request whose `Version` is later than `2.0`, whether it is refused as
   `VersionMismatch` or, unsigned when a signature is required, as
   `Unsigned`.

@@ -888,6 +888,24 @@ fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error
             first_acs.clone(),
         ),
         (
+            format!(
+                "AssertionConsumerServiceURL=\"{FIRST_ACS}\" AssertionConsumerServiceIndex=\"0\""
+            ),
+            first_acs.clone(),
+        ),
+        (
+            format!(
+                "AssertionConsumerServiceURL=\"{FIRST_ACS}\" AssertionConsumerServiceIndex=\"1\""
+            ),
+            SsoAssertionLocation::UnpublishedAcs,
+        ),
+        (
+            format!(
+                "AssertionConsumerServiceURL=\"{DEFAULT_ACS}\" AssertionConsumerServiceIndex=\"0\""
+            ),
+            SsoAssertionLocation::UnpublishedAcs,
+        ),
+        (
             format!("ProtocolBinding=\"{simple_sign}\""),
             SsoAssertionLocation::UnpublishedProtocolBinding,
         ),

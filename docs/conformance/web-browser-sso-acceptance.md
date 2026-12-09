@@ -177,8 +177,7 @@ passes normalized DOM names to its HTTP-POST message reader.
   passed its signature, `Issuer`, and `Destination` checks and that the
   identity provider refuses for its signature policy, a `Version` later than
   `2.0`, a `ProtocolBinding` the `Response` cannot use, content it cannot
-  read, an `AssertionConsumerServiceURL` next to an
-  `AssertionConsumerServiceIndex`, a repeated `NameIDPolicy`, or its age.
+  read, a repeated `NameIDPolicy`, or its age.
   `respond_sso_refusal` and `respond_sso_refusal_artifact` build the error
   `Response` and return the browser action that the application sends.
 - **Not supported:** an error `Response` to a request that fails a check made
@@ -622,19 +621,23 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 | --- | --- | --- | --- |
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
-| Refuse a request that carries both `AssertionConsumerServiceURL` and `AssertionConsumerServiceIndex` | Core §3.4.1 makes them mutually exclusive, and the two can name different endpoints, so the request does not say which consumer receives the `Response`. | Core §3.4.1 | Always |
-| Accept a request that carries both `ProtocolBinding` and `AssertionConsumerServiceIndex` | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that binding, the pair names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a pair that disagrees goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
+| Accept a request that carries `AssertionConsumerServiceIndex` with `AssertionConsumerServiceURL`, `ProtocolBinding`, or both | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that location and binding, the request names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a request whose values disagree goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
 
-[Shibboleth IdP 5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java#L122-L145)
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java#L114-L146)
 and [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
-accept the pair when one endpoint has both values,
+accept an `AssertionConsumerServiceURL` with an index when one endpoint has
+both values,
 [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1207-L1222)
-uses the index, and
+uses the index,
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L331-L345)
-the URL.
+and [Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlService.java#L489)
+use the URL, and
+[simplesamlphp/saml2 v6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/samlp/AuthnRequest.php#L84-L97)
+rejects the request.
 
-For `ProtocolBinding` with an index, the same four accept a pair whose
-endpoint has that binding. For a pair that disagrees,
+For `ProtocolBinding` with an index, the same four first named accept a pair
+whose endpoint has that binding, and simplesamlphp/saml2 v6.3.5 rejects it.
+For a pair that disagrees,
 [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
 answers at the default endpoint,
 [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1207-L1233)

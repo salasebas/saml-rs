@@ -234,16 +234,14 @@ pub enum AuthnRequestRefusalReason {
     /// one identifier, a `RequestedAuthnContext` without references or with
     /// both kinds, a `Comparison`, `ForceAuthn`, `IsPassive`, `AllowCreate`, or
     /// `AssertionConsumerServiceIndex` outside its schema type, an
-    /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL, both
-    /// an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex`,
-    /// or a decrypted requested `NameID` that breaks the protocol profile. The
+    /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL, or a
+    /// decrypted requested `NameID` that breaks the protocol profile. The
     /// status is `Requester`.
     /// [`RefusedAuthnRequest::content_error`] says what was wrong.
     ///
     /// When the fault is in `AssertionConsumerServiceURL` or
-    /// `AssertionConsumerServiceIndex`, or the request carries both, the
-    /// response goes to the service provider's default assertion consumer
-    /// service.
+    /// `AssertionConsumerServiceIndex`, the response goes to the service
+    /// provider's default assertion consumer service.
     MalformedRequest,
     /// The request's `Version` is later than `2.0`, such as `2.1` or `3.0`.
     /// The status is `VersionMismatch`, with `RequestVersionTooHigh` for a
@@ -439,11 +437,6 @@ impl RequestedEndpoint {
             optional_response_binding(extract).map_err(ContentFault::UnsupportedProtocolBinding)?;
         let acs_index = optional_u16(extract, request::ASSERTION_CONSUMER_SERVICE_INDEX)
             .map_err(ContentFault::Malformed)?;
-        if acs_url.is_some() && acs_index.is_some() {
-            return Err(ContentFault::Malformed(SamlError::Invalid(
-                "AuthnRequest must not carry both AssertionConsumerServiceURL and AssertionConsumerServiceIndex".into(),
-            )));
-        }
         Ok(Self {
             acs_url,
             protocol_binding,
