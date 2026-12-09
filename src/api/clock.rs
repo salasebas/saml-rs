@@ -2,6 +2,8 @@ use std::fmt;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
+use crate::entity::system_time;
+
 type ClockFn = dyn Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnwindSafe;
 
 pub(super) struct ProviderClock(Box<ClockFn>);
@@ -20,7 +22,7 @@ impl ProviderClock {
 
 impl Default for ProviderClock {
     fn default() -> Self {
-        Self::new(SystemTime::now)
+        Self::new(system_time)
     }
 }
 
