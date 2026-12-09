@@ -97,6 +97,7 @@ for package in "${compatibility[@]}"; do
   run cargo test -p "$package" --doc
   run cargo test -p "$package" --doc --no-default-features
 done
+run cargo test -p markdown-doctests --doc --features serde
 
 run cargo run -p saml-rs --example sso
 run cargo run -p saml-rs --example slo

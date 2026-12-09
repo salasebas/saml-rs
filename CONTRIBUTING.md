@@ -81,6 +81,18 @@ behaviour. A change to an API that no release contains breaks no caller, and
 it needs no `!` and no guide. Say so in the pull request, and the maintainer
 decides whether to merge.
 
+## How to keep the Rust code blocks compiling
+
+```bash
+cargo test --doc -p markdown-doctests --features serde
+```
+
+The command compiles each `rust` block in `README.md`, in the site guides under
+`site/src/content/docs/`, and in the newest directory under `docs/migrations/`.
+Each block must compile, or be marked `rust,ignore`. GitHub shows the lines
+that rustdoc hides, so a block in `README.md` or `docs/` has no line that
+starts with `# `.
+
 ## How to change SAML behaviour
 
 1. Ground the change in the SAML specifications or interoperability evidence,

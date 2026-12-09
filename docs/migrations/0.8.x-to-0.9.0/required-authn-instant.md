@@ -29,7 +29,7 @@ After:
 let response = idp.respond_sso(
 	&sp,
 	&request,
-	SsoAssertion::new(name_id, session.authenticated_at),
+	SsoAssertion::new(name_id.clone(), session.authenticated_at),
 	RespondSso::post(),
 )?;
 let fresh = idp.respond_sso(

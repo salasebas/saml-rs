@@ -14,6 +14,19 @@ End a session that a typed SSO flow already created. You have an `SsoSession` an
 3. When the identity provider answers, call `finish_slo`.
 
 ```rust
+# use saml_rs::{
+#     FormField, IdpDescriptor, Inbound, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+#     SamlValidationContext, ServiceProvider, SsoSession, StartSlo,
+# };
+# fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
+# fn load_snapshot() -> PendingLogoutRequestSnapshot { unimplemented!() }
+# fn log_out(
+#     sp: ServiceProvider,
+#     idp: IdpDescriptor,
+#     session: SsoSession,
+#     response_fields: Vec<FormField>,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<(), Box<dyn std::error::Error>> {
 let subject = session
     .logout_subject()
     .ok_or("session has no logout subject")?;
@@ -32,6 +45,7 @@ let completed = sp.finish_slo(
     validation,
 )?;
 let status = completed.response().status();
+# Ok(()) }
 ```
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_slo` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
@@ -46,11 +60,14 @@ Confirm support in your deployment before choosing this flow. The IdP handles
 logout and presents its result to the user.
 
 ```rust
+# use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
+# fn log_out(sp: ServiceProvider, idp: IdpDescriptor, session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
 let subject = session
     .logout_subject()
     .ok_or("session has no logout subject")?;
 let outbound = sp.start_async_slo(&idp, subject, StartSlo::redirect())?;
 let url = outbound.redirect_url()?;
+# Ok(()) }
 ```
 
 For HTTP-POST, use `StartSlo::post()` and get the form with
@@ -71,12 +88,24 @@ candidate in your session store, pass the issuer and subject from that
 candidate's accepted sign-in to `matches_sp_session`.
 
 ```rust
+# use saml_rs::{EntityId, FormField, IdpDescriptor, LogoutSubject, SamlError, SamlValidationContext, ServiceProvider};
+# fn invalidate_session(session_key: &str) -> Result<(), SamlError> { unimplemented!() }
+# fn receive(
+#     sp: ServiceProvider,
+#     idp: IdpDescriptor,
+#     request_fields: Vec<FormField>,
+#     validation: SamlValidationContext<'_>,
+#     stored_assertion_issuer: EntityId,
+#     stored_logout_subject: LogoutSubject,
+#     session_key: &str,
+# ) -> Result<(), SamlError> {
 use saml_rs::Inbound;
 
 let received = sp.receive_slo(&idp, Inbound::post(request_fields), validation)?;
 if received.matches_sp_session(&stored_assertion_issuer, &stored_logout_subject) {
     invalidate_session(session_key)?;
 }
+# Ok(()) }
 ```
 
 With no `SessionIndex`, the request can match every session with the same
@@ -101,6 +130,17 @@ Profiles §4.4.3.2 requires the IdP to determine the affected sessions. Core §3
 The response carries the exact `RelayState` that arrived with the request. It may use another front-channel binding than the request; the service provider's `finish_slo` accepts any front-channel binding its metadata publishes.
 
 ```rust
+# use saml_rs::{
+#     FormField, IdentityProvider, Inbound, LogoutRequest, LogoutResponse, Outbound, Received, RespondSlo,
+#     SamlError, SamlValidationContext, SpDescriptor, Status,
+# };
+# fn logout_status_for(request: &Received<LogoutRequest>) -> Result<Status, SamlError> { unimplemented!() }
+# fn answer(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     request_fields: Vec<FormField>,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<(), SamlError> {
 let logout_request = idp.receive_slo(
     &sp,
     Inbound::post(request_fields),
@@ -108,6 +148,7 @@ let logout_request = idp.receive_slo(
 )?;
 let status = logout_status_for(&logout_request)?;
 let logout_response = idp.respond_slo(&sp, &logout_request, &status, RespondSlo::post())?;
+# Ok(()) }
 ```
 
 `logout_status_for` is application code that determines the affected sessions,
@@ -130,6 +171,26 @@ asynchronous logout over HTTP-Redirect or HTTP-POST. The method verifies the
 request before it looks for the extension.
 
 ```rust
+# use saml_rs::{
+#     EntityId, FormField, IdentityProvider, LogoutRequest, LogoutResponse, NameId, Outbound, Received,
+#     SamlValidationContext, SessionIndex, SpDescriptor, Status,
+# };
+# type SamlError = saml_rs::SamlError;
+# struct HttpResponse;
+# struct Outcome;
+# fn logout_status_for(request: &Received<LogoutRequest>) -> Result<Status, SamlError> { unimplemented!() }
+# fn end_sessions(requester: &EntityId, name_id: Option<&NameId>, session_indexes: &[SessionIndex]) -> Outcome {
+#     unimplemented!()
+# }
+# fn render_logout_result(outcome: Outcome) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn render_logout_failure(error: SamlError) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn send_post(outbound: Outbound<LogoutResponse>) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn answer(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     request_fields: Vec<FormField>,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<HttpResponse, SamlError> {
 use saml_rs::{IdpLogoutAction, Inbound, RespondSlo, SamlError};
 
 match idp.receive_slo_with_async(&sp, Inbound::post(request_fields), validation) {
@@ -146,6 +207,7 @@ match idp.receive_slo_with_async(&sp, Inbound::post(request_fields), validation)
     }
     Err(error) => render_logout_failure(error),
 }
+# }
 ```
 
 In the local branch, look up sessions associated with the requesting SP and
@@ -165,6 +227,17 @@ Both roles verify the sender's signature before accepting a browser logout reque
 `StartSlo::soap()` and `RespondSlo::soap()` run the same calls as one back-channel SOAP exchange. Your HTTP client sends the request, and saml-rs reads the reply. The peer that answers publishes `SloEndpoint::soap(...)`. The peer that asks needs no SOAP endpoint of its own to read the reply. saml-rs signs every SOAP logout message it writes, and none carries `RelayState`. `Inbound::soap(body, channel)` reads a received envelope. With `SoapChannel::unattested()`, the message must be signed. When your server or client authenticated the peer with mutual TLS, pass a `SoapChannel` that says so; an unsigned message is then accepted, and a present signature is still checked.
 
 ```rust
+# use saml_rs::{
+#     IdpDescriptor, Inbound, LogoutSubject, SamlError, SamlValidationContext, ServiceProvider, SoapChannel,
+#     StartSlo,
+# };
+# fn post_soap(endpoint: &str, envelope: &str) -> Result<String, SamlError> { unimplemented!() }
+# fn log_out(
+#     sp: ServiceProvider,
+#     idp: IdpDescriptor,
+#     subject: LogoutSubject,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<(), SamlError> {
 let logout = sp.start_slo(&idp, subject, StartSlo::soap())?;
 let request = logout.outbound.soap_request()?;
 let reply_body = post_soap(request.endpoint().as_str(), request.envelope())?;
@@ -174,6 +247,7 @@ let completed = sp.finish_slo(
     Inbound::soap(reply_body, SoapChannel::unattested()),
     validation,
 )?;
+# Ok(()) }
 ```
 
 A responder that cannot process the request answers with HTTP 500 and a SOAP fault. Check the HTTP status before you call `finish_slo`, which reads only a `LogoutResponse`.
@@ -181,6 +255,12 @@ A responder that cannot process the request answers with HTTP 500 and a SOAP fau
 The receiving side reads the posted body and returns the response envelope as the HTTP 200 body. A `LogoutResponse` with an error status, including the refusal of an authenticated request with a newer SAML version, a missing or malformed `Version`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not UTC or has passed, not exactly one principal identifier, a `SessionIndex` that is empty or has only XML whitespace, a malformed `EncryptedID` or decrypted identifier when the receiver has a decryption key, or no `ID` that is an `xs:NCName`, also goes back as HTTP 200. So does the refusal of a request whose signature does not verify, when the `SoapChannel` attests mutual authentication and integrity. Any other error leaves no SAML response to send, whether `receive_slo` or `respond_slo` returned it. Answer it with HTTP 500 and a `SoapFault`. Use the `fault` code of a `SamlError::SoapEnvelope`. For another error, use `SoapFaultCode::Client` only when you know the request must change, such as a missing signature, and `SoapFaultCode::Server` otherwise:
 
 ```rust
+# use saml_rs::{
+#     IdentityProvider, Inbound, LogoutRequest, Received, RespondSlo, SamlError, SamlValidationContext,
+#     SoapChannel, SoapFault, SoapFaultCode, SpDescriptor, Status,
+# };
+# fn logout_status_for(request: &Received<LogoutRequest>) -> Result<Status, SamlError> { unimplemented!() }
+# fn answer(idp: IdentityProvider, sp: SpDescriptor, body: String, validation: SamlValidationContext<'_>) {
 fn logout_reply(
 	idp: &IdentityProvider,
 	sp: &SpDescriptor,
@@ -211,6 +291,7 @@ let (http_status, reply_body) = match logout_reply(&idp, &sp, body, validation) 
 		(500, SoapFault::new(fault).envelope().to_owned())
 	}
 };
+# }
 ```
 
 When `logout_status_for` cannot tell which sessions ended, the example reports `Status::responder()` instead of failing the exchange.

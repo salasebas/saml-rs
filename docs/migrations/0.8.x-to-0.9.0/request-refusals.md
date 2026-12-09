@@ -42,14 +42,16 @@ response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `r
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
 
-```rust
+```rust,ignore
 // Before: the request was rejected, and nothing answered the peer.
 match sp.receive_slo(&idp, inbound, validation) {
     Ok(request) => end_sessions_and_respond(request),
     Err(SamlError::ProtocolProfile(message)) => render_logout_error(&message),
     Err(error) => render_logout_error(&error.to_string()),
 }
+```
 
+```rust,ignore
 // After: an authenticated malformed request carries a LogoutResponse to send.
 match sp.receive_slo(&idp, inbound, validation) {
     Ok(request) => end_sessions_and_respond(request),
@@ -79,7 +81,7 @@ match sp.receive_slo(&idp, inbound, validation) {
   with `RequestDenied`. In 0.8, `receive_slo` returned the signature error.
   `refusal.signature_error()` now says why the signature did not verify.
 
-```rust
+```rust,ignore
 // Before: an expired request or a SOAP request with a broken signature
 // returned an error, and nothing answered the peer.
 match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), validation) {
@@ -91,7 +93,9 @@ match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), valid
     }
     Err(_) => http_500_soap_fault(),
 }
+```
 
+```rust,ignore
 // After: both carry a LogoutResponse to send as the HTTP 200 SOAP reply.
 match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
     Ok(request) => end_sessions_and_respond(request),

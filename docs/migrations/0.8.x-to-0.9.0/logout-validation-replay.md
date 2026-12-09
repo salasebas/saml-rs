@@ -43,15 +43,16 @@ let validation = SamlValidationContext::new(now, replay)
 After the upgrade, pass `RequestAgePolicy` to both.
 
 ```rust
-# use std::time::{Duration, SystemTime};
-# use saml_rs::{ReplayPolicy, RequestAgePolicy, SamlValidationContext};
-# fn configure(now: SystemTime, replay: ReplayPolicy<'_>, max_age: Duration) {
-let validation = SamlValidationContext::new(now, replay)
-	.with_authn_request_age(RequestAgePolicy::Bounded { max_age })
-	.with_manage_name_id_request_age(RequestAgePolicy::Disabled);
-let authn_age: RequestAgePolicy = validation.authn_request_age();
-let manage_name_id_age: RequestAgePolicy = validation.manage_name_id_request_age();
-# }
+use std::time::{Duration, SystemTime};
+use saml_rs::{ReplayPolicy, RequestAgePolicy, SamlValidationContext};
+
+fn configure(now: SystemTime, replay: ReplayPolicy<'_>, max_age: Duration) {
+	let validation = SamlValidationContext::new(now, replay)
+		.with_authn_request_age(RequestAgePolicy::Bounded { max_age })
+		.with_manage_name_id_request_age(RequestAgePolicy::Disabled);
+	let authn_age: RequestAgePolicy = validation.authn_request_age();
+	let manage_name_id_age: RequestAgePolicy = validation.manage_name_id_request_age();
+}
 ```
 
 Configure the settings independently. Both start disabled, and `Bounded`
@@ -106,12 +107,13 @@ Start with `LogoutSubject::new(name_id)`. Append one index with
 | `subject.session_index()` | `subject.session_indexes().first()` |
 
 ```rust
-# use saml_rs::{LogoutSubject, NameId, SessionIndex};
-# fn subject(name_id: NameId, index: SessionIndex, indexes: Vec<SessionIndex>) -> LogoutSubject {
-LogoutSubject::new(name_id)
-	.with_session_index(index)
-	.with_session_indexes(indexes)
-# }
+use saml_rs::{LogoutSubject, NameId, SessionIndex};
+
+fn subject(name_id: NameId, index: SessionIndex, indexes: Vec<SessionIndex>) -> LogoutSubject {
+	LogoutSubject::new(name_id)
+		.with_session_index(index)
+		.with_session_indexes(indexes)
+}
 ```
 
 The plural method accepts any `IntoIterator<Item = SessionIndex>`. Both
@@ -145,15 +147,22 @@ let top_level_uri = completed.status().ok_or("missing status")?;
 After the upgrade, read the fields from the completion returned by `finish_slo`.
 
 ```rust
-# use saml_rs::{IdpDescriptor, Inbound, LogoutResponse, PendingLogoutRequest, SamlError, SamlValidationContext, ServiceProvider};
-# fn finish(sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingLogoutRequest,
-#     input: Inbound<LogoutResponse>, validation: SamlValidationContext<'_>) -> Result<(), SamlError> {
-let completed = sp.finish_slo(idp, pending, input, validation)?;
-let response = completed.response();
-let status = response.status();
-let top_level_uri = status.top_level().as_uri();
-let subordinate = status.subordinate();
-# Ok(()) }
+use saml_rs::{IdpDescriptor, Inbound, LogoutResponse, PendingLogoutRequest, SamlError, SamlValidationContext, ServiceProvider};
+
+fn finish(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    pending: &PendingLogoutRequest,
+    input: Inbound<LogoutResponse>,
+    validation: SamlValidationContext<'_>,
+) -> Result<(), SamlError> {
+    let completed = sp.finish_slo(idp, pending, input, validation)?;
+    let response = completed.response();
+    let status = response.status();
+    let top_level_uri = status.top_level().as_uri();
+    let subordinate = status.subordinate();
+    Ok(())
+}
 ```
 
 `peer_entity_id()` reads the response issuer. `LogoutCompleted` no longer
@@ -168,11 +177,12 @@ that receives an HTTP-POST response, including the outstanding-logout variants.
 With `ReplayPolicy::NoCache`, these calls now return `SamlError::ReplayCacheRequired`.
 
 ```rust
-# use saml_rs::{ReplayCache, ReplayPolicy, SamlValidationContext};
-# use std::time::SystemTime;
-# fn receive(now: SystemTime, cache: &mut dyn ReplayCache) {
-let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(cache));
-# }
+use saml_rs::{ReplayCache, ReplayPolicy, SamlValidationContext};
+use std::time::SystemTime;
+
+fn receive(now: SystemTime, cache: &mut dyn ReplayCache) {
+    let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(cache));
+}
 ```
 
 Keep the cache across requests. For multiple nodes or protection across
@@ -221,12 +231,13 @@ let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut
 After the upgrade, pass the handle directly.
 
 ```rust
-# use std::{sync::{Arc, Mutex}, time::SystemTime};
-# use saml_rs::{InMemoryReplayCache, ReplayPolicy, SamlValidationContext};
-# fn configure(now: SystemTime, cache: &Arc<Mutex<InMemoryReplayCache>>) {
-let mut handle = Arc::clone(cache);
-let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut handle));
-# }
+use std::{sync::{Arc, Mutex}, time::SystemTime};
+use saml_rs::{InMemoryReplayCache, ReplayPolicy, SamlValidationContext};
+
+fn configure(now: SystemTime, cache: &Arc<Mutex<InMemoryReplayCache>>) {
+    let mut handle = Arc::clone(cache);
+    let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut handle));
+}
 ```
 
 `InMemoryReplayCache`, `ReplayPolicy`, and `SamlValidationContext` now

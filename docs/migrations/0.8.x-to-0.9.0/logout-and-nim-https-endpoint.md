@@ -58,5 +58,14 @@ returns `SamlError::ProtocolProfile` when no endpoint for the binding is
 SOAP, `require_https()` has no effect.
 
 ```rust
-let started = sp.start_slo(&idp, subject, StartSlo::redirect().require_https())?;
+use saml_rs::{IdpDescriptor, LogoutSubject, ServiceProvider, StartSlo};
+
+fn run(
+    sp: ServiceProvider,
+    idp: IdpDescriptor,
+    subject: LogoutSubject,
+) -> Result<(), saml_rs::SamlError> {
+    let started = sp.start_slo(&idp, subject, StartSlo::redirect().require_https())?;
+    Ok(())
+}
 ```

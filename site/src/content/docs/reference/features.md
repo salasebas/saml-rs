@@ -47,10 +47,22 @@ cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main -
 ```
 
 ```rust
+# use saml_rs::PendingAuthnRequest;
+# trait SessionStore {
+#     fn set(&mut self, key: &str, value: String) -> std::io::Result<()>;
+#     fn get(&self, key: &str) -> std::io::Result<String>;
+# }
+# #[cfg(feature = "serde")]
+# fn keep(
+#     store: &mut dyn SessionStore,
+#     key: &str,
+#     started: saml_rs::Started<saml_rs::AuthnRequest>,
+# ) -> Result<(), Box<dyn std::error::Error>> {
 store.set(key, serde_json::to_string(&started.pending.snapshot())?)?;
 
 let stored = store.get(key)?;
 let pending = PendingAuthnRequest::from_snapshot(serde_json::from_str(&stored)?)?;
+# Ok(()) }
 ```
 
 `store`, `key`, and `started` come from your application. The block is the shape of the calls, not a file that compiles alone. Deserializing checks only the shape of the data. `from_snapshot` checks the values, as it does for a snapshot built with `new`.

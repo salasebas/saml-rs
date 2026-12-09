@@ -24,11 +24,13 @@ let expires_at = match session.authn_session().not_on_or_after() {
 
 After the upgrade, with `local_deadline` as a `SystemTime`:
 
-```rust,ignore
-let expires_at = match session.session_not_on_or_after() {
-	Some(bound) => local_deadline.min(bound),
-	None => local_deadline,
-};
+```rust
+fn run(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
+	let expires_at = match session.session_not_on_or_after() {
+		Some(bound) => local_deadline.min(bound),
+		None => local_deadline,
+	};
+}
 ```
 
 To read the text that the identity provider sent, use

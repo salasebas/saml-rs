@@ -26,6 +26,13 @@ test('Next describes the API and installation from main', async () => {
 	assert.ok((await page('next/guides/upgrade/')).includes('/tree/main/docs/migrations/0.8.x-to-0.9.0'));
 });
 
+test('Next guides show no rustdoc setup lines', async () => {
+	const code = await excerpt('next/guides/service-provider-sso/');
+	assert.match(code, /ServiceProvider::new\(/);
+	assert.ok(!code.includes('# use '), 'A hidden import is rendered');
+	assert.ok(!code.includes('# Ok(()) }'), 'A hidden function end is rendered');
+});
+
 test('home and guide links stay in their version', async () => {
 	const guide = 'guides/service-provider-sso/';
 	const record = 'reference/conformance/identifiers/';

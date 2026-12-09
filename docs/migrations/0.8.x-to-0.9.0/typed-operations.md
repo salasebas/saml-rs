@@ -64,12 +64,17 @@ Issue a failure response when the request cannot be satisfied. Use the session
 from SSO to start logout and publish HTTPS endpoints for browser logout.
 
 ```rust
-# use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
-# fn start(sp: &ServiceProvider, idp: &IdpDescriptor, session: &SsoSession) -> Result<(), Box<dyn std::error::Error>> {
-let subject = session.logout_subject().ok_or("missing logout subject")?;
-let started = sp.start_slo(idp, subject, StartSlo::post())?;
-# let _ = started;
-# Ok(()) }
+use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
+
+fn start(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    session: &SsoSession,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let subject = session.logout_subject().ok_or("missing logout subject")?;
+    let started = sp.start_slo(idp, subject, StartSlo::post())?;
+    Ok(())
+}
 ```
 
 ## Build name identifier management options with `new`
@@ -90,22 +95,31 @@ chooses the binding: `start_name_id_management` sends over SOAP, and
 
 **Upgrade:** replace `::redirect()` with `::new()`.
 
+Before:
+
 ```rust,ignore
-// Before
 let started = sp.start_name_id_management_redirect(
 	&idp,
 	&name_id,
 	&NameIdChange::NewId("alias-42".into()),
 	StartNameIdManagement::redirect(),
 )?;
+```
 
-// After
-let started = sp.start_name_id_management_redirect(
-	&idp,
-	&name_id,
-	&NameIdChange::NewId("alias-42".into()),
-	StartNameIdManagement::new(),
-)?;
+After:
+
+```rust
+use saml_rs::{IdpDescriptor, NameId, NameIdChange, ServiceProvider, StartNameIdManagement};
+
+fn run(sp: ServiceProvider, idp: IdpDescriptor, name_id: NameId) -> Result<(), saml_rs::SamlError> {
+	let started = sp.start_name_id_management_redirect(
+		&idp,
+		&name_id,
+		&NameIdChange::NewId("alias-42".into()),
+		StartNameIdManagement::new(),
+	)?;
+	Ok(())
+}
 ```
 
 ## Pass `StartNameIdManagement` to `start_name_id_management`
@@ -132,8 +146,9 @@ covers the renamed return type of `receive_name_id_management`.
 
 **Upgrade:**
 
+Before:
+
 ```rust,ignore
-// Before
 let started = idp.start_name_id_management(
 	&sp,
 	&current,
@@ -141,16 +156,24 @@ let started = idp.start_name_id_management(
 	IdentifierEncryptionPolicy::EncryptIdentifiers,
 	SoapChannel::mutually_authenticated_confidential(),
 )?;
+```
 
-// After
-let started = idp.start_name_id_management(
-	&sp,
-	&current,
-	&NameIdChange::Terminate,
-	StartNameIdManagement::new()
-		.identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
-	SoapChannel::mutually_authenticated_confidential(),
-)?;
+After:
+
+```rust
+use saml_rs::{IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange, SoapChannel, SpDescriptor, StartNameIdManagement};
+
+fn run(idp: IdentityProvider, sp: SpDescriptor, current: NameId) -> Result<(), saml_rs::SamlError> {
+	let started = idp.start_name_id_management(
+		&sp,
+		&current,
+		&NameIdChange::Terminate,
+		StartNameIdManagement::new()
+			.identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
+		SoapChannel::mutually_authenticated_confidential(),
+	)?;
+	Ok(())
+}
 ```
 
 ## Pass the response status to `respond_slo` and `respond_name_id_management_redirect`
@@ -187,26 +210,52 @@ set no status, pass the status that reports what happened.
 
 A logout answered without a status:
 
-```rust,ignore
-// Before
-let response = idp.respond_slo(&sp, &request, RespondSlo::post())?;
+Before:
 
-// After
-let response = idp.respond_slo(&sp, &request, &Status::success(), RespondSlo::post())?;
+```rust,ignore
+let response = idp.respond_slo(&sp, &request, RespondSlo::post())?;
+```
+
+After:
+
+```rust
+use saml_rs::{IdentityProvider, LogoutRequest, Received, RespondSlo, SpDescriptor, Status};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    request: Received<LogoutRequest>,
+) -> Result<(), saml_rs::SamlError> {
+    let response = idp.respond_slo(&sp, &request, &Status::success(), RespondSlo::post())?;
+    Ok(())
+}
 ```
 
 A logout answered with an error status:
 
+Before:
+
 ```rust,ignore
-// Before
 let response = sp.respond_slo(
 	&idp,
 	&request,
 	RespondSlo::redirect().status(Status::responder()),
 )?;
+```
 
-// After
-let response = sp.respond_slo(&idp, &request, &Status::responder(), RespondSlo::redirect())?;
+After:
+
+```rust
+use saml_rs::{IdpDescriptor, LogoutRequest, Received, RespondSlo, ServiceProvider, Status};
+
+fn run(
+    sp: ServiceProvider,
+    idp: IdpDescriptor,
+    request: Received<LogoutRequest>,
+) -> Result<(), saml_rs::SamlError> {
+    let response = sp.respond_slo(&idp, &request, &Status::responder(), RespondSlo::redirect())?;
+    Ok(())
+}
 ```
 
 Name identifier management over HTTP-Redirect. The 0.8 options were built
@@ -215,15 +264,19 @@ with `RespondNameIdManagement::redirect()`, which is now
 [Build name identifier management options with `new`](#build-name-identifier-management-options-with-new)
 shows:
 
+Before:
+
 ```rust,ignore
-// Before
 let response = sp.respond_name_id_management_redirect(
 	&idp,
 	&request,
 	RespondNameIdManagement::redirect(),
 )?;
+```
 
-// After
+After:
+
+```rust,ignore
 let status = if !recognizes(request.message().name_id()) {
 	Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal())
 } else if apply(request.message().change()).is_ok() {
@@ -272,16 +325,25 @@ options and returns the same errors. You still write the cookie.
 
 **Upgrade:** rename the call.
 
+Before:
+
 ```rust,ignore
-// Before
 let cookie = idp.remember_identity_provider(RememberIdentityProvider::new(
 	"example.org",
 	CommonDomainCookieLifetime::Session,
 ))?;
+```
 
-// After
-let cookie = idp.common_domain_cookie(RememberIdentityProvider::new(
-	"example.org",
-	CommonDomainCookieLifetime::Session,
-))?;
+After:
+
+```rust
+use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider};
+
+fn run(idp: IdentityProvider) -> Result<(), saml_rs::SamlError> {
+	let cookie = idp.common_domain_cookie(RememberIdentityProvider::new(
+		"example.org",
+		CommonDomainCookieLifetime::Session,
+	))?;
+	Ok(())
+}
 ```

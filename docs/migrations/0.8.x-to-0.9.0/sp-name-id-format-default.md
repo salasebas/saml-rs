@@ -48,7 +48,7 @@ that import it.
 
 Check which format the identity provider issues before relying on it:
 
-```rust
+```rust,ignore
 let session = sp.finish_sso(&idp, &pending, Inbound::post(form_fields), validation)?;
 if let Some(name_id) = session.name_id() {
     match name_id.format() {

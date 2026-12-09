@@ -16,13 +16,13 @@ application needs a `NameID`.
 
 Before:
 
-```rust
+```rust,ignore
 let name_id = session.name_id().value();
 ```
 
 After:
 
-```rust
+```rust,ignore
 let Some(name_id) = session.name_id() else {
     return Err(AppError::MissingNameId);
 };

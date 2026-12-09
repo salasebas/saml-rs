@@ -15,7 +15,7 @@ or `DigestAlgorithm::as_uri` directly.
 
 Before:
 
-```rust
+```rust,ignore
 use saml_rs::constants::{digest_for_signature, signature_algorithm};
 
 let digest = digest_for_signature(signature_algorithm::RSA_SHA256);

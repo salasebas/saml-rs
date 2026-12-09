@@ -29,20 +29,29 @@ describes.
 **Upgrade:** move the first `acs_endpoint` or `sso_endpoint` argument into
 `builder`:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let sp = SpConfig::builder(EntityId::try_new("https://sp.example.com/metadata")?)
     .acs_endpoint(AcsEndpoint::post("https://sp.example.com/acs")?.mark_default())
     .acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/acs/artifact")?)
     .build()?;
+```
 
-// Now
-let sp = SpConfig::builder(
-    EntityId::try_new("https://sp.example.com/metadata")?,
-    AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
-)
-.acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/acs/artifact")?)
-.build()?;
+After:
+
+```rust
+use saml_rs::{AcsEndpoint, EntityId, SpConfig};
+
+fn run() -> Result<(), saml_rs::SamlError> {
+    let sp = SpConfig::builder(
+        EntityId::try_new("https://sp.example.com/metadata")?,
+        AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
+    )
+    .acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/acs/artifact")?)
+    .build()?;
+    Ok(())
+}
 ```
 
 Remove the `MissingMetadata` arms that handled a missing endpoint from
@@ -68,12 +77,20 @@ shows.
 `ServiceProvider::new` and `IdentityProvider::new` without the `?`, or the
 error handling, that followed `Saml::sp` and `Saml::idp`:
 
-```rust
-// Before
-let sp = Saml::sp(config)?;
+Before:
 
-// Now
-let sp = ServiceProvider::new(config);
+```rust,ignore
+let sp = Saml::sp(config)?;
+```
+
+After:
+
+```rust
+use saml_rs::{ServiceProvider, SpConfig};
+
+fn run(config: SpConfig) {
+    let sp = ServiceProvider::new(config);
+}
 ```
 
 A function that returned `Saml::sp(..)` as its `Result` wraps
@@ -97,16 +114,25 @@ not implement SOAP name identifier management for a service provider.
 
 **Upgrade:** rename the call and pass the URL:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let builder = builder.manage_name_id_service(ManageNameIdService::redirect(
     EndpointUrl::try_new("https://sp.example.com/nameid")?,
 ));
+```
 
-// Now
-let builder = builder.manage_name_id_redirect_service(EndpointUrl::try_new(
-    "https://sp.example.com/nameid",
-)?);
+After:
+
+```rust
+use saml_rs::{EndpointUrl, SpConfigBuilder};
+
+fn run(builder: SpConfigBuilder) -> Result<(), saml_rs::SamlError> {
+    let builder = builder.manage_name_id_redirect_service(EndpointUrl::try_new(
+        "https://sp.example.com/nameid",
+    )?);
+    Ok(())
+}
 ```
 
 ## Remove `elements_order` from typed builders
@@ -134,7 +160,7 @@ schema accepts the new order. With the OneLogin order, which put
 `NameIDFormat` before `SingleLogoutService`, the metadata now lists
 `SingleLogoutService` first:
 
-```rust
+```rust,ignore
 // Before
 let builder = builder.elements_order(
     elements_order::ONELOGIN.iter().map(|name| name.to_string()).collect(),
@@ -258,9 +284,12 @@ The HMAC secret alone is enough to build.
 identity provider verifies with the same secret:
 
 ```rust
-use saml_rs::HmacSecret;
+use saml_rs::{Credentials, HmacSecret, SamlError};
 
-let credentials = credentials.with_hmac_secret(HmacSecret::try_new(shared_secret)?);
+fn run(credentials: Credentials, shared_secret: Vec<u8>) -> Result<(), SamlError> {
+    let credentials = credentials.with_hmac_secret(HmacSecret::try_new(shared_secret)?);
+    Ok(())
+}
 ```
 
 If the service provider signs with its signing key, select a method of that
@@ -299,8 +328,9 @@ shows.
 table names, and assign each field you set. Assign a nested field through its
 parent:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let validation = SpValidationPolicy {
     assertions: AssertionSignaturePolicy::RequireSigned,
     ..SpValidationPolicy::default()
@@ -316,8 +346,12 @@ let contact = ContactPerson {
     email_addresses: vec!["mailto:ops@example.com".into()],
     ..ContactPerson::new(ContactType::Technical)
 };
+```
 
-// Now
+After:
+
+```rust
+use saml_rs::{AssertionSignaturePolicy, ContactPerson, ContactType, SpValidationPolicy, XmlPolicy};
 let mut validation = SpValidationPolicy::default();
 validation.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
 let mut xml = XmlPolicy::default();
@@ -352,12 +386,21 @@ a field, such as `started.pending`, does not change.
 **Upgrade:** end the pattern with `..`. Keep the started flow an operation
 returned, and move its fields out where you need them:
 
-```rust
-// Before
-let Started { pending, outbound } = sp.start_sso(&idp, StartSso::redirect())?;
+Before:
 
-// Now
-let Started { pending, outbound, .. } = sp.start_sso(&idp, StartSso::redirect())?;
+```rust,ignore
+let Started { pending, outbound } = sp.start_sso(&idp, StartSso::redirect())?;
+```
+
+After:
+
+```rust
+use saml_rs::{IdpDescriptor, ServiceProvider, StartSso, Started};
+
+fn run(sp: ServiceProvider, idp: IdpDescriptor) -> Result<(), saml_rs::SamlError> {
+    let Started { pending, outbound, .. } = sp.start_sso(&idp, StartSso::redirect())?;
+    Ok(())
+}
 ```
 
 ## Add a wildcard arm to a `match` on a policy enum
@@ -381,19 +424,27 @@ does not change.
 **Upgrade:** add a `_` arm after the variants you handle, and decide what your
 code does with a variant it does not know:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let label = match validation.assertions {
     AssertionSignaturePolicy::RequireSigned => "signed",
     AssertionSignaturePolicy::AllowUnsignedForCompatibility => "unsigned allowed",
 };
+```
 
-// Now
-let label = match validation.assertion_signatures {
-    AssertionSignaturePolicy::RequireSigned => "signed",
-    AssertionSignaturePolicy::AllowUnsigned => "unsigned allowed",
-    _ => "other",
-};
+After:
+
+```rust
+use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
+
+fn run(validation: SpValidationPolicy) {
+    let label = match validation.assertion_signatures {
+        AssertionSignaturePolicy::RequireSigned => "signed",
+        AssertionSignaturePolicy::AllowUnsigned => "unsigned allowed",
+        _ => "other",
+    };
+}
 ```
 
 [Rename the relaxed policy and algorithm variants](compile-errors.md#116-rename-the-relaxed-policy-and-algorithm-variants)
@@ -424,13 +475,18 @@ The RSA-v1.5 opt-in is the `rsa15_key_transport` field, a
 
 **Upgrade:** assign the fields you select:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let encryption = XmlEncryptionPolicy::encrypt_assertions()
     .with_max_decryption_work(64)
     .with_rsa15_key_transport_decryption_allowed();
+```
 
-// Now
+After:
+
+```rust
+use saml_rs::{AssertionEncryptionPolicy, Rsa15KeyTransportPolicy, XmlEncryptionPolicy};
 let mut encryption = XmlEncryptionPolicy::default();
 encryption.assertions = AssertionEncryptionPolicy::EncryptAssertions;
 encryption.rsa15_key_transport = Rsa15KeyTransportPolicy::AllowDecryption;
@@ -477,6 +533,7 @@ assertion without `<AudienceRestriction>`, which the recommended
 **Upgrade:** rename each use:
 
 ```rust
+use saml_rs::{AudienceValidationPolicy, SpValidationPolicy};
 let mut validation = SpValidationPolicy::default();
 // Before: AudienceValidationPolicy::Validate
 validation.audience = AudienceValidationPolicy::RequireRestriction;
@@ -496,8 +553,9 @@ one, and the pending request records what was sent.
 
 **Upgrade:** pass the value on each request that needs it:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let sp = Saml::sp(
     SpConfig::builder(entity_id)
         .acs_endpoint(acs)
@@ -508,13 +566,25 @@ let sp = Saml::sp(
         .build()?,
 )?;
 let started = sp.start_sso(&idp, StartSso::redirect())?;
+```
 
-// Now
-let sp = ServiceProvider::new(SpConfig::builder(entity_id, acs).build()?);
-let started = sp.start_sso(
-    &idp,
-    StartSso::redirect().relay_state(RelayState::try_new("/home")?),
-)?;
+After:
+
+```rust
+use saml_rs::{AcsEndpoint, EntityId, IdpDescriptor, RelayState, ServiceProvider, SpConfig, StartSso};
+
+fn run(
+    entity_id: EntityId,
+    acs: AcsEndpoint,
+    idp: IdpDescriptor,
+) -> Result<(), saml_rs::SamlError> {
+    let sp = ServiceProvider::new(SpConfig::builder(entity_id, acs).build()?);
+    let started = sp.start_sso(
+        &idp,
+        StartSso::redirect().relay_state(RelayState::try_new("/home")?),
+    )?;
+    Ok(())
+}
 ```
 
 ## Set the EncryptedAssertion prefix with the assertion prefix
@@ -566,10 +636,13 @@ namespace that SAML does not define; see
 ```rust
 use saml_rs::{ExtensionElement, StartSso};
 
-let extension = ExtensionElement::from_xml(
-    r#"<app:Context xmlns:app="urn:example:app">employee</app:Context>"#,
-)?;
-let options = StartSso::post().extension(extension);
+fn run() -> Result<(), saml_rs::SamlError> {
+    let extension = ExtensionElement::from_xml(
+        r#"<app:Context xmlns:app="urn:example:app">employee</app:Context>"#,
+    )?;
+    let options = StartSso::post().extension(extension);
+    Ok(())
+}
 ```
 
 The built-in renderer writes failure responses from `SsoOutcome::Failure`.
@@ -633,9 +706,22 @@ principal and session indexes in the subject. An identity provider that
 used a standard response template passes the actual logout outcome to
 `respond_slo`.
 
-```rust,ignore
-let started = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
-let response = idp.respond_slo(&sp_descriptor, &received, &status, RespondSlo::post())?;
+```rust
+use saml_rs::{IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Received, RespondSlo, ServiceProvider, SpDescriptor, StartSlo, Status};
+
+fn run(
+    sp: ServiceProvider,
+    idp_descriptor: IdpDescriptor,
+    subject: LogoutSubject,
+    idp: IdentityProvider,
+    sp_descriptor: SpDescriptor,
+    received: Received<LogoutRequest>,
+    status: Status,
+) -> Result<(), saml_rs::SamlError> {
+    let started = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
+    let response = idp.respond_slo(&sp_descriptor, &received, &status, RespondSlo::post())?;
+    Ok(())
+}
 ```
 
 Both roles write the issuer. Send requests and browser responses to the

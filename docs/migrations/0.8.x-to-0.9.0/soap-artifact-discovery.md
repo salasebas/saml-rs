@@ -122,16 +122,20 @@ one that carries an artifact, gets `Cache-Control: no-cache, no-store` and
 **Upgrade:** copy every header the slice holds onto the HTTP response, for
 every redirect and form you send, not only for an artifact.
 
+Before:
+
 ```rust,ignore
-// Before
 let response = Response::builder()
 	.status(StatusCode::SEE_OTHER)
 	.header("Location", outbound.redirect_url()?)
 	.header("Cache-Control", ArtifactDelivery::CACHE_CONTROL)
 	.header("Pragma", ArtifactDelivery::PRAGMA)
 	.body(Body::empty())?;
+```
 
-// After
+After:
+
+```rust,ignore
 let mut response = Response::builder()
 	.status(StatusCode::SEE_OTHER)
 	.header("Location", outbound.redirect_url()?);
@@ -195,13 +199,27 @@ provides the authentication and integrity. Malformed XML returns
 
 **Upgrade:**
 
+Before:
+
 ```rust,ignore
-// Before
 let message = IssuedMessage::protocol(logout_request_xml)?;
 let artifact = idp.issue_artifact(&sp, message, 0, &mut issued)?;
+```
 
-// After
-let artifact = idp.issue_artifact(&sp, &logout_request_xml, 0, &mut issued)?;
+After:
+
+```rust
+use saml_rs::{ArtifactStore, IdentityProvider, SpDescriptor};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    logout_request_xml: String,
+    mut issued: impl ArtifactStore,
+) -> Result<(), saml_rs::SamlError> {
+    let artifact = idp.issue_artifact(&sp, &logout_request_xml, 0, &mut issued)?;
+    Ok(())
+}
 ```
 
 To answer an `AuthnRequest` with an artifact, keep using
@@ -287,28 +305,28 @@ let resolution = sp.resolve_artifact(
 ```
 
 ```rust
-# use std::time::{Duration, SystemTime};
-# use saml_rs::{
-# 	DeliveredArtifact, IdpDescriptor, InMemoryReplayCache, ReplayPolicy, SamlError,
-# 	SamlValidationContext, ServiceProvider, SoapChannel,
-# };
-# fn resolve(
-# 	sp: &ServiceProvider,
-# 	idp: &IdpDescriptor,
-# 	delivered: &DeliveredArtifact,
-# 	replay_cache: &mut InMemoryReplayCache,
-# ) -> Result<(), SamlError> {
-let channel = SoapChannel::mutually_authenticated_confidential();
-let resolution = sp.resolve_artifact(
-	idp,
-	delivered.artifact(),
-	channel,
-	SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache))
-		.with_replay_retention(Duration::from_secs(10 * 60)),
-)?;
-# let _ = resolution;
-# Ok(())
-# }
+use std::time::{Duration, SystemTime};
+use saml_rs::{
+	DeliveredArtifact, IdpDescriptor, InMemoryReplayCache, ReplayPolicy, SamlError,
+	SamlValidationContext, ServiceProvider, SoapChannel,
+};
+
+fn resolve(
+	sp: &ServiceProvider,
+	idp: &IdpDescriptor,
+	delivered: &DeliveredArtifact,
+	replay_cache: &mut InMemoryReplayCache,
+) -> Result<(), SamlError> {
+	let channel = SoapChannel::mutually_authenticated_confidential();
+	let resolution = sp.resolve_artifact(
+		idp,
+		delivered.artifact(),
+		channel,
+		SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache))
+			.with_replay_retention(Duration::from_secs(10 * 60)),
+	)?;
+	Ok(())
+}
 ```
 
 Choose a retention longer than the lifetime the identity provider gives its
@@ -339,14 +357,18 @@ same values.
 values, and always mark the cookie `Secure`. `set_cookie_header()` already
 writes all three.
 
+Before:
+
 ```rust,ignore
-// Before
 let cookie = Cookie::build((common_domain_cookie.name(), common_domain_cookie.value()))
 	.path(common_domain_cookie.path())
 	.domain(common_domain_cookie.domain())
 	.secure(common_domain_cookie.secure());
+```
 
-// After
+After:
+
+```rust,ignore
 let cookie = Cookie::build((CommonDomainCookie::NAME, common_domain_cookie.value()))
 	.path(CommonDomainCookie::PATH)
 	.domain(common_domain_cookie.domain())

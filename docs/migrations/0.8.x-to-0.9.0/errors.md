@@ -486,6 +486,4 @@ are exported next to `SamlError`. The `saml_rs::error` paths still work.
 
 ```rust
 use saml_rs::{ResourceLimit, SamlError, SignatureVerificationReason, TimeWindowField};
-# let _ = (ResourceLimit::XmlBytes, SignatureVerificationReason::XmlSignature, TimeWindowField::Conditions);
-# let _: Option<SamlError> = None;
 ```

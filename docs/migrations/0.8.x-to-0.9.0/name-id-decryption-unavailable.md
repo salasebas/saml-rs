@@ -25,7 +25,7 @@ Send `refused.response()` as for the other refusals.
 
 If your code matches the reason, add the new variant. 0.8:
 
-```rust
+```rust,ignore
 match refused.reason() {
     NameIdManagementRefusal::UndecryptableIdentifier
     | NameIdManagementRefusal::UndecryptableNewIdentifier => {
@@ -38,15 +38,19 @@ match refused.reason() {
 0.9:
 
 ```rust
-match refused.reason() {
-    NameIdManagementRefusal::UndecryptableIdentifier
-    | NameIdManagementRefusal::UndecryptableNewIdentifier => {
-        log::warn!("undecryptable identifier: {:?}", refused.decryption_error());
+use saml_rs::{NameIdManagementRefusal, RefusedNameIdManagement};
+
+fn run(refused: &RefusedNameIdManagement) {
+    match refused.reason() {
+        NameIdManagementRefusal::UndecryptableIdentifier
+        | NameIdManagementRefusal::UndecryptableNewIdentifier => {
+            log::warn!("undecryptable identifier: {:?}", refused.decryption_error());
+        }
+        NameIdManagementRefusal::DecryptionUnavailable => {
+            log::error!("enable a crypto provider feature: {:?}", refused.decryption_error());
+        }
+        _ => {}
     }
-    NameIdManagementRefusal::DecryptionUnavailable => {
-        log::error!("enable a crypto provider feature: {:?}", refused.decryption_error());
-    }
-    _ => {}
 }
 ```
 

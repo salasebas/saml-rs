@@ -49,13 +49,13 @@ successful `Response` still returns `SamlError::InResponseToMismatch`.
 
 Before:
 
-```rust
+```rust,ignore
 Err(SamlError::InResponseToMismatch { expected: None, .. }) => reject_as_solicited(),
 ```
 
 After:
 
-```rust
+```rust,ignore
 Err(SamlError::InResponseToMismatch { expected: None, .. })
 | Err(SamlError::SubjectConfirmationInvalid {
     reason: SubjectConfirmationReason::InResponseToMismatch,
