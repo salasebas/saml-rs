@@ -74,3 +74,10 @@ empty value. Before the upgrade, the message was inflated as DEFLATE. A
 repeated `SAMLEncoding` returns `SamlError::DuplicateBindingParameter`. These
 operations read `SAMLEncoding` before the other parameters, so an unsupported
 encoding is reported before a non-UTF-8 `SAMLRequest`.
+
+A query with `SigAlg` and without `Signature` is now unsigned. An operation
+that requires a signature, such as `receive_slo`, returns
+`SamlError::SignatureMissing`, and `IdentityProvider::receive_sso` applies its
+request signature policy. Before the upgrade, each returned
+`SamlError::Invalid`. A query with `Signature` and without `SigAlg` still
+returns `SamlError::Invalid`.

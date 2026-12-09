@@ -243,7 +243,8 @@ Code: `src/browser/input.rs`, `src/flow.rs`, `src/binding/deflate.rs`, `src/conf
 | --- | --- | --- | --- |
 | Reject a `SAMLEncoding` that names another encoding, an empty value included | saml-rs implements only DEFLATE, and inflating another encoding would misread the message. | Bindings §3.4.4 | Always |
 | Stop decoding when the base64-decoded or the inflated message exceeds the smaller of `XmlPolicy::redirect_inflate_max_bytes`, 1 MiB by default, and `XmlLimits::max_bytes` | The bound limits the memory and work that an unauthenticated message can cost. | Bindings §3.4.4.1 | `XmlPolicy::redirect_inflate_max_bytes`, `XmlLimits::max_bytes` |
-| Reject a query that carries only one of `SigAlg` and `Signature` | Either parameter shows that the sender signed the message, so reading it as unsigned would hide a removed or broken signature. | Bindings §3.4.4.1 | Always |
+| Reject a query that carries `Signature` without `SigAlg` | A signature that cannot be verified for lack of its algorithm must not be read as no signature. | Bindings §3.4.4.1 | Always |
+| Read a query that carries `SigAlg` without `Signature` as unsigned | Only `Signature` carries a signature, so a `SigAlg` alone leaves nothing to verify, as in OpenSAML Java 5.3.0 and C++ 3.3.2. An operation that requires a signature still rejects the message. | Bindings §3.4.4.1 | Always |
 
 
 ### Receiver: `Inbound::simple_sign`
