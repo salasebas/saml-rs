@@ -228,6 +228,47 @@ fn encrypted_id_carries_the_name_id_to_the_service_provider(
 }
 
 #[test]
+fn encrypted_id_of_a_blank_name_id_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let encryption = XmlEncryptionPolicy::encrypt_ids();
+    let sp = sp(encryption)?;
+    let idp = idp(encryption)?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let finish =
+        |value: &str| -> Result<Result<SsoSession, SamlError>, Box<dyn std::error::Error>> {
+            let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+            let received = idp.receive_sso(
+                &sp_descriptor,
+                BrowserInput::<AuthnRequest>::post(started.outbound.post_form()?.fields().to_vec()),
+                validation(),
+            )?;
+            let response = idp.respond_sso(
+                &sp_descriptor,
+                &received,
+                Subject::new(NameId::new(value, None), Vec::new()),
+                RespondSso::post(),
+            )?;
+            assert!(response_xml(&response)?.contains("<saml:EncryptedID>"));
+            Ok(sp.finish_sso(
+                &idp_descriptor,
+                &started.pending,
+                BrowserInput::<SsoResponse>::post(response.post_form()?.fields().to_vec()),
+                validation(),
+            ))
+        };
+
+    assert_eq!(finish("alice")??.name_id().value(), "alice");
+    let blank = finish(" \t\n")?;
+    assert!(
+        matches!(
+            &blank,
+            Err(SamlError::ProtocolProfile(message)) if message == "EncryptedID must carry one NameID"
+        ),
+        "{blank:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn encrypted_attribute_carries_each_attribute_to_the_service_provider(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let encryption = XmlEncryptionPolicy::encrypt_attributes();
