@@ -373,6 +373,7 @@
 
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), warn(clippy::wildcard_enum_match_arm))]
+#![cfg_attr(not(test), warn(clippy::disallowed_methods))]
 
 #[cfg(test)]
 extern crate self as saml_rs;

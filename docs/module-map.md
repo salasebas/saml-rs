@@ -28,6 +28,7 @@ This map lists the behaviour whose file name does not give it away.
 | Typed config to the internal `EntitySetting` | `src/config/entity_setting.rs` |
 | Typed config to the metadata generator input and the internal provider | `src/config/provider.rs` |
 | `EncryptedID` in the requested `Subject` of a received `AuthnRequest` | `src/api/requested_subject.rs` |
+| The only read of the system clock, and the random bytes of generated IDs and artifact handles | `src/entity.rs` |
 
 For new behaviour in a large module, prefer a focused file. Examples include
 `src/api/slo.rs`, `src/soap.rs`, `src/xml/dom.rs`, `src/idp.rs`,

@@ -86,6 +86,7 @@ invalid_codeblock_attributes = "deny"
 invalid_rust_codeblocks = "deny"
 
 [lints.clippy]
+disallowed_methods = "allow"
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 empty_docs = "warn"

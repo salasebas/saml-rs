@@ -32,6 +32,7 @@ tower = { version = "0.5", features = ["util"] }
 unsafe_code = "forbid"
 
 [lints.clippy]
+disallowed_methods = "allow"
 panic = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
