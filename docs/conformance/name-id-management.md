@@ -32,11 +32,13 @@ The statuses hold on builds with a crypto provider. On a build without one,
 `start_name_id_management_redirect` and `respond_name_id_management_redirect`
 return `SamlError::Unsupported`, and the HTTP-Redirect receive operations
 refuse every message, because the build neither signs nor verifies. Over
-SOAP, its identity provider still exchanges unsigned messages on the
-`SoapChannel` and returns an error for an identifier it would encrypt. With a
-decryption credential, it refuses a received encrypted identifier with
-`Responder`. It refuses a signed request with `Responder`, or with an error
-when the request declares a later major version.
+SOAP, its identity provider still exchanges unsigned messages on a
+`SoapChannel` that attests mutual authentication and integrity, and returns an
+error for an identifier it would encrypt. It returns an error on any other
+channel, because there each message must be signed. With a decryption
+credential, it refuses a received encrypted identifier with `Responder`. On a
+mutually authenticated channel, it refuses a signed request with `Responder`,
+or with an error when the request declares a later major version.
 
 ## Support
 
@@ -54,9 +56,10 @@ A status covers the role's part in the feature: sending, receiving, or both.
 | `ManageNameIDRequest` and `ManageNameIDResponse` over HTTP-POST | Profiles §4.5.3.1, §4.5.3.2, Bindings §3.5 | Not supported | Not supported |
 | `ManageNameIDRequest` and `ManageNameIDResponse` over HTTP-Artifact | Profiles §4.5.3.1, §4.5.3.2, Bindings §3.6 | Not supported | Not supported |
 | A signature on each HTTP-Redirect message sent, and its verification on a received one | Profiles §4.5.3.1, §4.5.3.2, Bindings §3.4.4.1 | [Partial](browser-bindings.md#detached-signatures) | [Partial](browser-bindings.md#detached-signatures) |
-| A signature on a SOAP message, sent | Core §3.6.1, §3.6.2, Profiles §4.5.4.1, §4.5.4.2 | Not supported | Not supported |
+| A signature on a SOAP message, sent | Core §3.6.1, §3.6.2, Profiles §4.5.4.1, §4.5.4.2 | Supported | Not supported |
 | A signature on a SOAP message, verified on receipt | Core §3.2.1, §3.2.2, Profiles §4.5.4.1, §4.5.4.2 | Supported | Not supported |
 | An unsigned SOAP message that the channel authenticates, sent and received | Profiles §4.5.3.1, §4.5.3.2, §4.5.4.1, §4.5.4.2 | Supported | Not supported |
+| A signature as the only authentication of a party, over a SOAP channel without mutual authentication | Profiles §4.5.3.1, §4.5.3.2, §4.5.4.1, §4.5.4.2 | Supported | Not supported |
 | `ManageNameIDService` endpoints of the peer's metadata, `ResponseLocation` included | Profiles §4.5.3.1, §4.5.3.2, §4.5.5, Metadata §2.4.2, E41 | Supported | Supported |
 
 [Metadata documents](metadata-and-replay.md#metadata-documents) has the
@@ -155,7 +158,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`
 | --- | --- | --- | --- |
 | Send the request over SOAP 1.1 | Optional | Profiles §4.5.3.1, Bindings §3.2.2 | `start_name_id_management` |
 | Set `Destination` to the `Location` of the service provider's first SOAP `ManageNameIDService` | Optional | Core §3.2.1 | Always |
-| Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate does not sign the request and sends it over a mutually authenticated, integrity-protected `SoapChannel` | Mandatory | Profiles §4.5.3.1, §4.5.4.1 | `SoapChannel` |
+| Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate sends the request unsigned on a `SoapChannel` that attests mutual authentication and integrity, and signs it on any other channel | Mandatory | Profiles §4.5.3.1, §4.5.4.1 | `SoapChannel` |
 
 <a id="http-redirect-managenameidrequest"></a>
 
@@ -176,8 +179,10 @@ Code: `src/api/name_id_management/redirect.rs`, `src/name_id_management/redirect
 Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/model/status.rs`
 
 These rows apply to an authenticated request from the peer at this provider's
-endpoint. Over SOAP, the `SoapChannel` and any present signature authenticate
-the request, and over HTTP-Redirect its verified signature does.
+endpoint. Over SOAP, a `SoapChannel` that attests mutual authentication and
+integrity authenticates the request, and a present signature must also
+verify. On any other SOAP channel, and over HTTP-Redirect, the verified
+signature authenticates the request.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -200,7 +205,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | --- | --- | --- | --- |
 | Verify a present request signature, including on a protected channel, and pass no change from a request whose signature is invalid | Mandatory | Core §3.2.1 | Always |
 | Require the verified signature to cover the request element | Mandatory | Core §3.2.1 | Always |
-| Answer a request from the service provider, on its attested `SoapChannel` and at this identity provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestDenied` |
+| Answer a request from the service provider, on a `SoapChannel` that attests mutual authentication and at this identity provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestDenied` |
 | Add the second-level status `RequestDenied` to that answer | Optional | Core §3.2.2.2 | Always |
 | Answer such a request whose present signature this build cannot verify, because it has no crypto provider or the provider fails to start, with `Responder`, before replay storage | Mandatory | Core §3.2.2.2, Profiles §4.5.3.2 | `NameIdManagementRefusal::VerificationUnavailable` |
 | Answer a request that declares a later major version with neither `Requester` nor `Responder`, also when its signature does not verify or cannot be verified | Mandatory | Core §4.1.3.2 | Always |
@@ -244,7 +249,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/xml/name.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Omit `InResponseTo` from the response, a refusal included, to a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
-| Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate does not sign the response and returns it on the request's mutually authenticated, integrity-protected `SoapChannel` | Mandatory | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
+| Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate returns the response unsigned when the request's `SoapChannel` attests mutual authentication and integrity, and signs it, a refusal included, on any other channel | Mandatory | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
 | Omit `Destination` | Optional | Core §3.2.2 | Always |
 
 <a id="http-redirect-managenameidresponse"></a>
@@ -342,6 +347,7 @@ Code: `src/api/name_id_management.rs`, `src/logout/creation.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a `RelayState` | The SOAP binding has no place to carry `RelayState`, so it is rejected rather than dropped. | Bindings §3.2, §3.4.3 | `StartNameIdManagement::relay_state` |
+| Sign the request only when `SoapChannel` does not attest mutual authentication and integrity | That channel already authenticates the identity provider, and an unsigned request also works on a build without a crypto provider or an identity provider without a signing key. | Profiles §4.5.3.1, §4.5.4.1 | `SoapChannel` |
 
 <a id="received-request-policies"></a>
 
@@ -351,7 +357,7 @@ Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
+| Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` or its signature over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
 | Refuse an authenticated 2.0 request outside the configured age window, before replay storage and decryption, so its `ID` stays out of the replay cache | The age window limits acceptance after replay storage expires. | Core §1.3.3 | `SamlValidationContext::with_manage_name_id_request_age`. Disabled by default |
 | Add no subordinate code to the `Requester` status of that refusal | Core defines no subordinate code for a stale request, and the caller reads the reason from the refusal. | Core §3.2.2.2 | Always |
 | Reject a repeated request `ID`. Store it as the [protocol message ID rule](metadata-and-replay.md#protocol-message-ids) states | Name identifier management requires no identifier cache, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache`, `SamlValidationContext::with_replay_retention` |
@@ -370,12 +376,12 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a SOAP body that holds anything but one `ManageNameIDRequest` | A `Body` without one `ManageNameIDRequest` does not identify the request to process. | Bindings §3.2.2.1 | Always |
-| Require a mutually authenticated, integrity-protected `SoapChannel`, for a signed request as well | Profiles §4.5.4.1 lets the service provider authenticate by signing alone, but the crate's unsigned SOAP response needs the channel to authenticate the identity provider under Profiles §4.5.4.2, and `SoapChannel` can attest only mutual authentication, not the server side alone. | Profiles §4.5.4.1, §4.5.4.2 | `SoapChannel` |
-| Verify a request signature with the SP's configured signing keys or HMAC secret | The caller binds the receipt to the SP it authenticated on the SOAP channel. | Profiles §4.5.4.1 | SP metadata or HMAC secret |
+| Require a signed request when `SoapChannel` does not attest mutual authentication and integrity | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request under Profiles §4.5.4.1. | Profiles §4.5.4.1 | `SoapChannel` |
+| Verify a request signature with the SP's configured signing keys or HMAC secret | The caller passes the SP it expects, and only that SP's keys attribute the request to it. | Profiles §4.5.4.1 | SP metadata or HMAC secret |
 | Require the verified signature to reference the request's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the request it reads. | Core §5.4.2 | Always |
 | Allow enveloped signature and canonicalization transforms | A signature must cover the entire request. | Core §5.4.4 | Always |
-| Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.1 | Always |
-| Compare only the `Issuer` value, and accept any `Format` | The caller binds the authenticated `SoapChannel` to the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
+| Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and by the `SoapChannel` or the signature. | Profiles §4.5.4.1 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The authenticated `SoapChannel`, or the signature verified with the service provider's keys, attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
@@ -404,6 +410,7 @@ Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `sr
 | Over HTTP-Redirect, for a request without an `ID` or whose `ID` is not an `xs:NCName`, return an error and write no response, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. | Core §3.2.1, §3.2.2 | Always |
 | Answer only a request received from the given peer | The receipt records the peer that sent the request, and a response built for another descriptor would answer for a peer that did not send it, at another party's endpoint on HTTP-Redirect. | — | Always |
 | Answer only a request received over the operation's binding: SOAP for `respond_name_id_management`, and HTTP-Redirect for `respond_name_id_management_redirect` | A SOAP response answers the synchronous exchange of its request. | Profiles §4.5.3.2 | Always |
+| Over SOAP, sign the response only when the request's `SoapChannel` does not attest mutual authentication and integrity | That channel already authenticates the identity provider, and an unsigned response also works on a build without a crypto provider or an identity provider without a signing key. | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
 
 ### Identity provider and service provider: `StartedNameIdManagement::finish`, `finish_name_id_management_redirect`
 
@@ -423,10 +430,10 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`
 | Reject a SOAP body that holds anything but one `ManageNameIDResponse` | A `Body` without one `ManageNameIDResponse` does not identify the response to read. | Bindings §3.2.2.1 | Always |
 | Require `ID`, `Version`, and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3, §3.2.2 | Always |
 | Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
-| Require an `Issuer` equal to the service provider | The requester attributes the response to the service provider by that `Issuer` and the `SoapChannel`. | Profiles §4.5.4.2 | Always |
-| Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start authenticates the service provider, and a present signature is verified with its keys, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
+| Require an `Issuer` equal to the service provider | The requester attributes the response to the service provider by that `Issuer` and by the `SoapChannel` or the signature. | Profiles §4.5.4.2 | Always |
+| Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start, or the signature verified with the service provider's keys, attributes the response, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
 | Accept a present `Destination` without comparing it | [Artifact resolution](artifact-resolution.md#service-provider-acceptance) gives the reason and the reading of Core §3.2.2 for a SOAP reply. | Core §3.2.2, Bindings §3.2 | Always |
-| Require the mutually authenticated, integrity-protected `SoapChannel` attested at start, for a signed response as well | The crate sends the request unsigned, so the channel must authenticate the identity provider to the service provider under Profiles §4.5.4.1, and `SoapChannel` can attest that only as mutual authentication. | Profiles §4.5.4.1, §4.5.4.2 | `SoapChannel` |
+| Require a signed response when the `SoapChannel` attested at start does not attest mutual authentication and integrity | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the response under Profiles §4.5.4.2. | Profiles §4.5.4.2 | `SoapChannel` |
 | Verify a response signature with the SP's signing keys captured at start, or its HMAC secret | The caller binds the response to the authenticated peer and its pending SOAP exchange. | Profiles §4.5.4.2 | SP metadata or HMAC secret |
 | Require the verified signature to reference the response's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the response it reads. | Core §5.4.2 | Always |
 | Allow enveloped signature and canonicalization transforms | A signature must cover the entire response. | Core §5.4.4 | Always |
@@ -508,6 +515,3 @@ it does not claim.
 - SOAP at the service provider: sending, receiving, and answering a
   `ManageNameIDRequest`. Optional, Conformance Table 2. The service provider
   uses HTTP-Redirect.
-- A signature on a SOAP message that the identity provider sends. Optional,
-  Profiles §4.5.3.1, §4.5.3.2. The identity provider sends the message
-  unsigned on a `SoapChannel` that authenticates both parties.

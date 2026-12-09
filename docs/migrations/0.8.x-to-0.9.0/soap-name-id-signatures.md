@@ -16,9 +16,10 @@ example, `SamlError::SignatureVerification` can mean that the peer rotated its
 signing key and the descriptor still has the old certificate. Refresh the
 descriptor before starting or retrying the exchange.
 
-`receive_name_id_management` refuses a request from the service provider
-whose signature does not verify: it returns `NameIdManagementReceipt::Refused`
-with `NameIdManagementRefusal::RequestDenied`, and the response has status
+On a mutually authenticated channel, `receive_name_id_management` refuses a
+request from the service provider whose signature does not verify: it returns
+`NameIdManagementReceipt::Refused` with
+`NameIdManagementRefusal::RequestDenied`, and the response has status
 `Requester` with `RequestDenied`. Without a crypto provider, or when the
 provider fails to start, it refuses a signed request with
 `NameIdManagementRefusal::VerificationUnavailable` and status `Responder`.
