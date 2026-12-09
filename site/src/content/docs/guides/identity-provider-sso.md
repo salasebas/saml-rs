@@ -89,7 +89,7 @@ A successful response carries an authentication statement. An IdP that advertise
 
 ## Decide whether to authenticate
 
-First check that an assertion can reach the service provider. A request can name an `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, or `ProtocolBinding` that the service provider metadata does not publish, or an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex` of two different endpoints. `respond_sso` then sends no assertion, so a login would be wasted. `sso_assertion_location` returns `SsoAssertionLocation::Published` with the location a success response would go to with the binding you will use, or the variant that says what the request names wrongly. For such a variant, skip the login and answer with the status it names. The failure goes to the metadata default assertion consumer service:
+First check that an assertion can reach the service provider. A request can name an `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, or `ProtocolBinding` that the service provider metadata does not publish, an assertion consumer service that the metadata publishes only with HTTP-Redirect or SOAP, which cannot carry the response, or an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex` of two different endpoints. `respond_sso` then sends no assertion, so a login would be wasted. `sso_assertion_location` returns `SsoAssertionLocation::Published` with the location a success response would go to with the binding you will use, or the variant that says what the request names wrongly. For such a variant, skip the login and answer with the status it names. The failure goes to the metadata default assertion consumer service:
 
 ```rust
 # use saml_rs::{

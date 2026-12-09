@@ -843,9 +843,19 @@ fn a_protocol_binding_default_comes_from_the_first_sp_role_with_that_binding(
 #[test]
 fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error_at_the_default(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp_with_default_acs()?;
+    let redirect_acs = "https://sp.example.com/acs/redirect";
+    let sp_descriptor = sp_with_roles(&[format!(
+        r#"{}{}<AssertionConsumerService Binding="{}" Location="{redirect_acs}" index="5"/><AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.com/ecp" index="7"/>"#,
+        acs(SsoResponseBinding::Post, FIRST_ACS, 0, ""),
+        acs(
+            SsoResponseBinding::Post,
+            DEFAULT_ACS,
+            1,
+            r#" isDefault="true""#
+        ),
+        Binding::Redirect.urn()
+    )])?;
     let idp = idp_with_sso(IDP_SSO_FIRST, &[])?;
-    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
     let simple_sign = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign";
     let post = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
     let unpublished = "https://sp.example.com/acs/unpublished";
@@ -905,6 +915,18 @@ fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error
             format!("ProtocolBinding=\"{simple_sign}\""),
             SsoAssertionLocation::UnpublishedProtocolBinding,
         ),
+        (
+            "AssertionConsumerServiceIndex=\"5\"".to_owned(),
+            SsoAssertionLocation::UnpublishedProtocolBinding,
+        ),
+        (
+            format!("AssertionConsumerServiceURL=\"{redirect_acs}\""),
+            SsoAssertionLocation::UnpublishedProtocolBinding,
+        ),
+        (
+            "AssertionConsumerServiceIndex=\"7\"".to_owned(),
+            SsoAssertionLocation::UnpublishedAcs,
+        ),
     ] {
         let xml =
             authn_request(IDP_SSO_FIRST).replace(" Version=", &format!(" {selection} Version="));
@@ -943,6 +965,9 @@ fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error
                     ),
                     Err(SamlError::DestinationMismatch { .. } | SamlError::MissingMetadata(_)) => {
                         true
+                    }
+                    Err(SamlError::UnsupportedBinding { binding, .. }) => {
+                        *binding == Binding::Redirect
                     }
                     _ => false,
                 };
