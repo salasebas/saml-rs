@@ -238,6 +238,17 @@ fn finish_with_idp_view(
     Ok(receiver.finish_sso(&idp_descriptor, &started.pending, input, validation)?)
 }
 
+fn replay_policy(
+    binding: SsoResponseBinding,
+    cache: &mut saml_rs::InMemoryReplayCache,
+) -> ReplayPolicy<'_> {
+    if binding == SsoResponseBinding::Post {
+        ReplayPolicy::RequireCache(cache)
+    } else {
+        ReplayPolicy::NoCache
+    }
+}
+
 fn at(location: &str) -> Result<SamlValidationContext<'static>, SamlError> {
     Ok(validation().with_recipient_endpoint(EndpointUrl::try_new(location)?))
 }
@@ -250,13 +261,9 @@ fn a_response_to_the_supplied_non_default_consumer_is_accepted(
         .flat_map(|flow| BINDINGS.map(|binding| (flow, binding)))
     {
         let mut cache = saml_rs::InMemoryReplayCache::new();
-        let policy = if binding == SsoResponseBinding::Post {
-            ReplayPolicy::RequireCache(&mut cache)
-        } else {
-            ReplayPolicy::NoCache
-        };
-        let validation = SamlValidationContext::new(SystemTime::now(), policy)
-            .with_recipient_endpoint(EndpointUrl::try_new(ACS_B)?);
+        let validation =
+            SamlValidationContext::new(SystemTime::now(), replay_policy(binding, &mut cache))
+                .with_recipient_endpoint(EndpointUrl::try_new(ACS_B)?);
         let session = receive(flow, binding, ACS_B, validation)?;
         assert_eq!(
             session.name_id().ok_or("missing NameID")?.value(),
@@ -274,17 +281,13 @@ fn a_response_to_another_consumer_than_the_supplied_one_is_rejected(
         .into_iter()
         .flat_map(|flow| BINDINGS.map(|binding| (flow, binding)))
     {
-        let (want_expected, want_actual) = match flow {
-            Flow::Unsolicited => (ACS_B, ACS_A),
-            Flow::Solicited => (ACS_A, ACS_B),
-        };
         match receive(flow, binding, ACS_A, at(ACS_B)?) {
             Err(error) => match error.downcast_ref::<SamlError>() {
                 Some(SamlError::DestinationMismatch {
                     expected, actual, ..
                 }) => {
-                    assert_eq!(expected, want_expected, "{flow:?} {binding:?}");
-                    assert_eq!(actual.as_deref(), Some(want_actual), "{flow:?} {binding:?}");
+                    assert_eq!(expected, ACS_B, "{flow:?} {binding:?}");
+                    assert_eq!(actual.as_deref(), Some(ACS_A), "{flow:?} {binding:?}");
                 }
                 other => {
                     return Err(format!(
@@ -327,32 +330,44 @@ fn a_supplied_consumer_not_published_for_the_binding_is_rejected(
 }
 
 #[test]
-fn a_solicited_response_at_another_consumer_than_the_requested_one_is_rejected(
+fn a_solicited_response_received_at_another_published_consumer_than_the_requested_one_is_accepted(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for binding in BINDINGS {
         let stale_idp_view = sp_indexed(binding, ACS_B, [ACS_B, ACS_A])?;
-        for (validation, received_at) in [(at(ACS_B)?, "supplied"), (validation(), "omitted")] {
-            match finish_with_idp_view(binding, 0, &stale_idp_view, validation) {
-                Err(error) => match error.downcast_ref::<SamlError>() {
-                    Some(SamlError::DestinationMismatch {
-                        expected, actual, ..
-                    }) => {
-                        assert_eq!(expected, ACS_A, "{binding:?} {received_at}");
-                        assert_eq!(actual.as_deref(), Some(ACS_B), "{binding:?} {received_at}");
-                    }
-                    other => {
-                        return Err(format!(
-                            "{binding:?} {received_at}: expected DestinationMismatch, got {other:?}"
-                        )
-                        .into())
-                    }
-                },
-                Ok(_) => {
+        let mut cache = saml_rs::InMemoryReplayCache::new();
+        let validation =
+            SamlValidationContext::new(SystemTime::now(), replay_policy(binding, &mut cache))
+                .with_recipient_endpoint(EndpointUrl::try_new(ACS_B)?);
+        let session = finish_with_idp_view(binding, 0, &stale_idp_view, validation)?;
+        assert_eq!(
+            session.name_id().ok_or("missing NameID")?.value(),
+            USER,
+            "{binding:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_solicited_response_to_another_consumer_than_the_requested_one_is_rejected_without_a_receiving_url(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for binding in BINDINGS {
+        let stale_idp_view = sp_indexed(binding, ACS_B, [ACS_B, ACS_A])?;
+        match finish_with_idp_view(binding, 0, &stale_idp_view, validation()) {
+            Err(error) => match error.downcast_ref::<SamlError>() {
+                Some(SamlError::DestinationMismatch {
+                    expected, actual, ..
+                }) => {
+                    assert_eq!(expected, ACS_A, "{binding:?}");
+                    assert_eq!(actual.as_deref(), Some(ACS_B), "{binding:?}");
+                }
+                other => {
                     return Err(
-                        format!("{binding:?} {received_at}: expected DestinationMismatch").into(),
+                        format!("{binding:?}: expected DestinationMismatch, got {other:?}").into(),
                     )
                 }
-            }
+            },
+            Ok(_) => return Err(format!("{binding:?}: expected DestinationMismatch").into()),
         }
     }
     Ok(())

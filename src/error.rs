@@ -408,20 +408,16 @@ pub enum SamlError {
         reason: IdpResolutionReason,
     },
     /// A message `Destination` does not match the expected recipient URL or is
-    /// missing where required, an outbound response would go to an
-    /// unpublished assertion consumer, or
-    /// `finish_sso` received the response at another assertion consumer than
-    /// the pending request asked for.
+    /// missing where required, or an outbound response would go to an
+    /// unpublished assertion consumer.
     #[error("destination mismatch: expected {expected}, got {actual:?}")]
     #[non_exhaustive]
     DestinationMismatch {
         /// Expected recipient URL.
         expected: String,
         /// The URL compared with `expected`, when one is available: the
-        /// message's `Destination`, the published default assertion consumer
-        /// for an outbound response, or the receiving URL supplied with
-        /// [`crate::SamlValidationContext::with_recipient_endpoint`] that
-        /// `finish_sso` rejects before parsing.
+        /// message's `Destination`, or the published default assertion
+        /// consumer for an outbound response.
         actual: Option<String>,
     },
     /// The receiving URL given to

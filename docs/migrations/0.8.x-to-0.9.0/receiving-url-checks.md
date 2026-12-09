@@ -53,10 +53,17 @@ If your service provider publishes several assertion consumers for one
 binding, pass the URL of the handler that received the response. Without a
 supplied URL, nothing changes.
 
-A supplied URL now returns:
+With a supplied URL, a present `Destination` and the bearer `Recipient` must
+name that URL. It can be any assertion consumer that the service provider
+publishes for the pending request's binding, including one that the request
+did not ask for. An application whose assertion consumers differ in what they
+grant compares the location of `PendingAuthnRequest::acs` with its handler's
+URL itself. A supplied URL now returns:
 
-- `SamlError::DestinationMismatch` when it is another published assertion
-  consumer than the one the pending request asked for. `expected` is the requested location and `actual` is
-  the supplied URL.
+- `SamlError::DestinationMismatch` when the response's `Destination` names
+  another URL. `expected` is the supplied URL.
+- `SamlError::SubjectConfirmationInvalid` with reason `RecipientMismatch`
+  when the bearer `Recipient` names another URL and the `Destination` does
+  not.
 - `SamlError::RecipientEndpointNotPublished` when it is not an assertion
   consumer for the pending request's binding.

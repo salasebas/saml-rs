@@ -167,7 +167,9 @@ impl Pending<AuthnRequest> {
     }
 
     /// Assertion consumer service the AuthnRequest asked for. The response
-    /// must arrive on its binding and name its location.
+    /// must arrive on its binding. `finish_sso` expects its location unless
+    /// the caller supplies the receiving URL with
+    /// [`SamlValidationContext::with_recipient_endpoint`](crate::SamlValidationContext::with_recipient_endpoint).
     pub fn acs(&self) -> &AcsEndpoint {
         &self.details.acs
     }
