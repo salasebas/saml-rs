@@ -702,30 +702,26 @@ fn strict_profile_rejects_verified_covering_signature_with_two_references(
 }
 
 #[test]
-fn strict_profile_rejects_foreign_xpath_transform_on_verified_assertion_signature(
+fn every_profile_rejects_a_foreign_xpath_transform_on_a_verified_assertion_signature(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = response_signed_over_assertion_with_foreign_xpath()?;
-    let compatible = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
+    for profile in [
         XmlSignatureProfile::AllowProviderSupportedForCompatibility,
-    )?;
-    let [signature] = compatible.verified_embedded_signatures() else {
-        return Err("expected the assertion-covering signature".into());
-    };
-    assert!(compatible.verified() && compatible.assertion_directly_covered());
-    assert!(signature.assertion_directly_covered());
-
-    let strict = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
         XmlSignatureProfile::StrictRsaSha2,
-    );
-    assert!(matches!(strict, Err(SamlError::AlgorithmUnsupported)));
+    ] {
+        let result = verify_signatures_detailed_with_profile(
+            &signed,
+            &[SP_SIGNING_CERT.to_string()],
+            None,
+            XmlLimits::default(),
+            profile,
+        );
+        assert!(
+            matches!(result, Err(SamlError::AlgorithmUnsupported)),
+            "{profile:?}: {result:?}"
+        );
+    }
     Ok(())
 }
 

@@ -1,9 +1,10 @@
 //! Preflight restrictions and verified-signature profile checks.
 
 use super::{
-    allows_digest_method, allows_signature_method, bergshamra_ns, reference_resolution,
-    transform_algorithm, verified_target_from_uri, BergshamraDocument, BergshamraNodeId,
-    ReferenceResolutionReason, SamlError, XmlSignatureProfile,
+    allows_digest_method, allows_signature_method, bergshamra_ns,
+    metadata_signature_transform_allowed, reference_resolution, transform_algorithm,
+    verified_target_from_uri, BergshamraDocument, BergshamraNodeId, ReferenceResolutionReason,
+    SamlError, XmlSignatureProfile,
 };
 
 fn exactly_one_dsig_child(
@@ -159,12 +160,30 @@ pub(super) fn enforce_strict_profile_on_verified_signature(
     }) {
         return Err(SamlError::AlgorithmUnsupported);
     }
-    enforce_reference_transforms(document, reference)
+    enforce_reference_transforms(document, reference, XmlSignatureProfile::StrictRsaSha2)
 }
 
-pub(super) fn enforce_reference_transforms(
+/// Whether `profile` lets a reference carry the transform `algorithm`: the
+/// enveloped signature transform and the canonicalizations the profile reads.
+/// None of them leaves an element, attribute, or text of the referenced
+/// element out of the digest.
+fn allows_reference_transform(profile: XmlSignatureProfile, algorithm: &str) -> bool {
+    match profile {
+        XmlSignatureProfile::StrictRsaSha2 => matches!(
+            algorithm,
+            transform_algorithm::ENVELOPED_SIGNATURE | transform_algorithm::EXC_C14N
+        ),
+        XmlSignatureProfile::ExcludeWeakAlgorithms
+        | XmlSignatureProfile::AllowProviderSupportedForCompatibility => {
+            metadata_signature_transform_allowed(algorithm)
+        }
+    }
+}
+
+fn enforce_reference_transforms(
     document: &BergshamraDocument<'_>,
     reference: BergshamraNodeId,
+    profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
     for transforms in document.child_elements_by_name_ns(
         reference,
@@ -180,10 +199,9 @@ pub(super) fn enforce_reference_transforms(
                 continue;
             };
             if !element.matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::TRANSFORM)
-                || !matches!(
-                    element.get_attribute(bergshamra_ns::attr::ALGORITHM),
-                    Some(transform_algorithm::ENVELOPED_SIGNATURE | transform_algorithm::EXC_C14N)
-                )
+                || !element
+                    .get_attribute(bergshamra_ns::attr::ALGORITHM)
+                    .is_some_and(|algorithm| allows_reference_transform(profile, algorithm))
             {
                 return Err(SamlError::AlgorithmUnsupported);
             }
@@ -235,9 +253,7 @@ pub(super) fn preflight_signature_processing(
                     .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
                     .unwrap_or_default();
                 verified_target_from_uri(uri)?;
-                if profile == XmlSignatureProfile::StrictRsaSha2 {
-                    enforce_reference_transforms(document, reference)?;
-                }
+                enforce_reference_transforms(document, reference, profile)?;
             }
         }
     }

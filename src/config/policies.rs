@@ -65,6 +65,12 @@ pub enum ResponseSignaturePolicy {
 /// HTTP-POST-SimpleSign message. A signature outside the profile is rejected
 /// with [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported).
 ///
+/// Under every profile, a reference of an embedded signature may carry only
+/// the enveloped-signature transform and canonicalization transforms. Another
+/// transform is rejected with
+/// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported)
+/// before any signature of the message is verified.
+///
 /// Recommended uses [`Self::ExcludeWeakAlgorithms`]. [`Self::StrictRsaSha2`] is
 /// library hardening. Selecting it does not require a signature directly on the
 /// Assertion. The accept combination is classified in
