@@ -26,7 +26,7 @@ pub(super) fn validate_error_response(
     let extracted =
         extract_with_limits(xml, &fields::login_error_response_fields(), opts.xml_limits)?;
     if let Some(actual) = extracted.get_str(fields::response::IN_RESPONSE_TO) {
-        validate_in_response_to(Some(actual), opts.expected_in_response_to.request_id())?;
+        validate_in_response_to(Some(actual), opts.message.request_id())?;
     }
     validate_message_destination(
         ParserType::SamlResponse,
@@ -39,7 +39,7 @@ pub(super) fn validate_error_response(
         return Ok(correlated_status_message(
             xml,
             opts.xml_limits,
-            opts.expected_in_response_to.request_id(),
+            opts.message.request_id(),
             expected_recipient,
             signed_destination,
         ));

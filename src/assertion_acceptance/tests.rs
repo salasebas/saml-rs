@@ -1,8 +1,13 @@
 use super::*;
 use crate::constants::{Binding, ParserType};
-use crate::flow::ExpectedInResponseTo;
+use crate::flow::{ExpectedMessage, LoginResponseCorrelation};
 use crate::tests::engine::flow_options_checking_nothing;
 use std::time::{Duration, SystemTime};
+
+const AUDIENCE: ExpectedAudience<'static> = ExpectedAudience {
+    entity_id: "https://sp.example.com/metadata",
+    require_restriction: false,
+};
 
 #[test]
 fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,16 +23,19 @@ fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn s
     </Subject><AuthnStatement/></Assertion></Response>"#;
     let opts = FlowOptions {
         now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-        expected_in_response_to: ExpectedInResponseTo::Request("_req1"),
+        message: ExpectedMessage::LoginResponse {
+            audience: AUDIENCE,
+            in_response_to: LoginResponseCorrelation::MessageId("_req1"),
+        },
         ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
-    accept_response_assertions(xml, &opts, Some("https://sp/acs"))?;
+    accept_response_assertions(xml, &opts, AUDIENCE, Some("https://sp/acs"))?;
 
     let reversed = xml.replace(
         "Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\" extra:Method=\"other\"",
         "extra:Method=\"other\" Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"",
     );
-    accept_response_assertions(&reversed, &opts, Some("https://sp/acs"))?;
+    accept_response_assertions(&reversed, &opts, AUDIENCE, Some("https://sp/acs"))?;
     Ok(())
 }
 
@@ -45,10 +53,10 @@ fn an_unsolicited_confirmation_with_a_request_id_in_a_second_data_child_is_unsat
         ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     assert!(matches!(
-        accept_response_assertions(xml, &opts, Some("https://sp/acs")),
+        accept_response_assertions(xml, &opts, AUDIENCE, Some("https://sp/acs")),
         Err(SamlError::SubjectConfirmationInvalid { .. })
     ));
     let single = xml.replace("<SubjectConfirmationData InResponseTo=\"_req1\"/>", "");
-    accept_response_assertions(&single, &opts, Some("https://sp/acs"))?;
+    accept_response_assertions(&single, &opts, AUDIENCE, Some("https://sp/acs"))?;
     Ok(())
 }

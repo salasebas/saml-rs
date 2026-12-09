@@ -4,7 +4,7 @@ use saml_rs::binding::deflate_raw_encode;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::flow::{FlowOptions, FlowResult, HttpRequest, SignatureCheck};
 use saml_rs::tests::engine::redirect_query;
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing, FLOW_TEST_REQUEST_ID};
 use saml_rs::{SamlError, SsoSession};
 
 #[cfg(all(
@@ -141,7 +141,7 @@ fn logout_response_xml(issue_instant: Option<&str>) -> String {
         .map(|value| format!(r#" IssueInstant="{value}""#))
         .unwrap_or_default();
     format!(
-        r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_response" Version="2.0"{issue_instant}><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
+        r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_response" Version="2.0"{issue_instant} InResponseTo="{FLOW_TEST_REQUEST_ID}"><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
     )
 }
 
@@ -803,7 +803,7 @@ fn all_parser_roots_accept_version_2() -> Result<(), Box<dyn std::error::Error>>
         (
             ParserType::LogoutResponse,
             format!(
-                r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_id" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
+                r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_id" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" InResponseTo="{FLOW_TEST_REQUEST_ID}"><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
             ),
         ),
     ];

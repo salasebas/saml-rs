@@ -7,7 +7,10 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::error::{SubjectConfirmationReason, TimeWindowField};
-use saml_rs::flow::{ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest};
+use saml_rs::flow::{
+    ExpectedAudience, ExpectedMessage, FlowOptions, FlowResult, HttpRequest,
+    LoginResponseCorrelation,
+};
 use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::util::Value;
 use saml_rs::{
@@ -39,7 +42,13 @@ fn parse_response_at(
     let options = FlowOptions {
         now: validation.now(),
         clock_skew: validation.clock_skew(),
-        expected_in_response_to: ExpectedInResponseTo::Request(REQUEST_ID),
+        message: ExpectedMessage::LoginResponse {
+            audience: ExpectedAudience {
+                entity_id: "https://sp.example.com/metadata",
+                require_restriction: false,
+            },
+            in_response_to: LoginResponseCorrelation::MessageId(REQUEST_ID),
+        },
         ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     let solicited = xml.replace(FIXTURE_BEARER_REQUEST_ID, REQUEST_ID);
