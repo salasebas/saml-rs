@@ -160,19 +160,48 @@ jobs:
   semver:
     name: Semver
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      # The first parent of the checked-out commit is the base commit. On a
+      # pull request, GitHub checks out a merge of the head into the target
+      # branch, and the first parent is the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          package: saml-rs
-          feature-group: default-features
-          release-type: major
+          tool: cargo-semver-checks
+      # cargo-semver-checks runs only the lints that the release type does not
+      # permit. `major` permits every change and runs no lint. `minor` runs
+      # each lint for a change that breaks callers. The exit code is 100 when
+      # a lint fails and 101 when the check cannot complete.
+      - name: Find breaking API changes since the base commit
+        id: api
+        run: |
+          status=0
+          cargo semver-checks check-release --package saml-rs --default-features \
+            --baseline-rev 'HEAD^1' --release-type minor || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if ((status != 0 && status != 100)); then
+            exit "$status"
+          fi
+      # A job that is run again receives the event of its first run, with the
+      # title of that time. The API returns the current title.
+      - name: Require a breaking title and a migration guide
+        if: github.event_name == 'pull_request' && steps.api.outputs.status == '100'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          title="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
+          scripts/check-breaking-change-marks "$title" 'HEAD^1'
 
   test:
     name: Test ${{ matrix.package }}

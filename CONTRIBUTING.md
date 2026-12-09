@@ -87,3 +87,23 @@ The changelog records compatible features.
 
 Use a conventional commit-style title where possible: `fix: ...`, `feat: ...`,
 or `feat!: ...`.
+
+The `Semver` job in CI runs cargo-semver-checks on `saml-rs` with default
+features. The job compares the public API with the base commit of the pull
+request. When an API change breaks callers, the job fails. To pass, give the
+title its `!`, and add or edit a guide for the upgrade that is not released
+yet. A title edit does not start CI, so run the job again after the edit.
+
+The job sees only the API changes that cargo-semver-checks has a lint for.
+Mark any other breaking change yourself, such as a change in runtime
+behaviour.
+
+The job compares with the base commit, not with the last release. So the job
+also fails when a pull request changes an API that no release contains. That
+change breaks no caller of a release, and it needs no `!` and no guide. Say so
+in the pull request. The job stays red, and the maintainer decides whether to
+merge.
+
+After a push to `main`, or in a merge queue, no pull request is left to
+correct. There the job prints the breaking API changes of the commit and
+passes. A release-plz pull request changes no API, so the job passes.
