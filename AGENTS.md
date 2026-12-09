@@ -38,7 +38,7 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 - When `bergshamra` lacks an XML-DSig, XML-Enc, or C14N behaviour, file a
   saml-rs issue with the `upstream:bergshamra` label instead of implementing
   it here.
-- Before you change how the crate handles a received message or metadata, or
+- Before you change how the crate handles received messages or metadata, or
   how it escapes a value that it writes, read the scope of
   [the security policy](SECURITY.md#scope). Work conservatively on the
   behaviour that it lists. A security fix includes a regression test.
