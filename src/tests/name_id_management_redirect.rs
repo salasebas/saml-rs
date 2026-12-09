@@ -1589,25 +1589,42 @@ fn a_request_id_that_is_not_an_ncname_is_rejected_before_replay_storage() -> Tes
 }
 
 #[test]
-fn a_signed_request_with_an_identifier_or_change_outside_its_namespace_returns_an_error(
-) -> TestResult {
+fn a_signed_request_with_a_child_or_attribute_outside_its_namespace_returns_an_error() -> TestResult
+{
     let sp = sp()?;
     let idp_peer = idp_descriptor(&idp()?)?;
-    for (identifier, change, error) in [
+    let name_id = r#"<saml:NameID>alice@example.com</saml:NameID>"#;
+    for (xml, error) in [
         (
-            r#"<samlp:NameID>alice@example.com</samlp:NameID>"#,
-            "<samlp:Terminate/>",
+            idp_request_xml(
+                r#"<samlp:NameID>alice@example.com</samlp:NameID>"#,
+                "<samlp:Terminate/>",
+            ),
             "NameID has an invalid namespace",
         ),
         (
-            r#"<saml:NameID>alice@example.com</saml:NameID>"#,
-            "<saml:Terminate/>",
+            idp_request_xml(name_id, "<saml:Terminate/>"),
             "Terminate has an invalid namespace",
+        ),
+        (
+            idp_request_xml(name_id, "<samlp:Terminate/>").replacen(
+                r#"Version="2.0""#,
+                r#"xmlns:x="urn:example:foreign" x:Version="2.0""#,
+                1,
+            ),
+            "attribute Version on ManageNameIDRequest must be unqualified",
+        ),
+        (
+            idp_request_xml(
+                r#"<saml:NameID xmlns:x="urn:example:foreign" x:NameQualifier="https://idp.example.com/metadata">alice@example.com</saml:NameID>"#,
+                "<samlp:Terminate/>",
+            ),
+            "attribute NameQualifier on NameID must be unqualified",
         ),
     ] {
         let received = sp.receive_name_id_management_redirect(
             &idp_peer,
-            signed_request_input(&idp_request_xml(identifier, change))?,
+            signed_request_input(&xml)?,
             ReceiveNameIdManagement::new(),
             validation(),
         );
