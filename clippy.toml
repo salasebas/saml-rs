@@ -4,5 +4,8 @@ disallowed-methods = [
     { path = "std::time::SystemTime::now", reason = "take the time from the caller; a default clock calls `saml_rs::entity::system_time`, the only read of the system clock" },
     { path = "std::time::SystemTime::elapsed", reason = "it reads the system clock; subtract from the time the caller passed" },
     { path = "time::OffsetDateTime::now_utc", reason = "take the time from the caller; a default clock calls `saml_rs::entity::system_time`, the only read of the system clock" },
+    { path = "time::UtcDateTime::now", reason = "take the time from the caller; a default clock calls `saml_rs::entity::system_time`, the only read of the system clock" },
+    { path = "time::Timestamp::now", reason = "take the time from the caller; a default clock calls `saml_rs::entity::system_time`, the only read of the system clock" },
     { path = "uuid::Uuid::new_v4", reason = "call `saml_rs::entity::generate_id` for a SAML ID or `saml_rs::entity::random_20_bytes` for random bytes" },
+    { path = "uuid::NonNilUuid::new_v4", reason = "call `saml_rs::entity::generate_id` for a SAML ID or `saml_rs::entity::random_20_bytes` for random bytes" },
 ]

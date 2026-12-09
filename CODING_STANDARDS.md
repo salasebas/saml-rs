@@ -27,11 +27,12 @@ function is the only read of the system clock. A generated ID or artifact
 handle takes its random bytes from `entity::generate_id` or
 `entity::random_20_bytes`.
 
-`clippy.toml` bans `SystemTime::now`, `SystemTime::elapsed`,
-`OffsetDateTime::now_utc`, and `Uuid::new_v4` in the workspace. The `saml-rs`
-`Cargo.toml` allows the lint, so tests and examples can read the clock, and
-`src/lib.rs` turns it on for the library. `examples/axum-sp` allows the lint,
-because an application supplies the time.
+`clippy.toml` bans, in the workspace, each `std`, `time`, and `uuid` function
+that reads the system clock or generates a random UUID, such as
+`SystemTime::now` and `Uuid::new_v4`. The `saml-rs` `Cargo.toml` allows the
+lint, so tests and examples can read the clock, and `src/lib.rs` turns it on
+for the library. `examples/axum-sp` allows the lint, because an application
+supplies the time. The compatibility crates keep the ban in every target.
 
 ## Caller-visible changes
 
