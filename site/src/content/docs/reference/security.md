@@ -7,7 +7,7 @@ Properties of the crate. HTTP-POST SSO requires caller-owned replay storage. The
 
 - `#![forbid(unsafe_code)]` on the crate root.
 - DOCTYPE and XXE rejection, with bounded XML parsing before authentication.
-- XML escaping for generated templates, metadata endpoint locations, and SAML attribute values.
+- Escaping of values in generated XML, such as metadata endpoint locations and SAML attribute values, and in generated HTML forms.
 - Response checks for issuer, status, assertion time window, audience, destination, recipient, bearer subject confirmation, and `InResponseTo`.
 - Logout checks for issuer and request/response correlation.
 - Signed metadata must cover the signed root when `MetadataTrustPolicy::RequireSignature` is selected.
@@ -25,4 +25,4 @@ Properties of the crate. HTTP-POST SSO requires caller-owned replay storage. The
 
 Schema validation is optional defence in depth through `XmlPolicy::schema_validator`, scoped to each local role. It covers received protocol XML, SOAP envelopes, and decrypted protocol documents. Import metadata with `IdpDescriptor::from_metadata_xml_with_xml_policy` or `SpDescriptor::from_metadata_xml_with_xml_policy` to apply the callback there too. See [XML schema validation](conformance/xml-schema-validation.md) for its scope.
 
-Report a suspected vulnerability in private. Until GitHub Security Advisories are enabled for the repository, open a minimal public issue that does not include exploit details, and ask for a private disclosure channel. Until 1.0, only the latest minor release receives security fixes. The policy text is [SECURITY.md](https://github.com/salasebas/saml-rs/blob/main/SECURITY.md).
+Report a suspected vulnerability in private, through the [private vulnerability reporting form](https://github.com/salasebas/saml-rs/security/advisories/new). Until 1.0, only the latest minor release receives security fixes. The policy text is [SECURITY.md](https://github.com/salasebas/saml-rs/blob/main/SECURITY.md).

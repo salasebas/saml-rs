@@ -6,12 +6,8 @@ XML cryptography (signature verification, encryption, C14N) is delegated to
 
 ## How to report a vulnerability
 
-Report a suspected vulnerability in private.
-
-1. Use GitHub Security Advisories for this repository when that channel is
-   enabled.
-2. Until then, open a minimal public issue that does not include exploit
-   details, and ask for a private disclosure channel.
+Report a suspected vulnerability in private, through the
+[private vulnerability reporting form](https://github.com/salasebas/saml-rs/security/advisories/new).
 
 ## Supported versions
 

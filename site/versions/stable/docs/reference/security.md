@@ -25,4 +25,4 @@ Properties of the crate. Metadata trust and replay are caller choices, covered i
 
 Schema validation is optional defence in depth through `context::set_schema_validator`.
 
-Report a suspected vulnerability in private. Until GitHub Security Advisories are enabled for the repository, open a minimal public issue that does not include exploit details, and ask for a private disclosure channel. The policy text is [SECURITY.md](https://github.com/salasebas/saml-rs/blob/main/SECURITY.md).
+Report a suspected vulnerability in private, through the [private vulnerability reporting form](https://github.com/salasebas/saml-rs/security/advisories/new). The policy text is [SECURITY.md](https://github.com/salasebas/saml-rs/blob/main/SECURITY.md).
