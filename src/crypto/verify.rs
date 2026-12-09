@@ -483,8 +483,7 @@ fn reject_present_signature_that_does_not_verify(
     results: &[VerifyResult],
 ) -> Result<(), SamlError> {
     let root = &prepared.dom.root;
-    let response_or_assertion = root.local_name == "Assertion"
-        || (prepared.protocol_response && root.local_name == "Response");
+    let response_or_assertion = root.local_name == "Assertion" || root.local_name == "Response";
     if !response_or_assertion {
         return Ok(());
     }
@@ -552,10 +551,9 @@ pub(crate) fn verify_soap_body_signature(
     let message = document
         .children_iter(body)
         .find(|node| {
-            document.element(*node).is_some()
-                && document
-                    .node_range(*node)
-                    .is_some_and(|range| range.start == message_start)
+            document
+                .node_range(*node)
+                .is_some_and(|range| range.start == message_start)
         })
         .ok_or_else(verified_content_not_covered)?;
     // Bergshamra selects the first signature in document order. Detaching the
