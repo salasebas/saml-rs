@@ -28,10 +28,10 @@ Security-sensitive behaviour includes:
   `InResponseTo`, and replay checks
 - XML-Enc decryption and RSA-v1.5 key transport
 - DOCTYPE and XXE rejection
-- panics that a received message can cause
-- limits on the CPU and memory that a received message can use, such as the
-  XML parsing limits and the HTTP-Redirect DEFLATE output limit
-- escaping of values in generated XML and HTML forms
+- panics that received messages or metadata can cause
+- limits on the CPU and memory that received messages or metadata can use,
+  such as the XML parsing limits and the HTTP-Redirect DEFLATE output limit
+- escaping of values in generated XML and in generated HTML forms
 
 How a fix for one of these is tested is in
 [Contributing](CONTRIBUTING.md#how-to-change-saml-behaviour).

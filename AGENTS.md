@@ -38,9 +38,10 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 - When `bergshamra` lacks an XML-DSig, XML-Enc, or C14N behaviour, file a
   saml-rs issue with the `upstream:bergshamra` label instead of implementing
   it here.
-- Work conservatively on the security-sensitive behaviour that
-  [the security policy](SECURITY.md#scope) lists. A security fix includes a
-  regression test.
+- Before you change how the crate handles a received message or metadata, or
+  how it escapes a value that it writes, read the scope of
+  [the security policy](SECURITY.md#scope). Work conservatively on the
+  behaviour that it lists. A security fix includes a regression test.
 - Name no future release version in prose. release-plz picks the next version
   from Conventional Commits. Only the migration directory name states it.
 - Put no issue or pull request number or link in repository content. State
