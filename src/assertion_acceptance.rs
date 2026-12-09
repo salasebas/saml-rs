@@ -1,6 +1,6 @@
 use crate::constants::namespace;
 use crate::error::{xml_err, SamlError, SubjectConfirmationReason, TimeWindowField};
-use crate::flow::FlowOptions;
+use crate::flow::{ExpectedAudience, FlowOptions};
 use crate::model::{authn_statement_not_on_or_after_values, earliest_authn_session_expiration};
 use crate::util::Value;
 use crate::validator::{conditions_time_window, TimeWindow};
@@ -33,7 +33,7 @@ pub(crate) fn accept_response_assertions(
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
     let document = dom::parse_document(response_xml, opts.xml_limits)?;
-    if opts.expected_in_response_to.is_none() {
+    if opts.expected_in_response_to.request_id().is_none() {
         if let Some(actual) = document.root.unqualified_attr("InResponseTo") {
             return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
         }
@@ -55,7 +55,7 @@ pub(crate) fn accept_response_assertions(
         }
         let first_issuer = issuer_text(first);
         for assertion in &assertions {
-            require_shared_issuer(opts.from_issuer, first_issuer, assertion)?;
+            require_shared_issuer(opts.from_issuer.entity_id(), first_issuer, assertion)?;
         }
     }
     if !node_has_bearer(selected) {
@@ -437,12 +437,16 @@ fn audience_restrictions_contain(assertion: &Node, expected: &str) -> AudienceCh
 }
 
 fn validate_audience(assertion: &Node, opts: &FlowOptions<'_>) -> Result<(), SamlError> {
-    let Some(expected) = opts.expected_audience else {
-        return Ok(());
+    let (expected, require_restriction) = match opts.expected_audience {
+        ExpectedAudience::Entity {
+            entity_id,
+            require_restriction,
+        } => (entity_id, require_restriction),
+        ExpectedAudience::NoAssertionInMessageType => return Ok(()),
     };
     match audience_restrictions_contain(assertion, expected) {
         AudienceCheck::Satisfied => Ok(()),
-        AudienceCheck::Absent if !opts.require_audience_restriction => Ok(()),
+        AudienceCheck::Absent if !require_restriction => Ok(()),
         AudienceCheck::Absent | AudienceCheck::Rejected => Err(SamlError::AudienceMismatch {
             expected: expected.to_string(),
         }),
@@ -506,7 +510,7 @@ fn check_bearer_subject_confirmation(
         .unqualified_attr("InResponseTo")
         .map(collapse_whitespace)
         .as_deref()
-        != opts.expected_in_response_to
+        != opts.expected_in_response_to.request_id()
     {
         return Ok(SubjectConfirmationCheck::Invalid(
             SubjectConfirmationReason::InResponseToMismatch,

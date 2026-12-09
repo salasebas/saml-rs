@@ -9,8 +9,8 @@ use saml_rs::constants::{namespace, transform_algorithm};
 use saml_rs::crypto::keys::read_private_key;
 use saml_rs::crypto::{sign_saml_xml, verify_signature};
 use saml_rs::error::SignatureVerificationReason;
-use saml_rs::flow::{FlowOptions, HttpRequest, SignatureCheck};
-use saml_rs::tests::engine::flow;
+use saml_rs::flow::{ExpectedIssuer, FlowOptions, HttpRequest, SignatureCheck};
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::util::normalize_cert_string;
 use saml_rs::xml::{extract, fields, ExtractorField};
 use saml_rs::{constants::Binding, constants::ParserType, SamlError};
@@ -109,9 +109,9 @@ fn xsw_authn_request_reference_must_cover_consumed_root() -> Result<(), Box<dyn 
     let certs = [CERT.to_string()];
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        from_issuer: Some("https://sp.example.com/metadata"),
+        from_issuer: ExpectedIssuer::Peer("https://sp.example.com/metadata"),
         signing_certs: &certs,
-        ..FlowOptions::new(Binding::Post, ParserType::SamlRequest)
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlRequest)
     };
     match flow(&options, &request) {
         Err(SamlError::SignedReferenceMismatch) => Ok(()),

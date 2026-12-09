@@ -1,7 +1,5 @@
 use crate::assertion_acceptance::first_login_assertion_xml;
-use crate::binding::{
-    decode_base64_with_limit, deflate_raw_decode, single_parameter, MAX_DEFLATE_RAW_DECODE_BYTES,
-};
+use crate::binding::{decode_base64_with_limit, deflate_raw_decode, single_parameter};
 use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
 use crate::config::{HmacSecret, X509Credential};
 use crate::constants::{Binding, CertUse, ParserType};
@@ -80,9 +78,57 @@ fn unsupported_binding(binding: Binding) -> SamlError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureCheck {
+    #[cfg(test)]
     Skip,
     VerifyIfPresent,
     Require,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedIssuer<'a> {
+    Peer(&'a str),
+    PeerHasNoEntityId,
+}
+
+impl<'a> ExpectedIssuer<'a> {
+    pub(crate) fn of_peer(peer: &'a Metadata) -> Self {
+        match peer.entity_id() {
+            Some(entity_id) => Self::Peer(entity_id),
+            None => Self::PeerHasNoEntityId,
+        }
+    }
+
+    pub(crate) fn entity_id(self) -> Option<&'a str> {
+        match self {
+            Self::Peer(entity_id) => Some(entity_id),
+            Self::PeerHasNoEntityId => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedAudience<'a> {
+    Entity {
+        entity_id: &'a str,
+        require_restriction: bool,
+    },
+    NoAssertionInMessageType,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedInResponseTo<'a> {
+    Request(&'a str),
+    AbsentWhenUnsolicited,
+    NotAResponse,
+}
+
+impl<'a> ExpectedInResponseTo<'a> {
+    pub(crate) fn request_id(self) -> Option<&'a str> {
+        match self {
+            Self::Request(request_id) => Some(request_id),
+            Self::AbsentWhenUnsolicited | Self::NotAResponse => None,
+        }
+    }
 }
 
 #[non_exhaustive]
@@ -95,9 +141,8 @@ pub struct FlowOptions<'a> {
     pub xml_limits: XmlLimits,
     pub schema_validator: Option<crate::SchemaValidator>,
     pub signature_check: SignatureCheck,
-    pub require_audience_restriction: bool,
     pub xml_signatures: XmlSignatureProfile,
-    pub from_issuer: Option<&'a str>,
+    pub(crate) from_issuer: ExpectedIssuer<'a>,
     pub signing_certs: &'a [String],
     pub hmac_secret: Option<&'a HmacSecret>,
     pub decrypt_key: Option<&'a str>,
@@ -108,67 +153,55 @@ pub struct FlowOptions<'a> {
     pub allow_rsa15_key_transport_decryption: bool,
     pub max_decryption_work: usize,
     pub clock_skew: ClockSkew,
-    pub now: Option<SystemTime>,
-    pub expected_audience: Option<&'a str>,
-    pub expected_in_response_to: Option<&'a str>,
+    pub now: SystemTime,
+    pub(crate) expected_audience: ExpectedAudience<'a>,
+    pub(crate) expected_in_response_to: ExpectedInResponseTo<'a>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MessageWithoutAssertion<'a> {
+    pub(crate) binding: Binding,
+    pub(crate) parser_type: ParserType,
+    pub(crate) signature_check: SignatureCheck,
+    pub(crate) expected_in_response_to: ExpectedInResponseTo<'a>,
+    pub(crate) peer_hmac_secret: Option<&'a HmacSecret>,
+    pub(crate) now: SystemTime,
+    pub(crate) clock_skew: ClockSkew,
 }
 
 impl<'a> FlowOptions<'a> {
-    pub(crate) fn new(binding: Binding, parser_type: ParserType) -> Self {
-        Self {
-            binding,
-            parser_type,
-            redirect_inflate_max_bytes: MAX_DEFLATE_RAW_DECODE_BYTES,
-            xml_limits: XmlLimits::default(),
-            schema_validator: None,
-            signature_check: SignatureCheck::Skip,
-            require_audience_restriction: true,
-            xml_signatures: XmlSignatureProfile::AllowWeakAlgorithms,
-            from_issuer: None,
-            signing_certs: &[],
-            hmac_secret: None,
-            decrypt_key: None,
-            decrypt_key_pass: None,
-            additional_decrypt_keys: &[],
-            assertion_elements: AssertionElementEncryption::default(),
-            require_encrypted_assertions: false,
-            allow_rsa15_key_transport_decryption: false,
-            max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
-            clock_skew: ClockSkew::strict(),
-            now: None,
-            expected_audience: None,
-            expected_in_response_to: None,
-        }
-    }
-
-    pub(crate) fn for_peer(
-        binding: Binding,
-        parser_type: ParserType,
+    pub(crate) fn for_message_without_assertion(
+        message: MessageWithoutAssertion<'a>,
         setting: &EntitySetting,
         peer: &'a Metadata,
-        hmac_secret: Option<&'a HmacSecret>,
-        now: SystemTime,
-        clock_skew: ClockSkew,
     ) -> Self {
         Self {
+            binding: message.binding,
+            parser_type: message.parser_type,
             redirect_inflate_max_bytes: setting.redirect_inflate_max_bytes,
             xml_limits: setting.xml_limits,
             schema_validator: setting.schema_validator,
+            signature_check: message.signature_check,
             xml_signatures: setting.xml_signatures,
-            from_issuer: peer.entity_id(),
+            from_issuer: ExpectedIssuer::of_peer(peer),
             signing_certs: peer.x509_certificates(CertUse::Signing),
-            hmac_secret,
-            clock_skew,
-            now: Some(now),
-            ..Self::new(binding, parser_type)
+            hmac_secret: message.peer_hmac_secret,
+            decrypt_key: None,
+            decrypt_key_pass: None,
+            additional_decrypt_keys: &[],
+            require_encrypted_assertions: false,
+            assertion_elements: AssertionElementEncryption::default(),
+            allow_rsa15_key_transport_decryption: false,
+            max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
+            clock_skew: message.clock_skew,
+            now: message.now,
+            expected_audience: ExpectedAudience::NoAssertionInMessageType,
+            expected_in_response_to: message.expected_in_response_to,
         }
     }
 
     pub(crate) fn validation_now(&self) -> Result<OffsetDateTime, SamlError> {
-        self.now.map_or_else(
-            || Ok(OffsetDateTime::now_utc()),
-            crate::validator::offset_datetime_from_system_time,
-        )
+        crate::validator::offset_datetime_from_system_time(self.now)
     }
 }
 
@@ -485,7 +518,7 @@ fn validate_context(
     authentication: MessageAuthentication,
     signed_destination: SignedMessageDestination,
 ) -> Result<(), SamlError> {
-    if let Some(expected) = opts.from_issuer {
+    if let Some(expected) = opts.from_issuer.entity_id() {
         let (issuer, element) = match parser_type {
             ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
             ParserType::SamlRequest => (fields::ISSUER, "AuthnRequest"),
@@ -515,7 +548,7 @@ fn validate_context(
     if is_response {
         validate_in_response_to(
             extracted.get_str(fields::response::IN_RESPONSE_TO),
-            opts.expected_in_response_to,
+            opts.expected_in_response_to.request_id(),
         )?;
     }
     validate_message_destination(
@@ -662,6 +695,7 @@ pub(crate) fn validate_received_message(
     }
 
     let verify_signature = match opts.signature_check {
+        #[cfg(test)]
         SignatureCheck::Skip => false,
         SignatureCheck::VerifyIfPresent => signature_is_present(binding, request, &document.root),
         SignatureCheck::Require => true,

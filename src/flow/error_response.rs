@@ -20,13 +20,13 @@ pub(super) fn validate_error_response(
     signed_destination: SignedMessageDestination,
 ) -> Result<Option<StatusMessage>, SamlError> {
     let authentication = verify_present_signature(opts, request, binding, xml, root)?;
-    if let Some(expected) = opts.from_issuer {
+    if let Some(expected) = opts.from_issuer.entity_id() {
         validate_response_issuer(expected, xml, opts.xml_limits)?;
     }
     let extracted =
         extract_with_limits(xml, &fields::login_error_response_fields(), opts.xml_limits)?;
     if let Some(actual) = extracted.get_str(fields::response::IN_RESPONSE_TO) {
-        validate_in_response_to(Some(actual), opts.expected_in_response_to)?;
+        validate_in_response_to(Some(actual), opts.expected_in_response_to.request_id())?;
     }
     validate_message_destination(
         ParserType::SamlResponse,
@@ -39,7 +39,7 @@ pub(super) fn validate_error_response(
         return Ok(correlated_status_message(
             xml,
             opts.xml_limits,
-            opts.expected_in_response_to,
+            opts.expected_in_response_to.request_id(),
             expected_recipient,
             signed_destination,
         ));
@@ -55,6 +55,7 @@ fn verify_present_signature(
     root: &crate::xml::dom::Node,
 ) -> Result<MessageAuthentication, SamlError> {
     let verify = match opts.signature_check {
+        #[cfg(test)]
         SignatureCheck::Skip => false,
         SignatureCheck::VerifyIfPresent | SignatureCheck::Require => {
             signature_is_present(binding, request, root)
@@ -70,10 +71,8 @@ fn verify_present_signature(
             Ok(MessageAuthentication::Authenticated)
         }
         Binding::Post | Binding::Artifact | Binding::Soap => {
-            let signature_only = FlowOptions {
-                decrypt_key: None,
-                ..opts.clone()
-            };
+            let mut signature_only = opts.clone();
+            signature_only.decrypt_key = None;
             Ok(verify_and_prepare(
                 xml.to_string(),
                 root,

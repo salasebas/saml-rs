@@ -6,8 +6,8 @@ use crate::error::SamlError;
 use crate::flow::{
     correlated_status_message, flow_with_authentication,
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    FlowOptions, FlowResult, HttpRequest, ResponseSignatureRequirement, SignatureCheck,
-    SignedMessageDestination,
+    ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::Metadata;
 use crate::model::{ClockSkew, Status, StatusMessage};
@@ -120,19 +120,19 @@ pub(crate) fn parse_logout_request_at(
     validation: LogoutFlowValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     run_logout_flow(
-        &FlowOptions {
-            signature_check: receipt.signature,
-            require_audience_restriction: true,
-            ..FlowOptions::for_peer(
-                receipt.decode_as,
-                ParserType::LogoutRequest,
-                self_setting,
-                from_meta,
-                validation.peer_hmac_secret,
-                validation.now,
-                validation.clock_skew,
-            )
-        },
+        &FlowOptions::for_message_without_assertion(
+            MessageWithoutAssertion {
+                binding: receipt.decode_as,
+                parser_type: ParserType::LogoutRequest,
+                signature_check: receipt.signature,
+                expected_in_response_to: ExpectedInResponseTo::NotAResponse,
+                peer_hmac_secret: validation.peer_hmac_secret,
+                now: validation.now,
+                clock_skew: validation.clock_skew,
+            },
+            self_setting,
+            from_meta,
+        ),
         request,
         validation.expected_recipient,
         receipt.signed_destination,
@@ -157,20 +157,19 @@ pub(crate) fn parse_logout_response_at(
         return Err(SamlError::InvalidInResponseTo);
     }
     let flow = run_logout_flow(
-        &FlowOptions {
-            signature_check: receipt.signature,
-            require_audience_restriction: true,
-            expected_in_response_to: Some(request_id),
-            ..FlowOptions::for_peer(
-                receipt.decode_as,
-                ParserType::LogoutResponse,
-                self_setting,
-                from_meta,
-                validation.peer_hmac_secret,
-                validation.now,
-                validation.clock_skew,
-            )
-        },
+        &FlowOptions::for_message_without_assertion(
+            MessageWithoutAssertion {
+                binding: receipt.decode_as,
+                parser_type: ParserType::LogoutResponse,
+                signature_check: receipt.signature,
+                expected_in_response_to: ExpectedInResponseTo::Request(request_id),
+                peer_hmac_secret: validation.peer_hmac_secret,
+                now: validation.now,
+                clock_skew: validation.clock_skew,
+            },
+            self_setting,
+            from_meta,
+        ),
         request,
         validation.expected_recipient,
         receipt.signed_destination,
