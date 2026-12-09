@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
 use crate::error::SamlError;
-#[cfg(crypto)]
-use crate::error::SignatureVerificationReason;
 use crate::metadata::Metadata;
 use crate::xml::XmlLimits;
 use crate::xml::{dom, protocol_element};
@@ -55,7 +53,10 @@ pub enum MetadataTrustPolicy<'a> {
     /// The signature must be an enveloped `#id` signature over the metadata
     /// root, and the only `ds:Signature` in the document. An element named
     /// `Signature` or `Object` in another namespace, such as extension
-    /// content, is not an XML signature element. On a build that verifies MD5
+    /// content, is not an XML signature element. Metadata without a signature
+    /// is rejected with [`SamlError::SignatureMissing`], and a signature that
+    /// no pinned certificate verifies with
+    /// [`SamlError::SignatureVerification`]. On a build that verifies MD5
     /// or RIPEMD-160, a signature that uses one as its signature or digest
     /// algorithm is rejected with [`SamlError::AlgorithmUnsupported`]. A
     /// pinned RSA certificate shorter than 2048 bits is not used to verify.
@@ -190,10 +191,7 @@ fn verify_pinned_metadata_signature(
         document,
         &trusted_certificates,
         algorithms,
-    )?
-    .ok_or(SamlError::SignatureVerification {
-        reason: SignatureVerificationReason::XmlSignature,
-    })
+    )
 }
 
 #[cfg(not(crypto))]

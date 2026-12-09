@@ -757,7 +757,7 @@ pub(crate) fn verify_metadata_signature_coverage(
     document: dom::Document,
     trusted_certificates: &[String],
     profile: XmlSignatureProfile,
-) -> Result<Option<String>, SamlError> {
+) -> Result<String, SamlError> {
     let is_metadata_root = matches!(
         document.root.local_name.as_str(),
         "EntityDescriptor" | "EntitiesDescriptor"
@@ -765,13 +765,13 @@ pub(crate) fn verify_metadata_signature_coverage(
     let (verified, signed_metadata_xml) =
         verify_first_signature_in_document(xml, document, trusted_certificates, profile)?;
     if !verified {
-        return Ok(None);
+        return Err(SamlError::SignatureMissing);
     }
     let signed_metadata_xml = signed_metadata_xml.ok_or_else(verified_content_not_covered)?;
     if !is_metadata_root {
         return Err(verified_content_not_covered());
     }
-    Ok(Some(signed_metadata_xml))
+    Ok(signed_metadata_xml)
 }
 
 #[cfg(test)]

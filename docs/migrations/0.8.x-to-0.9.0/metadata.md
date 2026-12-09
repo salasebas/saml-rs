@@ -132,8 +132,9 @@ verify_metadata_signature(&xml, &[certificate_pem])?;
 **Upgrade:** the old verifiers and `MetadataSignatureVerification` are
 removed. Import the metadata with `IdpDescriptor::from_metadata_xml` or
 `SpDescriptor::from_metadata_xml` and `MetadataTrustPolicy::RequireSignature`.
-The import returns `SamlError::SignatureVerification` when the signature is
-missing or does not verify against a pinned certificate:
+The import returns `SamlError::SignatureMissing` when the document has no
+signature, and `SamlError::SignatureVerification` when no pinned certificate
+verifies the signature:
 
 ```rust
 use saml_rs::{CertificatePem, EntityId, IdpDescriptor, MetadataTrustPolicy};

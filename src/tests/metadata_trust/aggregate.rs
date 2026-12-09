@@ -152,7 +152,7 @@ fn federation_import_requires_a_root_signature_when_pinned(
     let limits = XmlLimits::default();
     assert!(matches!(
         MetadataAggregate::from_xml(FEDERATION, trust(&certificates), limits),
-        Err(SamlError::SignatureVerification { .. })
+        Err(SamlError::SignatureMissing)
     ));
     let signed_member = sign_root_metadata(idp_metadata_xml())?;
     let child_signed_only = FEDERATION.replace(
