@@ -117,7 +117,7 @@ Code: `src/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/idp.r
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject a delivery whose index does not name a SOAP `ArtifactResolutionService` in the local metadata, and store nothing | SOAP is the only synchronous resolution binding the crate implements, so an artifact for another endpoint could not be resolved. | Bindings §3.6.4 | `ArtifactDelivery::redirect`, `ArtifactDelivery::post_form` |
+| Reject a delivery whose index does not name a SOAP `ArtifactResolutionService` in the local metadata, and store nothing | SOAP is the only synchronous resolution binding the crate implements, so an artifact for another endpoint could not be resolved. | Bindings §3.6.4 | Always |
 | Reject an explicit `RespondSso::relay_state` whenever the request supplied a `RelayState` | The response must carry the received value exactly, so the crate copies it, and refusing every explicit value reports the misuse even when a test request carries the same value. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 | Require the selected consumer to appear in the service provider metadata | The identity provider uses the service provider metadata to establish endpoint ownership. | Profiles §4.1.3.5, §4.1.4.1 | Always |
 | For `Success`, sign the assertion when the SP metadata sets `WantAssertionsSigned`, and sign the `Response` otherwise. For an error, sign the `Response` | A service provider that requires an XML signature, as this crate's does, rejects an unsigned response, and an error has no assertion to sign. | Profiles §4.1.3.5 | `RespondSso::sign_response` also signs a `Success` `Response` |
@@ -137,10 +137,10 @@ Code: `src/browser/artifact.rs`, `src/binding/parameters.rs`, `src/artifact.rs`,
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Require exactly one `SAMLart` | The service provider resolves one artifact per delivery. | Bindings §3.6.3 | Always |
+| Require exactly one `SAMLart` | With two `SAMLart` values, saml-rs and the caller's framework could read different artifacts. | Bindings §3.6.3 | Always |
 | Accept only an artifact of the SAML V2.0 type `0x0004` | The resolver checks the selected identity provider against the `SourceID` of that type, and E4 already excludes the formats of earlier SAML versions. | Bindings §3.6.4, §3.6.4.2, E4 | Always |
-| Compare the `RelayState` with the pending login when the SP sent one | Nothing protects the pairing of an artifact and its `RelayState`. | Bindings §3.6.5.2 | `ServiceProvider::finish_sso` |
-| Accept only the message that the accepted IdP returned for the delivered artifact | `Inbound::artifact` pairs two caller values, and a mismatched pair would accept a message for another artifact or identity provider. | Profiles §4.1.3.5 | `Inbound::artifact` |
+| In `finish_sso`, compare the `RelayState` with the pending login when the SP sent one | Nothing protects the pairing of an artifact and its `RelayState`. | Bindings §3.6.5.2 | Always |
+| Accept only the message that the accepted IdP returned for the delivered artifact | `Inbound::artifact` pairs two caller values, and a mismatched pair would accept a message for another artifact or identity provider. | Profiles §4.1.3.5 | Always |
 | Require an XML signature on the `Response` or on each assertion of a `Success` response | `SsoSession` takes the subject, conditions, and attributes only from XML verified against the IdP signing key. | Profiles §4.1.3.5, §4.1.4.4, E93, `StatusResponseType`, `AssertionType` | Always |
 | Without a recipient endpoint, expect the assertion consumer of the pending request in `finish_sso`, and the default HTTP-Artifact assertion consumer in `accept_unsolicited_sso` | Without a supplied URL, the library is not told which URL received the artifact. | Profiles §4.1.4.3 | `SamlValidationContext::with_recipient_endpoint` |
 | Expose a login error diagnostic only if an XML signature covers the inner `Response` and its issuer, recipient, and correlation checks pass | Evidence for the resolution exchange alone cannot authorize disclosure of login diagnostics. | Core §3.2.2.3, Bindings §3.6.4, Profiles §4.1.4.4 | Always |
