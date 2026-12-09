@@ -15,8 +15,8 @@ Report a suspected vulnerability in private.
 
 ## Supported versions
 
-The latest minor release receives security fixes. The minor release before it
-receives them for six months after the latest one ships.
+Until 1.0, only the latest minor release receives security fixes. A fix that
+needs a breaking change ships in a new minor release, with a migration guide.
 
 ## Scope
 
