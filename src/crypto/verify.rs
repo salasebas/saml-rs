@@ -6,7 +6,7 @@ use super::signature_profile::{
 };
 use crate::assertion_acceptance::consumed_assertion;
 use crate::config::{HmacSecret, XmlSignatureProfile};
-use crate::error::{crypto_err, ReferenceResolutionReason, SamlError, SignatureVerificationReason};
+use crate::error::{ReferenceResolutionReason, SamlError, SignatureVerificationReason};
 use crate::xml::dom::{self, Node, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
 use bergshamra::core::ns as bergshamra_ns;
@@ -22,7 +22,7 @@ use processing::{
     authn_request_signature_result, document_signatures, enforce_hmac_truncation_minimum,
     enforce_message_signature_reference, enforce_profile_on_verified_signature,
     exactly_one_dsig_child, invalid_signature_reason, preflight_signature_processing,
-    verify_all_signatures, SignatureSelection,
+    unverifiable_signature, verify_all_signatures, SignatureSelection,
 };
 
 fn wrapping_detected(root: &Node) -> bool {
@@ -457,8 +457,8 @@ fn verify_first_signature_in_document(
     let root = &prepared.dom.root;
     let document = parse_document(xml)?;
     preflight_signature_processing(&document, SignatureSelection::First, profile)?;
-    let mut result =
-        verify_document_with_source(&prepared.context, &document, Some(xml)).map_err(crypto_err)?;
+    let mut result = verify_document_with_source(&prepared.context, &document, Some(xml))
+        .map_err(|_| unverifiable_signature())?;
     enforce_hmac_truncation_minimum(&document, &mut result);
     match result {
         VerifyResult::Valid {
@@ -571,7 +571,7 @@ pub(crate) fn verify_soap_body_signature(
 
     super::provider::ensure_crypto_provider_initialized()?;
     let context = metadata_verification_context(metadata_certs, hmac_secret, profile)?;
-    let mut result = verify_document(&context, &document).map_err(crypto_err)?;
+    let mut result = verify_document(&context, &document).map_err(|_| unverifiable_signature())?;
     enforce_hmac_truncation_minimum(&document, &mut result);
     let references = match result {
         VerifyResult::Valid { references, .. } => references,

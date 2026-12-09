@@ -18,6 +18,7 @@ gone.
 | `SignatureVerificationReason::DetachedMessageSignature` | Renamed `BindingSignature` | [Match `BindingSignature`](#match-bindingsignature) |
 | `SignatureVerificationReason::XmlSignature` for an embedded signature over changed content | Now `ReferenceDigest` | [Match `ReferenceDigest`](#match-referencedigest-for-changed-signed-content) |
 | `SignatureVerificationReason::XmlSignature` for imported metadata without a signature | Now `SignatureMissing` | [Match `SignatureMissing` for unsigned metadata](#match-signaturemissing-for-unsigned-metadata) |
+| `Crypto` for a metadata or HTTP-Redirect signature that no trusted key can check | Now `SignatureVerification` | [Match `SignatureVerification` when no key can check the signature](#match-signatureverification-when-no-key-can-check-the-signature) |
 | `SignatureVerificationReason::RelayStateCorrelation` | Removed. Match `RelayStateMismatch` or `LimitExceeded` for `RelayStateBytes` | [Handle Redirect RelayState errors](#handle-redirect-relaystate-errors) |
 | `Xml(message)`, `Crypto(message)` | Struct variants with a source | [Read the cause](#read-the-cause-from-source) |
 | `Base64(error)`, `Deflate(error)`, or `?` on a `base64::DecodeError` or `std::io::Error` | Opaque sources, no `From` | [Convert the errors yourself](#convert-base64-and-io-errors-yourself) |
@@ -326,8 +327,10 @@ fn binding_signature_failed(error: &SamlError) -> bool {
 For HTTP-Redirect and HTTP-POST-SimpleSign, handle a malformed base64
 `Signature` as `SamlError::Base64`. If any usable certificate rejects the
 signature and none verifies it, the error is still `BindingSignature`.
-If all configured certificates fail before a verdict, the verifier returns
-the first verification error so you can diagnose the key or provider.
+If no configured certificate can be loaded, or each key is refused because
+the `XmlSignatureProfile` or the crypto provider does not verify with a key of
+its size, the verifier returns the first of those errors, a
+`SamlError::Crypto`, so you can fix the configuration.
 
 ## Match `ReferenceDigest` for changed signed content
 
@@ -373,6 +376,68 @@ fn embedded_signature_failed(error: &SamlError) -> bool {
 The `Display` text of the new case is
 `signature verification failed: reference digest`. Update log filters that
 look for `xml signature`.
+
+## Match `SignatureVerification` when no key can check the signature
+
+A trusted key can fail to check a signature before it compares the signature
+value:
+
+- The key has another type than the signature algorithm, such as an EC
+  certificate for an RSA signature.
+- The crypto provider does not implement the `SignatureMethod`, `SigAlg`, or
+  `DigestMethod`, such as RSA-SHA1 on `crypto-fips`.
+- The signature value is malformed, such as a `SignatureValue` that is not
+  base64, or an ECDSA `Signature` parameter of the wrong length.
+
+In 0.8, these cases returned `SamlError::Crypto` from a signed metadata import
+and from the `Signature` parameter of HTTP-Redirect and HTTP-POST-SimpleSign.
+SSO responses and logout messages returned
+`SignatureVerificationReason::XmlSignature` for the same signature.
+
+Now every path returns `SamlError::SignatureVerification`:
+
+| Signature | Reason |
+| --- | --- |
+| Metadata that `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`, or `MetadataAggregate::from_xml` imports | `XmlSignature` |
+| HTTP-Redirect or HTTP-POST-SimpleSign `Signature` parameter | `BindingSignature` |
+| SSO response, logout message, or SOAP message | `XmlSignature` |
+
+The error no longer carries the provider's message, such as which
+`SignatureMethod` no trusted key fits. Compare the configured certificates
+with the peer's signature algorithm instead.
+
+A document in which two elements share an identifier value that
+`PotentialWrappingAttack` does not cover, such as an `id` attribute, also
+returns `XmlSignature` now, on every path. It returned `Crypto` before.
+
+When no configured certificate can be used, because each fails to load or
+the `XmlSignatureProfile` refuses its key, the error is still
+`SamlError::Crypto`. An RSA certificate shorter than 2048 bits under
+`AllowWeakAlgorithms` is now refused the same way on a build that cannot
+verify with it, which is every build except RustCrypto with
+`crypto-legacy-algorithms`. When it was the only certificate, SSO responses
+and logout messages returned `XmlSignature` for it in 0.8. Every case still
+rejects the message.
+
+If your code matched `Crypto` to report a peer whose key or algorithm does
+not fit, match the verification reasons instead:
+
+```rust
+use saml_rs::{SamlError, SignatureVerificationReason};
+
+fn signature_refusal(error: &SamlError) -> &'static str {
+	match error {
+		SamlError::SignatureVerification {
+			reason:
+				SignatureVerificationReason::XmlSignature
+				| SignatureVerificationReason::BindingSignature,
+			..
+		} => "no trusted key verifies the signature",
+		SamlError::Crypto { .. } => "a configured certificate cannot be used",
+		_ => "the message was refused",
+	}
+}
+```
 
 ## Match `SignatureMissing` for unsigned metadata
 

@@ -1,5 +1,5 @@
 use super::{
-    allows_digest_method, allows_signature_method, bergshamra_ns, crypto_err, reference_resolution,
+    allows_digest_method, allows_signature_method, bergshamra_ns, reference_resolution,
     verified_target_from_uri, BergshamraDocument, BergshamraNodeId, DsigContext,
     ReferenceResolutionReason, SamlError, SignatureVerificationReason, VerifyResult,
     XmlSignatureProfile,
@@ -54,6 +54,17 @@ pub(super) fn invalid_signature_reason(invalid_reason: &str) -> SignatureVerific
     }
 }
 
+// Bergshamra returns an `Err` instead of `VerifyResult::Invalid` when it cannot
+// check a signature: a trusted key of another type than `SignatureMethod`, a
+// `SignatureMethod` the build does not implement, a malformed signature, or an
+// identifier that two elements share. `verify_all` reports the per-signature
+// cases as `Invalid`.
+pub(super) fn unverifiable_signature() -> SamlError {
+    SamlError::SignatureVerification {
+        reason: SignatureVerificationReason::XmlSignature,
+    }
+}
+
 fn dsig_algorithm<'a>(
     document: &'a BergshamraDocument<'_>,
     node: BergshamraNodeId,
@@ -70,8 +81,8 @@ pub(super) fn verify_all_signatures(
     profile: XmlSignatureProfile,
 ) -> Result<Vec<VerifyResult>, SamlError> {
     preflight_signature_processing(document, SignatureSelection::All, profile)?;
-    let mut results =
-        verify_all_document_with_source(context, document, Some(xml)).map_err(crypto_err)?;
+    let mut results = verify_all_document_with_source(context, document, Some(xml))
+        .map_err(|_| unverifiable_signature())?;
     for result in &mut results {
         enforce_hmac_truncation_minimum(document, result);
     }

@@ -4,14 +4,15 @@ use saml_rs::constants::data_encryption_algorithm::AES_256;
 use saml_rs::constants::key_encryption_algorithm::RSA_OAEP_MGF1P;
 use saml_rs::constants::signature_algorithm::{RSA_SHA1, RSA_SHA256};
 use saml_rs::crypto::keys::read_private_key;
+use saml_rs::crypto::verify::verify_signatures_detailed_with_profile;
 #[cfg(not(feature = "crypto-fips"))]
 use saml_rs::crypto::{decrypt_assertion_with_limits, AssertionDecryptionOptions};
 use saml_rs::crypto::{
     encrypt_assertion, sign_octet_string, sign_saml_xml, verify_octet_string_signature,
     verify_signature,
 };
-use saml_rs::SamlError;
 use saml_rs::{initialize_crypto_provider, CryptoFipsStatus, CryptoProvider};
+use saml_rs::{SamlError, XmlLimits, XmlSignatureProfile};
 
 const PRIVATE_KEY: &str =
     include_str!("../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem");
@@ -159,13 +160,17 @@ fn non_fips_providers_verify_rsa_sha1_enveloped_signature() -> Result<(), Box<dy
 fn fips_provider_rejects_verifying_rsa_sha1() -> Result<(), Box<dyn std::error::Error>> {
     initialize_crypto_provider()?;
 
-    assert!(matches!(
-        verify_octet_string_signature(RSA_SHA1_OCTETS, RSA_SHA1_SIGNATURE, CERTIFICATE, RSA_SHA1),
-        Err(SamlError::Crypto { .. })
-    ));
+    assert!(!verify_octet_string_signature(
+        RSA_SHA1_OCTETS,
+        RSA_SHA1_SIGNATURE,
+        CERTIFICATE,
+        RSA_SHA1
+    )?);
     assert!(matches!(
         verify_signature(RESPONSE_SIGNED_SHA1, &[CERTIFICATE.to_string()]),
-        Err(SamlError::Crypto { .. })
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::XmlSignature
+        })
     ));
     Ok(())
 }
@@ -186,6 +191,16 @@ fn providers_reject_a_512_bit_rsa_certificate_for_signature_verification(
     ));
     assert!(matches!(
         verify_signature(RSA_512_RESPONSE_SIGNED, &[RSA_512_CERTIFICATE.to_string()]),
+        Err(SamlError::Crypto { .. })
+    ));
+    assert!(matches!(
+        verify_signatures_detailed_with_profile(
+            RSA_512_RESPONSE_SIGNED,
+            &[RSA_512_CERTIFICATE.to_string()],
+            None,
+            XmlLimits::default(),
+            XmlSignatureProfile::AllowWeakAlgorithms,
+        ),
         Err(SamlError::Crypto { .. })
     ));
     Ok(())

@@ -8,6 +8,14 @@ use bergshamra::keys::Key;
 
 const MIN_RSA_KEY_BITS: usize = 2048;
 
+// kryptering refuses to verify with an RSA key shorter than 2048 bits on every
+// build except RustCrypto with `legacy`. Outside FIPS, it checks only when the
+// key verifies, not when it loads.
+const PROVIDER_VERIFIES_SHORT_RSA_KEYS: bool = cfg!(all(
+    feature = "crypto-rustcrypto",
+    feature = "crypto-legacy-algorithms"
+));
+
 pub(crate) fn allows_signature_method(profile: XmlSignatureProfile, uri: &str) -> bool {
     match profile {
         XmlSignatureProfile::StrictRsaSha2 => matches!(
@@ -43,16 +51,20 @@ pub(crate) fn check_verification_key(
     profile: XmlSignatureProfile,
     key: &Key,
 ) -> Result<(), SamlError> {
-    match profile {
+    let required_by = match profile {
         XmlSignatureProfile::StrictRsaSha2 | XmlSignatureProfile::ExcludeWeakAlgorithms => {
-            match rsa_modulus_bits(key)? {
-                Some(bits) if bits < MIN_RSA_KEY_BITS => Err(SamlError::crypto(format!(
-                    "{bits}-bit RSA key is shorter than the {MIN_RSA_KEY_BITS} bits the XML signature profile requires"
-                ))),
-                Some(_) | None => Ok(()),
-            }
+            "the XML signature profile requires"
         }
-        XmlSignatureProfile::AllowWeakAlgorithms => Ok(()),
+        XmlSignatureProfile::AllowWeakAlgorithms if PROVIDER_VERIFIES_SHORT_RSA_KEYS => {
+            return Ok(())
+        }
+        XmlSignatureProfile::AllowWeakAlgorithms => "the crypto provider verifies with",
+    };
+    match rsa_modulus_bits(key)? {
+        Some(bits) if bits < MIN_RSA_KEY_BITS => Err(SamlError::crypto(format!(
+            "{bits}-bit RSA key is shorter than the {MIN_RSA_KEY_BITS} bits {required_by}"
+        ))),
+        Some(_) | None => Ok(()),
     }
 }
 

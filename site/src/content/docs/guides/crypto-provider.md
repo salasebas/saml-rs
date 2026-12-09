@@ -28,7 +28,7 @@ fn startup() -> Result<(), saml_rs::SamlError> {
 }
 ```
 
-Initialisation, attestation, unsupported-algorithm, and key-import failures return `SamlError::Crypto`.
+Initialisation, attestation, and key-import failures return `SamlError::Crypto`, and so does signing or encrypting with an algorithm the provider does not implement. A received signature that uses such an algorithm, when the `XmlSignatureProfile` allows it, returns `SamlError::SignatureVerification`.
 
 ## AWS-LC and FIPS
 

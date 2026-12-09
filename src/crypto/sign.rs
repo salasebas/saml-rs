@@ -318,9 +318,16 @@ fn verify_detached_with_key(
     sig_alg: &str,
 ) -> Result<bool, SamlError> {
     let verifying = require_operation_key(key.to_signing_key(), "no verification key")?;
-    let alg = bergshamra::crypto::sign::from_uri(sig_alg).map_err(crypto_err)?;
-    alg.verify(&verifying, octet_string.as_bytes(), signature)
-        .map_err(crypto_err)
+    // Bergshamra returns an error for a `SigAlg` the build does not implement,
+    // a key of another type than `SigAlg`, and a signature value of the wrong
+    // form for the `SigAlg`. None of them verifies the signature.
+    let Ok(algorithm) = bergshamra::crypto::sign::from_uri(sig_alg) else {
+        return Ok(false);
+    };
+    Ok(matches!(
+        algorithm.verify(&verifying, octet_string.as_bytes(), signature),
+        Ok(true)
+    ))
 }
 
 #[cfg(test)]
@@ -560,10 +567,14 @@ mod tests {
     fn unknown_signature_algorithm_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
         let key = read_private_key(SP_PRIVKEY, None)?;
         let alg = "http://example.com/signature#unknown";
+        assert!(!verify_octet_string_signature(
+            "SAMLRequest=abc",
+            "c2lnbmF0dXJl",
+            SP_CERT,
+            alg
+        )?);
         for refused in [
             sign_octet_string("SAMLRequest=abc", &key, alg).map(drop),
-            verify_octet_string_signature("SAMLRequest=abc", "c2lnbmF0dXJl", SP_CERT, alg)
-                .map(drop),
             sign_saml_xml(AUTHN_REQUEST, true, &key, SP_CERT, alg, &[], None).map(drop),
         ] {
             assert!(

@@ -130,6 +130,10 @@ pub enum XmlSignatureProfile {
     /// Accept every algorithm, RSA key size, and same-document reference shape
     /// supported by the selected cryptographic provider, and a `ds:Object` in
     /// the signature. A `ds:Object` can carry unsigned data.
+    ///
+    /// Only RustCrypto with `crypto-legacy-algorithms` verifies with an RSA
+    /// key shorter than 2048 bits, down to 1024 bits. On other builds, such a
+    /// certificate is not used to verify, as under the other profiles.
     AllowWeakAlgorithms,
 }
 
