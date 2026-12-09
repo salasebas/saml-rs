@@ -487,7 +487,7 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
-| Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | No SAML text or E43 example uses `CipherReference`, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it in each element they decrypt. | XML Encryption 1.0 §3.3.1 | Always |
+| Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | A `CipherReference` can name ciphertext outside the assertion signature (XMLDSig 1.1 §8.1.1), so a relaying party could replace it under a verified signature. No SAML text or E43 example uses it, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it. | XML Encryption 1.0 §3.3.1 | Always |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 ## Not supported

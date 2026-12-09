@@ -130,29 +130,31 @@ element or one step of a flow does not claim the whole profile.
 
 ## Depart from a requirement
 
-A departure makes the crate refuse, or turn off by default, something that a
+A departure makes the crate refuse, or turn off by default, a feature that a
 Mandatory or Recommended requirement tells it to support. Make one only when
 both of these hold:
 
-- Meeting the requirement exposes callers to a risk grounded in a primary
-  source or a concrete attack, and no other check in the crate or a
-  dependency stops it.
-- OpenSAML's default departs from it too. Where OpenSAML does not implement
-  the flow, most of the other designs that implement it depart from it.
+- The feature exposes callers to a risk grounded in a primary source or a
+  concrete attack. No other check in the crate or a dependency stops the
+  risk.
+- OpenSAML's default departs from the requirement too. Where OpenSAML does
+  not implement the flow, most of the other designs that implement the flow
+  depart from the requirement.
 
 Provide an option that restores the requirement when SAML itself states it,
-as Conformance §4.2 does for RSA-v1.5 key transport, or when a reference
-design sends the feature. The departure then changes only the default, and
-the requirement's row under **Rules** keeps its level and names that option.
-Otherwise the crate refuses the feature on every path, with no option, as it
-refuses an XML Encryption `CipherReference`.
+as Conformance §4.2 does for RSA-v1.5 key transport. Also provide one when a
+reference design sends the feature or requires it of its peers. The departure
+then changes only the default. The requirement's row under **Rules** keeps
+its level and names the option. In every other case, the crate refuses the
+feature on every path, with no option, as it refuses an XML Encryption
+`CipherReference`.
 
-The departure is a library policy whose reason names the risk, and the pull
-request states it as
+Record the departure as a library policy whose reason names the risk. The
+pull request states it as
 [stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
-asks. When the record has a **Support** row for a feature that no option
-restores, the feature also gets the **Not supported** item for an unsafe
-feature that [Rows and notes](#rows-and-notes) describes.
+asks. When no option restores the feature and its record has a **Support**
+row for it, add the **Not supported** item that
+[Rows and notes](#rows-and-notes) describes for an unsafe feature.
 
 These are not departures, and they need neither condition:
 
@@ -160,14 +162,15 @@ These are not departures, and they need neither condition:
   deployment, such as `XmlSignatureProfile::StrictRsaSha2`.
   [Stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
   covers it.
-- Following SAML text or examples against a stricter reading of an underlying
-  standard, because SAML comes first in [Find the rule](#find-the-rule). The
-  crate writes `SOAPAction` bare, as Bindings §3.2.3 does, although the
-  grammar of SOAP 1.1 §6.1.1 quotes it.
+- SAML text or examples that the crate follows over a stricter reading of an
+  underlying standard, because SAML comes first in
+  [Find the rule](#find-the-rule). For example, the crate writes `SOAPAction`
+  bare, as Bindings §3.2.3 does, although the grammar of SOAP 1.1 §6.1.1
+  quotes it.
 - A required feature that the crate does not implement, also when a request
-  to add it was declined. Its record marks it `Partial` or `Not supported`,
-  and an error for input that needs the feature is part of the gap. Cost can
-  keep a gap open, but it never justifies refusing a feature that the crate
+  to add it was declined. Its record marks it `Partial` or `Not supported`.
+  An error for input that needs the feature is part of the gap. Cost can keep
+  a gap open, but cost never justifies refusing a feature that the crate
   implements.
 
 ## Record it
@@ -244,7 +247,7 @@ lower no cell:
 3. Does the change enforce only that requirement? A stricter receiver rule is
    library policy, stated in its own sentence in the pull request
    ([coding standards](../CODING_STANDARDS.md#stricter-than-the-cited-section)).
-4. Does the change make the crate refuse, or turn off by default, something
+4. Does the change make the crate refuse, or turn off by default, a feature
    that a Mandatory or Recommended requirement tells it to support? Then both
    conditions of [Depart from a requirement](#depart-from-a-requirement) must
    hold.

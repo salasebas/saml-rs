@@ -35,7 +35,7 @@ To resolve several issues or pull requests at once, read
 
    Done when the decision names the real case, the clause that governs it or
    the lack of one, and what the primary reference does. A change that makes
-   the crate refuse, or turn off by default, something that a Mandatory or
+   the crate refuse, or turn off by default, a feature that a Mandatory or
    Recommended requirement tells it to support must also meet both
    conditions of **Depart from a requirement** in
    `docs/standards-conformance.md`.

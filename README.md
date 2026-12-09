@@ -18,11 +18,9 @@ chain. XML signatures and encryption go through
 
 ## Project goals
 
-- Follow the applicable SAML 2.0 requirements for each supported exchange,
-  and [depart from one](docs/standards-conformance.md#depart-from-a-requirement)
-  only to protect callers from an attack. The
-  [conformance index](docs/conformance/README.md) records the scope by role
-  and binding, the choices the crate makes, and known gaps.
+- Follow the applicable SAML 2.0 requirements for each supported exchange.
+  The [conformance index](docs/conformance/README.md) records the scope by
+  role and binding, the choices the crate makes, and known gaps.
 - Provide a typed Rust API for starting, receiving, and completing SAML
   exchanges. Expose deployment choices through named options.
 - Fit into the application's web stack. The crate builds and validates SAML
