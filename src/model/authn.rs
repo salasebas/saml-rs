@@ -44,6 +44,7 @@ pub(crate) fn later_request_version(
 /// provider session. When this and [`IsPassive`] are both required, do not
 /// freshly authenticate the presenter unless `IsPassive` can be met.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "ForceAuthn is an xs:boolean")]
 pub enum ForceAuthn {
     /// `ForceAuthn="true"`.
     Required,
@@ -79,6 +80,7 @@ impl ForceAuthn {
 /// [`crate::Status::responder`], optionally with
 /// [`crate::SubordinateStatusCode::no_passive`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "IsPassive is an xs:boolean")]
 pub enum IsPassive {
     /// `IsPassive="true"`.
     Required,

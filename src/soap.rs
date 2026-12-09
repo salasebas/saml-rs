@@ -38,6 +38,10 @@ pub(crate) const RESPONSE_HEADERS: &[HttpHeader] = &[CONTENT_TYPE, RESPONSE_CACH
 
 /// The caller's attestation of mutual authentication for a SOAP exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the caller attests mutual authentication or does not"
+)]
 pub enum PartyAuthentication {
     /// The caller attests that each party authenticated the other.
     Mutual,
@@ -47,6 +51,10 @@ pub enum PartyAuthentication {
 
 /// The caller's attestation of integrity protection for a SOAP exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the caller attests integrity protection or does not"
+)]
 pub enum MessageIntegrity {
     /// The caller attests that the exchange is protected against modification.
     Protected,
@@ -56,6 +64,10 @@ pub enum MessageIntegrity {
 
 /// The caller's attestation of confidentiality for a SOAP exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the caller attests confidentiality or does not"
+)]
 pub enum MessageConfidentiality {
     /// The caller attests that the exchange is confidential.
     Protected,
@@ -214,6 +226,10 @@ impl SoapResponse {
 
 /// SOAP 1.1 `faultcode` value, as defined by SOAP 1.1 §4.4.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the crate writes only the four base faultcode values that SOAP 1.1 defines"
+)]
 pub enum SoapFaultCode {
     /// The envelope element is not in the SOAP 1.1 envelope namespace.
     VersionMismatch,

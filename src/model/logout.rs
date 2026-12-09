@@ -20,6 +20,10 @@ use crate::xml::protocol_element::SamlElement;
 
 /// How the IdP completes an authenticated SP logout request.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the identity provider owes the initiator a LogoutResponse or it does not"
+)]
 pub enum IdpLogoutAction {
     /// End the relevant sessions and send a LogoutResponse with the outcome.
     Respond(Received<LogoutRequest>),

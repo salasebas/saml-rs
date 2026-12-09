@@ -32,10 +32,18 @@ const REPLAY_EXPIRATION_FIELD: TimeWindowField = TimeWindowField::ReplayExpirati
 /// no values: a service provider receives
 /// the accepted response as an [`SsoSession`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an uninhabited marker that names the login Response message type"
+)]
 pub enum SsoResponse {}
 
 /// Authenticated SAML objects covered by one verified embedded XML signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the non-empty combinations of the two objects the evidence reports: the Response root and the consumed assertion"
+)]
 pub enum VerifiedXmlSignatureCoverage {
     /// The signature covers the top-level SAML `Response` element.
     ResponseRoot,

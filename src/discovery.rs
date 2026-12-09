@@ -18,6 +18,10 @@ const MAX_PERSISTENT_LIFETIME_SECONDS: u64 = 2_147_483_647;
 /// `max_age`. Neither value means the principal still has a session with this
 /// identity provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the common domain cookie is session-only or persistent"
+)]
 pub enum CommonDomainCookieLifetime {
     /// The browser drops the cookie when the session ends.
     Session,

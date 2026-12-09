@@ -8,6 +8,10 @@ const NAMESPACE: &str = "urn:mace:shibboleth:metadata:1.0";
 
 /// A `shibmd:Scope` declaration in identity provider metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "shibmd:Scope carries only its value and the regexp attribute"
+)]
 pub struct MetadataScope {
     /// Literal scope or regular expression, as published.
     pub value: String,

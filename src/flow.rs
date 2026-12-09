@@ -228,6 +228,10 @@ pub(crate) enum SignedMessageDestination {
 ///
 /// [`Received::authentication`](crate::Received::authentication) reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a received request is authenticated or not, and a new state must not reach a caller's wildcard arm"
+)]
 pub enum MessageAuthentication {
     /// A verified signature covers the whole request, or the caller attested
     /// that the SOAP channel authenticated the peer.

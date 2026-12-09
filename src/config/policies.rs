@@ -225,6 +225,10 @@ pub enum AudienceValidationPolicy {
 /// answers the request. An AuthnRequest for the transient format omits
 /// `AllowCreate` under either value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the request writes the xs:boolean AllowCreate, and an absent one means false"
+)]
 pub enum NameIdCreationPolicy {
     /// Set `AllowCreate="true"` in AuthnRequests.
     #[default]

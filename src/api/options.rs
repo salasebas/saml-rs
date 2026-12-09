@@ -230,6 +230,10 @@ impl StartSso {
 /// [`RespondSso::simple_sign`]. [`RespondSso::artifact`] uses
 /// [`ArtifactDelivery`] in its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a marker with no values for a Response that the browser carries"
+)]
 pub struct MessageDelivery;
 
 /// Options for issuing SAML Responses from an IdP.

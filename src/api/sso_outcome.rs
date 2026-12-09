@@ -134,6 +134,10 @@ impl SsoAssertion {
 
 /// What a login `<Response>` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a login Response carries a Success assertion or an error status"
+)]
 pub enum SsoOutcome {
     /// A `Success` response that carries this assertion.
     Success(SsoAssertion),
