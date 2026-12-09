@@ -217,7 +217,7 @@ pub(super) fn enforce_strict_profile_on_verified_signature(
         bergshamra_ns::node::CANONICALIZATION_METHOD,
     )
     .ok_or(SamlError::AlgorithmUnsupported)?;
-    if dsig_algorithm(document, canonicalization) != Some(transform_algorithm::EXC_C14N) {
+    if !dsig_algorithm(document, canonicalization).is_some_and(is_exclusive_canonicalization) {
         return Err(SamlError::AlgorithmUnsupported);
     }
     let signature_method =
@@ -283,11 +283,16 @@ fn enforce_strict_reference_transforms(
     reference: BergshamraNodeId,
 ) -> Result<(), SamlError> {
     enforce_reference_transforms(document, reference, |algorithm| {
-        matches!(
-            algorithm,
-            transform_algorithm::ENVELOPED_SIGNATURE | transform_algorithm::EXC_C14N
-        )
+        algorithm == transform_algorithm::ENVELOPED_SIGNATURE
+            || is_exclusive_canonicalization(algorithm)
     })
+}
+
+fn is_exclusive_canonicalization(algorithm: &str) -> bool {
+    matches!(
+        algorithm,
+        transform_algorithm::EXC_C14N | transform_algorithm::EXC_C14N_WITH_COMMENTS
+    )
 }
 
 fn enforce_reference_transforms(

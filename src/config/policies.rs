@@ -107,9 +107,10 @@ pub enum XmlSignatureProfile {
     /// Require RSA-SHA256/384/512.
     ///
     /// An embedded signature must also have one local `#id` reference, a
-    /// SHA-256/384/512 digest, and exclusive canonicalization. Each transform
-    /// element, when present, must belong to the XML-DSig namespace and use
-    /// enveloped-signature or exclusive canonicalization.
+    /// SHA-256/384/512 digest, and exclusive canonicalization with or without
+    /// comments. Each transform element, when present, must belong to the
+    /// XML-DSig namespace and use enveloped-signature or exclusive
+    /// canonicalization with or without comments.
     ///
     /// The verifier rejects RSA keys shorter than 2048 bits and a
     /// `ds:Object` in a signature that authenticates the message.

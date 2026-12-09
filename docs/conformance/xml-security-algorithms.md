@@ -47,6 +47,7 @@ management either role encrypts identifiers for its peer.
 | DSAwithSHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | RSAwithSHA1 and DSAwithSHA1 as the `SigAlg` of HTTP-Redirect and HTTP-POST-SimpleSign | Bindings §3.4.4.1, CS-01 §2.5 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | Exclusive canonicalization without comments, in `SignedInfo` and as a reference transform | Core §5.4.3, E83 | Supported | Supported |
+| Exclusive canonicalization with comments, in `SignedInfo` and as a reference transform | Core §5.4.3, §5.4.4 | [Partial](#exclusive-canonicalization-with-comments) | [Partial](#exclusive-canonicalization-with-comments) |
 | RSA-SHA256, RSA-SHA384, and RSA-SHA512 | E50 | Supported | Supported |
 | ECDSA-SHA256, ECDSA-SHA384, and ECDSA-SHA512 | E50, RFC 9231 §2.3.6 | [Partial](#generation-by-provider) | Supported |
 | Ed25519 | E50, RFC 9231 §2.3.12 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
@@ -181,6 +182,22 @@ the same names in the xmlsec namespace
 | SHA3-256, SHA3-384, SHA3-512 | Yes | Yes | No |
 | SHA3-224 | Yes | No | No |
 | MD5, RIPEMD-160 | Legacy | No | No |
+
+### Exclusive canonicalization with comments
+
+- **Supported:** the verifier accepts `xml-exc-c14n#WithComments` as the
+  `CanonicalizationMethod` and as a reference transform. A reference whose
+  `URI` is `#` followed by an `ID` selects no comments (XMLDSig 1.1
+  §4.4.3.3), so its digest covers the same content as without comments. The
+  signer writes the reference transform when
+  `AlgorithmPolicy::signed_reference_transforms` names it as
+  `TransformAlgorithm::Custom`.
+- **Not supported:** the signer always writes the `CanonicalizationMethod`
+  without comments. The verifier canonicalizes `SignedInfo` without comments
+  whatever `CanonicalizationMethod` names. A signature whose signer
+  canonicalized a comment inside `SignedInfo` does not verify, and the
+  `SignatureValue` check does not detect a comment added to `SignedInfo`
+  after signing.
 
 ### Encryption algorithms by provider
 
@@ -374,8 +391,7 @@ Code: `src/crypto/signature_profile.rs`, `src/crypto/verify.rs`, `src/crypto/ver
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, exclusive canonicalization of `SignedInfo`, and one `Reference` whose `URI` is `#` followed by an `ID` | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the reference and canonicalization forms that Core §5.4.2 and §5.4.3 do not ask of a signer. | Core §5.4.2, §5.4.3, E50 | `XmlSignatureProfile::StrictRsaSha2` |
-| Under `StrictRsaSha2`, also reject `xml-exc-c14n#WithComments` as the `CanonicalizationMethod` and as a reference transform | Reason not recorded. | Core §5.4.3, §5.4.4 | `XmlSignatureProfile::StrictRsaSha2` |
+| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, exclusive canonicalization of `SignedInfo`, with or without comments, and one `Reference` whose `URI` is `#` followed by an `ID` | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the reference and canonicalization forms that Core §5.4.2 and §5.4.3 do not ask of a signer. | Core §5.4.2, §5.4.3, E50 | `XmlSignatureProfile::StrictRsaSha2` |
 | Accept a detached `SigAlg` only when it is RSA-SHA256, RSA-SHA384, or RSA-SHA512, and reject another before verifying the signature. This profile omits both SHA-1 algorithms required by those bindings | A caller who selects the strict profile as hardening gets the same RSA-SHA2 restriction on HTTP-Redirect and HTTP-POST-SimpleSign as on an embedded signature, so a detached RSA-SHA1 signature is refused there too. | Bindings §3.4.4.1, CS-01 §2.5 | `XmlSignatureProfile::StrictRsaSha2` |
 | Reject an explicit `ds:HMACOutputLength` below 160 bits, where the [HMAC truncation](#hmac-truncation) rule applies | A lower floor would let a peer choose a shorter tag and reduce the number of bits an attacker must guess for an accepted signature. | XMLDSig 1.1 §6.3.1 | Always |
 
@@ -400,7 +416,7 @@ does not describe every XML-DSig signature the verifier processes.
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a reference outside the input document in every processed signature, including an optional signature outside the SAML candidate positions, before resolving references or executing transforms | Core §5.4.2 binds a signer, not a receiver, and the dependency would resolve local files. | Core §5.4.2 | Always |
-| Check the reference transforms of each processed signature before processing, even an invalid or unrelated one, and allow only the enveloped-signature and exclusive canonicalization transforms. Other profiles keep their existing handling | Library policy: beyond Core §5.4.4's permission to reject other transforms, and the dependency executes transforms before it verifies `SignatureValue`. | Core §5.4.4 | `XmlSignatureProfile::StrictRsaSha2` |
+| Check the reference transforms of each processed signature before processing, even an invalid or unrelated one, and allow only the enveloped-signature transform and exclusive canonicalization, with or without comments. Other profiles keep their existing handling | Library policy: beyond Core §5.4.4's permission to reject other transforms, and the dependency executes transforms before it verifies `SignatureValue`. | Core §5.4.4 | `XmlSignatureProfile::StrictRsaSha2` |
 | Count a signature as verified only when it covers the accepted content. Assertion-bearing protocol responses keep their direct-Assertion coverage and extraction rules. Other documents require root coverage, and a signature over a different sibling object is insufficient | A verification success is an API contract that the accepted content is covered. | — | Always |
 
 Core §5.4.4 requires a verifier that accepts other transforms to keep every
