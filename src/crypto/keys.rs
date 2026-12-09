@@ -3,7 +3,9 @@ use crate::config::{
 };
 use crate::error::{crypto_err, SamlError};
 use crate::util::normalize_cert_string;
-use bergshamra::crypto::sign::key_algorithm_matches_signature_uri;
+use bergshamra::crypto::sign::{
+    canonical_signature_uri, is_hmac_algorithm, key_algorithm_matches_signature_uri,
+};
 #[cfg(test)]
 use bergshamra::keys::keyinfo::build_x509_key_info;
 use bergshamra::keys::loader::{load_hmac_key, load_pem_auto, load_x509_cert_pem};
@@ -26,17 +28,13 @@ pub(crate) fn check_credentials(
     }
     if let Some(credential) = credentials.signing_credential() {
         let key = check_credential(credential, "signing credential")?;
-        if matches!(
-            signature,
-            SignatureAlgorithm::EcdsaSha256
-                | SignatureAlgorithm::EcdsaSha384
-                | SignatureAlgorithm::EcdsaSha512
-                | SignatureAlgorithm::Ed25519
-        ) && !key_algorithm_matches_signature_uri(signature.as_uri(), key.data.algorithm())
+        let method = signature.as_uri();
+        if !is_hmac_algorithm(method)
+            && canonical_signature_uri(method).is_some()
+            && !key_algorithm_matches_signature_uri(method, key.data.algorithm())
         {
             return Err(SamlError::Invalid(format!(
-                "signing algorithm {} does not match the {} signing key",
-                signature.as_uri(),
+                "signing algorithm {method} does not match the {} signing key",
                 key.algorithm_name()
             )));
         }
