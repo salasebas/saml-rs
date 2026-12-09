@@ -99,8 +99,8 @@ level. The level of a rejection comes from the clause that names the check or
 tells the receiver what to do with invalid input, and without such a clause the
 rejection is library policy. The sentence of Core §3.2.1 on a request that a
 responder deems invalid is not such a clause. It sets the `Requester` status of
-the answer, and leaves that judgement to the responder. When it is unclear whether a clause
-sets the level, report the level as an open question.
+the answer, and leaves that judgement to the responder. When it is unclear
+whether a clause sets the level, report the level as an open question.
 
 In Web Browser SSO, a check that a clause names with `MUST` makes the service
 provider's rejection of the assertion it relies on Mandatory. These checks

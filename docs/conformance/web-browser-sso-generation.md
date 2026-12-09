@@ -324,8 +324,7 @@ Code: `src/metadata/role.rs`, `src/metadata/idp.rs`, `src/metadata/sp.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Read `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, and `WantAssertionsSigned` as unqualified `xs:boolean`, and read an omitted one as false | Mandatory | Metadata §2.4.3, §2.4.4, `IDPSSODescriptorType`, `SPSSODescriptorType` | Always |
-| On the selected SAML 2.0 role, reject a signing flag qualified with the metadata namespace or carrying an invalid `xs:boolean` value, and ignore same-named foreign attributes | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, `RoleDescriptorType` | Always |
+| Read `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, and `WantAssertionsSigned` as unqualified `xs:boolean`, ignore same-named foreign attributes, and read an omitted one as false | Mandatory | Metadata §2.4.3, §2.4.4, `IDPSSODescriptorType`, `SPSSODescriptorType` | Always |
 
 ## Library policies
 
@@ -459,6 +458,14 @@ lists that gap. OpenSAML 5.2.0
 [`SAMLMetadataEncryptionParametersResolver`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLMetadataEncryptionParametersResolver.java)
 also keeps a credential whose listed methods it cannot use and encrypts with
 its configured algorithms.
+
+### Identity provider and service provider: signing flags of `IdpDescriptor` and `SpDescriptor`
+
+Code: `src/metadata/role.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| On the selected SAML 2.0 role, reject a signing flag qualified with the metadata namespace or carrying an invalid `xs:boolean` value | Reading such a flag as omitted would read it as false, and could drop a signature that the publisher meant to require. | `IDPSSODescriptorType`, `SPSSODescriptorType`, `RoleDescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
 
 <a id="not-implemented"></a>
 <a id="deployment-duties-for-the-request"></a>
