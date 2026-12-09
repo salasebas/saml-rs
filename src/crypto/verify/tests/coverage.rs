@@ -34,7 +34,7 @@ fn authn_request_uses_only_the_single_direct_signature_result(
             assert!(
                 !matches!(
                     authn_request_signature_result(&document, &results),
-                    Some(VerifyResult::Valid { .. })
+                    Some((_, VerifyResult::Valid { .. }))
                 ),
                 "{children}"
             );

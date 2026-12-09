@@ -1,10 +1,12 @@
 use crate::binding::decode_base64;
 use crate::config::XmlSignatureProfile;
 use crate::constants::{digest_algorithm, signature_algorithm};
-use crate::error::SamlError;
+use crate::error::{crypto_err, SamlError};
 use crate::xml::dom;
 use bergshamra::core::algorithm as weak;
+use bergshamra::crypto::sign::uri_matches_algorithm;
 use bergshamra::keys::Key;
+use bergshamra::Operation;
 
 const MIN_RSA_KEY_BITS: usize = 2048;
 
@@ -44,6 +46,24 @@ pub(crate) fn allows_digest_method(profile: XmlSignatureProfile, uri: &str) -> b
         ),
         XmlSignatureProfile::ExcludeWeakAlgorithms => !matches!(uri, weak::MD5 | weak::RIPEMD160),
         XmlSignatureProfile::AllowWeakAlgorithms => true,
+    }
+}
+
+pub(crate) fn provider_verifies_signature_method(uri: &str) -> Result<bool, SamlError> {
+    Ok(bergshamra::capabilities()
+        .map_err(crypto_err)?
+        .into_iter()
+        .any(|capability| {
+            matches!(capability.operation,
+                Operation::Verify(algorithm) if uri_matches_algorithm(uri, algorithm))
+        }))
+}
+
+pub(crate) fn provider_computes_digest(uri: &str) -> Result<bool, SamlError> {
+    match bergshamra::crypto::digest::from_uri(uri) {
+        Ok(_) => Ok(true),
+        Err(bergshamra::Error::UnsupportedAlgorithm(_)) => Ok(false),
+        Err(error) => Err(crypto_err(error)),
     }
 }
 

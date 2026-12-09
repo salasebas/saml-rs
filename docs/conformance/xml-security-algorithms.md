@@ -143,7 +143,11 @@ needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
 - **Supported:** each build verifies the algorithms that the tables mark for
   it.
 - **Not supported:** a signature with an algorithm the build does not verify
-  does not verify. An RSA key of 1024 to 2047 bits verifies only on
+  does not verify, and returns `SamlError::AlgorithmUnsupported`. On
+  `crypto-aws-lc` and `crypto-fips`, an ECDSA-SHA224 signature with a key on
+  another curve than P-521 returns `SamlError::SignatureVerification`
+  instead, because the provider verifies that algorithm with a P-521 key.
+  An RSA key of 1024 to 2047 bits verifies only on
   RustCrypto with `crypto-legacy-algorithms`, for a message signature under
   `AllowWeakAlgorithms` and for typed metadata import under
   `RequireSignatureAllowingWeakAlgorithms`. On the other builds, those options

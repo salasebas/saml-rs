@@ -1,10 +1,13 @@
 use super::{
     allows_digest_method, allows_signature_method, bergshamra_ns, reference_resolution,
     verified_target_from_uri, BergshamraDocument, BergshamraNodeId, DsigContext,
-    ReferenceResolutionReason, SamlError, SignatureVerificationReason, VerifyResult,
-    XmlSignatureProfile,
+    ReferenceResolutionReason, SamlError, SignatureFailure, SignatureVerificationReason,
+    VerifyResult, XmlSignatureProfile,
 };
 use crate::constants::transform_algorithm;
+use crate::crypto::signature_profile::{
+    provider_computes_digest, provider_verifies_signature_method,
+};
 use bergshamra::c14n::C14nMode;
 use bergshamra::core::algorithm;
 use bergshamra::dsig::verify::verify_all_document_with_source;
@@ -24,7 +27,7 @@ pub(super) fn exactly_one_dsig_child(
 pub(super) fn authn_request_signature_result<'a>(
     document: &BergshamraDocument<'_>,
     results: &'a [VerifyResult],
-) -> Option<&'a VerifyResult> {
+) -> Option<(BergshamraNodeId, &'a VerifyResult)> {
     let signature = exactly_one_dsig_child(
         document,
         document.document_element()?,
@@ -34,10 +37,12 @@ pub(super) fn authn_request_signature_result<'a>(
     // element, in document order.
     document_signatures(document)
         .zip(results)
-        .find_map(|(node, result)| (node == signature).then_some(result))
-        .filter(|result| match result {
-            VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
-            VerifyResult::Invalid { .. } => true,
+        .find(|(node, result)| {
+            *node == signature
+                && match result {
+                    VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
+                    VerifyResult::Invalid { .. } => true,
+                }
         })
 }
 
@@ -46,23 +51,65 @@ pub(super) fn authn_request_signature_result<'a>(
 /// prefix.
 const REFERENCE_DIGEST_FAILURE: &str = "Reference digest failed";
 
-pub(super) fn invalid_signature_reason(invalid_reason: &str) -> SignatureVerificationReason {
+pub(super) fn invalid_signature(
+    document: &BergshamraDocument<'_>,
+    signature: BergshamraNodeId,
+    invalid_reason: &str,
+) -> Result<SignatureFailure, SamlError> {
     if invalid_reason.starts_with(REFERENCE_DIGEST_FAILURE) {
-        SignatureVerificationReason::ReferenceDigest
-    } else {
-        SignatureVerificationReason::XmlSignature
+        return Ok(SignatureFailure::Invalid(
+            SignatureVerificationReason::ReferenceDigest,
+        ));
     }
+    failed_signature(document, signature)
 }
 
-// Bergshamra returns an `Err` instead of `VerifyResult::Invalid` when it cannot
-// check a signature: a trusted key of another type than `SignatureMethod`, a
-// `SignatureMethod` the build does not implement, a malformed signature, or an
-// identifier that two elements share. `verify_all` reports the per-signature
-// cases as `Invalid`.
-pub(super) fn unverifiable_signature() -> SamlError {
-    SamlError::SignatureVerification {
-        reason: SignatureVerificationReason::XmlSignature,
+pub(super) fn failed_signature(
+    document: &BergshamraDocument<'_>,
+    signature: BergshamraNodeId,
+) -> Result<SignatureFailure, SamlError> {
+    Ok(if uses_unimplemented_algorithm(document, signature)? {
+        SignatureFailure::AlgorithmUnsupported
+    } else {
+        SignatureFailure::Invalid(SignatureVerificationReason::XmlSignature)
+    })
+}
+
+fn uses_unimplemented_algorithm(
+    document: &BergshamraDocument<'_>,
+    signature: BergshamraNodeId,
+) -> Result<bool, SamlError> {
+    // Read the elements Bergshamra verifies with: the first `SignedInfo`, its
+    // first `SignatureMethod`, and the first `DigestMethod` of each `Reference`.
+    let Some(signed_info) = document.first_child_element_by_name_ns(
+        signature,
+        bergshamra_ns::DSIG,
+        bergshamra_ns::node::SIGNED_INFO,
+    ) else {
+        return Ok(false);
+    };
+    let algorithm = |parent, local_name| {
+        document
+            .first_child_element_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
+            .and_then(|method| dsig_algorithm(document, method))
+    };
+    if let Some(method) = algorithm(signed_info, bergshamra_ns::node::SIGNATURE_METHOD) {
+        if !provider_verifies_signature_method(method)? {
+            return Ok(true);
+        }
     }
+    for reference in document.child_elements_by_name_ns(
+        signed_info,
+        bergshamra_ns::DSIG,
+        bergshamra_ns::node::REFERENCE,
+    ) {
+        if let Some(digest) = algorithm(reference, bergshamra_ns::node::DIGEST_METHOD) {
+            if !provider_computes_digest(digest)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn dsig_algorithm<'a>(
@@ -81,8 +128,15 @@ pub(super) fn verify_all_signatures(
     profile: XmlSignatureProfile,
 ) -> Result<Vec<VerifyResult>, SamlError> {
     preflight_signature_processing(document, SignatureSelection::All, profile)?;
-    let mut results = verify_all_document_with_source(context, document, Some(xml))
-        .map_err(|_| unverifiable_signature())?;
+    // `verify_all` returns an `Err` only for a failure of the whole document,
+    // such as an identifier that two elements share. It reports a signature it
+    // cannot check as `Invalid`.
+    let mut results =
+        verify_all_document_with_source(context, document, Some(xml)).map_err(|_| {
+            SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::XmlSignature,
+            }
+        })?;
     for result in &mut results {
         enforce_hmac_truncation_minimum(document, result);
     }

@@ -13,7 +13,7 @@ This map lists the behaviour whose file name does not give it away.
 | SP processing of each encrypted assertion, subject identifier, and attribute in a login response | `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs` |
 | SP or IdP decryption of the principal identifier in an authenticated logout request | `src/logout/encrypted_id.rs` |
 | Protocol responses that take the wrapping and coverage checks | `src/crypto/response_root.rs` |
-| Algorithms and RSA key sizes each `XmlSignatureProfile` accepts | `src/crypto/signature_profile.rs` |
+| Algorithms and RSA key sizes each `XmlSignatureProfile` accepts, and the signature and digest algorithms the crypto provider implements | `src/crypto/signature_profile.rs` |
 | The uppsala parse that signature verification and decryption read, its 128-level depth cap, which signing also applies, and its agreement with the DOM parser | `src/crypto/document.rs` |
 | Response rendering for HTTP-Artifact | `src/idp/posted_response.rs` |
 | IdP choice of assertion consumer by URL, index, binding, or default | `src/api/response_acs.rs`, `src/metadata/sp.rs` |

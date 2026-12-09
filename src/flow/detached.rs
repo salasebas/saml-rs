@@ -156,7 +156,7 @@ pub(super) fn verify_detached(
         if crate::crypto::sign::verify_hmac_message_signature(octet, &signature, secret, sig_alg)? {
             return Ok(sig_alg.to_string());
         }
-        return Err(detached_signature_verification());
+        return Err(failed_binding_signature(sig_alg)?);
     }
 
     let mut first_error = None;
@@ -179,8 +179,18 @@ pub(super) fn verify_detached(
 
     match first_error {
         Some(error) if !tried_invalid => Err(error),
-        _ => Err(detached_signature_verification()),
+        _ => Err(failed_binding_signature(sig_alg)?),
     }
+}
+
+fn failed_binding_signature(sig_alg: &str) -> Result<SamlError, SamlError> {
+    Ok(
+        if crate::crypto::signature_profile::provider_verifies_signature_method(sig_alg)? {
+            detached_signature_verification()
+        } else {
+            SamlError::AlgorithmUnsupported
+        },
+    )
 }
 
 #[cfg(test)]
@@ -227,63 +237,81 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn detached_key_of_another_type_or_unknown_sig_alg_fails_as_binding_signature(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn verify_rsa_sha256_signature_as(
+        sig_alg: &str,
+        certificate: &str,
+    ) -> Result<Result<String, SamlError>, Box<dyn std::error::Error>> {
         const SP_PRIVKEY: &str =
             include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
-        const SP_CERT: &str =
-            include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
-        const EC_CERT: &str = include_str!("../../tests/fixtures/key/prime256v1/cert.pem");
 
         let key = crate::crypto::keys::read_private_key(SP_PRIVKEY, None)?;
         let sp = EntityId::try_new(SP_ENTITY_ID)?;
-        for (case, sig_alg, certificate) in [
-            ("EC certificate, RSA SigAlg", RSA_SHA256, EC_CERT),
-            (
-                "unknown SigAlg",
-                "urn:example:unknown-signature-method",
-                SP_CERT,
-            ),
-        ] {
-            let octet = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("SAMLRequest", "payload")
-                .append_pair("SigAlg", sig_alg)
-                .finish();
-            let request = HttpRequest {
-                query: vec![
-                    ("SAMLRequest".into(), "payload".into()),
-                    ("SigAlg".into(), sig_alg.into()),
-                    (
-                        "Signature".into(),
-                        crate::crypto::sign_octet_string(&octet, &key, RSA_SHA256)?,
-                    ),
-                ],
-                octet_string: Some(octet),
-                ..Default::default()
-            };
-            let certificates = vec![certificate.to_string()];
-            let options = FlowOptions {
-                signing_certs: &certificates,
-                ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
-            };
-            let result = verify_detached(
-                Binding::Redirect,
-                ParserType::SamlRequest,
-                &request,
-                &options,
-                "<samlp:AuthnRequest/>",
-            );
-            assert!(
-                matches!(
-                    result,
-                    Err(SamlError::SignatureVerification {
-                        reason: SignatureVerificationReason::BindingSignature,
-                    })
+        let octet = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("SAMLRequest", "payload")
+            .append_pair("SigAlg", sig_alg)
+            .finish();
+        let request = HttpRequest {
+            query: vec![
+                ("SAMLRequest".into(), "payload".into()),
+                ("SigAlg".into(), sig_alg.into()),
+                (
+                    "Signature".into(),
+                    crate::crypto::sign_octet_string(&octet, &key, RSA_SHA256)?,
                 ),
-                "{case}: {result:?}"
-            );
-        }
+            ],
+            octet_string: Some(octet),
+            ..Default::default()
+        };
+        let certificates = vec![certificate.to_string()];
+        let options = FlowOptions {
+            signing_certs: &certificates,
+            ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
+        };
+        Ok(verify_detached(
+            Binding::Redirect,
+            ParserType::SamlRequest,
+            &request,
+            &options,
+            "<samlp:AuthnRequest/>",
+        ))
+    }
+
+    #[test]
+    fn detached_key_of_another_type_fails_as_binding_signature(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        const EC_CERT: &str = include_str!("../../tests/fixtures/key/prime256v1/cert.pem");
+
+        let result = verify_rsa_sha256_signature_as(RSA_SHA256, EC_CERT)?;
+        assert!(
+            matches!(
+                result,
+                Err(SamlError::SignatureVerification {
+                    reason: SignatureVerificationReason::BindingSignature,
+                })
+            ),
+            "{result:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn detached_sig_alg_the_provider_does_not_implement_fails_as_algorithm_unsupported(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        const SP_CERT: &str =
+            include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+
+        let assert_algorithm_unsupported =
+            |sig_alg: &str| -> Result<(), Box<dyn std::error::Error>> {
+                let result = verify_rsa_sha256_signature_as(sig_alg, SP_CERT)?;
+                assert!(
+                    matches!(result, Err(SamlError::AlgorithmUnsupported)),
+                    "{sig_alg}: {result:?}"
+                );
+                Ok(())
+            };
+        assert_algorithm_unsupported("urn:example:unknown-signature-method")?;
+        #[cfg(any(feature = "crypto-aws-lc", feature = "crypto-fips"))]
+        assert_algorithm_unsupported(bergshamra::core::algorithm::RSA_SHA224)?;
         Ok(())
     }
 
