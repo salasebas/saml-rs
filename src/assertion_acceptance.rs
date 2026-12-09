@@ -45,7 +45,7 @@ pub(crate) fn accept_response_assertions(
     };
     require_understood_conditions(response_xml, selected, opts.xml_limits)?;
     require_text_only_values(selected)?;
-    if let [first, _, ..] = assertions.as_slice() {
+    if assertions.len() > 1 {
         let mut ids = HashSet::new();
         if assertions
             .iter()
@@ -54,9 +54,12 @@ pub(crate) fn accept_response_assertions(
         {
             return Err(SamlError::PotentialWrappingAttack);
         }
-        let first_issuer = issuer_text(first);
+        let expected = opts.from_issuer.as_str();
         for assertion in &assertions {
-            require_shared_issuer(opts.from_issuer.entity_id(), first_issuer, assertion)?;
+            let actual = issuer_text(assertion);
+            if actual != Some(expected) {
+                return Err(SamlError::issuer_mismatch(expected, actual));
+            }
         }
     }
     if !node_has_bearer(selected) {
@@ -200,26 +203,6 @@ fn issuer_text(assertion: &Node) -> Option<&str> {
         .iter()
         .find(|child| child.local_name == "Issuer")
         .map(|issuer| issuer.text.as_str())
-}
-
-fn require_shared_issuer(
-    expected_issuer: Option<&str>,
-    first_issuer: Option<&str>,
-    assertion: &Node,
-) -> Result<(), SamlError> {
-    let actual = issuer_text(assertion);
-    if let Some(expected) = expected_issuer {
-        if actual != Some(expected) {
-            return Err(SamlError::issuer_mismatch(expected, actual));
-        }
-    }
-    if actual != first_issuer {
-        return Err(SamlError::issuer_mismatch(
-            first_issuer.unwrap_or(""),
-            actual,
-        ));
-    }
-    Ok(())
 }
 
 struct OpenElement {

@@ -4,7 +4,7 @@ use crate::browser::{
 use crate::config::{IdpDescriptor, SpDescriptor};
 use crate::constants::Binding;
 use crate::entity::{generate_id, EntitySetting};
-use crate::flow::MessageAuthentication;
+use crate::flow::{MessageAuthentication, Peer};
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
     choose_peer_endpoint, MessageId, NameId, PeerEndpointTransport, Received, RelayState,
@@ -21,7 +21,7 @@ use crate::name_id_management::{
 };
 use std::time::SystemTime;
 
-use super::super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input, Peer};
+use super::super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input};
 use super::super::{
     IdentityProvider, ReceiveNameIdManagement, RespondNameIdManagement, SamlError, ServiceProvider,
     StartNameIdManagement,
@@ -596,11 +596,10 @@ fn receive(
     let request = input.into_http_request()?;
     let flow = parse_request(
         local.setting,
-        peer.metadata,
+        peer,
         &request,
         InboundValidation {
             expected_recipient: &expected_recipient,
-            peer_hmac_secret: peer.hmac_secret,
             now: validation.now(),
             clock_skew: validation.clock_skew(),
         },
@@ -718,12 +717,11 @@ fn finish(
     let request = input.into_http_request()?;
     let flow = parse_response(
         local.setting,
-        peer.metadata,
+        peer,
         &request,
         pending.request_id().as_str(),
         InboundValidation {
             expected_recipient: &expected_recipient,
-            peer_hmac_secret: peer.hmac_secret,
             now: validation.now(),
             clock_skew: validation.clock_skew(),
         },

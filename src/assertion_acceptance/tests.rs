@@ -1,13 +1,15 @@
 use super::*;
+use crate::config::EntityId;
 use crate::constants::{Binding, ParserType};
 use crate::flow::{ExpectedMessage, LoginResponseCorrelation};
-use crate::tests::engine::flow_options_checking_nothing;
+use crate::tests::engine::test_flow_options;
 use std::time::{Duration, SystemTime};
 
 const AUDIENCE: ExpectedAudience<'static> = ExpectedAudience {
     entity_id: "https://sp.example.com/metadata",
     require_restriction: false,
 };
+const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
 
 #[test]
 fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn std::error::Error>> {
@@ -21,13 +23,14 @@ fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn s
                 InResponseTo="_req1" extra:InResponseTo="wrong"/>
         </SubjectConfirmation>
     </Subject><AuthnStatement/></Assertion></Response>"#;
+    let idp = EntityId::try_new(IDP_ENTITY_ID)?;
     let opts = FlowOptions {
         now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
         message: ExpectedMessage::LoginResponse {
             audience: AUDIENCE,
             in_response_to: LoginResponseCorrelation::MessageId("_req1"),
         },
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
     accept_response_assertions(xml, &opts, AUDIENCE, Some("https://sp/acs"))?;
 
@@ -48,9 +51,10 @@ fn an_unsolicited_confirmation_with_a_request_id_in_a_second_data_child_is_unsat
             <SubjectConfirmationData InResponseTo="_req1"/>
         </SubjectConfirmation>
     </Subject><AuthnStatement/></Assertion></Response>"#;
+    let idp = EntityId::try_new(IDP_ENTITY_ID)?;
     let opts = FlowOptions {
         now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
     assert!(matches!(
         accept_response_assertions(xml, &opts, AUDIENCE, Some("https://sp/acs")),

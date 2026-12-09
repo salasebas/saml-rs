@@ -6,7 +6,7 @@ use crate::entity::{
 use crate::error::SamlError;
 use crate::flow::{
     ExpectedMessage, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
-    MessageWithoutAssertion, SignatureCheck,
+    MessageWithoutAssertion, Peer, SignatureCheck,
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
@@ -547,7 +547,7 @@ impl Engine {
 
     pub(crate) fn parse_login_request_at(
         &self,
-        sp: &sp::Engine,
+        sp: Peer<'_>,
         binding: Binding,
         request: &HttpRequest,
         now: SystemTime,
@@ -559,12 +559,11 @@ impl Engine {
                     binding,
                     message: ExpectedMessage::AuthnRequest,
                     signature_check: SignatureCheck::VerifyIfPresent,
-                    peer_hmac_secret: sp.setting.hmac_secret.as_ref(),
                     now,
                     clock_skew,
                 },
                 &self.setting,
-                sp.metadata.as_metadata(),
+                sp,
             ),
             request,
         )

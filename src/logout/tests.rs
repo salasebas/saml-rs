@@ -12,7 +12,7 @@ use crate::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use crate::model::ClockSkew;
 use crate::sp;
 use crate::tests::engine::{
-    create_logout_request, create_logout_response, parse_logout_response, LogoutUser,
+    create_logout_request, create_logout_response, parse_logout_response, with_peer, LogoutUser,
 };
 use std::time::{Duration, SystemTime};
 use url::Url;
@@ -82,14 +82,18 @@ fn logout_response_request(issue_instant_attribute: &str) -> HttpRequest {
 fn parse_attested_soap_logout_response(
     issue_instant_attribute: &str,
 ) -> Result<crate::flow::FlowResult, SamlError> {
-    parse_logout_response_at(
-        &sp()?.setting,
-        idp()?.metadata.as_metadata(),
-        LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
-        &logout_response_request(issue_instant_attribute),
-        "_req1",
-        LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict(), None),
-    )
+    let receiver = sp()?;
+    let sender = idp()?;
+    with_peer(sender.metadata.as_metadata(), None, |peer| {
+        parse_logout_response_at(
+            &receiver.setting,
+            peer,
+            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
+            &logout_response_request(issue_instant_attribute),
+            "_req1",
+            LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
+        )
+    })
     .map(|parsed| parsed.flow)
 }
 
@@ -118,13 +122,15 @@ fn parse_attested_soap_logout_request_at(
 ) -> Result<crate::flow::FlowResult, SamlError> {
     let receiver = idp()?;
     let sender = sp()?;
-    parse_logout_request_at(
-        &receiver.setting,
-        sender.metadata.as_metadata(),
-        LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
-        &logout_request_request(issue_instant, not_on_or_after),
-        LogoutFlowValidation::typed(Some("https://idp/slo"), now, clock_skew, None),
-    )
+    with_peer(sender.metadata.as_metadata(), None, |peer| {
+        parse_logout_request_at(
+            &receiver.setting,
+            peer,
+            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
+            &logout_request_request(issue_instant, not_on_or_after),
+            LogoutFlowValidation::typed(Some("https://idp/slo"), now, clock_skew),
+        )
+    })
 }
 
 fn unix_time(seconds: u64) -> Result<SystemTime, Box<dyn std::error::Error>> {
@@ -215,13 +221,15 @@ fn raw_logout_request_parser_does_not_infer_actual_recipient(
     );
     let request = HttpRequest::post(vec![("SAMLRequest".into(), encode_base64(xml.as_bytes()))]);
 
-    let result = parse_logout_request_at(
-        &receiver.setting,
-        sender.metadata.as_metadata(),
-        LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
-        &request,
-        LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict(), None),
-    )?;
+    let result = with_peer(sender.metadata.as_metadata(), None, |peer| {
+        parse_logout_request_at(
+            &receiver.setting,
+            peer,
+            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
+            &request,
+            LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
+        )
+    })?;
 
     assert_eq!(
         result.extract.get_str("request.destination"),

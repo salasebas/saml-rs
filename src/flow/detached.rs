@@ -186,15 +186,19 @@ pub(super) fn verify_detached(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::EntityId;
     use crate::constants::signature_algorithm::RSA_SHA256;
-    use crate::tests::engine::flow_options_checking_nothing;
+    use crate::tests::engine::test_flow_options;
+
+    const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
 
     #[test]
-    fn detached_verification_preserves_provider_error() {
+    fn detached_verification_preserves_provider_error() -> Result<(), Box<dyn std::error::Error>> {
         let certificates = vec!["not a certificate".to_string()];
+        let sp = EntityId::try_new(SP_ENTITY_ID)?;
         let options = FlowOptions {
             signing_certs: &certificates,
-            ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
+            ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
         };
         let octet = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("SAMLRequest", "payload")
@@ -220,6 +224,7 @@ mod tests {
             ),
             Err(SamlError::Crypto { .. })
         ));
+        Ok(())
     }
 
     #[test]
@@ -247,11 +252,12 @@ mod tests {
         };
         let garbage = "not a certificate".to_string();
         let signer = SP_CERT.to_string();
+        let sp = EntityId::try_new(SP_ENTITY_ID)?;
 
         for certificates in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
             let options = FlowOptions {
                 signing_certs: &certificates,
-                ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
+                ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
             };
             assert!(
                 matches!(

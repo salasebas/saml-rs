@@ -4,10 +4,9 @@ use crate::constants::{Binding, CertUse, ParserType};
 use crate::entity::{generate_id, issue_instant_at, BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
-    validate_received_message, AssertionSignatureRequirement, ExpectedAudience, ExpectedIssuer,
-    ExpectedMessage, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
-    LoginResponseCorrelation, ReceivedMessage, ResponseSignatureRequirement, SignatureCheck,
-    SignedMessageDestination,
+    validate_received_message, AssertionSignatureRequirement, ExpectedAudience, ExpectedMessage,
+    FlowOptions, FlowResultWithSignatureEvidence, HttpRequest, LoginResponseCorrelation, Peer,
+    ReceivedMessage, ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::idp;
 use crate::metadata::{generate_sp_metadata, SpMetadata, SpMetadataInput};
@@ -283,7 +282,7 @@ impl Engine {
 
     pub(crate) fn parse_unsolicited_login_response_at(
         &self,
-        idp: &idp::Engine,
+        idp: Peer<'_>,
         received: ReceivedMessage<'_>,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
@@ -297,7 +296,7 @@ impl Engine {
 
     pub(crate) fn parse_login_response_with_request_id_at(
         &self,
-        idp: &idp::Engine,
+        idp: Peer<'_>,
         received: ReceivedMessage<'_>,
         request_id: &str,
         options: LoginResponseParseOptions<'_>,
@@ -315,16 +314,12 @@ impl Engine {
 
     fn parse_login_response_inner_with_signature_evidence(
         &self,
-        idp: &idp::Engine,
+        idp: Peer<'_>,
         received: ReceivedMessage<'_>,
         correlation: LoginResponseCorrelation<'_>,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
         let binding = received.binding();
-        let signing_certs = idp
-            .metadata
-            .as_metadata()
-            .x509_certificates(CertUse::Signing);
         let audience = self.entity_id();
         let recipient = match options.expected_recipient {
             Some(recipient) => recipient.to_string(),
@@ -345,9 +340,9 @@ impl Engine {
                 },
                 signature_check: SignatureCheck::Require,
                 xml_signatures: self.setting.xml_signatures,
-                from_issuer: ExpectedIssuer::of_peer(idp.metadata.as_metadata()),
-                signing_certs,
-                hmac_secret: idp.setting.hmac_secret.as_ref(),
+                from_issuer: idp.entity_id,
+                signing_certs: idp.metadata.x509_certificates(CertUse::Signing),
+                hmac_secret: idp.hmac_secret,
                 decrypt_key: self.setting.enc_private_key.as_deref(),
                 require_encrypted_assertions: self.setting.is_assertion_encrypted,
                 decrypt_key_pass: self.setting.enc_private_key_pass.as_deref(),

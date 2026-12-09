@@ -1,15 +1,13 @@
 use crate::browser::{Inbound, Transport};
-use crate::config::HmacSecret;
 use crate::constants::{namespace, Binding};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::flow::{
     correlated_status_message, flow_with_authentication,
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion, Peer,
     ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
-use crate::metadata::Metadata;
 use crate::model::{ClockSkew, Status, StatusMessage};
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::status::read_status;
@@ -52,7 +50,6 @@ pub(crate) struct LogoutFlowValidation<'a> {
     expected_recipient: Option<&'a str>,
     now: SystemTime,
     clock_skew: ClockSkew,
-    peer_hmac_secret: Option<&'a HmacSecret>,
 }
 
 impl<'a> LogoutFlowValidation<'a> {
@@ -60,13 +57,11 @@ impl<'a> LogoutFlowValidation<'a> {
         expected_recipient: Option<&'a str>,
         now: SystemTime,
         clock_skew: ClockSkew,
-        peer_hmac_secret: Option<&'a HmacSecret>,
     ) -> Self {
         Self {
             expected_recipient,
             now,
             clock_skew,
-            peer_hmac_secret,
         }
     }
 }
@@ -114,7 +109,7 @@ impl LogoutReceipt {
 
 pub(crate) fn parse_logout_request_at(
     self_setting: &EntitySetting,
-    from_meta: &Metadata,
+    peer: Peer<'_>,
     receipt: LogoutReceipt,
     request: &HttpRequest,
     validation: LogoutFlowValidation<'_>,
@@ -125,12 +120,11 @@ pub(crate) fn parse_logout_request_at(
                 binding: receipt.decode_as,
                 message: ExpectedMessage::LogoutRequest,
                 signature_check: receipt.signature,
-                peer_hmac_secret: validation.peer_hmac_secret,
                 now: validation.now,
                 clock_skew: validation.clock_skew,
             },
             self_setting,
-            from_meta,
+            peer,
         ),
         request,
         validation.expected_recipient,
@@ -146,7 +140,7 @@ pub(crate) struct ParsedLogoutResponse {
 
 pub(crate) fn parse_logout_response_at(
     self_setting: &EntitySetting,
-    from_meta: &Metadata,
+    peer: Peer<'_>,
     receipt: LogoutReceipt,
     request: &HttpRequest,
     request_id: &str,
@@ -163,12 +157,11 @@ pub(crate) fn parse_logout_response_at(
                     in_response_to: request_id,
                 },
                 signature_check: receipt.signature,
-                peer_hmac_secret: validation.peer_hmac_secret,
                 now: validation.now,
                 clock_skew: validation.clock_skew,
             },
             self_setting,
-            from_meta,
+            peer,
         ),
         request,
         validation.expected_recipient,

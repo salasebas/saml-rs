@@ -12,7 +12,7 @@ use saml_rs::metadata::{Endpoint, IdpMetadata, IdpMetadataInput, SpMetadataInput
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::{create_logout_request, create_logout_response, LogoutUser};
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
+use saml_rs::tests::engine::{flow, test_flow_options};
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::tests::policies_without_crypto::sp_validation_without_crypto;
 use saml_rs::xml::{extract, ExtractorField};
@@ -468,20 +468,22 @@ fn signed_login_response_creation_returns_unsupported() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn encrypted_assertion_parse_path_returns_unsupported() {
+fn encrypted_assertion_parse_path_returns_unsupported() -> Result<(), Box<dyn std::error::Error>> {
     let request = HttpRequest::post(vec![(
         "SAMLResponse".into(),
         STANDARD.encode(
             br#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_encrypted_response" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://idp.example.com/metadata</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/></samlp:Response>"#,
         ),
     )]);
+    let idp = EntityId::try_new("https://idp.example.com/metadata")?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
         decrypt_key: Some("private key is unavailable without crypto feature"),
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
 
     assert_unsupported(&flow(&options, &request));
+    Ok(())
 }
 
 #[test]
