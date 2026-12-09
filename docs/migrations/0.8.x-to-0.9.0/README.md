@@ -25,6 +25,7 @@ Check the topics that affect your integration.
 - [Update SSO results and identities](sso-results-and-identities.md)
 - [Honor the requested NameID format](name-id-policy.md)
 - [Honor the requested NameID namespace](name-id-policy-namespace.md)
+- [Configure the NameID format your service provider requests](sp-name-id-format-default.md)
 - [Update metadata configuration and trust](metadata.md)
 - [Update metadata imports and accessors](metadata-api.md)
 - [Supply the collapsed metadata entity ID](metadata-entity-id.md)

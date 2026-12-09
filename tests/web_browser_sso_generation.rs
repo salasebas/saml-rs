@@ -602,8 +602,8 @@ fn typed_sso_optional_generation_capabilities_stay_off_until_selected(
     assert!(!redirect.contains("Signature="));
     assert!(!request.contains("ForceAuthn="));
     assert!(!request.contains("SPNameQualifier="));
-    assert!(request.contains("Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\""));
-    assert!(!request.contains("Format=\"\""));
+    assert!(request.contains("<samlp:NameIDPolicy AllowCreate=\"true\"/>"));
+    assert!(!sp.metadata_xml().contains("NameIDFormat"));
     assert!(request.contains(&format!("<saml:Issuer>{SP_ENTITY_ID}</saml:Issuer>")));
     assert!(request.contains(&format!("Destination=\"{IDP_SSO_REDIRECT}\"")));
     assert!(!request.contains("EncryptedAssertion"));

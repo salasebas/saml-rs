@@ -179,9 +179,10 @@ impl SpConfigBuilder {
 
     /// Append an advertised NameID format.
     ///
-    /// With none configured, the service provider advertises and requests
-    /// `emailAddress`. The first configured format is the one its
-    /// `AuthnRequest` requests.
+    /// The first configured format is the one its `AuthnRequest` requests.
+    /// With none configured, the service provider advertises no format and
+    /// its `NameIDPolicy` has no `Format`, so the identity provider chooses
+    /// the identifier format.
     pub fn name_id_format(mut self, format: NameIdFormat) -> Self {
         self.metadata.name_id_formats.push(format);
         self
@@ -189,9 +190,10 @@ impl SpConfigBuilder {
 
     /// Append advertised NameID formats, in iteration order.
     ///
-    /// With none configured, the service provider advertises and requests
-    /// `emailAddress`. The first configured format is the one its
-    /// `AuthnRequest` requests.
+    /// The first configured format is the one its `AuthnRequest` requests.
+    /// With none configured, the service provider advertises no format and
+    /// its `NameIDPolicy` has no `Format`, so the identity provider chooses
+    /// the identifier format.
     pub fn name_id_formats(mut self, formats: impl IntoIterator<Item = NameIdFormat>) -> Self {
         self.metadata.name_id_formats.extend(formats);
         self

@@ -1,5 +1,5 @@
 use super::*;
-use crate::constants::CertUse;
+use crate::constants::{name_id_format, CertUse};
 use crate::entity::EntitySetting;
 use crate::metadata::{IdpMetadata, SpMetadata};
 use crate::sp;

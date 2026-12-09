@@ -89,13 +89,10 @@ fn sp_metadata_input_plural_fields_preserve_order_and_empty_defaults() -> TestRe
     let minimal_xml = generate_sp_metadata(&minimal)?;
     assert_eq!(
         role_children(&minimal_xml, "SPSSODescriptor")?,
-        vec![
-            ("NameIDFormat".into(), name_id_format::EMAIL_ADDRESS.into()),
-            (
-                "AssertionConsumerService".into(),
-                "https://sp.example.com/acs".into(),
-            ),
-        ]
+        vec![(
+            "AssertionConsumerService".into(),
+            "https://sp.example.com/acs".into(),
+        )]
     );
 
     Ok(())
