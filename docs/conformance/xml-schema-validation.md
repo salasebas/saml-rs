@@ -14,6 +14,8 @@ schema-invalid message.
 
 ## Library policies
 
+<a id="schema-validator-policies"></a>
+
 ### Receiver: `XmlPolicy::schema_validator`
 
 Code: `src/schema.rs`, `src/flow.rs`, `src/encrypted_elements.rs`, `src/logout/encrypted_id.rs`, `src/api/requested_subject.rs`, `src/browser/input.rs`, `src/soap.rs`, `src/artifact.rs`, `src/name_id_management.rs`, `src/name_id_management/encryption.rs`, `src/metadata/read.rs`
@@ -27,6 +29,7 @@ The callback receives a document only after the parser accepts it: within the
 | Pass each received protocol document, SOAP envelope, and decrypted protocol document to the callback. Do not pass XML the crate generates, or a reparse of a document already passed | The application owns its schema set, so its validator can refuse input that no OASIS receiver rule refuses. | Core §1.1 | `XmlPolicy::schema_validator` |
 | Pass the original metadata document to the callback only when the import takes an `XmlPolicy` | Metadata is imported before the role configuration exists. | Core §1.1 | `XmlPolicy::schema_validator` on `IdpDescriptor::from_metadata_xml_with_xml_policy`, `SpDescriptor::from_metadata_xml_with_xml_policy`, `metadata::IdpMetadata::from_xml_with_policy`, `metadata::SpMetadata::from_xml_with_policy`, and `metadata::Metadata::parse_with_policy` |
 | Keep every built-in check that applies when the callback accepts the document | A schema-valid document can still fail its signature, trust, correlation, audience, time, or replay check. | — | Always |
+| Return the callback's error, and no refusal, whatever the signature, for a `LogoutRequest`, `ManageNameIDRequest`, or `ArtifactResolve` that it rejects as received | A refusal relies on values of the request, such as its `ID`, `Issuer`, and `Version`, which the receiver would read from a document that the application has rejected. Shibboleth SP 3.6.1, when its policy sets `validate="true"`, also sends no `LogoutResponse` or `ManageNameIDResponse` for a request that fails schema validation. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5, §4.5.3.2, §5.3.2 | `XmlPolicy::schema_validator` |
 
 A validator supports the schemas of every input that the configured role
 reads. It keeps the lax processing of the Core §7.2 wildcard extension points,

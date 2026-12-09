@@ -143,6 +143,28 @@ fn a_failed_signature_does_not_replace_a_schema_rejection() -> Result<(), Box<dy
 }
 
 #[test]
+fn a_failed_signature_does_not_replace_a_protocol_profile_rejection(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let (_, tampered) = tampered_soap_request(&sp, &idp_descriptor)?;
+    let foreign_name_id = tampered.replace("saml:NameID", "samlp:NameID");
+    if foreign_name_id == tampered {
+        return Err("failed to move the NameID into the protocol namespace".into());
+    }
+    let result = idp.receive_slo(
+        &sp_descriptor,
+        soap_input(&foreign_name_id, mutual_tls())?,
+        validation(),
+    );
+    assert!(
+        matches!(result, Err(SamlError::ProtocolProfile(ref reason)) if reason == "NameID has an invalid namespace"),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_denied_request_whose_id_is_not_an_ncname_is_answered_without_in_response_to(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;

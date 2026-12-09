@@ -103,6 +103,42 @@ fn an_authenticated_malformed_request_is_answered_with_requester(
     Ok(())
 }
 
+#[test]
+fn a_signed_request_with_a_name_id_or_session_index_outside_its_namespace_returns_an_error(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (_, idp_descriptor) = descriptors(&sp, &idp)?;
+    for binding in LOGOUT_BINDINGS_WITH_SOAP {
+        let xml = sp_request_xml(binding);
+        for (defect, message, error) in [
+            (
+                "NameID in the protocol namespace",
+                xml.replace("saml:NameID", "samlp:NameID"),
+                "NameID has an invalid namespace",
+            ),
+            (
+                "SessionIndex in the assertion namespace",
+                xml.replace("samlp:SessionIndex", "saml:SessionIndex"),
+                "SessionIndex has an invalid namespace",
+            ),
+        ] {
+            let received = sp.receive_slo(
+                &idp_descriptor,
+                signed_logout_request_input(&message, binding)?,
+                validation(),
+            );
+            assert!(
+                matches!(
+                    &received,
+                    Err(SamlError::ProtocolProfile(reason)) if reason == error
+                ),
+                "{binding:?}, {defect}: {received:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A request without an `ID` that `InResponseTo` can name: none, or one that
 /// is not an `xs:NCName`.
 fn without_writable_id(xml: &str) -> [(&'static str, String); 3] {

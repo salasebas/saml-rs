@@ -133,8 +133,13 @@ impl ServiceProvider {
     /// so a repeated one is refused again. A decryption refusal comes after the
     /// request `ID` is stored, so a repeated one returns
     /// [`SamlError::ReplayDetected`]. A configured
-    /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request
-    /// returns its error first. The action goes to the identity provider's
+    /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request as
+    /// received returns its error first, and so does a request with an
+    /// identifier, change, `Issuer`, or `Signature` outside its namespace, or
+    /// with a prefixed `ID`, `Version`, `IssueInstant`, or `Destination`, or
+    /// a prefixed `Format`, `NameQualifier`, `SPNameQualifier`, or
+    /// `SPProvidedID` on its `NameID`, whatever its signature.
+    /// The action goes to the identity provider's
     /// `ManageNameIDService` that
     /// [`Self::respond_name_id_management_redirect`] would choose.
     ///
