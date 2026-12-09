@@ -205,7 +205,7 @@ the variant in the right column:
 | `Invalid` with `ERR_AMBIGUOUS_FLOW_INPUT`, `ambiguous form field`, `ambiguous Redirect field {name}`, `ambiguous SAMLart`, or `ambiguous RelayState` | `DuplicateBindingParameter { name, .. }` |
 | `Invalid` with `missing form field {name}`, `missing Redirect field {name}`, or `missing SAMLart` | `MissingBindingParameter { name, .. }` |
 | `Xml` for elements nested deeper than 65,535 levels, with `XmlLimits::max_depth` above 65,535 | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 65,535 |
-| `Crypto` from signature verification, or `Xml` from encryption or decryption, for elements nested deeper than 128 levels | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 128 |
+| `Crypto` from signing or signature verification, or `Xml` from encryption or decryption, for elements nested deeper than 128 levels | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 128 |
 | `Xml` with `ERR_EMPTY_ASSERTION` | `AssertionMissing` |
 | `Crypto` with `ERR_UNDEFINED_ENCRYPTED_ASSERTION` | `EncryptionRequired { element: "Assertion", .. }` for a plaintext assertion, `AssertionMissing` for none |
 | `Crypto` for XML that signature verification or decryption could not parse | `Xml` with the parser error as `source` |

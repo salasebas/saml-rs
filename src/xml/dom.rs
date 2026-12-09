@@ -26,9 +26,10 @@ pub struct XmlLimits {
     pub max_bytes: usize,
     /// Maximum nested element depth.
     ///
-    /// The parser refuses nesting deeper than 65,535 levels, and signature
-    /// verification and decryption refuse nesting deeper than 128 levels,
-    /// even when this value is higher.
+    /// Even when this value is higher, the parser refuses nesting deeper than
+    /// 65,535 levels, and signing, signature verification, decryption, and
+    /// the encryption of identifiers and attributes refuse nesting deeper
+    /// than 128 levels.
     ///
     /// Defaults to 1,024.
     pub max_depth: usize,

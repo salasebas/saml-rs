@@ -123,7 +123,11 @@ fn embed_signature(
     prefix: &str,
 ) -> Result<String, SamlError> {
     super::provider::ensure_crypto_provider_initialized()?;
-    let doc = dom::parse_document(xml, crate::XmlLimits::default())?;
+    let limits = crate::XmlLimits {
+        max_depth: super::document::MAX_DEPTH,
+        ..crate::XmlLimits::default()
+    };
+    let doc = dom::parse_document(xml, limits)?;
     let target = if sign_message {
         &doc.root
     } else {
