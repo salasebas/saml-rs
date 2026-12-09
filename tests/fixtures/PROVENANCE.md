@@ -89,17 +89,19 @@ OpenSSL `4.1.0` generated them with
 
 `key/dsa/privkey.pkcs8.pem` and `key/dsa/cert.pem` are a test-only DSA key and
 self-signed certificate for the DSAwithSHA1 test in
-`tests/conformance_algorithms.rs`. They were generated with OpenSSL `4.1.0`:
-`genpkey -genparam -algorithm DSA -pkeyopt pbits:2048 -pkeyopt qbits:256`,
+`tests/conformance_algorithms.rs`. The key has the 1024-bit prime and 160-bit
+subgroup that XML Signature 1.1 §6.4.1 gives DSAwithSHA1. They were generated
+with OpenSSL `4.1.0`:
+`genpkey -genparam -algorithm DSA -pkeyopt pbits:1024 -pkeyopt qbits:160`,
 `genpkey -paramfile`, and `req -new -x509 -sha256 -days 36500`.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `key/dsa/privkey.pkcs8.pem` | `f068be2b52fe4950a193ec4c1ce6482cc94c1b0a64d4650a05b701d348b189cd` |
-| `key/dsa/cert.pem` | `05057e2fe258d70aebff0b3540a408cbc58967fae46db4aa51fabeb48ac94d5e` |
+| `key/dsa/privkey.pkcs8.pem` | `fd2113bad724f2e2e7b9e2f0bfa37c00d3dbb4574960a782cac71e56b180a6a2` |
+| `key/dsa/cert.pem` | `0c2d076a4eb315d3ef6a3c8cb2a7b1b099bbba26a00cf0cfa3af46f893d5110c` |
 
 The certificate SHA-256 fingerprint is
-`2E:82:88:A6:72:6E:56:11:FA:97:56:58:AD:70:78:91:89:44:20:9B:E6:63:4C:9C:03:BD:20:2E:9D:57:02:2C`.
+`59:E6:0F:80:00:09:B7:E7:50:0B:3B:96:B4:DF:94:7A:5A:0C:8B:0C:70:5E:0C:AE:B7:C9:01:53:61:5E:F3:FE`.
 
 ## 512-bit RSA rejection fixture
 
