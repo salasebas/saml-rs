@@ -363,7 +363,10 @@ impl AuthnRequest {
     pub(crate) fn from_flow_without_content(raw_flow: &FlowResult) -> Result<Self, SamlError> {
         let extract = &raw_flow.extract;
         Ok(Self {
-            id: MessageId::try_new(collapse_whitespace(required_str(extract, request::ID)?))?,
+            id: MessageId::answerable(
+                "AuthnRequest",
+                collapse_whitespace(required_str(extract, request::ID)?),
+            )?,
             issue_instant: required_saml_utc_instant(
                 extract.get_str(request::ISSUE_INSTANT),
                 "AuthnRequest",

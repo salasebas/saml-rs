@@ -787,27 +787,30 @@ fn a_version_other_than_2_0_is_answered_with_version_mismatch() -> TestResult {
 }
 
 #[test]
-fn a_request_id_that_is_not_an_ncname_is_answered_without_in_response_to() -> TestResult {
+fn a_request_id_that_is_not_an_ncname_is_refused_without_in_response_to() -> TestResult {
     let idp = identity_provider(Some(IDP_NIM_URL))?;
     let sp = soap_service_provider()?;
     let terminate = format!("{}<samlp:Terminate/>", current_name_id_xml());
     let request = sp_request(&terminate)?;
 
     let malformed = request.replace(SP_REQUEST_ID, "1bad:id");
-    let received = received_request(idp.receive_name_id_management(
-        &sp,
-        &malformed,
-        authenticated(),
-        validation(),
-    )?)?;
-    assert_eq!(received.message().id().as_str(), "1bad:id");
-    let answered = idp.respond_name_id_management(&sp, &received, &Status::success())?;
-    let xml = body(answered.envelope())?;
+    let mut cache = RecordingReplayCache::default();
+    let recorded =
+        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(&mut cache))
+            .with_replay_retention(Duration::from_secs(300));
+    let NameIdManagementReceipt::Refused(refused) =
+        idp.receive_name_id_management(&sp, &malformed, authenticated(), recorded)?
+    else {
+        return Err("a request whose ID is not an NCName was exposed for processing".into());
+    };
+    assert_eq!(refused.reason(), NameIdManagementRefusal::MalformedRequest);
+    let xml = body(refused.response().envelope())?;
     assert!(!xml.contains("InResponseTo="), "{xml}");
     assert!(
-        xml.contains(&format!(r#"<samlp:StatusCode Value="{SUCCESS}"/>"#)),
+        xml.contains(&format!(r#"<samlp:StatusCode Value="{REQUESTER}"/>"#)),
         "{xml}"
     );
+    assert!(cache.seen.is_empty(), "{:?}", cache.seen);
 
     let newer = sp_request_with(
         r#"Version="3.0""#,

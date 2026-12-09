@@ -163,12 +163,13 @@ pub enum NameIdManagementRefusal {
     /// `Responder`. A provider without a decryption credential answers
     /// [`Self::UndecryptableIdentifier`] or [`Self::UndecryptableNewIdentifier`].
     DecryptionUnavailable,
-    /// The authenticated request lacks a `major.minor` `Version`, an `ID`, or
-    /// a UTC `IssueInstant`, or does not carry one `NameID` or `EncryptedID`
+    /// The authenticated request lacks a `major.minor` `Version`, an `ID` that
+    /// is an `xs:NCName`, or a UTC `IssueInstant`, or does not carry one `NameID` or `EncryptedID`
     /// and one `NewID`, `NewEncryptedID`, or `Terminate`, in schema order and
     /// with the content their types allow. The status is `Requester`. Over
-    /// HTTP-Redirect, a request without an `ID` returns an error instead,
-    /// because the response must name it in `InResponseTo`.
+    /// HTTP-Redirect, a request without an `ID`, or whose `ID` is not an
+    /// `xs:NCName`, returns an error instead, because the response must name
+    /// it in `InResponseTo`.
     MalformedRequest,
     /// The request signature did not verify. The status is `Requester` with
     /// `RequestDenied`.
@@ -549,7 +550,10 @@ pub(crate) fn receive(
         Ok(Some(mismatch)) => return refuse(Refusal::VersionMismatch(mismatch)),
         Err(error) => return refuse(Refusal::Malformed(error)),
     }
-    let id = match request.required_attr("ID").and_then(MessageId::try_new) {
+    let id = match request
+        .required_attr("ID")
+        .and_then(|id| MessageId::answerable("ManageNameIDRequest", id))
+    {
         Ok(id) => id,
         Err(error) => return refuse(Refusal::Malformed(error)),
     };

@@ -139,7 +139,7 @@ pub(crate) fn request_from_flow(
     setting: &EntitySetting,
 ) -> Result<UndecryptedRequest, SamlError> {
     let request = parse_saml_with_limits(&flow.saml_content, setting.xml_limits)?;
-    let id = MessageId::try_new(request.required_attr("ID")?)?;
+    let id = MessageId::answerable("ManageNameIDRequest", request.required_attr("ID")?)?;
     let issuer = issuer(&request)?.ok_or_else(|| {
         SamlError::ProtocolProfile("ManageNameIDRequest is missing Issuer".into())
     })?;

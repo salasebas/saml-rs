@@ -111,8 +111,7 @@ impl IdentityProvider {
     /// correlated error response with [`Self::respond_sso_refusal`] or
     /// [`Self::respond_sso_refusal_artifact`].
     /// Show a local error page only when that call fails because no trusted
-    /// assertion consumer service can receive the response or the request
-    /// `ID` cannot be written as `InResponseTo`.
+    /// assertion consumer service can receive the response.
     ///
     /// Unless the identity provider requires signed requests, it also accepts
     /// an unsigned request. [`Received::authentication`] tells you whether a
@@ -150,8 +149,10 @@ impl IdentityProvider {
     /// attribute or an element in a foreign namespace, returns
     /// [`SamlError::ProtocolProfile`] before its signature is checked, and a
     /// request whose `ID`, `IssueInstant`, `Issuer`, or `Destination` cannot
-    /// be read returns its parsing error. [`SamlError::ProtocolProfile`] is
-    /// also the error for a `Version` that is not `major.minor` or declares a
+    /// be read returns its parsing error. A request whose `ID` is not an
+    /// `xs:NCName` returns [`SamlError::ProtocolProfile`] before replay
+    /// detection and before any refusal, because no response can name it in
+    /// `InResponseTo`. [`SamlError::ProtocolProfile`] is also the error for a `Version` that is not `major.minor` or declares a
     /// major version below 2, which no SAML 2.0 response can answer, and for
     /// an unsigned request of a later major version that must be signed.
     ///
@@ -400,7 +401,7 @@ impl IdentityProvider {
     /// [`SsoOutcome::Failure`] with a top-level `Success` status or a
     /// subordinate code that is not an absolute URI reference, an error
     /// diagnostic contains characters XML 1.0 forbids or has no
-    /// non-whitespace character, or the request `ID` is not an `xs:NCName`.
+    /// non-whitespace character.
     /// Returns [`SamlError`] when the request issuer does not match the SP
     /// descriptor, relay state is invalid, the request ACS selection conflicts
     /// with the response binding or SP metadata, required metadata or signing
@@ -536,8 +537,8 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError`] when the descriptor or delivery endpoint cannot
     /// be used, the selected binding conflicts with the ACS, the caller sets
-    /// RelayState for a request that carried one, the request `ID` is not an
-    /// `xs:NCName`, or the response cannot be created or signed.
+    /// RelayState for a request that carried one, or the response cannot be
+    /// created or signed.
     pub fn respond_sso_refusal(
         &self,
         sp: &SpDescriptor,

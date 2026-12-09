@@ -10,7 +10,8 @@ example, the request has no `Terminate` or `NewID`, has two identifiers, or
 has elements out of schema order. They also refuse an authenticated request
 without `Version`, with a `Version` that is not a `major.minor` number such
 as `2`, or without a UTC `IssueInstant`, and, over SOAP, a request without
-`ID`. A SOAP response to a request without `ID` has no `InResponseTo`.
+`ID` or whose `ID` is not an `xs:NCName`. A SOAP response to such a request
+has no `InResponseTo`.
 Before, these methods returned `SamlError::ProtocolProfile`, and you answered
 with a SOAP fault or not at all.
 
@@ -29,8 +30,8 @@ These requests still return an error:
   endpoint.
 - A request whose `Version` declares a major version below 2, which no SAML
   2.0 response can answer.
-- An HTTP-Redirect request without `ID`, because its response must name the
-  request in `InResponseTo`.
+- An HTTP-Redirect request without `ID`, or whose `ID` is not an
+  `xs:NCName`, because its response must name the request in `InResponseTo`.
 - A request that a configured `SchemaValidator` rejects. The validator runs
   before these checks.
 - A repeated request `ID` that the replay cache holds. A malformed request is

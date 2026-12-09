@@ -186,7 +186,8 @@ passes normalized DOM names to its HTTP-POST message reader.
   foreign namespace. Nor to an unsigned request of a later major version
   that must be signed, or to a request whose `Version` is not
   `major.minor`. Nor to a request whose decrypted requested `Subject` the
-  `XmlPolicy` schema check refuses.
+  `XmlPolicy` schema check refuses. Nor to a request whose `ID` is not an
+  `xs:NCName`, which no `Response` can name in `InResponseTo`.
   Nor to a request whose signature does not verify: Core §3.2.1 recommends
   an error but forbids relying on the content that names the requester and
   the `ID` to answer. `receive_sso` returns the error, and the identity provider
@@ -591,7 +592,7 @@ HTTP-POST-SimpleSign `Response`, as the error response rules do.
 
 ### Identity provider: `receive_sso` signatures and refusals
 
-Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model/status.rs`, `src/model/validation.rs`
+Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/model/validation.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -601,6 +602,7 @@ Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model
 | Accept an `AuthnRequest` `IssueInstant` from now − `max_age` − past tolerance through now + future tolerance, inclusive. A positive `NotOnOrAfter` skew supplies the past tolerance, and a negative `NotBefore` skew supplies the future tolerance | A signed request replayed after the replay cache drops its `ID` falls outside the window, so a cache that keeps each `ID` longer than the sum of `max_age`, the past tolerance, and the future tolerance detects every replay. | Core §1.3.3 | `SamlValidationContext::with_authn_request_age`, `RequestAgePolicy::Bounded` |
 | Return an error, and no refusal data, for an unsigned request of a later major version that must be signed | Core §4.1.3.2 forbids the `Unsigned` refusal's `Requester` answer to a later major version, and a `VersionMismatch` answer would give refusal data for the content of a request that fails the signature policy. | Core §4.1.3.2, Profiles §4.1.4.1 | Always |
 | Return an error, and no refusal data, for a `Version` that is not `major.minor` | Such a value names no version, so the identity provider cannot tell whether a SAML 2.0 `Response` may answer it. | Core §4.1.3, §4.1.3.2 | Always |
+| Return an error, and no refusal data, before replay storage, for a request whose `ID` is not an `xs:NCName` | The `Response` and its bearer `SubjectConfirmationData` must carry the request `ID` as `InResponseTo`, which `StatusResponseType` and `SubjectConfirmationDataType` type as `xs:NCName`, so no `Response` can answer the request. The error comes before the identity provider signs the user in. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | Always |
 
 [Shibboleth IdP 5.2.3](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.2.3/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/saml-abstract-flow.xml#L17)
 rejects a major version other than 2 before it verifies the signature, with

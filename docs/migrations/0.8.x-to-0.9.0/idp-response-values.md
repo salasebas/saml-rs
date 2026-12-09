@@ -22,10 +22,6 @@ The response is rejected in these cases:
   `NameId` has `NameQualifier`, `SPNameQualifier`, or `SPProvidedID`. The
   effective format is the first configured NameID format when the `NameId`
   has none.
-- The received `AuthnRequest` `ID` is not an `xs:NCName`, so it cannot be
-  written as `InResponseTo`. `receive_sso` adds no `xs:NCName` check, so it
-  still returns a receipt for such an ID unless a configured
-  `SchemaValidator` rejects the request.
 
 `AuthnRequest::id` now returns the `ID` with XML whitespace collapsed, as
 `xs:ID` reads it, and the replay cache and `InResponseTo` use that value. If
@@ -48,4 +44,7 @@ let partner = NameId::new("https://partner.example.org/metadata")
     .with_format(NameIdFormat::Entity);
 ```
 
-A request whose `ID` is not an `xs:NCName` cannot get a response.
+`receive_sso` returns an error for a request whose `ID` is not an
+`xs:NCName`, as
+[Handle requests whose `ID` cannot be written as `InResponseTo`](request-id-in-response-to.md)
+describes.

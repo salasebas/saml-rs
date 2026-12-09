@@ -250,7 +250,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/xml/name.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Omit `InResponseTo` from the response, a refusal included, to a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
+| Omit `InResponseTo` from the refusal of a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
 | Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate returns the response unsigned when the request's `SoapChannel` attests mutual authentication and integrity, and signs it, a refusal included, on any other channel | Mandatory | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
 | Omit `Destination` | Optional | Core §3.2.2 | Always |
 
@@ -372,7 +372,7 @@ deadline.
 
 ### Identity provider: `receive_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`, `src/model/identifiers.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -384,6 +384,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and by the `SoapChannel` or the signature. | Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The authenticated `SoapChannel`, or the signature verified with the service provider's keys, attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
+| Answer an authenticated request whose `ID` is not an `xs:NCName` as a malformed request, with `Requester` and without `InResponseTo`, before replay storage | A response that names the request must carry its `ID` as `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the requester learns of the failure before any identifier changes. | Core §3.2.1, §3.2.2 | `NameIdManagementRefusal::MalformedRequest` |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
 raises `IncorrectlySigned` for a `ManageNameIDRequest` whose signature does
@@ -394,21 +395,21 @@ implement no name identifier management.
 
 ### Identity provider and service provider: `receive_name_id_management_redirect`
 
-Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`
+Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/model/identifiers.rs`, `src/xml/name.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject an unsigned request | The Redirect signature authenticates the peer and protects the message across the browser redirect. | Profiles §4.5.3.1, §4.5.4.1 | Always. An HMAC signature uses the secret from `with_hmac_secret` on the peer descriptor |
 | Require an `Issuer` equal to the peer descriptor's entity ID | Profiles §4.5.4.1 requires an `Issuer` and does not name the descriptor, and the signature is verified with that descriptor's keys, so the change is attributed to it. | Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The signature verified with the peer descriptor's keys attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
+| Return an error, with no response and before replay storage, for an authenticated request without an `ID` or whose `ID` is not an `xs:NCName`, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Returning the error before the caller applies the change keeps a request from being applied without an answer. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | Always |
 
 ### Identity provider and service provider: `respond_name_id_management`, `respond_name_id_management_redirect`
 
-Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/xml/name.rs`
+Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Over HTTP-Redirect, for a request without an `ID` or whose `ID` is not an `xs:NCName`, return an error and write no response, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. | Core §3.2.1, §3.2.2 | Always |
 | Answer only a request received from the given peer | The receipt records the peer that sent the request, and a response built for another descriptor would answer for a peer that did not send it, at another party's endpoint on HTTP-Redirect. | — | Always |
 | Answer only a request received over the operation's binding: SOAP for `respond_name_id_management`, and HTTP-Redirect for `respond_name_id_management_redirect` | A SOAP response answers the synchronous exchange of its request. | Profiles §4.5.3.2 | Always |
 | Over SOAP, sign the response only when the request's `SoapChannel` does not attest mutual authentication and integrity | That channel already authenticates the identity provider, and an unsigned response also works on a build without a crypto provider or an identity provider without a signing key. | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |

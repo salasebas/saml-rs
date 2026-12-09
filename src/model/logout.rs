@@ -16,7 +16,6 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
 use crate::xml::fields::{logout_request, name_id, request, response, ISSUER};
-use crate::xml::name::check_in_response_to;
 use crate::xml::protocol_element::SamlElement;
 
 /// How the IdP completes an authenticated SP logout request.
@@ -226,10 +225,7 @@ pub enum LogoutRequestRefusalReason {
 
 /// The request `ID`, when a LogoutResponse can write it as `InResponseTo`.
 fn request_id(request: &SamlElement) -> Result<MessageId, SamlError> {
-    let id = request.required_attr("ID")?;
-    check_in_response_to(&id)
-        .map_err(|_| SamlError::ProtocolProfile("LogoutRequest ID must be an xs:NCName".into()))?;
-    MessageId::try_new(id)
+    MessageId::answerable("LogoutRequest", request.required_attr("ID")?)
 }
 
 fn require_utc_not_on_or_after(request: &SamlElement) -> Result<(), SamlError> {
