@@ -60,9 +60,9 @@ session-only cookie does not mean the user still has a session there. Core
 | Reject a common domain that is not an ASCII host name: labels of 1 to 63 letters, digits, and hyphens with no hyphen at either end, at most 253 characters, and no leading or trailing period | The value becomes the cookie `Domain`, which browsers match against DNS host names, and the check keeps `;`, spaces, and other header syntax out of `Set-Cookie`. | Profiles §4.3.2 | Always |
 | Reject a common domain whose last label is a number: only digits, or `0x` or `0X` alone or followed only by hexadecimal digits | The WHATWG URL host parser, which browsers use, reads such a name as an IPv4 address, such as `1.2.3` or `2130706433`, or refuses it as a host, such as `example.123`. A cookie `Domain` matches subdomains only of a host name (RFC 6265 §5.1.3), so the name cannot scope a common domain. | Profiles §4.3.2 | Always |
 | Accept a persistent lifetime from 1 to 2147483647 whole seconds | Other values would be written as `Max-Age=0`, truncated, or overflow a 32-bit cookie parser. | Profiles §4.3.2 | Always |
-| Read a raw `+` in an existing value as base64. When that list does not decode or has an entry that is not UTF-8, read the `+` as a form-encoded space if the list then decodes | Base64 uses `+` and form encoding writes a space as `+`, so reading both keeps the history that either kind of writer left. | Profiles §4.3.2 | Always |
-| Skip an existing base64 entry that does not decode to a URI of at most 1024 characters, bytes that are not UTF-8 included, and keep the other entries in order | Skipping one entry keeps the rest of the history and still appends this identity provider, which Profiles §4.3.2 recommends. | Profiles §4.3.2 | Always |
-| Start a new list for an empty existing value. Reject a value that is not percent-encoded text, or that has an empty entry or an entry that is not base64 | The writer cannot tell which entries such a value holds, so rewriting it could erase discovery history. | Profiles §4.3.2 | Always |
+| Read a raw `+` in an existing value as base64, or as a form-encoded space when that reading keeps more entries | Base64 uses `+` and form encoding writes a space as `+`. The method takes the raw value or one a web framework already percent-decoded, in which a base64 `+` stays raw, so reading both keeps the history that either kind of writer left. | Profiles §4.3.2 | Always |
+| Skip an existing entry that is empty, is not base64, or does not decode to a URI of at most 1024 characters, bytes that are not UTF-8 included, and keep the other entries in order | Skipping one entry keeps the rest of the history and still appends this identity provider, which Profiles §4.3.2 recommends. | Profiles §4.3.2 | Always |
+| Read a `%` that does not begin a two-digit hexadecimal escape as itself | The entries around a broken escape still decode, so the history they hold is kept. | Profiles §4.3.2 | Always |
 | Reject an existing value over 8192 bytes, and drop the oldest entries until the name and value fit in 4096 bytes | A resource limit, and Chromium discards a larger cookie. | — | Always |
 
 [SimpleSAMLphp CDC v1.2.0](https://github.com/simplesamlphp/simplesamlphp-module-cdc/blob/v1.2.0/src/Server.php#L211-L227)
@@ -71,6 +71,11 @@ also moves the current identity provider to the end. Its
 throws when a decoded identifier fails its URI check.
 [Shibboleth SP 3.5.2](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.2/shibsp/lite/CommonDomainCookie.cpp#L61-L69)
 drops an entry that is not base64 and keeps every decoded one.
+[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/util/CommonDomainCookie.cpp#L43-L69)
+reads every `+` as a space, because it always receives the raw cookie
+header. It also keeps an entry that is not base64 as its text and writes it
+back. This crate skips that entry instead, because writing it back would
+carry over an identifier that is not a URI.
 
 ## Application duties
 

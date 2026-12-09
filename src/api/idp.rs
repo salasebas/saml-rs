@@ -777,7 +777,9 @@ impl IdentityProvider {
     ///
     /// The caller writes the cookie. [`Self::respond_sso`] does not. Pass the
     /// current cookie value when the browser sent one; this identity provider
-    /// is appended, or moved to the end when it is already listed. The oldest
+    /// is appended, or moved to the end when it is already listed. An existing
+    /// entry that cannot be read as an entity identifier is skipped, as
+    /// [`RememberIdentityProvider::existing_cookie`] describes. The oldest
     /// entries are dropped when the cookie name and value together would be
     /// larger than 4096 bytes.
     ///
@@ -787,9 +789,8 @@ impl IdentityProvider {
     /// has a leading period, or has a last label that is a number, the
     /// persistent lifetime is not a whole number of seconds, is shorter than
     /// one second, or is longer than 2147483647 seconds, the existing cookie
-    /// is larger than 8192 bytes, is not percent-encoded text, or has an empty
-    /// entry or an entry that is not base64, or this identity provider's
-    /// entity identifier cannot be stored in that list.
+    /// is larger than 8192 bytes, or this identity provider's entity
+    /// identifier cannot be stored in that list.
     ///
     /// # Examples
     ///

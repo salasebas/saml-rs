@@ -359,10 +359,14 @@ If you call `RememberIdentityProvider::with_existing_cookie` to keep earlier
 entries in the discovery cookie, rename the call to
 `RememberIdentityProvider::existing_cookie`. Pass the same `_saml_idp` value.
 
-When the existing value decodes, `IdentityProvider::common_domain_cookie`
-now skips entries that are not URIs or are longer than 1024 characters.
-Keep passing the browser's cookie value. The next write removes those
-entries and keeps the valid entries in order.
+`IdentityProvider::common_domain_cookie` now skips an existing entry that is
+empty, is not base64, or does not decode to a URI of at most 1024 characters.
+It reads a `%` that does not begin a two-digit hexadecimal escape as itself.
+Before, an empty entry, an entry that was not base64 of UTF-8 text, or a
+broken escape returned `SamlError::Invalid`, and an entry that was not a URI
+was kept. Keep passing the browser's cookie value. The next write removes the
+skipped entries and keeps the valid entries in order. An existing value larger
+than 8192 bytes still returns `SamlError::Invalid`.
 
 If your own identity provider's identifier contains invalid URI syntax,
 `common_domain_cookie` returns `SamlError::Invalid`. Use a valid URI as the

@@ -59,10 +59,12 @@ impl<'a> RememberIdentityProvider<'a> {
     ///
     /// An empty value starts a new list. Any other value is the cookie value:
     /// percent-encoded, or already decoded with a real space between entries.
-    /// A `+` inside a base64 entry stays a `+`. The writer skips a decoded
-    /// entry that is not a URI identifier of at most 1024 characters,
-    /// including one whose bytes are not UTF-8. A value that does not decode
-    /// to a list of base64 entries makes
+    /// A `%` that does not begin a two-digit hexadecimal escape is read as
+    /// itself. A `+` is read as base64, or as a form-encoded space when that
+    /// reading keeps more entries. The writer skips an entry that is empty,
+    /// is not base64, or does not decode to a URI identifier of at most 1024
+    /// characters, including one whose bytes are not UTF-8, and keeps the
+    /// other entries in order. A value larger than 8192 bytes makes
     /// [`IdentityProvider::common_domain_cookie`](crate::IdentityProvider::common_domain_cookie)
     /// fail instead.
     pub fn existing_cookie(mut self, value: &'a str) -> Self {
@@ -139,11 +141,8 @@ pub(crate) fn common_domain_cookie(
     }
     let domain = common_domain_attribute(options.common_domain)?;
     let lifetime = validated_lifetime(options.lifetime)?;
-    let mut entity_ids: Vec<String> = entries_from_existing(options.existing_cookie)?
-        .into_iter()
-        .filter_map(|entry| String::from_utf8(entry).ok())
-        .filter(|existing| existing != entity_id && is_entity_identifier(existing))
-        .collect();
+    let mut entity_ids = entity_ids_from_existing(options.existing_cookie)?;
+    entity_ids.retain(|existing| existing != entity_id);
     entity_ids.push(entity_id.to_string());
     let mut value = encode_cookie_value(&entity_ids);
     while CommonDomainCookie::NAME.len() + value.len() > MAX_COOKIE_NAME_AND_VALUE_BYTES
@@ -231,8 +230,8 @@ fn validated_lifetime(
     Ok(lifetime)
 }
 
-fn entries_from_existing(existing: Option<&str>) -> Result<Vec<Vec<u8>>, SamlError> {
-    let Some(existing) = existing.filter(|value| !value.is_empty()) else {
+fn entity_ids_from_existing(existing: Option<&str>) -> Result<Vec<String>, SamlError> {
+    let Some(existing) = existing else {
         return Ok(Vec::new());
     };
     if existing.len() > MAX_EXISTING_COOKIE_BYTES {
@@ -240,36 +239,22 @@ fn entries_from_existing(existing: Option<&str>) -> Result<Vec<Vec<u8>>, SamlErr
             "existing common domain cookie is larger than 8192 bytes",
         ));
     }
-    let literal = entries_from_decoded(&decode_percent(existing, PlusSign::Keep)?);
-    let literal_is_text = matches!(
-        &literal,
-        Ok(entries) if entries.iter().all(|entry| str::from_utf8(entry).is_ok())
-    );
-    if literal_is_text || !existing.as_bytes().contains(&b'+') {
-        return literal;
-    }
-    match decode_percent(existing, PlusSign::Space)
-        .and_then(|form_decoded| entries_from_decoded(&form_decoded))
-    {
-        Ok(entries) => Ok(entries),
-        Err(error) => literal.or(Err(error)),
-    }
+    let base64_plus = entity_ids_from_decoded(&decode_percent(existing, PlusSign::Keep));
+    let form_encoded = entity_ids_from_decoded(&decode_percent(existing, PlusSign::Space));
+    Ok(if form_encoded.len() > base64_plus.len() {
+        form_encoded
+    } else {
+        base64_plus
+    })
 }
 
-fn entries_from_decoded(decoded: &str) -> Result<Vec<Vec<u8>>, SamlError> {
-    if decoded.is_empty() {
-        return Ok(Vec::new());
-    }
-    decoded.split(' ').map(entry_from_token).collect()
-}
-
-fn entry_from_token(token: &str) -> Result<Vec<u8>, SamlError> {
-    if token.is_empty() {
-        return Err(invalid("existing common domain cookie has an empty entry"));
-    }
-    STANDARD
-        .decode(token)
-        .map_err(|_| invalid("existing common domain cookie entry is not base64"))
+fn entity_ids_from_decoded(decoded: &[u8]) -> Vec<String> {
+    decoded
+        .split(|byte| *byte == b' ')
+        .filter_map(|token| STANDARD.decode(token).ok())
+        .filter_map(|entry| String::from_utf8(entry).ok())
+        .filter(|entity_id| is_entity_identifier(entity_id))
+        .collect()
 }
 
 fn encode_cookie_value(entity_ids: &[String]) -> String {
@@ -307,48 +292,39 @@ enum PlusSign {
     Space,
 }
 
-fn decode_percent(value: &str, plus: PlusSign) -> Result<String, SamlError> {
+fn decode_percent(value: &str, plus: PlusSign) -> Vec<u8> {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'+' if matches!(plus, PlusSign::Space) => {
-                decoded.push(b' ');
-                index += 1;
-            }
-            b'%' => {
-                let hex = bytes.get(index + 1..index + 3).ok_or_else(|| {
-                    invalid("existing common domain cookie has a truncated percent escape")
-                })?;
-                let high = hex_value(hex[0])?;
-                let low = hex_value(hex[1])?;
+    while let Some(&byte) = bytes.get(index) {
+        let escaped = match bytes.get(index + 1..index + 3) {
+            Some(&[high, low]) if byte == b'%' => hex_value(high).zip(hex_value(low)),
+            Some(_) | None => None,
+        };
+        match (byte, escaped, plus) {
+            (_, Some((high, low)), _) => {
                 decoded.push((high << 4) | low);
                 index += 3;
             }
-            byte if byte.is_ascii() => {
+            (b'+', None, PlusSign::Space) => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            (_, None, PlusSign::Keep | PlusSign::Space) => {
                 decoded.push(byte);
                 index += 1;
             }
-            _ => {
-                return Err(invalid(
-                    "existing common domain cookie is not URL-encoded text",
-                ));
-            }
         }
     }
-    String::from_utf8(decoded)
-        .map_err(|_| invalid("existing common domain cookie is not URL-encoded text"))
+    decoded
 }
 
-fn hex_value(byte: u8) -> Result<u8, SamlError> {
+fn hex_value(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Ok(byte - b'0'),
-        b'a'..=b'f' => Ok(byte - b'a' + 10),
-        b'A'..=b'F' => Ok(byte - b'A' + 10),
-        _ => Err(invalid(
-            "existing common domain cookie has a percent escape that is not hexadecimal",
-        )),
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
