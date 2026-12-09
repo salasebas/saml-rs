@@ -1,0 +1,30 @@
+examine_globs = [
+    "src/assertion_acceptance.rs",
+    "src/binding/**/*.rs",
+    "src/crypto/verify.rs",
+    "src/crypto/verify/**/*.rs",
+    "src/flow.rs",
+    "src/flow/**/*.rs",
+    "src/validator.rs",
+]
+# cargo-mutants 27.1.0 does not apply `exclude_re` to its `delete field`
+# mutants, so an entry for one of them has no effect.
+exclude_re = [
+    # Two bearer confirmations with the same `NotOnOrAfter` instant give the
+    # same replay deadline, whichever of the two the function returns.
+    'src/assertion_acceptance\.rs.* replace < with <= in latest_bearer_not_on_or_after',
+    # `high << 4` has no low bits, so `|` and `^` build the same byte.
+    'src/binding/query\.rs.* replace \| with \^ in form_decode',
+    # The loop index stops advancing, and the loop allocates until the test
+    # times out or the machine runs out of memory.
+    'src/binding/query\.rs.* replace \+= with .* in form_decode',
+    # These functions are built only without a crypto provider feature, so the
+    # default-feature tests never compile them.
+    'src/flow\.rs.* replace (verify_present_signatures|prepare_after_detached_signature|verify_and_prepare|verify_detached) -> ',
+    # The same holds for one `sign_soap_message` and one `sign_message`. Only
+    # the line number tells each from the function of the same name that the
+    # tests do compile, and an entry with a line number breaks on the next
+    # edit, so this entry skips the replacement of both.
+    'src/binding/signed_message\.rs.* replace sign_(soap_)?message -> ',
+]
+test_tool = "nextest"

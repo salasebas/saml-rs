@@ -122,12 +122,17 @@ fn strict_saml_signature_preflight_rejects_ambiguous_references_and_algorithms()
             "{references} references"
         );
     }
-    assert!(matches!(
-        preflight_signature(accepted.0, accepted.1, accepted.2, accepted.3, 1, ""),
-        Err(SamlError::ReferenceResolution {
-            reason: ReferenceResolutionReason::UnsupportedReferenceUri
-        })
-    ));
+    for uri in ["", "#xpointer(id('_response'))"] {
+        assert!(
+            matches!(
+                preflight_signature(accepted.0, accepted.1, accepted.2, accepted.3, 1, uri),
+                Err(SamlError::ReferenceResolution {
+                    reason: ReferenceResolutionReason::UnsupportedReferenceUri
+                })
+            ),
+            "{uri:?}"
+        );
+    }
     for rejected in [
         preflight_signature(
             "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",

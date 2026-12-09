@@ -48,6 +48,23 @@ Raise the MSRV only when a needed language feature, standard library feature,
 or dependency requires it. Keep it at least six stable releases behind the
 latest. A raise is a breaking change.
 
+## How to run mutation tests
+
+[cargo-mutants](https://mutants.rs/) changes one expression at a time in the
+security paths that `.cargo/mutants.toml` lists. To test the mutants in the
+lines that your branch changes, run:
+
+```bash
+cargo install --locked cargo-mutants@27.1.0
+git diff "$(git merge-base origin/main HEAD)" > "${TMPDIR:-/tmp}/branch.diff"
+cargo mutants --in-diff "${TMPDIR:-/tmp}/branch.diff"
+```
+
+The `Mutation testing` workflow runs the same check on each pull request that
+changes `src/`, as a signal and not a merge gate. It tests every mutant each
+Monday. For a `MISSED` mutant, add a test that fails on it. When no input can
+tell the mutant from the original, add it to `exclude_re` with the reason.
+
 ## How to open a pull request
 
 Give the title a Conventional Commits prefix: `fix:`, `feat:`, or `feat!:` for

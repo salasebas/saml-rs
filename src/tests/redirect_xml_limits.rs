@@ -177,6 +177,25 @@ fn redirect_depth_limit_includes_detached_signature_subtree(
 }
 
 #[test]
+fn redirect_removes_an_empty_protocol_signature_element() -> Result<(), Box<dyn std::error::Error>>
+{
+    let xml = format!("{ROOT}<ds:Signature/><n/></r>");
+    let octet = build_redirect_octet(ParserType::SamlRequest, &xml, None, "sig-alg")?;
+    assert_eq!(decode_request(&octet)?, format!("{ROOT}<n/></r>"));
+    Ok(())
+}
+
+#[test]
+fn redirect_refuses_xml_that_ends_before_its_elements_close() {
+    for result in [
+        build_redirect_url(ENDPOINT, ParserType::SamlRequest, "<r><n></n>", None),
+        build_redirect_octet(ParserType::SamlRequest, "<r><n></n>", None, "sig-alg"),
+    ] {
+        assert!(matches!(result, Err(SamlError::Xml { .. })), "{result:?}");
+    }
+}
+
+#[test]
 fn redirect_element_limit_precedes_depth_limit() {
     let limits = XmlLimits::default();
     let xml = format!(
