@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime};
 
 use crate::config::EntityId;
+use crate::entity::system_time;
 use crate::error::SamlError;
 
 use super::Artifact;
@@ -144,7 +145,7 @@ pub trait ArtifactStore {
     /// Return [`SamlError::ArtifactStoreUnavailable`] if the store cannot read
     /// its clock.
     fn now(&self) -> Result<SystemTime, SamlError> {
-        Ok(SystemTime::now())
+        Ok(system_time())
     }
 
     /// Store `entry` under `artifact` when `artifact` is not already
@@ -290,7 +291,7 @@ impl IssuedArtifacts {
             lifetime,
             entries: HashMap::new(),
             expirations: BTreeMap::new(),
-            clock: Box::new(SystemTime::now),
+            clock: Box::new(system_time),
         }
     }
 
