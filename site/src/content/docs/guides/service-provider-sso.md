@@ -144,7 +144,7 @@ let expires_at = match session.session_not_on_or_after() {
 
 ## Replay
 
-HTTP-POST SSO requires `ReplayPolicy::RequireCache`. Reuse the cache across requests. If several nodes accept logins, use shared storage that atomically records each identifier. A duplicate, a missing cache, or a storage failure prevents acceptance. The rules are in [Metadata and replay](../reference/conformance/metadata-and-replay.md).
+HTTP-POST SSO, and an HTTP-POST-SimpleSign response without `Signature`, require `ReplayPolicy::RequireCache`. Reuse the cache across requests. If several nodes accept logins, use shared storage that atomically records each identifier. A duplicate, a missing cache, or a storage failure prevents acceptance. The rules are in [Metadata and replay](../reference/conformance/metadata-and-replay.md).
 
 A new validation context allows five minutes of clock skew. Pass `ClockSkew::strict()` for zero skew.
 
