@@ -40,6 +40,10 @@ request names the changed lines that no test runs and says why.
 
 ## How to change SAML behaviour
 
+Add a new SAML exchange, profile, or subject confirmation method only when a
+deployment needs it. Without one, the maintainer closes the issue as not
+planned until a deployment asks for it.
+
 1. Ground the change in the SAML specifications or targeted interoperability
    evidence, and answer the review checklist in
    [standards conformance](docs/standards-conformance.md#review-checklist).
