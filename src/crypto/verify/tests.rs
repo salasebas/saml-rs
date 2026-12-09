@@ -211,6 +211,12 @@ fn duplicate_saml_id_returns_repeated_value() -> Result<(), Box<dyn std::error::
         crate::XmlLimits::default(),
     )?;
     assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), Some("_same"));
+
+    let doc = dom::parse_document(
+        r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_same"><x:Legacy xmlns:x="urn:example" AssertionID="_same"/></samlp:Response>"#,
+        crate::XmlLimits::default(),
+    )?;
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), Some("_same"));
     Ok(())
 }
 
