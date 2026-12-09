@@ -458,13 +458,122 @@ mod tests {
         Ok(())
     }
 
+    const CIPHER_REFERENCE: &str = concat!(
+        "<xenc:CipherReference URI=\"#_ciphertext\"><xenc:Transforms>",
+        "<ds:Transform xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ",
+        "Algorithm=\"http://www.w3.org/2000/09/xmldsig#base64\"/>",
+        "</xenc:Transforms></xenc:CipherReference>",
+    );
+    const ALICE: &[u8] =
+        b"<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">alice</saml:NameID>";
+
+    fn is_cipher_reference_refusal(result: &Result<impl std::fmt::Debug, SamlError>) -> bool {
+        matches!(result, Err(SamlError::Unsupported(message)) if message.contains("CipherReference"))
+    }
+
+    fn with_cipher_reference_inside(
+        xml: &str,
+        start: usize,
+        owner_end: &str,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let (open_tag, close_tag) = ("<xenc:CipherValue>", "</xenc:CipherValue>");
+        let end = start
+            + xml[start..]
+                .find(close_tag)
+                .ok_or("missing CipherValue end")?;
+        let ciphertext = &xml[start + open_tag.len()..end];
+        let after = end + close_tag.len();
+        let owner_end = after + xml[after..].find(owner_end).ok_or("missing owner end")?;
+        Ok(format!(
+            "{}{CIPHER_REFERENCE}{}<xenc:EncryptionProperties><xenc:EncryptionProperty Id=\"_ciphertext\">{ciphertext}</xenc:EncryptionProperty></xenc:EncryptionProperties>{}",
+            &xml[..start],
+            &xml[after..owner_end],
+            &xml[owner_end..]
+        ))
+    }
+
+    fn decrypts_with_bergshamra(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+        let mut manager = KeysManager::new();
+        manager.add_key(read_private_key(SP_PRIVKEY, None)?);
+        Ok(decrypt(&EncContext::new(manager), xml)?)
+    }
+
+    #[test]
+    fn cipher_reference_inside_the_encrypted_element_is_refused(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (_, encrypted_data) =
+            EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into())
+                .encrypt_first(ALICE)?;
+        let first_value = encrypted_data
+            .find("<xenc:CipherValue>")
+            .ok_or("missing CipherValue")?;
+        let last_value = encrypted_data
+            .rfind("<xenc:CipherValue>")
+            .ok_or("missing CipherValue")?;
+        let in_data =
+            with_cipher_reference_inside(&encrypted_data, last_value, "</xenc:EncryptedData>")?;
+        let in_key =
+            with_cipher_reference_inside(&encrypted_data, first_value, "</xenc:EncryptedKey>")?;
+        let in_peer_key = with_peer_key(&in_key)?;
+        let rsa15_allowed = AssertionDecryptionOptions {
+            allow_rsa15_key_transport_decryption: true,
+            ..AssertionDecryptionOptions::default()
+        };
+        for (content, options) in [
+            (&in_data, AssertionDecryptionOptions::default()),
+            (&in_key, AssertionDecryptionOptions::default()),
+            (&in_peer_key, AssertionDecryptionOptions::default()),
+            (&in_data, rsa15_allowed),
+        ] {
+            let response = response_with_encrypted_id(content)?;
+            let decrypted = decrypts_with_bergshamra(&response)?;
+            assert!(decrypted.contains(">alice</saml:NameID>"), "{decrypted}");
+
+            let result = decrypt_assertion_elements(
+                &response,
+                &[read_private_key(SP_PRIVKEY, None)?],
+                options,
+                XmlLimits::default(),
+                encrypted_ids(),
+            );
+            assert!(is_cipher_reference_refusal(&result), "{result:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn logout_request_encrypted_id_with_a_cipher_reference_is_not_read(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let encrypted = encrypt_logout_request_name_id(
+            LOGOUT_REQUEST,
+            &EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()),
+        )?;
+        let start = encrypted
+            .rfind("<xenc:CipherValue>")
+            .ok_or("missing CipherValue")?;
+        let referencing = with_cipher_reference_inside(&encrypted, start, "</xenc:EncryptedData>")?;
+        let decrypted = decrypts_with_bergshamra(&referencing)?;
+        assert!(decrypted.contains(">alice</n:NameID>"), "{decrypted}");
+
+        let result = decrypt_logout_request_encrypted_id(
+            &referencing,
+            &[read_private_key(SP_PRIVKEY, None)?],
+            AssertionDecryptionOptions::default(),
+            XmlLimits::default(),
+        );
+        assert!(
+            matches!(result, Ok(LogoutRequestEncryptedId::Unread)),
+            "{result:?}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn cipher_reference_to_ciphertext_outside_the_encrypted_id_does_not_decrypt(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (_, encrypted_data) =
-            EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()).encrypt_first(
-                b"<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">alice</saml:NameID>",
-            )?;
+            EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into())
+                .encrypt_first(ALICE)?;
         let (open_tag, close_tag) = ("<xenc:CipherValue>", "</xenc:CipherValue>");
         let start = encrypted_data
             .rfind(open_tag)
@@ -473,14 +582,8 @@ mod tests {
             .rfind(close_tag)
             .ok_or("missing CipherValue end")?;
         let ciphertext = &encrypted_data[start + open_tag.len()..end];
-        let reference = concat!(
-            "<xenc:CipherReference URI=\"#_ciphertext\"><xenc:Transforms>",
-            "<ds:Transform xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ",
-            "Algorithm=\"http://www.w3.org/2000/09/xmldsig#base64\"/>",
-            "</xenc:Transforms></xenc:CipherReference>",
-        );
         let referencing = format!(
-            "{}{reference}{}",
+            "{}{CIPHER_REFERENCE}{}",
             &encrypted_data[..start],
             &encrypted_data[end + close_tag.len()..]
         );
@@ -492,10 +595,7 @@ mod tests {
             1,
         );
 
-        let key = read_private_key(SP_PRIVKEY, None)?;
-        let mut manager = KeysManager::new();
-        manager.add_key(key.clone());
-        let whole_message = decrypt(&EncContext::new(manager), &response)?;
+        let whole_message = decrypts_with_bergshamra(&response)?;
         assert!(
             whole_message.contains(">alice</saml:NameID>"),
             "{whole_message}"
@@ -503,18 +603,12 @@ mod tests {
 
         let result = decrypt_assertion_elements(
             &response,
-            &[key],
+            &[read_private_key(SP_PRIVKEY, None)?],
             AssertionDecryptionOptions::default(),
             XmlLimits::default(),
             encrypted_ids(),
         );
-        assert!(
-            matches!(
-                &result,
-                Err(SamlError::Crypto { message, .. }) if message == "backend operation failed"
-            ),
-            "{result:?}"
-        );
+        assert!(is_cipher_reference_refusal(&result), "{result:?}");
         Ok(())
     }
 
@@ -597,18 +691,19 @@ mod tests {
         Ok(())
     }
 
+    const LOGOUT_REQUEST: &str = concat!(
+        r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" "#,
+        r#"ID="_r" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">"#,
+        r#"<n:Issuer xmlns:n="urn:oasis:names:tc:SAML:2.0:assertion">idp</n:Issuer>"#,
+        r#"<n:NameID xmlns:n="urn:oasis:names:tc:SAML:2.0:assertion">alice</n:NameID>"#,
+        r#"</samlp:LogoutRequest>"#,
+    );
+
     #[test]
     fn encrypted_id_declares_the_namespace_of_its_prefix() -> Result<(), Box<dyn std::error::Error>>
     {
-        let request = concat!(
-            r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" "#,
-            r#"ID="_r" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">"#,
-            r#"<n:Issuer xmlns:n="urn:oasis:names:tc:SAML:2.0:assertion">idp</n:Issuer>"#,
-            r#"<n:NameID xmlns:n="urn:oasis:names:tc:SAML:2.0:assertion">alice</n:NameID>"#,
-            r#"</samlp:LogoutRequest>"#,
-        );
         let encrypted = encrypt_logout_request_name_id(
-            request,
+            LOGOUT_REQUEST,
             &EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()),
         )?;
         let document = uppsala::parse(&encrypted)?;

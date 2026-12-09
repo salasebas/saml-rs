@@ -115,5 +115,6 @@ Check the topics that affect your integration.
 - [Handle blank NameID strings in service provider requests](service-provider-name-id-strings.md)
 - [Answer AuthnRequests with an unusable binding, unreadable content, or a later version](authn-request-content-refusals.md)
 - [Sign AuthnRequests for identity providers that want them signed](unsigned-authn-requests.md)
+- [Handle encrypted elements that name their ciphertext with `CipherReference`](cipher-reference.md)
 
 [All migration guides](../README.md)
