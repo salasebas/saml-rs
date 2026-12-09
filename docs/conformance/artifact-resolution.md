@@ -368,7 +368,7 @@ Code: `src/artifact.rs`, `src/binding/encoding.rs`, `src/artifact/store.rs`, `sr
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Decode a received `SAMLart` or SOAP `Artifact` by the shared [base64 rules](browser-bindings.md#base64), after trimming whitespace, non-ASCII whitespace included, around the SOAP `Artifact`. Look up, record, and consume the artifact by its padded base64 without whitespace, which `Artifact::as_str` returns | Every spelling of one artifact names the same 44 bytes, so the spelling must not decide which artifact resolves or whether it resolves again. | Bindings §3.6.4, RFC 2045 §6.8 | Always |
+| Decode a received `SAMLart` or SOAP `Artifact` by the shared [base64 rules](browser-bindings.md#base64). Look up, record, and consume the artifact by its padded base64 without whitespace, which `Artifact::as_str` returns | Every spelling of one artifact names the same 44 bytes, so the spelling must not decide which artifact resolves or whether it resolves again. | Bindings §3.6.4, RFC 2045 §6.8 | Always |
 
 ## Application duties
 

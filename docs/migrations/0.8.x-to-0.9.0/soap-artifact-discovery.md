@@ -41,6 +41,24 @@ outstanding. Rust call sites stay the same.
 **Upgrade:** have the peer write its entity ID in `<saml:Issuer>` with no
 whitespace around it. No option restores the trim.
 
+## Send a SOAP `Artifact` without non-ASCII whitespace
+
+**Affects:** identity providers whose peer writes non-ASCII whitespace, such
+as U+00A0, around the `<samlp:Artifact>` of an `ArtifactResolve`.
+
+**Before:** `answer_artifact_resolve` trimmed every Unicode whitespace
+character around the artifact, so such a request still resolved.
+
+**Now:** the artifact is decoded by the same base64 rules as a `SAMLart`.
+Space, tab, line feed, form feed, and carriage return are still ignored.
+Another character outside the base64 alphabet makes the artifact unreadable,
+and `answer_artifact_resolve` withholds the message with
+`ArtifactWithheld::NotOutstanding` and leaves the artifact outstanding. Rust
+call sites stay the same.
+
+**Upgrade:** have the peer write the base64 artifact alone in
+`<samlp:Artifact>`. No option restores the trim.
+
 ## Send the SOAP headers from `headers()`
 
 **Affects:** code that calls `soap_action()`, `cache_control()`, `pragma()`,
