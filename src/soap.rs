@@ -371,9 +371,8 @@ impl SoapBodyElement {
     ///
     /// This method checks no signature. Artifact resolution and SOAP name
     /// identifier management verify a signed message inside its envelope, so
-    /// they treat its signature as failed when an element after the `Body`
-    /// repeats an identifier attribute value of another element outside the
-    /// `Header`.
+    /// they refuse it when an element after the `Body` repeats an identifier
+    /// attribute value of another element outside the `Header`.
     pub fn from_envelope(envelope: &str) -> Result<Self, SamlError> {
         let body = read_soap_body(envelope, XmlLimits::default())?;
         Ok(Self {

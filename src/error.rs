@@ -695,7 +695,8 @@ pub enum SamlError {
     /// correlation.
     #[error("request ID for response correlation is empty")]
     InvalidInResponseTo,
-    /// A signature-wrapping (XSW) attempt was detected.
+    /// A signature-wrapping (XSW) attempt was detected, such as two elements
+    /// that share a SAML `ID` or `AssertionID` value.
     #[error("signature wrapping attempt detected")]
     PotentialWrappingAttack,
     /// Required metadata (endpoint/certificate) was missing.

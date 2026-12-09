@@ -200,8 +200,7 @@ fn duplicate_saml_id_allows_unique_ids() -> Result<(), Box<dyn std::error::Error
         r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response"><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion"/></samlp:Response>"#,
         crate::XmlLimits::default(),
     )?;
-    let mut seen = HashSet::new();
-    assert_eq!(duplicate_saml_id(&doc.root, &mut seen), None);
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), None);
     Ok(())
 }
 
@@ -211,11 +210,13 @@ fn duplicate_saml_id_returns_repeated_value() -> Result<(), Box<dyn std::error::
         r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_same"/><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_same"/></samlp:Response>"#,
         crate::XmlLimits::default(),
     )?;
-    let mut seen = HashSet::new();
-    assert_eq!(
-        duplicate_saml_id(&doc.root, &mut seen),
-        Some("_same".to_string())
-    );
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), Some("_same"));
+
+    let doc = dom::parse_document(
+        r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_same"><x:Legacy xmlns:x="urn:example" AssertionID="_same"/></samlp:Response>"#,
+        crate::XmlLimits::default(),
+    )?;
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), Some("_same"));
     Ok(())
 }
 
@@ -225,8 +226,7 @@ fn duplicate_saml_id_ignores_empty_values() -> Result<(), Box<dyn std::error::Er
         r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID=""><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID=""/></samlp:Response>"#,
         crate::XmlLimits::default(),
     )?;
-    let mut seen = HashSet::new();
-    assert_eq!(duplicate_saml_id(&doc.root, &mut seen), None);
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), None);
     Ok(())
 }
 
