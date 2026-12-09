@@ -2,7 +2,8 @@
 
 `IdentityProvider::answer_artifact_resolve` returns an `AnsweredArtifact` when
 the artifact store fails, when a present request signature does not verify or
-cannot be verified, and when the request is malformed. Send its `response()`
+cannot be verified on a `SoapChannel` that attests mutual authentication and
+integrity, and when the request is malformed. Send its `response()`
 with HTTP 200, as for every other answer. Log `AnsweredArtifact::error()` to
 keep the cause. The message is not released in any of these cases, and the
 artifact stays outstanding.
@@ -32,8 +33,9 @@ let body = answer.response().envelope();
 In 0.8, `answer_artifact_resolve` did not verify an `ArtifactResolve`
 signature. It now verifies a present one, as
 [Update signing keys for SOAP artifact resolution](soap-artifact-signatures.md)
-describes. When the signature does not verify, the answer has status
-`Requester` with `RequestDenied` and no message. `release()` returns
+describes. On a `SoapChannel` that attests mutual authentication and
+integrity, a signature that does not verify gets status `Requester` with
+`RequestDenied` and no message. `release()` returns
 `ArtifactRelease::RequestDenied`, and `error()` returns the verification
 error, such as `SamlError::SignatureVerification` or
 `SamlError::AlgorithmUnsupported`.
@@ -43,6 +45,12 @@ build has no crypto provider or the provider fails to start, the answer has
 status `Responder` and no message. `release()` returns
 `ArtifactRelease::VerificationUnavailable`, and `error()` returns
 `SamlError::Unsupported` or `SamlError::Crypto`.
+
+On any other channel, such as TLS that authenticates only the identity
+provider's server, the signature is the only authentication of the service
+provider. A signature that does not verify or cannot be verified there gets
+no answer: `answer_artifact_resolve` returns the error that `error()` would
+hold, and the artifact stays outstanding.
 
 A request whose `Version` has a major version below 2 returns
 `SamlError::ProtocolProfile` instead, even when its signature does not

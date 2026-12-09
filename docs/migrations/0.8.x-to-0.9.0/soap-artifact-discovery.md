@@ -184,10 +184,12 @@ and send the headers from `answer.response().headers()`.
 rejected the other kind.
 
 **Now:** `IssuedMessage` is removed. `issue_artifact` takes the XML as `&str`
-and reads the element. It releases a `<Response>` only over a channel that is
-mutually authenticated, integrity protected, and confidential, and any other
-protocol element over a mutually authenticated, integrity-protected channel.
-Those are the rules the two constructors selected. Malformed XML returns
+and reads the element. It releases a `<Response>` only over an exchange that
+is mutually authenticated, integrity protected, and confidential, and any
+other protocol element over a mutually authenticated, integrity-protected
+exchange. Those are the rules the two constructors selected. A channel that
+attests mutual authentication and integrity, or a signature on each message,
+provides the authentication and integrity. Malformed XML returns
 `SamlError::Xml`, and an element outside the SAML protocol namespace returns
 `SamlError::ProtocolProfile`, as before.
 
@@ -242,8 +244,11 @@ or wraps `IssuedArtifacts` in a custom smart pointer, dereference explicitly
 **Now:** `ArtifactDereference` and `ArtifactUses` are removed.
 `resolve_artifact` takes the `SoapChannel` and a `SamlValidationContext`:
 
-- Every dereference requires a mutually authenticated, integrity-protected,
-  and confidential channel. Otherwise the call returns
+- Every dereference requires a confidential channel. An unsigned request
+  also requires a mutually authenticated, integrity-protected channel. Over a
+  channel without mutual authentication, call
+  `resolve_artifact_with_signed_request`, and `ArtifactResolution::finish`
+  then requires a signed `ArtifactResponse`. Otherwise the call returns
   `SamlError::SoapChannelProtection` before it builds the request.
   `ArtifactResolution::finish` returns a `<Response>` or any other protocol
   element.

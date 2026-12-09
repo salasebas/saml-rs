@@ -11,12 +11,18 @@ use crate::error::SamlError;
 use super::Artifact;
 
 /// SOAP channel protection required to resolve an issued artifact.
+///
+/// A [`SoapChannel`](crate::SoapChannel) that attests mutual authentication
+/// and integrity, or a verified signature on the `ArtifactResolve` and a
+/// signature on the `ArtifactResponse`, authenticates both parties and
+/// protects integrity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ArtifactChannelRequirement {
-    /// Mutual authentication and integrity protection.
+    /// Authentication of both parties and integrity protection.
     Authenticated,
-    /// Mutual authentication, integrity protection, and confidentiality.
+    /// Authentication of both parties, integrity protection, and a channel
+    /// that attests confidentiality.
     Confidential,
 }
 

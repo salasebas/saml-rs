@@ -328,6 +328,235 @@ fn artifact_resolve_signature_failure_is_denied_and_stays_outstanding() -> TestR
     Ok(())
 }
 
+fn server_only_tls() -> SoapChannel {
+    SoapChannel::new(
+        PartyAuthentication::Unattested,
+        MessageIntegrity::Protected,
+        MessageConfidentiality::Protected,
+    )
+}
+
+fn verify_identity_provider_signature(envelope: &str) -> TestResult {
+    let body = crate::soap::read_soap_body(envelope, saml_rs::XmlLimits::default())?;
+    let message = crate::xml::protocol_element::parse_saml(&body.xml)?;
+    if !crate::soap::has_signature(&message) {
+        return Err(format!("the identity provider sent an unsigned answer: {envelope}").into());
+    }
+    body.verify_signature_if_present(
+        envelope,
+        &message,
+        &[IDP_CERT.to_string()],
+        None,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn a_signed_artifact_resolve_over_server_only_tls_gets_a_signed_answer() -> TestResult {
+    let parties = signature_parties(
+        AcsEndpoint::artifact(SP_ACS_ARTIFACT)?.with_default(),
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    )?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let outbound = parties.idp.initiate_sso_artifact(
+        &parties.sp_metadata,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::artifact(ArtifactDelivery::redirect(0)),
+        &mut issued,
+    )?;
+    let delivered = delivered_by(&outbound)?;
+    let resolution = parties.sp.resolve_artifact_with_signed_request(
+        &parties.idp_metadata,
+        delivered.artifact(),
+        server_only_tls(),
+        validation(),
+    )?;
+    let signed = resolution.request().envelope();
+    let unsigned_resolution = parties.sp.resolve_artifact(
+        &parties.idp_metadata,
+        delivered.artifact(),
+        confidential(),
+        validation(),
+    )?;
+    let unsigned = unsigned_resolution.request().envelope();
+    let received_at = EndpointUrl::try_new(RESOLUTION_URL)?;
+
+    let refused = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        unsigned,
+        &received_at,
+        &mut issued,
+        server_only_tls(),
+    );
+    assert!(
+        matches!(refused, Err(SamlError::SoapChannelProtection)),
+        "{refused:?}"
+    );
+    let stale_key = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        &sign_rsa(unsigned, IDP_KEY)?,
+        &received_at,
+        &mut issued,
+        server_only_tls(),
+    );
+    assert!(
+        matches!(stale_key, Err(SamlError::SignatureVerification { .. })),
+        "{stale_key:?}"
+    );
+
+    let newer_minor = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        &sign_rsa(
+            &unsigned.replacen("Version=\"2.0\"", "Version=\"2.1\"", 1),
+            PRIVKEY,
+        )?,
+        &received_at,
+        &mut issued,
+        server_only_tls(),
+    )?;
+    assert_eq!(newer_minor.release(), ArtifactRelease::VersionMismatch);
+    verify_identity_provider_signature(newer_minor.response().envelope())?;
+
+    let without_confidentiality = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        signed,
+        &received_at,
+        &mut issued,
+        SoapChannel::unattested(),
+    )?;
+    assert_eq!(
+        without_confidentiality.release(),
+        ArtifactRelease::Withheld(ArtifactWithheld::InsufficientChannelProtection)
+    );
+    assert!(!without_confidentiality.response().envelope().contains(USER));
+    verify_identity_provider_signature(without_confidentiality.response().envelope())?;
+
+    let answer = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        signed,
+        &received_at,
+        &mut issued,
+        server_only_tls(),
+    )?;
+    assert_eq!(answer.release(), ArtifactRelease::Returned);
+    verify_identity_provider_signature(answer.response().envelope())?;
+    let resolved = resolution.finish(answer.response().envelope())?;
+    let session = parties.sp.accept_unsolicited_sso(
+        &parties.idp_metadata,
+        Inbound::artifact(delivered, resolved),
+        validation(),
+    )?;
+    assert_eq!(session.name_id().ok_or("missing NameID")?.value(), USER);
+    Ok(())
+}
+
+#[test]
+fn an_answer_the_identity_provider_cannot_sign_keeps_the_artifact_outstanding() -> TestResult {
+    let (idp, sp) = artifact_config_builders(
+        AcsEndpoint::post(SP_ACS_POST)?,
+        AcsEndpoint::artifact(SP_ACS_ARTIFACT)?,
+    )?;
+    let parties = build_parties(idp, sp.credentials(signing_credentials()))?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let artifact = parties.idp.issue_artifact(
+        &parties.sp_metadata,
+        r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_logout" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"/>"#,
+        0,
+        &mut issued,
+    )?;
+    let resolution = parties.sp.resolve_artifact_with_signed_request(
+        &parties.idp_metadata,
+        &artifact,
+        server_only_tls(),
+        validation(),
+    )?;
+    let signed = resolution.request().envelope();
+    let received_at = EndpointUrl::try_new(RESOLUTION_URL)?;
+
+    let unsignable = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        signed,
+        &received_at,
+        &mut issued,
+        server_only_tls(),
+    );
+    assert!(
+        matches!(unsignable, Err(SamlError::MissingKey(ref key)) if key == "private_key"),
+        "{unsignable:?}"
+    );
+
+    let answer = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        signed,
+        &received_at,
+        &mut issued,
+        confidential(),
+    )?;
+    assert_eq!(answer.release(), ArtifactRelease::Returned);
+    Ok(())
+}
+
+#[test]
+fn the_service_provider_needs_both_messages_signed_over_server_only_tls() -> TestResult {
+    let parties = signature_parties(
+        AcsEndpoint::artifact(SP_ACS_ARTIFACT)?.with_default(),
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    )?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let outbound = parties.idp.initiate_sso_artifact(
+        &parties.sp_metadata,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::artifact(ArtifactDelivery::redirect(0)),
+        &mut issued,
+    )?;
+    let delivered = delivered_by(&outbound)?;
+    let unsigned = parties.sp.resolve_artifact(
+        &parties.idp_metadata,
+        delivered.artifact(),
+        server_only_tls(),
+        validation(),
+    );
+    assert!(
+        matches!(unsigned, Err(SamlError::SoapChannelProtection)),
+        "{unsigned:?}"
+    );
+    let resolution = parties.sp.resolve_artifact_with_signed_request(
+        &parties.idp_metadata,
+        delivered.artifact(),
+        server_only_tls(),
+        validation(),
+    )?;
+
+    let mutual = parties.idp.answer_artifact_resolve(
+        &parties.sp_metadata,
+        resolution.request().envelope(),
+        &EndpointUrl::try_new(RESOLUTION_URL)?,
+        &mut issued,
+        confidential(),
+    )?;
+    assert_eq!(mutual.release(), ArtifactRelease::Returned);
+    let unsigned_answer = mutual.response().envelope();
+    let body = crate::soap::read_soap_body(unsigned_answer, saml_rs::XmlLimits::default())?;
+    assert!(
+        !crate::soap::has_signature(&crate::xml::protocol_element::parse_saml(&body.xml)?),
+        "{unsigned_answer}"
+    );
+    let refused = resolution.finish(unsigned_answer);
+    assert!(
+        matches!(refused, Err(SamlError::SoapChannelProtection)),
+        "{refused:?}"
+    );
+    let resolved = resolution.finish(&sign_rsa(unsigned_answer, IDP_KEY)?)?;
+    let session = parties.sp.accept_unsolicited_sso(
+        &parties.idp_metadata,
+        Inbound::artifact(delivered, resolved),
+        validation(),
+    )?;
+    assert_eq!(session.name_id().ok_or("missing NameID")?.value(), USER);
+    Ok(())
+}
+
 #[test]
 fn artifact_response_signature_precedes_status_and_does_not_authenticate_inner_sso() -> TestResult {
     let parties = signature_parties(

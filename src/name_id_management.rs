@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::binding::sign_soap_message;
 use crate::config::{
     EntityId, HmacSecret, IdentifierEncryptionPolicy, NameIdFormat, SpDescriptor,
     XmlSignatureProfile,
@@ -16,7 +15,7 @@ use crate::model::{
     RequestVersionMismatch, SamlValidationContext, Status, SubordinateStatusCode,
 };
 use crate::soap::{
-    has_signature, read_soap_body, read_soap_status_response, RequestSignature, SoapChannel,
+    read_soap_body, read_soap_status_response, RequestSignature, SoapAuthentication, SoapChannel,
     SoapRequest, SoapResponse,
 };
 use crate::xml::any_uri::collapse_whitespace;
@@ -95,36 +94,6 @@ impl ManageNameIdRequest {
 /// [`Outbound`](crate::Outbound).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManageNameIdResponse {}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SoapAuthentication {
-    Channel,
-    Signature,
-}
-
-impl SoapAuthentication {
-    fn for_channel(channel: SoapChannel) -> Self {
-        if channel.authenticates_peer() {
-            Self::Channel
-        } else {
-            Self::Signature
-        }
-    }
-
-    fn require_signed(self, message: &SamlElement) -> Result<(), SamlError> {
-        match self {
-            Self::Signature if !has_signature(message) => Err(SamlError::SoapChannelProtection),
-            Self::Channel | Self::Signature => Ok(()),
-        }
-    }
-
-    fn protect(self, setting: &EntitySetting, xml: String) -> Result<String, SamlError> {
-        match self {
-            Self::Channel => Ok(xml),
-            Self::Signature => sign_soap_message(setting, &xml),
-        }
-    }
-}
 
 /// Result of reading a peer's `ManageNameIDRequest`.
 ///

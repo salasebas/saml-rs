@@ -155,7 +155,8 @@ impl IdentityProvider {
     /// When `channel` attests mutual authentication and integrity, `sp` is
     /// the service provider the deployment authenticated on it, and the
     /// request can be unsigned. On any other channel, such as TLS that
-    /// authenticates only this identity provider's server, the request must
+    /// authenticates only this identity provider's server, `sp` is the
+    /// service provider that the request's `Issuer` names, the request must
     /// carry an XML signature, and every response to it carries this
     /// identity provider's signature. Without mutual authentication, anyone
     /// who holds a copy of a signed request can send it again. Select
