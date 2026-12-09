@@ -406,12 +406,7 @@ fn typed_config_pinned_certificate_trust_does_not_accept_unsigned_metadata(
     );
 
     #[cfg(crypto)]
-    let refused = matches!(
-        result,
-        Err(SamlError::SignatureVerification {
-            reason: saml_rs::error::SignatureVerificationReason::XmlSignature
-        })
-    );
+    let refused = matches!(result, Err(SamlError::SignatureMissing));
     #[cfg(not(crypto))]
     let refused = matches!(result, Err(SamlError::Unsupported(_)));
     assert!(

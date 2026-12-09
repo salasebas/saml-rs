@@ -381,11 +381,8 @@ fn metadata_trust_rejects_unsigned_metadata_when_signature_required(
         idp_metadata_xml(),
         trust(std::slice::from_ref(&cert)),
     ) {
-        Err(SamlError::SignatureVerification { reason }) => {
-            assert_eq!(reason, SignatureVerificationReason::XmlSignature);
-            Ok(())
-        }
-        other => Err(format!("expected metadata signature failure, got {other:?}").into()),
+        Err(SamlError::SignatureMissing) => Ok(()),
+        other => Err(format!("expected SignatureMissing, got {other:?}").into()),
     }
 }
 

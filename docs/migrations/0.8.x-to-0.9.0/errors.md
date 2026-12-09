@@ -17,6 +17,7 @@ gone.
 | `UndefinedBinding`, `UndefinedStatus` | Removed or renamed | [Replace the binding and status variants](#replace-the-binding-and-status-variants) |
 | `SignatureVerificationReason::DetachedMessageSignature` | Renamed `BindingSignature` | [Match `BindingSignature`](#match-bindingsignature) |
 | `SignatureVerificationReason::XmlSignature` for an embedded signature over changed content | Now `ReferenceDigest` | [Match `ReferenceDigest`](#match-referencedigest-for-changed-signed-content) |
+| `SignatureVerificationReason::XmlSignature` for imported metadata without a signature | Now `SignatureMissing` | [Match `SignatureMissing` for unsigned metadata](#match-signaturemissing-for-unsigned-metadata) |
 | `SignatureVerificationReason::RelayStateCorrelation` | Removed. Match `RelayStateMismatch` or `LimitExceeded` for `RelayStateBytes` | [Handle Redirect RelayState errors](#handle-redirect-relaystate-errors) |
 | `Xml(message)`, `Crypto(message)` | Struct variants with a source | [Read the cause](#read-the-cause-from-source) |
 | `Base64(error)`, `Deflate(error)`, or `?` on a `base64::DecodeError` or `std::io::Error` | Opaque sources, no `From` | [Convert the errors yourself](#convert-base64-and-io-errors-yourself) |
@@ -373,6 +374,54 @@ fn embedded_signature_failed(error: &SamlError) -> bool {
 The `Display` text of the new case is
 `signature verification failed: reference digest`. Update log filters that
 look for `xml signature`.
+
+## Match `SignatureMissing` for unsigned metadata
+
+In 0.8, `IdpDescriptor::from_metadata_xml` and `SpDescriptor::from_metadata_xml`
+returned `SignatureVerificationReason::XmlSignature` for metadata without a
+signature when the `MetadataTrustPolicy` requires one. The same reason meant
+that no pinned certificate verifies the signature, so a log could not tell an
+unsigned document from a wrong pinned certificate.
+
+The imports now return `SamlError::SignatureMissing` for metadata without a
+signature, also when `trusted_certificates` is empty.
+`MetadataAggregate::from_xml` returns the same error. A signature that no
+pinned certificate verifies still returns `SamlError::SignatureVerification`.
+Both errors still refuse the import.
+
+Before the upgrade, one arm caught both failures:
+
+```rust,ignore
+SamlError::SignatureVerification {
+	reason: SignatureVerificationReason::XmlSignature,
+	..
+} => "metadata signature is missing or does not verify",
+```
+
+After the upgrade, match each failure:
+
+```rust
+use saml_rs::{SamlError, SignatureVerificationReason};
+
+fn metadata_refusal(error: &SamlError) -> &'static str {
+	match error {
+		SamlError::SignatureMissing => "the metadata has no signature",
+		SamlError::SignatureVerification {
+			reason: SignatureVerificationReason::XmlSignature,
+			..
+		} => "no pinned certificate verifies the metadata signature",
+		_ => "the metadata import failed",
+	}
+}
+```
+
+When an import returns `SignatureMissing`, do not retry it with
+`MetadataTrustPolicy::Unverified`. Anyone who can change the document in
+transit can also remove its signature. Select `Unverified` only when another
+channel authenticates the document.
+
+The `Display` text is `signature missing where required`. Update log filters
+that look for `xml signature`.
 
 ## Handle Redirect RelayState errors
 
