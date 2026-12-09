@@ -330,6 +330,10 @@ impl FlowResultWithSignatureEvidence {
         self.authentication
     }
 
+    pub(crate) fn binding_signature_algorithm(&self) -> Option<&str> {
+        self.flow_result.sig_alg.as_deref()
+    }
+
     pub(crate) fn into_flow_result(self) -> FlowResult {
         self.flow_result
     }

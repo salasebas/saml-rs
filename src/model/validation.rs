@@ -1,6 +1,7 @@
 use super::{AssertionId, EndpointUrl, MessageId, SamlInstant};
 use crate::artifact::Artifact;
 use crate::error::{SamlError, TimeWindowField};
+use crate::flow::FlowResultWithSignatureEvidence;
 use std::{
     fmt,
     time::{Duration, SystemTime},
@@ -179,7 +180,8 @@ pub enum ReplayPolicy<'a> {
     /// Supply no replay cache and skip only the storage of message,
     /// assertion, and artifact keys. Signature, issuer, correlation,
     /// destination, and time checks still run.
-    /// HTTP-POST SSO acceptance returns [`SamlError::ReplayCacheRequired`].
+    /// HTTP-POST SSO acceptance, including an HTTP-POST-SimpleSign response
+    /// without a `Signature` field, returns [`SamlError::ReplayCacheRequired`].
     NoCache,
     /// Store keys in the caller's replay storage and reject a repeated key.
     RequireCache(&'a mut dyn ReplayCache),
@@ -384,10 +386,14 @@ impl<'a> SamlValidationContext<'a> {
     pub(crate) fn check_sso_replay_policy(
         &self,
         binding: crate::SsoResponseBinding,
+        flow: &FlowResultWithSignatureEvidence,
     ) -> Result<(), SamlError> {
-        if binding == crate::SsoResponseBinding::Post
-            && matches!(self.replay, ReplayPolicy::NoCache)
-        {
+        let processed_as_http_post = match binding {
+            crate::SsoResponseBinding::Post => true,
+            crate::SsoResponseBinding::SimpleSign => flow.binding_signature_algorithm().is_none(),
+            crate::SsoResponseBinding::Artifact => false,
+        };
+        if processed_as_http_post && matches!(self.replay, ReplayPolicy::NoCache) {
             return Err(SamlError::ReplayCacheRequired);
         }
         Ok(())

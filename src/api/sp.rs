@@ -340,7 +340,8 @@ impl ServiceProvider {
     /// consumers differ in what they grant compares the location of
     /// [`PendingAuthnRequest::acs`] with its handler's URL itself.
     ///
-    /// HTTP-POST requires [`crate::ReplayPolicy::RequireCache`]. After response
+    /// HTTP-POST, and an HTTP-POST-SimpleSign response without a `Signature`
+    /// field, require [`crate::ReplayPolicy::RequireCache`]. After response
     /// parsing and verification, a missing cache returns
     /// [`SamlError::ReplayCacheRequired`]. A storage failure returns
     /// [`SamlError::ReplayCacheUnavailable`].
@@ -485,8 +486,9 @@ impl ServiceProvider {
     /// ([`SamlError::ProtocolProfile`]),
     /// the assertions do not share one issuer or repeat an
     /// `ID` ([`SamlError::PotentialWrappingAttack`]), or replay
-    /// validation fails. After response parsing and verification, HTTP-POST
-    /// returns [`SamlError::ReplayCacheRequired`] if the cache is absent. Returns
+    /// validation fails. After response parsing and verification, HTTP-POST,
+    /// or HTTP-POST-SimpleSign without a `Signature` field, returns
+    /// [`SamlError::ReplayCacheRequired`] if the cache is absent. Returns
     /// [`SamlError::InResponseToMismatch`] when a successful response carries an
     /// `InResponseTo` attribute, including an empty one. A bearer
     /// `SubjectConfirmationData` that carries one leaves its confirmation
@@ -665,7 +667,7 @@ impl ServiceProvider {
             Err(_) => error.with_status_message(None),
         })?;
         relay_state_check?;
-        validation.check_sso_replay_policy(pending.acs().binding())?;
+        validation.check_sso_replay_policy(pending.acs().binding(), &flow)?;
         session_from_verified_flow(flow, relay_state)
     }
 
@@ -735,7 +737,7 @@ impl ServiceProvider {
         let flow = self
             .engine()
             .parse_unsolicited_login_response_at(peer_idp, received, options)?;
-        validation.check_sso_replay_policy(binding)?;
+        validation.check_sso_replay_policy(binding, &flow)?;
         session_from_verified_flow(flow, relay_state)
     }
 }

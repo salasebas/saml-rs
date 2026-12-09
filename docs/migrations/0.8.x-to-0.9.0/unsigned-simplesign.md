@@ -19,7 +19,9 @@ any other check.
   `Signature` as HTTP-POST does. An error `Response` then reports its status.
   A successful `Response` establishes a session when an XML signature covers
   the `Response` or each assertion and meets your `AssertionSignaturePolicy`
-  and `ResponseSignaturePolicy`. In 0.8 both returned
+  and `ResponseSignaturePolicy`. Like an HTTP-POST `Response`, it requires
+  `ReplayPolicy::RequireCache`, and returns `SamlError::ReplayCacheRequired`
+  under `ReplayPolicy::NoCache`. In 0.8 both returned
   `SamlError::MissingSigAlg`, or `SamlError::SignatureMissing` when they kept
   their `SigAlg`.
 - `receive_slo` and `finish_slo` at both roles accept a SimpleSign

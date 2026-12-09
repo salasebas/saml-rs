@@ -2738,16 +2738,29 @@ fn typed_finish_sso_verifies_a_simplesign_success_without_a_detached_signature_a
             .filter(|field| !removed.contains(&field.name()))
             .cloned()
             .collect();
-        let finish = |xml: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let finish_with = |xml: &str,
+                           validation: SamlValidationContext<'_>|
+         -> Result<_, Box<dyn std::error::Error>> {
             Ok(exchange.sp.finish_sso(
                 &exchange.idp_descriptor,
                 &exchange.pending,
                 Inbound::simple_sign(response_fields_with_xml(fields.clone(), xml)?),
-                validation(),
+                validation,
             ))
         };
+        let finish = |xml: &str| finish_with(xml, validation());
 
-        let session = finish(&assertion_signed)?
+        match finish(&assertion_signed)? {
+            Err(SamlError::ReplayCacheRequired) => {}
+            other => {
+                return Err(format!(
+                    "expected ReplayCacheRequired without {removed:?}, got {other:?}"
+                )
+                .into());
+            }
+        }
+        let mut cache = RecordingReplayCache::default();
+        let session = finish_with(&assertion_signed, validation_with_cache(&mut cache))?
             .map_err(|error| format!("expected a session without {removed:?}, got {error:?}"))?;
         assert_eq!(
             session.name_id().map(NameId::value),
