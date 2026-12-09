@@ -606,18 +606,35 @@ fn protocol_only_builders_reject_unpublishable_certificate_text(
 
 #[cfg(crypto)]
 #[test]
-fn sp_builder_requires_signing_credentials_when_authn_requests_are_signed(
+fn sp_builder_requires_the_key_of_the_signature_method_when_authn_requests_are_signed(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut validation = SpValidationPolicy::default();
     validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-    let result = SpConfig::builder(
-        EntityId::try_new("https://sp.example.com/metadata")?,
-        AcsEndpoint::post("https://sp.example.com/acs")?,
-    )
-    .validation(validation)
-    .build();
+    let mut custom_hmac = AlgorithmPolicy::default();
+    custom_hmac.signature =
+        SignatureAlgorithm::Custom("http://www.w3.org/2001/04/xmldsig-more#hmac-sha256".into());
+    for (credentials, algorithms, missing) in [
+        (
+            Credentials::default(),
+            AlgorithmPolicy::default(),
+            "signing_credential",
+        ),
+        (signing_credentials(), custom_hmac, "hmac_secret"),
+    ] {
+        let result = SpConfig::builder(
+            EntityId::try_new("https://sp.example.com/metadata")?,
+            AcsEndpoint::post("https://sp.example.com/acs")?,
+        )
+        .credentials(credentials)
+        .algorithms(algorithms)
+        .validation(validation.clone())
+        .build();
 
-    assert_missing_key(result, "signing_credential");
+        assert!(
+            matches!(&result, Err(SamlError::MissingKey(key)) if key == missing),
+            "{missing}: {result:?}"
+        );
+    }
     Ok(())
 }
 
