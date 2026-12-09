@@ -10,7 +10,8 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 - [Coding standards](CODING_STANDARDS.md): API, naming, error, and test design.
 - [Standards conformance](docs/standards-conformance.md) and the
   [conformance index](docs/conformance/README.md): before you review or change
-  SAML behaviour or a conformance record.
+  SAML behaviour or a conformance record, or leave a requirement of SAML or an
+  underlying standard unmet.
 - [Module map](docs/module-map.md): behaviour that a file name does not give
   away.
 - [Resolve issue](.agents/skills/resolve-issue/SKILL.md): when you are asked

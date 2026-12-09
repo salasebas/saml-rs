@@ -34,7 +34,11 @@ To resolve several issues or pull requests at once, read
      or another dependency already handles it.
 
    Done when the decision names the real case, the clause that governs it or
-   the lack of one, and what the primary reference does.
+   the lack of one, and what the primary reference does. A change that makes
+   the crate refuse, or turn off by default, something that a Mandatory or
+   Recommended requirement tells it to support must also meet both
+   conditions of **Depart from a requirement** in
+   `docs/standards-conformance.md`.
 3. **Have the reviewer try to refute the decision** before you write code.
    Send the decision, the evidence, and the alternatives. Done when the
    reviewer confirms the decision or you adopt a better one.

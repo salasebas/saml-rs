@@ -48,7 +48,10 @@ A compatible addition stays in the commit message. release-plz writes
 
 When the diff rejects a message the cited section accepts, the pull request
 says so in its own sentence: library policy, the section it exceeds, and why
-the looser rule cannot be applied.
+the looser rule cannot be applied. When the section requires the crate to
+support what the diff rejects by default or on every path,
+[Depart from a requirement](docs/standards-conformance.md#depart-from-a-requirement)
+says whether the crate may reject it and whether an option restores it.
 
 Before you add an option that relaxes such a rule for one deployment, weigh
 its interoperability benefit against the protection it gives up.
