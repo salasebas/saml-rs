@@ -13,6 +13,11 @@ Report a suspected vulnerability in private.
 2. Until then, open a minimal public issue that does not include exploit
    details, and ask for a private disclosure channel.
 
+## Supported versions
+
+The latest minor release receives security fixes. The minor release before it
+receives them for six months after the latest one ships.
+
 ## Scope
 
 Security-sensitive behaviour covers:
