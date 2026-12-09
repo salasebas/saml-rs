@@ -14,8 +14,8 @@ use crate::error::SamlError;
 use crate::idp;
 use crate::metadata::IdpMetadata;
 use crate::model::{
-    answerable_statuses, AnswerableStatuses, EndpointUrl, ReplayKey, RequestVersionMismatch,
-    SamlValidationContext, Status, SubordinateStatusCode,
+    answerable_statuses, AnswerableStatuses, EndpointUrl, MessageId, ReplayKey,
+    RequestVersionMismatch, SamlValidationContext, Status, SubordinateStatusCode,
 };
 use crate::soap::{
     read_soap_body, read_soap_status_response, reject_processing_instructions,
@@ -23,7 +23,7 @@ use crate::soap::{
 };
 use crate::sp;
 use crate::xml::fragment::standalone_element;
-use crate::xml::name::{check_in_response_to, writable_in_response_to};
+use crate::xml::name::check_in_response_to;
 use crate::xml::protocol_element::{
     issuer, issuer_format_is_entity, parse_saml, parse_saml_with_limits, PartyName, SamlElement,
 };
@@ -538,13 +538,16 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let element = parse_saml_with_limits(&body.xml, setting.xml_limits)?;
     let statuses = answerable_statuses(element.attr("Version"))?;
     let prefixes = Prefixes::of(setting)?;
-    let in_response_to = element.attr("ID").and_then(writable_in_response_to);
+    let id = element
+        .required_attr("ID")
+        .and_then(|id| MessageId::answerable("ArtifactResolve", id));
+    let in_response_to = id.as_ref().ok().cloned();
     let refuse = |status: &Status, release, error| {
         Ok(answered(
             &prefixes,
             issued_at,
             &entity_id,
-            in_response_to,
+            in_response_to.as_ref().map(MessageId::as_str),
             status,
             None,
             release,
@@ -595,7 +598,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
                 &prefixes,
                 issued_at,
                 &entity_id,
-                in_response_to,
+                in_response_to.as_ref().map(MessageId::as_str),
                 &mismatch.status(),
                 None,
                 ArtifactRelease::VersionMismatch,
@@ -609,6 +612,16 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
             )
         }
     }
+    let id = match id {
+        Ok(id) => id,
+        Err(error) => {
+            return refuse(
+                &Status::requester(),
+                ArtifactRelease::MalformedRequest,
+                error,
+            )
+        }
+    };
     let request = match parse_resolve(&element) {
         Ok(request) => request,
         Err(error) => {
@@ -624,7 +637,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
             &prefixes,
             issued_at,
             &entity_id,
-            Some(&request.id),
+            Some(id.as_str()),
             &Status::success(),
             None,
             ArtifactRelease::Withheld(reason),
@@ -673,7 +686,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         &prefixes,
         issued_at,
         &entity_id,
-        Some(&request.id),
+        Some(id.as_str()),
         &Status::success(),
         Some(entry.message_xml()),
         ArtifactRelease::Returned,
@@ -777,7 +790,6 @@ fn encode_artifact(
 }
 
 struct ResolveRequest {
-    id: String,
     destination: Option<String>,
     issuer: Option<PartyName>,
     artifact: String,
@@ -789,8 +801,6 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
             "SOAP body must be an ArtifactResolve".into(),
         ));
     }
-    let id = element.required_attr("ID")?;
-    check_in_response_to(&id)?;
     element.required_issue_instant()?;
     let artifact = element
         .children
@@ -812,7 +822,6 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
         ));
     }
     Ok(ResolveRequest {
-        id,
         destination: element.attr("Destination").map(collapse_whitespace),
         issuer: issuer(element)?,
         artifact,

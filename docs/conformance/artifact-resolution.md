@@ -121,7 +121,7 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`, `src/entity.rs`, `src/binding/si
 
 ### Identity provider: `answer_artifact_resolve`
 
-Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/xml/protocol_element.rs`
+Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/xml/protocol_element.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -275,7 +275,7 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`
 
 ### Identity provider: `answer_artifact_resolve`
 
-Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/model/status.rs`
+Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/model/identifiers.rs`, `src/model/status.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
