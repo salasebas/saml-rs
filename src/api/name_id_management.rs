@@ -157,8 +157,13 @@ impl IdentityProvider {
     /// authenticates only this identity provider's server, the request must
     /// carry an XML signature, and every response to it carries this
     /// identity provider's signature. Without mutual authentication, anyone
-    /// who holds a copy of a signed request can send it again, so select
-    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache).
+    /// who holds a copy of a signed request can send it again. Select
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache) and
+    /// a request age window with
+    /// [`SamlValidationContext::with_manage_name_id_request_age`], and keep
+    /// each request `ID` with
+    /// [`SamlValidationContext::with_replay_retention`] for longer than that
+    /// window, so a copy is refused after its `ID` leaves the cache.
     ///
     /// A present XML signature must cover the request and verify against
     /// `sp`'s signing keys. On a channel that attests mutual authentication,
