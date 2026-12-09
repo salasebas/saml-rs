@@ -71,9 +71,11 @@ also moves the current identity provider to the end. Its
 throws when a decoded identifier fails its URI check.
 [Shibboleth SP 3.5.2](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.2/shibsp/lite/CommonDomainCookie.cpp#L61-L69)
 drops an entry that is not base64 and keeps every decoded one.
-[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/util/CommonDomainCookie.cpp#L43-L53)
+[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/util/CommonDomainCookie.cpp#L43-L69)
 reads every `+` as a space, because it always receives the raw cookie
-header.
+header. It also keeps an entry that is not base64 as its text and writes it
+back. This crate skips that entry instead, because writing it back would
+carry over an identifier that is not a URI.
 
 ## Application duties
 
