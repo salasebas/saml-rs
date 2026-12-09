@@ -96,10 +96,12 @@ that is present.
 The levels follow the RFC 2119 keywords, as Conformance §1.2 applies them:
 
 - **Mandatory** (`MUST`, `REQUIRED`, `SHALL`, and their negations): enforced
-  whenever the condition holds, with no option to disable it. A required
+  whenever the condition holds, with no option to disable it, apart from the
+  cases in [Depart from a requirement](#depart-from-a-requirement). A required
   rejection returns an explicit `SamlError`.
 - **Recommended** (`SHOULD`, `RECOMMENDED`, and their negations): on by
-  default. A deviation is a narrowly named option whose rustdoc states the
+  default, apart from the cases in
+  [Depart from a requirement](#depart-from-a-requirement). A deviation is a narrowly named option whose rustdoc states the
   interoperability or security consequence.
 - **Optional** (`MAY`, `OPTIONAL`): an intentional API, option, or feature.
 - **Library policy**: behaviour the standard leaves open, a rule stricter than
@@ -125,6 +127,51 @@ the level of "SHOULD be discarded" in Profiles §4.1.4.3: Recommended.
 
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.
+
+## Depart from a requirement
+
+A departure makes the crate refuse, or turn off by default, a feature that a
+Mandatory or Recommended requirement tells it to support. Make one only when
+both of these hold:
+
+- The feature exposes callers to a risk grounded in a primary source or a
+  concrete attack. No other check in the crate or a dependency stops the
+  risk.
+- OpenSAML's default departs from the requirement too. Where OpenSAML does
+  not implement the flow, most of the other designs that implement the flow
+  depart from the requirement.
+
+Provide an option that restores the requirement when SAML itself states it,
+as Conformance §4.2 does for RSA-v1.5 key transport. Also provide one when a
+reference design sends the feature or requires it of its peers. The departure
+then changes only the default. The requirement's row under **Rules** keeps
+its level and names the option. In every other case, the crate refuses the
+feature on every path, with no option, as it refuses an XML Encryption
+`CipherReference`.
+
+Record the departure as a library policy whose reason names the risk. The
+pull request states it as
+[stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
+asks. When no option restores the feature and its record has a **Support**
+row for it, add the **Not supported** item that
+[Rows and notes](#rows-and-notes) describes for an unsafe feature.
+
+These are not departures, and they need neither condition:
+
+- An option that a caller selects to refuse a required feature in their own
+  deployment, such as `XmlSignatureProfile::StrictRsaSha2`.
+  [Stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
+  covers it.
+- SAML text or examples that the crate follows over a stricter reading of an
+  underlying standard, because SAML comes first in
+  [Find the rule](#find-the-rule). For example, the crate writes `SOAPAction`
+  bare, as Bindings §3.2.3 does, although the grammar of SOAP 1.1 §6.1.1
+  quotes it.
+- A required feature that the crate does not implement, also when a request
+  to add it was declined. Its record marks it `Partial` or `Not supported`.
+  An error for input that needs the feature is part of the gap. Cost can keep
+  a gap open, but cost never justifies refusing a feature that the crate
+  implements.
 
 ## Record it
 
@@ -200,5 +247,9 @@ lower no cell:
 3. Does the change enforce only that requirement? A stricter receiver rule is
    library policy, stated in its own sentence in the pull request
    ([coding standards](../CODING_STANDARDS.md#stricter-than-the-cited-section)).
-4. Is a recommendation on by default, and an optional behaviour opt-in?
-5. Do focused tests cover the boundary of the rule, accepting and rejecting?
+4. Does the change make the crate refuse, or turn off by default, a feature
+   that a Mandatory or Recommended requirement tells it to support? Then both
+   conditions of [Depart from a requirement](#depart-from-a-requirement) must
+   hold.
+5. Is a recommendation on by default, and an optional behaviour opt-in?
+6. Do focused tests cover the boundary of the rule, accepting and rejecting?
