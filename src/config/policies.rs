@@ -397,9 +397,12 @@ pub enum IdentifierEncryptionPolicy {
 /// An identity provider encrypts each `<Attribute>` of each assertion
 /// `<AttributeStatement>` in a generated response. A service provider with a
 /// decryption key decrypts each `<EncryptedAttribute>` after the signature
-/// that covers it verifies, under either value. Selected, it also rejects a
-/// response whose assertion `<AttributeStatement>` carries a plaintext
-/// `<Attribute>`.
+/// that covers it verifies, under either value. A service provider without
+/// one rejects a response whose consumed assertion carries an
+/// `<EncryptedAttribute>` with
+/// [`SamlError::Unsupported`](crate::SamlError::Unsupported). Selected, it
+/// also rejects a response whose assertion `<AttributeStatement>` carries a
+/// plaintext `<Attribute>`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AttributeEncryptionPolicy {
