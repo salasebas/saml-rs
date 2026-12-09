@@ -14,8 +14,8 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   underlying standard unmet.
 - [Module map](docs/module-map.md): behaviour that a file name does not give
   away.
-- [Resolve issue](.agents/skills/resolve-issue/SKILL.md): when you are asked
-  to resolve an issue end to end.
+- [Resolve](.agents/skills/resolve/SKILL.md): when you are asked to resolve
+  an issue, or to decide whether to build a feature or change a behaviour.
 
 ## Working rules
 
