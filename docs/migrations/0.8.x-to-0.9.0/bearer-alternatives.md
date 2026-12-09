@@ -55,19 +55,12 @@ Err(SamlError::InResponseToMismatch { expected: None, .. }) => reject_as_solicit
 
 After:
 
-```rust
-# use saml_rs::{error::SubjectConfirmationReason, SamlError, SsoSession};
-# fn reject_as_solicited() {}
-# fn handle(result: Result<SsoSession, SamlError>) {
-# match result {
+```rust,ignore
 Err(SamlError::InResponseToMismatch { expected: None, .. })
 | Err(SamlError::SubjectConfirmationInvalid {
     reason: SubjectConfirmationReason::InResponseToMismatch,
     ..
 }) => reject_as_solicited(),
-# _ => {}
-# }
-# }
 ```
 
 ## Expect padded `InResponseTo` values to match

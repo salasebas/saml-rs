@@ -41,15 +41,17 @@ let sp = SpConfig::builder(EntityId::try_new("https://sp.example.com/metadata")?
 After:
 
 ```rust
-# use saml_rs::{AcsEndpoint, EntityId, SpConfig};
-# fn run() -> Result<(), saml_rs::SamlError> {
-let sp = SpConfig::builder(
-    EntityId::try_new("https://sp.example.com/metadata")?,
-    AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
-)
-.acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/acs/artifact")?)
-.build()?;
-# Ok(()) }
+use saml_rs::{AcsEndpoint, EntityId, SpConfig};
+
+fn run() -> Result<(), saml_rs::SamlError> {
+    let sp = SpConfig::builder(
+        EntityId::try_new("https://sp.example.com/metadata")?,
+        AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
+    )
+    .acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/acs/artifact")?)
+    .build()?;
+    Ok(())
+}
 ```
 
 Remove the `MissingMetadata` arms that handled a missing endpoint from
@@ -84,10 +86,11 @@ let sp = Saml::sp(config)?;
 After:
 
 ```rust
-# use saml_rs::{ServiceProvider, SpConfig};
-# fn run(config: SpConfig) {
-let sp = ServiceProvider::new(config);
-# }
+use saml_rs::{ServiceProvider, SpConfig};
+
+fn run(config: SpConfig) {
+    let sp = ServiceProvider::new(config);
+}
 ```
 
 A function that returned `Saml::sp(..)` as its `Result` wraps
@@ -122,12 +125,14 @@ let builder = builder.manage_name_id_service(ManageNameIdService::redirect(
 After:
 
 ```rust
-# use saml_rs::{EndpointUrl, SpConfigBuilder};
-# fn run(builder: SpConfigBuilder) -> Result<(), saml_rs::SamlError> {
-let builder = builder.manage_name_id_redirect_service(EndpointUrl::try_new(
-    "https://sp.example.com/nameid",
-)?);
-# Ok(()) }
+use saml_rs::{EndpointUrl, SpConfigBuilder};
+
+fn run(builder: SpConfigBuilder) -> Result<(), saml_rs::SamlError> {
+    let builder = builder.manage_name_id_redirect_service(EndpointUrl::try_new(
+        "https://sp.example.com/nameid",
+    )?);
+    Ok(())
+}
 ```
 
 ## Remove `elements_order` from typed builders
@@ -279,9 +284,12 @@ The HMAC secret alone is enough to build.
 identity provider verifies with the same secret:
 
 ```rust
-use saml_rs::HmacSecret;
+use saml_rs::{Credentials, HmacSecret, SamlError};
 
-let credentials = credentials.with_hmac_secret(HmacSecret::try_new(shared_secret)?);
+fn run(credentials: Credentials, shared_secret: Vec<u8>) -> Result<(), SamlError> {
+    let credentials = credentials.with_hmac_secret(HmacSecret::try_new(shared_secret)?);
+    Ok(())
+}
 ```
 
 If the service provider signs with its signing key, select a method of that
@@ -343,7 +351,7 @@ let contact = ContactPerson {
 After:
 
 ```rust
-# use saml_rs::{AssertionSignaturePolicy, ContactPerson, ContactType, SpValidationPolicy, XmlPolicy};
+use saml_rs::{AssertionSignaturePolicy, ContactPerson, ContactType, SpValidationPolicy, XmlPolicy};
 let mut validation = SpValidationPolicy::default();
 validation.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
 let mut xml = XmlPolicy::default();
@@ -387,10 +395,12 @@ let Started { pending, outbound } = sp.start_sso(&idp, StartSso::redirect())?;
 After:
 
 ```rust
-# use saml_rs::{IdpDescriptor, ServiceProvider, StartSso, Started};
-# fn run(sp: ServiceProvider, idp: IdpDescriptor) -> Result<(), saml_rs::SamlError> {
-let Started { pending, outbound, .. } = sp.start_sso(&idp, StartSso::redirect())?;
-# Ok(()) }
+use saml_rs::{IdpDescriptor, ServiceProvider, StartSso, Started};
+
+fn run(sp: ServiceProvider, idp: IdpDescriptor) -> Result<(), saml_rs::SamlError> {
+    let Started { pending, outbound, .. } = sp.start_sso(&idp, StartSso::redirect())?;
+    Ok(())
+}
 ```
 
 ## Add a wildcard arm to a `match` on a policy enum
@@ -426,14 +436,15 @@ let label = match validation.assertions {
 After:
 
 ```rust
-# use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
-# fn run(validation: SpValidationPolicy) {
-let label = match validation.assertion_signatures {
-    AssertionSignaturePolicy::RequireSigned => "signed",
-    AssertionSignaturePolicy::AllowUnsigned => "unsigned allowed",
-    _ => "other",
-};
-# }
+use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
+
+fn run(validation: SpValidationPolicy) {
+    let label = match validation.assertion_signatures {
+        AssertionSignaturePolicy::RequireSigned => "signed",
+        AssertionSignaturePolicy::AllowUnsigned => "unsigned allowed",
+        _ => "other",
+    };
+}
 ```
 
 [Rename the relaxed policy and algorithm variants](compile-errors.md#116-rename-the-relaxed-policy-and-algorithm-variants)
@@ -475,7 +486,7 @@ let encryption = XmlEncryptionPolicy::encrypt_assertions()
 After:
 
 ```rust
-# use saml_rs::{AssertionEncryptionPolicy, Rsa15KeyTransportPolicy, XmlEncryptionPolicy};
+use saml_rs::{AssertionEncryptionPolicy, Rsa15KeyTransportPolicy, XmlEncryptionPolicy};
 let mut encryption = XmlEncryptionPolicy::default();
 encryption.assertions = AssertionEncryptionPolicy::EncryptAssertions;
 encryption.rsa15_key_transport = Rsa15KeyTransportPolicy::AllowDecryption;
@@ -522,7 +533,7 @@ assertion without `<AudienceRestriction>`, which the recommended
 **Upgrade:** rename each use:
 
 ```rust
-# use saml_rs::{AudienceValidationPolicy, SpValidationPolicy};
+use saml_rs::{AudienceValidationPolicy, SpValidationPolicy};
 let mut validation = SpValidationPolicy::default();
 // Before: AudienceValidationPolicy::Validate
 validation.audience = AudienceValidationPolicy::RequireRestriction;
@@ -560,14 +571,20 @@ let started = sp.start_sso(&idp, StartSso::redirect())?;
 After:
 
 ```rust
-# use saml_rs::{AcsEndpoint, EntityId, IdpDescriptor, RelayState, ServiceProvider, SpConfig, StartSso};
-# fn run(entity_id: EntityId, acs: AcsEndpoint, idp: IdpDescriptor) -> Result<(), saml_rs::SamlError> {
-let sp = ServiceProvider::new(SpConfig::builder(entity_id, acs).build()?);
-let started = sp.start_sso(
-    &idp,
-    StartSso::redirect().relay_state(RelayState::try_new("/home")?),
-)?;
-# Ok(()) }
+use saml_rs::{AcsEndpoint, EntityId, IdpDescriptor, RelayState, ServiceProvider, SpConfig, StartSso};
+
+fn run(
+    entity_id: EntityId,
+    acs: AcsEndpoint,
+    idp: IdpDescriptor,
+) -> Result<(), saml_rs::SamlError> {
+    let sp = ServiceProvider::new(SpConfig::builder(entity_id, acs).build()?);
+    let started = sp.start_sso(
+        &idp,
+        StartSso::redirect().relay_state(RelayState::try_new("/home")?),
+    )?;
+    Ok(())
+}
 ```
 
 ## Set the EncryptedAssertion prefix with the assertion prefix
@@ -617,14 +634,15 @@ namespace that SAML does not define; see
 [Use a non-SAML namespace for AuthnRequest extensions](extension-namespaces.md).
 
 ```rust
-# fn run() -> Result<(), saml_rs::SamlError> {
 use saml_rs::{ExtensionElement, StartSso};
 
-let extension = ExtensionElement::from_xml(
-    r#"<app:Context xmlns:app="urn:example:app">employee</app:Context>"#,
-)?;
-let options = StartSso::post().extension(extension);
-# Ok(()) }
+fn run() -> Result<(), saml_rs::SamlError> {
+    let extension = ExtensionElement::from_xml(
+        r#"<app:Context xmlns:app="urn:example:app">employee</app:Context>"#,
+    )?;
+    let options = StartSso::post().extension(extension);
+    Ok(())
+}
 ```
 
 The built-in renderer writes failure responses from `SsoOutcome::Failure`.
@@ -689,11 +707,21 @@ used a standard response template passes the actual logout outcome to
 `respond_slo`.
 
 ```rust
-# use saml_rs::{IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Received, RespondSlo, ServiceProvider, SpDescriptor, StartSlo, Status};
-# fn run(sp: ServiceProvider, idp_descriptor: IdpDescriptor, subject: LogoutSubject, idp: IdentityProvider, sp_descriptor: SpDescriptor, received: Received<LogoutRequest>, status: Status) -> Result<(), saml_rs::SamlError> {
-let started = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
-let response = idp.respond_slo(&sp_descriptor, &received, &status, RespondSlo::post())?;
-# Ok(()) }
+use saml_rs::{IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Received, RespondSlo, ServiceProvider, SpDescriptor, StartSlo, Status};
+
+fn run(
+    sp: ServiceProvider,
+    idp_descriptor: IdpDescriptor,
+    subject: LogoutSubject,
+    idp: IdentityProvider,
+    sp_descriptor: SpDescriptor,
+    received: Received<LogoutRequest>,
+    status: Status,
+) -> Result<(), saml_rs::SamlError> {
+    let started = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
+    let response = idp.respond_slo(&sp_descriptor, &received, &status, RespondSlo::post())?;
+    Ok(())
+}
 ```
 
 Both roles write the issuer. Send requests and browser responses to the

@@ -126,14 +126,16 @@ let idp = IdpDescriptor::from_metadata_xml(idp_xml, trust)?;
 After:
 
 ```rust
-# use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy};
-# fn run(idp_xml: &str, trust: MetadataTrustPolicy<'_>) -> Result<(), saml_rs::SamlError> {
-let idp = IdpDescriptor::from_metadata_xml(
-    EntityId::try_new("https://idp.example.com/metadata")?,
-    idp_xml,
-    trust,
-)?;
-# Ok(()) }
+use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy};
+
+fn run(idp_xml: &str, trust: MetadataTrustPolicy<'_>) -> Result<(), saml_rs::SamlError> {
+    let idp = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://idp.example.com/metadata")?,
+        idp_xml,
+        trust,
+    )?;
+    Ok(())
+}
 ```
 
 Take the expected entity ID from your own configuration, not from the
@@ -168,10 +170,12 @@ let expected = EntityId::new("idp.example.com");
 After:
 
 ```rust
-# use saml_rs::EntityId;
-# fn run() -> Result<(), saml_rs::SamlError> {
-let expected = EntityId::try_new("idp.example.com")?;
-# Ok(()) }
+use saml_rs::EntityId;
+
+fn run() -> Result<(), saml_rs::SamlError> {
+    let expected = EntityId::try_new("idp.example.com")?;
+    Ok(())
+}
 ```
 
 If you validated your own entity ID from configuration with
@@ -230,11 +234,12 @@ or [`recommended()`](#127-replace-recommended-with-default).
 **Upgrade:** take the field from the preset you start from:
 
 ```rust
-# use saml_rs::SpValidationPolicy;
-# fn run(current_policy: SpValidationPolicy) {
-let mut policy = current_policy;
-policy.xml_signatures = SpValidationPolicy::default().xml_signatures;
-# }
+use saml_rs::SpValidationPolicy;
+
+fn run(current_policy: SpValidationPolicy) {
+    let mut policy = current_policy;
+    policy.xml_signatures = SpValidationPolicy::default().xml_signatures;
+}
 ```
 
 To keep the 0.8 behavior, name the variant from the `Default` in 0.8 column
@@ -336,19 +341,21 @@ let sp = Saml::sp(config)?;
 After:
 
 ```rust
-# use saml_rs::{AcsEndpoint, EntityId, NameIdFormat, ServiceProvider, SpConfig, XmlPolicy};
-# fn run() -> Result<(), saml_rs::SamlError> {
-let mut xml = XmlPolicy::default();
-xml.redirect_inflate_max_bytes = 256 * 1024;
-let config = SpConfig::builder(
-    EntityId::try_new("https://sp.example.com/metadata")?,
-    AcsEndpoint::post("https://sp.example.com/acs")?,
-)
-.name_id_format(NameIdFormat::EmailAddress)
-.xml(xml)
-.build()?;
-let sp = ServiceProvider::new(config);
-# Ok(()) }
+use saml_rs::{AcsEndpoint, EntityId, NameIdFormat, ServiceProvider, SpConfig, XmlPolicy};
+
+fn run() -> Result<(), saml_rs::SamlError> {
+    let mut xml = XmlPolicy::default();
+    xml.redirect_inflate_max_bytes = 256 * 1024;
+    let config = SpConfig::builder(
+        EntityId::try_new("https://sp.example.com/metadata")?,
+        AcsEndpoint::post("https://sp.example.com/acs")?,
+    )
+    .name_id_format(NameIdFormat::EmailAddress)
+    .xml(xml)
+    .build()?;
+    let sp = ServiceProvider::new(config);
+    Ok(())
+}
 ```
 
 `SpConfig::builder` takes the first ACS endpoint and `IdpConfig::builder` the
@@ -371,14 +378,16 @@ To change a config after you built it, keep the builder instead, clone it,
 and build again:
 
 ```rust
-# use saml_rs::{AcsEndpoint, AssertionSignaturePolicy, EntityId, SpConfig, SpValidationPolicy};
-# fn run(entity_id: EntityId, acs: AcsEndpoint) -> Result<(), saml_rs::SamlError> {
-let base = SpConfig::builder(entity_id, acs);
-let recommended = base.clone().build()?;
-let mut signed_assertions = SpValidationPolicy::default();
-signed_assertions.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
-let strict = base.validation(signed_assertions).build()?;
-# Ok(()) }
+use saml_rs::{AcsEndpoint, AssertionSignaturePolicy, EntityId, SpConfig, SpValidationPolicy};
+
+fn run(entity_id: EntityId, acs: AcsEndpoint) -> Result<(), saml_rs::SamlError> {
+    let base = SpConfig::builder(entity_id, acs);
+    let recommended = base.clone().build()?;
+    let mut signed_assertions = SpValidationPolicy::default();
+    signed_assertions.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
+    let strict = base.validation(signed_assertions).build()?;
+    Ok(())
+}
 ```
 
 ## 1.8 Read config fields through getters
@@ -439,18 +448,24 @@ let credentials = Credentials {
 After:
 
 ```rust
-# use saml_rs::{CertificatePem, Credentials, PrivateKeyPem, X509Credential};
-# fn run(signing_cert_pem: String, signing_key_pem: String, encryption_cert_pem: String, decryption_key_pem: String) {
-let credentials = Credentials::default()
-    .with_signing_credential(X509Credential::new(
-        CertificatePem::new(signing_cert_pem),
-        PrivateKeyPem::new(signing_key_pem),
-    ))
-    .with_decryption_credential(X509Credential::new(
-        CertificatePem::new(encryption_cert_pem),
-        PrivateKeyPem::new(decryption_key_pem),
-    ));
-# }
+use saml_rs::{CertificatePem, Credentials, PrivateKeyPem, X509Credential};
+
+fn run(
+    signing_cert_pem: String,
+    signing_key_pem: String,
+    encryption_cert_pem: String,
+    decryption_key_pem: String,
+) {
+    let credentials = Credentials::default()
+        .with_signing_credential(X509Credential::new(
+            CertificatePem::new(signing_cert_pem),
+            PrivateKeyPem::new(signing_key_pem),
+        ))
+        .with_decryption_credential(X509Credential::new(
+            CertificatePem::new(encryption_cert_pem),
+            PrivateKeyPem::new(decryption_key_pem),
+        ));
+}
 ```
 
 Each key now travels with its certificate and passphrase. These combinations
@@ -553,9 +568,10 @@ This also affects callers of `BindingContext::post_form` and `try_post_form`.
 send the page that `PostForm::to_html_document` writes:
 
 ```rust
-# fn run(outbound: saml_rs::Outbound<saml_rs::SsoResponse>) -> Result<(), saml_rs::SamlError> {
-let page = outbound.post_form()?.to_html_document();
-# Ok(()) }
+fn run(outbound: saml_rs::Outbound<saml_rs::SsoResponse>) -> Result<(), saml_rs::SamlError> {
+    let page = outbound.post_form()?.to_html_document();
+    Ok(())
+}
 ```
 
 Send it as `text/html; charset=utf-8` with `outbound.headers()`. A
@@ -624,15 +640,21 @@ let context = SamlValidationContext::new(now, ReplayPolicy::DisabledForCompatibi
 After:
 
 ```rust
-# use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy, ReplayPolicy, SamlValidationContext};
-# fn run(entity_id: EntityId, metadata: String, now: std::time::SystemTime) -> Result<(), saml_rs::SamlError> {
-let idp = IdpDescriptor::from_metadata_xml(
-    entity_id,
-    &metadata,
-    MetadataTrustPolicy::Unverified,
-)?;
-let context = SamlValidationContext::new(now, ReplayPolicy::NoCache);
-# Ok(()) }
+use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy, ReplayPolicy, SamlValidationContext};
+
+fn run(
+    entity_id: EntityId,
+    metadata: String,
+    now: std::time::SystemTime,
+) -> Result<(), saml_rs::SamlError> {
+    let idp = IdpDescriptor::from_metadata_xml(
+        entity_id,
+        &metadata,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let context = SamlValidationContext::new(now, ReplayPolicy::NoCache);
+    Ok(())
+}
 ```
 
 The command below renames the remaining variants in a Rust source tree.
@@ -698,12 +720,19 @@ let validation = SamlValidationContext::new(now, replay);
 After:
 
 ```rust
-# use saml_rs::{AcsEndpoint, ClockSkew, EntityId, ReplayPolicy, SamlValidationContext, SpConfig};
-# fn run(entity_id: EntityId, acs: AcsEndpoint, now: std::time::SystemTime, replay: ReplayPolicy<'_>) -> Result<(), saml_rs::SamlError> {
-let config = SpConfig::builder(entity_id, acs).build()?;
-let validation = SamlValidationContext::new(now, replay)
-    .with_clock_skew(ClockSkew::from_millis(-120_000, 180_000));
-# Ok(()) }
+use saml_rs::{AcsEndpoint, ClockSkew, EntityId, ReplayPolicy, SamlValidationContext, SpConfig};
+
+fn run(
+    entity_id: EntityId,
+    acs: AcsEndpoint,
+    now: std::time::SystemTime,
+    replay: ReplayPolicy<'_>,
+) -> Result<(), saml_rs::SamlError> {
+    let config = SpConfig::builder(entity_id, acs).build()?;
+    let validation = SamlValidationContext::new(now, replay)
+        .with_clock_skew(ClockSkew::from_millis(-120_000, 180_000));
+    Ok(())
+}
 ```
 
 ## 1.18 Call `generate_idp_metadata`
@@ -729,10 +758,12 @@ let xml = try_generate_idp_metadata(&config)?;
 After:
 
 ```rust
-# use saml_rs::{metadata::{generate_idp_metadata, IdpMetadataInput}};
-# fn run(config: IdpMetadataInput) -> Result<(), saml_rs::SamlError> {
-let xml = generate_idp_metadata(&config)?;
-# Ok(()) }
+use saml_rs::metadata::{generate_idp_metadata, IdpMetadataInput};
+
+fn run(config: IdpMetadataInput) -> Result<(), saml_rs::SamlError> {
+    let xml = generate_idp_metadata(&config)?;
+    Ok(())
+}
 ```
 
 ## 1.19 Call `Binding::Soap.urn()`
@@ -837,7 +868,7 @@ let algorithms = AlgorithmPolicy {
 After:
 
 ```rust
-# use saml_rs::{AlgorithmPolicy, SignatureAlgorithm};
+use saml_rs::{AlgorithmPolicy, SignatureAlgorithm};
 let mut algorithms = AlgorithmPolicy::default();
 algorithms.signature = SignatureAlgorithm::RsaSha256;
 ```
@@ -869,9 +900,9 @@ let name = parser_type.as_str();
 After:
 
 ```rust
-# fn run(parser_type: saml_rs::constants::ParserType) {
-let parameter = parser_type.query_param();
-# }
+fn run(parser_type: saml_rs::constants::ParserType) {
+    let parameter = parser_type.query_param();
+}
 ```
 
 If you need the strings that `as_str` returned, write them in a `match` of your
@@ -961,8 +992,7 @@ fn providers(sp: SpConfig, idp: IdpConfig) -> Result<(Saml<Sp>, Saml<Idp>), Saml
 After:
 
 ```rust
-# use saml_rs::{IdpConfig, SpConfig};
-use saml_rs::{IdentityProvider, ServiceProvider};
+use saml_rs::{IdentityProvider, IdpConfig, ServiceProvider, SpConfig};
 
 fn providers(sp: SpConfig, idp: IdpConfig) -> (ServiceProvider, IdentityProvider) {
     (ServiceProvider::new(sp), IdentityProvider::new(idp))

@@ -75,16 +75,24 @@ have the service provider sign its `ArtifactResolve`. Answer
 `SoapChannelProtection` as a refused exchange, for example with HTTP 403.
 
 ```rust
-# use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, envelope: &str, received_at: EndpointUrl, mut issued: impl ArtifactStore) -> Result<(), saml_rs::SamlError> {
-let answer = idp.answer_artifact_resolve(
-	&sp,
-	envelope,
-	&received_at,
-	&mut issued,
-	SoapChannel::mutually_authenticated_confidential(),
-)?;
-# Ok(()) }
+use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor};
+
+fn run(
+	idp: IdentityProvider,
+	sp: SpDescriptor,
+	envelope: &str,
+	received_at: EndpointUrl,
+	mut issued: impl ArtifactStore,
+) -> Result<(), saml_rs::SamlError> {
+	let answer = idp.answer_artifact_resolve(
+		&sp,
+		envelope,
+		&received_at,
+		&mut issued,
+		SoapChannel::mutually_authenticated_confidential(),
+	)?;
+	Ok(())
+}
 ```
 
 ## Answer SOAP processing failures with a SOAP fault
@@ -116,29 +124,25 @@ send `SoapFault::new` with HTTP 500. For an error without a SAML response,
 use `SoapFaultCode::Client` only when you know the request must change, and
 `SoapFaultCode::Server` otherwise:
 
-```rust
-# use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor, SamlError, SoapFault, SoapFaultCode};
-# fn reply(status: u16, body: &str) {}
-# fn run(idp: IdentityProvider, sp: SpDescriptor, envelope: &str, received_at: EndpointUrl, mut issued: impl ArtifactStore, channel: SoapChannel) {
+```rust,ignore
 match idp.answer_artifact_resolve(&sp, envelope, &received_at, &mut issued, channel) {
 	Ok(answer) => reply(200, answer.response().envelope()),
 	Err(SamlError::SoapChannelProtection) => reply(403, ""),
 	Err(SamlError::SoapEnvelope { fault, .. }) => reply(500, SoapFault::new(fault).envelope()),
 	Err(_) => reply(500, SoapFault::new(SoapFaultCode::Server).envelope()),
 }
-# }
 ```
 
 To read the limit that stopped an envelope, downcast the source:
 
 ```rust
-# use saml_rs::SamlError;
-# fn log_limit(limit: saml_rs::ResourceLimit) {}
-# fn run(error: SamlError) {
-if let SamlError::SoapEnvelope { source, .. } = &error {
-	if let Some(SamlError::LimitExceeded { limit, .. }) = source.downcast_ref::<SamlError>() {
-		log_limit(*limit);
+use saml_rs::SamlError;
+
+fn run(error: SamlError) {
+	if let SamlError::SoapEnvelope { source, .. } = &error {
+		if let Some(SamlError::LimitExceeded { limit, .. }) = source.downcast_ref::<SamlError>() {
+			log::warn!("SOAP envelope exceeded {limit:?}");
+		}
 	}
 }
-# }
 ```

@@ -10,12 +10,18 @@ To apply the saml2int SDP-MD03 rule, call the method right after import, with
 the time that you accept the document at:
 
 ```rust
-# use saml_rs::{MetadataAggregate, MetadataTrustPolicy, XmlLimits};
-# use std::time::{Duration, SystemTime};
-# fn run(xml: &str, trust: MetadataTrustPolicy<'_>, limits: XmlLimits) -> Result<(), saml_rs::SamlError> {
-let aggregate = MetadataAggregate::from_xml(xml, trust, limits)?
-    .require_root_valid_until(SystemTime::now(), Duration::from_secs(14 * 86_400))?;
-# Ok(()) }
+use saml_rs::{MetadataAggregate, MetadataTrustPolicy, XmlLimits};
+use std::time::{Duration, SystemTime};
+
+fn run(
+    xml: &str,
+    trust: MetadataTrustPolicy<'_>,
+    limits: XmlLimits,
+) -> Result<(), saml_rs::SamlError> {
+    let aggregate = MetadataAggregate::from_xml(xml, trust, limits)?
+        .require_root_valid_until(SystemTime::now(), Duration::from_secs(14 * 86_400))?;
+    Ok(())
+}
 ```
 
 The method returns the new `SamlError::MetadataRootValidUntilRefused`

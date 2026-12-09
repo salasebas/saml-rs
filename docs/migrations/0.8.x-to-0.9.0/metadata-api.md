@@ -48,16 +48,18 @@ let sp = SpMetadata::from_xml_with_limits(xml, limits)?;
 After:
 
 ```rust
-# fn run(xml: &str, limits: saml_rs::XmlLimits) -> Result<(), saml_rs::SamlError> {
 use saml_rs::metadata::{IdpMetadata, Metadata, SpMetadata};
 use saml_rs::XmlPolicy;
-let mut policy = XmlPolicy::default();
-policy.limits = limits;
-let metadata = Metadata::parse(xml)?;
-let limited = Metadata::parse_with_policy(xml, &policy)?;
-let idp = IdpMetadata::from_xml_with_policy(xml, &policy)?;
-let sp = SpMetadata::from_xml_with_policy(xml, &policy)?;
-# Ok(()) }
+
+fn run(xml: &str, limits: saml_rs::XmlLimits) -> Result<(), saml_rs::SamlError> {
+    let mut policy = XmlPolicy::default();
+    policy.limits = limits;
+    let metadata = Metadata::parse(xml)?;
+    let limited = Metadata::parse_with_policy(xml, &policy)?;
+    let idp = IdpMetadata::from_xml_with_policy(xml, &policy)?;
+    let sp = SpMetadata::from_xml_with_policy(xml, &policy)?;
+    Ok(())
+}
 ```
 
 `XmlPolicy::default()` has no schema validator. See
@@ -80,15 +82,17 @@ let sso: Option<String> = idp.metadata().get_single_sign_on_service(Binding::Pos
 After:
 
 ```rust
-# fn run(idp: &saml_rs::IdpDescriptor, sp: &saml_rs::SpDescriptor) -> Result<(), saml_rs::SamlError> {
 use saml_rs::{EndpointUrl, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
-let sso: Option<EndpointUrl> = idp.single_sign_on_location(SsoRequestBinding::Post)?;
-let acs = sp.assertion_consumer_location(SsoResponseBinding::Post)?;
-let logout = idp.single_logout_location(LogoutBinding::Post)?;
-let response = idp.single_logout_response_location(LogoutBinding::Post)?;
-let sp_logout = sp.single_logout_location(LogoutBinding::Post)?;
-let sp_response = sp.single_logout_response_location(LogoutBinding::Post)?;
-# Ok(()) }
+
+fn run(idp: &saml_rs::IdpDescriptor, sp: &saml_rs::SpDescriptor) -> Result<(), saml_rs::SamlError> {
+    let sso: Option<EndpointUrl> = idp.single_sign_on_location(SsoRequestBinding::Post)?;
+    let acs = sp.assertion_consumer_location(SsoResponseBinding::Post)?;
+    let logout = idp.single_logout_location(LogoutBinding::Post)?;
+    let response = idp.single_logout_response_location(LogoutBinding::Post)?;
+    let sp_logout = sp.single_logout_location(LogoutBinding::Post)?;
+    let sp_response = sp.single_logout_response_location(LogoutBinding::Post)?;
+    Ok(())
+}
 ```
 
 These methods return `Ok(None)` for an absent endpoint and
@@ -113,13 +117,18 @@ metadata inspection, parse that XML with `metadata::IdpMetadata` or
 or a schema validator:
 
 ```rust
-# fn run(idp: &saml_rs::IdpDescriptor, same_policy: &saml_rs::XmlPolicy) -> Result<(), saml_rs::SamlError> {
 use saml_rs::metadata::IdpMetadata;
-let raw = IdpMetadata::from_xml_with_policy(idp.metadata_xml(), same_policy)?;
-let certificates = raw.as_metadata().x509_certificates(
-	saml_rs::constants::CertUse::Signing,
-);
-# Ok(()) }
+
+fn run(
+	idp: &saml_rs::IdpDescriptor,
+	same_policy: &saml_rs::XmlPolicy,
+) -> Result<(), saml_rs::SamlError> {
+	let raw = IdpMetadata::from_xml_with_policy(idp.metadata_xml(), same_policy)?;
+	let certificates = raw.as_metadata().x509_certificates(
+		saml_rs::constants::CertUse::Signing,
+	);
+	Ok(())
+}
 ```
 
 The same pattern applies to `SpMetadata`. Reparsing with `from_xml` uses the
@@ -168,14 +177,19 @@ metadata.export_metadata(path)?;
 After:
 
 ```rust
-# fn run(metadata: &saml_rs::metadata::Metadata, path: &std::path::Path) -> Result<(), std::io::Error> {
 use saml_rs::constants::CertUse;
-let certificates = metadata.x509_certificates(CertUse::Signing);
-let first: Option<&String> = certificates.first();
-let owned_first: Option<String> = certificates.first().cloned();
-let owned_certificates: Vec<String> = certificates.to_vec();
-std::fs::write(path, metadata.metadata_xml())?;
-# Ok(()) }
+
+fn run(
+    metadata: &saml_rs::metadata::Metadata,
+    path: &std::path::Path,
+) -> Result<(), std::io::Error> {
+    let certificates = metadata.x509_certificates(CertUse::Signing);
+    let first: Option<&String> = certificates.first();
+    let owned_first: Option<String> = certificates.first().cloned();
+    let owned_certificates: Vec<String> = certificates.to_vec();
+    std::fs::write(path, metadata.metadata_xml())?;
+    Ok(())
+}
 ```
 
 The certificate strings remain the raw metadata values, not newly encoded PEM.
@@ -201,15 +215,17 @@ Replace `metadata::ArtifactResolutionEndpoint` with the existing crate-root
 `ArtifactResolutionService`. Both raw and typed publishing use it:
 
 ```rust
-# fn run() -> Result<(), saml_rs::SamlError> {
 use saml_rs::{ArtifactResolutionService, EndpointUrl};
 use saml_rs::metadata::IdpMetadataInput;
-let mut config = IdpMetadataInput::default();
-config.artifact_resolution_services = vec![ArtifactResolutionService::new(
-	0,
-	EndpointUrl::try_new("https://idp.example.com/artifact")?,
-)];
-# Ok(()) }
+
+fn run() -> Result<(), saml_rs::SamlError> {
+	let mut config = IdpMetadataInput::default();
+	config.artifact_resolution_services = vec![ArtifactResolutionService::new(
+		0,
+		EndpointUrl::try_new("https://idp.example.com/artifact")?,
+	)];
+	Ok(())
+}
 ```
 
 The publisher now requires an HTTP(S) location. The raw reader still returns
@@ -253,12 +269,14 @@ let formats = raw.get_name_id_format();
 After:
 
 ```rust
-# fn run(xml: &str) -> Result<(), saml_rs::SamlError> {
 use saml_rs::metadata::IdpMetadata;
-let raw = IdpMetadata::from_xml(xml)?;
-let entity_id = raw.as_metadata().entity_id();
-let formats = raw.as_metadata().name_id_formats();
-# Ok(()) }
+
+fn run(xml: &str) -> Result<(), saml_rs::SamlError> {
+    let raw = IdpMetadata::from_xml(xml)?;
+    let entity_id = raw.as_metadata().entity_id();
+    let formats = raw.as_metadata().name_id_formats();
+    Ok(())
+}
 ```
 
 The shared view contains only the role selected by the reader. For example,
@@ -292,16 +310,18 @@ let xml = generate_sp_metadata(&input)?;
 After:
 
 ```rust,no_run
-# fn run() -> Result<(), saml_rs::SamlError> {
 use saml_rs::metadata::{generate_sp_metadata, SpMetadataInput};
-let mut input = SpMetadataInput::default();
-input.entity_id = "https://sp.example.com/metadata".into();
-input.assertion_consumer_services = vec![saml_rs::metadata::Endpoint::new(
-	saml_rs::constants::Binding::Post,
-	"https://sp.example.com/acs",
-)];
-let xml = generate_sp_metadata(&input)?;
-# Ok(()) }
+
+fn run() -> Result<(), saml_rs::SamlError> {
+	let mut input = SpMetadataInput::default();
+	input.entity_id = "https://sp.example.com/metadata".into();
+	input.assertion_consumer_services = vec![saml_rs::metadata::Endpoint::new(
+		saml_rs::constants::Binding::Post,
+		"https://sp.example.com/acs",
+	)];
+	let xml = generate_sp_metadata(&input)?;
+	Ok(())
+}
 ```
 
 The typed config readers expose the former `name_id_format` field through
@@ -317,9 +337,9 @@ let formats = config.metadata.name_id_format;
 After:
 
 ```rust
-# fn run(config: &saml_rs::SpConfig) {
-let formats = config.metadata().name_id_formats();
-# }
+fn run(config: &saml_rs::SpConfig) {
+    let formats = config.metadata().name_id_formats();
+}
 ```
 
 ## Read metadata signature status and evidence
@@ -347,8 +367,8 @@ let evidence = idp.signed_entity_descriptor_xml();
 After:
 
 ```rust
-# fn run(idp: &saml_rs::IdpDescriptor) {
-let evidence = idp.signed_metadata_xml();
-let verified = evidence.is_some();
-# }
+fn run(idp: &saml_rs::IdpDescriptor) {
+    let evidence = idp.signed_metadata_xml();
+    let verified = evidence.is_some();
+}
 ```

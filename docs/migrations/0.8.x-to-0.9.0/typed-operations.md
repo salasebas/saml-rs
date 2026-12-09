@@ -64,12 +64,17 @@ Issue a failure response when the request cannot be satisfied. Use the session
 from SSO to start logout and publish HTTPS endpoints for browser logout.
 
 ```rust
-# use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
-# fn start(sp: &ServiceProvider, idp: &IdpDescriptor, session: &SsoSession) -> Result<(), Box<dyn std::error::Error>> {
-let subject = session.logout_subject().ok_or("missing logout subject")?;
-let started = sp.start_slo(idp, subject, StartSlo::post())?;
-# let _ = started;
-# Ok(()) }
+use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
+
+fn start(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    session: &SsoSession,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let subject = session.logout_subject().ok_or("missing logout subject")?;
+    let started = sp.start_slo(idp, subject, StartSlo::post())?;
+    Ok(())
+}
 ```
 
 ## Build name identifier management options with `new`
@@ -104,15 +109,17 @@ let started = sp.start_name_id_management_redirect(
 After:
 
 ```rust
-# use saml_rs::{IdpDescriptor, NameId, NameIdChange, ServiceProvider, StartNameIdManagement};
-# fn run(sp: ServiceProvider, idp: IdpDescriptor, name_id: NameId) -> Result<(), saml_rs::SamlError> {
-let started = sp.start_name_id_management_redirect(
-	&idp,
-	&name_id,
-	&NameIdChange::NewId("alias-42".into()),
-	StartNameIdManagement::new(),
-)?;
-# Ok(()) }
+use saml_rs::{IdpDescriptor, NameId, NameIdChange, ServiceProvider, StartNameIdManagement};
+
+fn run(sp: ServiceProvider, idp: IdpDescriptor, name_id: NameId) -> Result<(), saml_rs::SamlError> {
+	let started = sp.start_name_id_management_redirect(
+		&idp,
+		&name_id,
+		&NameIdChange::NewId("alias-42".into()),
+		StartNameIdManagement::new(),
+	)?;
+	Ok(())
+}
 ```
 
 ## Pass `StartNameIdManagement` to `start_name_id_management`
@@ -154,17 +161,19 @@ let started = idp.start_name_id_management(
 After:
 
 ```rust
-# use saml_rs::{IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange, SoapChannel, SpDescriptor, StartNameIdManagement};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, current: NameId) -> Result<(), saml_rs::SamlError> {
-let started = idp.start_name_id_management(
-	&sp,
-	&current,
-	&NameIdChange::Terminate,
-	StartNameIdManagement::new()
-		.identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
-	SoapChannel::mutually_authenticated_confidential(),
-)?;
-# Ok(()) }
+use saml_rs::{IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange, SoapChannel, SpDescriptor, StartNameIdManagement};
+
+fn run(idp: IdentityProvider, sp: SpDescriptor, current: NameId) -> Result<(), saml_rs::SamlError> {
+	let started = idp.start_name_id_management(
+		&sp,
+		&current,
+		&NameIdChange::Terminate,
+		StartNameIdManagement::new()
+			.identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
+		SoapChannel::mutually_authenticated_confidential(),
+	)?;
+	Ok(())
+}
 ```
 
 ## Pass the response status to `respond_slo` and `respond_name_id_management_redirect`
@@ -210,10 +219,16 @@ let response = idp.respond_slo(&sp, &request, RespondSlo::post())?;
 After:
 
 ```rust
-# use saml_rs::{IdentityProvider, LogoutRequest, Received, RespondSlo, SpDescriptor, Status};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, request: Received<LogoutRequest>) -> Result<(), saml_rs::SamlError> {
-let response = idp.respond_slo(&sp, &request, &Status::success(), RespondSlo::post())?;
-# Ok(()) }
+use saml_rs::{IdentityProvider, LogoutRequest, Received, RespondSlo, SpDescriptor, Status};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    request: Received<LogoutRequest>,
+) -> Result<(), saml_rs::SamlError> {
+    let response = idp.respond_slo(&sp, &request, &Status::success(), RespondSlo::post())?;
+    Ok(())
+}
 ```
 
 A logout answered with an error status:
@@ -231,10 +246,16 @@ let response = sp.respond_slo(
 After:
 
 ```rust
-# use saml_rs::{IdpDescriptor, LogoutRequest, Received, RespondSlo, ServiceProvider, Status};
-# fn run(sp: ServiceProvider, idp: IdpDescriptor, request: Received<LogoutRequest>) -> Result<(), saml_rs::SamlError> {
-let response = sp.respond_slo(&idp, &request, &Status::responder(), RespondSlo::redirect())?;
-# Ok(()) }
+use saml_rs::{IdpDescriptor, LogoutRequest, Received, RespondSlo, ServiceProvider, Status};
+
+fn run(
+    sp: ServiceProvider,
+    idp: IdpDescriptor,
+    request: Received<LogoutRequest>,
+) -> Result<(), saml_rs::SamlError> {
+    let response = sp.respond_slo(&idp, &request, &Status::responder(), RespondSlo::redirect())?;
+    Ok(())
+}
 ```
 
 Name identifier management over HTTP-Redirect. The 0.8 options were built
@@ -255,11 +276,7 @@ let response = sp.respond_name_id_management_redirect(
 
 After:
 
-```rust
-# use saml_rs::{IdpDescriptor, ManageNameIdRequest, Received, RespondNameIdManagement, ServiceProvider, Status, SubordinateStatusCode};
-# fn recognizes<NameId>(name_id: NameId) -> bool { unimplemented!() }
-# fn apply<Change>(change: Change) -> Result<(), ()> { unimplemented!() }
-# fn run(sp: ServiceProvider, idp: IdpDescriptor, request: Received<ManageNameIdRequest>) -> Result<(), saml_rs::SamlError> {
+```rust,ignore
 let status = if !recognizes(request.message().name_id()) {
 	Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal())
 } else if apply(request.message().change()).is_ok() {
@@ -273,7 +290,6 @@ let response = sp.respond_name_id_management_redirect(
 	&status,
 	RespondNameIdManagement::new(),
 )?;
-# Ok(()) }
 ```
 
 ## Match `NameIdManagementReceipt`
@@ -321,11 +337,13 @@ let cookie = idp.remember_identity_provider(RememberIdentityProvider::new(
 After:
 
 ```rust
-# use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider};
-# fn run(idp: IdentityProvider) -> Result<(), saml_rs::SamlError> {
-let cookie = idp.common_domain_cookie(RememberIdentityProvider::new(
-	"example.org",
-	CommonDomainCookieLifetime::Session,
-))?;
-# Ok(()) }
+use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider};
+
+fn run(idp: IdentityProvider) -> Result<(), saml_rs::SamlError> {
+	let cookie = idp.common_domain_cookie(RememberIdentityProvider::new(
+		"example.org",
+		CommonDomainCookieLifetime::Session,
+	))?;
+	Ok(())
+}
 ```

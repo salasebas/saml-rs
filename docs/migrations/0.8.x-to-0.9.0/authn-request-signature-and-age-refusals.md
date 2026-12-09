@@ -30,19 +30,26 @@ refusal. Show a local error page only when `respond_sso_refusal` fails because
 no trusted assertion consumer service can receive the response:
 
 ```rust
-# use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, input: Inbound<AuthnRequest>, validation: SamlValidationContext<'_>) -> Result<(), saml_rs::SamlError> {
-match idp.receive_sso(&sp, input, validation) {
-    Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
-        let response = idp.respond_sso_refusal(&sp, &refusal, RespondSso::post())?;
-        // Send response.post_form()? to the browser.
+use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    input: Inbound<AuthnRequest>,
+    validation: SamlValidationContext<'_>,
+) -> Result<(), saml_rs::SamlError> {
+    match idp.receive_sso(&sp, input, validation) {
+        Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
+            let response = idp.respond_sso_refusal(&sp, &refusal, RespondSso::post())?;
+            // Send response.post_form()? to the browser.
+        }
+        Ok(request) => {
+            // Authenticate the user.
+        }
+        Err(error) => return Err(error),
     }
-    Ok(request) => {
-        // Authenticate the user.
-    }
-    Err(error) => return Err(error),
+    Ok(())
 }
-# Ok(()) }
 ```
 
 A present `Destination` that does not match the receiving endpoint still

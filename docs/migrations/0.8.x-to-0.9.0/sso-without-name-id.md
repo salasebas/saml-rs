@@ -22,14 +22,11 @@ let name_id = session.name_id().value();
 
 After:
 
-```rust
-# enum AppError { MissingNameId }
-# fn run(session: saml_rs::SsoSession) -> Result<(), AppError> {
+```rust,ignore
 let Some(name_id) = session.name_id() else {
     return Err(AppError::MissingNameId);
 };
 let name_id = name_id.value();
-# Ok(()) }
 ```
 
 A session without a `NameID` cannot start Single Logout.

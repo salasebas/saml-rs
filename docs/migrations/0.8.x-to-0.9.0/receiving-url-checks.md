@@ -19,11 +19,19 @@ let answer = idp.answer_artifact_resolve(&sp, envelope, &mut issued, channel)?;
 After:
 
 ```rust
-# use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, envelope: &str, mut issued: impl ArtifactStore, channel: SoapChannel) -> Result<(), saml_rs::SamlError> {
-let received_at = EndpointUrl::try_new("https://idp.example.com/artifact")?;
-let answer = idp.answer_artifact_resolve(&sp, envelope, &received_at, &mut issued, channel)?;
-# Ok(()) }
+use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    envelope: &str,
+    mut issued: impl ArtifactStore,
+    channel: SoapChannel,
+) -> Result<(), saml_rs::SamlError> {
+    let received_at = EndpointUrl::try_new("https://idp.example.com/artifact")?;
+    let answer = idp.answer_artifact_resolve(&sp, envelope, &received_at, &mut issued, channel)?;
+    Ok(())
+}
 ```
 
 An unpublished URL returns `SamlError::RecipientEndpointNotPublished`. A

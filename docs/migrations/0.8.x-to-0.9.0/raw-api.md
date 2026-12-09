@@ -54,18 +54,26 @@ let name_id = result.extract.get_str("nameID");
 After:
 
 ```rust
-# use saml_rs::{FormField, IdpDescriptor, Inbound, NameId, PendingAuthnRequest, SamlValidationContext, ServiceProvider, StartSso};
-# fn run(sp: ServiceProvider, idp_descriptor: IdpDescriptor, pending: PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), saml_rs::SamlError> {
-let started = sp.start_sso(&idp_descriptor, StartSso::redirect())?;
-// Store started.pending.snapshot(), then redirect the browser to started.outbound.
-let session = sp.finish_sso(
-    &idp_descriptor,
-    &pending,
-    Inbound::post(fields),
-    validation,
-)?;
-let name_id = session.name_id().map(NameId::value);
-# Ok(()) }
+use saml_rs::{FormField, IdpDescriptor, Inbound, NameId, PendingAuthnRequest, SamlValidationContext, ServiceProvider, StartSso};
+
+fn run(
+    sp: ServiceProvider,
+    idp_descriptor: IdpDescriptor,
+    pending: PendingAuthnRequest,
+    fields: Vec<FormField>,
+    validation: SamlValidationContext<'_>,
+) -> Result<(), saml_rs::SamlError> {
+    let started = sp.start_sso(&idp_descriptor, StartSso::redirect())?;
+    // Store started.pending.snapshot(), then redirect the browser to started.outbound.
+    let session = sp.finish_sso(
+        &idp_descriptor,
+        &pending,
+        Inbound::post(fields),
+        validation,
+    )?;
+    let name_id = session.name_id().map(NameId::value);
+    Ok(())
+}
 ```
 
 Code that sends any outbound message the same way matches on its delivery:

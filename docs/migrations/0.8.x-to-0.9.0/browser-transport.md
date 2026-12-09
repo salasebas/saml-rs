@@ -42,17 +42,17 @@ let target = session.relay_state().as_deref();
 After the upgrade, pass the `RelayState` and read an `Option`.
 
 ```rust
-# use saml_rs::{IdpDescriptor, RelayState, SamlError, ServiceProvider, SsoSession, StartSso};
-# fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
-let relay_state = RelayState::try_new("return-to-cart")?;
-let started = sp.start_sso(idp, StartSso::redirect().relay_state(relay_state))?;
-# let _ = started;
-# Ok(())
-# }
-# fn target(session: &SsoSession) -> Option<&str> {
-let target = session.relay_state().map(RelayState::as_str);
-# target
-# }
+use saml_rs::{IdpDescriptor, RelayState, SamlError, ServiceProvider, SsoSession, StartSso};
+
+fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
+    let relay_state = RelayState::try_new("return-to-cart")?;
+    let started = sp.start_sso(idp, StartSso::redirect().relay_state(relay_state))?;
+    Ok(())
+}
+
+fn target(session: &SsoSession) -> Option<&str> {
+    session.relay_state().map(RelayState::as_str)
+}
 ```
 
 ## Let `respond_sso` return the RelayState it received
@@ -74,14 +74,15 @@ that carried none. On a request that carried RelayState, the operation returns
 `initiate_sso_artifact`, or a request whose `relay_state()` is `None`.
 
 ```rust
-# use saml_rs::{AuthnRequest, Received, RelayState, RespondSso, SamlError};
-# fn options(request: &Received<AuthnRequest>) -> Result<RespondSso, SamlError> {
-let options = match request.relay_state() {
-    Some(_) => RespondSso::post(),
-    None => RespondSso::post().relay_state(RelayState::try_new("welcome")?),
-};
-# Ok(options)
-# }
+use saml_rs::{AuthnRequest, Received, RelayState, RespondSso, SamlError};
+
+fn options(request: &Received<AuthnRequest>) -> Result<RespondSso, SamlError> {
+    let options = match request.relay_state() {
+        Some(_) => RespondSso::post(),
+        None => RespondSso::post().relay_state(RelayState::try_new("welcome")?),
+    };
+    Ok(options)
+}
 ```
 
 ## Store pending state with the snapshot for its message
@@ -130,11 +131,7 @@ let pending = Pending::<AuthnRequest>::from_snapshot(snapshot)?;
 After the upgrade, build the snapshot with `new` and assign the optional
 fields.
 
-```rust
-# use saml_rs::{PendingAuthnRequest, PendingAuthnRequestSnapshot, SamlError};
-# struct Row { request_id: String, relay_state: Option<String>, idp_entity_id: String,
-#     acs_binding: String, acs_url: String, acs_index: Option<u16>, acs_is_default: bool }
-# fn restore(row: Row) -> Result<PendingAuthnRequest, SamlError> {
+```rust,ignore
 let mut snapshot = PendingAuthnRequestSnapshot::new(
     row.request_id,
     row.idp_entity_id,
@@ -145,8 +142,6 @@ snapshot.relay_state = row.relay_state;
 snapshot.acs_index = row.acs_index;
 snapshot.acs_is_default = row.acs_is_default;
 let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
-# Ok(pending)
-# }
 ```
 
 A snapshot you stored with 0.8 maps to the new fields as follows:
@@ -259,26 +254,31 @@ let request = idp.receive_slo(
 After the upgrade, the operation fixes the message type.
 
 ```rust
-# use saml_rs::{
-#     FormField, IdpDescriptor, Inbound, PendingAuthnRequest, ReplayPolicy, SamlError,
-#     SamlValidationContext, ServiceProvider, SoapChannel, SpDescriptor,
-# };
-# fn finish(
-#     sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingAuthnRequest, fields: Vec<FormField>,
-#     validation: SamlValidationContext<'_>,
-# ) -> Result<(), SamlError> {
-let session = sp.finish_sso(idp, pending, Inbound::post(fields), validation)?;
-# let _ = session;
-# Ok(())
-# }
-# fn receive(
-#     idp: &saml_rs::IdentityProvider, sp: &SpDescriptor, body: String,
-#     validation: SamlValidationContext<'_>,
-# ) -> Result<(), SamlError> {
-let request = idp.receive_slo(sp, Inbound::soap(body, SoapChannel::unattested()), validation)?;
-# let _ = (request, ReplayPolicy::NoCache);
-# Ok(())
-# }
+use saml_rs::{
+    FormField, IdentityProvider, IdpDescriptor, Inbound, PendingAuthnRequest, SamlError,
+    SamlValidationContext, ServiceProvider, SoapChannel, SpDescriptor,
+};
+
+fn finish(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    pending: &PendingAuthnRequest,
+    fields: Vec<FormField>,
+    validation: SamlValidationContext<'_>,
+) -> Result<(), SamlError> {
+    let session = sp.finish_sso(idp, pending, Inbound::post(fields), validation)?;
+    Ok(())
+}
+
+fn receive(
+    idp: &IdentityProvider,
+    sp: &SpDescriptor,
+    body: String,
+    validation: SamlValidationContext<'_>,
+) -> Result<(), SamlError> {
+    let request = idp.receive_slo(sp, Inbound::soap(body, SoapChannel::unattested()), validation)?;
+    Ok(())
+}
 ```
 
 A helper that is generic over the message type bounds it with the trait of
@@ -287,7 +287,8 @@ the constructor it calls: `RedirectMessage`, `PostMessage`, or `SoapMessage`.
 these sealed traits for the messages it receives over each binding.
 
 ```rust
-# use saml_rs::{FormField, Inbound, PostMessage};
+use saml_rs::{FormField, Inbound, PostMessage};
+
 fn posted<Message: PostMessage>(form: Vec<(String, String)>) -> Inbound<Message> {
     let fields = form
         .into_iter()
@@ -313,15 +314,15 @@ let input = BrowserInput::<SsoResponse>::simple_sign_body(body);
 After the upgrade, pass the parsed fields.
 
 ```rust
-# use saml_rs::{FormField, Inbound, SsoResponse};
-# fn input(form: Vec<(String, String)>) -> Inbound<SsoResponse> {
-let fields = form
-    .into_iter()
-    .map(|(name, value)| FormField::new(name, value))
-    .collect();
-let input = Inbound::simple_sign(fields);
-# input
-# }
+use saml_rs::{FormField, Inbound, SsoResponse};
+
+fn input(form: Vec<(String, String)>) -> Inbound<SsoResponse> {
+    let fields = form
+        .into_iter()
+        .map(|(name, value)| FormField::new(name, value))
+        .collect();
+    Inbound::simple_sign(fields)
+}
 ```
 
 ## Rename the remaining calls

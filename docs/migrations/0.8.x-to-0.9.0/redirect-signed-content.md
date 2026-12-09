@@ -21,12 +21,13 @@ signature, and an embedded signature makes the URL too long for the binding.
 To upgrade, send such a request with `StartSso::post()`:
 
 ```rust
-# fn run(signed_element_xml: &str) -> Result<(), saml_rs::SamlError> {
 use saml_rs::{ExtensionElement, StartSso};
 
-let extension = ExtensionElement::from_xml(signed_element_xml)?;
-let options = StartSso::post().extension(extension);
-# Ok(()) }
+fn run(signed_element_xml: &str) -> Result<(), saml_rs::SamlError> {
+    let extension = ExtensionElement::from_xml(signed_element_xml)?;
+    let options = StartSso::post().extension(extension);
+    Ok(())
+}
 ```
 
 No option sends the request over HTTP-Redirect. `SamlError` is

@@ -209,10 +209,17 @@ let artifact = idp.issue_artifact(&sp, message, 0, &mut issued)?;
 After:
 
 ```rust
-# use saml_rs::{ArtifactStore, IdentityProvider, SpDescriptor};
-# fn run(idp: IdentityProvider, sp: SpDescriptor, logout_request_xml: String, mut issued: impl ArtifactStore) -> Result<(), saml_rs::SamlError> {
-let artifact = idp.issue_artifact(&sp, &logout_request_xml, 0, &mut issued)?;
-# Ok(()) }
+use saml_rs::{ArtifactStore, IdentityProvider, SpDescriptor};
+
+fn run(
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+    logout_request_xml: String,
+    mut issued: impl ArtifactStore,
+) -> Result<(), saml_rs::SamlError> {
+    let artifact = idp.issue_artifact(&sp, &logout_request_xml, 0, &mut issued)?;
+    Ok(())
+}
 ```
 
 To answer an `AuthnRequest` with an artifact, keep using
@@ -298,28 +305,28 @@ let resolution = sp.resolve_artifact(
 ```
 
 ```rust
-# use std::time::{Duration, SystemTime};
-# use saml_rs::{
-# 	DeliveredArtifact, IdpDescriptor, InMemoryReplayCache, ReplayPolicy, SamlError,
-# 	SamlValidationContext, ServiceProvider, SoapChannel,
-# };
-# fn resolve(
-# 	sp: &ServiceProvider,
-# 	idp: &IdpDescriptor,
-# 	delivered: &DeliveredArtifact,
-# 	replay_cache: &mut InMemoryReplayCache,
-# ) -> Result<(), SamlError> {
-let channel = SoapChannel::mutually_authenticated_confidential();
-let resolution = sp.resolve_artifact(
-	idp,
-	delivered.artifact(),
-	channel,
-	SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache))
-		.with_replay_retention(Duration::from_secs(10 * 60)),
-)?;
-# let _ = resolution;
-# Ok(())
-# }
+use std::time::{Duration, SystemTime};
+use saml_rs::{
+	DeliveredArtifact, IdpDescriptor, InMemoryReplayCache, ReplayPolicy, SamlError,
+	SamlValidationContext, ServiceProvider, SoapChannel,
+};
+
+fn resolve(
+	sp: &ServiceProvider,
+	idp: &IdpDescriptor,
+	delivered: &DeliveredArtifact,
+	replay_cache: &mut InMemoryReplayCache,
+) -> Result<(), SamlError> {
+	let channel = SoapChannel::mutually_authenticated_confidential();
+	let resolution = sp.resolve_artifact(
+		idp,
+		delivered.artifact(),
+		channel,
+		SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache))
+			.with_replay_retention(Duration::from_secs(10 * 60)),
+	)?;
+	Ok(())
+}
 ```
 
 Choose a retention longer than the lifetime the identity provider gives its

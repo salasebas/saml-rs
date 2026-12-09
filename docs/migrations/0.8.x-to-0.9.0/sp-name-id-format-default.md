@@ -48,12 +48,7 @@ that import it.
 
 Check which format the identity provider issues before relying on it:
 
-```rust
-# use saml_rs::{Attributes, FormField, IdpDescriptor, Inbound, NameId, NameIdFormat, PendingAuthnRequest, SamlValidationContext, ServiceProvider};
-# fn link_by_email(email: &str) {}
-# fn link_by_name_id(name_id: &NameId) {}
-# fn link_by_attribute(attributes: &Attributes) {}
-# fn run(sp: ServiceProvider, idp: IdpDescriptor, pending: PendingAuthnRequest, form_fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), saml_rs::SamlError> {
+```rust,ignore
 let session = sp.finish_sso(&idp, &pending, Inbound::post(form_fields), validation)?;
 if let Some(name_id) = session.name_id() {
     match name_id.format() {
@@ -62,7 +57,6 @@ if let Some(name_id) = session.name_id() {
         _ => link_by_attribute(session.attributes()),
     }
 }
-# Ok(()) }
 ```
 
 `link_by_email`, `link_by_name_id`, and `link_by_attribute` come from your

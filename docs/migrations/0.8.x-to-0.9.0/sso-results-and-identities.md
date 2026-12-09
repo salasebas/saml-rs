@@ -62,24 +62,31 @@ let denied = idp.respond_sso(
 After the upgrade:
 
 ```rust
-# use saml_rs::{AuthnRequest, Attributes, NameId, NameIdFormat, Received, RespondSso, SamlError, SpDescriptor, SsoAssertion, SsoOutcome, Status, IdentityProvider};
-# use std::time::SystemTime;
-# fn respond(idp: &IdentityProvider, sp: &SpDescriptor, request: &Received<AuthnRequest>, attributes: Attributes, authenticated_at: SystemTime) -> Result<(), SamlError> {
-let name_id = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
-let response = idp.respond_sso(
-	sp,
-	request,
-	SsoAssertion::new(name_id, authenticated_at).attributes(attributes),
-	RespondSso::post(),
-)?;
-let denied = idp.respond_sso(
-	sp,
-	request,
-	SsoOutcome::Failure(Status::responder()),
-	RespondSso::post(),
-)?;
-# let _ = (response, denied);
-# Ok(()) }
+use saml_rs::{AuthnRequest, Attributes, NameId, NameIdFormat, Received, RespondSso, SamlError, SpDescriptor, SsoAssertion, SsoOutcome, Status, IdentityProvider};
+use std::time::SystemTime;
+
+fn respond(
+	idp: &IdentityProvider,
+	sp: &SpDescriptor,
+	request: &Received<AuthnRequest>,
+	attributes: Attributes,
+	authenticated_at: SystemTime,
+) -> Result<(), SamlError> {
+	let name_id = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
+	let response = idp.respond_sso(
+		sp,
+		request,
+		SsoAssertion::new(name_id, authenticated_at).attributes(attributes),
+		RespondSso::post(),
+	)?;
+	let denied = idp.respond_sso(
+		sp,
+		request,
+		SsoOutcome::Failure(Status::responder()),
+		RespondSso::post(),
+	)?;
+	Ok(())
+}
 ```
 
 Two status choices behave differently:
@@ -113,18 +120,19 @@ value is an `Option` only known at run time, call the method inside
 `&str` or a `String`.
 
 ```rust
-use saml_rs::{NameId, NameIdFormat};
+use saml_rs::{NameId, NameIdFormat, SamlError};
 
-let mail = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
-let pseudonym = NameId::generate_persistent()
-	.with_sp_name_qualifier("https://affiliation.example.com");
-let stored = pseudonym.value().to_string();
+fn run() -> Result<(), SamlError> {
+	let mail = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
+	let pseudonym = NameId::generate_persistent()
+		.with_sp_name_qualifier("https://affiliation.example.com");
+	let stored = pseudonym.value().to_string();
 
-let reissued = NameId::persistent(stored)?
-	.with_sp_name_qualifier("https://affiliation.example.com");
-assert_eq!(reissued, pseudonym);
-# let _ = mail;
-# Ok::<(), saml_rs::SamlError>(())
+	let reissued = NameId::persistent(stored)?
+		.with_sp_name_qualifier("https://affiliation.example.com");
+	assert_eq!(reissued, pseudonym);
+	Ok(())
+}
 ```
 
 `generate_persistent` returns a new opaque value. Store it for the principal
@@ -160,7 +168,6 @@ let attributes = Attributes::new([
 		.with_name_format(AttributeNameFormat::Uri),
 	Attribute::new("groups", [AttributeValue::new("staff"), AttributeValue::new("admins")]),
 ]);
-# let _ = attributes;
 ```
 
 `Attributes::first_value(name)` returns the first value of the attribute that
@@ -203,13 +210,12 @@ let expires = session.authn_session().not_on_or_after();
 After the upgrade:
 
 ```rust
-# fn read(session: &saml_rs::SsoSession) {
-let expires = session
-	.authn_statements()
-	.first()
-	.and_then(|statement| statement.session_not_on_or_after());
-# let _ = expires;
-# }
+fn read(session: &saml_rs::SsoSession) {
+	let expires = session
+		.authn_statements()
+		.first()
+		.and_then(|statement| statement.session_not_on_or_after());
+}
 ```
 
 To cap the application session, read the earliest deadline as a `SystemTime`
@@ -268,17 +274,16 @@ let audiences: Vec<&str> = session.audience().iter().map(EntityId::as_str).colle
 After the upgrade:
 
 ```rust
-# fn read(session: &saml_rs::SsoSession) {
 use saml_rs::{AudienceRestriction, EntityId};
 
-let audiences: Vec<&str> = session
-	.audience_restrictions()
-	.iter()
-	.flat_map(AudienceRestriction::audiences)
-	.map(EntityId::as_str)
-	.collect();
-# let _ = audiences;
-# }
+fn read(session: &saml_rs::SsoSession) {
+	let audiences: Vec<&str> = session
+		.audience_restrictions()
+		.iter()
+		.flat_map(AudienceRestriction::audiences)
+		.map(EntityId::as_str)
+		.collect();
+}
 ```
 
 `binding_signature_algorithm_uri()` returns the value that `sig_alg()`
@@ -345,13 +350,14 @@ A service provider configures the `NameIDPolicy` it sends on `SpConfig`. To
 compare a received policy in a test, compare its accessors:
 
 ```rust
-# fn check(request: &saml_rs::AuthnRequest) -> Option<()> {
 use saml_rs::{NameIdCreationRequest, NameIdFormat};
 
-let policy = request.name_id_policy()?;
-assert_eq!(policy.format(), Some(&NameIdFormat::Persistent));
-assert_eq!(policy.creation_request(), NameIdCreationRequest::AllowCreate);
-# Some(()) }
+fn check(request: &saml_rs::AuthnRequest) -> Option<()> {
+    let policy = request.name_id_policy()?;
+    assert_eq!(policy.format(), Some(&NameIdFormat::Persistent));
+    assert_eq!(policy.creation_request(), NameIdCreationRequest::AllowCreate);
+    Some(())
+}
 ```
 
 `SsoResponse` now only names the SSO response message in
@@ -366,16 +372,17 @@ assert_eq!(policy.creation_request(), NameIdCreationRequest::AllowCreate);
 describes, and returns the same errors.
 
 ```rust
-use saml_rs::{AuthnContextComparison, AuthnContextReference, RequestedAuthnContext, StartSso};
+use saml_rs::{AuthnContextComparison, AuthnContextReference, RequestedAuthnContext, SamlError, StartSso};
 
-let options = StartSso::post().requested_authn_context(RequestedAuthnContext::try_new(
-	AuthnContextComparison::Minimum,
-	[AuthnContextReference::class(
-		"urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
-	)?],
-)?);
-# let _ = options;
-# Ok::<(), saml_rs::SamlError>(())
+fn run() -> Result<(), SamlError> {
+	let options = StartSso::post().requested_authn_context(RequestedAuthnContext::try_new(
+		AuthnContextComparison::Minimum,
+		[AuthnContextReference::class(
+			"urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
+		)?],
+	)?);
+	Ok(())
+}
 ```
 
 ## Send exactly one authentication context per statement
@@ -410,16 +417,15 @@ let class = session
 After the upgrade:
 
 ```rust
-# fn read(session: &saml_rs::SsoSession) {
 use saml_rs::AuthnStatement;
 
-let class = session
-	.authn_statements()
-	.first()
-	.map(AuthnStatement::authn_context)
-	.and_then(|context| context.class_reference());
-# let _ = class;
-# }
+fn read(session: &saml_rs::SsoSession) {
+	let class = session
+		.authn_statements()
+		.first()
+		.map(AuthnStatement::authn_context)
+		.and_then(|context| context.class_reference());
+}
 ```
 
 ## Send at most one locality per statement
@@ -474,16 +480,15 @@ let instant = session
 After the upgrade:
 
 ```rust
-# fn read(session: &saml_rs::SsoSession) {
 use saml_rs::{AuthnStatement, SamlInstant};
 
-let instant = session
-	.authn_statements()
-	.first()
-	.map(AuthnStatement::authn_instant)
-	.map(SamlInstant::as_str);
-# let _ = instant;
-# }
+fn read(session: &saml_rs::SsoSession) {
+	let instant = session
+		.authn_statements()
+		.first()
+		.map(AuthnStatement::authn_instant)
+		.map(SamlInstant::as_str);
+}
 ```
 
 ## Send UTC time bounds in every assertion

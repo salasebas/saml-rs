@@ -11,12 +11,17 @@
 role's `XmlPolicy` before building its configuration:
 
 ```rust
-# use saml_rs::{SchemaValidator, SpConfigBuilder, XmlPolicy};
-# fn run(sp_builder: SpConfigBuilder, validate_schema: SchemaValidator) -> Result<(), saml_rs::SamlError> {
-let mut xml = XmlPolicy::default();
-xml.schema_validator = Some(validate_schema);
-let config = sp_builder.xml(xml).build()?;
-# Ok(()) }
+use saml_rs::{SchemaValidator, SpConfigBuilder, XmlPolicy};
+
+fn run(
+    sp_builder: SpConfigBuilder,
+    validate_schema: SchemaValidator,
+) -> Result<(), saml_rs::SamlError> {
+    let mut xml = XmlPolicy::default();
+    xml.schema_validator = Some(validate_schema);
+    let config = sp_builder.xml(xml).build()?;
+    Ok(())
+}
 ```
 
 Import `saml_rs::SchemaValidator` in place of `context::SchemaValidator`.
@@ -42,15 +47,22 @@ Metadata is imported before a local role receives a peer descriptor. Pass the
 policy when importing it:
 
 ```rust
-# use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy, XmlPolicy};
-# fn run(expected_idp_entity_id: EntityId, metadata_xml: &str, trust: MetadataTrustPolicy<'_>, xml: XmlPolicy) -> Result<(), saml_rs::SamlError> {
-let idp = IdpDescriptor::from_metadata_xml_with_xml_policy(
-    expected_idp_entity_id,
-    metadata_xml,
-    trust,
-    &xml,
-)?;
-# Ok(()) }
+use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy, XmlPolicy};
+
+fn run(
+    expected_idp_entity_id: EntityId,
+    metadata_xml: &str,
+    trust: MetadataTrustPolicy<'_>,
+    xml: XmlPolicy,
+) -> Result<(), saml_rs::SamlError> {
+    let idp = IdpDescriptor::from_metadata_xml_with_xml_policy(
+        expected_idp_entity_id,
+        metadata_xml,
+        trust,
+        &xml,
+    )?;
+    Ok(())
+}
 ```
 
 `SpDescriptor` has the same constructor. Raw metadata offers

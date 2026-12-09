@@ -38,20 +38,20 @@ match refused.reason() {
 0.9:
 
 ```rust
-# use saml_rs::{NameIdManagementRefusal, RefusedNameIdManagement};
-# mod log { pub(crate) use std::{eprintln as error, eprintln as warn}; }
-# fn run(refused: &RefusedNameIdManagement) {
-match refused.reason() {
-    NameIdManagementRefusal::UndecryptableIdentifier
-    | NameIdManagementRefusal::UndecryptableNewIdentifier => {
-        log::warn!("undecryptable identifier: {:?}", refused.decryption_error());
+use saml_rs::{NameIdManagementRefusal, RefusedNameIdManagement};
+
+fn run(refused: &RefusedNameIdManagement) {
+    match refused.reason() {
+        NameIdManagementRefusal::UndecryptableIdentifier
+        | NameIdManagementRefusal::UndecryptableNewIdentifier => {
+            log::warn!("undecryptable identifier: {:?}", refused.decryption_error());
+        }
+        NameIdManagementRefusal::DecryptionUnavailable => {
+            log::error!("enable a crypto provider feature: {:?}", refused.decryption_error());
+        }
+        _ => {}
     }
-    NameIdManagementRefusal::DecryptionUnavailable => {
-        log::error!("enable a crypto provider feature: {:?}", refused.decryption_error());
-    }
-    _ => {}
 }
-# }
 ```
 
 `NameIdManagementRefusal` is `#[non_exhaustive]`, so a `match` on it already
