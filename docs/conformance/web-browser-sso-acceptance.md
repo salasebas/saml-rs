@@ -267,7 +267,6 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 | --- | --- | --- | --- |
 | Evaluate the selected bearer assertion on its own: bearer confirmation, audience, `Conditions` children and window, and `SessionNotOnOrAfter` | Mandatory | Profiles §4.1.4.3, E26 | Always |
 | Discard an unselected assertion that is invalid or cannot be confirmed: the session reads no value from it, and its bearer confirmation, audience, `Conditions`, and `SessionNotOnOrAfter` do not reject the response | Recommended | Profiles §4.1.4.3, E26 | Always |
-| Reject a response whose assertions repeat an `ID`, compared after XML whitespace collapse, including after decryption and without an embedded signature | Mandatory | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |
 | Reject the selected assertion when it has a second `Issuer` or a second `Subject`, even when only one `Subject` holds a `NameID` | Recommended | `AssertionType`, Profiles §4.1.4.3, E26 | Always |
 | Treat the `Subject` identifier of the selected assertion as optional. Without one, report no `NameID` | Mandatory | Core §2.4.1, `SubjectType` | `SsoSession::name_id` |
 | Without a direct `NameID`, reject a `Subject` child other than `SubjectConfirmation`, `BaseID`, or `EncryptedID` | Recommended | `SubjectType`, Profiles §4.1.4.3, E26 | Always |
@@ -291,7 +290,7 @@ Code: `src/assertion_acceptance.rs`, `src/flow.rs`, `src/model/validation.rs`
 | Accept one satisfied confirmation as sufficient to confirm the assertion | Mandatory | Profiles §4.1.4.3, E26 | Always |
 | Leave a bearer confirmation without `NotOnOrAfter` unsatisfied, because its expiry cannot be verified | Mandatory | Profiles §4.1.4.3, E26, E52 | Always |
 | Leave a bearer confirmation of an unsolicited response unsatisfied when it carries `InResponseTo`, empty or not. Another bearer confirmation can still confirm the assertion | Mandatory | Profiles §4.1.4.3, E26 | Always |
-| Reject a bearer confirmation whose `NotBefore` has not been reached, after skew. A `NotBefore` that has been reached is accepted | Mandatory | Core §2.4.1.2, Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
+| Reject a bearer confirmation whose `NotBefore` has not been reached, after skew. A `NotBefore` that has been reached is accepted | Recommended | Core §2.4.1.2, Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 
 ### Service provider: conditions and time windows
 
@@ -519,6 +518,7 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 | Use the first bearer assertion with an `AuthnStatement` for the session | `SsoSession` exposes the fields of one assertion. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a response in which no bearer assertion has an `AuthnStatement` | Without one, the identity provider does not state that the principal authenticated, so the assertion cannot start a login session. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response, without falling back to another assertion, when the selected bearer assertion fails its confirmation, audience, or `Conditions` check, or breaks a statement-shape or `AuthnInstant` rule | Accepting another assertion would discard the authentication evidence selected for the session. | Profiles §4.1.4.3, E26 | Always |
+| Reject a response whose assertions repeat an `ID`, compared after XML whitespace collapse, including after decryption and without an embedded signature | A signature `Reference` and the replay cache name an assertion by its `ID`, so a repeated `ID` would let a signature or a replay entry of one assertion stand for another. | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |
 | Permit other assertions beside the selected one, with or without a bearer confirmation, whatever their `Subject`. Apply the issuer and signature rules to each. The session reads no value from them | E26 leaves their processing outside the profile and lets their `Subject` content differ, and these rules keep every assertion of one response tied to one IdP. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response if any assertion's `Issuer` differs from the responding identity provider's entity ID | All assertion IDs recorded for one session must belong to the same identity provider. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a selected assertion whose `Subject` names the principal with a `BaseID` | Core §3.7.3.1 requires the SP to apply a logout that names this `BaseID`, and the library cannot interpret or compare an extension identifier. | Core §2.2.1, §2.4.1, §3.7.3.1 | Always |
