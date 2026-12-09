@@ -95,7 +95,7 @@ Code: `src/xml/mod.rs`, `src/xml/dom/element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Read the document as UTF-8 whatever its `encoding` declaration names | Reason not recorded. | XML 1.0 §4.3.3 | Always |
+| Read the document as UTF-8 whatever its `encoding` declaration names | The parser takes text that is already decoded: a string the caller decoded, or a browser binding payload refused unless it is valid UTF-8. Refusing a declaration that names another encoding would also refuse an ASCII document that declares one, such as ISO-8859-1, which OpenSAML [C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/saml2/binding/impl/SAML2POSTDecoder.cpp#L113-L124) and [Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPPostDecoder.java#L96-L99) decode by its declaration into the same text. | XML 1.0 §4.3.3 | Always |
 
 ## Not supported
 

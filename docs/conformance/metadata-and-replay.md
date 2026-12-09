@@ -155,6 +155,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | --- | --- | --- | --- |
 | Support publishing scopes in the IdP role's `Extensions` | Mandatory | Subject Identifier §3.5.2, §4.1, `RoleDescriptorType` | `IdpConfigBuilder::scopes`, `IdpMetadataInput::scopes` |
 | Write `regexp` explicitly on every declaration, as metadata that is signed needs | Recommended | Subject Identifier §3.5.2.2 | Always |
+| Write each literal scope in lowercase, and refuse one with an uppercase ASCII letter | Recommended | Subject Identifier §3.3.1, §3.5.2 | Always |
 
 ### Identity provider and service provider: decryption with published keys
 
@@ -294,7 +295,7 @@ contract defines the result when an assertion deadline passes before storage.
 
 ### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
 
-Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/scope.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
+Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -305,7 +306,6 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/scop
 | Write `validUntil` in UTC truncated to whole seconds, and refuse one outside the years 0001 to 9999 | Truncation never extends the validity the caller chose, and the import reads only four-digit years. | Metadata §2.3.2, XML Schema 1.0 Part 2 §3.2.7 | `MetadataLifetime` |
 | Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
-| Reject uppercase ASCII letters in literal scopes at publication | A case-sensitive literal has to match the lowercase scope the typed IdP issues. | Subject Identifier §3.3.1 and §3.5.2 | Always |
 
 <a id="metadata-trust"></a>
 
@@ -391,7 +391,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -413,7 +413,7 @@ Code: `src/model/sso.rs`, `src/assertion_acceptance.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| For each direct bearer assertion, use its latest UTC bearer deadline. Ignore an unparseable deadline if another parses. Storage fails when none parses for the selected assertion. Give another assertion the selected assertion's deadline when its own has passed or does not parse | It keeps the identifier at least as long as the confirmation that satisfied the checks. | Profiles §4.1.4.3 | Always |
+| For each direct assertion, use its latest UTC bearer deadline. Ignore an unparseable deadline if another parses. Storage fails when the selected assertion has bearer deadlines and none of them parses. Another assertion with no bearer deadline that parses, or whose latest one has passed, takes the selected assertion's deadline | It keeps the identifier at least as long as the confirmation that satisfied the checks. | Profiles §4.1.4.3 | Always |
 | Also store the `Response` `ID` until the earliest of `Conditions@NotOnOrAfter`, the bearer confirmation, and each `SessionNotOnOrAfter`, plus skew | The response follows the [protocol message ID rule](#protocol-message-ids), and the response is not accepted after that deadline. | — | `ReplayPolicy::RequireCache` |
 | Store bearer assertion `ID`s for HTTP-POST-SimpleSign or HTTP-Artifact when a cache is supplied | Profiles §4.1.4.5 states the duty for HTTP POST only, and Security considerations §7.1.1.4 defers replay countermeasures to the binding. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
 
