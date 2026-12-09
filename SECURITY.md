@@ -20,14 +20,18 @@ needs a breaking change ships in a new minor release, with a migration guide.
 
 ## Scope
 
-Security-sensitive behaviour covers:
+Security-sensitive behaviour includes:
 
 - SAML signature verification and signed-reference selection
-- replay and audience checks
-- destination and recipient validation
-- assertion decryption
-- XML parsing limits
-- template escaping
+- metadata key selection and signed metadata
+- issuer, audience, destination, recipient, bearer confirmation, time window,
+  `InResponseTo`, and replay checks
+- XML-Enc decryption and RSA-v1.5 key transport
+- DOCTYPE and XXE rejection
+- panics that a received message can cause
+- limits on the CPU and memory that a received message can use, such as the
+  XML parsing limits and the HTTP-Redirect DEFLATE output limit
+- escaping of values in generated XML and HTML forms
 
 How a fix for one of these is tested is in
 [Contributing](CONTRIBUTING.md#how-to-change-saml-behaviour).

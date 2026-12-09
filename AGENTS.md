@@ -38,11 +38,9 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 - When `bergshamra` lacks an XML-DSig, XML-Enc, or C14N behaviour, file a
   saml-rs issue with the `upstream:bergshamra` label instead of implementing
   it here.
-- Work conservatively on signature verification and signed-reference
-  selection, XML parsing limits and DOCTYPE handling, `InResponseTo`, issuer,
-  audience, destination, recipient, and bearer checks, HTTP-Redirect DEFLATE,
-  XML-Enc decryption and RSA-v1.5 key transport, and metadata key selection
-  and signed metadata. A security fix includes a regression test.
+- Work conservatively on the security-sensitive behaviour that
+  [the security policy](SECURITY.md#scope) lists. A security fix includes a
+  regression test.
 - Name no future release version in prose. release-plz picks the next version
   from Conventional Commits. Only the migration directory name states it.
 - Put no issue or pull request number or link in repository content. State
