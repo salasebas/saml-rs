@@ -168,6 +168,9 @@ option instead of a `bool` or an ambiguous `Option`.
 ## Tests
 
 - A test checks one behaviour and compares whole values where practical.
+- A test of a refusal matches the `SamlError` variant the rule calls for, and
+  the fields that identify the check. `is_err()` also passes when an earlier,
+  unrelated check refuses the input.
 - A test returns `Result<(), Box<dyn std::error::Error>>` and uses `?`. The
   `unwrap_used` and `expect_used` lints apply to tests too.
 - Test helpers live in test code, not in implementation modules.

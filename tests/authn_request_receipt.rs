@@ -112,6 +112,13 @@ fn receive(
     })
 }
 
+fn profile_violation(received: Result<Receipt, Box<dyn std::error::Error>>) -> Option<String> {
+    match received.err()?.downcast_ref::<SamlError>()? {
+        SamlError::ProtocolProfile(message) => Some(message.clone()),
+        _ => None,
+    }
+}
+
 fn authn_request_xml(
     outbound: &Outbound<AuthnRequest>,
 ) -> Result<String, Box<dyn std::error::Error>> {
@@ -650,13 +657,12 @@ fn received_authn_request_rejects_qualified_name_id_qualifiers(
                     ),
                 )
         });
-        let Err(error) = prefixed_only else {
-            return Err(format!("qualified {attribute} was accepted").into());
-        };
-        let message = error.to_string();
-        if !message.contains(attribute) || !message.contains("unqualified") {
-            return Err(format!("qualified {attribute} produced {message}").into());
-        }
+        assert_eq!(
+            profile_violation(prefixed_only),
+            Some(format!(
+                "attribute {attribute} on NameID must be unqualified"
+            ))
+        );
     }
 
     let both_forms = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
@@ -669,11 +675,10 @@ fn received_authn_request_rejects_qualified_name_id_qualifiers(
                 ),
             )
     });
-    assert!(matches!(
-        both_forms,
-        Err(error) if error.to_string().contains("NameQualifier")
-            && error.to_string().contains("unqualified")
-    ));
+    assert_eq!(
+        profile_violation(both_forms).as_deref(),
+        Some("attribute NameQualifier on NameID must be unqualified")
+    );
     Ok(())
 }
 
@@ -734,11 +739,10 @@ fn received_authn_request_keeps_the_name_id_policy_sp_name_qualifier(
                 ),
             )
     });
-    assert!(matches!(
-        qualified,
-        Err(error) if error.to_string().contains("SPNameQualifier")
-            && error.to_string().contains("unqualified")
-    ));
+    assert_eq!(
+        profile_violation(qualified).as_deref(),
+        Some("attribute SPNameQualifier on NameIDPolicy must be unqualified")
+    );
     Ok(())
 }
 
@@ -754,11 +758,10 @@ fn received_authn_request_rejects_a_qualified_flag_and_a_foreign_subject() {
             &xml[insert_at..]
         ))
     });
-    assert!(matches!(
-        qualified,
-        Err(error) if error.to_string().contains("ForceAuthn")
-            && error.to_string().contains("unqualified")
-    ));
+    assert_eq!(
+        profile_violation(qualified).as_deref(),
+        Some("attribute ForceAuthn on AuthnRequest must be unqualified")
+    );
 
     let foreign_subject = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
         insert_before_name_id_policy(
@@ -766,11 +769,10 @@ fn received_authn_request_rejects_a_qualified_flag_and_a_foreign_subject() {
                 "<x:Subject xmlns:x=\"urn:example:foreign\"><x:NameID>alice@example.com</x:NameID></x:Subject>",
             )
     });
-    assert!(matches!(
-        foreign_subject,
-        Err(error) if error.to_string().contains("Subject")
-            && error.to_string().contains("namespace")
-    ));
+    assert_eq!(
+        profile_violation(foreign_subject).as_deref(),
+        Some("Subject has an invalid namespace")
+    );
 
     let foreign_identifier = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
         insert_before_name_id_policy(
@@ -778,11 +780,10 @@ fn received_authn_request_rejects_a_qualified_flag_and_a_foreign_subject() {
             "<saml:Subject><x:EncryptedID xmlns:x=\"urn:example:foreign\"/></saml:Subject>",
         )
     });
-    assert!(matches!(
-        foreign_identifier,
-        Err(error) if error.to_string().contains("EncryptedID")
-            && error.to_string().contains("namespace")
-    ));
+    assert_eq!(
+        profile_violation(foreign_identifier).as_deref(),
+        Some("EncryptedID has an invalid namespace")
+    );
 }
 
 #[test]

@@ -259,7 +259,7 @@ fn pending_snapshot_serde_authn_request_refuses_json_without_a_required_field(
                 AUTHN_REQUEST_JSON,
                 field
             )?)
-            .is_err(),
+            .is_err_and(|error| error.is_data()),
             "{field}"
         );
     }
@@ -364,7 +364,7 @@ fn pending_snapshot_serde_logout_request_refuses_json_without_a_required_field(
                 LOGOUT_REQUEST_JSON,
                 field
             )?)
-            .is_err(),
+            .is_err_and(|error| error.is_data()),
             "{field}"
         );
     }
@@ -439,7 +439,7 @@ fn pending_snapshot_serde_manage_name_id_request_refuses_json_without_a_required
                 MANAGE_NAME_ID_REQUEST_JSON,
                 field
             )?)
-            .is_err(),
+            .is_err_and(|error| error.is_data()),
             "{field}"
         );
     }

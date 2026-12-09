@@ -35,6 +35,11 @@ crypto provider at a time, never with `--all-features`, because the providers
 are mutually exclusive. `kryptering` builds `crypto-fips` only on Linux, so on
 macOS leave it to CI and say so in the pull request.
 
+`scripts/check-repo-rules` checks the rules that need no compiler, such as a
+test that accepts any error, and CI runs it. Each failure names the rule and
+the document that states it. When any error is what a test must show, add its
+line to the allowed list in the script, with the reason.
+
 `codecov/patch` is a signal, not a merge gate. When it is red, the pull
 request names the changed lines that no test runs and says why.
 

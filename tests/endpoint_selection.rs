@@ -939,18 +939,31 @@ fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error
                     SsoAssertion::new(principal(), SystemTime::now()),
                     options,
                 );
-                assert!(success.is_err(), "{selection}: an assertion was sent");
+                let refused = match &success {
+                    Err(SamlError::Invalid(message)) => matches!(
+                        message.as_str(),
+                        "response binding conflicts with AuthnRequest ProtocolBinding"
+                            | "response binding conflicts with AuthnRequest ACS index"
+                    ),
+                    Err(SamlError::DestinationMismatch { .. } | SamlError::MissingMetadata(_)) => {
+                        true
+                    }
+                    _ => false,
+                };
+                assert!(refused, "{selection}: {success:?}");
             }
-            assert!(
-                idp.respond_sso(
-                    &sp_descriptor,
-                    &request,
-                    SsoOutcome::Failure(Status::requester()),
-                    RespondSso::simple_sign(),
-                )
-                .is_err(),
-                "{selection}: the error used a binding the default does not publish"
-            );
+            match idp.respond_sso(
+                &sp_descriptor,
+                &request,
+                SsoOutcome::Failure(Status::requester()),
+                RespondSso::simple_sign(),
+            ) {
+                Err(SamlError::Invalid(message)) => assert_eq!(
+                    message, "response binding conflicts with default AssertionConsumerService",
+                    "{selection}"
+                ),
+                other => return Err(format!("{selection}: sent {other:?}").into()),
+            }
         }
 
         let response = idp.respond_sso(

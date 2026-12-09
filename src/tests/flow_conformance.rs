@@ -1439,15 +1439,21 @@ fn malformed(binding: Binding) -> Result<(), Box<dyn std::error::Error>> {
     use base64::Engine;
     let idp = idp(false)?;
     let sp = sp(true, false)?;
-    let bad = STANDARD.encode(b"<<<not-xml");
+    let malformed_xml = b"<<<not-xml";
     let request = match binding {
-        Binding::Redirect => redirect_query(vec![("SAMLResponse".into(), bad)]),
-        _ => HttpRequest::post(vec![("SAMLResponse".into(), bad)]),
+        Binding::Redirect => redirect_query(vec![(
+            "SAMLResponse".into(),
+            STANDARD.encode(deflate_raw_encode(malformed_xml)?),
+        )]),
+        _ => HttpRequest::post(vec![(
+            "SAMLResponse".into(),
+            STANDARD.encode(malformed_xml),
+        )]),
     };
-    assert!(sp
-        .parse_unsolicited_login_response(&idp, binding, &request)
-        .is_err());
-    Ok(())
+    match sp.parse_unsolicited_login_response(&idp, binding, &request) {
+        Err(SamlError::Xml { .. }) => Ok(()),
+        other => Err(format!("expected an XML refusal, got {other:?}").into()),
+    }
 }
 
 #[test]
@@ -1476,10 +1482,10 @@ fn flow_conformance_reject_signature_wrapped_response_case_1(
         "SAMLResponse".into(),
         STANDARD.encode(ATTACK.as_bytes()),
     )]);
-    assert!(sp
-        .parse_unsolicited_login_response(&idp, Binding::Post, &request)
-        .is_err());
-    Ok(())
+    match sp.parse_unsolicited_login_response(&idp, Binding::Post, &request) {
+        Err(SamlError::Xml { message, .. }) if message == "multiple document elements" => Ok(()),
+        other => Err(format!("expected the second root to be refused, got {other:?}").into()),
+    }
 }
 
 #[test]

@@ -262,7 +262,13 @@ mod tests {
         not(feature = "crypto-rustcrypto")
     ))]
     fn rejects_encrypted_private_key_when_provider_does_not_support_it() {
-        assert!(read_private_key(SP_PRIVKEY_ENC, Some("unused")).is_err());
+        assert!(matches!(
+            read_private_key(SP_PRIVKEY_ENC, Some("unused")),
+            Err(SamlError::Crypto {
+                source: Some(_),
+                ..
+            })
+        ));
     }
 
     #[test]

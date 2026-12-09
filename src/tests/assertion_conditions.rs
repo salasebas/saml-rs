@@ -1486,7 +1486,15 @@ mod encrypted_assertions {
         let plaintext_signed = sign_first_assertion(&mixed, RSA_SHA256)?;
         for unsigned_response in both_orders(&plaintext_signed)? {
             assert_eq!(unsigned_response.matches("</ds:Signature>").count(), 1);
-            expect_error(accept(&exchange, &unsigned_response), |_| true)?;
+            expect_error(accept(&exchange, &unsigned_response), |error| {
+                matches!(
+                    error,
+                    SamlError::EncryptionRequired {
+                        element: "Assertion",
+                        ..
+                    }
+                )
+            })?;
         }
         Ok(())
     }

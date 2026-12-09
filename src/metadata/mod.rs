@@ -372,7 +372,10 @@ mod tests {
 
     #[test]
     fn rejects_multiple_entity_descriptors() {
-        assert!(Metadata::parse(MULTIPLE).is_err());
+        assert!(matches!(
+            Metadata::parse(MULTIPLE),
+            Err(SamlError::Xml { message, .. }) if message == "metadata has more than one EntityDescriptor"
+        ));
     }
 
     #[test]

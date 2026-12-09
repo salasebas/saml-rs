@@ -493,17 +493,35 @@ mod tests {
                 .local_name,
             "a"
         );
-        assert!(parse_document("<a/><b/>", XmlLimits::default()).is_err());
-        assert!(parse_document("<a><b/></a>", shallow).is_err());
+        assert!(matches!(
+            parse_document("<a/><b/>", XmlLimits::default()),
+            Err(SamlError::Xml { message, .. }) if message == "multiple document elements"
+        ));
+        assert!(matches!(
+            parse_document("<a><b/></a>", shallow),
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::XmlDepth,
+                maximum: 1,
+            })
+        ));
         assert_eq!(parse_all_roots("<a/><b/>", XmlLimits::default())?.len(), 2);
-        assert!(parse_all_roots("<a><b/></a><c/>", shallow).is_err());
+        assert!(matches!(
+            parse_all_roots("<a><b/></a><c/>", shallow),
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::XmlDepth,
+                maximum: 1,
+            })
+        ));
         Ok(())
     }
 
     #[test]
     fn rejects_doctype() {
         let xml = "<!DOCTYPE foo [<!ENTITY x \"y\">]><foo/>";
-        assert!(parse_document(xml, XmlLimits::default()).is_err());
+        assert!(matches!(
+            parse_document(xml, XmlLimits::default()),
+            Err(SamlError::Xml { message, .. }) if message == "DOCTYPE is not allowed"
+        ));
     }
 
     #[test]
