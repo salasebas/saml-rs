@@ -799,6 +799,38 @@ mod crypto_tests {
     }
 
     #[test]
+    fn a_request_id_that_is_not_an_ncname_is_not_written_as_in_response_to(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (idp, sp) = (idp()?, sp()?);
+        let failure = Status::responder();
+        for status in [None, Some(&failure)] {
+            let create = |request_id| {
+                idp.create_login_response_with_overrides(
+                    &sp,
+                    SystemTime::now(),
+                    Binding::Post,
+                    &User::new("user@example.com"),
+                    &LoginResponseOptions {
+                        in_response_to: Some(request_id),
+                        ..Default::default()
+                    },
+                    LoginResponseOverrides {
+                        status,
+                        authn_instant: Some(SystemTime::now()),
+                        ..LoginResponseOverrides::default()
+                    },
+                )
+            };
+            create("_req123")?;
+            assert!(matches!(
+                create("1-not-an-ncname"),
+                Err(SamlError::Invalid(_))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn raw_login_response_defaults_to_a_five_minute_issuance_window(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::binding::decode_base64;

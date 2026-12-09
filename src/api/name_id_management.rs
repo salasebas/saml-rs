@@ -139,7 +139,8 @@ impl IdentityProvider {
     /// `VersionMismatch` and adds `RequestVersionTooHigh` for a newer major
     /// version. It also refuses a request outside the configured age window,
     /// with an `EncryptedID` or `NewEncryptedID` that cannot be decrypted,
-    /// without an `ID`, a `major.minor` `Version`, or a UTC `IssueInstant`,
+    /// without an `ID` that is an `xs:NCName`, a `major.minor` `Version`, or a
+    /// UTC `IssueInstant`,
     /// or whose identifier and change do not follow `ManageNameIDRequestType`.
     /// Only a request authenticated as `sp`'s and at this identity provider's
     /// endpoint is refused this way: any other request returns an error.
@@ -236,9 +237,8 @@ impl IdentityProvider {
 
     /// Answer a received `ManageNameIDRequest` with `ManageNameIDResponse`.
     ///
-    /// Return the [`SoapResponse`] on the request's HTTP exchange. A response
-    /// to a request whose `ID` is not an `xs:NCName` has no `InResponseTo`.
-    /// The response carries this identity provider's XML signature when the
+    /// Return the [`SoapResponse`] on the request's HTTP exchange. The
+    /// response carries this identity provider's XML signature when the
     /// request arrived on a channel that did not attest mutual authentication
     /// and integrity.
     ///

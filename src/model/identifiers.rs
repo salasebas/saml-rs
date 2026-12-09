@@ -2,6 +2,7 @@ use std::fmt;
 
 use crate::error::SamlError;
 use crate::xml::dom::is_xml_whitespace_char;
+use crate::xml::name::check_in_response_to;
 use crate::xml::parse_saml_utc_date_time;
 
 macro_rules! non_empty_text {
@@ -75,5 +76,17 @@ non_empty_text!(
 impl SamlInstant {
     pub(crate) fn parse_utc(value: &str) -> Option<Self> {
         parse_saml_utc_date_time(value).map(|normalized| Self(normalized.to_owned()))
+    }
+}
+
+impl MessageId {
+    /// The `ID` of a received request that a response can name in
+    /// `InResponseTo`, whose type is `xs:NCName`. `element` names the request
+    /// in the error.
+    pub(crate) fn answerable(element: &str, value: String) -> Result<Self, SamlError> {
+        check_in_response_to(&value).map_err(|_| {
+            SamlError::ProtocolProfile(format!("{element} ID must be an xs:NCName"))
+        })?;
+        Self::try_new(value)
     }
 }

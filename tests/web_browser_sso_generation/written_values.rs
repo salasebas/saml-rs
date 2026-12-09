@@ -276,31 +276,6 @@ fn authn_request_with_id(
 }
 
 #[test]
-fn a_request_id_is_written_as_in_response_to_only_as_an_ncname(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp_with(SpValidationPolicy::default())?;
-    let idp = idp_with(IdpValidationPolicy::default(), false)?;
-    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let received = idp.receive_sso(
-        &sp_descriptor,
-        authn_request_with_id(&sp, &idp_descriptor, "1-not-an-ncname")?,
-        validation(),
-    )?;
-    assert_eq!(received.message().id().as_str(), "1-not-an-ncname");
-    for outcome in [
-        SsoOutcome::Success(SsoAssertion::new(principal(), SystemTime::now())),
-        SsoOutcome::Failure(Status::responder()),
-    ] {
-        let response = idp.respond_sso(&sp_descriptor, &received, outcome, RespondSso::post());
-        assert!(
-            matches!(response, Err(SamlError::Invalid(_))),
-            "{response:?}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn a_padded_request_id_is_one_id_for_correlation() -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with(SpValidationPolicy::default())?;
     let idp = idp_with(IdpValidationPolicy::default(), false)?;

@@ -250,7 +250,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/xml/name.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Omit `InResponseTo` from the response, a refusal included, to a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
+| Omit `InResponseTo` from the refusal of a request without an `ID` or whose `ID` is not an `xs:NCName` | Mandatory | Core §3.2.2, Profiles §4.5.3.2 | Always |
 | Authenticate the identity provider to the service provider and protect message integrity, by signing or by a binding mechanism. The crate returns the response unsigned when the request's `SoapChannel` attests mutual authentication and integrity, and signs it, a refusal included, on any other channel | Mandatory | Profiles §4.5.3.2, §4.5.4.2 | `SoapChannel` |
 | Omit `Destination` | Optional | Core §3.2.2 | Always |
 
@@ -372,7 +372,7 @@ deadline.
 
 ### Identity provider: `receive_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`, `src/model/identifiers.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -384,6 +384,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/m
 | Require an `Issuer` equal to the service provider | The responder ties the change to the service provider by that `Issuer` and by the `SoapChannel` or the signature. | Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The authenticated `SoapChannel`, or the signature verified with the service provider's keys, attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
+| Answer an authenticated request whose `ID` is not an `xs:NCName` as a malformed request, with `Requester` and without `InResponseTo`, before replay storage | A response that names the request must carry its `ID` as `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the requester learns of the failure before any identifier changes. | Core §3.2.1, §3.2.2 | `NameIdManagementRefusal::MalformedRequest` |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
 raises `IncorrectlySigned` for a `ManageNameIDRequest` whose signature does
@@ -394,7 +395,7 @@ implement no name identifier management.
 
 ### Identity provider and service provider: `receive_name_id_management_redirect`
 
-Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/xml/name.rs`
+Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/model/identifiers.rs`, `src/xml/name.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

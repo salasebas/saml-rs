@@ -1215,6 +1215,30 @@ fn a_padded_signed_request_id_is_one_replay_key() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn a_request_id_that_is_not_an_ncname_is_rejected_before_replay_storage(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = unsigned_request_facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let generated = started.pending.request_id().as_str();
+    let xml = authn_request_xml(&started.outbound)?
+        .replace(&format!("ID=\"{generated}\""), "ID=\"1-not-an-ncname\"");
+    let mut cache = RecordingReplayCache::default();
+
+    let received = idp.receive_sso(
+        &sp_descriptor,
+        signed_post_authn_request_input_with_xml(&xml)?,
+        validation_with_cache(&mut cache),
+    );
+    assert!(
+        matches!(received, Err(SamlError::ProtocolProfile(_))),
+        "{received:?}"
+    );
+    assert!(cache.seen.is_empty(), "{:?}", cache.seen);
+    Ok(())
+}
+
+#[test]
 fn typed_facade_receive_sso_checks_authn_request_replay() -> Result<(), Box<dyn std::error::Error>>
 {
     let (sp, idp) = facades()?;

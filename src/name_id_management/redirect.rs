@@ -18,7 +18,6 @@ use crate::model::{
     answerable_statuses, ClockSkew, MessageId, ReplayKey, RequestVersionMismatch, SamlInstant,
     SamlValidationContext,
 };
-use crate::xml::name::check_in_response_to;
 use crate::xml::protocol_element::{issuer, parse_saml_with_limits, SamlElement};
 use crate::xml::write::Prefixes;
 use crate::xml::XmlLimits;
@@ -140,11 +139,7 @@ pub(crate) fn request_from_flow(
     setting: &EntitySetting,
 ) -> Result<UndecryptedRequest, SamlError> {
     let request = parse_saml_with_limits(&flow.saml_content, setting.xml_limits)?;
-    let id = request.required_attr("ID")?;
-    check_in_response_to(&id).map_err(|_| {
-        SamlError::ProtocolProfile("ManageNameIDRequest ID must be an xs:NCName".into())
-    })?;
-    let id = MessageId::try_new(id)?;
+    let id = MessageId::answerable("ManageNameIDRequest", request.required_attr("ID")?)?;
     let issuer = issuer(&request)?.ok_or_else(|| {
         SamlError::ProtocolProfile("ManageNameIDRequest is missing Issuer".into())
     })?;

@@ -10,7 +10,8 @@ example, the request has no `Terminate` or `NewID`, has two identifiers, or
 has elements out of schema order. They also refuse an authenticated request
 without `Version`, with a `Version` that is not a `major.minor` number such
 as `2`, or without a UTC `IssueInstant`, and, over SOAP, a request without
-`ID`. A SOAP response to a request without `ID` has no `InResponseTo`.
+`ID` or whose `ID` is not an `xs:NCName`. A SOAP response to such a request
+has no `InResponseTo`.
 Before, these methods returned `SamlError::ProtocolProfile`, and you answered
 with a SOAP fault or not at all.
 

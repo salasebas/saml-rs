@@ -205,7 +205,7 @@ difference, these rows also cover the `Response` that `respond_sso_artifact`,
 | On a signed `Response` over HTTP-POST or HTTP-POST-SimpleSign, write `Destination` as the assertion consumer service URL | Mandatory | Bindings §3.5.5.2, CS-01 §2.4 | Always |
 | Write every time value in UTC, and never a leap second | Mandatory | Core §1.3.3 | Always |
 | Match `InResponseTo`, on the `Response` and on the bearer `SubjectConfirmationData`, to the `AuthnRequest` `ID` | Mandatory | Core §3.2.2, Profiles §4.1.4.2, E26 | Always |
-| Reject a response to a request whose `ID` is not an `xs:NCName`, because `InResponseTo` cannot carry it | Mandatory | Core §1.3.4, `StatusResponseType`, `SubjectConfirmationDataType` | Always |
+| Write `InResponseTo` only as an `xs:NCName` | Mandatory | `StatusResponseType`, `SubjectConfirmationDataType` | Always |
 | Omit `InResponseTo` from an unsolicited `Response`, including an error for a request whose `ID` cannot be determined | Mandatory | Core §3.2.2, Profiles §4.1.5 | Always |
 | Send a `RelayState` the identity provider chooses when the request carried none, a refused request included, or when the response is unsolicited | Optional | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | `RespondSso::relay_state` |
 
