@@ -15,8 +15,6 @@ use std::time::SystemTime;
 
 use super::ASYNC_SLO_NAMESPACE;
 
-const XML_SCHEMA_INSTANCE_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
-
 pub(crate) fn has_async_slo_marker(request: &SamlElement) -> bool {
     request.is(namespace::PROTOCOL, "LogoutRequest")
         && request
@@ -24,25 +22,7 @@ pub(crate) fn has_async_slo_marker(request: &SamlElement) -> bool {
             .iter()
             .filter(|child| child.is(namespace::PROTOCOL, "Extensions"))
             .flat_map(|extensions| &extensions.children)
-            .any(|child| {
-                child.is(ASYNC_SLO_NAMESPACE, "Asynchronous")
-                    && child.children.is_empty()
-                    && child.text.is_empty()
-                    && has_only_schema_instance_hints(child)
-            })
-}
-
-fn has_only_schema_instance_hints(marker: &SamlElement) -> bool {
-    marker
-        .attrs
-        .iter()
-        .all(|(attribute_namespace, local_name, _)| {
-            attribute_namespace.as_deref() == Some(XML_SCHEMA_INSTANCE_NAMESPACE)
-                && matches!(
-                    local_name.as_str(),
-                    "schemaLocation" | "noNamespaceSchemaLocation" | "type"
-                )
-        })
+            .any(|child| child.is(ASYNC_SLO_NAMESPACE, "Asynchronous"))
 }
 
 #[derive(Debug, Clone, Copy)]

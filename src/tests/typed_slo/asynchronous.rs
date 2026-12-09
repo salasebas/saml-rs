@@ -113,8 +113,7 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
 }
 
 #[test]
-fn an_inexact_or_misplaced_marker_keeps_the_response_path() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_misplaced_marker_keeps_the_response_path() -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
     let binding = LogoutBinding::Post;
@@ -125,15 +124,6 @@ fn an_inexact_or_misplaced_marker_keeps_the_response_path() -> Result<(), Box<dy
         protocol_extensions(r#"<Asynchronous xmlns="urn:example:unrelated"/>"#),
         protocol_extensions(&format!(
             r#"<wrapper xmlns="urn:example:unrelated">{marker}</wrapper>"#
-        )),
-        protocol_extensions(&format!(
-            r#"<Asynchronous xmlns="{ASYNC_NAMESPACE}" value="true"/>"#
-        )),
-        protocol_extensions(&format!(
-            r#"<Asynchronous xmlns="{ASYNC_NAMESPACE}">true</Asynchronous>"#
-        )),
-        protocol_extensions(&format!(
-            r#"<Asynchronous xmlns="{ASYNC_NAMESPACE}"><child/></Asynchronous>"#
         )),
         format!(
             r#"<other:Extensions xmlns:other="urn:example:unrelated">{marker}</other:Extensions>"#
@@ -152,7 +142,7 @@ fn an_inexact_or_misplaced_marker_keeps_the_response_path() -> Result<(), Box<dy
 }
 
 #[test]
-fn a_marker_with_schema_instance_hints_selects_local_completion(
+fn a_marker_selects_local_completion_whatever_attributes_and_content_it_carries(
 ) -> Result<(), Box<dyn std::error::Error>> {
     const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
     let (sp, idp) = facades()?;
@@ -201,20 +191,16 @@ fn a_marker_with_schema_instance_hints_selects_local_completion(
         prefixed(r#"xsi:type="AsynchronousType""#),
         prefixed(r#"xmlns:other="urn:example:unrelated" xsi:type="other:AsynchronousType""#),
         unprefixed(r#"xsi:type="aslo:AsynchronousType""#),
-    ] {
-        assert!(
-            matches!(receive(&marker)?, IdpLogoutAction::CompleteLocally(_)),
-            "{marker}"
-        );
-    }
-    for marker in [
-        prefixed(r#"xsi:nil="false""#),
+        prefixed(r#"xsi:nil="true""#),
         prefixed(r#"xsi:other="value""#),
         prefixed(r#"xsi:noNamespaceSchemaLocation="extension.xsd" value="true""#),
         prefixed(r#"xmlns:other="urn:example:unrelated" other:schemaLocation="extension.xsd""#),
+        format!("<Asynchronous xmlns=\"{ASYNC_NAMESPACE}\">\n    </Asynchronous>"),
+        format!(r#"<Asynchronous xmlns="{ASYNC_NAMESPACE}">true</Asynchronous>"#),
+        format!(r#"<Asynchronous xmlns="{ASYNC_NAMESPACE}"><child/></Asynchronous>"#),
     ] {
         assert!(
-            matches!(receive(&marker)?, IdpLogoutAction::Respond(_)),
+            matches!(receive(&marker)?, IdpLogoutAction::CompleteLocally(_)),
             "{marker}"
         );
     }
