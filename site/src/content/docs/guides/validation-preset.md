@@ -8,12 +8,14 @@ Configure validation for the typed service provider and identity provider.
 ## Start with the role defaults
 
 ```rust
+# use saml_rs::SpValidationPolicy;
 let policy = SpValidationPolicy::default();
 ```
 
 To require a signature directly on the Assertion, and leave the XML-DSig profile unchanged:
 
 ```rust
+# use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
 let mut require_assertion_signature = SpValidationPolicy::default();
 require_assertion_signature.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
 ```
@@ -21,6 +23,7 @@ require_assertion_signature.assertion_signatures = AssertionSignaturePolicy::Req
 To require the RSA-SHA2 XML-DSig profile, and leave Assertion signatures optional:
 
 ```rust
+# use saml_rs::{SpValidationPolicy, XmlSignatureProfile};
 let mut require_rsa_sha2 = SpValidationPolicy::default();
 require_rsa_sha2.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
 ```
@@ -33,6 +36,7 @@ If a peer uses CBC encryption and cannot sign the enclosing SSO response,
 you can relax the SP's outer signature requirement for those responses.
 
 ```rust
+# use saml_rs::{ResponseSignaturePolicy, SpValidationPolicy};
 let mut validation = SpValidationPolicy::default();
 validation.response_signatures = ResponseSignaturePolicy::AllowUnsignedEncryptedCbc;
 ```

@@ -15,6 +15,23 @@ Keep the `Pending<_>` value with the browser session until the person returns.
 4. When the browser posts back, load that pending value and call `finish_sso`.
 
 ```rust
+# use std::time::SystemTime;
+# use saml_rs::{
+#     AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdpDescriptor, Inbound,
+#     MetadataTrustPolicy, NameId, PendingAuthnRequest, PendingAuthnRequestSnapshot, ReplayCache,
+#     ReplayPolicy, SamlError, SamlValidationContext, ServiceProvider, SpConfig, StartSso,
+# };
+# fn store_with_session(snapshot: PendingAuthnRequestSnapshot) {}
+# fn send_to_browser<Message>(outbound: saml_rs::Outbound<Message>) {}
+# fn load_snapshot() -> PendingAuthnRequestSnapshot { unimplemented!() }
+# fn sign_in(
+#     credentials: Credentials,
+#     idp_metadata_xml: &str,
+#     metadata_signing_cert: CertificatePem,
+#     now: SystemTime,
+#     mut replay_cache: impl ReplayCache,
+#     form_fields: Vec<FormField>,
+# ) -> Result<(), SamlError> {
 let sp = ServiceProvider::new(
     SpConfig::builder(
         EntityId::try_new("https://sp.example.com/metadata")?,
@@ -49,6 +66,7 @@ let session = sp.finish_sso(
 )?;
 
 let name_id = session.name_id().map(NameId::value);
+# Ok(()) }
 ```
 
 `credentials`, `idp_metadata_xml`, `metadata_signing_cert`, `now`, `replay_cache`, and `form_fields` come from your application. The block omits `use` and `fn main`. It is the shape of the calls, not a file that compiles alone. `session` is an `SsoSession`.
@@ -72,6 +90,11 @@ The paired [identity provider guide](identity-provider-sso.md) publishes an HTTP
 Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
 
 ```rust
+# use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, EntityId, SsoSession};
+# fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
+# fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
+#     unimplemented!()
+# }
 struct AttributeName {
     name: String,
     name_format: AttributeNameFormat,
@@ -97,6 +120,7 @@ let groups = names
     .groups
     .as_ref()
     .map_or(&[][..], |groups| values(&session, groups));
+# Ok(()) }
 ```
 
 `load_attribute_names` reads the names you stored for that identity provider. Keep the names per identity provider. A `Name` and `NameFormat` pair is unambiguous within one deployment, and another identity provider can use the same plain name for different data.
@@ -108,10 +132,12 @@ Read only the attributes you configured. Do not copy an attribute with another `
 After SSO succeeds, set your local session's expiry to the earlier of your application's deadline and the deadline from `session.session_not_on_or_after()`. The method returns the earliest `SessionNotOnOrAfter` in the consumed assertion as a `SystemTime`, before validation clock skew. If the identity provider sent no deadline, use your application's deadline.
 
 ```rust
+# fn expiry(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
 let expires_at = match session.session_not_on_or_after() {
 	Some(bound) => local_deadline.min(bound),
 	None => local_deadline,
 };
+# }
 ```
 
 `local_deadline` is a `SystemTime`. End the local session at `expires_at`, and require a new login after it. If `expires_at` has already passed, require a new login before you create a local session. Use `session.not_on_or_after()` for the assertion's `Conditions@NotOnOrAfter`.

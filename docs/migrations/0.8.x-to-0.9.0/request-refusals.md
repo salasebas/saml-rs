@@ -42,14 +42,31 @@ response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `r
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
 
-```rust
+```rust,ignore
 // Before: the request was rejected, and nothing answered the peer.
 match sp.receive_slo(&idp, inbound, validation) {
     Ok(request) => end_sessions_and_respond(request),
     Err(SamlError::ProtocolProfile(message)) => render_logout_error(&message),
     Err(error) => render_logout_error(&error.to_string()),
 }
+```
 
+```rust
+# use saml_rs::{
+#     IdpDescriptor, Inbound, LogoutRequest, LogoutResponse, Outbound, Received, RespondSlo, SamlError,
+#     SamlValidationContext, ServiceProvider,
+# };
+# mod log { pub(crate) use std::{eprintln as error, eprintln as warn}; }
+# struct HttpResponse;
+# fn end_sessions_and_respond(request: Received<LogoutRequest>) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn send(outbound: Outbound<LogoutResponse>) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn render_logout_error(message: &str) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn receive(
+#     sp: ServiceProvider,
+#     idp: IdpDescriptor,
+#     inbound: Inbound<LogoutRequest>,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<HttpResponse, SamlError> {
 // After: an authenticated malformed request carries a LogoutResponse to send.
 match sp.receive_slo(&idp, inbound, validation) {
     Ok(request) => end_sessions_and_respond(request),
@@ -61,6 +78,7 @@ match sp.receive_slo(&idp, inbound, validation) {
     }
     Err(error) => render_logout_error(&error.to_string()),
 }
+# }
 ```
 
 `receive_slo` also refuses two more requests this way:
@@ -79,7 +97,7 @@ match sp.receive_slo(&idp, inbound, validation) {
   with `RequestDenied`. In 0.8, `receive_slo` returned the signature error.
   `refusal.signature_error()` now says why the signature did not verify.
 
-```rust
+```rust,ignore
 // Before: an expired request or a SOAP request with a broken signature
 // returned an error, and nothing answered the peer.
 match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), validation) {
@@ -91,7 +109,25 @@ match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), valid
     }
     Err(_) => http_500_soap_fault(),
 }
+```
 
+```rust
+# use saml_rs::{
+#     IdentityProvider, Inbound, LogoutRequest, LogoutResponse, Outbound, Received, RespondSlo, SamlError,
+#     SamlValidationContext, SoapChannel, SoapFaultCode, SpDescriptor,
+# };
+# mod log { pub(crate) use std::{eprintln as error, eprintln as warn}; }
+# struct HttpResponse;
+# fn end_sessions_and_respond(request: Received<LogoutRequest>) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn send(outbound: Outbound<LogoutResponse>) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn soap_fault(code: SoapFaultCode) -> Result<HttpResponse, SamlError> { unimplemented!() }
+# fn receive(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     body: String,
+#     channel: SoapChannel,
+#     validation: SamlValidationContext<'_>,
+# ) -> Result<HttpResponse, SamlError> {
 // After: both carry a LogoutResponse to send as the HTTP 200 SOAP reply.
 match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
     Ok(request) => end_sessions_and_respond(request),
@@ -104,6 +140,7 @@ match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
     Err(SamlError::SignatureVerification { .. }) => soap_fault(SoapFaultCode::Client),
     Err(error) => soap_fault(SoapFaultCode::Server),
 }
+# }
 ```
 
 These requests still return an error:

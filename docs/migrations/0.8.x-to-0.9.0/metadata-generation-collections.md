@@ -23,7 +23,7 @@ Rename each field assignment and read as listed below:
 
 Before:
 
-```rust
+```rust,ignore
 use saml_rs::constants::Binding;
 use saml_rs::metadata::{Endpoint, SpMetadataInput};
 

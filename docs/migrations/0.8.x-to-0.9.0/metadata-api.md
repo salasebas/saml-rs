@@ -205,7 +205,7 @@ Replace `metadata::ArtifactResolutionEndpoint` with the existing crate-root
 use saml_rs::{ArtifactResolutionService, EndpointUrl};
 use saml_rs::metadata::IdpMetadataInput;
 let mut config = IdpMetadataInput::default();
-config.artifact_resolution_service = vec![ArtifactResolutionService::new(
+config.artifact_resolution_services = vec![ArtifactResolutionService::new(
 	0,
 	EndpointUrl::try_new("https://idp.example.com/artifact")?,
 )];
@@ -296,7 +296,7 @@ After:
 use saml_rs::metadata::{generate_sp_metadata, SpMetadataInput};
 let mut input = SpMetadataInput::default();
 input.entity_id = "https://sp.example.com/metadata".into();
-input.assertion_consumer_service = vec![saml_rs::metadata::Endpoint::new(
+input.assertion_consumer_services = vec![saml_rs::metadata::Endpoint::new(
 	saml_rs::constants::Binding::Post,
 	"https://sp.example.com/acs",
 )];

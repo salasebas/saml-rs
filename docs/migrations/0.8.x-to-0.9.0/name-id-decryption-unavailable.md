@@ -25,7 +25,7 @@ Send `refused.response()` as for the other refusals.
 
 If your code matches the reason, add the new variant. 0.8:
 
-```rust
+```rust,ignore
 match refused.reason() {
     NameIdManagementRefusal::UndecryptableIdentifier
     | NameIdManagementRefusal::UndecryptableNewIdentifier => {
@@ -38,6 +38,9 @@ match refused.reason() {
 0.9:
 
 ```rust
+# use saml_rs::{NameIdManagementRefusal, RefusedNameIdManagement};
+# mod log { pub(crate) use std::{eprintln as error, eprintln as warn}; }
+# fn run(refused: &RefusedNameIdManagement) {
 match refused.reason() {
     NameIdManagementRefusal::UndecryptableIdentifier
     | NameIdManagementRefusal::UndecryptableNewIdentifier => {
@@ -48,6 +51,7 @@ match refused.reason() {
     }
     _ => {}
 }
+# }
 ```
 
 `NameIdManagementRefusal` is `#[non_exhaustive]`, so a `match` on it already

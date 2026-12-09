@@ -64,6 +64,29 @@ behaviour. A change to an API that no release contains breaks no caller, and
 it needs no `!` and no guide. Say so in the pull request, and the maintainer
 decides whether to merge.
 
+## How to keep the Rust code blocks compiling
+
+```bash
+cargo test --doc -p markdown-doctests --features serde
+```
+
+This command compiles each `rust` code block in `README.md`, in the guides
+under `site/src/content/docs/`, and in the newest directory under
+`docs/migrations/`. Run it when you rename or remove a public item, and when
+you add or edit a block. It skips `site/src/content/docs/guides/upgrade/` and
+the older migration directories, which describe past releases.
+
+- Write code that compiles against `main`. Give a block the names it needs
+  on lines that start with `# `: imports, and a function whose parameters are
+  the values the reader already has. rustdoc compiles these lines and the
+  site hides them. GitHub shows them, so keep the blocks in `README.md`
+  complete without them.
+- Mark a block `rust,ignore` only when it shows code for an earlier release,
+  or a call into the caller's own HTTP or session framework. Put the earlier
+  code and the current code in two blocks, so that the current block compiles.
+- In a site guide, name the file of a block in a first line such as
+  `// sp.rs`. rustdoc rejects the `title="sp.rs"` attribute.
+
 ## How to change SAML behaviour
 
 1. Ground the change in the SAML specifications or interoperability evidence,

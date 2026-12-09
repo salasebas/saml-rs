@@ -43,7 +43,10 @@ the format. If your application needs persistent identifiers, configure the SP
 to request `Persistent`.
 
 ```rust
+# use saml_rs::{NameIdFormat, SpConfigBuilder};
+# fn run(builder: SpConfigBuilder) -> Result<(), saml_rs::SamlError> {
 let config = builder.name_id_format(NameIdFormat::Persistent).build()?;
+# Ok(()) }
 ```
 
 ## Answer a request for an encrypted identifier
@@ -52,9 +55,12 @@ To satisfy the special `encrypted` format, configure the IdP to encrypt
 identifiers and use SP metadata with an encryption certificate.
 
 ```rust
+# use saml_rs::{IdentifierEncryptionPolicy, IdpConfigBuilder, XmlPolicy};
+# fn run(builder: IdpConfigBuilder) -> Result<(), saml_rs::SamlError> {
 let mut xml = XmlPolicy::default();
 xml.encryption.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers;
 let config = builder.xml(xml).build()?;
+# Ok(()) }
 ```
 
 Pass the underlying `NameId` in its actual format. The IdP writes
@@ -69,11 +75,14 @@ If you cannot satisfy the policy, send a failure outcome. SAML allows
 `InvalidNameIDPolicy` as the subordinate status code.
 
 ```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, Received, SpDescriptor};
+# fn run(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), saml_rs::SamlError> {
 use saml_rs::{RespondSso, SsoOutcome, Status, SubordinateStatusCode};
 
 let status = Status::responder()
 	.with_subordinate(SubordinateStatusCode::invalid_name_id_policy());
 let response = idp.respond_sso(&sp, &request, SsoOutcome::Failure(status), RespondSso::post())?;
+# Ok(()) }
 ```
 
 The response carries the error status and no assertion.

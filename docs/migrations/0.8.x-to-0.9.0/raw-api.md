@@ -42,14 +42,20 @@ typed API:
 A service-provider login moves from a raw request and response to a pending
 request that `finish_sso` checks the response against:
 
-```rust
-// Before
+Before:
+
+```rust,ignore
 let request = sp.create_login_request(&idp, Binding::Redirect, None)?;
 // Store request.id, then redirect the browser to request.context.
 let result = sp.parse_login_response_with_request_id(&idp, Binding::Post, &http, &request.id)?;
 let name_id = result.extract.get_str("nameID");
+```
 
-// After
+After:
+
+```rust
+# use saml_rs::{FormField, IdpDescriptor, Inbound, NameId, PendingAuthnRequest, SamlValidationContext, ServiceProvider, StartSso};
+# fn run(sp: ServiceProvider, idp_descriptor: IdpDescriptor, pending: PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), saml_rs::SamlError> {
 let started = sp.start_sso(&idp_descriptor, StartSso::redirect())?;
 // Store started.pending.snapshot(), then redirect the browser to started.outbound.
 let session = sp.finish_sso(
@@ -58,7 +64,8 @@ let session = sp.finish_sso(
     Inbound::post(fields),
     validation,
 )?;
-let name_id = session.name_id().value();
+let name_id = session.name_id().map(NameId::value);
+# Ok(()) }
 ```
 
 Code that sends any outbound message the same way matches on its delivery:

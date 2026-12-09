@@ -13,6 +13,20 @@ Issue a browser SSO response. You already have a service-provider peer, an SSO U
 4. Call `respond_sso` with an `SsoAssertion` for the subject you authenticated.
 
 ```rust
+# use std::time::SystemTime;
+# use saml_rs::{
+#     CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig, Inbound,
+#     MetadataTrustPolicy, NameId, NameIdFormat, RespondSso, SamlError, SamlValidationContext,
+#     SpDescriptor, SsoAssertion, SsoEndpoint,
+# };
+# fn answer(
+#     credentials: Credentials,
+#     sp_metadata_xml: &str,
+#     metadata_signing_cert: CertificatePem,
+#     request_fields: Vec<FormField>,
+#     validation: SamlValidationContext<'_>,
+#     authenticated_at: SystemTime,
+# ) -> Result<(), SamlError> {
 let idp = IdentityProvider::new(
     IdpConfig::builder(
         EntityId::try_new("https://idp.example.com/metadata")?,
@@ -43,6 +57,7 @@ let response = idp.respond_sso(
     SsoAssertion::new(name_id, authenticated_at),
     RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 Send `response` back through the browser to the service provider's assertion consumer service: return `response.post_form()?.to_html_document()` as `text/html; charset=utf-8` with the headers of `response.headers()`. The page submits itself, and a Content-Security-Policy that blocks inline scripts needs `PostForm::AUTO_SUBMIT_SCRIPT_HASH` in `script-src`. The identity provider writes the assertion `Subject` itself: the `NameId` of the `SsoAssertion` and one bearer `SubjectConfirmation`.
@@ -52,12 +67,18 @@ Send `response` back through the browser to the service provider's assertion con
 The third argument says what the response reports. `RespondSso` says how it is delivered and signed. When the user cannot be authenticated, answer with an error status and no assertion:
 
 ```rust
+# use saml_rs::{
+#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
+#     SubordinateStatusCode,
+# };
+# fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
 let response = idp.respond_sso(
     &sp,
     &request,
     SsoOutcome::Failure(Status::responder()),
     RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 A failure with the top-level `Success` status is rejected with `SamlError::Invalid`, because a successful response carries an assertion.
@@ -71,6 +92,13 @@ A successful response carries an authentication statement. An IdP that advertise
 First check that an assertion can reach the service provider. A request can name an `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, or `ProtocolBinding` that the service provider metadata does not publish, or an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex` of two different endpoints. `respond_sso` then sends no assertion, so a login would be wasted. `sso_assertion_location` returns `SsoAssertionLocation::Published` with the location a success response would go to with the binding you will use, or the variant that says what the request names wrongly. For such a variant, skip the login and answer with the status it names. The failure goes to the metadata default assertion consumer service:
 
 ```rust
+# use saml_rs::{
+#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
+#     SubordinateStatusCode,
+# };
+# use saml_rs::{SsoAssertionLocation, SsoResponseBinding};
+# fn authenticate(request: &Received<AuthnRequest>) -> Result<(), SamlError> { unimplemented!() }
+# fn decide(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
 let status = match idp.sso_assertion_location(&sp, &request, SsoResponseBinding::Post)? {
     SsoAssertionLocation::Published(_) => return authenticate(&request),
     SsoAssertionLocation::UnpublishedProtocolBinding => {
@@ -84,6 +112,7 @@ let response = idp.respond_sso(
     SsoOutcome::Failure(status),
     RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 The variant does not depend on the binding you pass, but an error can: when you support more than one response binding, try the next one. When every binding fails, or `respond_sso` with the failure fails too, show a local error page.
@@ -102,6 +131,11 @@ The comparison of the requested context decides which context meets it:
 When you cannot meet a limit, answer with a failure. For `IsPassive`, add the `NoPassive` status code:
 
 ```rust
+# use saml_rs::{
+#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
+#     SubordinateStatusCode,
+# };
+# fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
 let no_passive = Status::responder()
     .with_subordinate(SubordinateStatusCode::no_passive());
 let response = idp.respond_sso(
@@ -110,6 +144,7 @@ let response = idp.respond_sso(
     SsoOutcome::Failure(no_passive),
     RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_context()` in place of `NoPassive`.
@@ -124,6 +159,28 @@ A login page takes several HTTP requests, and `respond_sso` needs the `Received<
 Build the context of the second call as you built the first, with the stored time and `ReplayPolicy::NoCache`:
 
 ```rust
+# use std::time::{Duration, SystemTime};
+# use saml_rs::{
+#     FormField, IdentityProvider, Inbound, ReplayCache, ReplayPolicy, RespondSso, SamlError,
+#     SamlValidationContext, SpDescriptor, SsoAssertion,
+# };
+# struct StoredRequest { fields: Vec<FormField>, received_at: SystemTime }
+# struct Sessions;
+# impl Sessions {
+#     fn store(&mut self, login_id: u64, request: StoredRequest) {}
+#     fn take(&mut self, login_id: u64) -> Result<StoredRequest, SamlError> { unimplemented!() }
+# }
+# fn keep(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     fields: Vec<FormField>,
+#     received_at: SystemTime,
+#     mut cache: impl ReplayCache,
+#     retention: Duration,
+#     mut session: Sessions,
+#     login_id: u64,
+#     assertion: SsoAssertion,
+# ) -> Result<(), SamlError> {
 let first = idp.receive_sso(
     &sp,
     Inbound::post(fields.clone()),
@@ -140,6 +197,7 @@ let request = idp.receive_sso(
     SamlValidationContext::new(stored.received_at, ReplayPolicy::NoCache),
 )?;
 let response = idp.respond_sso(&sp, &request, assertion, RespondSso::post())?;
+# Ok(()) }
 ```
 
 The first call stored the `ID` of a signed request in the cache, so a second call with the same cache returns `SamlError::ReplayDetected`. The stored time keeps a slow login inside the `RequestAgePolicy` window. Keep the stored input on the server, not in the browser, because the second call trusts the stored time and skips the replay cache. Take the stored input out when you answer, so that one request gets one response. The second call checks the request against the `sp` descriptor you pass then. When it returns `SamlError::AuthnRequestRefused`, send the refusal as you would after a first call. When it fails another way, for example because refreshed metadata no longer holds the key that signed the request, show a local error page.
@@ -149,12 +207,25 @@ The first call stored the `ID` of a signed request in the cache, so a second cal
 A typed identity provider signs the Response when it generates an `EncryptedAssertion` with a known CBC-mode algorithm. That follows Approved Errata 05 E93. To keep an unsigned CBC response for a legacy peer:
 
 ```rust
+# use std::time::SystemTime;
+# use saml_rs::{
+#     Attribute, AttributeNameFormat, AttributeValue, Attributes, AuthnRequest, IdentityProvider, NameId,
+#     Received, RespondSso, SamlError, SpDescriptor, SsoAssertion,
+# };
+# fn respond(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     request: Received<AuthnRequest>,
+#     name_id: NameId,
+#     authenticated_at: SystemTime,
+# ) -> Result<(), SamlError> {
 let response = idp.respond_sso(
     &sp,
     &request,
     SsoAssertion::new(name_id, authenticated_at),
     RespondSso::post().allow_unsigned_encrypted_cbc(),
 )?;
+# Ok(()) }
 ```
 
 `allow_unsigned_encrypted_cbc()` relaxes that recommendation only. A service provider that already requires the signature still rejects the relaxed response.
@@ -176,6 +247,18 @@ Pass the attributes with `SsoAssertion::attributes`. `with_name_format` sets an 
 Service providers can expect different names for the same field. Store the `Name` and `NameFormat` of each field you release to a service provider with that service provider's configuration. Release no attribute for a field that has no stored name, rather than writing your local field name as the `Name`.
 
 ```rust
+# use std::time::SystemTime;
+# use saml_rs::{
+#     Attribute, AttributeNameFormat, AttributeValue, Attributes, AuthnRequest, IdentityProvider, NameId,
+#     Received, RespondSso, SamlError, SpDescriptor, SsoAssertion,
+# };
+# fn respond(
+#     idp: IdentityProvider,
+#     sp: SpDescriptor,
+#     request: Received<AuthnRequest>,
+#     name_id: NameId,
+#     authenticated_at: SystemTime,
+# ) -> Result<(), SamlError> {
 let attributes = Attributes::new([
     Attribute::new(
         "urn:oid:0.9.2342.19200300.100.1.3",
@@ -196,6 +279,7 @@ let response = idp.respond_sso(
     SsoAssertion::new(name_id, authenticated_at).attributes(attributes),
     RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 A `Basic` name that is not an XML name is rejected.
@@ -205,6 +289,8 @@ The response carries only the attributes that you pass. Choose them for each ser
 A federation can tag a service provider with an entity category, such as REFEDS Research and Scholarship, in its metadata. `SpDescriptor::entity_attributes` reads the categories. In this example, `bundle` holds the attribute names that your federation releases for the category:
 
 ```rust
+# use saml_rs::{Attribute, Attributes, SamlError, SpDescriptor};
+# fn release(sp: SpDescriptor, user_attributes: Vec<Attribute>, bundle: &[&str]) -> Result<(), SamlError> {
 const RESEARCH_AND_SCHOLARSHIP: &str = "http://refeds.org/category/research-and-scholarship";
 
 let research_and_scholarship = sp
@@ -215,6 +301,7 @@ let released: Attributes = user_attributes
     .into_iter()
     .filter(|attribute| research_and_scholarship && bundle.contains(&attribute.name()))
     .collect();
+# Ok(()) }
 ```
 
 An entity category is a claim in the metadata. Act on it only when the metadata comes from a party that you trust to vouch for the category, such as your federation. Import the federation's aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`, or authenticate it through another channel before you import it with `MetadataTrustPolicy::Unverified`. A service provider can write any category into metadata that it signs or sends itself.
@@ -224,10 +311,13 @@ In an interfederation aggregate such as eduGAIN, the metadata also names the fed
 To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The response is rejected when the scope has an upper case letter, or the unique ID has both upper and lower case letters.
 
 ```rust
+# use saml_rs::{Attribute, Attributes, PairwiseId, SamlError, SubjectId};
+# fn identify(unique_id: &str) -> Result<(), SamlError> {
 let attributes = Attributes::new([
     Attribute::from(SubjectId::try_new("idm123456789@example.com")?),
     Attribute::from(PairwiseId::try_new(format!("{unique_id}@example.com"))?),
 ]);
+# Ok(()) }
 ```
 
 Give each subject one stable `pairwise-id` value for each service provider, and a different value for every other service provider. The `PairwiseId` documentation shows one way to derive `unique_id`.
@@ -243,6 +333,8 @@ If you publish metadata for these identifiers, pass the scopes you issue to `Idp
 `eduPersonTargetedID` is deprecated in favor of `pairwise-id`, but some service providers still identify accounts by it. Its value is a persistent `NameID` element inside the `AttributeValue`. Shibboleth SP 3 reads only that form. Build the value from a `NameId` with `AttributeValue::from`:
 
 ```rust
+# use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, NameId, SamlError};
+# fn targeted_id(stored_value: String, sp_entity_id: &str) -> Result<(), SamlError> {
 let targeted_id = NameId::persistent(stored_value)?
     .with_name_qualifier("https://idp.example.org/idp")
     .with_sp_name_qualifier(sp_entity_id);
@@ -252,6 +344,7 @@ let eptid = Attribute::new(
 )
 .with_name_format(AttributeNameFormat::Uri)
 .with_friendly_name("eduPersonTargetedID");
+# Ok(()) }
 ```
 
 For a new principal, create the value with `NameId::generate_persistent()` and store it for that principal and service provider.
@@ -268,10 +361,13 @@ To keep account links after a move from another identity provider, send each pri
 After authentication, ask the identity provider above for the `_saml_idp` cookie and write the header yourself. `respond_sso` does not write it. A service provider has no method that sets or reads it.
 
 ```rust
+# use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider, SamlError};
+# fn remember(idp: IdentityProvider) -> Result<(), SamlError> {
 let cookie = idp.common_domain_cookie(RememberIdentityProvider::new(
     "example.org",
     CommonDomainCookieLifetime::Session,
 ))?;
+# Ok(()) }
 ```
 
 Pass the common domain without a leading period. The cookie domain is `.example.org`, the path is `/`, and the cookie is `Secure`. The rules are in [Identity Provider Discovery](../reference/conformance/identity-provider-discovery.md).

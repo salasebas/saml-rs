@@ -21,11 +21,15 @@ returns the store error. Issuing an artifact still returns
 To alert on store failures, check the answer:
 
 ```rust
+# use saml_rs::{ArtifactStore, EndpointUrl, IdentityProvider, SoapChannel, SpDescriptor};
+# fn report_artifact_failure(cause: &saml_rs::SamlError) {}
+# fn run(idp: IdentityProvider, sp: SpDescriptor, envelope: &str, received_at: EndpointUrl, mut issued: impl ArtifactStore, channel: SoapChannel) -> Result<(), saml_rs::SamlError> {
 let answer = idp.answer_artifact_resolve(&sp, envelope, &received_at, &mut issued, channel)?;
 if let Some(cause) = answer.error() {
 	report_artifact_failure(cause);
 }
 let body = answer.response().envelope();
+# Ok(()) }
 ```
 
 ## Handle a request signature that does not verify

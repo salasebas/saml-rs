@@ -5,6 +5,7 @@ import starlightLlmsTxt from 'starlight-llms-txt';
 import { nextBase, stableVersion } from './src/docs-version.mjs';
 import { conformancePages } from './src/plugins/conformance-pages.js';
 import { rewriteDocLinks } from './src/plugins/doc-links.js';
+import { hideRustdocHiddenLines } from './src/plugins/rustdoc-hidden-lines.js';
 import * as nextConformance from './versions/next/conformance.mjs';
 import { sidebar as nextSidebar } from './versions/next/sidebar.mjs';
 import * as stableConformance from './versions/stable/conformance.mjs';
@@ -17,12 +18,15 @@ const docsDir = new URL(isNext ? './src/content/docs/' : './versions/stable/docs
 const recordsDir = new URL(isNext ? '../docs/conformance/' : './versions/stable/conformance/', import.meta.url);
 const codeDir = isNext ? new URL('../', import.meta.url) : null;
 
-function docLinks() {
+function markdownPlugins() {
 	return {
-		name: 'saml-doc-links',
+		name: 'saml-markdown-plugins',
 		hooks: {
 			'astro:config:setup'({ config }) {
-				config.markdown.processor?.options?.mdastPlugins?.push(rewriteDocLinks({ docsDir, base, site }));
+				config.markdown.processor?.options?.mdastPlugins?.push(
+					rewriteDocLinks({ docsDir, base, site }),
+					hideRustdocHiddenLines,
+				);
 			},
 		},
 	};
@@ -66,6 +70,6 @@ export default defineConfig({
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/salasebas/saml-rs' }],
 			sidebar: isNext ? nextSidebar : stableSidebar,
 		}),
-		docLinks(),
+		markdownPlugins(),
 	],
 });

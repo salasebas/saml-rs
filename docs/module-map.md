@@ -35,3 +35,7 @@ For new behaviour in a large module, prefer a focused file. Examples include
 
 The compatibility crates `opensaml`, `samlify`, and `samlet` are in
 `crates/<name>` and re-export `saml-rs`.
+
+`crates/markdown-doctests` is not published. Its build script gives rustdoc
+the README, the site guides, and the newest migration guide, so that
+`cargo test --doc -p markdown-doctests` compiles their Rust code blocks.

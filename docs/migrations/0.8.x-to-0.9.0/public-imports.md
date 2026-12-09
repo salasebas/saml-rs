@@ -23,6 +23,7 @@ Replace `binding::base64_encode`, `binding::base64_decode`, and
 to keep the old decoder's whitespace handling.
 
 ```rust
+# fn run(xml: &str, received: &str) -> Result<(), base64::DecodeError> {
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
@@ -32,6 +33,7 @@ let compact: Vec<u8> = received
     .filter(|byte| !byte.is_ascii_whitespace())
     .collect();
 let decoded = STANDARD.decode(compact)?;
+# Ok(()) }
 ```
 
 Map `base64::DecodeError` into your application's error type. If you used the
@@ -39,6 +41,7 @@ bounded decoder, check the length before allocating and the decoded length
 afterward. The limit counts decoded bytes.
 
 ```rust
+# use base64::{engine::general_purpose::STANDARD, Engine};
 fn decode_with_limit(input: &str, max_output_len: usize) -> Option<Vec<u8>> {
     let encoded = || input.bytes().filter(|byte| !byte.is_ascii_whitespace());
     if encoded().count() > max_output_len.div_ceil(3).saturating_mul(4) {

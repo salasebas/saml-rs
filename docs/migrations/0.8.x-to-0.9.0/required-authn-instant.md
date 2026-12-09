@@ -25,11 +25,15 @@ let fresh = idp.respond_sso(&sp, &request, subject, RespondSso::post())?;
 
 After:
 
-```rust,ignore
+```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, NameId, Received, RespondSso, SpDescriptor, SsoAssertion};
+# use std::time::SystemTime;
+# struct Session { authenticated_at: SystemTime }
+# fn run(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>, name_id: NameId, session: Session) -> Result<(), saml_rs::SamlError> {
 let response = idp.respond_sso(
 	&sp,
 	&request,
-	SsoAssertion::new(name_id, session.authenticated_at),
+	SsoAssertion::new(name_id.clone(), session.authenticated_at),
 	RespondSso::post(),
 )?;
 let fresh = idp.respond_sso(
@@ -38,6 +42,7 @@ let fresh = idp.respond_sso(
 	SsoAssertion::new(name_id, SystemTime::now()),
 	RespondSso::post(),
 )?;
+# Ok(()) }
 ```
 
 [Answer with an `SsoAssertion` or an `SsoOutcome`](sso-results-and-identities.md#answer-with-an-ssoassertion-or-an-ssooutcome)

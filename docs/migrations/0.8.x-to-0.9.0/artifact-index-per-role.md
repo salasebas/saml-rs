@@ -12,7 +12,9 @@ it can repeat an `index`. If you search that list for an artifact's
 instead:
 
 ```rust
+# fn run(metadata: &saml_rs::metadata::IdpMetadata, artifact: &saml_rs::Artifact) -> Result<(), saml_rs::SamlError> {
 let endpoint = metadata.artifact_resolution_service(artifact.endpoint_index())?;
+# Ok(()) }
 ```
 
 The method returns `Ok(None)` when no selected role publishes the index. It

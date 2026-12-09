@@ -49,7 +49,7 @@ error for an `EndpointUrl` that is not an absolute URI reference, such as
 bad tag prefix that never sent a message now fails to build, so fix the
 prefix:
 
-```rust
+```rust,ignore
 // Before: build() and Saml::idp succeeded; respond_sso failed.
 let config = IdpConfig::builder(entity_id)
     .sso_endpoint(sso)
@@ -58,13 +58,18 @@ let config = IdpConfig::builder(entity_id)
         ..TemplatePolicy::default()
     })
     .build()?;
+```
 
+```rust
+# use saml_rs::{EntityId, IdpConfig, SsoEndpoint, TemplatePolicy};
+# fn run(entity_id: EntityId, sso: SsoEndpoint) -> Result<(), saml_rs::SamlError> {
 // Now: build() returns SamlError::Invalid. Use an NCName.
 let mut templates = TemplatePolicy::default();
 templates.tag_prefix_protocol = "samlp2".into();
 let config = IdpConfig::builder(entity_id, sso)
     .templates(templates)
     .build()?;
+# Ok(()) }
 ```
 
 Add an endpoint to every `SpMetadataInput` and `IdpMetadataInput` you pass
@@ -74,10 +79,13 @@ reference, and give each `ArtifactResolutionService` its own index. For the
 `https://sp.example.com/a%5Bb%5D`:
 
 ```rust
+# use saml_rs::{constants::Binding, metadata::{generate_sp_metadata, Endpoint, SpMetadataInput}};
+# fn run() -> Result<(), saml_rs::SamlError> {
 let mut input = SpMetadataInput::default();
 input.entity_id = "https://sp.example.com/metadata".into();
-input.assertion_consumer_service = vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
+input.assertion_consumer_services = vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
 let xml = generate_sp_metadata(&input)?;
+# Ok(()) }
 ```
 
 ### Supply valid certificate text and lowercase literal scopes
@@ -112,7 +120,7 @@ Coordinate and republish signed metadata with the authority that signs it.
 when metadata was unsigned or its signature failed verification. A call that
 only applied `?` to the result therefore accepted unsigned metadata:
 
-```rust
+```rust,ignore
 use saml_rs::crypto::verify_metadata_signature;
 verify_metadata_signature(&xml, &[certificate_pem])?;
 ```
@@ -124,6 +132,7 @@ The import returns `SamlError::SignatureVerification` when the signature is
 missing or does not verify against a pinned certificate:
 
 ```rust
+# fn run(certificate_pem: String, xml: String) -> Result<(), saml_rs::SamlError> {
 use saml_rs::{CertificatePem, EntityId, IdpDescriptor, MetadataTrustPolicy};
 
 let certificates = [CertificatePem::new(certificate_pem)];
@@ -135,6 +144,7 @@ let idp = IdpDescriptor::from_metadata_xml(
     },
 )?;
 let signed_descriptor = idp.signed_metadata_xml();
+# Ok(()) }
 ```
 
 Replace `MetadataTrustPolicy::UnsignedForCompatibility` with
