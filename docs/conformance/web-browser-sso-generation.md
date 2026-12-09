@@ -263,7 +263,7 @@ delivers.
 
 ### Identity provider: `SsoAssertion`
 
-Code: `src/api/sso_outcome.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn_context.rs`, `src/model/subject.rs`
+Code: `src/api/sso_outcome.rs`, `src/config/builders.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn_context.rs`, `src/model/subject.rs`
 
 These rows cover the assertion of a `Success` response, and its checks
 against the `RequestedAuthnContext`, the `NameIDPolicy`, and the requested
@@ -277,6 +277,7 @@ against the `RequestedAuthnContext`, the `NameIDPolicy`, and the requested
 | Write the authentication time that `SsoAssertion::new` takes as `AuthnInstant`, in UTC | Mandatory | Core §2.7.2, §1.3.3 | `SsoAssertion::new` |
 | Write the caller's session deadline in UTC as `SessionNotOnOrAfter`. Omit it when unset | Optional | Core §1.3.3, §2.7.2, `AuthnStatementType`, E79 | `SsoAssertion::session_not_on_or_after` |
 | Reject a success response whose context is not one of the requested references of the same kind, when `Comparison` is `exact` or omitted | Mandatory | Core §3.3.2.2.1 | `SsoAssertion::authn_context` |
+| Reject a success response whose context does not meet a `minimum`, `better`, or `maximum` comparison by the identity provider's strength levels. For `maximum`, check only the upper bound | Mandatory | Core §3.3.2.2.1, E45 | `IdpConfigBuilder::authn_context_strengths` |
 | Reject an authentication context reference that is not an absolute URI reference, including one read from a received request | Mandatory | Core §1.3.2, §2.7.2.2 | `SsoAssertion::authn_context` |
 
 #### Subject identifier
@@ -420,7 +421,7 @@ the policy that returns a received `RelayState` over 80 bytes unchanged, and
 
 ### Identity provider: `SsoAssertion`
 
-Code: `src/idp.rs`, `src/model/subject.rs`
+Code: `src/config/builders.rs`, `src/idp.rs`, `src/model/authn_context.rs`, `src/model/subject.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -428,6 +429,7 @@ Code: `src/idp.rs`, `src/model/subject.rs`
 | Reject an authentication time more than 180 seconds later than the response `IssueInstant`, both counted in whole seconds | Another clock often records the authentication. 180 seconds is the smallest skew E92 calls reasonable, so a receiver that allows it accepts every written time. A later time makes an old session look fresh. | Core §2.7.2, E92 | `SsoAssertion::new` |
 | Reject an `AuthnInstant` before year 1 | The formatter writes a four-digit non-negative year. | Core §1.3.3 | `SsoAssertion::new` |
 | Write an IPv4-mapped IPv6 bearer address as the IPv4 address in dotted-decimal form | A dual-stack socket reports an IPv4 client in the mapped form, and Core asks for dotted-decimal IPv4 addresses. | Core §2.4.1.2 | `SsoAssertion::bearer_address` |
+| Compare the strength level of a context only with requested references of its kind, class or declaration. A context without a level meets `minimum` and `maximum` only when it is one of the requested references. A requested reference without a level is met only by that same context. Neither takes part in `better` | Core leaves strength to the responder. [Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-authn-impl/src/main/java/net/shibboleth/idp/authn/principal/impl/InexactPrincipalEvalPredicateFactory.java#L112-L124) compares within one principal type, and [by default](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/authn-system.xml#L491-L509) treats `minimum` and `maximum` as exact and fails `better`. | Core §3.3.2.2.1, E45 | `IdpConfigBuilder::authn_context_strengths` |
 | Write the unspecified class as the authentication context when the caller sets none | The schema requires a context, and that class is the Authentication Context class for unspecified means. | Core §2.7.2.2 | `SsoAssertion::authn_context` |
 | When the issued `NameId` has no format, write the first configured NameID format, and omit `Format` when none is configured | The identifier then has the format that the identity provider metadata advertises first and meets a `NameIDPolicy` that requests it, and with no configured format it stays `unspecified`, which an omitted `Format` means. | Core §2.2.2, E60 | `IdpConfigBuilder::name_id_format`, `IdpConfigBuilder::name_id_formats` |
 | Reject a success response when every bearer `SubjectConfirmation` in the requested `Subject` has an identifier or `SubjectConfirmationData` | Such data can constrain the recipient, time, or address in ways the issued bearer confirmation does not meet, and service providers must not send `SubjectConfirmation` (Profiles §4.1.4.1), so the crate does not compare it. | Core §3.3.4, §2.4.1.2 | Always |
@@ -472,7 +474,7 @@ Code: `src/metadata/role.rs`
 
 The identity provider application reads the request through the
 `Received<AuthnRequest>` that `receive_sso` returns, and the crate enforces
-none of these duties.
+these duties only where a row names a check.
 
 | Duty | Level | Section |
 | --- | --- | --- |
@@ -481,7 +483,7 @@ none of these duties.
 | When `AuthnRequest::force_authn` is true, authenticate the principal directly. When `ForceAuthn` and `IsPassive` are both true, do not freshly authenticate unless the `IsPassive` constraints can be met | Mandatory | Core §3.4.1 |
 | When `AuthnRequest::passive` is true, do not let the identity provider or the user agent visibly take control of the user interface | Mandatory | Core §3.4.1 |
 | Evaluate the references of `AuthnRequest::requested_authn_context` as an ordered set, with the first reference most preferred | Mandatory | Core §3.3.2.2.1, E45 |
-| Judge the `minimum`, `better`, and `maximum` comparisons of `AuthnRequest::requested_authn_context` by the identity provider's own order of strength. For `maximum`, choose the strongest context that does not exceed a requested one | Mandatory | Core §3.3.2.2.1, E45 |
+| Choose a context that meets the `minimum`, `better`, or `maximum` comparison of `AuthnRequest::requested_authn_context` by the identity provider's own order of strength. For `maximum`, choose the strongest context that does not exceed a requested one. `IdpConfigBuilder::authn_context_strengths` makes the crate check the chosen context | Mandatory | Core §3.3.2.2.1, E45 |
 | When no requested context can be met, pass `SsoOutcome::Failure` with a top-level `Responder` status, optionally with `NoAuthnContext` | Mandatory | Core §3.3.2.2.1, E65 |
 | Pass `SsoOutcome::Failure`, which writes no assertion, when authentication fails, the requested principal is unrecognized, or identity provider policy prevents issuance | Mandatory | Core §3.4.1.4, Profiles §4.1.4.1, §4.1.4.2, E75 |
 | Pass `SsoOutcome::Failure` when the `NameIDPolicy` cannot be met, optionally with `SubordinateStatusCode::invalid_name_id_policy` | Mandatory | Core §3.4.1.1 |

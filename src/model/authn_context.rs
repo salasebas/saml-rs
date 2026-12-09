@@ -1,3 +1,6 @@
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+
 use crate::constants::authn_context_class_ref;
 use crate::error::SamlError;
 use crate::util::Value;
@@ -194,19 +197,121 @@ impl RequestedAuthnContext {
         &self.references
     }
 
-    pub(crate) fn ensure_met_by(&self, achieved: &AuthnContextReference) -> Result<(), SamlError> {
-        match self.comparison {
-            AuthnContextComparison::Exact if !self.references.contains(achieved) => {
-                Err(SamlError::Invalid(format!(
-                    "the authentication context {} is not one of the exactly requested contexts",
-                    achieved.uri()
-                )))
+    pub(crate) fn ensure_met_by(
+        &self,
+        achieved: &AuthnContextReference,
+        strengths: Option<&AuthnContextStrengths>,
+    ) -> Result<(), SamlError> {
+        let is_requested = self.references.contains(achieved);
+        let met = match (self.comparison, strengths) {
+            (AuthnContextComparison::Exact, _) => is_requested,
+            (_, None) => true,
+            (AuthnContextComparison::Minimum, Some(strengths)) => {
+                is_requested || strengths.compares(achieved, &self.references, u32::ge)
             }
-            AuthnContextComparison::Exact
-            | AuthnContextComparison::Minimum
-            | AuthnContextComparison::Maximum
-            | AuthnContextComparison::Better => Ok(()),
+            (AuthnContextComparison::Maximum, Some(strengths)) => {
+                is_requested || strengths.compares(achieved, &self.references, u32::le)
+            }
+            (AuthnContextComparison::Better, Some(strengths)) => {
+                strengths.compares(achieved, &self.references, u32::gt)
+            }
+        };
+        if met {
+            return Ok(());
         }
+        Err(SamlError::Invalid(format!(
+            "the authentication context {} does not meet the {} comparison of the requested contexts",
+            achieved.uri(),
+            self.comparison.as_str()
+        )))
+    }
+}
+
+/// The strength level of each authentication context this identity provider
+/// issues.
+///
+/// A higher level is stronger, and references with the same level are equally
+/// strong. Set it with [`crate::IdpConfigBuilder::authn_context_strengths`] to
+/// have [`crate::IdentityProvider::respond_sso`] check the `minimum`,
+/// `better`, and `maximum` comparisons of a [`RequestedAuthnContext`]:
+///
+/// - `minimum`: the context is one of the requested references, or its level
+///   is at least the level of one of them.
+/// - `better`: its level is higher than the level of one of the requested
+///   references.
+/// - `maximum`: the context is one of the requested references, or its level
+///   is at most the level of one of them.
+///
+/// A context is compared only with requested references of its kind, class or
+/// declaration. A context or requested reference without a level takes no
+/// part in a level comparison. Strengths without levels, as
+/// [`Self::default`] gives, therefore accept only a requested context for
+/// `minimum` and `maximum`, and no context for `better`.
+///
+/// # Examples
+///
+/// ```
+/// use saml_rs::{AuthnContextReference, AuthnContextStrengths, EntityId, IdpConfig, SsoEndpoint};
+///
+/// let strengths = AuthnContextStrengths::try_new([
+///     (AuthnContextReference::class("http://eidas.europa.eu/LoA/low")?, 1),
+///     (AuthnContextReference::class("http://eidas.europa.eu/LoA/substantial")?, 2),
+///     (AuthnContextReference::class("http://eidas.europa.eu/LoA/high")?, 3),
+/// ])?;
+/// let config = IdpConfig::builder(
+///     EntityId::try_new("https://idp.example.com/metadata")?,
+///     SsoEndpoint::post("https://idp.example.com/sso")?,
+/// )
+/// .authn_context_strengths(strengths)
+/// .build()?;
+/// # let _ = config;
+/// # Ok::<(), saml_rs::SamlError>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuthnContextStrengths {
+    levels: HashMap<AuthnContextReference, u32>,
+}
+
+impl AuthnContextStrengths {
+    /// Give each reference its strength level.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] when a reference occurs twice.
+    pub fn try_new(
+        levels: impl IntoIterator<Item = (AuthnContextReference, u32)>,
+    ) -> Result<Self, SamlError> {
+        let mut strengths = HashMap::new();
+        for (reference, level) in levels {
+            match strengths.entry(reference) {
+                Entry::Occupied(entry) => {
+                    return Err(SamlError::Invalid(format!(
+                        "the authentication context {} has more than one strength level",
+                        entry.key().uri()
+                    )));
+                }
+                Entry::Vacant(entry) => {
+                    entry.insert(level);
+                }
+            }
+        }
+        Ok(Self { levels: strengths })
+    }
+
+    fn compares(
+        &self,
+        achieved: &AuthnContextReference,
+        requested: &[AuthnContextReference],
+        holds: fn(&u32, &u32) -> bool,
+    ) -> bool {
+        let Some(achieved_level) = self.levels.get(achieved) else {
+            return false;
+        };
+        requested
+            .iter()
+            .filter(|reference| reference.kind() == achieved.kind())
+            .filter_map(|reference| self.levels.get(reference))
+            .any(|level| holds(achieved_level, level))
     }
 }
 

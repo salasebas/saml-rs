@@ -41,7 +41,8 @@ pub use authn::{
     AuthnRequest, AuthnRequestRefusalReason, ForceAuthn, IsPassive, RefusedAuthnRequest,
 };
 pub use authn_context::{
-    AuthnContextComparison, AuthnContextReference, AuthnContextReferenceKind, RequestedAuthnContext,
+    AuthnContextComparison, AuthnContextReference, AuthnContextReferenceKind,
+    AuthnContextStrengths, RequestedAuthnContext,
 };
 pub use authn_details::{AuthnContext, SubjectLocality};
 pub use authn_statement::AuthnStatement;

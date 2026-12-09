@@ -10,9 +10,9 @@ use crate::flow::{
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
-    validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextReference, ClockSkew,
-    NameIdPolicy, RequestedAuthnContext, RequestedSubject, SessionIndex, Status,
-    TopLevelStatusCode,
+    validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextReference,
+    AuthnContextStrengths, ClockSkew, NameIdPolicy, RequestedAuthnContext, RequestedSubject,
+    SessionIndex, Status, TopLevelStatusCode,
 };
 use crate::sp;
 use crate::validator::offset_datetime_from_system_time;
@@ -49,6 +49,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) session_not_on_or_after: Option<SystemTime>,
     pub(crate) bearer_address: Option<IpAddr>,
     pub(crate) requested_authn_context: Option<&'a RequestedAuthnContext>,
+    pub(crate) authn_context_strengths: Option<&'a AuthnContextStrengths>,
     pub(crate) requested_name_id_policy: Option<&'a NameIdPolicy>,
     pub(crate) requested_subject: Option<&'a RequestedSubject>,
     pub(crate) response_signature: Option<ResponseMessageSignature>,
@@ -96,6 +97,7 @@ struct LoginResponseRendering<'a> {
     session_not_on_or_after: Option<SystemTime>,
     bearer_address: Option<IpAddr>,
     requested_authn_context: Option<&'a RequestedAuthnContext>,
+    authn_context_strengths: Option<&'a AuthnContextStrengths>,
     requested_name_id_policy: Option<&'a NameIdPolicy>,
     requested_subject: Option<&'a RequestedSubject>,
 }
@@ -284,7 +286,7 @@ impl Engine {
     ) -> Result<(), SamlError> {
         let qualifiers = rendering.name_id_qualifiers;
         if let Some(requested) = rendering.requested_authn_context {
-            requested.ensure_met_by(authn_context)?;
+            requested.ensure_met_by(authn_context, rendering.authn_context_strengths)?;
         }
         if let Some(policy) = rendering.requested_name_id_policy {
             policy.ensure_met_by(
@@ -345,6 +347,7 @@ impl Engine {
                 session_not_on_or_after: overrides.session_not_on_or_after,
                 bearer_address: overrides.bearer_address,
                 requested_authn_context: overrides.requested_authn_context,
+                authn_context_strengths: overrides.authn_context_strengths,
                 requested_name_id_policy: overrides.requested_name_id_policy,
                 requested_subject: overrides.requested_subject,
             },

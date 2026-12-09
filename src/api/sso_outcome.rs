@@ -93,8 +93,12 @@ impl SsoAssertion {
     /// [`crate::RequestedAuthnContext`] uses
     /// [`crate::AuthnContextComparison::Exact`], the response is rejected
     /// unless this context, or the unspecified class when it is omitted, is
-    /// one of the requested references. The other comparisons are judged by
-    /// the caller. When no requested context can be met, answer with
+    /// one of the requested references. The caller judges the other
+    /// comparisons. With [`crate::IdpConfigBuilder::authn_context_strengths`],
+    /// the response is also rejected when this context, or the unspecified
+    /// class when it is omitted, does not meet a `minimum`, `better`, or
+    /// `maximum` comparison, as [`crate::AuthnContextStrengths`] describes.
+    /// When no requested context can be met, answer with
     /// [`SsoOutcome::Failure`] and [`Status::responder`], optionally with
     /// [`crate::SubordinateStatusCode::no_authn_context`].
     pub fn authn_context(mut self, authn_context: AuthnContextReference) -> Self {
