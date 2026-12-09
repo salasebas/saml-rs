@@ -416,3 +416,113 @@ fn rejects_xml_over_text_limit() {
 
     assert!(limit_hit(parse_with_limits("<a>1234</a>", limits)));
 }
+
+fn limit_named<T>(result: Result<T, SamlError>, expected: &str) -> bool {
+    matches!(result, Err(SamlError::Invalid(message)) if message == expected)
+}
+
+#[test]
+fn a_namespace_name_the_signature_parser_copies_counts_for_each_name_that_uses_it(
+) -> Result<(), SamlError> {
+    let limits = XmlLimits {
+        max_bytes: 2_000,
+        ..XmlLimits::default()
+    };
+    let reference = format!("urn:&#97;{}", "b".repeat(95));
+    let literal = format!("urn:a{}", "b".repeat(95));
+    let quoted = format!("urn:a\"{}", "b".repeat(94));
+    let [tab, line_feed, carriage_return] =
+        ["\t", "\n", "\r"].map(|whitespace| format!("urn:{whitespace}{}", "b".repeat(95)));
+    let xml_reference = "&#x68;ttp://www.w3.org/XML/1998/namespace";
+    let xml_literal = "http://www.w3.org/XML/1998/namespace";
+    let elements: fn(&str, usize) -> String = |name, children| {
+        format!(
+            r#"<p:r xmlns:p="{name}">{}</p:r>"#,
+            "<p:e/>".repeat(children)
+        )
+    };
+    let attributes: fn(&str, usize) -> String = |name, count| {
+        let attributes: String = (0..count)
+            .map(|index| format!(r#" p:a{index}="""#))
+            .collect();
+        format!(r#"<r xmlns:p="{name}"{attributes}/>"#)
+    };
+    let declaring_children: fn(&str, usize) -> String = |name, children| {
+        format!(
+            r#"<r xmlns="{name}">{}</r>"#,
+            r#"<x:e xmlns:x="urn:x"/>"#.repeat(children)
+        )
+    };
+    let single_quoted: fn(&str, usize) -> String =
+        |name, children| format!("<p:r xmlns:p='{name}'>{}</p:r>", "<p:e/>".repeat(children));
+    let xml_attributes: fn(&str, usize) -> String = |name, count| {
+        let attributes: String = (0..count)
+            .map(|index| format!(r#" xml:a{index}="""#))
+            .collect();
+        format!(r#"<r xmlns:xml="{name}"{attributes}/>"#)
+    };
+
+    for (document, counted, uncounted, most) in [
+        (elements, reference.as_str(), literal.as_str(), 19),
+        (attributes, &reference, &literal, 20),
+        (declaring_children, &reference, &literal, 19),
+        (single_quoted, &quoted, &literal, 19),
+        (elements, &tab, &literal, 19),
+        (elements, &line_feed, &literal, 19),
+        (elements, &carriage_return, &literal, 19),
+        (xml_attributes, xml_reference, xml_literal, 55),
+    ] {
+        parse_with_limits(&document(counted, most), limits)?;
+        parse_with_limits(&document(uncounted, most + 1), limits)?;
+        let over = document(counted, most + 1);
+        assert!(
+            limit_named(
+                parse_with_limits(&over, limits),
+                "ERR_XML_LIMIT_EXCEEDED: max XML decoded namespace name bytes exceeded (2000)"
+            ),
+            "{over}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_prefixes_and_names_declared_on_an_element_and_its_ancestors_total_at_most_one_attribute_value(
+) -> Result<(), SamlError> {
+    let limits = XmlLimits {
+        max_attribute_value_bytes: 100,
+        ..XmlLimits::default()
+    };
+    let name = |bytes: usize| "n".repeat(bytes);
+    let prefix = |bytes: usize| "p".repeat(bytes);
+
+    for xml in [
+        format!(r#"<r xmlns:a="{}" xmlns:b="{}"/>"#, name(49), name(49)),
+        format!(r#"<r xmlns:{}="{}"/>"#, prefix(60), name(40)),
+        format!(
+            r#"<r><a xmlns:a="{}"/><b xmlns:b="{}"/></r>"#,
+            name(99),
+            name(99)
+        ),
+    ] {
+        parse_with_limits(&xml, limits)?;
+    }
+    for xml in [
+        format!(r#"<r xmlns:a="{}" xmlns:b="{}"/>"#, name(49), name(50)),
+        format!(r#"<r xmlns:{}="{}"/>"#, prefix(61), name(40)),
+        format!(
+            r#"<r xmlns:a="{}"><e xmlns:a="{}"/></r>"#,
+            name(49),
+            name(50)
+        ),
+    ] {
+        assert!(
+            limit_named(
+                parse_with_limits(&xml, limits),
+                "ERR_XML_LIMIT_EXCEEDED: max XML namespace name bytes in scope exceeded (100)"
+            ),
+            "{xml}"
+        );
+    }
+    Ok(())
+}

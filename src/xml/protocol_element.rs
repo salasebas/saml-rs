@@ -1,22 +1,23 @@
 //! SAML protocol elements read with their namespaces, for SOAP exchanges.
 
 use std::ops::Range;
+use std::sync::Arc;
 
-use quick_xml::escape::unescape;
-use quick_xml::events::Event;
-use quick_xml::name::{Namespace, ResolveResult};
-use quick_xml::reader::NsReader;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::Prefix;
+use quick_xml::Reader;
 
 use crate::constants::{name_id_format, namespace};
 use crate::error::SamlError;
-use crate::xml::dom::{self, Node, XmlLimits};
+use crate::xml::dom::{self, NamespaceName, Node, Scopes, XmlLimits};
 
 #[derive(Debug, Clone)]
 pub(crate) struct SamlElement {
     pub(crate) local_name: String,
-    pub(crate) namespace: String,
+    /// Shared by every name of the document in the same namespace.
+    pub(crate) namespace: NamespaceName,
     attributes: Vec<(String, String)>,
-    qualified_attributes: Vec<(String, String, String)>,
+    qualified_attributes: Vec<(NamespaceName, String, String)>,
     pub(crate) text: String,
     pub(crate) children: Vec<SamlElement>,
     /// Byte range of the element in the parsed XML.
@@ -27,7 +28,7 @@ impl SamlElement {
     pub(crate) fn attr_ns(&self, namespace: &str, name: &str) -> Option<&str> {
         self.qualified_attributes
             .iter()
-            .find(|(ns, key, _)| ns == namespace && key == name)
+            .find(|(ns, key, _)| **ns == *namespace && key == name)
             .map(|(_, _, value)| value.as_str())
     }
 
@@ -51,7 +52,7 @@ impl SamlElement {
     }
 
     pub(crate) fn is(&self, namespace: &str, local_name: &str) -> bool {
-        self.namespace == namespace && self.local_name == local_name
+        *self.namespace == *namespace && self.local_name == local_name
     }
 }
 
@@ -130,9 +131,9 @@ pub(crate) fn status_codes(response: &SamlElement) -> Result<(String, Option<Str
 
 struct ResolvedElement {
     local_name: String,
-    namespace: String,
+    namespace: NamespaceName,
     unqualified_attributes: Vec<(String, String)>,
-    qualified_attributes: Vec<(String, String, String)>,
+    qualified_attributes: Vec<(NamespaceName, String, String)>,
 }
 
 fn annotate(
@@ -175,58 +176,20 @@ fn resolved_elements(
     xml: &str,
     limits: XmlLimits,
 ) -> Result<std::vec::IntoIter<ResolvedElement>, SamlError> {
-    let mut reader = NsReader::from_str(xml);
-    reader
-        .resolver_mut()
-        .set_max_namespace_bindings(limits.max_attributes_per_element);
-    let mut buf = Vec::new();
+    let mut reader = Reader::from_str(xml);
+    let mut scopes = Scopes::new(limits);
+    let no_namespace = NamespaceName::from("");
     let mut names = Vec::new();
     loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(element) | Event::Empty(element)) => {
-                let (namespace, local_name) = reader.resolver().resolve_element(element.name());
-                let local_name = local_name.as_ref().to_string();
-                let namespace = match namespace {
-                    ResolveResult::Bound(Namespace(uri)) => unescape(uri)
-                        .map_err(|err| SamlError::Xml(err.to_string()))?
-                        .into_owned(),
-                    ResolveResult::Unbound | ResolveResult::Unknown(_) => String::new(),
-                };
-                let mut unqualified_attributes = Vec::new();
-                let mut qualified_attributes = Vec::new();
-                for attribute in element.attributes() {
-                    let attribute = attribute.map_err(|err| SamlError::Xml(err.to_string()))?;
-                    if attribute.key.as_ref() == "xmlns"
-                        || attribute
-                            .key
-                            .prefix()
-                            .is_some_and(|prefix| prefix.as_ref() == "xmlns")
-                    {
-                        continue;
-                    }
-                    let value = attribute
-                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                        .map_err(|err| SamlError::Xml(err.to_string()))?
-                        .into_owned();
-                    if attribute.key.prefix().is_some() {
-                        let (resolved, name) = reader.resolver().resolve_attribute(attribute.key);
-                        if let ResolveResult::Bound(Namespace(ns)) = resolved {
-                            let ns = unescape(ns)
-                                .map_err(|err| SamlError::Xml(err.to_string()))?
-                                .into_owned();
-                            qualified_attributes.push((ns, name.as_ref().to_string(), value));
-                        }
-                    } else {
-                        unqualified_attributes.push((attribute.key.as_ref().to_string(), value));
-                    }
-                }
-                names.push(ResolvedElement {
-                    local_name,
-                    namespace,
-                    unqualified_attributes,
-                    qualified_attributes,
-                });
+        match reader.read_event() {
+            Ok(Event::Start(element)) => {
+                names.push(resolved_element(&element, &mut scopes, &no_namespace)?);
             }
+            Ok(Event::Empty(element)) => {
+                names.push(resolved_element(&element, &mut scopes, &no_namespace)?);
+                scopes.end();
+            }
+            Ok(Event::End(_)) => scopes.end(),
             Ok(Event::DocType(_)) => {
                 return Err(SamlError::Xml("DOCTYPE is not allowed".into()));
             }
@@ -234,7 +197,80 @@ fn resolved_elements(
             Ok(_) => {}
             Err(err) => return Err(SamlError::Xml(err.to_string())),
         }
-        buf.clear();
     }
     Ok(names.into_iter())
+}
+
+fn resolved_element(
+    element: &BytesStart<'_>,
+    scopes: &mut Scopes,
+    no_namespace: &NamespaceName,
+) -> Result<ResolvedElement, SamlError> {
+    scopes.begin();
+    let mut attributes = Vec::new();
+    for attribute in element.attributes() {
+        let attribute = attribute.map_err(|err| SamlError::Xml(err.to_string()))?;
+        let value = attribute
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .map_err(|err| SamlError::Xml(err.to_string()))?
+            .into_owned();
+        match attribute.key.as_namespace_binding() {
+            Some(declaration) => scopes.declare(declaration, &value, &attribute.value)?,
+            None => attributes.push((attribute.key, value)),
+        }
+    }
+    let namespace = scopes
+        .element(element.name().prefix().map(Prefix::into_inner))?
+        .unwrap_or_else(|| Arc::clone(no_namespace));
+    let mut unqualified_attributes = Vec::new();
+    let mut qualified_attributes = Vec::new();
+    for (key, value) in attributes {
+        match key.prefix() {
+            Some(prefix) => {
+                if let Some(namespace) = scopes.attribute(Some(prefix.into_inner()))? {
+                    qualified_attributes.push((
+                        namespace,
+                        key.local_name().as_ref().to_string(),
+                        value,
+                    ));
+                }
+            }
+            None => unqualified_attributes.push((key.as_ref().to_string(), value)),
+        }
+    }
+    Ok(ResolvedElement {
+        local_name: element.local_name().as_ref().to_string(),
+        namespace,
+        unqualified_attributes,
+        qualified_attributes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn the_tree_keeps_one_copy_of_each_namespace_name() -> Result<(), SamlError> {
+        let name = format!("urn:example:{}", "n".repeat(4_000));
+        let xml = format!(
+            r#"<p:Root xmlns:p="{name}" xmlns="{name}">{}</p:Root>"#,
+            r#"<Child p:a="1" p:b="2"/>"#.repeat(100)
+        );
+
+        let root = parse_saml_with_limits(&xml, XmlLimits::default())?;
+
+        let mut copies = HashSet::new();
+        for element in std::iter::once(&root).chain(&root.children) {
+            assert_eq!(*element.namespace, *name);
+            copies.insert(element.namespace.as_ptr());
+            for (namespace, _, _) in &element.qualified_attributes {
+                copies.insert(namespace.as_ptr());
+            }
+        }
+        assert_eq!(copies.len(), 1, "for {} bytes of input", xml.len());
+        Ok(())
+    }
 }

@@ -4,13 +4,17 @@
 //! original substring for `context` fields (avoiding any re-serialisation /
 //! canonicalisation concerns — verification is delegated to bergshamra).
 
+mod namespaces;
+
+pub(crate) use namespaces::{NamespaceName, Scopes};
+
 use crate::error::SamlError;
 use crate::xml::is_xml_char;
 use crate::xml::name::is_ncname;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::name::{
-    Namespace, NamespaceError, NamespaceResolver, PrefixDeclaration, QName, ResolveResult,
+    Namespace, NamespaceError, NamespaceResolver, Prefix, PrefixDeclaration, QName, ResolveResult,
 };
 use quick_xml::{Reader, XmlVersion};
 
@@ -35,6 +39,14 @@ const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct XmlLimits {
     /// Maximum input bytes accepted before parsing.
+    ///
+    /// The parser also counts against this number the decoded bytes of a
+    /// namespace name that the document writes with a character or entity
+    /// reference or with a literal tab, line feed, or carriage return, or
+    /// that holds a quotation mark: once for each element and
+    /// attribute name in its namespace, and, while it is the default
+    /// namespace, once for each element in its scope that declares a
+    /// namespace.
     pub max_bytes: usize,
     /// Maximum nested element depth.
     pub max_depth: usize,
@@ -46,6 +58,10 @@ pub struct XmlLimits {
     /// the maximum namespace bindings allowed in scope at once.
     pub max_attributes_per_element: usize,
     /// Maximum decoded bytes for one attribute value.
+    ///
+    /// The parser also uses this number as the maximum total bytes of the
+    /// prefixes and namespace names declared on one element and its
+    /// ancestors.
     pub max_attribute_value_bytes: usize,
     /// Maximum decoded direct text bytes for one element.
     pub max_text_bytes: usize,
@@ -163,7 +179,7 @@ fn local_name_str(name: QName) -> String {
     name.local_name().into_inner().to_owned()
 }
 
-fn limit_exceeded(limit: &str, max: usize) -> SamlError {
+pub(crate) fn limit_exceeded(limit: &str, max: usize) -> SamlError {
     SamlError::Invalid(format!("{XML_LIMIT_EXCEEDED}: {limit} exceeded ({max})"))
 }
 
@@ -270,6 +286,7 @@ fn bind_namespace(
 fn read_element(
     e: &BytesStart,
     resolver: &mut NamespaceResolver,
+    scopes: &mut Scopes,
     limits: XmlLimits,
     mode: ParseMode,
 ) -> Result<(String, Vec<(String, String)>), SamlError> {
@@ -278,12 +295,14 @@ fn read_element(
         .checked_add(1)
         .ok_or_else(|| namespace_error(NamespaceError::TooDeeplyNested(usize::from(u16::MAX))))?;
     resolver.set_level(level);
+    scopes.begin();
     check_qname(e.name().into_inner())?;
     check_attribute_separation(e.attributes_raw())?;
-    let attrs = read_attrs(e, resolver, limits)?;
+    let attrs = read_attrs(e, resolver, scopes, limits)?;
 
     let (namespace, local_name) = resolver.resolve_element(e.name());
     check_prefix_declared(&namespace, mode)?;
+    scopes.element(e.name().prefix().map(Prefix::into_inner))?;
     let mut expanded_names = Vec::with_capacity(attrs.len());
     for (name, _) in &attrs {
         if name.as_namespace_binding().is_some() {
@@ -291,6 +310,7 @@ fn read_element(
         }
         let (namespace, local_name) = resolver.resolve_attribute(*name);
         check_prefix_declared(&namespace, mode)?;
+        scopes.attribute(name.prefix().map(Prefix::into_inner))?;
         let expanded_name = (local_name, namespace);
         if expanded_names.contains(&expanded_name) {
             return Err(SamlError::Xml(format!(
@@ -314,6 +334,7 @@ fn read_element(
 fn read_attrs<'a>(
     e: &'a BytesStart,
     resolver: &mut NamespaceResolver,
+    scopes: &mut Scopes,
     limits: XmlLimits,
 ) -> Result<Vec<(QName<'a>, String)>, SamlError> {
     let mut out = Vec::new();
@@ -344,6 +365,7 @@ fn read_attrs<'a>(
         check_xml_chars(&value)?;
         if let Some(declaration) = attr.key.as_namespace_binding() {
             bind_namespace(resolver, declaration, &value)?;
+            scopes.declare(declaration, &value, &attr.value)?;
         }
         out.push((attr.key, value));
     }
@@ -467,6 +489,7 @@ fn parse_roots_inner(
     reader.config_mut().check_comments = true;
     let mut resolver = NamespaceResolver::default();
     resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
+    let mut scopes = Scopes::new(limits);
     let bytes = xml.as_bytes();
     let mut stack: Vec<Node> = Vec::new();
     let mut roots: Vec<Node> = Vec::new();
@@ -483,7 +506,8 @@ fn parse_roots_inner(
                 limits.count_element(&mut node_count)?;
                 limits.check_depth(stack.len().saturating_add(1))?;
                 let start = find_lt(bytes, before, after);
-                let (local_name, attrs) = read_element(&e, &mut resolver, limits, mode)?;
+                let (local_name, attrs) =
+                    read_element(&e, &mut resolver, &mut scopes, limits, mode)?;
                 stack.push(Node {
                     local_name,
                     attrs,
@@ -497,7 +521,8 @@ fn parse_roots_inner(
                 limits.count_element(&mut node_count)?;
                 limits.check_depth(stack.len().saturating_add(1))?;
                 let start = find_lt(bytes, before, after);
-                let (local_name, attrs) = read_element(&e, &mut resolver, limits, mode)?;
+                let (local_name, attrs) =
+                    read_element(&e, &mut resolver, &mut scopes, limits, mode)?;
                 let node = Node {
                     local_name,
                     attrs,
@@ -507,10 +532,12 @@ fn parse_roots_inner(
                     end: after,
                 };
                 resolver.pop();
+                scopes.end();
                 push_child(&mut stack, &mut roots, node);
             }
             Event::End(_) => {
                 resolver.pop();
+                scopes.end();
                 if let Some(mut node) = stack.pop() {
                     node.end = after;
                     push_child(&mut stack, &mut roots, node);

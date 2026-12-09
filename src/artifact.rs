@@ -174,7 +174,7 @@ impl IssuedMessage {
 
     fn parse(xml: String, web_browser_sso_response: bool) -> Result<Self, SamlError> {
         let element = parse_saml(xml.as_str())?;
-        if element.namespace != namespace::PROTOCOL {
+        if *element.namespace != *namespace::PROTOCOL {
             return Err(SamlError::ProtocolProfile(
                 "stored artifact message must be a SAML protocol element".into(),
             ));
@@ -462,7 +462,7 @@ impl ArtifactResolution {
         let Some(message) = protocol_payload(&response)? else {
             return Err(SamlError::ArtifactNotReturned);
         };
-        if message.namespace != namespace::PROTOCOL {
+        if *message.namespace != *namespace::PROTOCOL {
             return Err(SamlError::ProtocolProfile(
                 "ArtifactResponse payload must be a SAML protocol element".into(),
             ));
@@ -780,7 +780,7 @@ struct ResolveRequest {
 
 fn parse_resolve(xml: &str, limits: XmlLimits) -> Result<ResolveRequest, SamlError> {
     let element = parse_saml_with_limits(xml, limits)?;
-    if element.local_name != "ArtifactResolve" || element.namespace != namespace::PROTOCOL {
+    if element.local_name != "ArtifactResolve" || *element.namespace != *namespace::PROTOCOL {
         return Err(SamlError::ProtocolProfile(
             "SOAP body must be an ArtifactResolve".into(),
         ));
@@ -796,7 +796,7 @@ fn parse_resolve(xml: &str, limits: XmlLimits) -> Result<ResolveRequest, SamlErr
     let artifact = element
         .children
         .iter()
-        .find(|child| child.local_name == "Artifact" && child.namespace == namespace::PROTOCOL)
+        .find(|child| child.local_name == "Artifact" && *child.namespace == *namespace::PROTOCOL)
         .map(|child| child.text.trim().to_string())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
@@ -816,7 +816,7 @@ fn parse_resolve(xml: &str, limits: XmlLimits) -> Result<ResolveRequest, SamlErr
     if element
         .children
         .iter()
-        .filter(|child| child.local_name == "Issuer" && child.namespace == namespace::ASSERTION)
+        .filter(|child| child.local_name == "Issuer" && *child.namespace == *namespace::ASSERTION)
         .count()
         > 1
     {
@@ -836,7 +836,7 @@ fn parse_resolve(xml: &str, limits: XmlLimits) -> Result<ResolveRequest, SamlErr
 fn protocol_payload(response: &SamlElement) -> Result<Option<&SamlElement>, SamlError> {
     let mut payloads = response.children.iter().filter(|child| {
         !matches!(
-            (child.namespace.as_str(), child.local_name.as_str()),
+            (&*child.namespace, child.local_name.as_str()),
             (namespace::ASSERTION, "Issuer")
                 | (namespace::PROTOCOL, "Status" | "Extensions")
                 | ("http://www.w3.org/2000/09/xmldsig#", "Signature")

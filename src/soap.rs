@@ -297,7 +297,7 @@ pub(crate) fn read_soap_body(
     understood: &[UnderstoodHeader],
 ) -> Result<SoapBody, SamlError> {
     let document = dom::parse_with_limits(envelope, limits)?;
-    let scan = scan_envelope(envelope, understood)?;
+    let scan = scan_envelope(envelope, limits, understood)?;
     let child_namespace = scan
         .child
         .ok_or_else(|| SamlError::Xml("SOAP body must contain one SAML protocol element".into()))?;
@@ -387,11 +387,18 @@ fn single_element_child(body: &Node) -> Result<&Node, SamlError> {
     Ok(child)
 }
 
-fn scan_envelope(xml: &str, understood: &[UnderstoodHeader]) -> Result<SoapScan, SamlError> {
+fn scan_envelope(
+    xml: &str,
+    limits: XmlLimits,
+    understood: &[UnderstoodHeader],
+) -> Result<SoapScan, SamlError> {
     let mut reader = NsReader::from_str(xml);
     let mut buf = Vec::new();
     let mut depth = 0usize;
-    let mut scan = SoapScan::default();
+    let mut scan = SoapScan {
+        max_header_namespace_bytes: limits.max_bytes,
+        ..SoapScan::default()
+    };
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -439,6 +446,27 @@ struct SoapScan {
     body_children: usize,
     child: Option<NamedNamespace>,
     header_namespaces: Vec<String>,
+    header_namespace_bytes: usize,
+    max_header_namespace_bytes: usize,
+}
+
+impl SoapScan {
+    /// Keep the namespace of the next header entry. The namespaces kept for
+    /// all header entries total at most `XmlLimits::max_bytes`.
+    fn push_header_namespace(&mut self, namespace: &str) -> Result<(), SamlError> {
+        self.header_namespace_bytes = self
+            .header_namespace_bytes
+            .checked_add(namespace.len())
+            .filter(|&total| total <= self.max_header_namespace_bytes)
+            .ok_or_else(|| {
+                dom::limit_exceeded(
+                    "max SOAP header entry namespace bytes",
+                    self.max_header_namespace_bytes,
+                )
+            })?;
+        self.header_namespaces.push(namespace.to_string());
+        Ok(())
+    }
 }
 
 fn observe_start(
@@ -495,7 +523,7 @@ fn observe_start(
         if !is_understood {
             reject_must_understand(reader, element)?;
         }
-        scan.header_namespaces.push(namespace.to_string());
+        scan.push_header_namespace(namespace)?;
     }
 
     if scan.in_body && depth == scan.body_depth + 1 {
@@ -564,6 +592,24 @@ mod tests {
             request.soap_action(),
             "http://www.oasis-open.org/committees/security"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn soap_header_entry_namespaces_total_at_most_the_input_limit() -> Result<(), SamlError> {
+        let envelope = |entries: usize| {
+            format!(
+                r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header xmlns:n="urn:{}">{}</soap:Header><soap:Body><samlp:ArtifactResolve xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/></soap:Body></soap:Envelope>"#,
+                "n".repeat(8_188),
+                "<n:h/>".repeat(entries)
+            )
+        };
+        SoapProtocolMessage::from_envelope(&envelope(128))?;
+        assert!(matches!(
+            SoapProtocolMessage::from_envelope(&envelope(129)),
+            Err(SamlError::Invalid(message))
+                if message == "ERR_XML_LIMIT_EXCEEDED: max SOAP header entry namespace bytes exceeded (1048576)"
+        ));
         Ok(())
     }
 
