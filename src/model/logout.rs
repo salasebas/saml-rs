@@ -212,6 +212,8 @@ pub enum LogoutRequestRefusalReason {
     /// `Assertion`. The status is `Requester`, and a response to a request
     /// without such an `ID` has no `InResponseTo`. Only a SOAP request without such an `ID` is refused
     /// this way: on a browser binding, `receive_slo` returns an error instead.
+    /// A request with a direct `NameID` or `SessionIndex` outside its SAML
+    /// namespace is not refused either: `receive_slo` returns an error.
     /// [`RefusedLogoutRequest::content_error`] says what was wrong.
     MalformedRequest,
     /// The request's present XML signature did not verify. It arrived over SOAP
