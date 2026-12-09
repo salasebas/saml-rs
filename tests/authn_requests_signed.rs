@@ -331,9 +331,9 @@ fn unsigned_browser_request_is_rejected_when_sp_metadata_sets_authn_requests_sig
 }
 
 #[test]
-fn sign_when_idp_wants_signs_only_for_an_idp_whose_metadata_sets_the_flag(
+fn the_default_policy_signs_only_for_an_idp_whose_metadata_sets_the_flag(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp(AuthnRequestSigningPolicy::SignWhenIdpWants)?;
+    let sp = sp(SpValidationPolicy::default().authn_request_signing)?;
     assert!(sp.metadata_xml().contains(" AuthnRequestsSigned=\"false\""));
     let mut strict_policy = IdpValidationPolicy::default();
     strict_policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
@@ -405,57 +405,52 @@ fn unsigned_simple_sign_request_omits_the_signature_fields_and_is_received_as_un
 }
 
 #[test]
-fn do_not_sign_sends_an_unsigned_request_to_an_idp_that_wants_signed_requests(
+fn do_not_sign_or_a_missing_signing_key_sends_an_unsigned_request_to_an_idp_that_wants_signed_requests(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp(SpValidationPolicy::default().authn_request_signing)?;
+    let keyless_default = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            AcsEndpoint::post(SP_ACS)?.with_default(),
+        )
+        .templates(tag_prefixes::templates("p", "a"))
+        .build()?,
+    );
     let mut strict_policy = IdpValidationPolicy::default();
     strict_policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let strict = idp(strict_policy)?;
     assert!(strict
         .metadata_xml()
         .contains(" WantAuthnRequestsSigned=\"true\""));
-    let (_, strict_descriptor) = descriptors(&sp, &strict)?;
 
-    let post = sp.start_sso(&strict_descriptor, StartSso::post())?;
-    let encoded = post
-        .outbound
-        .post_form()?
-        .value("SAMLRequest")
-        .ok_or("missing SAMLRequest")?;
-    let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
-    let document = roxmltree::Document::parse(&xml)?;
-    assert!(!document
-        .root_element()
-        .children()
-        .any(|child| child.tag_name().name() == "Signature"));
+    for sp in [sp(AuthnRequestSigningPolicy::DoNotSign)?, keyless_default] {
+        let (_, strict_descriptor) = descriptors(&sp, &strict)?;
 
-    let redirect = sp.start_sso(&strict_descriptor, StartSso::redirect())?;
-    assert!(Url::parse(redirect.outbound.redirect_url()?)?
-        .query_pairs()
-        .all(|(name, _)| name != "Signature" && name != "SigAlg"));
+        let post = sp.start_sso(&strict_descriptor, StartSso::post())?;
+        let encoded = post
+            .outbound
+            .post_form()?
+            .value("SAMLRequest")
+            .ok_or("missing SAMLRequest")?;
+        let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
+        let document = roxmltree::Document::parse(&xml)?;
+        assert!(!document
+            .root_element()
+            .children()
+            .any(|child| child.tag_name().name() == "Signature"));
 
-    let simple_sign = sp.start_sso(&strict_descriptor, StartSso::simple_sign())?;
-    assert!(simple_sign
-        .outbound
-        .post_form()?
-        .fields()
-        .iter()
-        .all(|field| field.name() != "Signature" && field.name() != "SigAlg"));
-    Ok(())
-}
+        let redirect = sp.start_sso(&strict_descriptor, StartSso::redirect())?;
+        assert!(Url::parse(redirect.outbound.redirect_url()?)?
+            .query_pairs()
+            .all(|(name, _)| name != "Signature" && name != "SigAlg"));
 
-#[test]
-fn sign_when_idp_wants_requires_a_signing_credential_to_build(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut policy = SpValidationPolicy::default();
-    policy.authn_request_signing = AuthnRequestSigningPolicy::SignWhenIdpWants;
-    let config = SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, AcsEndpoint::post(SP_ACS)?)
-        .validation(policy)
-        .build();
-    assert!(
-        matches!(&config, Err(SamlError::MissingKey(key)) if key == "signing_credential"),
-        "{config:?}"
-    );
+        let simple_sign = sp.start_sso(&strict_descriptor, StartSso::simple_sign())?;
+        assert!(simple_sign
+            .outbound
+            .post_form()?
+            .fields()
+            .iter()
+            .all(|field| field.name() != "Signature" && field.name() != "SigAlg"));
+    }
     Ok(())
 }
 

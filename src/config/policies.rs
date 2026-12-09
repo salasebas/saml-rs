@@ -139,25 +139,28 @@ pub enum AuthnRequestSigningPolicy {
     /// Sign outgoing AuthnRequests.
     Sign,
     /// Sign an AuthnRequest when the identity provider's metadata sets
-    /// `WantAuthnRequestsSigned`, and send it unsigned otherwise.
+    /// `WantAuthnRequestsSigned` and the service provider has the key of the
+    /// configured signature algorithm, and send it unsigned otherwise.
+    ///
+    /// The key is the signing credential, or the HMAC secret for an HMAC
+    /// algorithm. A build without a crypto provider has no key it can sign
+    /// with. Without the key, the request to an identity provider that sets
+    /// the flag goes out unsigned, and that identity provider can refuse it.
+    /// Use [`Self::Sign`] to make
+    /// [`SpConfigBuilder::build`](crate::SpConfigBuilder::build) require the
+    /// key.
     ///
     /// The flag is read as
     /// [`IdpMetadata::want_authn_requests_signed`](crate::metadata::IdpMetadata::want_authn_requests_signed)
     /// reads it. The service provider metadata publishes
-    /// `AuthnRequestsSigned="false"`. As for [`Self::Sign`],
-    /// [`SpConfigBuilder::build`](crate::SpConfigBuilder::build) returns
-    /// [`crate::SamlError::MissingKey`] without the key of the configured
-    /// signature algorithm: the signing credential, or the HMAC secret for an
-    /// HMAC algorithm. A build without a crypto provider returns
-    /// [`crate::SamlError::Unsupported`].
+    /// `AuthnRequestsSigned="false"`.
+    #[default]
     SignWhenIdpWants,
     /// Send unsigned AuthnRequests, whatever `WantAuthnRequestsSigned` says in
     /// the identity provider's metadata.
     ///
     /// An identity provider that sets the flag can refuse the unsigned
-    /// request. Use [`Self::SignWhenIdpWants`] to sign for such an identity
-    /// provider.
-    #[default]
+    /// request.
     DoNotSign,
 }
 
@@ -280,7 +283,9 @@ impl Default for SpValidationPolicy {
     /// Recommendations start enabled, and
     /// [`XmlSignatureProfile::ExcludeWeakAlgorithms`] excludes weak signature
     /// algorithms. Optional capabilities and other library hardening stay off
-    /// until a caller replaces one field.
+    /// until a caller replaces one field. An AuthnRequest is signed only for an
+    /// identity provider that asks for it, as
+    /// [`AuthnRequestSigningPolicy::SignWhenIdpWants`] describes.
     ///
     /// # Examples
     ///
@@ -299,7 +304,7 @@ impl Default for SpValidationPolicy {
             assertion_signatures: AssertionSignaturePolicy::AllowUnsigned,
             response_signatures: ResponseSignaturePolicy::RequireForEncryptedCbc,
             xml_signatures: XmlSignatureProfile::ExcludeWeakAlgorithms,
-            authn_request_signing: AuthnRequestSigningPolicy::DoNotSign,
+            authn_request_signing: AuthnRequestSigningPolicy::SignWhenIdpWants,
             audience: AudienceValidationPolicy::EvaluatePresentRestrictions,
             name_id_creation: NameIdCreationPolicy::AllowCreate,
         }
@@ -711,14 +716,14 @@ impl Default for TemplatePolicy {
         }
     }
 }
-pub(super) fn authn_request_signing_enabled(policy: AuthnRequestSigningPolicy) -> bool {
+pub(super) fn signs_authn_request_when_idp_wants(policy: AuthnRequestSigningPolicy) -> bool {
     match policy {
         AuthnRequestSigningPolicy::Sign | AuthnRequestSigningPolicy::SignWhenIdpWants => true,
         AuthnRequestSigningPolicy::DoNotSign => false,
     }
 }
 
-pub(super) fn publishes_authn_requests_signed(policy: AuthnRequestSigningPolicy) -> bool {
+pub(super) fn signs_every_authn_request(policy: AuthnRequestSigningPolicy) -> bool {
     match policy {
         AuthnRequestSigningPolicy::Sign => true,
         AuthnRequestSigningPolicy::SignWhenIdpWants | AuthnRequestSigningPolicy::DoNotSign => false,
