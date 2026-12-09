@@ -10,7 +10,9 @@ rule you need.
 Mandatory requirements apply whenever their conditions hold. Rules marked
 Recommended in the [conformance records](../reference/conformance.md) start
 enabled. A named option can relax a recommendation where the API offers one.
-Select optional capabilities explicitly.
+Select optional capabilities explicitly. The SP default signs an
+`AuthnRequest` only for an identity provider that asks for it, when the SP has
+the key, as `AuthnRequestSigningPolicy::SignWhenIdpWants` describes.
 
 Select a signature directly on the assertion or the RSA-SHA2 signature
 profile by setting its own field. Both role defaults select

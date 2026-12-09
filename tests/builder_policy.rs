@@ -185,7 +185,7 @@ fn builders_start_on_recommended() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(
         sp.authn_request_signing,
-        AuthnRequestSigningPolicy::DoNotSign
+        AuthnRequestSigningPolicy::SignWhenIdpWants
     );
     assert_eq!(
         sp.audience,

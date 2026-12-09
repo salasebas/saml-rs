@@ -18,12 +18,12 @@ use saml_rs::tests::policies_without_crypto::sp_validation_without_crypto;
 use saml_rs::xml::{extract, ExtractorField};
 use saml_rs::{
     AcsEndpoint, AssertionEncryptionPolicy, AssertionSignaturePolicy, AuthnRequest,
-    AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, CertificatePem, EntityId, FormField,
-    IdentityProvider, IdpConfig, IdpDescriptor, Inbound, LogoutSubject, MessageAuthentication,
-    MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, PartyAuthentication,
-    RelayState, ReplayPolicy, ResponseSignaturePolicy, SamlError, SamlValidationContext,
-    ServiceProvider, SloEndpoint, SoapChannel, SpConfig, SpDescriptor, SsoEndpoint, StartSlo,
-    StartSso, XmlPolicy,
+    AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
+    FormField, IdentityProvider, IdpConfig, IdpDescriptor, Inbound, LogoutSubject,
+    MessageAuthentication, MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId,
+    PartyAuthentication, PrivateKeyPem, RelayState, ReplayPolicy, ResponseSignaturePolicy,
+    SamlError, SamlValidationContext, ServiceProvider, SloEndpoint, SoapChannel, SpConfig,
+    SpDescriptor, SsoEndpoint, StartSlo, StartSso, X509Credential, XmlPolicy,
 };
 use std::time::SystemTime;
 
@@ -306,15 +306,40 @@ fn sp_required_response_signatures_return_unsupported_without_default_crypto(
 #[test]
 fn sp_signed_authn_requests_return_unsupported_without_default_crypto(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for signing in [
-        AuthnRequestSigningPolicy::Sign,
-        AuthnRequestSigningPolicy::SignWhenIdpWants,
-    ] {
-        let mut validation = sp_validation_without_crypto();
-        validation.authn_request_signing = signing;
+    let mut validation = sp_validation_without_crypto();
+    validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
 
-        assert_unsupported(&sp_config_builder()?.validation(validation).build());
-    }
+    assert_unsupported(&sp_config_builder()?.validation(validation).build());
+    Ok(())
+}
+
+#[test]
+fn default_sp_with_a_signing_credential_sends_an_unsigned_request_without_default_crypto(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = ServiceProvider::new(
+        sp_config_builder()?
+            .credentials(
+                Credentials::default().with_signing_credential(X509Credential::new(
+                    CertificatePem::new(include_str!(
+                        "../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer"
+                    )),
+                    PrivateKeyPem::new(include_str!(
+                        "../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
+                    )),
+                )),
+            )
+            .build()?,
+    );
+    let idp_descriptor = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://idp.example.com/metadata")?,
+        idp(true)?.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+
+    let redirect = sp.start_sso(&idp_descriptor, StartSso::redirect())?;
+    assert!(url::Url::parse(redirect.outbound.redirect_url()?)?
+        .query_pairs()
+        .all(|(name, _)| name != "Signature" && name != "SigAlg"));
     Ok(())
 }
 

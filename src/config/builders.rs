@@ -21,7 +21,7 @@ use super::policies::{
     encrypted_cbc_response_signature_required, response_signature_required,
 };
 use super::policies::{
-    authn_request_signing_enabled, AlgorithmPolicy, IdpValidationPolicy, SpValidationPolicy,
+    signs_every_authn_request, AlgorithmPolicy, IdpValidationPolicy, SpValidationPolicy,
     TemplatePolicy, XmlPolicy,
 };
 use crate::constants::transform_algorithm;
@@ -729,8 +729,12 @@ fn validate_sp_policy(config: &SpConfigBuilder) -> Result<(), SamlError> {
     validate_sp_crypto_support(config)?;
     validate_shared_policy(&config.algorithms, &config.templates)?;
     #[cfg(crypto)]
-    if authn_request_signing_enabled(config.validation.authn_request_signing) {
-        validate_signing_credentials(&config.credentials, config.algorithms.signature.as_uri())?;
+    if signs_every_authn_request(config.validation.authn_request_signing) {
+        if let Some(key) =
+            missing_signing_key(&config.credentials, config.algorithms.signature.as_uri())
+        {
+            return Err(SamlError::MissingKey(key.into()));
+        }
     }
     if config.xml.encryption.selects_any_element()
         && config.credentials.decryption_credentials().is_empty()
@@ -762,20 +766,18 @@ fn validated_idp_issuance_lifetime(
 }
 
 #[cfg(crypto)]
-fn validate_signing_credentials(
+pub(super) fn missing_signing_key(
     credentials: &Credentials,
     signature_uri: &str,
-) -> Result<(), SamlError> {
+) -> Option<&'static str> {
     if bergshamra::crypto::sign::is_hmac_algorithm(signature_uri) {
-        if credentials.hmac_secret().is_none() {
-            return Err(SamlError::MissingKey("hmac_secret".into()));
-        }
-        return Ok(());
+        credentials.hmac_secret().is_none().then_some("hmac_secret")
+    } else {
+        credentials
+            .signing_credential()
+            .is_none()
+            .then_some("signing_credential")
     }
-    if credentials.signing_credential().is_none() {
-        return Err(SamlError::MissingKey("signing_credential".into()));
-    }
-    Ok(())
 }
 
 #[cfg(not(crypto))]
@@ -804,7 +806,7 @@ fn sp_config_requires_crypto(config: &SpConfigBuilder) -> bool {
     assertion_signature_required(validation.assertion_signatures)
         || response_signature_required(validation.response_signatures)
         || encrypted_cbc_response_signature_required(validation.response_signatures)
-        || authn_request_signing_enabled(validation.authn_request_signing)
+        || signs_every_authn_request(validation.authn_request_signing)
         || config.xml.encryption.selects_any_element()
 }
 
