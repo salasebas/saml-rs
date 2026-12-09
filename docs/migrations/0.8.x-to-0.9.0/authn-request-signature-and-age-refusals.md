@@ -20,7 +20,8 @@ SAML Profiles §4.1.4.1 requires an identity provider that will not satisfy a
 request to answer with an error `Response`. The refusal carries the request
 and its RelayState, so `respond_sso_refusal` and
 `respond_sso_refusal_artifact` can send that response to a trusted assertion
-consumer service.
+consumer service. The response status is `Requester` with the subordinate
+code `RequestDenied`.
 
 This change affects an identity provider login handler that matches
 `SignatureMissing` or `TimeWindowInvalid` from `receive_sso`. No code fails

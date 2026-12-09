@@ -19,7 +19,8 @@ pub enum SsoAssertionLocation {
     Published(EndpointUrl),
     /// The request's `AssertionConsumerServiceURL` or
     /// `AssertionConsumerServiceIndex` names no assertion consumer service
-    /// that the SP metadata publishes. Answer with
+    /// that the SP metadata publishes, or the request carries both and the
+    /// indexed service has another location. Answer with
     /// [`Status::requester`](crate::Status::requester).
     UnpublishedAcs,
     /// The SP metadata does not publish the request's `ProtocolBinding` at the
@@ -67,6 +68,24 @@ pub(super) fn resolve_response_acs(
         ));
     }
 
+    if let Some(index) = acs_index {
+        let endpoint = metadata
+            .assertion_consumer_service_by_index(index)?
+            .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
+        if let Some(url) = acs_url.filter(|url| url.as_str() != endpoint.location) {
+            return Err(SamlError::destination_mismatch(
+                url.as_str(),
+                Some(&endpoint.location),
+            ));
+        }
+        if SsoResponseBinding::try_from(endpoint.binding)? != binding {
+            return Err(SamlError::Invalid(
+                "response binding conflicts with AuthnRequest ACS index".into(),
+            ));
+        }
+        return Ok(endpoint);
+    }
+
     if let Some(url) = acs_url {
         return metadata
             .assertion_consumer_service_at(Binding::from(binding), url.as_str())
@@ -78,18 +97,6 @@ pub(super) fn resolve_response_acs(
                         .as_deref(),
                 )
             });
-    }
-
-    if let Some(index) = acs_index {
-        let endpoint = metadata
-            .assertion_consumer_service_by_index(index)?
-            .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
-        if SsoResponseBinding::try_from(endpoint.binding)? != binding {
-            return Err(SamlError::Invalid(
-                "response binding conflicts with AuthnRequest ACS index".into(),
-            ));
-        }
-        return Ok(endpoint);
     }
 
     if protocol_binding.is_some() {
@@ -129,6 +136,9 @@ fn unpublished_selection(
     if let Some(index) = acs_index {
         return Ok(match metadata.assertion_consumer_service_by_index(index)? {
             None => Some(SsoAssertionLocation::UnpublishedAcs),
+            Some(endpoint) if acs_url.is_some_and(|url| url.as_str() != endpoint.location) => {
+                Some(SsoAssertionLocation::UnpublishedAcs)
+            }
             Some(endpoint)
                 if protocol_binding.is_some_and(|requested| requested != endpoint.binding) =>
             {

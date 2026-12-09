@@ -15,8 +15,8 @@ For HTTP-Artifact, call `IdentityProvider::respond_sso_refusal_artifact` with
 your artifact delivery options and store.
 
 Send the returned `Outbound<SsoResponse>` to the browser. It carries a
-`Requester` status, the original request ID as `InResponseTo`, and any
-received RelayState. If response creation fails, handle the error locally.
+`Requester` status with the subordinate code `RequestDenied`, the original
+request ID as `InResponseTo`, and any received RelayState. If response creation fails, handle the error locally.
 
 If an otherwise acceptable request names an ACS index that current SP metadata
 no longer contains, issuing success still returns `MissingMetadata`.

@@ -67,8 +67,9 @@ match sp.receive_slo(&idp, inbound, validation) {
 
 - An authenticated request received at or after its `NotOnOrAfter`, after
   the clock-skew allowance. The reason is
-  `LogoutRequestRefusalReason::Expired` and the status is `Requester`. In
-  0.8, `receive_slo` returned `SamlError::TimeWindowInvalid` with
+  `LogoutRequestRefusalReason::Expired` and the status is `Requester` with
+  `RequestDenied`. In 0.8, `receive_slo` returned
+  `SamlError::TimeWindowInvalid` with
   `TimeWindowField::LogoutRequestNotOnOrAfter`.
 - A SOAP request whose present signature does not verify, when the
   `SoapChannel` attests mutual authentication and integrity, the request's

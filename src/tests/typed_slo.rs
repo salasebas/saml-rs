@@ -1213,7 +1213,7 @@ fn typed_facade_receive_slo_checks_logout_request_replay() -> Result<(), Box<dyn
 }
 
 #[test]
-fn an_expired_logout_request_is_answered_with_requester_before_replay_on_every_binding(
+fn an_expired_logout_request_is_answered_with_request_denied_before_replay_on_every_binding(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let expiration = "2026-07-15T12:00:00Z";
     for binding in ALL_LOGOUT_BINDINGS {
@@ -1246,7 +1246,10 @@ fn an_expired_logout_request_is_answered_with_requester_before_replay_on_every_b
                     .collect();
                 assert_eq!(
                     codes,
-                    [saml_rs::constants::status_code::REQUESTER],
+                    [
+                        saml_rs::constants::status_code::REQUESTER,
+                        saml_rs::constants::status_code::REQUEST_DENIED
+                    ],
                     "{binding:?}"
                 );
             }

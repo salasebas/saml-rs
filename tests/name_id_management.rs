@@ -38,6 +38,7 @@ const SUCCESS: &str = "urn:oasis:names:tc:SAML:2.0:status:Success";
 const REQUESTER: &str = "urn:oasis:names:tc:SAML:2.0:status:Requester";
 const VERSION_MISMATCH: &str = "urn:oasis:names:tc:SAML:2.0:status:VersionMismatch";
 const UNKNOWN_PRINCIPAL: &str = "urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal";
+const REQUEST_DENIED: &str = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied";
 const SP_REQUEST_ID: &str = "_sp_manage_request";
 const EXTENSIONS: &str = r#"<samlp:Extensions><ext:Data xmlns:ext="urn:test"/></samlp:Extensions>"#;
 const TRANSIENT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
@@ -1162,7 +1163,9 @@ fn a_bounded_request_age_rejects_an_old_request_before_replay_storage() -> TestR
             );
             let xml = body(refused.response().envelope())?;
             assert_eq!(attribute(&xml, "InResponseTo"), Some(SP_REQUEST_ID));
-            assert!(xml.contains(&format!(r#"<samlp:StatusCode Value="{REQUESTER}"/>"#)));
+            assert!(xml.contains(&format!(
+                r#"<samlp:StatusCode Value="{REQUESTER}"><samlp:StatusCode Value="{REQUEST_DENIED}"/></samlp:StatusCode>"#
+            )));
         }
         assert_eq!(cache.seen.is_empty(), !accepted);
     }

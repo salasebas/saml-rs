@@ -194,6 +194,8 @@ signature authenticates the request.
 | Answer a newer request version with `VersionMismatch`. Add `RequestVersionTooHigh` for a newer major version | Mandatory | Core §4.1.3.2, Profiles §4.5.3.2 | `NameIdManagementRefusal::VersionMismatch` |
 | Return an error for an older request version that forbids a SAML 2.0 response, also over SOAP when its signature does not verify | Mandatory | Core §4.1.3.2 | Always |
 | Answer a request that the age window refuses with top-level `Requester` | Mandatory | Core §3.2.1, Profiles §4.5.3.2 | `NameIdManagementRefusal::RequestAgeOutsideWindow` |
+| Add the second-level status `RequestDenied` to that answer over HTTP-Redirect | Recommended | Bindings §3.4.6, Core §3.2.2.2 | Always |
+| Add it over SOAP | Optional | Core §3.2.2.2 | Always |
 
 <a id="soap-managenameidrequest-from-the-service-provider"></a>
 
@@ -359,7 +361,6 @@ Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/mo
 | --- | --- | --- | --- |
 | Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` or its signature over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
 | Refuse an authenticated 2.0 request outside the configured age window, before replay storage and decryption, so its `ID` stays out of the replay cache | The age window limits acceptance after replay storage expires. | Core §1.3.3 | `SamlValidationContext::with_manage_name_id_request_age`. Disabled by default |
-| Add no subordinate code to the `Requester` status of that refusal | Core defines no subordinate code for a stale request, and the caller reads the reason from the refusal. | Core §3.2.2.2 | Always |
 | Reject a repeated request `ID`. Store it as the [protocol message ID rule](metadata-and-replay.md#protocol-message-ids) states | Name identifier management requires no identifier cache, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache`, `SamlValidationContext::with_replay_retention` |
 | Accept a persistent `NameID` without its qualifiers | The receiver preserves the identifier as sent, including absent qualifiers. | Core §3.6.3 | Always |
 | Return a request with a transient `NameID` to the caller, who answers with an error status | E14 binds the requester, and Core §3.6.2 still requires an answer. | E14, Core §3.6.2 | Always |

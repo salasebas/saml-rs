@@ -283,7 +283,7 @@ fn an_unsigned_request_that_must_be_signed_keeps_its_signature_refusal() -> Test
     assert_eq!(minor.reason(), AuthnRequestRefusalReason::Unsigned);
     assert_eq!(
         answered_status(&peers, &started, &minor)?,
-        Status::requester()
+        Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
     );
 
     assert!(matches!(

@@ -276,7 +276,9 @@ impl IdentityProvider {
     ///
     /// Call it after [`Self::receive_sso`] and before you authenticate the
     /// user. When the request names an assertion consumer service or a
-    /// `ProtocolBinding` that the SP metadata does not publish, it returns
+    /// `ProtocolBinding` that the SP metadata does not publish, or an ACS
+    /// index whose service has another location than the request's
+    /// `AssertionConsumerServiceURL`, it returns
     /// [`SsoAssertionLocation::UnpublishedAcs`] or
     /// [`SsoAssertionLocation::UnpublishedProtocolBinding`], for every
     /// `binding`. [`Self::respond_sso`] cannot send an assertion for such a
@@ -363,8 +365,10 @@ impl IdentityProvider {
     /// error response uses the metadata default ACS if it supports the chosen
     /// binding, and a success response fails. Such a request carries an ACS
     /// index or `AssertionConsumerServiceURL` that the metadata does not
-    /// publish with the request's `ProtocolBinding`, or only a
-    /// `ProtocolBinding` that the metadata does not publish. The error never
+    /// publish with the request's `ProtocolBinding`, an ACS index whose
+    /// service has another location than the request's
+    /// `AssertionConsumerServiceURL`, or only a `ProtocolBinding` that the
+    /// metadata does not publish. The error never
     /// goes to a location that only the request names. To learn this before
     /// you authenticate the user, call [`Self::sso_assertion_location`]. The
     /// status is the one you pass. When the metadata does not publish the request's
@@ -483,18 +487,18 @@ impl IdentityProvider {
     /// SP descriptor used to receive the request. The response returns the
     /// RelayState the request carried, or the one set with
     /// [`RespondSso::relay_state`] when it carried none, and has no assertion.
-    /// Its status is `Requester`,
-    /// with the subordinate code `UnsupportedBinding` for
+    /// Its status is `Requester`, with the subordinate code `RequestDenied`
+    /// for [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned) and
+    /// [`OutsideAgeWindow`](crate::AuthnRequestRefusalReason::OutsideAgeWindow),
+    /// and `UnsupportedBinding` for
     /// [`UnsupportedProtocolBinding`](crate::AuthnRequestRefusalReason::UnsupportedProtocolBinding).
     /// For [`VersionMismatch`](crate::AuthnRequestRefusalReason::VersionMismatch),
     /// it is `VersionMismatch`, with `RequestVersionTooHigh` for a later major
-    /// version. When the
-    /// refused request's `AssertionConsumerServiceURL`, `ProtocolBinding`, or
-    /// `AssertionConsumerServiceIndex` cannot be read, when the request
-    /// carries both an `AssertionConsumerServiceURL` and an
-    /// `AssertionConsumerServiceIndex`, and when its `Version` is later than
-    /// `2.0`, also for [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned),
-    /// the response goes to the default assertion consumer service of the SP
+    /// version. When the refused request's `AssertionConsumerServiceURL`,
+    /// `ProtocolBinding`, or `AssertionConsumerServiceIndex` cannot be read,
+    /// and when its `Version` is later than `2.0`, also for
+    /// [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned), the response
+    /// goes to the default assertion consumer service of the SP
     /// metadata, whose binding must be the one `options` selects. So does the
     /// response to a request that names no ACS the SP metadata publishes, as
     /// [`Self::respond_sso`] describes.
