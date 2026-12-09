@@ -13,8 +13,10 @@ temp/
 !.env.example
 !**/.env.example
 
-.agents/
-.claude
+.agents/*
+!.agents/skills/
+.claude/*
+!.claude/skills/
 .cursor/
 .kiro/
 skills-lock.json
