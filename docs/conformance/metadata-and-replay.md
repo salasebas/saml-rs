@@ -349,6 +349,8 @@ Code: `src/metadata/key_certificates.rs`, `src/flow.rs`, `src/crypto/verify.rs`
 | Reject a message signed with a key that only the peer's other role publishes | Metadata §2.4.1 gives each role the keys the entity uses in that role, so when the two roles run in separate deployments with separate keys, one deployment's key does not authenticate the other's messages. | Metadata §2.4.1 | Always |
 | Ignore a `KeyDescriptor` whose `use` is neither value | `KeyTypes` defines no other purpose, so such a key authorizes neither use, and the rest of the role stays usable. | Metadata §2.4.1.1, `KeyTypes` | Always |
 
+<a id="metadata-endpoint-policies"></a>
+
 ### Metadata consumer: endpoints
 
 Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, `src/xml/schema_value.rs`, `src/config/descriptors.rs`, `src/artifact.rs`

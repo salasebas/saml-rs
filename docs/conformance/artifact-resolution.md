@@ -124,13 +124,14 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`, `src/entity.rs`, `src/binding/si
 
 ### Identity provider: `answer_artifact_resolve`
 
-Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/xml/protocol_element.rs`
+Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/crypto/verify/processing.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/xml/protocol_element.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Answer a `2.0` request without `samlp:Artifact`, with a second direct child named `Artifact` in any namespace, or with a second `Issuer` with status `Requester`, without the message | Mandatory | `RequestAbstractType`, `ArtifactResolveType`, Core §3.2.1, Profiles §5.3.2 | Always |
 | Answer a request without `Version`, or whose `Version` is not a `major.minor` number, and a `2.0` request without `ID` or a UTC `IssueInstant`, with status `Requester`, without the message | Mandatory | `RequestAbstractType`, Core §3.2.1, §4.1.3, Profiles §5.3.2 | Always |
 | Verify a present `ArtifactResolve` signature over the SOAP body message with the expected service provider's signing keys before acting on the request | Mandatory | Core §3.2.1, §5.4.1–§5.4.2 | Always |
+| Reject a request signature whose reference has a transform other than the enveloped-signature transform or a canonicalization algorithm | Optional | Core §5.4.4 | Always |
 | On a `SoapChannel` that attests mutual authentication, when a present signature does not verify, answer a request of major version 2, or without a `major.minor` `Version`, with status `Requester`, without the message, and keep the artifact outstanding | Mandatory | Core §3.2.1, Profiles §5.3.2 | Always |
 | Add the second-level status `RequestDenied` to that answer | Recommended | Bindings §3.6.6, Core §3.2.2.2 | Always |
 | On a `SoapChannel` that attests mutual authentication, when this build cannot verify a present signature, because it has no crypto provider or the provider fails to start, answer a request of major version 2, or without a `major.minor` `Version`, with status `Responder`, without the message, and keep the artifact outstanding | Mandatory | Core §3.2.2.2, Profiles §5.3.2 | Always |
@@ -154,11 +155,12 @@ Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/ver
 
 ### Service provider: `ArtifactResolution::finish`
 
-Code: `src/artifact.rs`, `src/soap.rs`, `src/crypto/verify.rs`
+Code: `src/artifact.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/crypto/verify/processing.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present `ArtifactResponse` signature over the SOAP body message with the expected identity provider's signing keys before reporting its status or returning its message | Mandatory | Core §3.2.2, §5.4.1–§5.4.2 | Always |
+| Reject a response signature whose reference has a transform other than the enveloped-signature transform or a canonicalization algorithm | Optional | Core §5.4.4 | Always |
 
 `finish` reads `Status` by the shared
 [status code rules](web-browser-sso-acceptance.md#status-codes), which collapse
@@ -186,6 +188,7 @@ operations pass them their SAML message.
 | Answer with a SOAP message whose `Body` holds a SAML response or a SOAP fault | Recommended | Bindings §3.2.2.1, E19 | `SoapResponse::try_new`, `SoapFault::new` |
 | Write no `DOCTYPE` and no processing instructions | Mandatory | [SOAP 1.1 §3](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383492) | Always |
 | Write a SOAP fault for a SOAP processing failure | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 | `SoapFault::new` |
+| Write `detail` in a fault that reports a `Body` whose contents could not be processed. `SoapFault::new` writes it in every `Client` and `Server` fault | Mandatory | SOAP 1.1 §4.4 | `SoapFault::new` |
 | Send `http://www.oasis-open.org/committees/security` as the `SOAPAction` value, bare, as Bindings §3.2.3 and its examples write it | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
 | Send SOAP entity bodies with the `text/xml` media type | Mandatory | SOAP 1.1 §6 | `SoapRequest::headers`, `SoapResponse::headers`, `SoapFault::headers` |
 | Send `Cache-Control: no-cache, no-store` and `Pragma: no-cache` with a request | Recommended | Bindings §3.2.3.2 | `SoapRequest::headers` |
@@ -268,14 +271,16 @@ SOAP response in `ResolveArtifact`.
 
 ### Service provider: `resolve_artifact`, `resolve_artifact_with_signed_request`
 
-Code: `src/artifact.rs`, `src/metadata/idp.rs`, `src/soap.rs`, `src/soap/authentication.rs`
+Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Resolve only an artifact whose `SourceID` is the SHA-1 of the selected identity provider's entity ID | SAML V2.0 metadata publishes no other `SourceID`, so another value names an issuer that the selected descriptor cannot be shown to be. | Bindings §3.6.4, §3.6.4.2 | Always |
-| Look up the `EndpointIndex` within each SAML 2.0 `IDPSSODescriptor`, and refuse an index that more than one of them publishes | Metadata §2.2.3 makes an index unique only within its parent role, so an index that two roles publish names no single endpoint. | Metadata §2.2.3, Bindings §3.6.4.2 | Always |
 | Require `SoapChannel` to attest confidentiality for every artifact, not only for a `<Response>` | The artifact does not say which message it refers to, so the requester learns that only after the message has crossed the channel, and a Web SSO `<Response>` requires confidentiality. | Profiles §4.1.4.4 | Always |
 | Require a signed request when `SoapChannel` does not attest mutual authentication and integrity, so `resolve_artifact` refuses such a channel | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request. The artifact does not say which message it refers to, and a Web SSO `<Response>` requires mutual authentication. | Profiles §5.3.1, §5.4.1, §4.1.4.4 | `resolve_artifact_with_signed_request` |
+
+The [metadata endpoint policies](metadata-and-replay.md#metadata-endpoint-policies)
+record how the service provider looks up the `EndpointIndex`.
 
 <a id="discarding-a-request"></a>
 
@@ -364,9 +369,9 @@ Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`
 | Reject a received `Body` with no element or with several elements | SOAP 1.1 §4.3 sets no count and WS-I R9981 allows at most one, and a `Body` without one element does not identify the message to process. | Bindings §3.2.2.1, SOAP 1.1 §4.3, WS-I BP 1.1 R9981 | Always |
 | Refuse a received envelope with a `DOCTYPE` | A DTD can declare entities that expand the input, and SOAP 1.1 §3 already forbids one in every SOAP message. | SOAP 1.1 §3, WS-I BP 1.1 R1008 | Always |
 | Accept a received envelope with processing instructions, other than the `xml-stylesheet` ones the XML reader refuses, and act on none | SOAP 1.1 §3 forbids them in a message but gives the receiver no rule, and ignoring them changes no SAML processing. | SOAP 1.1 §3 | Always |
-| Reject a second `Header` or a `Header` that does not immediately precede `Body` | SOAP 1.1 §4 allows one `Header`, first in the `Envelope`, so another layout is not a SOAP envelope, and the receiver cannot tell which header entries it must process. | SOAP 1.1 §4, §4.3, WS-I BP 1.1 R9980 | Always |
+| Reject an envelope without a `Body`, with a second `Header`, or with another element before the `Body` | SOAP 1.1 §4 requires the `Body`, first in the `Envelope` or directly after its one `Header`, so another layout is not a SOAP envelope, and the receiver cannot tell which header entries it must process. | SOAP 1.1 §4, §4.3, WS-I BP 1.1 R9980 | Always |
 | Reject an element after the `Body` | SOAP 1.1 permits these trailers, and WS-I Basic Profile 1.1 forbids them, so rejection keeps the crate interoperable. | SOAP 1.1 §4, WS-I BP 1.1 R1011 | Always |
-| Treat an empty `actor` as local | An empty value identifies no other actor, so the receiver keeps responsibility for mandatory headers. | SOAP 1.1 §4.2.2 | Always |
+| Read `actor` after trimming space, tab, carriage return, and line feed, and treat an empty one as local | The SOAP 1.1 envelope schema types `actor` as `xs:anyURI`, whose value XML Schema collapses, and an empty value identifies no other actor, so the receiver keeps responsibility for mandatory headers. | SOAP 1.1 §4.2.2, XML Schema Part 2 §4.3.6 | Always |
 | Treat a local `mustUnderstand="true"` as mandatory | SOAP 1.1 specifies `0` and `1`, and skipping `true` would silently ignore processing the sender asked for. | SOAP 1.1 §4.2.3 | Always |
 | Read a local `mustUnderstand` after trimming space, tab, carriage return, and line feed, and treat a value that is not an `xs:boolean`, such as `yes` or `&#xA0;1`, as optional | SOAP 1.1 gives the receiver no rule for such a value, and Bindings §3.2.2.2 lets SOAP software add headers the SAML sender does not control, so the message is still processed. | SOAP 1.1 §4.2.3, Bindings §3.2.2.2 | Always |
 | Report every other envelope failure, including an XML limit, with the `Client` fault code | SOAP 1.1 §4.4.1 gives `Client` to a message that must change before a resend, and no code fits a limit better. | SOAP 1.1 §4.4.1 | Always |
