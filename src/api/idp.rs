@@ -3,7 +3,7 @@ use crate::browser::{ArtifactDelivery, Inbound, Outbound, SsoRequestBinding, Sso
 use crate::config::{IdpConfig, SpDescriptor};
 use crate::constants::Binding;
 use crate::discovery::{self, CommonDomainCookie, RememberIdentityProvider};
-use crate::flow::MessageAuthentication;
+use crate::flow::{MessageAuthentication, Peer};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::model::{
     later_request_version, repeats_name_id_policy, AuthnRequest, EndpointUrl, ReadAuthnRequest,
@@ -193,7 +193,7 @@ impl IdentityProvider {
     ) -> Result<Received<AuthnRequest>, SamlError> {
         let relay_state = relay_state_from_input(&input)?;
         let binding = SsoRequestBinding::try_from(input.binding())?;
-        let peer_sp = sp_engine_at(sp, validation.now())?;
+        let peer_sp = Peer::from_sp(sp, validation.now())?;
         let (encoding, request) = input.into_http_request(self.engine().setting.xml_limits)?;
         let received = self.engine().parse_login_request_at(
             peer_sp,
@@ -204,7 +204,7 @@ impl IdentityProvider {
         )?;
         let authentication = received.authentication();
         let unsigned_refusal = authentication == MessageAuthentication::Unauthenticated
-            && (peer_sp.metadata.authn_requests_signed()
+            && (sp.metadata().authn_requests_signed()
                 || self.engine().metadata.want_authn_requests_signed());
         let flow = received.into_flow_result();
         let later_version = later_request_version(&flow)?;

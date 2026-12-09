@@ -20,9 +20,7 @@ pub(super) fn validate_error_response(
     signed_destination: SignedMessageDestination,
 ) -> Result<Option<StatusMessage>, SamlError> {
     let authentication = verify_present_signature(opts, request, binding, xml, root)?;
-    if let Some(expected) = opts.from_issuer.entity_id() {
-        validate_response_issuer(expected, xml, opts.xml_limits)?;
-    }
+    validate_response_issuer(opts.from_issuer.as_str(), xml, opts.xml_limits)?;
     let extracted =
         extract_with_limits(xml, &fields::login_error_response_fields(), opts.xml_limits)?;
     if let Some(actual) = extracted.get_str(fields::response::IN_RESPONSE_TO) {

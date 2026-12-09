@@ -11,11 +11,11 @@ use saml_rs::flow::{
     ExpectedAudience, ExpectedMessage, FlowOptions, FlowResult, HttpRequest,
     LoginResponseCorrelation,
 };
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
+use saml_rs::tests::engine::{flow, test_flow_options};
 use saml_rs::util::Value;
 use saml_rs::{
-    AuthnRequest, ClockSkew, ReplayKey, ReplayPolicy, SamlError, SamlValidationContext, SsoSession,
-    XmlLimits,
+    AuthnRequest, ClockSkew, EntityId, ReplayKey, ReplayPolicy, SamlError, SamlValidationContext,
+    SsoSession, XmlLimits,
 };
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
@@ -39,6 +39,7 @@ fn parse_response_at(
     xml: &str,
     validation: &SamlValidationContext<'_>,
 ) -> Result<FlowResult, SamlError> {
+    let idp = EntityId::try_new("https://idp.example.com/metadata")?;
     let options = FlowOptions {
         now: validation.now(),
         clock_skew: validation.clock_skew(),
@@ -49,7 +50,7 @@ fn parse_response_at(
             },
             in_response_to: LoginResponseCorrelation::MessageId(REQUEST_ID),
         },
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
     let solicited = xml.replace(FIXTURE_BEARER_REQUEST_ID, REQUEST_ID);
     flow(&options, &response_request(&solicited))

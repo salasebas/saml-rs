@@ -3,14 +3,13 @@ use std::time::SystemTime;
 use crate::binding::sign_message;
 use crate::browser::NameIdManagementBinding;
 use crate::config::EntityId;
-use crate::config::HmacSecret;
 use crate::config::IdentifierEncryptionPolicy;
 use crate::constants::{Binding, ParserType};
 use crate::entity::{BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion, Peer,
     ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::Metadata;
@@ -31,7 +30,6 @@ use super::{
 #[derive(Clone, Copy)]
 pub(crate) struct InboundValidation<'a> {
     pub(crate) expected_recipient: &'a str,
-    pub(crate) peer_hmac_secret: Option<&'a HmacSecret>,
     pub(crate) now: SystemTime,
     pub(crate) clock_skew: ClockSkew,
 }
@@ -82,13 +80,13 @@ pub(crate) fn create_response(
 
 pub(crate) fn parse_request(
     setting: &EntitySetting,
-    peer_meta: &Metadata,
+    peer: Peer<'_>,
     request: &HttpRequest,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     parse_signed(
         setting,
-        peer_meta,
+        peer,
         request,
         ExpectedMessage::ManageNameIdRequest,
         validation,
@@ -97,14 +95,14 @@ pub(crate) fn parse_request(
 
 pub(crate) fn parse_response(
     setting: &EntitySetting,
-    peer_meta: &Metadata,
+    peer: Peer<'_>,
     request: &HttpRequest,
     request_id: &str,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     parse_signed(
         setting,
-        peer_meta,
+        peer,
         request,
         ExpectedMessage::ManageNameIdResponse {
             in_response_to: request_id,
@@ -226,7 +224,7 @@ pub(crate) fn response_id_from_flow(
 
 fn parse_signed(
     setting: &EntitySetting,
-    peer_meta: &Metadata,
+    peer: Peer<'_>,
     request: &HttpRequest,
     message: ExpectedMessage<'_>,
     validation: InboundValidation<'_>,
@@ -238,12 +236,11 @@ fn parse_signed(
             // SAML Profiles 2.0 §4.5.3.1 and §4.5.3.2 require a signed message on
             // HTTP-Redirect.
             signature_check: SignatureCheck::Require,
-            peer_hmac_secret: validation.peer_hmac_secret,
             now: validation.now,
             clock_skew: validation.clock_skew,
         },
         setting,
-        peer_meta,
+        peer,
     );
     Ok(flow_with_expected_recipient_and_signature_evidence(
         &options,

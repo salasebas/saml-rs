@@ -3,13 +3,13 @@
 use std::time::SystemTime;
 
 use crate::binding::{sign_message, MAX_DEFLATE_RAW_DECODE_BYTES};
-use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
+use crate::config::{AssertionElementEncryption, EntityId, HmacSecret, XmlSignatureProfile};
 use crate::constants::{Binding, ParserType, DEFAULT_MAX_DECRYPTION_WORK};
 use crate::entity::{format_saml_utc_date_time, generate_id, BindingContext, EntitySetting, User};
 use crate::error::SamlError;
 use crate::flow::{
-    flow_with_authentication, ExpectedAudience, ExpectedIssuer, ExpectedMessage, FlowOptions,
-    FlowResult, HttpRequest, LoginResponseCorrelation, SignatureCheck,
+    flow_with_authentication, ExpectedAudience, ExpectedMessage, FlowOptions, FlowResult,
+    HttpRequest, LoginResponseCorrelation, Peer, SignatureCheck,
 };
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides, ResponseMessageSignature};
 use crate::logout::{
@@ -22,6 +22,23 @@ use crate::model::{validate_name_id_format, ClockSkew, Status};
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::tests::template::LOGIN_RESPONSE_TEMPLATE;
 use crate::xml::XmlLimits;
+
+pub(crate) fn with_peer<T>(
+    metadata: &Metadata,
+    hmac_secret: Option<&HmacSecret>,
+    receive: impl FnOnce(Peer<'_>) -> Result<T, SamlError>,
+) -> Result<T, SamlError> {
+    let entity_id = EntityId::try_new(
+        metadata
+            .entity_id()
+            .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?,
+    )?;
+    receive(Peer {
+        entity_id: &entity_id,
+        metadata,
+        hmac_secret,
+    })
+}
 
 pub(crate) fn iso8601_offset(seconds: i64) -> String {
     format_saml_utc_date_time(time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds))
@@ -89,15 +106,21 @@ impl SpMessages for sp::Engine {
         request: &HttpRequest,
         request_id: &str,
     ) -> Result<FlowResult, SamlError> {
-        Ok(self
-            .parse_login_response_with_request_id_at(
-                idp,
-                self.decode_login_response(binding, request)?,
-                request_id,
-                LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
-            )?
-            .into_parts()
-            .0)
+        with_peer(
+            idp.metadata.as_metadata(),
+            idp.setting.hmac_secret.as_ref(),
+            |idp| {
+                Ok(self
+                    .parse_login_response_with_request_id_at(
+                        idp,
+                        self.decode_login_response(binding, request)?,
+                        request_id,
+                        LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
+                    )?
+                    .into_parts()
+                    .0)
+            },
+        )
     }
 
     fn parse_unsolicited_login_response(
@@ -106,14 +129,20 @@ impl SpMessages for sp::Engine {
         binding: Binding,
         request: &HttpRequest,
     ) -> Result<FlowResult, SamlError> {
-        Ok(self
-            .parse_unsolicited_login_response_at(
-                idp,
-                self.decode_login_response(binding, request)?,
-                LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
-            )?
-            .into_parts()
-            .0)
+        with_peer(
+            idp.metadata.as_metadata(),
+            idp.setting.hmac_secret.as_ref(),
+            |idp| {
+                Ok(self
+                    .parse_unsolicited_login_response_at(
+                        idp,
+                        self.decode_login_response(binding, request)?,
+                        LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
+                    )?
+                    .into_parts()
+                    .0)
+            },
+        )
     }
 }
 
@@ -204,9 +233,21 @@ impl IdpMessages for idp::Engine {
         binding: Binding,
         request: &HttpRequest,
     ) -> Result<FlowResult, SamlError> {
-        Ok(self
-            .parse_login_request_at(sp, binding, request, SystemTime::now(), ClockSkew::strict())?
-            .into_flow_result())
+        with_peer(
+            sp.metadata.as_metadata(),
+            sp.setting.hmac_secret.as_ref(),
+            |sp| {
+                Ok(self
+                    .parse_login_request_at(
+                        sp,
+                        binding,
+                        request,
+                        SystemTime::now(),
+                        ClockSkew::strict(),
+                    )?
+                    .into_flow_result())
+            },
+        )
     }
 }
 
@@ -353,13 +394,15 @@ pub(crate) fn parse_logout_request(
     binding: Binding,
     request: &HttpRequest,
 ) -> Result<FlowResult, SamlError> {
-    parse_logout_request_at(
-        self_setting,
-        from_meta,
-        LogoutReceipt::browser(binding),
-        request,
-        LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict(), None),
-    )
+    with_peer(from_meta, None, |peer| {
+        parse_logout_request_at(
+            self_setting,
+            peer,
+            LogoutReceipt::browser(binding),
+            request,
+            LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
+        )
+    })
 }
 
 pub(crate) fn parse_logout_response(
@@ -369,14 +412,16 @@ pub(crate) fn parse_logout_response(
     request: &HttpRequest,
     request_id: &str,
 ) -> Result<FlowResult, SamlError> {
-    parse_logout_response_at(
-        self_setting,
-        from_meta,
-        LogoutReceipt::browser(binding),
-        request,
-        request_id,
-        LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict(), None),
-    )
+    with_peer(from_meta, None, |peer| {
+        parse_logout_response_at(
+            self_setting,
+            peer,
+            LogoutReceipt::browser(binding),
+            request,
+            request_id,
+            LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
+        )
+    })
     .map(|parsed| parsed.flow)
 }
 
@@ -384,10 +429,11 @@ pub(crate) type RenderedLoginResponse = Result<(String, String), SamlError>;
 
 pub(crate) const FLOW_TEST_REQUEST_ID: &str = "_request";
 
-pub(crate) fn flow_options_checking_nothing(
+pub(crate) fn test_flow_options(
     binding: Binding,
     parser_type: ParserType,
-) -> FlowOptions<'static> {
+    issuer: &EntityId,
+) -> FlowOptions<'_> {
     FlowOptions {
         binding,
         message: match parser_type {
@@ -413,7 +459,7 @@ pub(crate) fn flow_options_checking_nothing(
         schema_validator: None,
         signature_check: SignatureCheck::Skip,
         xml_signatures: XmlSignatureProfile::AllowWeakAlgorithms,
-        from_issuer: ExpectedIssuer::PeerHasNoEntityId,
+        from_issuer: issuer,
         signing_certs: &[],
         hmac_secret: None,
         decrypt_key: None,

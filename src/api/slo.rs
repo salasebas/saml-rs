@@ -3,7 +3,7 @@ use crate::config::{IdpDescriptor, NameIdFormat, SpDescriptor};
 use crate::constants::Binding;
 use crate::entity::{idp_issuance_window, issue_instant_at, EntitySetting};
 use crate::error::TimeWindowField;
-use crate::flow::MessageAuthentication;
+use crate::flow::{MessageAuthentication, Peer};
 use crate::logout::{
     create_logout_request_for_subject_inner, create_logout_response_inner, decrypt_encrypted_id,
     has_async_slo_marker, parse_logout_request_at, parse_logout_response_at,
@@ -22,7 +22,7 @@ use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::OutboundNameIdQualifiers;
 use std::time::SystemTime;
 
-use super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input, Peer};
+use super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input};
 use super::{IdentityProvider, RespondSlo, SamlError, ServiceProvider, StartSlo};
 
 impl ServiceProvider {
@@ -956,14 +956,13 @@ fn receive_slo_impl(
         input.into_http_request(local_setting.xml_limits, local_setting.schema_validator)?;
     let flow = parse_logout_request_at(
         local_setting,
-        peer.metadata,
+        peer,
         receipt,
         &request,
         LogoutFlowValidation::typed(
             expected_recipient.as_deref(),
             validation.now(),
             validation.clock_skew(),
-            peer.hmac_secret,
         ),
     )
     .map_err(|error| {
@@ -1153,7 +1152,7 @@ fn finish_slo_impl(
         input.into_http_request(local_setting.xml_limits, local_setting.schema_validator)?;
     let parsed = parse_logout_response_at(
         local_setting,
-        peer.metadata,
+        peer,
         receipt,
         &request,
         pending.request_id().as_str(),
@@ -1161,7 +1160,6 @@ fn finish_slo_impl(
             expected_recipient.as_deref(),
             validation.now(),
             validation.clock_skew(),
-            peer.hmac_secret,
         ),
     )?;
     let response = LogoutResponse::from_flow(&parsed.flow, parsed.status, parsed.status_message)?;

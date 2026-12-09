@@ -3,10 +3,11 @@ use crate::browser::{
     deflate_redirect_message_params, field_value, AcsEndpoint, Inbound, SsoResponseBinding,
     Transport,
 };
-use crate::config::{EntityId, HmacSecret, IdpDescriptor, SpDescriptor};
+use crate::config::{EntityId, IdpDescriptor, SpDescriptor};
 use crate::constants::{url_params, Binding};
+use crate::flow::Peer;
 use crate::idp;
-use crate::metadata::{DefaultMarking, Metadata};
+use crate::metadata::DefaultMarking;
 use crate::model::RelayState;
 use crate::sp;
 use std::time::SystemTime;
@@ -24,13 +25,6 @@ pub(super) fn idp_engine_at(
 pub(super) fn sp_engine_at(sp: &SpDescriptor, now: SystemTime) -> Result<&sp::Engine, SamlError> {
     sp.ensure_valid_at(now)?;
     Ok(sp.provider())
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Peer<'a> {
-    pub(super) entity_id: &'a EntityId,
-    pub(super) metadata: &'a Metadata,
-    pub(super) hmac_secret: Option<&'a HmacSecret>,
 }
 
 impl<'a> Peer<'a> {

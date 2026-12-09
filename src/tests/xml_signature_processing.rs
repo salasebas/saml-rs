@@ -10,8 +10,8 @@ use saml_rs::error::{ReferenceResolutionReason, SignatureVerificationReason};
 use saml_rs::flow::FlowOptions;
 use saml_rs::flow::HttpRequest;
 use saml_rs::flow::SignatureCheck;
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
-use saml_rs::{SamlError, XmlSignatureProfile};
+use saml_rs::tests::engine::{flow, test_flow_options};
+use saml_rs::{EntityId, SamlError, XmlSignatureProfile};
 
 const KEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
@@ -21,6 +21,7 @@ const PROTOCOL: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
 const ASSERTION: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
 const SUCCESS_STATUS: &str = r#"<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>"#;
 const C14N: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
+const ISSUER: &str = "https://idp.example.com";
 
 fn signature(uri: &str) -> String {
     format!(
@@ -30,7 +31,7 @@ fn signature(uri: &str) -> String {
 
 fn message(root: &str, signature: &str, children: &str) -> String {
     format!(
-        r#"<samlp:{root} xmlns:samlp="{PROTOCOL}" xmlns:saml="{ASSERTION}" ID="_root" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><saml:Issuer>https://idp.example.com</saml:Issuer>{signature}{children}</samlp:{root}>"#
+        r#"<samlp:{root} xmlns:samlp="{PROTOCOL}" xmlns:saml="{ASSERTION}" ID="_root" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><saml:Issuer>{ISSUER}</saml:Issuer>{signature}{children}</samlp:{root}>"#
     )
 }
 
@@ -45,11 +46,12 @@ fn sign(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
 
 fn verify_flow(xml: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
     let certs = [CERT.to_string()];
+    let idp = EntityId::try_new(ISSUER)?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
         signing_certs: &certs,
         xml_signatures: profile,
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
     flow(
         &options,

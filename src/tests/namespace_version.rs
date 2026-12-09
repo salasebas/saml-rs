@@ -4,8 +4,8 @@ use saml_rs::binding::deflate_raw_encode;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::flow::{FlowOptions, FlowResult, HttpRequest, SignatureCheck};
 use saml_rs::tests::engine::redirect_query;
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing, FLOW_TEST_REQUEST_ID};
-use saml_rs::{SamlError, SsoSession};
+use saml_rs::tests::engine::{flow, test_flow_options, FLOW_TEST_REQUEST_ID};
+use saml_rs::{EntityId, SamlError, SsoSession};
 
 #[cfg(all(
     not(feature = "crypto-fips"),
@@ -22,6 +22,7 @@ use saml_rs::crypto::encrypt_assertion;
 
 const PROTOCOL_NS: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
 const ASSERTION_NS: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const PEER: &str = "https://peer.example.test";
 const MISSING_ISSUE_INSTANT_CONTEXT: &str = "missing required unqualified attribute IssueInstant";
 const MALFORMED_ISSUE_INSTANT_CONTEXT: &str =
     "IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z";
@@ -65,9 +66,10 @@ fn parse_flow_with_binding(
         Binding::Post | Binding::SimpleSign => HttpRequest::post(vec![parameter]),
         _ => return Err(SamlError::UnsupportedBinding { binding }),
     };
+    let peer = EntityId::try_new(PEER)?;
     let options = FlowOptions {
         signature_check,
-        ..flow_options_checking_nothing(binding, parser_type)
+        ..test_flow_options(binding, parser_type, &peer)
     };
     flow(&options, &request)
 }
@@ -132,7 +134,7 @@ fn authn_request_xml(issue_instant: Option<&str>) -> String {
         .map(|value| format!(r#" IssueInstant="{value}""#))
         .unwrap_or_default();
     format!(
-        r#"<p:AuthnRequest xmlns:p="{PROTOCOL_NS}" ID="_request" Version="2.0"{issue_instant}/>"#
+        r#"<p:AuthnRequest xmlns:p="{PROTOCOL_NS}" xmlns:a="{ASSERTION_NS}" ID="_request" Version="2.0"{issue_instant}><a:Issuer>{PEER}</a:Issuer></p:AuthnRequest>"#
     )
 }
 
@@ -141,7 +143,7 @@ fn logout_response_xml(issue_instant: Option<&str>) -> String {
         .map(|value| format!(r#" IssueInstant="{value}""#))
         .unwrap_or_default();
     format!(
-        r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_response" Version="2.0"{issue_instant} InResponseTo="{FLOW_TEST_REQUEST_ID}"><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
+        r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" xmlns:a="{ASSERTION_NS}" ID="_response" Version="2.0"{issue_instant} InResponseTo="{FLOW_TEST_REQUEST_ID}"><a:Issuer>{PEER}</a:Issuer><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
     )
 }
 
@@ -151,6 +153,7 @@ fn logout_request_xml(issue_instant: Option<&str>) -> String {
         .unwrap_or_default();
     format!(
         r#"<p:LogoutRequest xmlns:p="{PROTOCOL_NS}" xmlns:a="{ASSERTION_NS}" ID="_request" Version="2.0"{issue_instant}>
+<a:Issuer>{PEER}</a:Issuer>
 <a:NameID>alice</a:NameID>
 </p:LogoutRequest>"#
     )
@@ -183,6 +186,7 @@ fn response_xml_with_issue_instants(
         r#"<p:Response xmlns:p="{protocol_ns}" xmlns:a="{assertion_ns}" ID="_response" {version}{response_issue_instant}>
 <p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>
 <a:Assertion ID="_assertion" Version="2.0"{assertion_issue_instant}>
+<a:Issuer>{PEER}</a:Issuer>
 <a:Subject><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData NotOnOrAfter="2999-01-01T00:00:00Z"/></a:SubjectConfirmation></a:Subject>
 <a:AuthnStatement AuthnInstant="2024-01-01T00:00:00Z"><a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement>
 </a:Assertion>
@@ -203,10 +207,11 @@ fn expect_decrypted_assertion_profile_rejection_with_context(
         "SAMLResponse".into(),
         STANDARD.encode(encrypted.as_bytes()),
     )]);
+    let peer = EntityId::try_new(PEER)?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
         decrypt_key: Some(PRIVATE_KEY),
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &peer)
     };
 
     match flow(&options, &request) {
@@ -240,7 +245,7 @@ fn alternate_prefixes_with_oasis_namespaces_are_accepted() -> Result<(), Box<dyn
 #[test]
 fn default_protocol_namespace_is_accepted() -> Result<(), Box<dyn std::error::Error>> {
     let xml = format!(
-        r#"<AuthnRequest xmlns="{PROTOCOL_NS}" ID="_request" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"/>"#
+        r#"<AuthnRequest xmlns="{PROTOCOL_NS}" ID="_request" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><Issuer xmlns="{ASSERTION_NS}">{PEER}</Issuer></AuthnRequest>"#
     );
     run_flow(&xml, ParserType::SamlRequest)?;
     Ok(())
@@ -600,7 +605,7 @@ fn sso_issue_instant_normalizes_real_flow_values_in_typed_session(
     )
     .replace(
         "<a:Subject>",
-        "<a:Issuer>https://idp.example.test</a:Issuer>\n<a:Subject><a:NameID>alice@example.test</a:NameID>",
+        "<a:Subject><a:NameID>alice@example.test</a:NameID>",
     );
     let raw_flow = parse_flow_with_binding(
         &xml,
@@ -788,9 +793,7 @@ fn all_parser_roots_accept_version_2() -> Result<(), Box<dyn std::error::Error>>
     let cases = [
         (
             ParserType::SamlRequest,
-            format!(
-                r#"<p:AuthnRequest xmlns:p="{PROTOCOL_NS}" ID="_id" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"/>"#
-            ),
+            authn_request_xml(Some("2024-01-01T00:00:00Z")),
         ),
         (
             ParserType::SamlResponse,
@@ -802,9 +805,7 @@ fn all_parser_roots_accept_version_2() -> Result<(), Box<dyn std::error::Error>>
         ),
         (
             ParserType::LogoutResponse,
-            format!(
-                r#"<p:LogoutResponse xmlns:p="{PROTOCOL_NS}" ID="_id" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" InResponseTo="{FLOW_TEST_REQUEST_ID}"><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:LogoutResponse>"#
-            ),
+            logout_response_xml(Some("2026-01-01T00:00:00Z")),
         ),
     ];
     for (parser_type, xml) in cases {
@@ -890,9 +891,10 @@ fn decrypted_assertion_honors_xml_depth_limit_before_profile(
         "SAMLResponse".into(),
         STANDARD.encode(encrypted.as_bytes()),
     )]);
+    let peer = EntityId::try_new(PEER)?;
     let mut options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
+        ..test_flow_options(Binding::Post, ParserType::SamlResponse, &peer)
     };
     options.xml_limits.max_depth = 12;
 

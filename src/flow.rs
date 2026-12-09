@@ -1,7 +1,7 @@
 use crate::assertion_acceptance::first_login_assertion_xml;
 use crate::binding::{decode_base64_with_limit, deflate_raw_decode, single_parameter};
 use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
-use crate::config::{HmacSecret, X509Credential};
+use crate::config::{EntityId, HmacSecret, X509Credential};
 use crate::constants::{Binding, CertUse, ParserType};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
@@ -84,26 +84,11 @@ pub enum SignatureCheck {
     Require,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExpectedIssuer<'a> {
-    Peer(&'a str),
-    PeerHasNoEntityId,
-}
-
-impl<'a> ExpectedIssuer<'a> {
-    pub(crate) fn of_peer(peer: &'a Metadata) -> Self {
-        match peer.entity_id() {
-            Some(entity_id) => Self::Peer(entity_id),
-            None => Self::PeerHasNoEntityId,
-        }
-    }
-
-    pub(crate) fn entity_id(self) -> Option<&'a str> {
-        match self {
-            Self::Peer(entity_id) => Some(entity_id),
-            Self::PeerHasNoEntityId => None,
-        }
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct Peer<'a> {
+    pub(crate) entity_id: &'a EntityId,
+    pub(crate) metadata: &'a Metadata,
+    pub(crate) hmac_secret: Option<&'a HmacSecret>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,7 +162,7 @@ pub struct FlowOptions<'a> {
     pub schema_validator: Option<crate::SchemaValidator>,
     pub signature_check: SignatureCheck,
     pub xml_signatures: XmlSignatureProfile,
-    pub(crate) from_issuer: ExpectedIssuer<'a>,
+    pub(crate) from_issuer: &'a EntityId,
     pub signing_certs: &'a [String],
     pub hmac_secret: Option<&'a HmacSecret>,
     pub decrypt_key: Option<&'a str>,
@@ -196,7 +181,6 @@ pub(crate) struct MessageWithoutAssertion<'a> {
     pub(crate) binding: Binding,
     pub(crate) message: ExpectedMessage<'a>,
     pub(crate) signature_check: SignatureCheck,
-    pub(crate) peer_hmac_secret: Option<&'a HmacSecret>,
     pub(crate) now: SystemTime,
     pub(crate) clock_skew: ClockSkew,
 }
@@ -205,7 +189,7 @@ impl<'a> FlowOptions<'a> {
     pub(crate) fn for_message_without_assertion(
         message: MessageWithoutAssertion<'a>,
         setting: &EntitySetting,
-        peer: &'a Metadata,
+        peer: Peer<'a>,
     ) -> Self {
         Self {
             binding: message.binding,
@@ -215,9 +199,9 @@ impl<'a> FlowOptions<'a> {
             schema_validator: setting.schema_validator,
             signature_check: message.signature_check,
             xml_signatures: setting.xml_signatures,
-            from_issuer: ExpectedIssuer::of_peer(peer),
-            signing_certs: peer.x509_certificates(CertUse::Signing),
-            hmac_secret: message.peer_hmac_secret,
+            from_issuer: peer.entity_id,
+            signing_certs: peer.metadata.x509_certificates(CertUse::Signing),
+            hmac_secret: peer.hmac_secret,
             decrypt_key: None,
             decrypt_key_pass: None,
             additional_decrypt_keys: &[],
@@ -552,28 +536,27 @@ fn validate_context(
     authentication: MessageAuthentication,
     signed_destination: SignedMessageDestination,
 ) -> Result<(), SamlError> {
-    if let Some(expected) = opts.from_issuer.entity_id() {
-        let (issuer, element) = match parser_type {
-            ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
-            ParserType::SamlRequest => (fields::ISSUER, "AuthnRequest"),
-            ParserType::LogoutRequest => (fields::ISSUER, "LogoutRequest"),
-            ParserType::LogoutResponse => (fields::ISSUER, "LogoutResponse"),
-            ParserType::ManageNameIdRequest => (fields::ISSUER, "ManageNameIDRequest"),
-            ParserType::ManageNameIdResponse => (fields::ISSUER, "ManageNameIDResponse"),
-        };
-        let actual = response_issuer::sole_issuer(extracted, issuer, element)?;
-        if actual != Some(expected) {
-            if parser_type == ParserType::SamlResponse
-                && actual.is_none()
-                && first_login_assertion_xml(saml_content, opts.xml_limits)?.is_none()
-            {
-                return Err(SamlError::AssertionMissing);
-            }
-            return Err(SamlError::issuer_mismatch(expected, actual));
+    let expected = opts.from_issuer.as_str();
+    let (issuer, element) = match parser_type {
+        ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
+        ParserType::SamlRequest => (fields::ISSUER, "AuthnRequest"),
+        ParserType::LogoutRequest => (fields::ISSUER, "LogoutRequest"),
+        ParserType::LogoutResponse => (fields::ISSUER, "LogoutResponse"),
+        ParserType::ManageNameIdRequest => (fields::ISSUER, "ManageNameIDRequest"),
+        ParserType::ManageNameIdResponse => (fields::ISSUER, "ManageNameIDResponse"),
+    };
+    let actual = response_issuer::sole_issuer(extracted, issuer, element)?;
+    if actual != Some(expected) {
+        if parser_type == ParserType::SamlResponse
+            && actual.is_none()
+            && first_login_assertion_xml(saml_content, opts.xml_limits)?.is_none()
+        {
+            return Err(SamlError::AssertionMissing);
         }
-        if parser_type == ParserType::SamlResponse {
-            response_issuer::validate_response_issuer(expected, saml_content, opts.xml_limits)?;
-        }
+        return Err(SamlError::issuer_mismatch(expected, actual));
+    }
+    if parser_type == ParserType::SamlResponse {
+        response_issuer::validate_response_issuer(expected, saml_content, opts.xml_limits)?;
     }
     validate_in_response_to(
         extracted.get_str(fields::response::IN_RESPONSE_TO),

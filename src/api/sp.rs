@@ -5,7 +5,7 @@ use crate::config::{EntityId, IdpDescriptor, SpConfig};
 use crate::constants::Binding;
 use crate::error::IdpResolutionReason;
 use crate::flow::{
-    issuer_for_idp_resolution, FlowResultWithSignatureEvidence, HttpRequest, ReceivedMessage,
+    issuer_for_idp_resolution, FlowResultWithSignatureEvidence, HttpRequest, Peer, ReceivedMessage,
     SignedMessageDestination,
 };
 use crate::model::{
@@ -587,7 +587,7 @@ impl ServiceProvider {
                 Some(&issuer),
             ));
         }
-        let peer_idp = idp_engine_at(idp, validation.now())?;
+        let peer_idp = Peer::from_idp(idp, validation.now())?;
         let binding = SsoResponseBinding::Post;
         let expected_recipient = self.unsolicited_recipient(binding, &validation)?;
         let session = self.validate_unsolicited_response(
@@ -652,7 +652,7 @@ impl ServiceProvider {
         ensure_entity_id(pending.idp_entity_id(), idp.entity_id())?;
         ensure_sso_response_binding(input.binding(), pending.acs().binding())?;
         let relay_state = relay_state_from_input(&input)?;
-        let peer_idp = idp_engine_at(idp, validation.now())?;
+        let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.solicited_recipient(pending.acs(), validation)?;
         let parse = ResponseParseInput::try_new(idp, input, self.engine().setting.xml_limits)?;
         let parsed = self.engine().parse_login_response_with_request_id_at(
@@ -680,7 +680,7 @@ impl ServiceProvider {
     ) -> Result<SsoSession, SamlError> {
         let relay_state = relay_state_from_input(&input)?;
         let binding = SsoResponseBinding::try_from(input.binding())?;
-        let peer_idp = idp_engine_at(idp, validation.now())?;
+        let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.unsolicited_recipient(binding, validation)?;
         let parse = ResponseParseInput::try_new(idp, input, self.engine().setting.xml_limits)?;
         self.validate_unsolicited_response(
@@ -728,7 +728,7 @@ impl ServiceProvider {
 
     fn validate_unsolicited_response(
         &self,
-        peer_idp: &crate::idp::Engine,
+        peer_idp: Peer<'_>,
         received: ReceivedMessage<'_>,
         options: LoginResponseParseOptions<'_>,
         binding: SsoResponseBinding,

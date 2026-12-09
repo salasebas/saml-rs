@@ -9,11 +9,11 @@ use saml_rs::constants::{namespace, transform_algorithm};
 use saml_rs::crypto::keys::read_private_key;
 use saml_rs::crypto::{sign_saml_xml, verify_signature};
 use saml_rs::error::SignatureVerificationReason;
-use saml_rs::flow::{ExpectedIssuer, FlowOptions, HttpRequest, SignatureCheck};
-use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
+use saml_rs::flow::{FlowOptions, HttpRequest, SignatureCheck};
+use saml_rs::tests::engine::{flow, test_flow_options};
 use saml_rs::util::normalize_cert_string;
 use saml_rs::xml::{extract, fields, ExtractorField};
-use saml_rs::{constants::Binding, constants::ParserType, SamlError};
+use saml_rs::{constants::Binding, constants::ParserType, EntityId, SamlError};
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
@@ -107,11 +107,11 @@ fn xsw_authn_request_reference_must_cover_consumed_root() -> Result<(), Box<dyn 
     let encoded = STANDARD.encode(signed.as_bytes());
     let request = HttpRequest::post(vec![("SAMLRequest".into(), encoded)]);
     let certs = [CERT.to_string()];
+    let sp = EntityId::try_new("https://sp.example.com/metadata")?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        from_issuer: ExpectedIssuer::Peer("https://sp.example.com/metadata"),
         signing_certs: &certs,
-        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlRequest)
+        ..test_flow_options(Binding::Post, ParserType::SamlRequest, &sp)
     };
     match flow(&options, &request) {
         Err(SamlError::SignedReferenceMismatch) => Ok(()),
