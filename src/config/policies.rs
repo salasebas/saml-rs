@@ -87,7 +87,8 @@ pub enum ResponseSignaturePolicy {
 ///
 /// On an inbound SSO response, the service provider verifies every signature on the
 /// `Response` and its assertions, including decrypted assertions, under every
-/// profile. HTTP-POST-SimpleSign also requires the detached signature to verify.
+/// profile. An HTTP-POST-SimpleSign detached signature, when present, must
+/// also verify.
 ///
 /// [`SpValidationPolicy::default`] and [`IdpValidationPolicy::default`]
 /// select [`Self::ExcludeWeakAlgorithms`]. [`Self::StrictRsaSha2`] is

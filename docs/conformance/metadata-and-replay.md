@@ -278,7 +278,7 @@ signature, issuer, correlation, destination, and time checks still run.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Require a caller-owned cache for every HTTP-POST SSO acceptance. A duplicate bearer assertion `ID` or a storage failure prevents acceptance | Mandatory | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
+| Require a caller-owned cache for every HTTP-POST SSO acceptance, including an HTTP-POST-SimpleSign `Response` without `Signature`, which is processed as HTTP-POST. A duplicate bearer assertion `ID` or a storage failure prevents acceptance | Mandatory | Profiles §4.1.4.5, CS-01 §2.10 | `ReplayPolicy::RequireCache` |
 | For HTTP-POST, retain each bearer assertion `ID` through its `SubjectConfirmationData@NotOnOrAfter` validity window, including allowed skew | Mandatory | Profiles §4.1.4.3, §4.1.4.5, E26, E92 | `SamlValidationContext::with_clock_skew` |
 | Treat `OneTimeUse` as always valid | Mandatory | Core §2.5.1.5 | Always |
 | Report whether the consumed assertion carries `OneTimeUse` | Optional | Core §2.5.1.5 | `SsoSession::is_one_time_use` |
@@ -417,7 +417,7 @@ Code: `src/model/sso.rs`, `src/assertion_acceptance.rs`
 | --- | --- | --- | --- |
 | For each direct assertion, use its latest UTC bearer deadline. Ignore an unparseable deadline if another parses. Storage fails when the selected assertion has bearer deadlines and none of them parses. Another assertion with no bearer deadline that parses, or whose latest one has passed, takes the selected assertion's deadline | It keeps the identifier at least as long as the confirmation that satisfied the checks. | Profiles §4.1.4.3 | Always |
 | Also store the `Response` `ID` until the earliest of `Conditions@NotOnOrAfter`, the bearer confirmation, and each `SessionNotOnOrAfter`, plus skew | The response follows the [protocol message ID rule](#protocol-message-ids), and the response is not accepted after that deadline. | — | `ReplayPolicy::RequireCache` |
-| Store bearer assertion `ID`s for HTTP-POST-SimpleSign or HTTP-Artifact when a cache is supplied | Profiles §4.1.4.5 states the duty for HTTP POST only, and Security considerations §7.1.1.4 defers replay countermeasures to the binding. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
+| Store bearer assertion `ID`s for HTTP-POST-SimpleSign with `Signature` or HTTP-Artifact when a cache is supplied | Profiles §4.1.4.5 states the duty for HTTP POST only, and Security considerations §7.1.1.4 defers replay countermeasures to the binding. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
 
 <a id="protocol-message-ids"></a>
 

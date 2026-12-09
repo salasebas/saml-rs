@@ -1437,33 +1437,53 @@ fn typed_http_post_preserves_distinct_response_and_assertion_signature_evidence(
 }
 
 #[test]
-fn typed_required_response_signature_rejects_assertion_only_post(
+fn typed_required_response_signature_rejects_assertion_only_post_and_simplesign(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(response_signature_required_sp_config()?);
     let idp = IdentityProvider::new(idp_config()?);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
-    let received = idp.receive_sso(
-        &sp_descriptor,
-        Inbound::post(post_fields(&started.outbound)?),
-        validation(),
-    )?;
-    let response = idp.respond_sso(
-        &sp_descriptor,
-        &received,
-        SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post(),
-    )?;
+    for binding in [SsoResponseBinding::Post, SsoResponseBinding::SimpleSign] {
+        let (start, respond) = if binding == SsoResponseBinding::SimpleSign {
+            (
+                StartSso::post().response_binding(binding),
+                RespondSso::simple_sign(),
+            )
+        } else {
+            (StartSso::post(), RespondSso::post())
+        };
+        let started = sp.start_sso(&idp_descriptor, start)?;
+        let received = idp.receive_sso(
+            &sp_descriptor,
+            Inbound::post(post_fields(&started.outbound)?),
+            validation(),
+        )?;
+        let response = idp.respond_sso(
+            &sp_descriptor,
+            &received,
+            SsoAssertion::new(principal(), SystemTime::now()),
+            respond,
+        )?;
+        let without_detached_signature = post_fields(&response)?
+            .into_iter()
+            .filter(|field| !matches!(field.name(), "SigAlg" | "Signature"))
+            .collect();
+        let input = if binding == SsoResponseBinding::SimpleSign {
+            Inbound::simple_sign(without_detached_signature)
+        } else {
+            Inbound::post(without_detached_signature)
+        };
 
-    match sp.finish_sso(
-        &idp_descriptor,
-        &started.pending,
-        Inbound::post(post_fields(&response)?),
-        validation(),
-    ) {
-        Err(SamlError::SignedReferenceMismatch) => Ok(()),
-        other => Err(format!("expected SignedReferenceMismatch, got {other:?}").into()),
+        match sp.finish_sso(&idp_descriptor, &started.pending, input, validation()) {
+            Err(SamlError::SignedReferenceMismatch) => {}
+            other => {
+                return Err(format!(
+                    "expected SignedReferenceMismatch over {binding:?}, got {other:?}"
+                )
+                .into());
+            }
+        }
     }
+    Ok(())
 }
 
 #[test]
@@ -2692,31 +2712,91 @@ fn typed_finish_sso_verifies_a_simplesign_error_without_a_detached_signature_as_
 }
 
 #[test]
-fn typed_finish_sso_requires_the_detached_signature_on_a_simplesign_success(
+fn typed_finish_sso_verifies_a_simplesign_success_without_a_detached_signature_as_http_post(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = start_receive_respond_with(
         StartSso::post().response_binding(SsoResponseBinding::SimpleSign),
         SsoAssertion::new(principal(), SystemTime::now()),
         RespondSso::simple_sign(),
     )?;
+    let assertion_signed = response_xml_from_fields(&exchange.response_fields)?;
+    let unsigned = strip_embedded_signatures(&assertion_signed)?;
+    let response_signed_only = sign_saml_xml(
+        &unsigned,
+        true,
+        &read_private_key(PRIVKEY, None)?,
+        CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )?;
 
     for removed in [&["Signature"][..], &["Signature", "SigAlg"]] {
-        let fields = exchange
+        let fields: Vec<FormField> = exchange
             .response_fields
             .iter()
             .filter(|field| !removed.contains(&field.name()))
             .cloned()
             .collect();
-        match exchange.sp.finish_sso(
-            &exchange.idp_descriptor,
-            &exchange.pending,
-            Inbound::simple_sign(fields),
-            validation(),
-        ) {
+        let finish_with = |xml: &str,
+                           validation: SamlValidationContext<'_>|
+         -> Result<_, Box<dyn std::error::Error>> {
+            Ok(exchange.sp.finish_sso(
+                &exchange.idp_descriptor,
+                &exchange.pending,
+                Inbound::simple_sign(response_fields_with_xml(fields.clone(), xml)?),
+                validation,
+            ))
+        };
+        let finish = |xml: &str| finish_with(xml, validation());
+
+        match finish(&assertion_signed)? {
+            Err(SamlError::ReplayCacheRequired) => {}
+            other => {
+                return Err(format!(
+                    "expected ReplayCacheRequired without {removed:?}, got {other:?}"
+                )
+                .into());
+            }
+        }
+        let mut cache = RecordingReplayCache::default();
+        let session = finish_with(&assertion_signed, validation_with_cache(&mut cache))?
+            .map_err(|error| format!("expected a session without {removed:?}, got {error:?}"))?;
+        assert_eq!(
+            session.name_id().map(NameId::value),
+            Some("alice@example.com")
+        );
+        assert_eq!(session.binding_signature_algorithm_uri(), None);
+
+        match finish(&corrupt_signature_value(&assertion_signed)?)? {
+            Err(SamlError::SignatureVerification { reason }) => {
+                assert_eq!(
+                    reason,
+                    SignatureVerificationReason::XmlSignature,
+                    "{removed:?}"
+                );
+            }
+            other => {
+                return Err(format!(
+                    "expected SignatureVerification without {removed:?}, got {other:?}"
+                )
+                .into());
+            }
+        }
+        match finish(&unsigned)? {
             Err(SamlError::SignatureMissing) => {}
             other => {
                 return Err(format!(
                     "expected SignatureMissing without {removed:?}, got {other:?}"
+                )
+                .into());
+            }
+        }
+        match finish(&response_signed_only)? {
+            Err(SamlError::AssertionSignatureRequired) => {}
+            other => {
+                return Err(format!(
+                    "expected AssertionSignatureRequired without {removed:?}, got {other:?}"
                 )
                 .into());
             }

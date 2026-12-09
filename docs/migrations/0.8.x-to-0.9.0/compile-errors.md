@@ -280,7 +280,7 @@ Two other variants were still returned:
 returns `SignatureVerification` with `SignatureVerificationReason::XmlSignature`.
 A SimpleSign input with `Signature` and without `SigAlg` returns
 `MissingBindingParameter { name: "SigAlg" }`. A SimpleSign input with neither
-field is unsigned, as
+field carries no SimpleSign signature and is processed as HTTP-POST, as
 [Handle unsigned HTTP-POST-SimpleSign messages](unsigned-simplesign.md)
 describes.
 

@@ -32,6 +32,9 @@ mod malformed_requests;
 #[path = "typed_slo/signature_denied.rs"]
 mod signature_denied;
 
+#[path = "typed_slo/simplesign_xml_signature.rs"]
+mod simplesign_xml_signature;
+
 #[path = "typed_slo/expired_requests.rs"]
 mod expired_requests;
 

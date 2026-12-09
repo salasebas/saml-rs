@@ -6,8 +6,11 @@ If a peer previously sent unsigned messages, configure it to sign both
 logout requests and responses before upgrading. Configure the peer descriptor
 with the verification credential for that signature.
 With a crypto provider, an otherwise valid unsigned POST or Redirect
-message returns `SamlError::SignatureMissing`. A SimpleSign form also
-requires the detached signature controls.
+message returns `SamlError::SignatureMissing`. A SimpleSign form needs its
+`Signature` and `SigAlg` fields, or an XML signature when it has no
+`Signature` field, as
+[Handle unsigned HTTP-POST-SimpleSign messages](unsigned-simplesign.md)
+describes.
 
 Remove the `logout` field assignments from `SpValidationPolicy` and
 `IdpValidationPolicy` and remove imports of `LogoutPolicy` and
