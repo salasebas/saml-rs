@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # Usage: scripts/check [quick]
 #
-# Runs the commands of the required jobs in .github/workflows/ci.yml and stops
-# at the first one that fails. The commands run by kind instead of by job, so
-# that a lint or build error in any feature set stops the run before the tests
-# start. The first build uses --locked, so that a Cargo.lock that does not
-# match Cargo.toml stops the run as it does in CI. `quick` runs only the
-# format check, Clippy for each feature set, and the tests on the default
-# features. The pre-push hook in lefthook.yml runs `quick`.
+# Runs scripts/check-repo-rules and the commands of the required jobs in
+# .github/workflows/ci.yml, and stops at the first one that fails. The commands
+# run by kind instead of by job, so that a lint or build error in any feature
+# set stops the run before the tests start. The first build uses --locked, so
+# that a Cargo.lock that does not match Cargo.toml stops the run as it does in
+# CI. `quick` runs only the repository rules, the format check, Clippy for each
+# feature set, and the tests on the default features. The pre-push hook in
+# lefthook.yml runs `quick`.
 #
 # Three required jobs are left out. CONTRIBUTING.md says how to run them:
 # - the crypto-fips provider, which builds only on Linux;
 # - MSRV, which needs the toolchain that rust-version names and rewrites
 #   Cargo.lock;
-# - Semver, which needs cargo-semver-checks and the published crate.
+# - Semver, which needs cargo-semver-checks.
 #
 # When a command changes in ci.yml, change it here.
 set -euo pipefail
@@ -44,6 +45,7 @@ doc() {
   run env RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc "$@"
 }
 
+run scripts/check-repo-rules origin/main
 run cargo fmt --all --check
 for features in "${providers[@]}"; do
   run cargo clippy --workspace --locked --all-targets --no-default-features --features "$features" -- -D warnings
