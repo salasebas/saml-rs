@@ -12,8 +12,7 @@ coverage:
       default:
         target: 90%
 
-comment:
-  layout: "condensed_header, components, condensed_files, condensed_footer"
+comment: false
 
 component_management:
   individual_components:
