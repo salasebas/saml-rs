@@ -128,7 +128,12 @@ pub(super) fn ensure_relay_state(
     expected: Option<&RelayState>,
     actual: Option<&RelayState>,
 ) -> Result<(), SamlError> {
-    if expected.is_none() || expected == actual {
+    let returned = match (expected, actual) {
+        (None, _) => true,
+        (Some(expected), None) => expected.as_str().is_empty(),
+        (Some(expected), Some(actual)) => expected == actual,
+    };
+    if returned {
         return Ok(());
     }
     Err(SamlError::RelayStateMismatch {

@@ -18,9 +18,11 @@ pub const MAX_RECEIVED_RELAY_STATE_BYTES: usize = 4096;
 /// A `relay_state` setter takes a `RelayState`, and a `relay_state` getter
 /// returns `Option<&RelayState>`. `None` is a message without a `RelayState`
 /// parameter, and an empty value is a `RelayState` parameter sent with no
-/// value. The two stay distinct when a value is compared or returned to its
-/// sender. A request without a setter call carries no RelayState. A
-/// response always carries the RelayState its request carried.
+/// value. A request without a setter call carries no RelayState. A response
+/// always carries the RelayState its request carried, an empty one included.
+/// A finish operation requires the response to return the RelayState its
+/// request carried, and accepts a response without one when that value was
+/// empty.
 ///
 /// A value built with [`Self::try_new`] is at most [`MAX_RELAY_STATE_BYTES`].
 /// A value received from a peer is at most [`MAX_RECEIVED_RELAY_STATE_BYTES`].
@@ -54,7 +56,8 @@ pub struct RelayState(String);
 impl RelayState {
     /// Wrap a RelayState value this side sends.
     ///
-    /// An empty value sends the `RelayState` parameter with no value.
+    /// An empty value sends the `RelayState` parameter with no value. Many
+    /// responders return no `RelayState` for it.
     ///
     /// # Errors
     ///

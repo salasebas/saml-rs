@@ -448,7 +448,7 @@ Code: `src/api/name_id_management/redirect.rs`, `src/name_id_management/redirect
 | Reject an unsigned response | The Redirect signature authenticates the peer and protects the message across the browser redirect. | Profiles §4.5.3.2, §4.5.4.2 | Always. An HMAC signature uses the secret from `with_hmac_secret` on the peer descriptor |
 | Require the response to come from the peer the request went to | Another peer must not complete the pending transaction. | Profiles §4.5.4.2 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The signature verified with the peer descriptor's keys attributes the response, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.2 | Always |
-| Require the `RelayState` the request carried, and accept any when it carried none | Bindings §3.4.3 binds the responder, and another transaction's state must not complete this one. | Bindings §3.4.3 | Always |
+| Require the `RelayState` the request carried, accept none in place of an empty one, and accept any when the request carried none | Bindings §3.4.3 binds the responder, and another transaction's state must not complete this one. An empty value carries no state, and OpenSAML 5.3.0 and PySAML2 7.5.5 return none for it. | Bindings §3.4.3 | Always |
 | Reject a repeated `Success` response `ID`. A response with another status is not stored, as the [protocol message ID rule](metadata-and-replay.md#protocol-message-ids) states | Name identifier management requires no identifier cache, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache`, `SamlValidationContext::with_replay_retention` |
 
 ### Identity provider and service provider: `EncryptedID` and `NewEncryptedID`

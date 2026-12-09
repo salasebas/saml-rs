@@ -584,7 +584,8 @@ impl LogoutCompleted {
 
     /// RelayState received with the LogoutResponse.
     ///
-    /// When the request carried RelayState, this is the same value. When it
+    /// When the request carried RelayState, this is the same value, or `None`
+    /// when that value was empty and the responder returned none. When it
     /// carried none, this is whatever the responder supplied, which the caller
     /// interprets by prior agreement.
     pub fn relay_state(&self) -> Option<&RelayState> {
