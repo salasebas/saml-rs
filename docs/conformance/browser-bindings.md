@@ -196,7 +196,7 @@ Code: `src/model/relay.rs`, `src/browser/outbound.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Return a received `RelayState` longer than 80 bytes unchanged | The exact-return rule keeps working for a requester that exceeded the 80-byte limit, which binds only the entity that creates the value. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
+| Return a received `RelayState` longer than 80 bytes unchanged | The exact-return rule keeps working for a requester that exceeded the 80-byte limit, which binds only the entity that creates the value. | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | Always |
 
 <a id="redirect-endpoint-query-policies"></a>
 
@@ -220,7 +220,7 @@ Code: `src/binding/encoding.rs`, `src/binding/parameters.rs`, `src/model/relay.r
 | Accept a received base64 value without its final `=` padding | A value from an encoder that drops the padding still decodes, as it does in OpenSAML 5.2.3. | RFC 2045 §6.8 | Always |
 | Reject incomplete padding, a last character whose unused bits are not zero, and any other character outside the base64 alphabet, U+000B and non-ASCII whitespace included | No RFC 2045 encoder writes such a value, so refusing it keeps a value altered in transit from being read, as RFC 2045 §6.8 permits. | RFC 2045 §6.8 | Always |
 | Reject a received `RelayState` longer than `MAX_RECEIVED_RELAY_STATE_BYTES`, 4096 bytes | The bound limits the memory that an unauthenticated value can use and still admits a value over the 80-byte limit, which binds only the creator. | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | Always |
-| Reject a second `RelayState`, matched by its decoded name | saml-rs compares, reports, or returns one value, and a caller's framework could read the other one. | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | Always |
+| Reject a second `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` among the parameters the operation reads, matched by its decoded name | saml-rs reads, verifies, or returns one value, and a caller's framework could read the other one. | Bindings §3.4.3, §3.4.4, §3.4.4.1, §3.5.3, §3.5.4, §3.6.3, CS-01 §2.3, §2.4 | Always |
 | Reject a received message that also carries the message field of the other kind, such as `SAMLResponse` next to `SAMLRequest` | A typed operation reads one message kind, and with both fields the application and saml-rs could read different messages. | Bindings §3.4.4.1, §3.5.4, CS-01 §2.4 | Always |
 
 <a id="received-query-policies"></a>
@@ -240,7 +240,7 @@ Code: `src/browser/input.rs`, `src/flow.rs`, `src/binding/deflate.rs`, `src/conf
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject a repeated `SAMLEncoding`, or one that names another encoding, an empty value included | saml-rs implements only DEFLATE, and inflating another encoding would misread the message. | Bindings §3.4.4 | Always |
+| Reject a `SAMLEncoding` that names another encoding, an empty value included | saml-rs implements only DEFLATE, and inflating another encoding would misread the message. | Bindings §3.4.4 | Always |
 | Stop decoding when the base64-decoded or the inflated message exceeds the smaller of `XmlPolicy::redirect_inflate_max_bytes`, 1 MiB by default, and `XmlLimits::max_bytes` | The bound limits the memory and work that an unauthenticated message can cost. | Bindings §3.4.4.1 | `XmlPolicy::redirect_inflate_max_bytes`, `XmlLimits::max_bytes` |
 | Reject a query that carries only one of `SigAlg` and `Signature` | Either parameter shows that the sender signed the message, so reading it as unsigned would hide a removed or broken signature. | Bindings §3.4.4.1 | Always |
 
