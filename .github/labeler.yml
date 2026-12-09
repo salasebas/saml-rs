@@ -45,7 +45,12 @@ area:flow:
 area:logout:
   - changed-files:
       - any-glob-to-any-file:
+          - "src/api/slo.rs"
           - "src/logout/**"
+          - "src/model/logout.rs"
+          - "src/model/outstanding_logout.rs"
+          - "src/xml/profile/outbound_logout*.rs"
+          - "src/xml/profile/outbound_logout/**"
 
 area:aliases:
   - changed-files:
@@ -63,8 +68,8 @@ rust:
 tests:
   - changed-files:
       - any-glob-to-any-file:
-          - "tests/**"
-          - "src/tests/**"
+          - "**/tests/**"
+          - "**/tests.rs"
 
 fixtures:
   - changed-files:
@@ -84,7 +89,9 @@ documentation:
   - changed-files:
       - any-glob-to-any-file:
           - "**/*.md"
+          - "docs/**"
           - "site/**"
+          - "vercel.json"
 
 release:
   - changed-files:
@@ -100,13 +107,18 @@ dependencies:
           - "Cargo.lock"
           - "**/Cargo.toml"
           - ".github/dependabot.yml"
+          - "site/package.json"
+          - "site/pnpm-lock.yaml"
 
 ci:
   - changed-files:
       - any-glob-to-any-file:
           - ".github/**"
+          - ".cargo/**"
+          - "codecov.yml"
           - "deny.toml"
           - "lefthook.yml"
           - "rust-toolchain.toml"
           - "rustfmt.toml"
           - "clippy.toml"
+          - "scripts/**"
