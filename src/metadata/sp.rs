@@ -152,19 +152,12 @@ impl SpMetadata {
         &self,
         binding: Binding,
     ) -> Option<AcsMetadataEndpoint> {
-        self.default_assertion_consumer_service_endpoint(|candidate| candidate == binding)
-    }
-
-    pub(crate) fn default_assertion_consumer_service_endpoint(
-        &self,
-        usable: impl Fn(Binding) -> bool,
-    ) -> Option<AcsMetadataEndpoint> {
         self.assertion_consumer_service_roles
             .iter()
             .enumerate()
             .find_map(|(role, services)| {
                 let endpoints = role_endpoints(role, services)
-                    .filter(|endpoint| usable(endpoint.binding))
+                    .filter(|endpoint| endpoint.binding == binding)
                     .collect();
                 select_indexed_default(endpoints)
             })
@@ -451,8 +444,7 @@ mod tests {
         ))?;
         assert_eq!(
             blank_binding
-                .default_assertion_consumer_service_endpoint(|_| true)
-                .map(|endpoint| endpoint.location)
+                .assertion_consumer_location(Binding::Post)
                 .as_deref(),
             Some("https://sp.example.com/second")
         );

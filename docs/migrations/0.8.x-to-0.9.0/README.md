@@ -71,6 +71,7 @@ Check the topics that affect your integration.
 - [Handle SSO responses with alternative assertions and confirmations](bearer-alternatives.md)
 - [Read requested formats without surrounding whitespace](requested-format-whitespace.md)
 - [Select assertion consumer services within one SP role](acs-index-per-role.md)
+- [Answer at the default ACS of the selected binding](default-acs-binding.md)
 - [Send logout status messages with visible text](logout-status-message.md)
 - [Encrypt for a usable key and write its certificate](outbound-encryption-keys.md)
 - [Handle SSO sessions without a NameID](sso-without-name-id.md)

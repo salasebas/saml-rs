@@ -57,8 +57,8 @@ at the default assertion consumer service of the service provider metadata:
   `VersionMismatch` or, unsigned when a signature is required, as
   `Unsigned`.
 
-Pass `RespondSso` options with the binding of that default. Another binding
-returns an error.
+The response goes to the default for the binding that `RespondSso` selects.
+A binding that the SP metadata does not publish returns an error.
 
 These requests still return an error and no refusal:
 

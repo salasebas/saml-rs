@@ -1045,18 +1045,16 @@ fn a_pending_artifact_login_survives_a_snapshot() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn an_unsolicited_artifact_is_not_sent_when_the_default_consumer_has_another_binding(
+fn an_unsolicited_artifact_goes_to_the_artifact_consumer_when_the_default_consumer_has_another_binding(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
-    assert!(matches!(
-        parties.idp.initiate_sso_artifact(
-            &parties.sp_metadata,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::artifact(ArtifactDelivery::redirect(0)),
-            &mut IssuedArtifacts::expire_after(ARTIFACT_LIFETIME)
-        ),
-        Err(SamlError::Invalid(_))
-    ));
+    let response = parties.idp.initiate_sso_artifact(
+        &parties.sp_metadata,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::artifact(ArtifactDelivery::post_form(0)),
+        &mut IssuedArtifacts::expire_after(ARTIFACT_LIFETIME),
+    )?;
+    assert_eq!(response.post_form()?.action().as_str(), SP_ACS_ARTIFACT);
     Ok(())
 }
 

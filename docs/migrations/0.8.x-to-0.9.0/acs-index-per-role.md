@@ -15,9 +15,12 @@ role won over the default of an earlier role. E37 in SAML V2.0 Approved
 Errata 05 defines the default within one role.
 
 `SpDescriptor::assertion_consumer_location` and
-`metadata::SpMetadata::assertion_consumer_location` use the same rule. A
-request with no `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`,
-or `ProtocolBinding` still goes to the default of the first SAML 2.0 SP role.
+`metadata::SpMetadata::assertion_consumer_location` use the same rule. So do
+an unsolicited response and a request with no `AssertionConsumerServiceURL`,
+`AssertionConsumerServiceIndex`, or `ProtocolBinding`, for the response binding
+you select, as
+[Answer at the default ACS of the selected binding](default-acs-binding.md)
+describes.
 
 If a service provider expects responses at the `isDefault="true"` endpoint of
 a later role, ask it to mark that endpoint as the default in its first role.

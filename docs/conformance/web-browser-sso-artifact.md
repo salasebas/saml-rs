@@ -62,7 +62,7 @@ Code: `src/api/idp.rs`, `src/api/response_acs.rs`, `src/artifact.rs`, `src/brows
 | Put the artifact in a `SAMLart` field, and a present `RelayState` in a `RelayState` field, of one form whose action is the assertion consumer | Mandatory | Bindings §3.6.3.3 | `ArtifactDelivery::post_form` |
 | Send a `RelayState` the identity provider chooses when the request carried none, a refused request included, or with an unsolicited response | Optional | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | `RespondSso::relay_state` |
 | Honor a requested binding and assertion consumer when possible, and verify that the consumer belongs to the service provider | Mandatory | Profiles §4.1.3.5, §4.1.4.1 | Always |
-| Deliver an unsolicited artifact to the default assertion consumer | Recommended | Profiles §4.1.5 | Always |
+| Deliver an unsolicited artifact to the default HTTP-Artifact assertion consumer | Recommended | Profiles §4.1.5 | Always |
 | Sign the assertions or the `Response` | Optional | Profiles §4.1.3.5, E93 | Always |
 | Sign the `Response` when an `EncryptedAssertion` uses a CBC algorithm | Recommended | Profiles §4.1.3.5, E93 | `RespondSso::allow_unsigned_encrypted_cbc` |
 | Support error delivery by artifact when the user agent remains available and an acceptable response location exists | Recommended | Profiles §4.1.3.5, E85 | `SsoOutcome::Failure`, `respond_sso_refusal_artifact` |
@@ -120,7 +120,6 @@ Code: `src/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/idp.r
 | Reject a delivery whose index does not name a SOAP `ArtifactResolutionService` in the local metadata, and store nothing | SOAP is the only synchronous resolution binding the crate implements, so an artifact for another endpoint could not be resolved. | Bindings §3.6.4 | `ArtifactDelivery::redirect`, `ArtifactDelivery::post_form` |
 | Reject an explicit `RespondSso::relay_state` whenever the request supplied a `RelayState` | The response must carry the received value exactly, so the crate copies it, and refusing every explicit value reports the misuse even when a test request carries the same value. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 | Require the selected consumer to appear in the service provider metadata | The identity provider uses the service provider metadata to establish endpoint ownership. | Profiles §4.1.3.5, §4.1.4.1 | Always |
-| Reject an unsolicited artifact when the default assertion consumer does not use HTTP-Artifact | Another consumer would depart from the recommended default, and `initiate_sso` serves a default that uses another binding. | Profiles §4.1.5 | Always |
 | For `Success`, sign the assertion when the SP metadata sets `WantAssertionsSigned`, and sign the `Response` otherwise. For an error, sign the `Response` | A service provider that requires an XML signature, as this crate's does, rejects an unsigned response, and an error has no assertion to sign. | Profiles §4.1.3.5 | `RespondSso::sign_response` also signs a `Success` `Response` |
 | Write the assertion consumer URL in `Destination` | E59 leaves the value unspecified for the dereferenced message, and the URL the artifact was delivered to is the one a receiver that compares a present `Destination` can match. | Core §3.2.2, Bindings §3.6.5.2, E59 | Always |
 

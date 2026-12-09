@@ -299,10 +299,11 @@ impl IdentityProvider {
     ///
     /// Returns the error that [`Self::respond_sso`] returns for an assertion
     /// when the request issuer does not match `sp`, the SP metadata has
-    /// expired or publishes the request's ACS index twice, or `binding` is not
-    /// the binding of the published ACS that the request selects, or of the
-    /// metadata default ACS when it selects none. When you support more than
-    /// one response binding, try the next one on such an error.
+    /// expired or publishes the request's ACS index twice, `binding` is not
+    /// the binding of the published ACS that the request selects, or the SP
+    /// metadata publishes no ACS with `binding` when the request selects none.
+    /// When you support more than one response binding, try the next one on
+    /// such an error.
     ///
     /// # Examples
     ///
@@ -358,13 +359,13 @@ impl IdentityProvider {
     /// selects delivery and response signing. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
     /// A request without an ACS URL, ACS index, or `ProtocolBinding` is
-    /// answered at the SP metadata's default ACS for Web Browser SSO: the
-    /// `isDefault` choice among the HTTP-POST, HTTP-POST-SimpleSign, and
-    /// HTTP-Artifact endpoints of the first SAML 2.0 `SPSSODescriptor` that
-    /// publishes one. Endpoints of other bindings, such as PAOS, are skipped.
-    /// If the request names no ACS that current SP metadata publishes, an
-    /// error response uses the metadata default ACS if it supports the chosen
-    /// binding, and a success response fails. Such a request carries an ACS
+    /// answered at the SP metadata's default ACS for the binding that
+    /// `options` selects: the `isDefault` choice among the endpoints of that
+    /// binding in the first SAML 2.0 `SPSSODescriptor` that publishes one.
+    /// Endpoints of other bindings, and their `isDefault` marks, do not
+    /// change the choice. If the request names no ACS that current SP
+    /// metadata publishes, an error response uses that default ACS, and a
+    /// success response fails. Such a request carries an ACS
     /// index or `AssertionConsumerServiceURL` that the metadata does not
     /// publish with the request's `ProtocolBinding`, an ACS index whose
     /// service has another location than the request's
@@ -405,8 +406,8 @@ impl IdentityProvider {
     /// Returns [`SamlError`] when the request issuer does not match the SP
     /// descriptor, relay state is invalid, the request ACS selection conflicts
     /// with the response binding or SP metadata, required metadata or signing
-    /// keys are missing, the default ACS of a request without ACS or binding
-    /// selection uses a binding other than the chosen response binding, the
+    /// keys are missing, the SP metadata publishes no ACS with the chosen
+    /// response binding for a request without ACS or binding selection, the
     /// configured issuance expiration overflows the
     /// supported timestamp range, or response creation fails.
     /// Returns [`SamlError::Invalid`] when one SAML 2.0 `SPSSODescriptor`
@@ -499,8 +500,8 @@ impl IdentityProvider {
     /// `ProtocolBinding`, or `AssertionConsumerServiceIndex` cannot be read,
     /// and when its `Version` is later than `2.0`, also for
     /// [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned), the response
-    /// goes to the default assertion consumer service of the SP
-    /// metadata, whose binding must be the one `options` selects. So does the
+    /// goes to the SP metadata's default assertion consumer service for the
+    /// binding that `options` selects. So does the
     /// response to a request that names no ACS the SP metadata publishes, as
     /// [`Self::respond_sso`] describes.
     ///
@@ -561,8 +562,8 @@ impl IdentityProvider {
     /// read. Answer a request that [`Self::receive_sso`] returned with
     /// [`Self::respond_sso`], and one it refused with
     /// [`Self::respond_sso_refusal`]; both write the request `ID` as
-    /// `InResponseTo`. The response goes to the default ACS for Web Browser
-    /// SSO that [`Self::respond_sso`] describes.
+    /// `InResponseTo`. The response goes to the default ACS for the selected
+    /// binding that [`Self::respond_sso`] describes.
     ///
     /// # Errors
     ///
@@ -572,8 +573,8 @@ impl IdentityProvider {
     /// diagnostic contains characters XML 1.0 forbids or has no
     /// non-whitespace character. Returns
     /// [`SamlError`] when relay state is invalid, SP metadata cannot be
-    /// parsed, the metadata publishes no default ACS for Web Browser SSO or
-    /// one whose binding is not the selected response binding, a signing key is missing, the
+    /// parsed, the metadata publishes no ACS with the selected response
+    /// binding, a signing key is missing, the
     /// selected binding is unsupported, the configured issuance expiration
     /// overflows the supported timestamp range, or response creation fails.
     ///
