@@ -44,14 +44,18 @@ start other than your own, or your own when you can start no other, at
      bindings, the other message types. First look for fixes the issue does
      not name: the dependency's API around the flaw, and how the compared
      libraries solve it. Compare the fix the issue proposes with at least
-     one of them.
+     one of them. A change that makes the crate refuse, or turn off by
+     default, a feature that a Mandatory or Recommended requirement tells it
+     to support must also meet both conditions of **Depart from a
+     requirement** in `docs/standards-conformance.md`.
    - **No change:** no real case is verified, the case is not severe, or
      `bergshamra` or another dependency already handles it.
    - **Upstream:** the fix needs an XML-DSig, XML-Enc, or C14N behaviour
      that `bergshamra` lacks.
 
    A real case is one of these:
-   - a Mandatory rule that the crate does not meet;
+   - a Mandatory rule of a feature that the crate implements, which the
+     crate does not meet;
    - a deployment or product that sends the input or needs the behaviour,
      shown by its own code, documentation, or a captured message;
    - a deployment profile whose text requires the behaviour;
