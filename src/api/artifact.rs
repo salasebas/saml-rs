@@ -179,8 +179,9 @@ impl IdentityProvider {
 
     /// Initiate IdP-initiated SSO with an HTTP-Artifact.
     ///
-    /// The artifact goes to the service provider's default assertion
-    /// consumer, which must use HTTP-Artifact. `outcome` says what the
+    /// The artifact goes to the service provider's default HTTP-Artifact
+    /// assertion consumer, chosen as [`Self::respond_sso`] describes.
+    /// `outcome` says what the
     /// unsolicited response reports, as for [`Self::initiate_sso`].
     ///
     /// # Errors

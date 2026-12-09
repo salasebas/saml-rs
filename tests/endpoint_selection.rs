@@ -149,15 +149,13 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
         validation(),
     )?;
     assert_eq!(unspecified.message().protocol_binding(), None);
-    assert!(matches!(
-        idp.respond_sso(
-            &cross_binding_descriptor,
-            &unspecified,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::post()
-        ),
-        Err(SamlError::Invalid(_))
-    ));
+    let response = idp.respond_sso(
+        &cross_binding_descriptor,
+        &unspecified,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::post(),
+    )?;
+    assert_eq!(response.post_form()?.action().as_str(), FIRST_ACS);
     let response = idp.respond_sso(
         &cross_binding_descriptor,
         &unspecified,
@@ -165,14 +163,12 @@ fn default_assertion_consumer_service_is_selected_when_the_request_names_neither
         RespondSso::simple_sign(),
     )?;
     assert_eq!(response.post_form()?.action().as_str(), DEFAULT_ACS);
-    assert!(matches!(
-        idp.initiate_sso(
-            &cross_binding_descriptor,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::post()
-        ),
-        Err(SamlError::Invalid(_))
-    ));
+    let unsolicited = idp.initiate_sso(
+        &cross_binding_descriptor,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::post(),
+    )?;
+    assert_eq!(unsolicited.post_form()?.action().as_str(), FIRST_ACS);
     let unsolicited = idp.initiate_sso(
         &cross_binding_descriptor,
         SsoAssertion::new(principal(), SystemTime::now()),
@@ -433,7 +429,7 @@ fn a_stale_acs_index_allows_a_correlated_error_at_the_current_default(
             SsoOutcome::Failure(status.clone()),
             RespondSso::simple_sign(),
         ),
-        Err(SamlError::Invalid(_))
+        Err(SamlError::MissingMetadata(_))
     ));
     let options = RespondSso::post().status_message("The ACS index is no longer published.");
     let response = idp.respond_sso(
@@ -958,10 +954,9 @@ fn a_request_that_names_no_published_acs_gets_no_assertion_location_and_an_error
                 SsoOutcome::Failure(Status::requester()),
                 RespondSso::simple_sign(),
             ) {
-                Err(SamlError::Invalid(message)) => assert_eq!(
-                    message, "response binding conflicts with default AssertionConsumerService",
-                    "{selection}"
-                ),
+                Err(SamlError::MissingMetadata(element)) => {
+                    assert_eq!(element, "AssertionConsumerService", "{selection}");
+                }
                 other => return Err(format!("{selection}: sent {other:?}").into()),
             }
         }

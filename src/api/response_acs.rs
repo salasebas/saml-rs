@@ -99,11 +99,6 @@ pub(super) fn resolve_response_acs(
             });
     }
 
-    if protocol_binding.is_some() {
-        return metadata
-            .assertion_consumer_service_endpoint(Binding::from(binding))
-            .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()));
-    }
     default_response_acs(metadata, binding)
 }
 
@@ -163,15 +158,7 @@ fn default_response_acs(
     metadata: &SpMetadata,
     binding: SsoResponseBinding,
 ) -> Result<AcsMetadataEndpoint, SamlError> {
-    let endpoint = metadata
-        .default_assertion_consumer_service_endpoint(|candidate| {
-            SsoResponseBinding::try_from(candidate).is_ok()
-        })
-        .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
-    if endpoint.binding != Binding::from(binding) {
-        return Err(SamlError::Invalid(
-            "response binding conflicts with default AssertionConsumerService".into(),
-        ));
-    }
-    Ok(endpoint)
+    metadata
+        .assertion_consumer_service_endpoint(Binding::from(binding))
+        .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))
 }

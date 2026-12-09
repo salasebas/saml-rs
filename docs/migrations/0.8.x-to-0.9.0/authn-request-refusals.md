@@ -21,5 +21,5 @@ request ID as `InResponseTo`, and any received RelayState. If response creation 
 If an otherwise acceptable request names an ACS index that current SP metadata
 no longer contains, issuing success still returns `MissingMetadata`.
 To report the login failure, pass `SsoOutcome::Failure(Status::requester())`
-to your usual response method. The default ACS in current SP metadata must
-support the delivery binding.
+to your usual response method. Current SP metadata must publish an ACS with
+the delivery binding.
