@@ -201,6 +201,41 @@ A test that built a config with placeholder text, such as
 that does not load to make every decryption fail can set
 `XmlEncryptionPolicy::max_decryption_work` to zero instead.
 
+## Select a signature method of the signing key's family
+
+**Affects:** builds with a crypto provider feature that set a signing
+credential and an `AlgorithmPolicy::signature` that needs a key of another
+family, such as the default `RsaSha256` with an EC or Ed25519 key,
+`RsaSha1` with an EC key, or a `Custom` ECDSA URI with an RSA key.
+
+**Before:** `build()` succeeded. The first signed message, such as a signed
+AuthnRequest, a logout message, or any SSO response of an identity provider,
+returned `SamlError::Crypto` with the message `backend operation failed`.
+
+**Now:** `build()` returns `SamlError::Invalid` with a message such as
+`signing algorithm http://www.w3.org/2001/04/xmldsig-more#rsa-sha256 does
+not match the EC-P256 signing key`.
+
+An HMAC method signs with the HMAC secret, so `build()` does not compare the
+signing key with it. A method that the crypto provider does not recognize or
+does not sign with, such as a mistyped `Custom` URI or `RsaSha1` on
+`crypto-aws-lc`, still builds and fails at the first signed message.
+
+**Upgrade:** select a method of the signing key's family. For an EC key:
+
+```rust
+use saml_rs::{AlgorithmPolicy, SignatureAlgorithm};
+
+let mut algorithms = AlgorithmPolicy::default();
+algorithms.signature = SignatureAlgorithm::EcdsaSha256;
+```
+
+Pass the policy to `SpConfigBuilder::algorithms` or
+`IdpConfigBuilder::algorithms`. When you rotate the signing key to another
+family, change the method in the same deployment. If the entity never signs
+and sets the credential only to publish its certificate, pass the certificate
+to `Credentials::with_additional_signing_certificate` instead.
+
 ## Assign fields instead of writing a struct literal
 
 **Affects:** code that builds one of these structs with a struct literal,

@@ -299,11 +299,13 @@ impl SpConfigBuilder {
     /// - with a crypto provider, a key or certificate in the credentials does
     ///   not load, a key holds only a public key, or a key does not match its
     ///   certificate ([`SamlError::Crypto`]);
-    /// - `SignatureAlgorithm::EcdsaSha256`, `EcdsaSha384`, `EcdsaSha512`, or
-    ///   `Ed25519` does not match the configured signing key
-    ///   ([`SamlError::Invalid`]), or the `crypto-fips` build selects
-    ///   `SignatureAlgorithm::Ed25519` ([`SamlError::Unsupported`]). A
-    ///   `SignatureAlgorithm::Custom` URI is not checked;
+    /// - the selected `SignatureAlgorithm`, `Custom` included, needs a key of
+    ///   another family than the signing key, such as the default
+    ///   `RsaSha256` with an EC key ([`SamlError::Invalid`]). An HMAC method
+    ///   signs with the HMAC secret and is not compared. A URI that the crypto
+    ///   provider does not recognize is not compared either;
+    /// - the `crypto-fips` build selects `SignatureAlgorithm::Ed25519`
+    ///   ([`SamlError::Unsupported`]);
     /// - without a crypto provider, a certificate is empty or has malformed
     ///   base64 ([`SamlError::Invalid`] or [`SamlError::Base64`]);
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
@@ -649,11 +651,13 @@ impl IdpConfigBuilder {
     /// - with a crypto provider, a key or certificate in the credentials does
     ///   not load, a key holds only a public key, or a key does not match its
     ///   certificate ([`SamlError::Crypto`]);
-    /// - `SignatureAlgorithm::EcdsaSha256`, `EcdsaSha384`, `EcdsaSha512`, or
-    ///   `Ed25519` does not match the configured signing key
-    ///   ([`SamlError::Invalid`]), or the `crypto-fips` build selects
-    ///   `SignatureAlgorithm::Ed25519` ([`SamlError::Unsupported`]). A
-    ///   `SignatureAlgorithm::Custom` URI is not checked;
+    /// - the selected `SignatureAlgorithm`, `Custom` included, needs a key of
+    ///   another family than the signing key, such as the default
+    ///   `RsaSha256` with an EC key ([`SamlError::Invalid`]). An HMAC method
+    ///   signs with the HMAC secret and is not compared. A URI that the crypto
+    ///   provider does not recognize is not compared either;
+    /// - the `crypto-fips` build selects `SignatureAlgorithm::Ed25519`
+    ///   ([`SamlError::Unsupported`]);
     /// - without a crypto provider, a certificate is empty or has malformed
     ///   base64 ([`SamlError::Invalid`] or [`SamlError::Base64`]);
     /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
