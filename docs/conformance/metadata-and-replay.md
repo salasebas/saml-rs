@@ -227,8 +227,6 @@ Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`,
 | Read an endpoint only from a child of a selected role descriptor in the metadata namespace. A child with the same local name in another namespace is not an endpoint | Mandatory | Metadata §2.4.2, §2.4.3, §2.4.4, `SSODescriptorType`, `IDPSSODescriptorType`, `SPSSODescriptorType`, E37 | Always |
 | Read unqualified `Binding` and `Location` with XML Schema whitespace collapse. Apply the same rule to `ResponseLocation` on logout and name identifier management services, and `index` and `isDefault` on artifact and assertion consumer services. A qualified attribute of the same local name is foreign and is not read | Mandatory | Metadata §2.2.2, §2.2.3, XML Schema 1.0 Part 2 §4.3.6 | Always |
 | Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
-| Require unqualified `Binding`, `Location`, and an `unsignedShort` `index` on each `ArtifactResolutionService` when the role's artifact resolution endpoints are read | Mandatory | Metadata §2.2.2, §2.2.3, XML Schema Part 2 §3.3.20.1, XML Schema 1.1 Part 2 §3.4.23.1 | `IdpMetadata::artifact_resolution_services` |
-| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor` | Mandatory | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services` |
 | For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
 
 <a id="metadata-validity"></a>
@@ -242,7 +240,6 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 | For each role, take the earliest `validUntil` on the role, its entity, or an enclosing group | Mandatory | `EntitiesDescriptorType`, `EntityDescriptorType`, `RoleDescriptorType`, E76, E94 | Always |
 | Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
 | Read only the unqualified `validUntil` | Mandatory | `EntityDescriptorType` | Always |
-| Require an `xs:dateTime` value, including the prohibition on year 0000 | Mandatory | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
 | Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |
 | Keep using a descriptor whose `cacheDuration` has elapsed | Optional | E94 | Always |
 
@@ -262,7 +259,7 @@ the application's.
 | Return assurance certification framework URIs in order, such as REFEDS Sirtfi's `https://refeds.org/sirtfi` | Optional | Identity Assurance §§3.2–3.5 | `EntityAttributes::assurance_certifications` |
 | Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` in the `Extensions` of the `EntityDescriptor` or of an enclosing `EntitiesDescriptor`, which applies to every entity below it. Import adds no rejection, and no trust policy reads the value | Optional | RPI §2.1 | `Metadata::registration_authority`, `SpDescriptor::registration_authority`, `IdpDescriptor::registration_authority` |
 | Read direct `shibmd:Scope` declarations in the entity's `Extensions` and in the selected SAML 2.0 IdP roles' `Extensions`, so a relying party can accept scoped values by their authorized scopes | Mandatory | Subject Identifier §3.5.2, §4.2 | `IdpMetadata::scopes`, `IdpDescriptor::scopes` |
-| Preserve the scope text and the `regexp` flag. Treat an omitted flag as false and report malformed declarations when scopes are read | Mandatory | Subject Identifier §3.5.2.1 | Always |
+| Preserve the scope text and the `regexp` flag. Treat an omitted flag as false | Mandatory | Subject Identifier §3.5.2.1 | Always |
 
 For the use of scope declarations after login, see
 [scoped attributes](web-browser-sso-acceptance.md#scoped-attributes).
@@ -364,6 +361,7 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 | Import such an endpoint when its `Binding` is empty, its `Binding` or `Location` holds only whitespace, or its `index` is an integer outside 0 to 65535. An assertion consumer service reads such an `index` as none, and the artifact resolution accessors refuse such an `index` | The rest of the peer's metadata stays usable, and a lookup reads such an endpoint without the value, skips it, or refuses it. | Core §1.3.2, Metadata §2.2.2, §2.2.3 | Always |
 | Import an `AssertionConsumerService` whose `Binding` the crate does not support, and skip it in a lookup by binding or URL and in the choice of the default | A service provider that also publishes endpoints of other profiles, such as a PAOS endpoint for ECP, still receives responses at its endpoints of a binding the crate sends. | Metadata §2.2.2, §2.2.3 | Always |
 | Look up an artifact's `EndpointIndex` in each selected `IDPSSODescriptor`, and refuse an index that more than one of them publishes | The artifact names its issuer and index but not the role, so a guessed role could receive an `ArtifactResolve` for an artifact it did not issue. | Metadata §2.2.3, §2.3.2, Bindings §3.6.4 | `IdpMetadata::artifact_resolution_service` |
+| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor`. The accessors then return no endpoint of that entity | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service` |
 | Return an `ArtifactResolutionService` whose `Binding` or `Location` is empty after whitespace collapse. Artifact resolution refuses only an artifact whose index names it | A peer that publishes one such endpoint still has its artifacts resolved at its other endpoints. | Core §1.3.2, Metadata §2.2.2 | `IdpMetadata::artifact_resolution_services` |
 | Return a selected endpoint as an `EndpointUrl`. A non-HTTP(S) URL is an error from the accessor, and import accepts it | The typed endpoint contract is absolute HTTP(S), and Metadata §2.2.2 and §2.2.3 use `anyURI` without that restriction. | Metadata §2.2.2, §2.2.3 | Always |
 
@@ -387,13 +385,13 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Bound all roles of one kind by the earliest `validUntil` of them | The descriptor reads those roles together. | E76 | Always |
-| Require an explicit timezone | XML Schema 1.0 §3.2.7.4 leaves the order of a value without one against an instant indeterminate, so the expiry cannot be decided. | XML Schema 1.0 Part 2 §3.2.7.4 | Always |
+| Require an `xs:dateTime` value with an explicit timezone | A value that is not an `xs:dateTime` names no instant, and XML Schema 1.0 §3.2.7.4 leaves the order of a value without a timezone against an instant indeterminate, so neither decides the expiry. | XML Schema 1.0 Part 2 §3.2.7.1, §3.2.7.4 | Always |
 | Of schema-valid years, accept only local years 0001 to 9999, including after midnight rollover. Reject a leap second outside the last minute of a UTC month | The RFC 3339 parser the library uses reads four-digit years and accepts a leap second only in that minute. | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
 | Refuse metadata whose root element has no `validUntil`, or one more than a caller-chosen interval after the caller's time. A `validUntil` below the root does not count | It implements saml2int SDP-MD03, which bounds how long a captured document stays usable after a key revocation. | Metadata §2.3.1, §2.3.2, saml2int SDP-MD03 | `require_root_valid_until` on `MetadataAggregate`, `IdpDescriptor`, `SpDescriptor` |
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -405,6 +403,7 @@ Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, 
 | When more than one `RegistrationInfo` applies to the entity, read the nearest: the entity's, then the innermost group's, and the first within one `Extensions`. Import does not reject the document | RPI §2.1 rules out more than one but sets no reader behaviour, and OpenSAML's registration authority predicate reads the elements in this order. | RPI §2.1 | Always |
 | Reject a read of the registrar when `RegistrationInfo` has no `registrationAuthority`. Import does not reject it | The schema requires the attribute, and without it no registrar is named. | RPI §2.1.1 | `Metadata::registration_authority` |
 | Return `registrationAuthority` as published, with no whitespace collapse | The schema types it `string`, not `anyURI`. | RPI §2.1.1 | Always |
+| Reject a read of the scopes when a `shibmd:Scope` has a child element, a qualified `regexp`, or a `regexp` that is not an `xs:boolean`. Import does not reject it | The scope is the text of the element and the flag says whether that text is a regular expression, so a child or a flag that cannot be read leaves open which scope the publisher declared. | Subject Identifier §3.5.2.1 | `IdpMetadata::scopes`, `IdpDescriptor::scopes`, `SsoSession::scoped_attribute_violations` with `AttributeScopePolicy::RegistrationAuthority` |
 
 <a id="sso-replay-deadlines"></a>
 
