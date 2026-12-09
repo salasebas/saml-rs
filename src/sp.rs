@@ -125,9 +125,6 @@ impl Engine {
             || (idp_wants_signature
                 && self.setting.authn_request_signing
                     == AuthnRequestSigningPolicy::SignWhenIdpWants);
-        if idp_wants_signature && !signs {
-            return Err(SamlError::AuthnRequestSigningRequired);
-        }
         let destination = choose_peer_endpoint(
             idp.metadata.single_sign_on_service_locations(binding),
             String::as_str,

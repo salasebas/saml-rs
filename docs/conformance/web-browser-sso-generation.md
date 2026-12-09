@@ -25,9 +25,7 @@ for the initial role policies.
 
 The statuses hold on builds with a crypto provider. A build without one sends
 only an unsigned `AuthnRequest`, because `SpConfigBuilder::build` refuses a
-signing policy and `start_sso` refuses an identity provider whose metadata
-sets `WantAuthnRequestsSigned`. Its identity provider issues no `Response`,
-success or error.
+signing policy. Its identity provider issues no `Response`, success or error.
 
 ## Support
 
@@ -160,6 +158,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 | --- | --- | --- | --- |
 | Sign the request, and publish `AuthnRequestsSigned="true"` in the service provider metadata | Optional | Profiles §4.1.4.1, Bindings §3.4.5.2, §3.5.5.2, Metadata §2.4.4, E7 | `AuthnRequestSigningPolicy::Sign` |
 | Sign the request only when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1`, and publish `AuthnRequestsSigned="false"` in the service provider metadata | Optional | Profiles §4.1.3.3, §4.1.4.1, Metadata §2.4.3, §2.4.4, E7 | `AuthnRequestSigningPolicy::SignWhenIdpWants` |
+| Send the request unsigned, also when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` | Optional | Profiles §4.1.4.1, Metadata §2.4.3, E7 | `AuthnRequestSigningPolicy::DoNotSign` |
 
 [Browser bindings](browser-bindings.md#sending-a-relaystate) keeps the rules
 for the `RelayState` of the request, and for its encoding and detached
@@ -337,7 +336,6 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | Write `Destination` on an unsigned request too | Without it, the identity provider cannot discard a request that reaches an endpoint other than the one the service provider chose. | Core §3.2.1 | Always |
 | Send the request to the first identity provider `SingleSignOnService` for the binding with an `https` `Location` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.1.3.3 | Always |
 | When no `SingleSignOnService` for the binding has an `https` `Location`, send the request to the first one, even an `http` one | Login keeps working with an identity provider that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS. | Profiles §4.1.3.3 | `StartSso::require_https` |
-| Refuse to build an unsigned request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` | E7 does not require the refusal, but the service provider can reasonably expect the identity provider to reject an unsigned request. | Metadata §2.4.3, E7 | `SpValidationPolicy::authn_request_signing` |
 | Request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15, saml2int SDP-SP04 | `SpConfigBuilder::name_id_format`, `SpConfigBuilder::name_id_formats` |
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
 | Return an error when a qualifier is set and the requested format is `entity` | No issued entity identifier can satisfy both request conditions. | Core §8.3.6, E15 | Always |

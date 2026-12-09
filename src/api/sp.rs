@@ -218,10 +218,7 @@ impl ServiceProvider {
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
     /// the configured NameID format, or request creation fails
     /// because required metadata, signing keys, or supported bindings are unavailable.
-    /// Returns [`SamlError::AuthnRequestSigningRequired`] when the IdP
-    /// metadata sets `WantAuthnRequestsSigned` and the service provider's
-    /// [`AuthnRequestSigningPolicy`](crate::AuthnRequestSigningPolicy) is
-    /// `DoNotSign`. Returns [`SamlError::SignedContentOnRedirect`] for
+    /// Returns [`SamlError::SignedContentOnRedirect`] for
     /// [`StartSso::redirect`] when a [`StartSso::extension`] element holds an
     /// XML signature.
     ///

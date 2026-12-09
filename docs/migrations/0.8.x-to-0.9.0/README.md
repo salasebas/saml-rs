@@ -115,5 +115,6 @@ Check the topics that affect your integration.
 - [Send AuthnRequests with signed extension content over HTTP-POST](redirect-signed-content.md)
 - [Handle blank NameID strings in service provider requests](service-provider-name-id-strings.md)
 - [Answer AuthnRequests with an unusable binding, unreadable content, or a later version](authn-request-content-refusals.md)
+- [Sign AuthnRequests for identity providers that want them signed](unsigned-authn-requests.md)
 
 [All migration guides](../README.md)
