@@ -365,15 +365,14 @@ impl SoapBodyElement {
     /// Invalid XML under the default [`XmlLimits`], a root other than
     /// `Envelope`, or an envelope structure other than an optional `Header`
     /// followed by one `Body` with exactly one child element returns it with
-    /// [`SoapFaultCode::Client`]. This method checks no signature, so it
-    /// ignores an element after the `Body` that is in a namespace other than
-    /// SOAP 1.1. One that is unqualified or in the SOAP 1.1 namespace also
-    /// returns [`SoapFaultCode::Client`].
+    /// [`SoapFaultCode::Client`]. An element after the `Body` in a namespace
+    /// other than SOAP 1.1 is ignored, and one that is unqualified or in the
+    /// SOAP 1.1 namespace returns [`SoapFaultCode::Client`].
     ///
-    /// A typed receive operation that verifies a signed payload refuses the
-    /// envelope when an element after the `Body` and another element outside
-    /// the `Header`, a second trailing element included, carry the same
-    /// identifier attribute value.
+    /// This method checks no signature. A typed receive operation that
+    /// verifies a signed payload also refuses the envelope when an element
+    /// after the `Body` and another element outside the `Header`, a second
+    /// trailing element included, carry the same identifier attribute value.
     pub fn from_envelope(envelope: &str) -> Result<Self, SamlError> {
         let body = read_soap_body(envelope, XmlLimits::default())?;
         Ok(Self {
@@ -733,11 +732,13 @@ fn observe_start(
                 scan.header_depth = depth;
                 scan.misplaced_header_or_body |= index != 0;
             }
+            (Some(SOAP_NAMESPACE), "Body") if after_body => {
+                scan.misplaced_header_or_body = true;
+            }
             (Some(SOAP_NAMESPACE), "Body") => {
                 scan.in_body = !empty;
                 scan.body_depth = depth;
-                scan.misplaced_header_or_body |= after_body;
-                scan.body_index.get_or_insert(index);
+                scan.body_index = Some(index);
             }
             (Some(SOAP_NAMESPACE), _) => {
                 return Err(SamlError::xml(

@@ -72,37 +72,64 @@ fn elements_in_another_namespace_after_the_body_are_ignored() -> TestResult {
 #[test]
 fn an_element_that_soap_does_not_allow_around_the_body_is_refused() {
     let body = body();
-    for (case, children) in [
+    for (case, children, expected) in [
         (
             "an unqualified element after the Body",
             format!("{body}<Trace>note</Trace>"),
+            "an element after the SOAP Body must be namespace-qualified",
         ),
         (
             "a SOAP 1.1 element after the Body",
             format!("{body}<soap:Trace/>"),
-        ),
-        ("a second Body", format!("{body}{body}")),
-        (
-            "a second Body after a trailer",
-            format!("{body}{TRAILER}{body}"),
+            "SOAP envelope contains a SOAP 1.1 element other than Header or Body",
         ),
         (
             "an element in another namespace before the Body",
             format!("{TRAILER}{body}"),
+            "SOAP Header and Body must use the SOAP 1.1 namespace",
         ),
         (
             "an element in another namespace between the Header and the Body",
             format!("<soap:Header/>{TRAILER}{body}"),
+            "SOAP Header and Body must use the SOAP 1.1 namespace",
         ),
     ] {
         let refused = SoapBodyElement::from_envelope(&envelope(&children));
         assert!(
             matches!(
-                refused,
+                &refused,
                 Err(SamlError::SoapEnvelope {
                     fault: SoapFaultCode::Client,
+                    source,
                     ..
-                })
+                }) if matches!(
+                    source.downcast_ref::<SamlError>(),
+                    Some(SamlError::Xml { message, .. }) if message == expected
+                )
+            ),
+            "{case}: {refused:?}"
+        );
+    }
+    for (case, children) in [
+        ("a second Body", format!("{body}{body}")),
+        (
+            "a second Body after a trailer",
+            format!("{body}{TRAILER}{body}"),
+        ),
+    ] {
+        let refused = SoapBodyElement::from_envelope(&envelope(&children));
+        assert!(
+            matches!(
+                &refused,
+                Err(SamlError::SoapEnvelope {
+                    fault: SoapFaultCode::Client,
+                    source,
+                    ..
+                }) if matches!(
+                    source.downcast_ref::<SamlError>(),
+                    Some(SamlError::ProtocolProfile(message))
+                        if message == "SOAP envelope must contain an optional Header followed by one Body"
+                )
             ),
             "{case}: {refused:?}"
         );
