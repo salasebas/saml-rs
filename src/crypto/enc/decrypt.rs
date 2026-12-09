@@ -14,7 +14,7 @@ use crate::constants::{key_encryption_algorithm, namespace};
 use crate::error::SamlError;
 use crate::xml::dom::{self, XmlLimits};
 use bergshamra::keys::Key;
-use bergshamra::xml::{uppsala, Document as XmlDocument, NodeId, NodeKind};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";

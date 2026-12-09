@@ -17,7 +17,7 @@ use crate::config::{
 use crate::constants::namespace;
 use crate::error::SamlError;
 use bergshamra::c14n::{canonicalize_doc, C14nMode};
-use bergshamra::xml::{uppsala, Document as XmlDocument, NodeId, NodeSet};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeSet};
 
 pub(crate) use decrypt::{
     carries_encrypted_assertion_elements, decrypt_assertion_elements,

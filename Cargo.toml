@@ -48,9 +48,9 @@ crypto-bergshamra = [
     "crypto-post-quantum",
     "crypto-pkcs11",
 ]
-crypto-rustcrypto = ["dep:bergshamra", "bergshamra/rustcrypto"]
-crypto-aws-lc = ["dep:bergshamra", "bergshamra/aws-lc"]
-crypto-fips = ["dep:bergshamra", "bergshamra/fips"]
+crypto-rustcrypto = ["dep:bergshamra", "dep:uppsala", "bergshamra/rustcrypto"]
+crypto-aws-lc = ["dep:bergshamra", "dep:uppsala", "bergshamra/aws-lc"]
+crypto-fips = ["dep:bergshamra", "dep:uppsala", "bergshamra/fips"]
 crypto-legacy-algorithms = ["bergshamra?/legacy-algorithms"]
 crypto-post-quantum = ["bergshamra?/post-quantum"]
 crypto-pkcs11 = ["bergshamra?/pkcs11"]
@@ -65,6 +65,9 @@ time = { version = "0.3", default-features = false, features = ["std", "parsing"
 url = "2"
 uuid = { version = "1", default-features = false, features = ["v4"] }
 bergshamra = { version = "0.12.0", optional = true, default-features = false }
+# bergshamra accepts uppsala 0.12.1, which skips the XML 1.0 §2.11 and §3.3.3
+# normalization that signature verification relies on.
+uppsala = { version = "0.12.2", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

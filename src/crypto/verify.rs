@@ -24,7 +24,7 @@ use crate::xml::dom::{self, Node, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
 use bergshamra::core::ns as bergshamra_ns;
 use bergshamra::dsig::verify::{verify_all_document_with_source, verify_document_with_source};
-use bergshamra::xml::{uppsala, Document as BergshamraDocument, NodeId as BergshamraNodeId};
+use bergshamra::xml::{Document as BergshamraDocument, NodeId as BergshamraNodeId};
 use bergshamra::{DsigContext, KeysManager, VerifiedReference, VerifyResult};
 use std::collections::HashSet;
 
