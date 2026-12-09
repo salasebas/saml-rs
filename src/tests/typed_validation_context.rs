@@ -7,8 +7,8 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::error::{SubjectConfirmationReason, TimeWindowField};
-use saml_rs::flow::{FlowOptions, FlowResult, HttpRequest};
-use saml_rs::tests::engine::flow;
+use saml_rs::flow::{ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest};
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::util::Value;
 use saml_rs::{
     AuthnRequest, ClockSkew, ReplayKey, ReplayPolicy, SamlError, SamlValidationContext, SsoSession,
@@ -37,10 +37,10 @@ fn parse_response_at(
     validation: &SamlValidationContext<'_>,
 ) -> Result<FlowResult, SamlError> {
     let options = FlowOptions {
-        now: Some(validation.now()),
+        now: validation.now(),
         clock_skew: validation.clock_skew(),
-        expected_in_response_to: Some(REQUEST_ID),
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        expected_in_response_to: ExpectedInResponseTo::Request(REQUEST_ID),
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     let solicited = xml.replace(FIXTURE_BEARER_REQUEST_ID, REQUEST_ID);
     flow(&options, &response_request(&solicited))

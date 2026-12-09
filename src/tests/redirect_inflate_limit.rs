@@ -9,6 +9,7 @@ use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::flow;
+use saml_rs::tests::engine::flow_options_checking_nothing;
 use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::{ResourceLimit, SamlError};
@@ -53,7 +54,7 @@ fn redirect_flow_rejects_oversized_compressed_input_before_inflate(
     let request = redirect_query(vec![("SAMLRequest".to_string(), STANDARD.encode([0u8; 9]))]);
     let opts = FlowOptions {
         redirect_inflate_max_bytes: 8,
-        ..FlowOptions::new(Binding::Redirect, ParserType::SamlRequest)
+        ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
     };
 
     let err = flow(&opts, &request)
@@ -84,7 +85,7 @@ fn flow_options_custom_redirect_inflate_limit_is_enforced() -> Result<(), Box<dy
     )]);
     let opts = FlowOptions {
         redirect_inflate_max_bytes: compressed.len(),
-        ..FlowOptions::new(Binding::Redirect, ParserType::SamlRequest)
+        ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
     };
 
     let err = flow(&opts, &request)
@@ -132,7 +133,7 @@ fn redirect_flow_rejects_oversized_inflated_message() -> Result<(), Box<dyn std:
         "SAMLRequest".to_string(),
         STANDARD.encode(&compressed),
     )]);
-    let opts = FlowOptions::new(Binding::Redirect, ParserType::SamlRequest);
+    let opts = flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest);
 
     let err = flow(&opts, &request)
         .err()
@@ -154,7 +155,7 @@ fn post_flow_rejects_decoded_xml_byte_limit() -> Result<(), Box<dyn std::error::
         "SAMLRequest".to_string(),
         STANDARD.encode(b"<AuthnRequest/>"),
     )]);
-    let mut opts = FlowOptions::new(Binding::Post, ParserType::SamlRequest);
+    let mut opts = flow_options_checking_nothing(Binding::Post, ParserType::SamlRequest);
     opts.xml_limits.max_bytes = 8;
 
     let err = flow(&opts, &request)
@@ -177,7 +178,7 @@ fn simplesign_flow_rejects_decoded_xml_byte_limit() -> Result<(), Box<dyn std::e
         "SAMLRequest".to_string(),
         STANDARD.encode(b"<AuthnRequest/>"),
     )]);
-    let mut opts = FlowOptions::new(Binding::SimpleSign, ParserType::SamlRequest);
+    let mut opts = flow_options_checking_nothing(Binding::SimpleSign, ParserType::SamlRequest);
     opts.xml_limits.max_bytes = 8;
 
     let err = flow(&opts, &request)
@@ -202,7 +203,7 @@ fn post_flow_rejects_dom_element_limit_before_authentication(
         "SAMLRequest".to_string(),
         STANDARD.encode(xml.as_bytes()),
     )]);
-    let mut opts = FlowOptions::new(Binding::Post, ParserType::SamlRequest);
+    let mut opts = flow_options_checking_nothing(Binding::Post, ParserType::SamlRequest);
     opts.xml_limits.max_elements = 3;
 
     let err = flow(&opts, &request)

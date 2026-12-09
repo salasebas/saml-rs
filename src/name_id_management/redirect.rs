@@ -10,8 +10,8 @@ use crate::entity::{BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    FlowOptions, FlowResult, HttpRequest, ResponseSignatureRequirement, SignatureCheck,
-    SignedMessageDestination,
+    ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::Metadata;
 use crate::model::{
@@ -91,7 +91,7 @@ pub(crate) fn parse_request(
         peer_meta,
         request,
         ParserType::ManageNameIdRequest,
-        None,
+        ExpectedInResponseTo::NotAResponse,
         validation,
     )
 }
@@ -108,7 +108,7 @@ pub(crate) fn parse_response(
         peer_meta,
         request,
         ParserType::ManageNameIdResponse,
-        Some(request_id),
+        ExpectedInResponseTo::Request(request_id),
         validation,
     )
 }
@@ -229,24 +229,24 @@ fn parse_signed(
     peer_meta: &Metadata,
     request: &HttpRequest,
     parser_type: ParserType,
-    expected_in_response_to: Option<&str>,
+    expected_in_response_to: ExpectedInResponseTo<'_>,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
-    let options = FlowOptions {
-        // SAML Profiles 2.0 §4.5.3.1 and §4.5.3.2 require a signed message on
-        // HTTP-Redirect.
-        signature_check: SignatureCheck::Require,
-        expected_in_response_to,
-        ..FlowOptions::for_peer(
-            Binding::from(NameIdManagementBinding::Redirect),
+    let options = FlowOptions::for_message_without_assertion(
+        MessageWithoutAssertion {
+            binding: Binding::from(NameIdManagementBinding::Redirect),
             parser_type,
-            setting,
-            peer_meta,
-            validation.peer_hmac_secret,
-            validation.now,
-            validation.clock_skew,
-        )
-    };
+            // SAML Profiles 2.0 §4.5.3.1 and §4.5.3.2 require a signed message on
+            // HTTP-Redirect.
+            signature_check: SignatureCheck::Require,
+            expected_in_response_to,
+            peer_hmac_secret: validation.peer_hmac_secret,
+            now: validation.now,
+            clock_skew: validation.clock_skew,
+        },
+        setting,
+        peer_meta,
+    );
     Ok(flow_with_expected_recipient_and_signature_evidence(
         &options,
         request,

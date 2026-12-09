@@ -4,7 +4,10 @@ use crate::entity::{
     BindingContext, EntitySetting, IdpIssuanceWindow, User,
 };
 use crate::error::SamlError;
-use crate::flow::{FlowOptions, FlowResultWithSignatureEvidence, HttpRequest, SignatureCheck};
+use crate::flow::{
+    ExpectedInResponseTo, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
+    MessageWithoutAssertion, SignatureCheck,
+};
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
     validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextReference, ClockSkew,
@@ -550,38 +553,20 @@ impl Engine {
         now: SystemTime,
         clock_skew: ClockSkew,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
-        self.parse_login_request_at_inner(sp, binding, request, Some(now), clock_skew)
-    }
-
-    fn parse_login_request_at_inner(
-        &self,
-        sp: &sp::Engine,
-        binding: Binding,
-        request: &HttpRequest,
-        now: Option<SystemTime>,
-        clock_skew: ClockSkew,
-    ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
-        let signing_certs = sp
-            .metadata
-            .as_metadata()
-            .x509_certificates(crate::constants::CertUse::Signing);
         crate::flow::flow_with_authentication(
-            &FlowOptions {
-                signature_check: SignatureCheck::VerifyIfPresent,
-                require_audience_restriction: true,
-                xml_signatures: self.setting.xml_signatures,
-                from_issuer: sp.metadata.as_metadata().entity_id(),
-                signing_certs,
-                hmac_secret: sp.setting.hmac_secret.as_ref(),
-                clock_skew,
-                now,
-                redirect_inflate_max_bytes: self.setting.redirect_inflate_max_bytes,
-                xml_limits: self.setting.xml_limits,
-                schema_validator: self.setting.schema_validator,
-                expected_audience: None,
-                expected_in_response_to: None,
-                ..FlowOptions::new(binding, ParserType::SamlRequest)
-            },
+            &FlowOptions::for_message_without_assertion(
+                MessageWithoutAssertion {
+                    binding,
+                    parser_type: ParserType::SamlRequest,
+                    signature_check: SignatureCheck::VerifyIfPresent,
+                    expected_in_response_to: ExpectedInResponseTo::NotAResponse,
+                    peer_hmac_secret: sp.setting.hmac_secret.as_ref(),
+                    now,
+                    clock_skew,
+                },
+                &self.setting,
+                sp.metadata.as_metadata(),
+            ),
             request,
         )
     }

@@ -3,8 +3,8 @@ use base64::Engine;
 use saml_rs::binding::deflate_raw_encode;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::flow::{FlowOptions, FlowResult, HttpRequest, SignatureCheck};
-use saml_rs::tests::engine::flow;
 use saml_rs::tests::engine::redirect_query;
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::{SamlError, SsoSession};
 
 #[cfg(all(
@@ -67,7 +67,7 @@ fn parse_flow_with_binding(
     };
     let options = FlowOptions {
         signature_check,
-        ..FlowOptions::new(binding, parser_type)
+        ..flow_options_checking_nothing(binding, parser_type)
     };
     flow(&options, &request)
 }
@@ -206,7 +206,7 @@ fn expect_decrypted_assertion_profile_rejection_with_context(
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
         decrypt_key: Some(PRIVATE_KEY),
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
 
     match flow(&options, &request) {
@@ -892,7 +892,7 @@ fn decrypted_assertion_honors_xml_depth_limit_before_profile(
     )]);
     let mut options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     options.xml_limits.max_depth = 12;
 

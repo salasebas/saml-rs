@@ -2,11 +2,15 @@
 
 use std::time::SystemTime;
 
-use crate::binding::sign_message;
-use crate::constants::{Binding, ParserType};
+use crate::binding::{sign_message, MAX_DEFLATE_RAW_DECODE_BYTES};
+use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
+use crate::constants::{Binding, ParserType, DEFAULT_MAX_DECRYPTION_WORK};
 use crate::entity::{format_saml_utc_date_time, generate_id, BindingContext, EntitySetting, User};
 use crate::error::SamlError;
-use crate::flow::{flow_with_authentication, FlowOptions, FlowResult, HttpRequest};
+use crate::flow::{
+    flow_with_authentication, ExpectedAudience, ExpectedInResponseTo, ExpectedIssuer, FlowOptions,
+    FlowResult, HttpRequest, SignatureCheck,
+};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides, ResponseMessageSignature};
 use crate::logout::{
     create_logout_response_inner, issuer_of, parse_logout_request_at, parse_logout_response_at,
@@ -17,6 +21,7 @@ use crate::metadata::Metadata;
 use crate::model::{validate_name_id_format, ClockSkew, Status};
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::tests::template::LOGIN_RESPONSE_TEMPLATE;
+use crate::xml::XmlLimits;
 
 pub(crate) fn iso8601_offset(seconds: i64) -> String {
     format_saml_utc_date_time(time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds))
@@ -376,6 +381,42 @@ pub(crate) fn parse_logout_response(
 }
 
 pub(crate) type RenderedLoginResponse = Result<(String, String), SamlError>;
+
+pub(crate) fn flow_options_checking_nothing(
+    binding: Binding,
+    parser_type: ParserType,
+) -> FlowOptions<'static> {
+    FlowOptions {
+        binding,
+        parser_type,
+        redirect_inflate_max_bytes: MAX_DEFLATE_RAW_DECODE_BYTES,
+        xml_limits: XmlLimits::default(),
+        schema_validator: None,
+        signature_check: SignatureCheck::Skip,
+        xml_signatures: XmlSignatureProfile::AllowWeakAlgorithms,
+        from_issuer: ExpectedIssuer::PeerHasNoEntityId,
+        signing_certs: &[],
+        hmac_secret: None,
+        decrypt_key: None,
+        decrypt_key_pass: None,
+        additional_decrypt_keys: &[],
+        require_encrypted_assertions: false,
+        assertion_elements: AssertionElementEncryption::default(),
+        allow_rsa15_key_transport_decryption: false,
+        max_decryption_work: DEFAULT_MAX_DECRYPTION_WORK,
+        clock_skew: ClockSkew::strict(),
+        now: SystemTime::now(),
+        expected_audience: ExpectedAudience::NoAssertionInMessageType,
+        expected_in_response_to: match parser_type {
+            ParserType::SamlResponse => ExpectedInResponseTo::AbsentWhenUnsolicited,
+            ParserType::SamlRequest
+            | ParserType::LogoutRequest
+            | ParserType::LogoutResponse
+            | ParserType::ManageNameIdRequest
+            | ParserType::ManageNameIdResponse => ExpectedInResponseTo::NotAResponse,
+        },
+    }
+}
 
 pub(crate) fn flow(opts: &FlowOptions<'_>, request: &HttpRequest) -> Result<FlowResult, SamlError> {
     Ok(flow_with_authentication(opts, request)?.into_flow_result())

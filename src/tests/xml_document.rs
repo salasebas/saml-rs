@@ -3,8 +3,8 @@ use base64::Engine;
 use saml_rs::binding::deflate_raw_encode;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::flow::{FlowOptions, HttpRequest};
-use saml_rs::tests::engine::flow;
 use saml_rs::tests::engine::redirect_query;
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::SamlError;
 
 const AUTHN_REQUEST: &str = concat!(
@@ -17,7 +17,7 @@ const AUTHN_REQUEST: &str = concat!(
 );
 
 fn options(binding: Binding) -> FlowOptions<'static> {
-    FlowOptions::new(binding, ParserType::SamlRequest)
+    flow_options_checking_nothing(binding, ParserType::SamlRequest)
 }
 
 fn post_request(xml: &str) -> HttpRequest {

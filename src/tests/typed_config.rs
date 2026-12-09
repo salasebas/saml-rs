@@ -4,6 +4,7 @@ use saml_rs::constants::{
 };
 use saml_rs::entity::EntitySetting;
 use saml_rs::flow::FlowOptions;
+use saml_rs::tests::engine::flow_options_checking_nothing;
 use saml_rs::tests::policies_without_crypto::sp_validation_without_crypto;
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, DataEncryptionAlgorithm, DigestAlgorithm, EntityId,
@@ -46,7 +47,7 @@ fn hmac_secret_debug_is_redacted_where_it_is_carried() -> Result<(), SamlError> 
     };
     let flow = FlowOptions {
         hmac_secret: Some(&secret),
-        ..FlowOptions::new(Binding::Redirect, ParserType::SamlRequest)
+        ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
     };
 
     for debug in [

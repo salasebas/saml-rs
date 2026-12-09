@@ -11,8 +11,8 @@ use saml_rs::idp::LoginResponseOptions;
 use saml_rs::metadata::{Endpoint, IdpMetadata, IdpMetadataInput, SpMetadataInput};
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
-use saml_rs::tests::engine::flow;
 use saml_rs::tests::engine::{create_logout_request, create_logout_response, LogoutUser};
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::tests::policies_without_crypto::sp_validation_without_crypto;
 use saml_rs::xml::{extract, ExtractorField};
@@ -462,7 +462,7 @@ fn encrypted_assertion_parse_path_returns_unsupported() {
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
         decrypt_key: Some("private key is unavailable without crypto feature"),
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
 
     assert_unsupported(&flow(&options, &request));

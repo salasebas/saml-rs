@@ -4,9 +4,10 @@ use crate::constants::{Binding, CertUse, ParserType};
 use crate::entity::{generate_id, issue_instant_at, BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
-    validate_received_message, AssertionSignatureRequirement, FlowOptions,
-    FlowResultWithSignatureEvidence, HttpRequest, ReceivedMessage, ResponseSignatureRequirement,
-    SignatureCheck, SignedMessageDestination,
+    validate_received_message, AssertionSignatureRequirement, ExpectedAudience,
+    ExpectedInResponseTo, ExpectedIssuer, FlowOptions, FlowResultWithSignatureEvidence,
+    HttpRequest, ReceivedMessage, ResponseSignatureRequirement, SignatureCheck,
+    SignedMessageDestination,
 };
 use crate::idp;
 use crate::metadata::{generate_sp_metadata, SpMetadata, SpMetadataInput};
@@ -45,7 +46,7 @@ enum LoginResponseCorrelation<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct LoginResponseParseOptions<'a> {
     expected_recipient: Option<&'a str>,
-    now: Option<SystemTime>,
+    now: SystemTime,
     clock_skew: ClockSkew,
     signed_destination: SignedMessageDestination,
 }
@@ -54,7 +55,7 @@ impl<'a> LoginResponseParseOptions<'a> {
     pub(crate) fn at(now: SystemTime, clock_skew: ClockSkew) -> Self {
         Self {
             expected_recipient: None,
-            now: Some(now),
+            now,
             clock_skew,
             signed_destination: SignedMessageDestination::Required,
         }
@@ -332,8 +333,10 @@ impl Engine {
             .x509_certificates(CertUse::Signing);
         let audience = self.entity_id();
         let expected_in_response_to = match correlation {
-            LoginResponseCorrelation::MessageId(request_id) => Some(request_id),
-            LoginResponseCorrelation::Unsolicited => None,
+            LoginResponseCorrelation::MessageId(request_id) => {
+                ExpectedInResponseTo::Request(request_id)
+            }
+            LoginResponseCorrelation::Unsolicited => ExpectedInResponseTo::AbsentWhenUnsolicited,
         };
         let recipient = match options.expected_recipient {
             Some(recipient) => recipient.to_string(),
@@ -344,10 +347,11 @@ impl Engine {
         };
         validate_received_message(
             &FlowOptions {
+                binding,
+                parser_type: ParserType::SamlResponse,
                 signature_check: SignatureCheck::Require,
-                require_audience_restriction: self.setting.require_audience_restriction,
                 xml_signatures: self.setting.xml_signatures,
-                from_issuer: idp.metadata.as_metadata().entity_id(),
+                from_issuer: ExpectedIssuer::of_peer(idp.metadata.as_metadata()),
                 signing_certs,
                 hmac_secret: idp.setting.hmac_secret.as_ref(),
                 decrypt_key: self.setting.enc_private_key.as_deref(),
@@ -364,9 +368,11 @@ impl Engine {
                 redirect_inflate_max_bytes: self.setting.redirect_inflate_max_bytes,
                 xml_limits: self.setting.xml_limits,
                 schema_validator: self.setting.schema_validator,
-                expected_audience: Some(audience.as_str()),
+                expected_audience: ExpectedAudience::Entity {
+                    entity_id: audience.as_str(),
+                    require_restriction: self.setting.require_audience_restriction,
+                },
                 expected_in_response_to,
-                ..FlowOptions::new(binding, ParserType::SamlResponse)
             },
             received,
             Some(recipient.as_str()),

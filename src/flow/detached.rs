@@ -187,13 +187,14 @@ pub(super) fn verify_detached(
 mod tests {
     use super::*;
     use crate::constants::signature_algorithm::RSA_SHA256;
+    use crate::tests::engine::flow_options_checking_nothing;
 
     #[test]
     fn detached_verification_preserves_provider_error() {
         let certificates = vec!["not a certificate".to_string()];
         let options = FlowOptions {
             signing_certs: &certificates,
-            ..FlowOptions::new(Binding::Redirect, ParserType::SamlRequest)
+            ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
         };
         let octet = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("SAMLRequest", "payload")
@@ -250,7 +251,7 @@ mod tests {
         for certificates in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
             let options = FlowOptions {
                 signing_certs: &certificates,
-                ..FlowOptions::new(Binding::Redirect, ParserType::SamlRequest)
+                ..flow_options_checking_nothing(Binding::Redirect, ParserType::SamlRequest)
             };
             assert!(
                 matches!(

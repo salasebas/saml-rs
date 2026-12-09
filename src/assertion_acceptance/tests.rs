@@ -1,5 +1,7 @@
 use super::*;
 use crate::constants::{Binding, ParserType};
+use crate::flow::ExpectedInResponseTo;
+use crate::tests::engine::flow_options_checking_nothing;
 use std::time::{Duration, SystemTime};
 
 #[test]
@@ -15,9 +17,9 @@ fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn s
         </SubjectConfirmation>
     </Subject><AuthnStatement/></Assertion></Response>"#;
     let opts = FlowOptions {
-        now: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
-        expected_in_response_to: Some("_req1"),
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        expected_in_response_to: ExpectedInResponseTo::Request("_req1"),
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     accept_response_assertions(xml, &opts, Some("https://sp/acs"))?;
 
@@ -39,8 +41,8 @@ fn an_unsolicited_confirmation_with_a_request_id_in_a_second_data_child_is_unsat
         </SubjectConfirmation>
     </Subject><AuthnStatement/></Assertion></Response>"#;
     let opts = FlowOptions {
-        now: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     assert!(matches!(
         accept_response_assertions(xml, &opts, Some("https://sp/acs")),

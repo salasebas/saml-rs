@@ -10,7 +10,7 @@ use saml_rs::error::{ReferenceResolutionReason, SignatureVerificationReason};
 use saml_rs::flow::FlowOptions;
 use saml_rs::flow::HttpRequest;
 use saml_rs::flow::SignatureCheck;
-use saml_rs::tests::engine::flow;
+use saml_rs::tests::engine::{flow, flow_options_checking_nothing};
 use saml_rs::{SamlError, XmlSignatureProfile};
 
 const KEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
@@ -49,7 +49,7 @@ fn verify_flow(xml: &str, profile: XmlSignatureProfile) -> Result<(), SamlError>
         signature_check: SignatureCheck::Require,
         signing_certs: &certs,
         xml_signatures: profile,
-        ..FlowOptions::new(Binding::Post, ParserType::SamlResponse)
+        ..flow_options_checking_nothing(Binding::Post, ParserType::SamlResponse)
     };
     flow(
         &options,
