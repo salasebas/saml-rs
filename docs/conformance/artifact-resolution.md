@@ -311,7 +311,9 @@ answers every early failure with a
 [`Success` `ArtifactResponse`](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.2.3/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/saml2/artifact-resolution-flow.xml#L49-L65).
 [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/saml2-legacy/blob/v4.20.10/src/SAML2/Message.php#L159-L162)
 throws on any `Version` other than `2.0` while it reads the request, before
-it reads a signature, and sends no `ArtifactResponse`.
+it reads a signature, and sends no `ArtifactResponse`. The
+[schema validator policies](xml-schema-validation.md#schema-validator-policies)
+cover an `ArtifactResolve` that the `SchemaValidator` rejects.
 
 <a id="service-provider-acceptance"></a>
 

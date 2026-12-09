@@ -189,10 +189,11 @@ impl ServiceProvider {
     /// HTTP-POST-SimpleSign. An authenticated request whose `Issuer` is
     /// missing, repeated, or names another entity returns
     /// [`SamlError::IssuerMismatch`] or [`SamlError::ProtocolProfile`], not a
-    /// refusal. A request with a direct `Issuer`, `Signature`, `NameID`, or
-    /// `SessionIndex` outside its SAML namespace, or with a prefixed `ID`,
-    /// `Version`, `IssueInstant`, `Destination`, `NotOnOrAfter`, or `NameID`
-    /// `Format`, returns [`SamlError::ProtocolProfile`], and one that a
+    /// refusal. A request with a child or attribute outside its namespace,
+    /// such as a direct `Issuer`, `Signature`, `NameID`, or `SessionIndex`,
+    /// or a prefixed `ID`, `Version`, `IssueInstant`, `Destination`,
+    /// `NotOnOrAfter`, or `NameID` `Format`, returns
+    /// [`SamlError::ProtocolProfile`], and one that a
     /// configured [`SchemaValidator`](crate::SchemaValidator) rejects returns
     /// [`SamlError::Invalid`]. Neither is a refusal, whatever the signature.
     /// A SOAP envelope that SOAP processing rejects returns
@@ -529,10 +530,11 @@ impl IdentityProvider {
     /// HTTP-POST-SimpleSign. An authenticated request whose `Issuer` is
     /// missing, repeated, or names another entity returns
     /// [`SamlError::IssuerMismatch`] or [`SamlError::ProtocolProfile`], not a
-    /// refusal. A request with a direct `Issuer`, `Signature`, `NameID`, or
-    /// `SessionIndex` outside its SAML namespace, or with a prefixed `ID`,
-    /// `Version`, `IssueInstant`, `Destination`, `NotOnOrAfter`, or `NameID`
-    /// `Format`, returns [`SamlError::ProtocolProfile`], and one that a
+    /// refusal. A request with a child or attribute outside its namespace,
+    /// such as a direct `Issuer`, `Signature`, `NameID`, or `SessionIndex`,
+    /// or a prefixed `ID`, `Version`, `IssueInstant`, `Destination`,
+    /// `NotOnOrAfter`, or `NameID` `Format`, returns
+    /// [`SamlError::ProtocolProfile`], and one that a
     /// configured [`SchemaValidator`](crate::SchemaValidator) rejects returns
     /// [`SamlError::Invalid`]. Neither is a refusal, whatever the signature.
     /// A SOAP envelope that SOAP processing rejects returns

@@ -135,7 +135,7 @@ impl ServiceProvider {
     /// [`SamlError::ReplayDetected`]. A configured
     /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request
     /// returns its error first, and so does a request with an identifier,
-    /// change, `Issuer`, or `Signature` outside its SAML namespace, or with a
+    /// change, `Issuer`, or `Signature` outside its namespace, or with a
     /// prefixed copy of an attribute that it reads, whatever its signature.
     /// The action goes to the identity provider's
     /// `ManageNameIDService` that

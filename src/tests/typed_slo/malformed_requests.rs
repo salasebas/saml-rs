@@ -110,14 +110,16 @@ fn a_signed_request_with_a_name_id_or_session_index_outside_its_namespace_return
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
         let xml = sp_request_xml(binding);
-        for (defect, message) in [
+        for (defect, message, error) in [
             (
                 "NameID in the protocol namespace",
                 xml.replace("saml:NameID", "samlp:NameID"),
+                "NameID has an invalid namespace",
             ),
             (
                 "SessionIndex in the assertion namespace",
                 xml.replace("samlp:SessionIndex", "saml:SessionIndex"),
+                "SessionIndex has an invalid namespace",
             ),
         ] {
             let received = sp.receive_slo(
@@ -128,7 +130,7 @@ fn a_signed_request_with_a_name_id_or_session_index_outside_its_namespace_return
             assert!(
                 matches!(
                     &received,
-                    Err(SamlError::ProtocolProfile(reason)) if reason.ends_with("has an invalid namespace")
+                    Err(SamlError::ProtocolProfile(reason)) if reason == error
                 ),
                 "{binding:?}, {defect}: {received:?}"
             );
