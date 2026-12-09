@@ -61,6 +61,7 @@ jobs:
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
+      - run: cargo clippy -p saml-rs --all-targets --no-default-features -- -D warnings
 
   feature-check:
     name: Feature check

@@ -1,4 +1,4 @@
-use crate::constants::{Binding, ParserType};
+use crate::constants::Binding;
 use crate::entity::{
     format_idp_issuance_instant, format_saml_utc_date_time, generate_id, idp_issuance_window,
     BindingContext, EntitySetting, IdpIssuanceWindow, User,
@@ -397,6 +397,7 @@ impl Engine {
         relay_state: Option<&str>,
     ) -> Result<(String, Option<String>, Option<String>), SamlError> {
         use crate::binding::{encode_base64, sign_detached_message};
+        use crate::constants::ParserType;
         use crate::crypto::SigningCredential;
 
         match binding {
