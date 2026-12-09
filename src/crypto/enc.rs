@@ -357,11 +357,15 @@ mod tests {
         let (_, encrypted_data) =
             EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into())
                 .encrypt_first(plaintext.as_bytes())?;
+        response_with_encrypted_id(&format!("{encrypted_data}{beside}"))
+    }
+
+    fn response_with_encrypted_id(content: &str) -> Result<String, Box<dyn std::error::Error>> {
         let start = RESPONSE.find("<saml:NameID").ok_or("missing NameID")?;
         let end_tag = "</saml:NameID>";
         let end = RESPONSE.find(end_tag).ok_or("missing NameID end")? + end_tag.len();
         Ok(format!(
-            "{}<saml:EncryptedID>{encrypted_data}{beside}</saml:EncryptedID>{}",
+            "{}<saml:EncryptedID>{content}</saml:EncryptedID>{}",
             &RESPONSE[..start],
             &RESPONSE[end..]
         ))
@@ -392,6 +396,16 @@ mod tests {
             "<saml:BaseID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"/>",
         )?;
         assert!(matches!(decrypt(&base_id), Err(SamlError::Unsupported(_))));
+
+        let assertion = response_with_encrypted_id_carrying(concat!(
+            "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ",
+            "ID=\"_inner\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">",
+            "<saml:Issuer>https://idp.example.com/metadata</saml:Issuer></saml:Assertion>",
+        ))?;
+        assert!(matches!(
+            decrypt(&assertion),
+            Err(SamlError::Unsupported(message)) if message == "EncryptedID carrying Assertion is not supported"
+        ));
 
         let two_elements = response_with_encrypted_id_carrying(
             "<saml:NameID>a</saml:NameID><saml:NameID>b</saml:NameID>",
@@ -438,6 +452,66 @@ mod tests {
                 &result,
                 Err(SamlError::ProtocolProfile(message))
                     if message == "EncryptedID must contain one EncryptedData and only EncryptedKey after it"
+            ),
+            "{result:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cipher_reference_to_ciphertext_outside_the_encrypted_id_does_not_decrypt(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (_, encrypted_data) =
+            EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into()).encrypt_first(
+                b"<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">alice</saml:NameID>",
+            )?;
+        let (open_tag, close_tag) = ("<xenc:CipherValue>", "</xenc:CipherValue>");
+        let start = encrypted_data
+            .rfind(open_tag)
+            .ok_or("missing CipherValue")?;
+        let end = encrypted_data
+            .rfind(close_tag)
+            .ok_or("missing CipherValue end")?;
+        let ciphertext = &encrypted_data[start + open_tag.len()..end];
+        let reference = concat!(
+            "<xenc:CipherReference URI=\"#_ciphertext\"><xenc:Transforms>",
+            "<ds:Transform xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ",
+            "Algorithm=\"http://www.w3.org/2000/09/xmldsig#base64\"/>",
+            "</xenc:Transforms></xenc:CipherReference>",
+        );
+        let referencing = format!(
+            "{}{reference}{}",
+            &encrypted_data[..start],
+            &encrypted_data[end + close_tag.len()..]
+        );
+        let response = response_with_encrypted_id(&referencing)?.replacen(
+            "<samlp:Status>",
+            &format!(
+                "<samlp:Extensions><x:Ciphertext xmlns:x=\"urn:example:ciphertext\" Id=\"_ciphertext\">{ciphertext}</x:Ciphertext></samlp:Extensions><samlp:Status>"
+            ),
+            1,
+        );
+
+        let key = read_private_key(SP_PRIVKEY, None)?;
+        let mut manager = KeysManager::new();
+        manager.add_key(key.clone());
+        let whole_message = decrypt(&EncContext::new(manager), &response)?;
+        assert!(
+            whole_message.contains(">alice</saml:NameID>"),
+            "{whole_message}"
+        );
+
+        let result = decrypt_assertion_elements(
+            &response,
+            &[key],
+            AssertionDecryptionOptions::default(),
+            XmlLimits::default(),
+            encrypted_ids(),
+        );
+        assert!(
+            matches!(
+                &result,
+                Err(SamlError::Crypto { message, .. }) if message == "backend operation failed"
             ),
             "{result:?}"
         );
