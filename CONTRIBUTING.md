@@ -102,7 +102,8 @@ starts with `# `.
 3. Implement the change with explicit errors.
 
 A security fix includes a regression test and fails closed with an explicit
-`SamlError` variant. [Security](SECURITY.md#scope) lists the sensitive code.
+`SamlError` variant. [Security](SECURITY.md#scope) lists the security-sensitive
+behaviour.
 
 Propose a new dependency before you add it, and put optional integrations
 behind feature flags. Keep generated trees, vendored code, and upstream clones
