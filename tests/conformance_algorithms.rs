@@ -772,7 +772,22 @@ fn selected_dsa_sha1_signs_the_authn_request_and_the_response(
         verified_algorithms(&exchange.session),
         [signature_algorithm::DSA_SHA1]
     );
+    assert_eq!(signature_value_lengths(&exchange.response_xml)?, [40]);
     Ok(())
+}
+
+#[cfg(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms"))]
+fn signature_value_lengths(xml: &str) -> Result<Vec<usize>, base64::DecodeError> {
+    xml.split(":SignatureValue>")
+        .skip(1)
+        .step_by(2)
+        .map(|value| {
+            let value: String = value[..value.find('<').unwrap_or(value.len())]
+                .split_whitespace()
+                .collect();
+            STANDARD.decode(value).map(|bytes| bytes.len())
+        })
+        .collect()
 }
 
 #[test]

@@ -442,13 +442,13 @@ identity provider.
 
 #### Weak algorithms and keys
 
-`ExcludeWeakAlgorithms` and `StrictRsaSha2` exclude these from the signatures
-they cover, and signed metadata import excludes them under
+`ExcludeWeakAlgorithms` and `StrictRsaSha2` apply these policies to the
+signatures they cover, and signed metadata import applies them under
 `RequireSignature`, `RequireRegistrationAuthoritySignature`, and
 `RequireSignatureAllowingInclusiveCanonicalization`.
 `XmlSignatureProfile::AllowWeakAlgorithms` and
-`MetadataTrustPolicy::RequireSignatureAllowingWeakAlgorithms` re-allow them
-where the build verifies them, as the
+`MetadataTrustPolicy::RequireSignatureAllowingWeakAlgorithms` re-allow what
+these policies exclude where the build verifies it, as the
 [provider-supported set](#provider-supported-set) shows.
 
 | Policy | Reason | Section | Option |
@@ -456,8 +456,9 @@ where the build verifies them, as the
 | Reject an embedded signature that authenticates accepted content, a detached `SigAlg`, or a verified metadata signature that uses RSA-MD5, HMAC-MD5, or the MD5 digest | XMLDSig 1.1 §6.2 says MD5 `SHOULD NOT` be used in `DigestMethod` because collisions have been demonstrated for it, and no OASIS rule has a receiver reject it. | XMLDSig 1.1 §6.2 | `AllowWeakAlgorithms` for messages, `RequireSignatureAllowingWeakAlgorithms` for metadata |
 | Reject the same for RSA-RIPEMD160, ECDSA-RIPEMD160, HMAC-RIPEMD160, and the RIPEMD-160 digest | Its 160-bit output has the same 80-bit generic collision bound as SHA-1, and only the Conformance §4.1 requirement keeps SHA-1 accepted. | Conformance §4.1, E50 | `AllowWeakAlgorithms` for messages, `RequireSignatureAllowingWeakAlgorithms` for metadata |
 | Do not verify with an RSA key shorter than 2048 bits. Skip the certificate, so a message only that key could verify is rejected | XMLDSig 1.1 §6.4.2 requires a signer to use at least 2048 bits and makes verifying a key of 1024 bits or less from a legacy signer a `MAY`, so the crate verifies a shorter key only when the caller selects it. Only the [legacy RustCrypto build](#provider-supported-set) can verify one, so the default is the same on every build. | XMLDSig 1.1 §6.4.2 | `AllowWeakAlgorithms` for messages, `RequireSignatureAllowingWeakAlgorithms` for metadata |
+| Apply no 2048-bit floor to a DSA key, so a 1024-bit one verifies | XMLDSig 1.1 §6.4.1 gives DSAwithSHA1 a 1024-bit key. Bindings §3.4.4.1 requires DSAwithSHA1 as a `SigAlg` and Conformance §4.1 recommends it, so a 2048-bit floor on DSA keys would refuse its standard form. | Bindings §3.4.4.1, Conformance §4.1, XMLDSig 1.1 §6.4.1 | `StrictRsaSha2` refuses every DSA signature on a message. Always for metadata |
 
-Pinned metadata keys have the same floor for a separate
+Pinned metadata keys have the same RSA floor for a separate
 [trust-root reason](metadata-and-replay.md#metadata-trust). Under
 `AllowWeakAlgorithms`, an invalid Response or Assertion signature still makes
 the service provider reject the browser SSO response (Profiles §4.1.4.3).
