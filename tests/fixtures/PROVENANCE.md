@@ -97,6 +97,21 @@ kept.
 | `key/certificate-cycle/a.pem` | `774be4da7f9176264d384f2d3361f1e705db762b470075ea9797573364b35e3e` |
 | `key/certificate-cycle/b.pem` | `87dee247af552fde51de8cb292b842b25ec82cf7ef751548c51e1d24600f6451` |
 
+## Elliptic-curve decryption fixture
+
+`key/secp384r1/privkey.pkcs8.pem` and `key/secp384r1/cert.pem` are a test-only
+P-384 PKCS#8 private key and its self-signed certificate.
+`tests/key_agreement_derivation.rs` decrypts with the key through ECDH-ES key
+agreement. OpenSSL `4.1.0` generated the key with
+`genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp384r1` and the
+certificate with
+`req -new -x509 -key <key> -days 36500 -subj "/CN=saml-rs test secp384r1"`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/secp384r1/privkey.pkcs8.pem` | `eccd0a295d7ada4269ea6d097062ad43fe261aeb82c3c5cd3ba155bfd995cca5` |
+| `key/secp384r1/cert.pem` | `b43b53e34d1071e1181fe3afff7f6c7ddea9cd6f77aea1d16ba23b9e8e91d27f` |
+
 ## DSA signing fixture
 
 `key/dsa/privkey.pkcs8.pem` and `key/dsa/cert.pem` are a test-only DSA key and
@@ -298,6 +313,8 @@ canonical path; tests and unit tests load it from that path.
 - `tests/fixtures/key/dsa/**` - the DSA signing fixture described above.
 - `tests/fixtures/key/rsa512/**` - the 512-bit RSA rejection fixture described
   above.
+- `tests/fixtures/key/secp384r1/**` - the elliptic-curve decryption fixture
+  described above.
 - `tests/fixtures/key/idp-chain/**` - the identity provider certificate chain
   described above.
 - `tests/fixtures/key/certificate-cycle/**` - the certificate cycle described
