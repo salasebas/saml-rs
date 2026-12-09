@@ -130,13 +130,8 @@ fn xsw_authn_request_reference_must_cover_consumed_root() -> Result<(), Box<dyn 
 fn xsw_reference_must_cover_returned_assertion() -> Result<(), Box<dyn std::error::Error>> {
     let signed = response_signed_over_top_level_issuer()?;
     match verify_signature(&signed, &[CERT.to_string()]) {
-        Err(SamlError::PotentialWrappingAttack) => Ok(()),
         Err(SamlError::SignedReferenceMismatch) => Ok(()),
-        Ok((true, content)) => Err(format!(
-            "issuer-only signature must not verify assertion content: {content:?}"
-        )
-        .into()),
-        other => Err(format!("unexpected verification result: {other:?}").into()),
+        other => Err(format!("expected a signed reference mismatch, got {other:?}").into()),
     }
 }
 
@@ -157,12 +152,7 @@ fn xsw_sibling_forged_assertion_not_trusted() -> Result<(), Box<dyn std::error::
     let wrapped = format!("{}{}{}", &signed[..pos], FORGED, &signed[pos..]);
     match verify_signature(&wrapped, &[CERT.to_string()]) {
         Err(SamlError::PotentialWrappingAttack) => Ok(()),
-        Ok((false, _)) => Ok(()),
-        Ok((true, content)) => {
-            assert!(!content.unwrap_or_default().contains("attacker@evil.com"));
-            Ok(())
-        }
-        Err(other) => Err(format!("unexpected error: {other:?}").into()),
+        other => Err(format!("expected a wrapping refusal, got {other:?}").into()),
     }
 }
 
@@ -178,11 +168,7 @@ fn xsw_duplicate_id_wrapping_rejected() -> Result<(), Box<dyn std::error::Error>
 
     match verify_signature(&wrapped, &[CERT.to_string()]) {
         Err(SamlError::PotentialWrappingAttack) => Ok(()),
-        Ok((false, _)) => Ok(()),
-        Ok((true, content)) => {
-            Err(format!("duplicate-ID wrapper must not verify: {content:?}").into())
-        }
-        Err(other) => Err(format!("unexpected error: {other:?}").into()),
+        other => Err(format!("expected a wrapping refusal, got {other:?}").into()),
     }
 }
 
@@ -195,12 +181,7 @@ fn xsw_trailing_forged_assertion_not_trusted() -> Result<(), Box<dyn std::error:
     let wrapped = format!("{}{}{}", &signed[..pos], FORGED, &signed[pos..]);
     match verify_signature(&wrapped, &[CERT.to_string()]) {
         Err(SamlError::PotentialWrappingAttack) => Ok(()),
-        Ok((false, _)) => Ok(()),
-        Ok((true, content)) => {
-            assert!(!content.unwrap_or_default().contains("attacker@evil.com"));
-            Ok(())
-        }
-        Err(other) => Err(format!("unexpected error: {other:?}").into()),
+        other => Err(format!("expected a wrapping refusal, got {other:?}").into()),
     }
 }
 

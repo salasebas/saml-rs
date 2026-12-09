@@ -11,6 +11,7 @@ use saml_rs::tests::engine::iso8601_offset;
 use saml_rs::util::normalize_cert_string;
 use saml_rs::validator::TimeWindow;
 use saml_rs::ClockSkew;
+use saml_rs::SamlError;
 use time::OffsetDateTime;
 
 const SP_CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.cer");
@@ -161,7 +162,10 @@ fn time_window_with_and_without_drift_tolerance() {
 
 #[test]
 fn metadata_with_multiple_entity_descriptors_is_invalid() {
-    assert!(IdpMetadata::from_xml(MULTI_ENTITY).is_err());
+    assert!(matches!(
+        IdpMetadata::from_xml(MULTI_ENTITY),
+        Err(SamlError::Xml { message, .. }) if message == "metadata has more than one EntityDescriptor"
+    ));
 }
 
 #[test]
@@ -264,7 +268,6 @@ mod crypto {
         verify_signature,
     };
     use saml_rs::error::SignatureVerificationReason;
-    use saml_rs::SamlError;
 
     const SP_PRIVKEY: &str =
         include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
@@ -426,27 +429,36 @@ mod crypto {
     }
     #[test]
     fn encrypt_assertion_without_assertion_errors() {
-        assert!(
-            encrypt_assertion(INVALID_RESPONSE, SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml").is_err()
-        );
+        assert!(matches!(
+            encrypt_assertion(INVALID_RESPONSE, SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml"),
+            Err(SamlError::MissingMetadata(missing)) if missing == "Assertion to encrypt"
+        ));
     }
     #[test]
     fn encrypt_assertion_invalid_xml_errors() {
-        assert!(encrypt_assertion(
-            "This is not a xml format string",
-            SP_CERT,
-            AES_256,
-            RSA_OAEP_MGF1P,
-            "saml"
-        )
-        .is_err());
+        assert!(matches!(
+            encrypt_assertion(
+                "This is not a xml format string",
+                SP_CERT,
+                AES_256,
+                RSA_OAEP_MGF1P,
+                "saml"
+            ),
+            Err(SamlError::Xml { .. })
+        ));
     }
     #[test]
     fn encrypt_assertion_empty_string_errors() {
-        assert!(encrypt_assertion("", SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml").is_err());
+        assert!(matches!(
+            encrypt_assertion("", SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml"),
+            Err(SamlError::Xml { .. })
+        ));
     }
     #[test]
     fn encrypt_assertion_blank_string_errors() {
-        assert!(encrypt_assertion("   ", SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml").is_err());
+        assert!(matches!(
+            encrypt_assertion("   ", SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml"),
+            Err(SamlError::Xml { .. })
+        ));
     }
 }

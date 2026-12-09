@@ -43,6 +43,9 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   and signed metadata. A security fix includes a regression test.
 - Name no future release version in prose. release-plz picks the next version
   from Conventional Commits. Only the migration directory name states it.
+- Put no issue or pull request number or link in repository content. State
+  the fact it stands for instead. `CHANGELOG.md` keeps the links that
+  release-plz writes.
 
 ## Findings and issues
 

@@ -106,12 +106,28 @@ fn strict_saml_signature_preflight_rejects_ambiguous_references_and_algorithms()
         crate::constants::digest_algorithm::SHA256,
         transform_algorithm::EXC_C14N,
     );
-    for (references, uri) in [(0, "#_response"), (2, "#_response"), (1, "")] {
-        assert!(preflight_signature(
-            accepted.0, accepted.1, accepted.2, accepted.3, references, uri,
-        )
-        .is_err());
+    for references in [0, 2] {
+        assert!(
+            matches!(
+                preflight_signature(
+                    accepted.0,
+                    accepted.1,
+                    accepted.2,
+                    accepted.3,
+                    references,
+                    "#_response",
+                ),
+                Err(SamlError::SignedReferenceMismatch)
+            ),
+            "{references} references"
+        );
     }
+    assert!(matches!(
+        preflight_signature(accepted.0, accepted.1, accepted.2, accepted.3, 1, ""),
+        Err(SamlError::ReferenceResolution {
+            reason: ReferenceResolutionReason::UnsupportedReferenceUri
+        })
+    ));
     for rejected in [
         preflight_signature(
             "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",

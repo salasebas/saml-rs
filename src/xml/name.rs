@@ -91,12 +91,16 @@ pub(crate) fn is_name(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{is_name, is_ncname, validate_namespace_prefix};
+    use crate::error::SamlError;
 
     #[test]
     fn namespace_prefix_rejects_every_prefix_that_begins_with_xml_in_any_case() {
         for prefix in ["xml", "xmlns", "XML", "Xmlns", "xMl2", "xmlsig"] {
             assert!(
-                validate_namespace_prefix("prefix", prefix).is_err(),
+                matches!(
+                    validate_namespace_prefix("prefix", prefix),
+                    Err(SamlError::Invalid(message)) if message == format!("prefix `{prefix}` is reserved")
+                ),
                 "{prefix}"
             );
         }

@@ -137,7 +137,10 @@ fn query_names(url: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
 
 #[test]
 fn typed_send_rejects_relay_state_longer_than_80_bytes() -> Result<(), Box<dyn std::error::Error>> {
-    assert!(RelayState::try_new("a".repeat(MAX_RELAY_STATE_BYTES + 1)).is_err());
+    assert!(matches!(
+        RelayState::try_new("a".repeat(MAX_RELAY_STATE_BYTES + 1)),
+        Err(SamlError::Invalid(_))
+    ));
     let relay_state = RelayState::try_new("a".repeat(MAX_RELAY_STATE_BYTES))?;
 
     let sp = sp_with(SpValidationPolicy::default())?;

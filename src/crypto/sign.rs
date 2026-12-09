@@ -556,11 +556,23 @@ mod tests {
     fn unknown_signature_algorithm_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
         let key = read_private_key(SP_PRIVKEY, None)?;
         let alg = "http://example.com/signature#unknown";
-        assert!(sign_octet_string("SAMLRequest=abc", &key, alg).is_err());
-        assert!(
-            verify_octet_string_signature("SAMLRequest=abc", "c2lnbmF0dXJl", SP_CERT, alg).is_err()
-        );
-        assert!(sign_saml_xml(AUTHN_REQUEST, true, &key, SP_CERT, alg, &[], None).is_err());
+        for refused in [
+            sign_octet_string("SAMLRequest=abc", &key, alg).map(drop),
+            verify_octet_string_signature("SAMLRequest=abc", "c2lnbmF0dXJl", SP_CERT, alg)
+                .map(drop),
+            sign_saml_xml(AUTHN_REQUEST, true, &key, SP_CERT, alg, &[], None).map(drop),
+        ] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(SamlError::Crypto {
+                        source: Some(_),
+                        ..
+                    })
+                ),
+                "{refused:?}"
+            );
+        }
         Ok(())
     }
 

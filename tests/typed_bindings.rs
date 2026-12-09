@@ -244,7 +244,10 @@ fn typed_bindings_relay_state_enforces_saml_bindings_byte_limit(
             .len(),
         MAX_RELAY_STATE_BYTES
     );
-    assert!(RelayState::try_new("a".repeat(MAX_RELAY_STATE_BYTES + 1)).is_err());
+    assert!(matches!(
+        RelayState::try_new("a".repeat(MAX_RELAY_STATE_BYTES + 1)),
+        Err(SamlError::Invalid(_))
+    ));
 
     let eighty_utf8_bytes = "é".repeat(40);
     let eighty_two_utf8_bytes = "é".repeat(41);
@@ -252,7 +255,10 @@ fn typed_bindings_relay_state_enforces_saml_bindings_byte_limit(
         RelayState::try_new(eighty_utf8_bytes)?.as_str().len(),
         MAX_RELAY_STATE_BYTES
     );
-    assert!(RelayState::try_new(eighty_two_utf8_bytes).is_err());
+    assert!(matches!(
+        RelayState::try_new(eighty_two_utf8_bytes),
+        Err(SamlError::Invalid(_))
+    ));
     Ok(())
 }
 

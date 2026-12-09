@@ -14,6 +14,7 @@ use saml_rs::binding::{deflate_raw_decode, MAX_DEFLATE_RAW_DECODE_BYTES};
 use saml_rs::constants::authn_context_class_ref;
 use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
+use saml_rs::error::SignatureVerificationReason;
 use saml_rs::xml::dom::parse_document;
 use saml_rs::{
     AcsEndpoint, AuthnContextComparison, AuthnContextReference, AuthnRequest,
@@ -753,7 +754,7 @@ fn request_signature_covers_the_requested_context_for_all_bindings(
             )?),
         )?;
         let xml = request_xml(&started.outbound)?.replace(MFA, "urn:example:weaker");
-        let input = match started.outbound.delivery() {
+        let (input, broken) = match started.outbound.delivery() {
             OutboundDelivery::Redirect(url) => {
                 let original = url::Url::parse(url)?;
                 let redirected = saml_rs::binding::build_redirect_url(
@@ -769,7 +770,10 @@ fn request_signature_covers_the_requested_context_for_all_bindings(
                 {
                     redirected.query_pairs_mut().append_pair(&name, &value);
                 }
-                Inbound::redirect(redirected.query().ok_or("missing query")?)
+                (
+                    Inbound::redirect(redirected.query().ok_or("missing query")?),
+                    SignatureVerificationReason::BindingSignature,
+                )
             }
             OutboundDelivery::PostForm(form) => {
                 let fields = form
@@ -784,18 +788,29 @@ fn request_signature_covers_the_requested_context_for_all_bindings(
                     })
                     .collect();
                 if form.value("SigAlg").is_some() {
-                    Inbound::simple_sign(fields)
+                    (
+                        Inbound::simple_sign(fields),
+                        SignatureVerificationReason::BindingSignature,
+                    )
                 } else {
-                    Inbound::post(fields)
+                    (
+                        Inbound::post(fields),
+                        SignatureVerificationReason::ReferenceDigest,
+                    )
                 }
             }
             OutboundDelivery::SoapRequest(_) | OutboundDelivery::SoapResponse(_) => {
                 return Err("an AuthnRequest is not sent over SOAP".into())
             }
         };
-        assert!(idp
-            .receive_sso(&sp_descriptor, input, validation())
-            .is_err());
+        let result = idp.receive_sso(&sp_descriptor, input, validation());
+        assert!(
+            matches!(
+                result,
+                Err(SamlError::SignatureVerification { reason }) if reason == broken
+            ),
+            "expected {broken:?}, got {result:?}"
+        );
     }
     Ok(())
 }

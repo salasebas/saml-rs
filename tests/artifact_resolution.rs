@@ -332,7 +332,10 @@ fn a_different_presenter_does_not_receive_the_message() -> Result<(), Box<dyn st
     );
     assert!(answer.response().envelope().contains(SUCCESS));
     assert!(!answer.response().envelope().contains(WEB_SSO_MARKER));
-    assert!(hostile.finish(answer.response().envelope()).is_err());
+    assert!(matches!(
+        hostile.finish(answer.response().envelope()),
+        Err(SamlError::ArtifactNotReturned)
+    ));
 
     let legitimate = parties.sp.resolve_artifact(
         &parties.idp_metadata,
@@ -578,16 +581,17 @@ fn a_version_mismatch_does_not_consume_the_artifact() -> Result<(), Box<dyn std:
     )?;
     let envelope = resolution.request().envelope();
     let old_request = envelope.replacen("Version=\"2.0\"", "Version=\"1.1\"", 1);
-    assert!(parties
-        .idp
-        .answer_artifact_resolve(
+    assert!(matches!(
+        parties.idp.answer_artifact_resolve(
             &parties.sp_metadata,
             &old_request,
             &EndpointUrl::try_new(RESOLUTION_URL)?,
             &mut issued,
             channel
-        )
-        .is_err());
+        ),
+        Err(SamlError::ProtocolProfile(message))
+            if message == "request Version is too low for a SAML 2.0 response"
+    ));
     let mismatched = envelope.replacen("Version=\"2.0\"", "Version=\"3.0\"", 1);
     let rejected = parties.idp.answer_artifact_resolve(
         &parties.sp_metadata,

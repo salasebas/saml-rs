@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Usage: scripts/check-repo-rules [<base>]
+#
+# Checks the repository rules that need no compiler, on the files Git tracks.
+# Prints each line that breaks a rule, under the rule and the document that
+# states it. With <base>, a commit or a branch, also checks that the work
+# since <base> leaves CHANGELOG.md alone, unless the branch is one that
+# release-plz opened. Exits 1 when a rule is broken or when an allowed line no
+# longer exists.
+set -euo pipefail
+
+if (($# > 1)); then
+  echo "usage: scripts/check-repo-rules [<base>]" >&2
+  exit 2
+fi
+base=${1-}
+cd "$(git rev-parse --show-toplevel)"
+
+failed=0
+
+# check <rule> <hits> [<allowed>]
+#
+# <hits> holds one `path:line:text` per line. <allowed> holds one `path|text`
+# per line, and a hit is allowed when its path is the same and its line
+# contains the text. A line of <allowed> that starts with `#` is the reason for
+# the entries below it.
+check() {
+  local rule=$1 hits=$2 allowed=${3-} broken
+  broken=$(
+    ALLOWED=$allowed awk '
+      BEGIN {
+        count = split(ENVIRON["ALLOWED"], entries, "\n")
+        for (i = 1; i <= count; i++) {
+          bar = index(entries[i], "|")
+          if (entries[i] ~ /^#/ || bar == 0) continue
+          total++
+          paths[total] = substr(entries[i], 1, bar - 1)
+          texts[total] = substr(entries[i], bar + 1)
+        }
+      }
+      NF == 0 { next }
+      {
+        path = substr($0, 1, index($0, ":") - 1)
+        for (i = 1; i <= total; i++) {
+          if (paths[i] == path && index($0, texts[i]) > 0) {
+            used[i] = 1
+            next
+          }
+        }
+        print "  " $0
+      }
+      END {
+        for (i = 1; i <= total; i++) {
+          if (!used[i]) print "  allowed line no longer exists: " paths[i] "|" texts[i]
+        }
+      }
+    ' <<<"$hits"
+  )
+  if [[ -n $broken ]]; then
+    printf '%s\n%s\n\n' "$rule" "$broken" >&2
+    failed=1
+  fi
+}
+
+# rust_lines test|code
+#
+# Prints the `path:line:text` of each line of tracked Rust that is test code,
+# or that is not. Test code is a file named `tests.rs` or `*_tests.rs`, a file
+# under a `tests` directory, and an inline module under a `cfg` attribute that
+# names `test`. Comment lines are left out.
+rust_lines() {
+  git grep -n -I -e '' -- '*.rs' | awk -v want="$1" '
+    {
+      path = substr($0, 1, index($0, ":") - 1)
+      rest = substr($0, length(path) + 2)
+      text = substr(rest, index(rest, ":") + 1)
+    }
+    path != file {
+      file = path
+      test_file = path ~ /(^|\/)(tests|[a-z_]*_tests)(\/|\.rs$)/
+      test_module = 0
+      test_attribute = 0
+    }
+    test_attribute && text ~ /^(pub(\([a-z]+\))? )?mod [a-z_0-9]+ \{$/ { test_module = 1 }
+    text ~ /^#\[cfg\(.*test.*\)\]$/ { test_attribute = 1 }
+    text !~ /^#\[/ { test_attribute = 0 }
+    { test = test_file || test_module }
+    text == "}" { test_module = 0 }
+    text ~ /^[[:space:]]*\/\// { next }
+    (want == "test") == test
+  '
+}
+
+test_lines=$(rust_lines test)
+code_lines=$(rust_lines code)
+
+package_version=$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\.[0-9]*"$/\1/p' Cargo.toml | head -n 1)
+if [[ -z $package_version ]]; then
+  echo "check-repo-rules: Cargo.toml has no package version" >&2
+  exit 1
+fi
+major=${package_version%.*}
+minor=${package_version#*.}
+# From 1.0 on, the next version reads like `SAML 1.1` or `SOAP 1.2`, which a
+# pattern cannot tell from a release of this crate.
+if [[ $major == 0 ]]; then
+  next="0\\.$((minor + 1))"
+  # The version on its own: not part of a longer dotted number such as an OID
+  # arc, and not the end of the migration directory name `<current>.x-to-<next>.0`.
+  next_version="(^|[^-0-9.])v?$next(\\.[0-9]+)?(\$|[^0-9.]|\\.(\$|[^0-9]))"
+  # The migration guides and the site's list of them name the two releases of
+  # each upgrade, as CONTRIBUTING.md prescribes for a guide's title.
+  check 'A future release version in prose. AGENTS.md: "Name no future release version in prose."' \
+    "$({
+      git grep -n -I -E "$next_version" -- '*.md' '*.mdx' ':!CHANGELOG.md' \
+        ':!docs/migrations' ':!site/src/content/docs/guides/upgrade.md' ':!site/versions' || true
+      git grep -n -I -E '^[[:space:]]*//' -- '*.rs' | grep -E "$next_version" || true
+    })"
+fi
+
+issue_link='github\.com/salasebas/saml-rs/(issues|pull)/[0-9]+|(^|[^&#/[:alnum:]])#[0-9]+($|[^-;_[:alnum:]])'
+check 'An issue or pull request number or link. AGENTS.md: "Put no issue or pull request number or link in repository content."' \
+  "$(git grep -n -I -E "$issue_link" -- '*.md' '*.mdx' '*.rs' \
+    ':!CHANGELOG.md' ':!docs/agents' ':!site/versions' || true)"
+
+check 'deny_unknown_fields on a stored format. CODING_STANDARDS.md: "Do not add deny_unknown_fields."' \
+  "$(git grep -n -F 'deny_unknown_fields' -- '*.rs' || true)"
+
+xml_string_search='\.(r?find|contains|r?split(_once)?|(starts|ends)_with|strip_(prefix|suffix)|replacen?|r?matches|r?match_indices)\("[^"]*(<|xmlns)'
+check 'String search on XML outside tests. CODING_STANDARDS.md: "Parse and build XML with the local DOM, extractor, metadata, or binding helpers, not with string search."' \
+  "$(grep -E "^(src|crates)/[^:]*:[0-9]+:.*$xml_string_search" <<<"$code_lines" || true)"
+
+any_error='\.is_err\(\)|Err\(_\)\)|^[^:]*:[0-9]+:[[:space:]]*Err\(_\),?$'
+read -r -d '' allowed_any_error <<'EOF' || true
+# The worker thread panics on purpose to poison the mutex. A panic carries no SamlError.
+tests/replay_cache.rs|assert!(worker.join().is_err());
+tests/artifact_resolution/store.rs|assert!(worker.join().is_err());
+EOF
+check 'A test that accepts any error. CODING_STANDARDS.md: "A test of a refusal matches the SamlError variant the rule calls for, and the fields that identify the check."' \
+  "$(grep -E "$any_error" <<<"$test_lines" || true)" "$allowed_any_error"
+
+if [[ -n $base ]]; then
+  branch=${GITHUB_HEAD_REF:-$(git branch --show-current)}
+  merge_base=$(git merge-base "$base" HEAD)
+  if [[ $branch != release-plz-* ]] && ! git diff --quiet "$merge_base" -- CHANGELOG.md; then
+    printf '%s\n  %s\n\n' \
+      'A change to CHANGELOG.md. CODING_STANDARDS.md: "release-plz writes CHANGELOG.md; do not edit it by hand."' \
+      "CHANGELOG.md differs from $merge_base on branch ${branch:-(detached)}" >&2
+    failed=1
+  fi
+fi
+
+exit "$failed"
