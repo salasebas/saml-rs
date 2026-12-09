@@ -188,7 +188,7 @@ fn assert_crypto_depth_limit<T>(result: Result<T, SamlError>) {
 
 #[cfg(crypto)]
 #[test]
-fn signature_verification_reads_128_levels_and_refuses_deeper_as_a_depth_limit(
+fn signing_and_verification_read_128_levels_and_refuse_deeper_as_a_depth_limit(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::crypto::{keys::read_private_key, sign_saml_xml, verify_signature_with_limits};
     const KEY: &str = include_str!("../../tests/fixtures/key/prime256v1/privkey.pkcs8.pem");
@@ -199,15 +199,21 @@ fn signature_verification_reads_128_levels_and_refuses_deeper_as_a_depth_limit(
         ROOT_END,
         127,
     );
-    let signed = sign_saml_xml(
-        &unsigned,
-        true,
-        &read_private_key(KEY, None)?,
-        CERT,
-        saml_rs::constants::signature_algorithm::ECDSA_SHA256,
-        &[],
-        None,
-    )?;
+    let key = read_private_key(KEY, None)?;
+    let sign = |xml: &str| {
+        sign_saml_xml(
+            xml,
+            true,
+            &key,
+            CERT,
+            saml_rs::constants::signature_algorithm::ECDSA_SHA256,
+            &[],
+            None,
+        )
+    };
+    let signed = sign(&unsigned)?;
+    assert_crypto_depth_limit(sign(&unsigned.replacen("</a>", "<a></a></a>", 1)));
+
     let certificate: String = CERT
         .lines()
         .filter(|line| !line.starts_with("-----"))

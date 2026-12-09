@@ -199,8 +199,9 @@ pub enum ResourceLimit {
     /// XML input bytes, [`crate::XmlLimits::max_bytes`].
     XmlBytes,
     /// Nested element depth, [`crate::XmlLimits::max_depth`]. The maximum is
-    /// that value or 65,535, whichever is lower. Signature verification,
-    /// encryption, and decryption also refuse nesting deeper than 128 levels.
+    /// that value or 65,535, whichever is lower. Signing, signature
+    /// verification, decryption, and the encryption of identifiers and
+    /// attributes also refuse nesting deeper than 128 levels.
     XmlDepth,
     /// Elements in one XML document, [`crate::XmlLimits::max_elements`].
     XmlElements,
