@@ -13,6 +13,9 @@ mod schema_validation;
 #[path = "artifact_resolution/signing.rs"]
 mod signing;
 
+#[path = "artifact_resolution/soap_trailers.rs"]
+mod soap_trailers;
+
 #[path = "artifact_resolution/store.rs"]
 mod store;
 

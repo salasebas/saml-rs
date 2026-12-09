@@ -4,6 +4,7 @@ use bergshamra::{DsigContext, KeysManager};
 use saml_rs::constants::signature_algorithm::RSA_SHA256;
 use saml_rs::constants::transform_algorithm::{C14N, ENVELOPED_SIGNATURE};
 use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
+use saml_rs::error::SignatureVerificationReason;
 use saml_rs::tests::signature_relocation::{relocate_signature, Relocation};
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, EndpointUrl, EntityId, IdentityProvider, IdpConfig,
@@ -221,6 +222,76 @@ fn soap_manage_name_id_response_verifies_in_the_original_envelope() -> TestResul
     let result = started.finish(&sign_in_soap_body(&message, "_extra")?);
     assert!(
         matches!(result, Err(SamlError::SignedReferenceMismatch)),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn soap_manage_name_id_response_signature_is_checked_on_the_body_message_before_a_trailer(
+) -> TestResult {
+    let (idp, sp, _) = providers()?;
+    let started = idp.start_name_id_management(
+        &sp,
+        &NameId::persistent("current-value")?,
+        &NameIdChange::Terminate,
+        StartNameIdManagement::new(),
+        SoapChannel::mutually_authenticated_confidential(),
+    )?;
+    let request = SoapBodyElement::from_envelope(started.request().envelope())?;
+    let request_id =
+        crate::xml::protocol_element::parse_saml(request.xml())?.required_attr("ID")?;
+    let message = format!(
+        r#"<samlp:ManageNameIDResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_response" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" InResponseTo="{request_id}">
+              <saml:Issuer>{SP}</saml:Issuer>
+              <samlp:Extensions><ext:Data xmlns:ext="urn:test"/></samlp:Extensions>
+              <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+            </samlp:ManageNameIDResponse>"#
+    );
+    let signed = sign_in_soap_body(&message, "_response")?;
+    let with_trailer = |envelope: &str, trailer: &str| {
+        envelope.replacen("</soap:Envelope>", &format!("{trailer}</soap:Envelope>"), 1)
+    };
+
+    let unrelated_signature = r#"<ext:Receipt xmlns:ext="urn:test:receipt">
+        <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo>
+            <ds:Reference URI="cid:document@example.com"/>
+        </ds:SignedInfo></ds:Signature>
+    </ext:Receipt>"#;
+    started.finish(&with_trailer(&signed, unrelated_signature))?;
+
+    let signed_copy = format!(
+        r#"<ext:Receipt xmlns:ext="urn:test:receipt">{}</ext:Receipt>"#,
+        SoapBodyElement::from_envelope(&signed)?.xml()
+    );
+    let forged = signed.replacen(
+        r#"<ext:Data xmlns:ext="urn:test"/>"#,
+        r#"<ext:Data xmlns:ext="urn:test" Changed="true"/>"#,
+        1,
+    );
+    assert_ne!(forged, signed);
+    let result = started.finish(&forged);
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::ReferenceDigest
+            })
+        ),
+        "{result:?}"
+    );
+    let result = started.finish(&with_trailer(&forged, &signed_copy));
+    assert!(
+        matches!(
+            &result,
+            Err(SamlError::Crypto {
+                source: Some(source),
+                ..
+            }) if matches!(
+                source.downcast_ref::<bergshamra::Error>(),
+                Some(bergshamra::Error::XmlStructure(message)) if message == "duplicate ID: _response"
+            )
+        ),
         "{result:?}"
     );
     Ok(())
