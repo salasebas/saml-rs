@@ -36,20 +36,32 @@ Use the sources in this order:
    maintained projects implement the same flow, role, direction, and binding.
    OpenSAML, with the Shibboleth IdP and SP built on it, is the primary
    reference. An editor of SAML Core maintains it, and the Shibboleth
-   Consortium funds it. Read OpenSAML Java for identity provider behaviour,
-   and OpenSAML C++ with the Shibboleth SP for service provider behaviour.
-   The other references are Keycloak, Spring Security, PySAML2,
-   python3-saml, simplesamlphp/saml2, crewjam/saml, ruby-saml, and samael.
+   Consortium funds it. Each other reference is maintained, and it either
+   implements a flow that few others implement or runs in many deployments.
    Cite the code, test, or documentation at the version you read.
 
+   | Reference | Roles | Read it for |
+   | --- | --- | --- |
+   | OpenSAML Java with the Shibboleth IdP | IdP | Every identity provider decision |
+   | OpenSAML C++ with the Shibboleth SP | SP | Every service provider decision |
+   | Keycloak | IdP and SP | A Java design outside OpenSAML, with artifact resolution, SOAP logout, and ECP |
+   | PySAML2 | IdP and SP | Attribute queries, `AssertionIDRequest`, name identifier management, and ECP |
+   | simplesamlphp/saml2 | IdP and SP | A PHP design with the HTTP-Artifact and SOAP bindings |
+   | python3-saml with ruby-saml | SP | SSO and logout in many Python and Ruby applications |
+   | crewjam/saml | IdP and SP | `HTTP-POST-SimpleSign` and SOAP logout |
+   | ITfoxtec.Identity.Saml2 | IdP and SP | A .NET design with the HTTP-Artifact binding and artifact resolution over SOAP |
+   | Sustainsys.Saml2 | SP | A second .NET design with artifact resolution over SOAP |
+   | node-saml | SP | SSO and logout in many Node.js applications |
+   | Spring Security | SP | What its own code decides on top of OpenSAML Java, such as whether it signs an `AuthnRequest` |
+
 Read local copies: `scripts/fetch-saml-sources` puts the SAML texts in
-`~/.cache/saml-rs/specs`, and each implementation above at its latest release
-tag in `~/.cache/saml-rs/implementations/<name>@<version>`. samael tags no
-releases, so its copy is the default branch, named by commit.
+`~/.cache/saml-rs/specs`, and each reference at its latest release tag in
+`~/.cache/saml-rs/implementations/<name>@<version>`.
 
 A keyword in the SAML text decides. Where the text is unclear, compare the
 designs and state the count in the pull request, such as "4 of 6 designs
-reject it". Projects whose behaviour on the point comes from the same code or
+reject it". Count only the designs that implement the flow, role, and binding
+in question. Projects whose behaviour on the point comes from the same code or
 design count once: the Shibboleth IdP and SP with OpenSAML, Spring Security
 with OpenSAML, SimpleSAMLphp with simplesamlphp/saml2, and python3-saml with
 ruby-saml. When two of them differ on the point, count each.

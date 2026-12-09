@@ -4,9 +4,8 @@
 # Downloads the SAML texts into ~/.cache/saml-rs/specs, converting PDFs to
 # text, and clones each implementation that docs/standards-conformance.md
 # compares into ~/.cache/saml-rs/implementations/<name>@<version>, at its
-# latest release tag. samael tags no releases, so its copy is the default
-# branch, named by commit. Prints the path of each source. A later run fetches
-# only what is missing and replaces an implementation that has a newer release.
+# latest release tag. Prints the path of each source. A later run fetches only
+# what is missing and replaces an implementation that has a newer release.
 set -euo pipefail
 
 if (($#)); then
@@ -74,13 +73,6 @@ latest_release() {
   clone "$name" "$url" "$tag" "$tag"
 }
 
-default_branch_head() {
-  local name=$1 url=$2 branch commit
-  branch=$(git ls-remote --symref "$url" HEAD | awk '$1 == "ref:" { sub("refs/heads/", "", $2); print $2 }')
-  commit=$(git ls-remote "$url" "refs/heads/$branch" | cut -c 1-12)
-  clone "$name" "$url" "$branch" "$commit"
-}
-
 oasis=https://docs.oasis-open.org/security
 spec "$oasis/saml/v2.0/saml-core-2.0-os.pdf"
 spec "$oasis/saml/v2.0/saml-bindings-2.0-os.pdf"
@@ -109,4 +101,6 @@ latest_release python3-saml https://github.com/SAML-Toolkits/python3-saml.git
 latest_release simplesamlphp-saml2 https://github.com/simplesamlphp/saml2.git
 latest_release crewjam-saml https://github.com/crewjam/saml.git
 latest_release ruby-saml https://github.com/SAML-Toolkits/ruby-saml.git
-default_branch_head samael https://github.com/njaremko/samael.git
+latest_release itfoxtec-saml2 https://github.com/ITfoxtec/ITfoxtec.Identity.Saml2.git
+latest_release sustainsys-saml2 https://github.com/Sustainsys/Saml2.git
+latest_release node-saml https://github.com/node-saml/node-saml.git
