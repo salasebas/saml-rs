@@ -207,7 +207,10 @@ impl<Message> Inbound<Message> {
     ///
     /// The receiving operation reads the same fields as [`Self::post`] and
     /// also `SigAlg` and `Signature`. It ignores a `KeyInfo` field and
-    /// verifies the signature with the peer descriptor's keys.
+    /// verifies the signature with the peer descriptor's keys. A form without
+    /// `Signature` is processed as [`Self::post`] input, with or without
+    /// `SigAlg`: the operation applies its HTTP-POST signature rules, and
+    /// still compares `Destination` with its HTTP-POST-SimpleSign endpoint.
     ///
     /// `Inbound::simple_sign` requires a message type that implements
     /// [`PostMessage`]:
@@ -255,9 +258,9 @@ impl<Message> Inbound<Message> {
 
     /// Binding selected by the constructor used to create this input.
     ///
-    /// [`crate::IdentityProvider::receive_sso`] processes an `AuthnRequest`
-    /// supplied through [`Self::simple_sign`] as HTTP-POST when the form
-    /// contains no `Signature`.
+    /// It stays [`Binding::SimpleSign`] for a [`Self::simple_sign`] form
+    /// without `Signature`, which the receiving operation processes as
+    /// HTTP-POST.
     pub fn binding(&self) -> Binding {
         match self.transport {
             Transport::Redirect { .. } => Binding::Redirect,

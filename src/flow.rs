@@ -607,6 +607,14 @@ fn detached_signature_is_present(binding: Binding, request: &HttpRequest) -> boo
     }
 }
 
+fn uses_detached_signature(binding: Binding, request: &HttpRequest) -> bool {
+    match binding {
+        Binding::Redirect => true,
+        Binding::SimpleSign => detached_signature_is_present(binding, request),
+        Binding::Post | Binding::Artifact | Binding::Soap => false,
+    }
+}
+
 fn signature_is_present(
     binding: Binding,
     request: &HttpRequest,
@@ -715,12 +723,12 @@ pub(crate) fn validate_received_message(
         SignatureCheck::VerifyIfPresent => signature_is_present(binding, request, &document.root),
         SignatureCheck::Require => true,
     };
-    let (prepared, sig_alg) = match (verify_signature, binding) {
+    let (prepared, sig_alg) = match (verify_signature, uses_detached_signature(binding, request)) {
         (false, _) => (
             PreparedMessage::received(xml, parser_type, opts.xml_limits)?,
             None,
         ),
-        (true, Binding::Redirect | Binding::SimpleSign) => {
+        (true, true) => {
             let sig_alg = verify_detached(binding, parser_type, request, opts, &xml)?;
             let prepared = prepare_after_detached_signature(
                 xml,
@@ -737,7 +745,7 @@ pub(crate) fn validate_received_message(
                 Some(sig_alg),
             )
         }
-        (true, Binding::Post | Binding::Artifact | Binding::Soap) => (
+        (true, false) => (
             verify_and_prepare(
                 xml,
                 &document.root,

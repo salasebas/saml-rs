@@ -236,7 +236,7 @@ Code: `src/sp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`
 | Require a signature on the `Response` when an `EncryptedAssertion` uses AES-CBC or Triple DES | Recommended | Core §6.2, Profiles §4.1.4.3, E93 | `ResponseSignaturePolicy::AllowUnsignedEncryptedCbc` relaxes it |
 | Require `SigAlg` with a SimpleSign `Signature` | Mandatory | CS-01 §2.6 | Always |
 | Permit an unsigned error `Response` | Optional | Core §3.2.2, Profiles §4.1.4.5, E26 | Always |
-| Process a SimpleSign error `Response` without `Signature` as HTTP-POST and verify any XML signature on it | Optional | CS-01 §2.10 | Always |
+| Process a SimpleSign `Response` without `Signature` as HTTP-POST, success or error, so that the HTTP-POST signature rows and policies apply to it. Compare `Destination` with the SimpleSign `AssertionConsumerService` | Optional | CS-01 §2.10 | Always |
 | Report each verified embedded signature that covers the `Response` or directly covers the selected assertion, including after SimpleSign verification or assertion decryption | Optional | Core §5.4, CS-01 §2.4 to §2.6 | `SsoSession::verified_xml_signatures` |
 | Write `WantAssertionsSigned="true"` in the generated service provider metadata | Optional | Metadata §2.4.4 | `AssertionSignaturePolicy::RequireSigned` |
 
@@ -492,7 +492,6 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`, `src/flow/e
 | Reject an `EncryptedAssertion` with a missing or unrecognized data-encryption algorithm | The service provider cannot tell whether the ciphertext is CBC. | Core §6.2, E93 | `ResponseSignaturePolicy::RequireForEncryptedCbc` |
 | Reject the whole response when a signature on the `Response` or on one of its assertions, a decrypted one included, fails, even when another assertion verifies | The service provider does not choose among the assertions of one response by their signature result. | Profiles §4.1.4.3, E26 | Always |
 | Treat a SimpleSign `Response` without `Signature` as carrying no detached signature, with or without `SigAlg` | CS-01 §2.10 identifies a SimpleSign signature by the `Signature` field, and a `SigAlg` alone leaves nothing to verify. | CS-01 §2.4, §2.10 | Always |
-| Require a verified detached signature on a successful SimpleSign `Response`, even if it carries an XML signature | The detached signature authenticates the full response and covers any `RelayState`. | CS-01 §2.4, §2.7.2 | Always |
 
 ### Service provider: encrypted elements
 

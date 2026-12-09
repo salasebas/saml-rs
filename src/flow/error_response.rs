@@ -1,6 +1,6 @@
 use super::response_issuer::validate_response_issuer;
 use super::{
-    correlated_status_message, detached_signature_is_present, signature_is_present,
+    correlated_status_message, signature_is_present, uses_detached_signature,
     validate_in_response_to, validate_message_destination, verify_and_prepare, verify_detached,
     verify_present_signatures, AssertionSignatureRequirement, FlowOptions, HttpRequest,
     MessageAuthentication, ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
@@ -62,12 +62,7 @@ fn verify_present_signature(
     if !verify {
         return Ok(MessageAuthentication::Unauthenticated);
     }
-    let detached = match binding {
-        Binding::Redirect => true,
-        Binding::SimpleSign => detached_signature_is_present(binding, request),
-        Binding::Post | Binding::Artifact | Binding::Soap => false,
-    };
-    if detached {
+    if uses_detached_signature(binding, request) {
         verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
         verify_present_signatures(xml, opts)?;
         return Ok(MessageAuthentication::Authenticated);

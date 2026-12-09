@@ -348,7 +348,8 @@ impl ServiceProvider {
     /// A response delivered as an HTTP-Artifact is passed as
     /// [`Inbound::artifact`], after [`Self::resolve_artifact`]. It needs
     /// an XML signature on the `Response` or on each assertion, as an
-    /// HTTP-POST response does.
+    /// HTTP-POST response does. So does an HTTP-POST-SimpleSign response
+    /// without a `Signature` field.
     ///
     /// # Errors
     ///
@@ -372,8 +373,9 @@ impl ServiceProvider {
     /// request ID. An error response can be unsigned. Its operator diagnostic
     /// requires a signature over the response, a matching `InResponseTo`,
     /// and the pending request's `RelayState` if it carried one. A successful
-    /// HTTP-Artifact response with no XML signature on the `Response` or on
-    /// each assertion returns [`SamlError::SignatureMissing`].
+    /// HTTP-Artifact response, or HTTP-POST-SimpleSign response without
+    /// `Signature`, with no XML signature on the `Response` or on each
+    /// assertion returns [`SamlError::SignatureMissing`].
     /// Returns [`SamlError::RecipientEndpointNotPublished`] when the supplied
     /// recipient endpoint is not an assertion consumer published for the
     /// pending request's binding.
