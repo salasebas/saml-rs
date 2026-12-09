@@ -108,5 +108,46 @@ fn an_identifier_that_two_elements_share_is_refused_before_any_signature_is_judg
         &verify_signature(&response, &signer),
         SignatureVerificationReason::XmlSignature,
     );
+    let envelope = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?).replacen(
+        "</soap:Body>",
+        &format!("</soap:Body>{shared}"),
+        1,
+    );
+    assert_signature_failure(
+        &verify_soap_body(&envelope, &signer),
+        SignatureVerificationReason::XmlSignature,
+    );
+    Ok(())
+}
+
+const REPEATS_THE_MESSAGE_ID: &str = r#"<x:Receipt xmlns:x="urn:example" ID="_logout"/>"#;
+
+#[test]
+fn a_saml_id_that_an_element_after_the_soap_body_repeats_is_refused_before_any_key_is_tried(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let envelope = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?).replacen(
+        "</soap:Body>",
+        &format!("</soap:Body>{REPEATS_THE_MESSAGE_ID}"),
+        1,
+    );
+
+    let refused = verify_soap_body(&envelope, &[]);
+    assert!(
+        matches!(refused, Err(SamlError::PotentialWrappingAttack)),
+        "{refused:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_saml_id_that_the_soap_header_repeats_is_set_aside_with_the_header(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let envelope = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?).replacen(
+        "<soap:Body>",
+        &format!("<soap:Header>{REPEATS_THE_MESSAGE_ID}</soap:Header><soap:Body>"),
+        1,
+    );
+
+    verify_soap_body(&envelope, &[SP_SIGNING_CERT.to_string()])?;
     Ok(())
 }

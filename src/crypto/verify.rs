@@ -42,16 +42,20 @@ fn wrapping_detected(root: &Node) -> bool {
     false
 }
 
-fn saml_id_attr(name: &str) -> bool {
-    matches!(name, "ID" | "AssertionID")
+const SAML_ID_ATTRIBUTES: [&str; 2] = ["ID", "AssertionID"];
+
+fn saml_ids(root: &Node) -> impl Iterator<Item = &str> {
+    root.descendants()
+        .flat_map(|element| &element.attrs)
+        .filter(|attribute| SAML_ID_ATTRIBUTES.contains(&attribute.name.as_str()))
+        .map(|attribute| attribute.value.as_str())
 }
 
-fn duplicate_saml_id(node: &Node, seen: &mut HashSet<String>) -> Option<String> {
-    node.descendants()
-        .flat_map(|element| &element.attrs)
-        .filter(|attribute| saml_id_attr(&attribute.name) && !attribute.value.is_empty())
-        .find(|attribute| !seen.insert(attribute.value.clone()))
-        .map(|attribute| attribute.value.clone())
+fn duplicate_saml_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .filter(|id| !id.is_empty())
+        .find(|id| !seen.insert(*id))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -410,8 +414,7 @@ fn prepare_signature_verification(
     if protocol_response && wrapping_detected(&dom.root) {
         return Err(SamlError::PotentialWrappingAttack);
     }
-    let mut seen_ids = HashSet::new();
-    if duplicate_saml_id(&dom.root, &mut seen_ids).is_some() {
+    if duplicate_saml_id(saml_ids(&dom.root)).is_some() {
         return Err(SamlError::PotentialWrappingAttack);
     }
 
@@ -562,6 +565,21 @@ pub(crate) fn verify_soap_body_signature(
         document.first_child_element_by_name_ns(root, crate::soap::SOAP_NAMESPACE, "Header")
     {
         document.detach(header);
+    }
+    // bergshamra's ID map reads the first attribute with each local name on
+    // an element, so this check refuses only documents that bergshamra
+    // refuses.
+    let ids = document
+        .descendants(document.root())
+        .into_iter()
+        .filter_map(|node| document.element(node))
+        .flat_map(|element| {
+            SAML_ID_ATTRIBUTES
+                .into_iter()
+                .filter_map(move |name| element.get_attribute(name))
+        });
+    if duplicate_saml_id(ids).is_some() {
+        return Err(SamlError::PotentialWrappingAttack);
     }
     let signature = exactly_one_dsig_child(&document, message, bergshamra_ns::node::SIGNATURE)
         .filter(|&signature| document_signatures(&document).next() == Some(signature))

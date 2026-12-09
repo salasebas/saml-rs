@@ -439,7 +439,7 @@ identity provider.
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present body-message signature only when, with the SOAP `Header` set aside, it is the message's one direct `ds:Signature` and the first in the document, with one `SignedInfo` and one `Reference` to the message `ID` | The receiver binds the one signature it verifies to the SAML message it reads, and Core §5.4.2 binds only the signer. | Core §5.4, §5.4.2 | Always |
-| Treat a body-message signature as failed when, with the SOAP `Header` set aside, two elements carry the same identifier attribute value, an element after the `Body` included | A reference names its target by this value, so a value that two elements share leaves the target ambiguous, and the receiver refuses rather than choose one. | Core §5.4.2 | Always |
+| Refuse a signed body message when, with the SOAP `Header` set aside, two elements carry the same identifier attribute value, an element after the `Body` included | A reference names its target by this value, so a value that two elements share leaves the target ambiguous, and the receiver refuses rather than choose one. | Core §5.4.2 | Always |
 
 #### Weak algorithms and keys
 

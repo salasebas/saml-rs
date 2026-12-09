@@ -282,12 +282,7 @@ fn soap_manage_name_id_response_signature_is_checked_on_the_body_message_before_
     );
     let result = started.finish(&with_trailer(&forged, &signed_copy));
     assert!(
-        matches!(
-            result,
-            Err(SamlError::SignatureVerification {
-                reason: SignatureVerificationReason::XmlSignature
-            })
-        ),
+        matches!(result, Err(SamlError::PotentialWrappingAttack)),
         "{result:?}"
     );
     Ok(())
