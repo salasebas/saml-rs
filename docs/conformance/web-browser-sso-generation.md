@@ -195,6 +195,16 @@ difference, these rows also cover the `Response` that `respond_sso_artifact`,
 | Reject a `StatusMessage` with no non-whitespace character | Mandatory | Core §1.3.1, §3.2.2.3 | `RespondSso::status_message` |
 | Reject a subordinate `StatusCode` `Value` that is not an absolute URI reference, including one read from a received response | Mandatory | Core §1.3.2, §3.2.2.2 | `SsoOutcome::Failure` |
 
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/errors.xml#L65-L96)
+maps the events `MessageExpired`, `MessageReplay`, and
+`MessageAuthenticationError` to
+[`Requester` with `RequestDenied`](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-utilities.xml#L46-L49)
+when it answers with a SAML error. Its SSO flow
+[checks the request before it chooses a response binding](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/saml-abstract-flow.xml#L52-L61),
+and [OpenSAML 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/profile/logic/DefaultLocalErrorPredicate.java#L138-L141)
+handles an error without a response binding locally. Shibboleth IdP
+therefore shows a local error page for an unsigned or stale `AuthnRequest`.
+
 #### Response fields
 
 | Rule | Level | Section | Option |

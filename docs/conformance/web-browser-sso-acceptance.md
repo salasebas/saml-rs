@@ -625,8 +625,9 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
 | Accept a request that carries `AssertionConsumerServiceIndex` with `AssertionConsumerServiceURL`, `ProtocolBinding`, or both | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that location and binding, the request names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a request whose values disagree goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
 
-[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java#L114-L146)
-and [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
+[OpenSAML 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java#L114-L146),
+which Shibboleth IdP 5.3.0 uses, and
+[SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/IdP/SAML2.php#L215-L295)
 accept an `AssertionConsumerServiceURL` with an index when one endpoint has
 both values,
 [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1207-L1222)

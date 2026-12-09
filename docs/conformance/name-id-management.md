@@ -197,6 +197,11 @@ signature authenticates the request.
 | Add the second-level status `RequestDenied` to that answer over HTTP-Redirect | Recommended | Bindings §3.4.6, Core §3.2.2.2 | Always |
 | Add it over SOAP | Optional | Core §3.2.2.2 | Always |
 
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/errors.xml#L65-L96)
+maps the event `MessageExpired` to
+[`Requester` with `RequestDenied`](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-utilities.xml#L46-L49)
+when it answers with a SAML error.
+
 <a id="soap-managenameidrequest-from-the-service-provider"></a>
 
 ### Identity provider: `receive_name_id_management`
