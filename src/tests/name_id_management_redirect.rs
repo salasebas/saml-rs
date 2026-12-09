@@ -1589,6 +1589,37 @@ fn a_request_id_that_is_not_an_ncname_is_rejected_before_replay_storage() -> Tes
 }
 
 #[test]
+fn a_signed_request_with_an_identifier_or_change_outside_its_namespace_returns_an_error(
+) -> TestResult {
+    let sp = sp()?;
+    let idp_peer = idp_descriptor(&idp()?)?;
+    for (identifier, change, error) in [
+        (
+            r#"<samlp:NameID>alice@example.com</samlp:NameID>"#,
+            "<samlp:Terminate/>",
+            "NameID has an invalid namespace",
+        ),
+        (
+            r#"<saml:NameID>alice@example.com</saml:NameID>"#,
+            "<saml:Terminate/>",
+            "Terminate has an invalid namespace",
+        ),
+    ] {
+        let received = sp.receive_name_id_management_redirect(
+            &idp_peer,
+            signed_request_input(&idp_request_xml(identifier, change))?,
+            ReceiveNameIdManagement::new(),
+            validation(),
+        );
+        assert!(
+            matches!(&received, Err(SamlError::ProtocolProfile(reason)) if reason == error),
+            "{error}: {received:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn request_goes_to_the_service_provider_role_of_a_dual_role_peer() -> TestResult {
     let dual_role = format!(
         concat!(

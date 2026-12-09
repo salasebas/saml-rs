@@ -148,8 +148,8 @@ impl IdentityProvider {
     /// detection, so a repeated one is refused again. A decryption refusal
     /// comes after the request `ID` is stored, so a repeated one returns
     /// [`SamlError::ReplayDetected`]. A configured
-    /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request
-    /// returns its error first. A response to a request without an `ID`, or
+    /// [`SchemaValidator`](crate::SchemaValidator) that rejects the request as
+    /// received returns its error first. A response to a request without an `ID`, or
     /// whose `ID` is not an `xs:NCName`, has no `InResponseTo`.
     ///
     /// When `channel` attests mutual authentication and integrity, `sp` is
