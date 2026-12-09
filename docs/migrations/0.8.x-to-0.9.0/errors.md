@@ -384,8 +384,8 @@ value:
 
 - The key has another type than the signature algorithm, such as an EC
   certificate for an RSA signature.
-- The crypto provider does not implement the `SignatureMethod` or `SigAlg`,
-  such as RSA-SHA1 on `crypto-fips`.
+- The crypto provider does not implement the `SignatureMethod`, `SigAlg`, or
+  `DigestMethod`, such as RSA-SHA1 on `crypto-fips`.
 - The signature value is malformed, such as a `SignatureValue` that is not
   base64, or an ECDSA `Signature` parameter of the wrong length.
 
@@ -401,6 +401,10 @@ Now every path returns `SamlError::SignatureVerification`:
 | Metadata that `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`, or `MetadataAggregate::from_xml` imports | `XmlSignature` |
 | HTTP-Redirect or HTTP-POST-SimpleSign `Signature` parameter | `BindingSignature` |
 | SSO response, logout message, or SOAP message | `XmlSignature` |
+
+The error no longer carries the provider's message, such as which
+`SignatureMethod` no trusted key fits. Compare the configured certificates
+with the peer's signature algorithm instead.
 
 A document in which two elements share an identifier value that
 `PotentialWrappingAttack` does not cover, such as an `id` attribute, also

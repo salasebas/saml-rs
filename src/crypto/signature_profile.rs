@@ -9,8 +9,8 @@ use bergshamra::keys::Key;
 const MIN_RSA_KEY_BITS: usize = 2048;
 
 // kryptering refuses to verify with an RSA key shorter than 2048 bits on every
-// build except RustCrypto with `legacy`, and it checks only when the key
-// verifies, not when it loads.
+// build except RustCrypto with `legacy`. Outside FIPS, it checks only when the
+// key verifies, not when it loads.
 const PROVIDER_VERIFIES_SHORT_RSA_KEYS: bool = cfg!(all(
     feature = "crypto-rustcrypto",
     feature = "crypto-legacy-algorithms"
