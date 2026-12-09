@@ -277,8 +277,10 @@ impl IdentityProvider {
     ///
     /// Call it after [`Self::receive_sso`] and before you authenticate the
     /// user. When the request names an assertion consumer service or a
-    /// `ProtocolBinding` that the SP metadata does not publish, or an ACS
-    /// index whose service has another location than the request's
+    /// `ProtocolBinding` that the SP metadata does not publish, an assertion
+    /// consumer service that the metadata publishes only with HTTP-Redirect or
+    /// SOAP, which cannot carry the `Response`, or an ACS index whose service
+    /// has another location than the request's
     /// `AssertionConsumerServiceURL`, it returns
     /// [`SsoAssertionLocation::UnpublishedAcs`] or
     /// [`SsoAssertionLocation::UnpublishedProtocolBinding`], for every
@@ -367,14 +369,17 @@ impl IdentityProvider {
     /// metadata publishes, an error response uses that default ACS, and a
     /// success response fails. Such a request carries an ACS
     /// index or `AssertionConsumerServiceURL` that the metadata does not
-    /// publish with the request's `ProtocolBinding`, an ACS index whose
+    /// publish with the request's `ProtocolBinding`, or, for a request without
+    /// one, publishes only with HTTP-Redirect or SOAP; an ACS index whose
     /// service has another location than the request's
-    /// `AssertionConsumerServiceURL`, or only a `ProtocolBinding` that the
+    /// `AssertionConsumerServiceURL`; or only a `ProtocolBinding` that the
     /// metadata does not publish. The error never
     /// goes to a location that only the request names. To learn this before
     /// you authenticate the user, call [`Self::sso_assertion_location`]. The
     /// status is the one you pass. When the metadata does not publish the request's
-    /// `ProtocolBinding` at the requested location, or at all, Core §3.2.2.2
+    /// `ProtocolBinding` at the requested location, or at all, or publishes
+    /// the requested location only with HTTP-Redirect or SOAP for a request
+    /// without `ProtocolBinding`, Core §3.2.2.2
     /// defines `Requester` with the subordinate status `UnsupportedBinding`:
     /// pass [`Status::requester`](crate::Status::requester) with
     /// [`SubordinateStatusCode::unsupported_binding`](crate::SubordinateStatusCode::unsupported_binding).
