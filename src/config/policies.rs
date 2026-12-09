@@ -84,6 +84,9 @@ pub enum ResponseSignaturePolicy {
 /// message and to the detached `SigAlg` of an HTTP-Redirect or
 /// HTTP-POST-SimpleSign message. A signature outside the profile is rejected
 /// with [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported).
+/// Under every profile, a signature whose `SignatureMethod`, `DigestMethod`,
+/// or `SigAlg` the crypto provider does not implement is rejected with the
+/// same error.
 ///
 /// On an inbound SSO response, the service provider verifies every signature on the
 /// `Response` and its assertions, including decrypted assertions, under every

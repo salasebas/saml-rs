@@ -663,8 +663,9 @@ fn detailed_verification_excludes_valid_unrelated_signature_evidence(
 fn invalid_extra_response_signature_is_rejected_under_every_profile(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let extra = format!(
-        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-c14n-20010315\"/><ds:SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#rsa-sha1\"/><ds:Reference URI=\"#_response\"><ds:DigestMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#sha1\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature>",
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-c14n-20010315\"/><ds:SignatureMethod Algorithm=\"{RSA_SHA256}\"/><ds:Reference URI=\"#_response\"><ds:DigestMethod Algorithm=\"{sha256}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature>",
         dsig = namespace::DSIG,
+        sha256 = digest_algorithm::SHA256,
     );
     let signed = assertion_signed_response_with_extra_signature(&extra)?;
     let verify_under = |profile| {
@@ -846,7 +847,9 @@ fn detailed_rolling_cert_unloadable_peer_keeps_invalid_verdict(
         )?;
         assert_eq!(
             result,
-            SignatureVerification::Unverified(SignatureVerificationReason::ReferenceDigest),
+            SignatureVerification::Unverified(SignatureFailure::Invalid(
+                SignatureVerificationReason::ReferenceDigest
+            )),
             "unloadable leftover must not replace Invalid with Crypto"
         );
     }

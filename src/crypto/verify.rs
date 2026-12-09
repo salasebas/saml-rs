@@ -21,8 +21,8 @@ use processing::enforce_strict_profile_on_verified_signature;
 use processing::{
     authn_request_signature_result, document_signatures, enforce_hmac_truncation_minimum,
     enforce_message_signature_reference, enforce_profile_on_verified_signature,
-    exactly_one_dsig_child, invalid_signature_reason, preflight_signature_processing,
-    unverifiable_signature, verify_all_signatures, SignatureSelection,
+    exactly_one_dsig_child, failed_signature, invalid_signature, preflight_signature_processing,
+    verify_all_signatures, SignatureSelection,
 };
 
 fn wrapping_detected(root: &Node) -> bool {
@@ -460,8 +460,15 @@ fn verify_first_signature_in_document(
     let root = &prepared.dom.root;
     let document = parse_document(xml)?;
     preflight_signature_processing(&document, SignatureSelection::First, profile)?;
-    let mut result = verify_document_with_source(&prepared.context, &document, Some(xml))
-        .map_err(|_| unverifiable_signature())?;
+    let Some(signature) = document_signatures(&document).next() else {
+        return Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::XmlSignature,
+        });
+    };
+    let mut result = match verify_document_with_source(&prepared.context, &document, Some(xml)) {
+        Ok(result) => result,
+        Err(_) => return Err(failed_signature(&document, signature)?.into()),
+    };
     enforce_hmac_truncation_minimum(&document, &mut result);
     match result {
         VerifyResult::Valid {
@@ -474,9 +481,9 @@ fn verify_first_signature_in_document(
             let content = verified_content(root, xml, &targets, prepared.protocol_response)?;
             Ok((true, Some(content)))
         }
-        VerifyResult::Invalid { reason } => Err(SamlError::SignatureVerification {
-            reason: invalid_signature_reason(&reason),
-        }),
+        VerifyResult::Invalid { reason } => {
+            Err(invalid_signature(&document, signature, &reason)?.into())
+        }
     }
 }
 
@@ -504,12 +511,10 @@ fn reject_present_signature_that_does_not_verify(
         document
             .node_range(signature)
             .is_some_and(|range| placed.contains(&range.start))
-            .then_some(reason)
+            .then_some((signature, reason))
     });
-    if let Some(reason) = placed_signature_failure {
-        return Err(SamlError::SignatureVerification {
-            reason: invalid_signature_reason(reason),
-        });
+    if let Some((signature, reason)) = placed_signature_failure {
+        return Err(invalid_signature(document, signature, reason)?.into());
     }
     Ok(())
 }
@@ -589,14 +594,15 @@ pub(crate) fn verify_soap_body_signature(
 
     super::provider::ensure_crypto_provider_initialized()?;
     let context = metadata_verification_context(metadata_certs, hmac_secret, profile)?;
-    let mut result = verify_document(&context, &document).map_err(|_| unverifiable_signature())?;
+    let mut result = match verify_document(&context, &document) {
+        Ok(result) => result,
+        Err(_) => return Err(failed_signature(&document, signature)?.into()),
+    };
     enforce_hmac_truncation_minimum(&document, &mut result);
     let references = match result {
         VerifyResult::Valid { references, .. } => references,
         VerifyResult::Invalid { reason } => {
-            return Err(SamlError::SignatureVerification {
-                reason: invalid_signature_reason(&reason),
-            })
+            return Err(invalid_signature(&document, signature, &reason)?.into())
         }
     };
     let [reference] = references.as_slice() else {
@@ -616,7 +622,7 @@ pub(crate) fn verify_soap_body_signature(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SignatureVerification {
     Absent,
-    Unverified(SignatureVerificationReason),
+    Unverified(SignatureFailure),
     Verified(VerifiedSignedContent),
 }
 
@@ -625,7 +631,22 @@ impl SignatureVerification {
         match self {
             Self::Verified(verified) => Ok(verified),
             Self::Absent => Err(SamlError::SignatureMissing),
-            Self::Unverified(reason) => Err(SamlError::SignatureVerification { reason }),
+            Self::Unverified(failure) => Err(failure.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignatureFailure {
+    Invalid(SignatureVerificationReason),
+    AlgorithmUnsupported,
+}
+
+impl From<SignatureFailure> for SamlError {
+    fn from(failure: SignatureFailure) -> Self {
+        match failure {
+            SignatureFailure::Invalid(reason) => Self::SignatureVerification { reason },
+            SignatureFailure::AlgorithmUnsupported => Self::AlgorithmUnsupported,
         }
     }
 }
@@ -683,36 +704,36 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     // from the same document the verifier saw.
     let document = parse_document(xml)?;
     let results = verify_all_signatures(&prepared.context, &document, xml, profile)?;
-    let results = if root.local_name == "AuthnRequest" {
+    let xml_signature_failure =
+        SignatureFailure::Invalid(SignatureVerificationReason::XmlSignature);
+    let (results, first_signature_failure) = if root.local_name == "AuthnRequest" {
         match authn_request_signature_result(&document, &results) {
-            Some(signature @ VerifyResult::Valid { .. }) => std::slice::from_ref(signature),
-            Some(VerifyResult::Invalid { reason }) => {
-                return Ok(SignatureVerification::Unverified(invalid_signature_reason(
-                    reason,
-                )));
+            Some((_, signature @ VerifyResult::Valid { .. })) => {
+                (std::slice::from_ref(signature), None)
             }
-            None => {
-                return Ok(SignatureVerification::Unverified(
-                    SignatureVerificationReason::XmlSignature,
-                ));
+            Some((signature, VerifyResult::Invalid { reason })) => {
+                return Ok(SignatureVerification::Unverified(invalid_signature(
+                    &document, signature, reason,
+                )?));
             }
+            None => return Ok(SignatureVerification::Unverified(xml_signature_failure)),
         }
     } else {
-        &results
-    };
-    let first_signature_failure = match results.first() {
-        Some(VerifyResult::Valid { .. }) => None,
-        Some(VerifyResult::Invalid { reason }) => Some(invalid_signature_reason(reason)),
-        None => Some(SignatureVerificationReason::XmlSignature),
+        let first_signature_failure = match document_signatures(&document).zip(&results).next() {
+            Some((_, VerifyResult::Valid { .. })) => None,
+            Some((signature, VerifyResult::Invalid { reason })) => {
+                Some(invalid_signature(&document, signature, reason)?)
+            }
+            None => Some(xml_signature_failure),
+        };
+        (results.as_slice(), first_signature_failure)
     };
     let (targets, signatures) = verified_coverage(&prepared, &document, results, profile)?;
-    if let Some(reason) = first_signature_failure {
-        return Ok(SignatureVerification::Unverified(reason));
+    if let Some(failure) = first_signature_failure {
+        return Ok(SignatureVerification::Unverified(failure));
     }
     if targets.is_empty() {
-        return Ok(SignatureVerification::Unverified(
-            SignatureVerificationReason::XmlSignature,
-        ));
+        return Ok(SignatureVerification::Unverified(xml_signature_failure));
     }
     let protocol_response = prepared.protocol_response;
     let assertion_directly_covered =

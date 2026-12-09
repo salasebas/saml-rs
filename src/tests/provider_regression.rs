@@ -168,9 +168,7 @@ fn fips_provider_rejects_verifying_rsa_sha1() -> Result<(), Box<dyn std::error::
     )?);
     assert!(matches!(
         verify_signature(RESPONSE_SIGNED_SHA1, &[CERTIFICATE.to_string()]),
-        Err(SamlError::SignatureVerification {
-            reason: saml_rs::SignatureVerificationReason::XmlSignature
-        })
+        Err(SamlError::AlgorithmUnsupported)
     ));
     Ok(())
 }

@@ -18,7 +18,8 @@ gone.
 | `SignatureVerificationReason::DetachedMessageSignature` | Renamed `BindingSignature` | [Match `BindingSignature`](#match-bindingsignature) |
 | `SignatureVerificationReason::XmlSignature` for an embedded signature over changed content | Now `ReferenceDigest` | [Match `ReferenceDigest`](#match-referencedigest-for-changed-signed-content) |
 | `SignatureVerificationReason::XmlSignature` for imported metadata without a signature | Now `SignatureMissing` | [Match `SignatureMissing` for unsigned metadata](#match-signaturemissing-for-unsigned-metadata) |
-| `Crypto` for a metadata or HTTP-Redirect signature that no trusted key can check | Now `SignatureVerification` | [Match `SignatureVerification` when no key can check the signature](#match-signatureverification-when-no-key-can-check-the-signature) |
+| `Crypto` for a metadata or HTTP-Redirect signature that no trusted key can check | Now `SignatureVerification`, or `AlgorithmUnsupported` for an algorithm that the crypto provider does not implement | [Match `SignatureVerification` or `AlgorithmUnsupported`](#match-signatureverification-or-algorithmunsupported-when-no-key-can-check-the-signature) |
+| `SignatureVerificationReason::XmlSignature` for an SSO response or logout message signed with an algorithm that the crypto provider does not implement | Now `AlgorithmUnsupported` | [Match `SignatureVerification` or `AlgorithmUnsupported`](#match-signatureverification-or-algorithmunsupported-when-no-key-can-check-the-signature) |
 | `SignatureVerificationReason::RelayStateCorrelation` | Removed. Match `RelayStateMismatch` or `LimitExceeded` for `RelayStateBytes` | [Handle Redirect RelayState errors](#handle-redirect-relaystate-errors) |
 | `Xml(message)`, `Crypto(message)` | Struct variants with a source | [Read the cause](#read-the-cause-from-source) |
 | `Base64(error)`, `Deflate(error)`, or `?` on a `base64::DecodeError` or `std::io::Error` | Opaque sources, no `From` | [Convert the errors yourself](#convert-base64-and-io-errors-yourself) |
@@ -377,24 +378,25 @@ The `Display` text of the new case is
 `signature verification failed: reference digest`. Update log filters that
 look for `xml signature`.
 
-## Match `SignatureVerification` when no key can check the signature
+## Match `SignatureVerification` or `AlgorithmUnsupported` when no key can check the signature
 
 A trusted key can fail to check a signature before it compares the signature
 value:
 
 - The key has another type than the signature algorithm, such as an EC
   certificate for an RSA signature.
-- The crypto provider does not implement the `SignatureMethod`, `SigAlg`, or
-  `DigestMethod`, such as RSA-SHA1 on `crypto-fips`.
 - The signature value is malformed, such as a `SignatureValue` that is not
   base64, or an ECDSA `Signature` parameter of the wrong length.
+- The crypto provider does not implement the `SignatureMethod`, `SigAlg`, or
+  `DigestMethod`, such as RSA-SHA1 on `crypto-fips`.
 
 In 0.8, these cases returned `SamlError::Crypto` from a signed metadata import
 and from the `Signature` parameter of HTTP-Redirect and HTTP-POST-SimpleSign.
 SSO responses and logout messages returned
 `SignatureVerificationReason::XmlSignature` for the same signature.
 
-Now every path returns `SamlError::SignatureVerification`:
+Now each case returns the same error on every path. A key of another type or
+a malformed signature value returns `SamlError::SignatureVerification`:
 
 | Signature | Reason |
 | --- | --- |
@@ -405,6 +407,12 @@ Now every path returns `SamlError::SignatureVerification`:
 The error no longer carries the provider's message, such as which
 `SignatureMethod` no trusted key fits. Compare the configured certificates
 with the peer's signature algorithm instead.
+
+An algorithm that the crypto provider does not implement returns
+`SamlError::AlgorithmUnsupported`, the error that a signature outside the
+`XmlSignatureProfile` returns. The configured certificate can be the signer's.
+Ask the peer to sign with an algorithm that the provider implements, or build
+with a provider that implements the peer's algorithm.
 
 A document in which two elements share an identifier value that
 `PotentialWrappingAttack` does not cover, such as an `id` attribute, also
@@ -419,14 +427,15 @@ verify with it, which is every build except RustCrypto with
 and logout messages returned `XmlSignature` for it in 0.8. Every case still
 rejects the message.
 
-If your code matched `Crypto` to report a peer whose key or algorithm does
-not fit, match the verification reasons instead:
+If your code matched `Crypto` or `XmlSignature` to report a peer whose key
+or algorithm does not fit, match these errors instead:
 
 ```rust
 use saml_rs::{SamlError, SignatureVerificationReason};
 
 fn signature_refusal(error: &SamlError) -> &'static str {
 	match error {
+		SamlError::AlgorithmUnsupported => "the peer's signature algorithm is not accepted",
 		SamlError::SignatureVerification {
 			reason:
 				SignatureVerificationReason::XmlSignature

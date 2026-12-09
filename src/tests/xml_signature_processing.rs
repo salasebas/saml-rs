@@ -305,23 +305,37 @@ fn error_response_signature_checks_preflight_extension_references() {
 #[test]
 fn harmless_invalid_extension_signatures_do_not_reject_a_root_signed_error_response(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let xml = sign(&message(
-        "Response",
-        &signature("#_root"),
-        &format!(
-            r#"<samlp:Extensions>{}</samlp:Extensions><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Requester"/></samlp:Status>"#,
-            signature("#_root")
-        ),
-    ))?;
-    for profile in [
-        XmlSignatureProfile::ExcludeWeakAlgorithms,
-        XmlSignatureProfile::StrictRsaSha2,
+    let invalid = signature("#_root");
+    let unimplemented_signature_method = invalid.replace(
+        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+        "urn:example:unknown-signature-method",
+    );
+    let unimplemented_digest_method = invalid.replace(
+        "http://www.w3.org/2001/04/xmlenc#sha256",
+        "urn:example:unknown-digest-method",
+    );
+    for extension_signature in [
+        invalid,
+        unimplemented_signature_method,
+        unimplemented_digest_method,
     ] {
-        let result = verify_flow(&xml, profile);
-        assert!(
-            matches!(result, Err(SamlError::StatusNotSuccess { .. })),
-            "{profile:?}: {result:?}"
-        );
+        let xml = sign(&message(
+            "Response",
+            &signature("#_root"),
+            &format!(
+                r#"<samlp:Extensions>{extension_signature}</samlp:Extensions><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Requester"/></samlp:Status>"#
+            ),
+        ))?;
+        for profile in [
+            XmlSignatureProfile::ExcludeWeakAlgorithms,
+            XmlSignatureProfile::StrictRsaSha2,
+        ] {
+            let result = verify_flow(&xml, profile);
+            assert!(
+                matches!(result, Err(SamlError::StatusNotSuccess { .. })),
+                "{profile:?}, {extension_signature}: {result:?}"
+            );
+        }
     }
     Ok(())
 }

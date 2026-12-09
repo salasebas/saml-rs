@@ -49,16 +49,19 @@ pub enum SignatureVerificationReason {
     /// `SignatureValue` over `SignedInfo`. A trusted certificate that is not
     /// the signer's is the usual cause. It is also returned when no trusted
     /// key can check the signature: a key of another type than the
-    /// `SignatureMethod`, a `SignatureMethod` or `DigestMethod` that the
-    /// crypto provider does not implement, or a malformed signature. It is
-    /// also returned for a document in which two elements share an
-    /// identifier that [`SamlError::PotentialWrappingAttack`] does not cover.
+    /// `SignatureMethod`, or a malformed signature. It is also returned for a
+    /// document in which two elements
+    /// share an identifier that [`SamlError::PotentialWrappingAttack`] does
+    /// not cover. A `SignatureMethod` or `DigestMethod` that the crypto
+    /// provider does not implement returns
+    /// [`SamlError::AlgorithmUnsupported`] instead.
     XmlSignature,
     /// The `Signature` that HTTP-Redirect or HTTP-POST-SimpleSign carries
     /// beside the message failed verification. As with [`Self::XmlSignature`],
-    /// this includes a trusted key of another type than `SigAlg`, a `SigAlg`
-    /// that the crypto provider does not implement, and a signature value of
-    /// the wrong form for the `SigAlg`.
+    /// this includes a trusted key of another type than `SigAlg` and a
+    /// signature value of the wrong form for the `SigAlg`. A `SigAlg` that the
+    /// crypto provider does not implement returns
+    /// [`SamlError::AlgorithmUnsupported`] instead.
     BindingSignature,
     /// A `DigestValue` of an embedded XML signature does not match the
     /// referenced content as received. The content changed after signing, or
@@ -681,7 +684,9 @@ pub enum SamlError {
     },
 
     /// A signature that authenticates the message selected an algorithm
-    /// outside the configured [`crate::XmlSignatureProfile`].
+    /// outside the configured [`crate::XmlSignatureProfile`], or a received
+    /// signature that did not verify uses a `SignatureMethod`, `DigestMethod`,
+    /// or `SigAlg` that the crypto provider does not implement.
     #[error("signature algorithm is not allowed")]
     AlgorithmUnsupported,
 

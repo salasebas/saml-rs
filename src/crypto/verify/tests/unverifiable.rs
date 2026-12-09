@@ -2,7 +2,9 @@ use super::*;
 
 const EC_CERT: &str = include_str!("../../../../tests/fixtures/key/prime256v1/cert.pem");
 const UNKNOWN_SIGNATURE_METHOD: &str = "urn:example:unknown-signature-method";
+const UNKNOWN_DIGEST_METHOD: &str = "urn:example:unknown-digest-method";
 const LOGOUT_REQUEST: &str = r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_logout" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><saml:Issuer>https://idp.example.com/metadata</saml:Issuer><saml:NameID>alice</saml:NameID></samlp:LogoutRequest>"#;
+const AUTHN_REQUEST: &str = r#"<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_request" Version="2.0" IssueInstant="2024-01-01T00:00:00Z"><saml:Issuer>https://sp.example.com/metadata</saml:Issuer></samlp:AuthnRequest>"#;
 
 fn sign_rsa_sha256(xml: &str) -> Result<String, SamlError> {
     let key = read_private_key(SP_PRIVKEY, None)?;
@@ -40,44 +42,79 @@ fn detailed(xml: &str, certificates: &[String]) -> Result<SignatureVerification,
 }
 
 #[test]
-fn a_key_of_another_type_or_an_unknown_signature_method_fails_as_xml_signature_on_every_path(
+fn a_key_of_another_type_fails_as_xml_signature_on_every_path(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let response = sign_rsa_sha256(RESPONSE)?;
     let envelope = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?);
-    let unknown_method = |xml: &str| xml.replacen(RSA_SHA256, UNKNOWN_SIGNATURE_METHOD, 1);
-    let ec = vec![EC_CERT.to_string()];
-    let signer = vec![SP_SIGNING_CERT.to_string()];
+    let ec = [EC_CERT.to_string()];
 
-    for (case, response, envelope, certificates) in [
-        (
-            "EC certificate, RSA signature",
-            response.clone(),
-            envelope.clone(),
-            &ec,
-        ),
+    let browser = detailed(&response, &ec);
+    assert_signature_failure(&browser, SignatureVerificationReason::XmlSignature);
+    let first_signature = verify_signature(&response, &ec);
+    assert_signature_failure(&first_signature, SignatureVerificationReason::XmlSignature);
+    let soap = verify_soap_body(&envelope, &ec);
+    assert_signature_failure(&soap, SignatureVerificationReason::XmlSignature);
+    Ok(())
+}
+
+#[test]
+fn an_algorithm_the_provider_does_not_implement_fails_as_algorithm_unsupported_on_every_path(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let response = sign_rsa_sha256(RESPONSE)?;
+    let logout_request = sign_rsa_sha256(LOGOUT_REQUEST)?;
+    let authn_request = sign_rsa_sha256(AUTHN_REQUEST)?;
+    let signer = [SP_SIGNING_CERT.to_string()];
+
+    for (case, signed_uri, unknown_uri) in [
         (
             "unknown SignatureMethod",
-            unknown_method(&response),
-            unknown_method(&envelope),
-            &signer,
+            RSA_SHA256,
+            UNKNOWN_SIGNATURE_METHOD,
+        ),
+        (
+            "unknown DigestMethod",
+            digest_algorithm::SHA256,
+            UNKNOWN_DIGEST_METHOD,
+        ),
+        #[cfg(any(feature = "crypto-aws-lc", feature = "crypto-fips"))]
+        (
+            "RSA-SHA224 SignatureMethod",
+            RSA_SHA256,
+            bergshamra::core::algorithm::RSA_SHA224,
         ),
     ] {
-        let expected = SignatureVerificationReason::XmlSignature;
-        let browser = detailed(&response, certificates);
-        assert!(
-            matches!(&browser, Err(SamlError::SignatureVerification { reason }) if *reason == expected),
-            "{case}, browser message: {browser:?}"
-        );
-        let first_signature = verify_signature(&response, certificates);
-        assert!(
-            matches!(&first_signature, Err(SamlError::SignatureVerification { reason }) if *reason == expected),
-            "{case}, first signature (signed metadata): {first_signature:?}"
-        );
-        let soap = verify_soap_body(&envelope, certificates);
-        assert!(
-            matches!(&soap, Err(SamlError::SignatureVerification { reason }) if *reason == expected),
-            "{case}, SOAP body: {soap:?}"
-        );
+        let unknown = |xml: &str| xml.replacen(signed_uri, unknown_uri, 1);
+        for (path, result) in [
+            (
+                "browser Response",
+                detailed(&unknown(&response), &signer).map(drop),
+            ),
+            (
+                "browser LogoutRequest",
+                detailed(&unknown(&logout_request), &signer)
+                    .and_then(SignatureVerification::require_verified)
+                    .map(drop),
+            ),
+            (
+                "browser AuthnRequest",
+                detailed(&unknown(&authn_request), &signer)
+                    .and_then(SignatureVerification::require_verified)
+                    .map(drop),
+            ),
+            (
+                "first signature (signed metadata)",
+                verify_signature(&unknown(&response), &signer).map(drop),
+            ),
+            (
+                "SOAP body",
+                verify_soap_body(&soap_envelope(&unknown(&logout_request)), &signer),
+            ),
+        ] {
+            assert!(
+                matches!(result, Err(SamlError::AlgorithmUnsupported)),
+                "{case}, {path}: {result:?}"
+            );
+        }
     }
     Ok(())
 }
