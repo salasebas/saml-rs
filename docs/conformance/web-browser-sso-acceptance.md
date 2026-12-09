@@ -254,7 +254,6 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 | --- | --- | --- | --- |
 | Decrypt each `EncryptedAssertion`, each `EncryptedID` in an assertion `Subject`, and each `EncryptedAttribute`, whatever `XmlEncryptionPolicy` selects. Evaluate each decrypted assertion as a plaintext one. Without a decryption key, an encrypted assertion or `NameID` leaves nothing to accept, and an `EncryptedAttribute` is not decoded | Mandatory | Conformance §3.4, Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
 | Verify a signature that covers a CBC-encrypted `EncryptedID` or `EncryptedAttribute` before decrypting it | Recommended | Core §6.2, E93 | Always |
-| Reject an `EncryptedAssertion` that holds anything but one `EncryptedData` followed only by `EncryptedKey` elements | Mandatory | Core §2.3.4, `EncryptedElementType` | Always |
 
 The [key resolution rules](xml-security-algorithms.md#key-resolution) and
 their [limits](xml-security-algorithms.md#not-implemented-in-the-decrypter)
@@ -322,7 +321,6 @@ Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Reject a second direct `Issuer` on the `Response` | Mandatory | Core §3.2.2, `StatusResponseType` | Always |
 | For the session, correlation, repeated-ID, and replay checks, read the `Response` `ID`, `IssueInstant`, `Destination`, and `InResponseTo`, and the assertion `ID` and `IssueInstant`, only from unqualified attributes | Mandatory | `StatusResponseType`, `AssertionType` | Always |
 | Compare a present `Destination` with the receiving URL after collapsing XML whitespace. Require it on a signed browser POST response | Mandatory | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
 | Reject a top-level `StatusCode` other than the four that Core lists | Mandatory | Core §3.2.2.2 | Always |
@@ -394,8 +392,9 @@ identifier management, and artifact resolution.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Require one `Status` with one top-level `StatusCode`, at most one subordinate `StatusCode`, and a `Value` on each of them | Mandatory | `StatusResponseType`, `StatusType`, `StatusCodeType` | Always |
 | Collapse XML whitespace in both `StatusCode` values before comparing or reporting them | Mandatory | Core §3.2.2.2, `StatusCodeType`, [XML Schema Part 2 §4.3.6](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) | Always |
+
+The same recipients apply the [`Status` shape policy](#status-shape).
 
 <a id="identity-provider"></a>
 
@@ -435,8 +434,7 @@ Code: `src/api/idp.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/xml/p
 | Compare a present `Destination` with the receiving `SingleSignOnService` `Location` after collapsing XML whitespace. Require it on a signed request. `ResponseLocation` is unused | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.4, Metadata §2.2.2, E41 | `SamlValidationContext::with_recipient_endpoint` |
 | Expose `ForceAuthn`, `IsPassive`, `RequestedAuthnContext`, the requested `Subject`, and `NameIDPolicy`. Presence never rejects the request, and the caller decides how to authenticate. A `Subject` with no identifier means the presenter | Optional | Core §3.4.1, §3.4.1.1, §3.4.1.4, E45, E75 | Always |
 | Read the `ID` with XML whitespace collapsed. `respond_sso` writes that value as `InResponseTo` | Mandatory | `RequestAbstractType`, Core §3.2.2, XML Schema Part 2 §3.3.8, §4.3.6 | `AuthnRequest::id` |
-| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and `AssertionConsumerServiceIndex` as `xs:unsignedShort`, with XML whitespace collapsed. Refuse another value, and reject a qualified attribute | Mandatory | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.20.1, §3.3.23, §4.3.6, XML Schema 1.1 Part 2 §3.4.23.1 | Always |
-| Reject a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | Mandatory | Core §2.2.2, §3.4.1.1, `NameIDType`, `NameIDPolicyType` | Always |
+| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and `AssertionConsumerServiceIndex` as `xs:unsignedShort`, with XML whitespace collapsed | Mandatory | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.20.1, §3.3.23, §4.3.6, XML Schema 1.1 Part 2 §3.4.23.1 | Always |
 
 [Baseline receipt](xml-schema-validation.md#baseline-receipt) keeps the policy
 that reads the `AuthnRequest` `IssueInstant` only in UTC, a leap second
@@ -466,11 +464,9 @@ Code: `src/model/authn_context.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a second `RequestedAuthnContext` | Mandatory | `AuthnRequestType` | Always |
-| Refuse a `RequestedAuthnContext` without references or with both class and declaration references, and reject a reference in another namespace | Mandatory | `RequestedAuthnContextType` | Always |
 | Keep the references in request order, most preferred first | Mandatory | Core §3.3.2.2.1, E45 | Always |
 | Read each reference with XML whitespace collapsed | Mandatory | Core §1.3.2, `AuthnContextClassRef`, `AuthnContextDeclRef`, XML Schema Part 2 §4.3.6 | `AuthnRequest::requested_authn_context` |
-| Read an optional unqualified `Comparison` as `exact`, `minimum`, `maximum`, or `better`, and default it to `exact`. Refuse another value | Mandatory | Core §3.3.2.2.1, E45, `RequestedAuthnContextType` | Always |
+| Read an optional unqualified `Comparison` as `exact`, `minimum`, `maximum`, or `better`, and default it to `exact` | Mandatory | Core §3.3.2.2.1, E45, `RequestedAuthnContextType` | Always |
 
 ### Identity provider: requested `Subject`
 
@@ -478,7 +474,6 @@ Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/api/requested_subject.r
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a second `Subject` or a second identifier in a requested `Subject`, and reject an identifier in a foreign namespace | Mandatory | Core §3.4.1, `SubjectType` | Always |
 | Permit schema-allowed foreign attributes on `SubjectConfirmationData` in the requested `Subject` | Mandatory | Core §2.4.1.2, §3.4.1, `SubjectConfirmationDataType` | Always |
 | Process a requested encrypted `NameID` when decryption succeeds. If the key is absent, the unsigned ciphertext is ineligible, or decryption does not yield one `NameID`, retain the unread `EncryptedID`. Only an error response can answer that request | Mandatory | Conformance §3.4, Core §3.4.1, §3.4.1.4 | Always |
 | Refuse a request whose decrypted `NameID` breaks the protocol profile | Mandatory | Core §3.4.1.4, Profiles §4.1.4.1 | Always |
@@ -510,6 +505,7 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 | Reject a plaintext `Assertion`, `NameID`, or `Attribute` once its encrypted form is required | Encrypting a sibling leaves the plaintext element exposed. | Core §3.3.3, §2.4.1, §2.7.3 | `XmlEncryptionPolicy` fields `assertions`, `identifiers`, and `attributes` set to `EncryptAssertions`, `EncryptIdentifiers`, and `EncryptAttributes` |
 | Verify a signature that covers an `EncryptedID` or `EncryptedAttribute` before decrypting it under every non-CBC data-encryption algorithm | On every supported binding an accepted assertion is covered by a verified signature, so decrypting first would only expose the decryption key to ciphertext no signature covers, and an AES-GCM tag does not show who encrypted. | Core §6.2, E93 | Always |
 | With several assertions, refuse an `EncryptedID` or `EncryptedAttribute` unless a `Response` signature or a SimpleSign detached signature authenticates the message | The nested decryption step learns only whether the `Response` is authenticated, not whether each assertion's own signature covers it. | Core §6.2, Profiles §4.1.4.5, E26, E93 | Always |
+| Reject a response with an `EncryptedAssertion` that holds anything but one `EncryptedData` followed only by `EncryptedKey` elements | The decrypter reads one `EncryptedData` and the keys after it, so accepting another child would complete a login from a wrapper read only in part. | `EncryptedElementType`, Core §2.3.4 | Always |
 | Reject an `EncryptedAssertion` whose plaintext is not one `Assertion`, and an `EncryptedID` or `EncryptedAttribute` whose plaintext is not one `NameID` or `Attribute` in the assertion namespace | The decrypted element takes the place of its wrapper, so the service provider reads it only by the rules of the plaintext element it replaces. | Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
 
 <a id="assertion-selection-policies"></a>
@@ -544,10 +540,11 @@ Code: `src/assertion_acceptance.rs`, `src/validator.rs`, `src/model/sso.rs`, `sr
 
 ### Service provider: response fields and `Destination`
 
-Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`
+Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`, `src/xml/protocol_element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Reject a second direct `Issuer` on the `Response` | The issuer checks compare one value, and a second `Issuer` could name an entity other than the one compared. | `StatusResponseType`, Core §3.2.2 | Always |
 | Reject a present `Response` issuer other than the IdP's entity ID. An omitted issuer is accepted with a supplied descriptor, or by the resolver only through the plaintext fallback | A successful response then gets the `Issuer` check that an error response gets, so no session is accepted from a `Response` whose `Issuer` names another entity. | Profiles §4.1.4.2, E17, Core §3.2.2 | Always |
 | Require a successful solicited `Response` to carry the pending request ID in `InResponseTo`, compared after XML whitespace collapse | Otherwise an assertion with a matching bearer confirmation could complete a pending login inside a response whose own request correlation is missing or inconsistent. | Core §3.2.2, Profiles §4.1.4.3, E26 | Always |
 | Reject a response-level `InResponseTo` on an unsolicited `Success` response, empty or not | Profiles §4.1.4.3 names only the bearer confirmation, and a reply tied to a request must pass the pending request's correlation checks. | Core §3.2.2, Profiles §4.1.5 | Always |
@@ -590,6 +587,16 @@ HTTP-POST-SimpleSign `Response`, as the error response rules do.
 | Expose the diagnostic after issuer and recipient checks only if a response signature or detached SimpleSign signature covers it | The text must be attributable to the peer. | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4 | Always |
 | For solicited errors, expose the diagnostic only when `InResponseTo` and any requested `RelayState` match. For unsolicited errors, require an absent `InResponseTo` to expose it | The text is then attached only to an error attributable to the current exchange. | Core §3.2.2, Bindings §3.5.3, CS-01 §2.3 | Always |
 
+<a id="status-shape"></a>
+
+### Response recipient: `Status`
+
+Code: `src/xml/status.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Require one `Status` with one top-level `StatusCode`, at most one subordinate `StatusCode`, and a `Value` on each of them | The recipient learns the outcome only from these codes, so a response without a top-level code, or with two codes at one level, states no single outcome. | `StatusResponseType`, `StatusType`, `StatusCodeType`, Core §3.2.2.1 | Always |
+
 ### Identity provider: `receive_sso` signatures and refusals
 
 Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/model/validation.rs`
@@ -617,10 +624,12 @@ raises `VersionMismatch` after the signature check.
 
 ### Identity provider: `receive_sso` request fields
 
-Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/model/endpoint.rs`
+Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/model/endpoint.rs`, `src/xml/profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Refuse a `ForceAuthn`, `IsPassive`, `AllowCreate`, or `AssertionConsumerServiceIndex` value outside its datatype | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `AuthnRequestType`, `NameIDPolicyType`, Core §3.2.1 | Always |
+| Reject a qualified `ForceAuthn`, `IsPassive`, or `AssertionConsumerServiceIndex`, a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | A qualified attribute is not the SAML attribute of that name, and a reader that matches only the local name would take its value. | `AuthnRequestType`, `NameIDPolicyType`, `NameIDType` | Always |
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
 | Accept a request that carries `AssertionConsumerServiceIndex` with `AssertionConsumerServiceURL`, `ProtocolBinding`, or both | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that location and binding, the request names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a request whose values disagree goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
@@ -654,14 +663,18 @@ Code: `src/model/authn_context.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Refuse a second `RequestedAuthnContext` | Core §3.3.2.2.1 binds the identity provider to the requested context, and reading only one of the two could authenticate the user with a context that the other excludes. | `AuthnRequestType`, Core §3.2.1, §3.3.2.2.1 | Always |
+| Refuse a `RequestedAuthnContext` without references, with both class and declaration references, or with a reference in another namespace | Core §3.3.2.2.1 compares the resulting context with one ordered set of class references or of declaration references, and skipping a foreign reference would compare it with a set that the requester did not send. | `RequestedAuthnContextType`, Core §3.2.1, §3.3.2.2.1 | Always |
+| Refuse a `Comparison` other than `exact`, `minimum`, `maximum`, and `better` | Core §3.3.2.2.1 gives each comparison its own rule, and reading another value as one of them could satisfy a requirement that the requester did not state. | `AuthnContextComparisonType`, Core §3.2.1, §3.3.2.2.1 | Always |
 | Accept a relative context reference | A request that lists one next to an absolute reference can still be answered with the absolute one, also under `exact`. | Core §1.3.2 | `AuthnRequest::requested_authn_context` |
 
 ### Identity provider: requested `Subject`
 
-Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/crypto/enc/decrypt.rs`
+Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/crypto/enc/decrypt.rs`, `src/xml/profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Refuse a second `Subject` or a second identifier in a requested `Subject`, and an identifier in a foreign namespace | Core §3.4.1.4 has the assertion `Subject` strongly match the requested one, so the request must name one principal, and skipping a foreign identifier would read the request as naming the presenter. | `AuthnRequestType`, `SubjectType`, Core §3.2.1, §3.4.1, §3.4.1.4 | Always |
 | Accept and expose a `SubjectConfirmation` in the requested `Subject` | Accepting it keeps working a request that Core §3.4.1 allows, since Profiles §4.1.4.1 forbids it only to the service provider and gives the identity provider no rejection rule. | Core §3.4.1, Profiles §4.1.4.1 | Always |
 | Decrypt an unsigned request's `EncryptedID` only when its `EncryptedData` is AES-GCM | Any sender chooses the ciphertext of an unsigned request, E93 shows that CBC ciphertext without integrity protection is open to chosen-ciphertext attacks, and AES-GCM authenticates the ciphertext. | Profiles §4.1.4.1, E93 | Always |
 

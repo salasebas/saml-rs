@@ -186,8 +186,7 @@ signature authenticates the request.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Require at most one `Issuer`, `ds:Signature`, and `Extensions` in that order, then one `NameID` or `EncryptedID`, then one `NewID`, `NewEncryptedID`, or `Terminate`, with text-only `NameID` and `NewID` and an empty `Terminate` | Mandatory | `RequestAbstractType`, `ManageNameIDRequestType`, `TerminateType` | Always |
-| Answer a `2.0` request whose content breaks those rules with `Requester` | Mandatory | Profiles §4.5.3.2, Core §3.2.1 | `NameIdManagementRefusal::MalformedRequest` |
+| Answer a `2.0` request that the [content policy](#received-request-policies) refuses with `Requester` | Mandatory | Profiles §4.5.3.2, Core §3.2.1 | `NameIdManagementRefusal::MalformedRequest` |
 | Answer a request without `Version`, or whose `Version` is not a `major.minor` number, and a `2.0` request without a UTC `IssueInstant` or, over SOAP, without `ID`, with `Requester` | Mandatory | `RequestAbstractType`, Core §1.3.3, §3.2.1, §4.1.3, Profiles §4.5.3.2 | `NameIdManagementRefusal::MalformedRequest` |
 | Reject an unsupported major request version | Mandatory | Core §4.1.3.1 | Always |
 | Reject a higher minor request version | Optional | Core §4.1.3.1 | Always |
@@ -270,14 +269,6 @@ Code: `src/api/name_id_management/redirect.rs`, `src/name_id_management/redirect
 | Sign the response, a refusal included | Mandatory | Profiles §4.5.3.2 | Always |
 | Set `Destination` to the peer endpoint that receives the response | Mandatory | Bindings §3.4.5.2 | Always |
 
-### Identity provider and service provider: `StartedNameIdManagement::finish`, `finish_name_id_management_redirect`
-
-Code: `src/xml/status.rs`, `src/model/status.rs`
-
-| Rule | Level | Section | Option |
-| --- | --- | --- | --- |
-| Require one `Status` with one direct `StatusCode` | Mandatory | `StatusResponseType`, `StatusType` | Always |
-
 <a id="soap-managenameidresponse-from-the-service-provider"></a>
 
 ### Identity provider: `StartedNameIdManagement::finish`
@@ -312,14 +303,12 @@ either provider.
 | --- | --- | --- | --- |
 | Send `NameID` and `NewID` by default, or both encrypted as `EncryptedID` and `NewEncryptedID`, whose plaintext is a `NewID` with the new value only. No option encrypts only one, and `Terminate` is never encrypted | Optional | Core §3.6.1, §3.6.3, E12 | `StartNameIdManagement::identifier_encryption`, `IdentifierEncryptionPolicy::EncryptIdentifiers` |
 | Support `EncryptedID` wherever the operational mode requires `NameID` support | Mandatory | Conformance §3.4 | `IdentifierEncryptionPolicy::EncryptIdentifiers`, `Credentials::with_decryption_credential` |
-| Require the `NewEncryptedID` plaintext to be one text-only `NewID` | Mandatory | E12, `NewID` | Always |
-| Require text-only content in a `NameID` that `EncryptedID` carries | Mandatory | `NameIDType` | Always |
 | With a crypto provider and decryption credentials, accept `NameID` or `EncryptedID`, whatever `XmlEncryptionPolicy::identifiers` says | Mandatory | Conformance §3.4 | `Credentials::with_decryption_credential` |
 | Accept `NewID` or `NewEncryptedID`, whichever form the identifier has, under the same conditions | Optional | Core §3.6.1, §3.6.3 | `Credentials::with_decryption_credential` |
 | Answer an `EncryptedID` that does not decrypt, including when this provider has no decryption key, or whose plaintext is not one text-only `NameID`, with an error status | Mandatory | Core §3.6.3 | `NameIdManagementRefusal::UndecryptableIdentifier` |
 | Add the subordinate `UnknownPrincipal` to that status | Optional | Core §3.6.3 | Always |
 | Over SOAP, answer an `EncryptedID` or `NewEncryptedID` that this provider cannot decrypt with its decryption credential, because the build has no crypto provider or the provider fails to start, with `Responder` and no subordinate code | Mandatory | Core §3.2.2.2, §3.6.3, Profiles §4.5.3.2 | `NameIdManagementRefusal::DecryptionUnavailable` |
-| Answer with top-level `Requester` an identifier whose plaintext breaks the `NameID` or `NewID` rules above | Mandatory | Core §3.2.1, E12, `NameIDType` | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
+| Answer with top-level `Requester` an identifier whose plaintext is not one text-only `NameID` or `NewID` | Mandatory | Core §3.2.1, E12, `NameIDType` | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 | For a SAML-domain decryption error over SOAP, return a SAML error status in the response | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | Always |
 
 The responder finds the key of each encrypted identifier by the
@@ -364,6 +353,7 @@ Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| In an authenticated request, require at most one `Issuer`, `ds:Signature`, and `Extensions` in that order, then one `NameID` or `EncryptedID`, then one `NewID`, `NewEncryptedID`, or `Terminate`, with text-only `NameID` and `NewID` and an empty `Terminate` | A request in this shape names one principal and one change, so the provider never chooses between two readings of it. | `RequestAbstractType`, `ManageNameIDRequestType`, `TerminateType`, Core §3.2.1 | Always |
 | Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` or its signature over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
 | Refuse an authenticated 2.0 request outside the configured age window, before replay storage and decryption, so its `ID` stays out of the replay cache | The age window limits acceptance after replay storage expires. | Core §1.3.3 | `SamlValidationContext::with_manage_name_id_request_age`. Disabled by default |
 | Reject a repeated request `ID`. Store it as the [protocol message ID rule](metadata-and-replay.md#protocol-message-ids) states | Name identifier management requires no identifier cache, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache`, `SamlValidationContext::with_replay_retention` |
@@ -466,6 +456,7 @@ Code: `src/name_id_management/encryption.rs`, `src/name_id_management.rs`, `src/
 | Encrypt for a key of the responder role that publishes the receiving `ManageNameIDService`, or of the first such role when several do. Never use a key of another role | E62 declares a key for the entity acting in its own role, so another role's key may not reach the receiving endpoint. | Profiles §4.5.5, Metadata §2.4.1, E62, E68 | `StartNameIdManagement::identifier_encryption` |
 | Within that role, read the keys as for [SSO responses](web-browser-sso-generation.md#encryption) and use the first one the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses | E68 lets the encrypting party use any key of the role, and OpenSAML 5.2.0 also skips a credential without a usable key transport. | Metadata §2.4.1.1, E68 | `AlgorithmPolicy::data_encryption`, `AlgorithmPolicy::key_encryption` |
 | Accept only a `NameID` as the `EncryptedID` plaintext, not a `BaseID` or an `Assertion` | The plaintext request offers only `NameID` beside `EncryptedID`, so another decrypted type has no plaintext form to manage. | Core §2.2.4, `ManageNameIDRequestType` | Always |
+| Require text-only content in a `NameID` that `EncryptedID` carries, and one text-only `NewID` as the `NewEncryptedID` plaintext | An identifier is the text of one element, and a child or a second element would leave open which text names the principal or the new identifier. | `NameIDType`, E12, Core §3.2.1 | Always |
 | Use top-level `Requester` also for an `EncryptedID` or `NewEncryptedID` that does not decrypt, including when this provider has no decryption key or its decryption work limit refuses it, and for an `EncryptedID` that decrypts to a `BaseID` or an `Assertion` | The generated metadata offers an encryption key only for a decryption credential that the builder loaded, so a requester that encrypts for a provider without one used a key this metadata does not offer, and the other causes depend on what the request carries. | Core §3.2.2.2, §3.6.3, E19 | `NameIdManagementRefusal::UndecryptableIdentifier`, `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 | Add no subordinate code to the answer for a `NewEncryptedID` | `UnknownPrincipal` reports that the identifier naming the principal is not recognized, and a new identifier names no principal yet. | Core §3.6.3 | `NameIdManagementRefusal::UndecryptableNewIdentifier` |
 

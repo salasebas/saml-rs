@@ -154,17 +154,17 @@ Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/crypto/ver
 
 ### Service provider: `ArtifactResolution::finish`
 
-Code: `src/artifact.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/xml/protocol_element.rs`
+Code: `src/artifact.rs`, `src/soap.rs`, `src/crypto/verify.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present `ArtifactResponse` signature over the SOAP body message with the expected identity provider's signing keys before reporting its status or returning its message | Mandatory | Core §3.2.2, §5.4.1–§5.4.2 | Always |
-| Reject a second direct `Issuer` | Mandatory | `StatusResponseType` | Always |
-| Reject an `ArtifactResponse` with more than one message element | Mandatory | `ArtifactResponseType` | Always |
 
 `finish` reads `Status` by the shared
-[status code rules](web-browser-sso-acceptance.md#status-codes), which require
-one `Status` and collapse XML whitespace in each `StatusCode` value.
+[status code rules](web-browser-sso-acceptance.md#status-codes), which collapse
+XML whitespace in each `StatusCode` value, and the
+[`Status` shape policy](web-browser-sso-acceptance.md#status-shape), which
+requires one `Status`.
 [HTTP-Artifact response](web-browser-sso-artifact.md#service-provider-receipt)
 keeps the checks that Web SSO applies to the resolved `Response`.
 
@@ -312,7 +312,7 @@ it reads a signature, and sends no `ArtifactResponse`.
 
 ### Service provider: `ArtifactResolution::finish`
 
-Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/model/status.rs`
+Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/model/status.rs`, `src/xml/protocol_element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -320,11 +320,11 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/model
 | Accept only response version `2.0` | The reader implements only SAML 2.0, and Core §4.1.3.2 bars a higher response version for a 2.0 request. | Core §4.1.3.2 | Always |
 | Require `ID` and a UTC `IssueInstant` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `StatusResponseType`, Core §1.3.3 | Always |
 | Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request `ID` | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
-| Require an `Issuer` equal to the identity provider | The requester attributes the responder by this `Issuer` and by the `SoapChannel` or the signature, so without it `finish` would return a message not attributed to the artifact issuer. | Profiles §5.4.2 | Always |
+| Require one `Issuer`, equal to the identity provider | The requester attributes the responder by this `Issuer` and by the `SoapChannel` or the signature, so without it `finish` would return a message not attributed to the artifact issuer, and a second one could name another entity. | `StatusResponseType`, Profiles §5.4.2 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The `SoapChannel` attested at start, or the signature verified with the identity provider's keys, attributes the response, so a peer that writes another `Format` still completes the exchange. | Profiles §5.4.2 | Always |
 | Require a signed response when the `SoapChannel` attested at start does not attest mutual authentication and integrity | `SoapChannel` attests the identity provider's authentication only as mutual authentication, so without it only the signature authenticates the response. | Profiles §5.3.2, §5.4.2 | `SoapChannel` |
 | Return a message only from a `Success` status that carries one | Core §3.5.3 pairs a returned message with `Success`, so a message under another status has no defined meaning. | Profiles §5.3.2, Core §3.5.3 | Always |
-| Require the message to be one element in the SAML protocol namespace | `finish` returns the dereferenced protocol message, and another element would be presented as that message. | `ArtifactResponseType`, Profiles §5.3.2 | Always |
+| Reject a response with more than one message element, and require the message in the SAML protocol namespace | `finish` returns the dereferenced protocol message, and another element, or either of two, would be presented as that message. | `ArtifactResponseType`, Core §3.5.2, Profiles §5.3.2 | Always |
 | Accept a present `Destination` without comparing it | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
 
 Core §3.2.2 has the actual recipient check that a present `Destination`
