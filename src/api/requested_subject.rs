@@ -9,9 +9,10 @@ use crate::flow::FlowResult;
 ///
 /// Without a decryption key, for an unauthenticated request whose
 /// `EncryptedData` is not AES-GCM, and when the `<EncryptedID>` does not
-/// decrypt to one `<NameID>`, `flow` is returned unchanged. Its
-/// `<EncryptedID>` then stays unread, and the identity provider answers with
-/// an error `<Response>` (Core §3.4.1.4).
+/// decrypt to one `<NameID>` with a value, which passes the schema validator,
+/// the protocol profile, the XML limits, and extraction, `flow` is returned
+/// unchanged. Its `<EncryptedID>` then stays unread, and the identity
+/// provider answers with an error `<Response>` (Core §3.4.1.4).
 ///
 /// # Errors
 ///
@@ -30,7 +31,6 @@ fn decrypted(
     setting: &EntitySetting,
     message_authenticated: bool,
 ) -> Result<Option<FlowResult>, crate::error::SamlError> {
-    use crate::constants::ParserType;
     use crate::crypto::enc::{
         decrypt_authn_request_encrypted_id, AssertionDecryptionOptions, RequestAuthentication,
     };
@@ -58,6 +58,19 @@ fn decrypted(
     else {
         return Ok(None);
     };
+    Ok(read_decrypted_request(saml_content, flow, setting).ok())
+}
+
+/// The request in `saml_content`, which is `flow` with its decrypted
+/// `<NameID>`.
+#[cfg(crypto)]
+fn read_decrypted_request(
+    saml_content: String,
+    flow: &FlowResult,
+    setting: &EntitySetting,
+) -> Result<FlowResult, crate::error::SamlError> {
+    use crate::constants::ParserType;
+
     crate::context::is_valid_xml_with_limits(&saml_content, setting.xml_limits)?;
     crate::xml::validate_protocol_profile(
         &saml_content,
@@ -69,11 +82,11 @@ fn decrypted(
         &crate::xml::fields::login_request_fields(),
         setting.xml_limits,
     )?;
-    Ok(Some(FlowResult {
+    Ok(FlowResult {
         saml_content,
         extract,
         sig_alg: flow.sig_alg.clone(),
-    }))
+    })
 }
 
 #[cfg(not(crypto))]

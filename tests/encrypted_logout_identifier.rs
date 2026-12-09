@@ -11,8 +11,13 @@
 
 use std::time::{Duration, SystemTime};
 
-use saml_rs::binding::{base64_decode, deflate_raw_decode};
+use bergshamra::{encrypt, EncContext, KeysManager};
+use saml_rs::binding::{base64_decode, base64_encode, deflate_raw_decode};
 use saml_rs::constants::status_code;
+use saml_rs::crypto::{
+    construct_saml_signature,
+    keys::{load_certificate, load_private_key},
+};
 use saml_rs::raw::Binding;
 use saml_rs::{
     AcsEndpoint, AuthnRequest, BrowserInput, CertificatePem, Credentials, DecryptionCredential,
@@ -31,6 +36,10 @@ const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
 const SP_ACS: &str = "https://sp.example.com/acs";
 const IDP_SSO: &str = "https://idp.example.com/sso";
 const PRINCIPAL: &str = "alice-persistent-id";
+const ASSERTION_NS: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const RSA_SHA256: &str = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+const AES128_GCM: &str = "http://www.w3.org/2009/xmlenc11#aes128-gcm";
+const AES256_CBC: &str = "http://www.w3.org/2001/04/xmlenc#aes256-cbc";
 
 const PRIVKEY: &str = include_str!("fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const CERT: &str = include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer");
@@ -680,4 +689,181 @@ fn a_replayed_encrypted_id_is_rejected_before_it_is_decrypted(
         }
         other => Err(format!("expected ReplayDetected, got {:?}", other.err()).into()),
     }
+}
+
+/// An `<EncryptedData>` that carries `plaintext` for the identity provider's
+/// encryption certificate.
+fn encrypted_data(algorithm: &str, plaintext: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let template = format!(
+        r#"<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" Type="http://www.w3.org/2001/04/xmlenc#Element"><xenc:EncryptionMethod Algorithm="{algorithm}"/><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedData>"#
+    );
+    let mut keys = KeysManager::new();
+    keys.add_key(load_certificate(CERT)?);
+    Ok(encrypt(
+        &EncContext::new(keys),
+        &template,
+        plaintext.as_bytes(),
+    )?)
+}
+
+fn principal_name_id() -> String {
+    format!(
+        r#"<saml:NameID xmlns:saml="{ASSERTION_NS}" Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">{PRINCIPAL}</saml:NameID>"#
+    )
+}
+
+/// The service provider's signed HTTP-POST `<LogoutRequest>`, with
+/// `identifier` in place of its `<NameID>`.
+fn signed_request_with_identifier(
+    parties: &Parties,
+    identifier: &str,
+) -> Result<BrowserInput<LogoutRequest>, Box<dyn std::error::Error>> {
+    let sent = start(parties, Initiator::Sp, StartSlo::post())?;
+    let mut xml = request_xml(&sent.outbound)?;
+    for (open, close) in [
+        ("<ds:Signature", "</ds:Signature>"),
+        ("<saml:NameID", "</saml:NameID>"),
+    ] {
+        let start = xml.find(open).ok_or(open)?;
+        let end = start + xml[start..].find(close).ok_or(close)? + close.len();
+        let replacement = if open == "<saml:NameID" {
+            identifier
+        } else {
+            ""
+        };
+        xml.replace_range(start..end, replacement);
+    }
+    let signed = construct_saml_signature(
+        &xml,
+        true,
+        &load_private_key(PRIVKEY, None)?,
+        CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )?;
+    Ok(BrowserInput::<LogoutRequest>::post(vec![FormField::new(
+        "SAMLRequest",
+        base64_encode(signed.as_bytes()),
+    )]))
+}
+
+/// The `NameID` of the signed request that the identity provider of
+/// `parties` receives with `identifier` in place of its `<NameID>`.
+fn received_name_id(
+    parties: &Parties,
+    identifier: &str,
+) -> Result<Option<NameId>, Box<dyn std::error::Error>> {
+    let received = receive(
+        parties,
+        Initiator::Sp,
+        signed_request_with_identifier(parties, identifier)?,
+    )?;
+    assert_eq!(
+        received.message().session_indexes(),
+        &[SessionIndex::try_new("_session")?]
+    );
+    Ok(received.message().name_id().cloned())
+}
+
+/// Core §6.2 and erratum E93: a signer chooses the ciphertext of its
+/// `EncryptedID`, so what a configured key decrypts from it is answered like
+/// an `EncryptedID` that no key decrypts.
+#[test]
+fn identity_provider_answers_an_encrypted_id_without_a_readable_name_id_like_one_that_does_not_decrypt(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let default_work = parties()?;
+    let two_work_units = parties_with(
+        sp_with(LogoutPolicy::recommended(), XmlEncryptionPolicy::default())?,
+        idp_with(
+            LogoutPolicy::recommended(),
+            XmlEncryptionPolicy::default().with_max_decryption_work(2),
+        )?,
+    )?;
+    let readable = encrypted_data(AES128_GCM, &principal_name_id())?;
+    assert_eq!(
+        received_name_id(
+            &two_work_units,
+            &format!("<saml:EncryptedID>{readable}</saml:EncryptedID>")
+        )?,
+        Some(principal())
+    );
+    for (parties, plaintext) in [
+        (
+            &default_work,
+            format!(r#"<saml:Attribute xmlns:saml="{ASSERTION_NS}" Name="account"/>"#),
+        ),
+        (
+            &default_work,
+            format!(r#"<saml:BaseID xmlns:saml="{ASSERTION_NS}"/>"#),
+        ),
+        (
+            &default_work,
+            format!(
+                r#"<example:NameID xmlns:example="urn:example:identifiers">{PRINCIPAL}</example:NameID>"#
+            ),
+        ),
+        (
+            &two_work_units,
+            format!(
+                r#"<saml:NameID xmlns:saml="{ASSERTION_NS}">{PRINCIPAL}<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:NameID>"#
+            ),
+        ),
+    ] {
+        let identifier = format!(
+            "<saml:EncryptedID>{}</saml:EncryptedID>",
+            encrypted_data(AES128_GCM, &plaintext)?
+        );
+        let name_id = received_name_id(parties, &identifier)
+            .map_err(|error| format!("{plaintext}: {error}"))?;
+        assert_eq!(name_id, None, "{plaintext}");
+    }
+    Ok(())
+}
+
+/// XML Encryption 1.1 §6.1.1: flipping IV bit `0x80` turns the plaintext's
+/// `<` into invalid UTF-8, which does not decrypt, and bit `0x01` turns it
+/// into `=`, which is not well-formed XML.
+#[test]
+fn changed_cbc_ciphertext_is_answered_like_ciphertext_that_does_not_decrypt(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let parties = parties()?;
+    let encrypted = encrypted_data(AES256_CBC, &principal_name_id())?;
+    let value = encrypted
+        .rfind("<xenc:CipherValue>")
+        .ok_or("missing CipherValue")?
+        + "<xenc:CipherValue>".len();
+    let end = value
+        + encrypted[value..]
+            .find("</xenc:CipherValue>")
+            .ok_or("missing CipherValue end")?;
+    let ciphertext = base64_decode(&encrypted[value..end])?;
+    for (mask, expected) in [(0x00, Some(principal())), (0x80, None), (0x01, None)] {
+        let mut changed = ciphertext.clone();
+        changed[0] ^= mask;
+        let identifier = format!(
+            "<saml:EncryptedID>{}{}{}</saml:EncryptedID>",
+            &encrypted[..value],
+            base64_encode(&changed),
+            &encrypted[end..]
+        );
+        let name_id = received_name_id(&parties, &identifier)
+            .map_err(|error| format!("mask {mask:#04x}: {error}"))?;
+        assert_eq!(name_id, expected, "mask {mask:#04x}");
+    }
+    Ok(())
+}
+
+/// bergshamra splices the plaintext into the text of the encrypted element,
+/// so a processing instruction beside `EncryptedData` must not complete a
+/// plaintext that opens a comment.
+#[test]
+fn a_processing_instruction_does_not_complete_a_decrypted_plaintext(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let identifier = format!(
+        "<saml:EncryptedID>{}<?x --><saml:NameID>{PRINCIPAL}</saml:NameID><?y ?></saml:EncryptedID>",
+        encrypted_data(AES128_GCM, "<!--")?
+    );
+    assert_eq!(received_name_id(&parties()?, &identifier)?, None);
+    Ok(())
 }

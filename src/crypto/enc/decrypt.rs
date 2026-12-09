@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::{
-    assertion_children, assertion_elements, crypto_err, namespace_complete, node_range,
+    assertion_children, assertion_elements, canonical_nodes, crypto_err, node_range,
     parse_xml_document, root_children, selected_kinds, splice, EncryptedElementKind, ENC,
     ENCRYPTED_ASSERTION, ENCRYPTED_ATTRIBUTE, ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
@@ -14,7 +14,7 @@ use crate::constants::{key_encryption_algorithm, namespace};
 use crate::error::SamlError;
 use crate::xml::dom::{self, XmlLimits};
 use bergshamra::keys::Key;
-use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind, NodeSet};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
@@ -226,7 +226,8 @@ pub(crate) enum RequestAuthentication {
 /// Returns `None` when the `<Subject>` carries no `<EncryptedID>`, for an
 /// unauthenticated request whose `EncryptedData` does not name AES-GCM (CBC
 /// ciphertext is decrypted only under a verified signature), and when the
-/// `<EncryptedID>` does not decrypt to one `<NameID>`.
+/// `<EncryptedID>` does not decrypt to one `<NameID>` with a value that
+/// reveals no encrypted element.
 ///
 /// # Errors
 ///
@@ -264,14 +265,20 @@ pub(crate) fn decrypt_authn_request_encrypted_id(
             }
             let enc_keys =
                 crate::crypto::keys::load_decryption_keys(key_pem, key_pass, additional)?;
-            let Ok(replacement) = decrypted_element(
+            let Ok(
+                replacement @ DecryptedElement {
+                    revealed_elements: 0,
+                    ..
+                },
+            ) = decrypted_element(
                 document,
                 encrypted_id,
                 ENCRYPTED_ID,
                 &enc_keys,
                 options,
                 limits,
-            ) else {
+            )
+            else {
                 return Ok(None);
             };
             Ok(Some(vec![replacement]))
@@ -354,13 +361,15 @@ pub(crate) fn decrypt_assertion_elements(
 /// `<NameID>` it carries, decrypted with one of `enc_keys`.
 ///
 /// Returns `None` when no key in `enc_keys` decrypts the `<EncryptedID>`
-/// under `options`.
+/// under `options` to one `<NameID>` with a value that reveals no encrypted
+/// element.
 ///
 /// # Errors
 ///
 /// Returns [`SamlError::ProtocolProfile`] unless the request carries exactly
-/// one `<BaseID>`, `<NameID>`, or `<EncryptedID>`, and that one is an
-/// `<EncryptedID>`. Its plaintext follows [`decrypt_assertion_elements`].
+/// one `<BaseID>`, `<NameID>`, or `<EncryptedID>`, that one is an
+/// `<EncryptedID>`, and it holds one `<EncryptedData>` followed only by
+/// `<EncryptedKey>` elements.
 pub(crate) fn decrypt_logout_request_encrypted_id(
     xml: &str,
     enc_keys: &[Key],
@@ -387,11 +396,16 @@ pub(crate) fn decrypt_logout_request_encrypted_id(
         ) else {
             return Ok(None);
         };
-        let plaintext = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
+        let (Ok(plaintext), Ok(0)) = (
+            decrypted_plaintext(&decrypted, peer_keys, kind, limits),
+            work::revealed_elements(&decrypted),
+        ) else {
+            return Ok(None);
+        };
         Ok(Some(vec![DecryptedElement {
             range: node_range(document, *encrypted_id)?,
             plaintext: plaintext.to_string(),
-            revealed_elements: work::revealed_elements(&decrypted)?,
+            revealed_elements: 0,
         }]))
     })
 }
@@ -457,15 +471,24 @@ fn decrypted_element(
     })
 }
 
-/// The encrypted `element` with the namespace declarations it uses, for
-/// decryption.
+/// The encrypted `element` with the namespace declarations it uses, without
+/// comments or processing instructions, for decryption.
 pub(super) fn encrypted_wrapper(
     document: &XmlDocument<'_>,
     element: NodeId,
 ) -> Result<String, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
-    String::from_utf8(namespace_complete(document, element)?)
+    // bergshamra splices the plaintext into the wrapper text, and C14N
+    // writes a processing instruction unescaped, so one after
+    // `EncryptedData` could complete a plaintext that is not one element.
+    let mut nodes = NodeSet::tree_without_comments(element, document);
+    for node in document.descendants(element) {
+        if let Some(NodeKind::ProcessingInstruction(_)) = document.node_kind(node) {
+            nodes.remove_id(node);
+        }
+    }
+    String::from_utf8(canonical_nodes(document, &nodes)?)
         .map_err(|error| SamlError::Xml(error.to_string()))
 }
 
@@ -515,7 +538,8 @@ fn is_xml_whitespace(text: &str) -> bool {
 
 /// The element that took the place of `EncryptedData` in the decrypted
 /// `wrapper`: its first child, followed by the `peer_keys` `EncryptedKey`
-/// elements that were already there.
+/// elements that were already there. When `kind` requires a plaintext value,
+/// its text needs a character other than XML whitespace.
 fn decrypted_plaintext(
     wrapper: &str,
     peer_keys: usize,
@@ -533,6 +557,9 @@ fn decrypted_plaintext(
         return Err(must_carry(kind));
     }
     if plaintext.local_name == kind.plaintext {
+        if kind.requires_plaintext_value && is_xml_whitespace(&plaintext.text) {
+            return Err(must_carry(kind));
+        }
         return Ok(&wrapper[plaintext.start..plaintext.end]);
     }
     if kind

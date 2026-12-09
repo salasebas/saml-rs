@@ -99,15 +99,28 @@ fn encrypted_id_for(
     let name_id = format!(
         "<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Format=\"{EMAIL_FORMAT}\">alice@example.com</saml:NameID>"
     );
+    Ok(format!(
+        "<saml:EncryptedID>{}</saml:EncryptedID>",
+        encrypted_data(encryption_cert, data_alg, &name_id)?
+    ))
+}
+
+/// An `<EncryptedData>` that carries `plaintext` for `encryption_cert`.
+fn encrypted_data(
+    encryption_cert: &str,
+    data_alg: &str,
+    plaintext: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
     let template = format!(
         "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\" Type=\"http://www.w3.org/2001/04/xmlenc#Element\"><xenc:EncryptionMethod Algorithm=\"{data_alg}\"/><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm=\"{RSA_OAEP}\"/><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"
     );
     let mut manager = KeysManager::new();
     manager.add_key(load_certificate(encryption_cert)?);
-    let encrypted_data = encrypt(&EncContext::new(manager), &template, name_id.as_bytes())?;
-    Ok(format!(
-        "<saml:EncryptedID>{encrypted_data}</saml:EncryptedID>"
-    ))
+    Ok(encrypt(
+        &EncContext::new(manager),
+        &template,
+        plaintext.as_bytes(),
+    )?)
 }
 
 /// The requested identifier the identity provider reads from an
@@ -246,5 +259,45 @@ fn encrypted_id_that_does_not_decrypt_stays_unread() -> Result<(), Box<dyn std::
         received_identifier(&tampered, Signing::Signed)?,
         RequestedSubjectIdentifier::EncryptedId
     );
+    Ok(())
+}
+
+/// Core §6.2 and erratum E93: a signer chooses the ciphertext of its
+/// `EncryptedID`, so what a configured key decrypts from it that is not one
+/// readable `NameID` leaves the `EncryptedID` unread, like ciphertext that no
+/// key decrypts.
+#[test]
+fn a_decrypted_plaintext_that_is_not_a_readable_name_id_stays_unread(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ASSERTION: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+    let encrypted_id =
+        |plaintext: &str, beside: &str| -> Result<String, Box<dyn std::error::Error>> {
+            Ok(format!(
+                "<saml:EncryptedID>{}{beside}</saml:EncryptedID>",
+                encrypted_data(CERT, AES256_CBC, plaintext)?
+            ))
+        };
+    for encrypted in [
+        encrypted_id(
+            "<example:NameID xmlns:example=\"urn:example:identifiers\">alice@example.com</example:NameID>",
+            "",
+        )?,
+        encrypted_id(
+            &format!("<saml:NameID xmlns:saml=\"{ASSERTION}\">alice@example.com<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"/></saml:NameID>"),
+            "",
+        )?,
+        encrypted_id(
+            "<!--",
+            &format!("<?x --><saml:NameID Format=\"{EMAIL_FORMAT}\">alice@example.com</saml:NameID><?y ?>"),
+        )?,
+    ] {
+        let identifier = received_identifier(&encrypted, Signing::Signed)
+            .map_err(|error| format!("{encrypted}: {error}"))?;
+        assert_eq!(
+            identifier,
+            RequestedSubjectIdentifier::EncryptedId,
+            "{encrypted}"
+        );
+    }
     Ok(())
 }

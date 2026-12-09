@@ -89,8 +89,11 @@ impl Saml<Sp> {
     /// An `<EncryptedID>` is decrypted with the configured decryption key and
     /// returned as the request `NameID`. It stays unread, and the request has
     /// no `NameID`, when no decryption key is configured, when no configured
-    /// decryption key decrypts it, or when neither a verified signature nor an
-    /// authenticated SOAP channel covers it.
+    /// decryption key decrypts it to one `<NameID>` whose value has a
+    /// character other than XML whitespace and that passes the protocol
+    /// checks and the XML limits, or when neither a verified signature nor an
+    /// authenticated SOAP channel covers it. Answer a request without a
+    /// `NameID` with the status you give a `NameID` that names no session.
     pub fn receive_slo(
         &self,
         idp: &IdpDescriptor,

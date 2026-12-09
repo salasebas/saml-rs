@@ -58,8 +58,9 @@ fn encrypt(_xml: &str, _certificate: &str, _setting: &EntitySetting) -> Result<S
 ///
 /// A request without an `<EncryptedID>`, an unauthenticated request, a
 /// receiver without a decryption key, and an `<EncryptedID>` that no
-/// decryption key decrypts return `request` unchanged, so the `<EncryptedID>`
-/// stays unread.
+/// decryption key decrypts to one `<NameID>` with a value, which passes the
+/// protocol checks, the XML limits, and the registered schema validator,
+/// return `request` unchanged, so the `<EncryptedID>` stays unread.
 pub(crate) fn decrypt_encrypted_id(
     request: LogoutRequest,
     setting: &EntitySetting,
@@ -83,6 +84,17 @@ pub(crate) fn decrypt_encrypted_id(
     let Some(saml_content) = decrypt(&flow.saml_content, key_pem, setting)? else {
         return Ok(request);
     };
+    let sig_alg = flow.sig_alg.clone();
+    Ok(read_decrypted_request(saml_content, sig_alg, setting).unwrap_or(request))
+}
+
+/// The `<LogoutRequest>` in `saml_content`, the received request with its
+/// decrypted `<NameID>`.
+fn read_decrypted_request(
+    saml_content: String,
+    sig_alg: Option<String>,
+    setting: &EntitySetting,
+) -> Result<LogoutRequest, SamlError> {
     crate::context::is_valid_xml_with_limits(&saml_content, setting.xml_limits)?;
     crate::xml::validate_protocol_profile(
         &saml_content,
@@ -97,7 +109,7 @@ pub(crate) fn decrypt_encrypted_id(
     LogoutRequest::try_from(FlowResult {
         saml_content,
         extract,
-        sig_alg: flow.sig_alg.clone(),
+        sig_alg,
     })
 }
 
