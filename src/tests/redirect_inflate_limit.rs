@@ -10,6 +10,7 @@ use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::flow;
 use saml_rs::tests::engine::flow_options_checking_nothing;
+use saml_rs::tests::engine::parse_logout_request;
 use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::{ResourceLimit, SamlError};
@@ -115,6 +116,35 @@ fn entity_setting_custom_redirect_compressed_limit_is_enforced(
         .parse_login_request(&sp, Binding::Redirect, &request)
         .err()
         .ok_or("redirect parse unexpectedly succeeded")?;
+
+    assert!(matches!(
+        err,
+        SamlError::LimitExceeded {
+            limit: ResourceLimit::Base64DecodedBytes,
+            ..
+        }
+    ));
+    Ok(())
+}
+
+#[test]
+fn entity_setting_custom_redirect_compressed_limit_is_enforced_for_a_logout_request(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = unsigned_sp()?;
+    let setting = EntitySetting {
+        redirect_inflate_max_bytes: 8,
+        ..EntitySetting::default()
+    };
+    let request = redirect_query(vec![("SAMLRequest".to_string(), STANDARD.encode([0u8; 9]))]);
+
+    let err = parse_logout_request(
+        &setting,
+        sp.metadata.as_metadata(),
+        Binding::Redirect,
+        &request,
+    )
+    .err()
+    .ok_or("redirect parse unexpectedly succeeded")?;
 
     assert!(matches!(
         err,

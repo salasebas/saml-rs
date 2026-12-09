@@ -147,3 +147,22 @@ fn an_unselected_assertion_keeps_undeclared_conditions_attributes(
     assert_ne!(session.assertion_id().as_str(), "_second");
     Ok(())
 }
+
+#[test]
+fn a_conditions_child_in_another_namespace_is_not_understood_by_its_local_name(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exchange = exchange_for(SpValidationPolicy::default(), false)?;
+    let xml = insert_after_audience_restriction(
+        &response_xml(&exchange.response_fields)?,
+        &format!("<ext:OneTimeUse{EXTENSION}/>"),
+    )?;
+    expect_error(accept(&exchange, &resigned(&xml)?), |error| {
+        matches!(
+            error,
+            SamlError::UnrecognizedCondition {
+                element,
+                attribute: None,
+            } if element == "OneTimeUse"
+        )
+    })
+}
