@@ -29,15 +29,21 @@ To resolve several issues or pull requests at once, read
    claim is confirmed, refuted, or listed as not verified.
 2. **Decide.** Choose one:
    - **Change:** the smallest change that serves a case real deployments
-     meet. Compare the fix the issue proposes with at least one alternative.
+     meet. First look for fixes the issue does not name: the dependency's
+     API around the flaw, and how the compared libraries solve it. Compare
+     the fix the issue proposes with at least one of them.
    - **No change:** the case does not occur, is not severe, or `bergshamra`
      or another dependency already handles it.
 
    Done when the decision names the real case, the clause that governs it or
-   the lack of one, and what the primary reference does.
-3. **Have the reviewer try to refute the decision** before you write code.
-   Send the decision, the evidence, and the alternatives. Done when the
-   reviewer confirms the decision or you adopt a better one.
+   the lack of one, what the primary reference does, and the strongest case
+   for the other choice.
+3. **Get the reviewer's own decision** before you write code. Send it the
+   issue and the code it touches, without your decision, and ask which
+   choice it makes and which fixes it weighed. Where its decision or fix
+   differs from yours, send both with their evidence to a new reviewer and
+   ask it to refute each. Done when the reviewer's decision matches yours, or
+   you adopt the one that survives.
 4. **Act on it.**
    - **No change:** close the issue with one comment that states the
      evidence, then go to step 6.
@@ -78,6 +84,8 @@ To resolve several issues or pull requests at once, read
 ## Report
 
 - The decision, the evidence for it, and what you could not verify.
+- When the decision is the fix the issue proposes, say so, and name the fixes
+  and the case for no change that you weighed against it.
 - For each change a caller can see (an API, a parameter, an error, a
   behaviour): before and after as a code example of real use, compared with
   the latest release, and whether it is breaking.
