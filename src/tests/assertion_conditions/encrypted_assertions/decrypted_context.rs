@@ -6,12 +6,16 @@ use saml_rs::crypto::keys::load_certificate;
 const ENC: &str = "http://www.w3.org/2001/04/xmlenc#";
 const DSIG: &str = "http://www.w3.org/2000/09/xmldsig#";
 
-fn encrypt_assertion_as_written(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn encrypt_assertion_as_written(
+    xml: &str,
+    key_transport: &str,
+    key_transport_parameters: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
     let start = xml.find("<saml:Assertion").ok_or("missing assertion")?;
     let end_tag = "</saml:Assertion>";
     let end = xml[start..].find(end_tag).ok_or("unterminated assertion")? + start + end_tag.len();
     let template = format!(
-        r#"<xenc:EncryptedData xmlns:xenc="{ENC}" Type="{ENC}Element"><xenc:EncryptionMethod Algorithm="{AES_128_GCM}"/><ds:KeyInfo xmlns:ds="{DSIG}"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="{RSA_OAEP_MGF1P}"/><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"#
+        r#"<xenc:EncryptedData xmlns:xenc="{ENC}" Type="{ENC}Element"><xenc:EncryptionMethod Algorithm="{AES_128_GCM}"/><ds:KeyInfo xmlns:ds="{DSIG}"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="{key_transport}">{key_transport_parameters}</xenc:EncryptionMethod><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue></xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"#
     );
     let mut keys = KeysManager::new();
     keys.add_key(load_certificate(CERT)?);
@@ -50,13 +54,44 @@ fn a_decrypted_assertion_signature_verifies_with_the_namespaces_the_response_dec
             sign_saml_xml(&signed_assertion, true, &key, CERT, RSA_SHA256, &[], None)?;
         accept(&exchange, &plaintext_response)?;
 
-        let encrypted = encrypt_assertion_as_written(&signed_assertion)?;
+        let encrypted = encrypt_assertion_as_written(&signed_assertion, RSA_OAEP_MGF1P, "")?;
         let session = accept(&exchange, &resign_response(&encrypted)?)?;
         assert_eq!(
             session.name_id().ok_or("missing NameID")?.value(),
             "alice@example.com"
         );
     }
+    Ok(())
+}
+
+/// XML Encryption 1.1 §5.5.2 defines MGF1 with SHA-1 as the mask generation
+/// function of RSA-OAEP without `xenc11:MGF`, whatever `ds:DigestMethod`
+/// names. Only RustCrypto decrypts a digest and an MGF1 hash that differ.
+#[cfg(feature = "crypto-rustcrypto")]
+#[test]
+fn an_rsa_oaep_key_without_mgf_decrypts_with_mgf1_sha1_under_a_sha256_digest(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::digest_algorithm::SHA256;
+    use saml_rs::constants::key_encryption_algorithm::RSA_OAEP;
+
+    let exchange = post_exchange(SpValidationPolicy::default())?;
+    let plaintext = strip_embedded_signatures(&response_xml(&exchange.response_fields)?)?;
+    let encrypted = encrypt_assertion_as_written(
+        &plaintext,
+        RSA_OAEP,
+        &format!(
+            r#"<ds:DigestMethod Algorithm="{SHA256}"/><xenc11:MGF xmlns:xenc11="http://www.w3.org/2009/xmlenc11#" Algorithm="http://www.w3.org/2009/xmlenc11#mgf1sha1"/>"#
+        ),
+    )?;
+    let mgf = encrypted.find("<xenc11:MGF").ok_or("missing MGF")?;
+    let mgf_end = mgf + encrypted[mgf..].find("/>").ok_or("unterminated MGF")? + "/>".len();
+    let without_mgf = format!("{}{}", &encrypted[..mgf], &encrypted[mgf_end..]);
+
+    let session = accept(&exchange, &resign_response(&without_mgf)?)?;
+    assert_eq!(
+        session.name_id().ok_or("missing NameID")?.value(),
+        "alice@example.com"
+    );
     Ok(())
 }
 
@@ -88,7 +123,7 @@ fn crowded_encrypted_response(
             ),
             1,
         );
-    resign_response(&encrypt_assertion_as_written(&crowded)?)
+    resign_response(&encrypt_assertion_as_written(&crowded, RSA_OAEP_MGF1P, "")?)
 }
 
 #[test]
