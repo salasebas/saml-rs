@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Usage: scripts/check [quick]
+#
+# Runs scripts/check-repo-rules and the commands of the required jobs in
+# .github/workflows/ci.yml, and stops at the first one that fails. The commands
+# run by kind instead of by job, so that a lint or build error in any feature
+# set stops the run before the tests start. The first build uses --locked, so
+# that a Cargo.lock that does not match Cargo.toml stops the run as it does in
+# CI. `quick` runs only the repository rules, the format check, Clippy for each
+# feature set, and the tests on the default features. The pre-push hook in
+# lefthook.yml runs `quick`.
+#
+# Three required jobs are left out. CONTRIBUTING.md says how to run them:
+# - the crypto-fips provider, which builds only on Linux;
+# - MSRV, which needs the toolchain that rust-version names and rewrites
+#   Cargo.lock;
+# - Semver, which needs cargo-semver-checks.
+#
+# When a command changes in ci.yml, change it here.
+set -euo pipefail
+
+if [[ $# -gt 1 || ${1-quick} != quick ]]; then
+  echo "usage: scripts/check [quick]" >&2
+  exit 2
+fi
+if ! cargo nextest --version >/dev/null 2>&1; then
+  echo "check: needs cargo-nextest: cargo install --locked cargo-nextest" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.."
+
+providers=(
+  "crypto-rustcrypto,crypto-legacy-algorithms,crypto-post-quantum,crypto-pkcs11"
+  "crypto-aws-lc"
+)
+compatibility=(opensaml samlify samlet)
+
+run() {
+  echo "+ $*" >&2
+  "$@"
+}
+
+doc() {
+  run env RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc "$@"
+}
+
+run scripts/check-repo-rules origin/main
+run cargo fmt --all --check
+for features in "${providers[@]}"; do
+  run cargo clippy --workspace --locked --all-targets --no-default-features --features "$features" -- -D warnings
+done
+run cargo clippy --workspace --all-targets -- -D warnings
+run cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
+
+if [[ ${1-} == quick ]]; then
+  run cargo nextest run -p saml-rs
+  exit
+fi
+
+run cargo check -p saml-rs --no-default-features
+run cargo check -p saml-rs --no-default-features --features serde
+run cargo check -p saml-rs --examples
+for features in "${providers[@]}"; do
+  run cargo check --workspace --locked --no-default-features --features "$features"
+done
+for package in "${compatibility[@]}"; do
+  run cargo check -p "$package" --all-targets --no-default-features
+done
+# cargo package refuses a tree with uncommitted changes, which CI never has.
+echo "+ cargo package --list --allow-dirty -p saml-rs (build.rs is packaged)" >&2
+cargo package --list --allow-dirty -p saml-rs | awk '$0 == "build.rs" { found = 1 } END { exit !found }'
+
+doc -p saml-rs --lib --no-deps
+doc -p saml-rs --lib --no-deps --no-default-features
+for features in "${providers[@]}"; do
+  doc -p saml-rs --lib --no-deps --no-default-features --features "$features"
+done
+for package in "${compatibility[@]}"; do
+  doc -p "$package" --lib --no-deps
+done
+
+run cargo nextest run -p saml-rs
+run cargo nextest run -p saml-rs --no-default-features
+run cargo nextest run -p saml-rs --features serde
+for features in "${providers[@]}"; do
+  run cargo nextest run -p saml-rs --locked --no-default-features --features "$features"
+done
+for package in "${compatibility[@]}"; do
+  run cargo nextest run -p "$package"
+  run cargo nextest run -p "$package" --no-default-features
+done
+
+run cargo test -p saml-rs --doc
+run cargo test -p saml-rs --doc --no-default-features
+for package in "${compatibility[@]}"; do
+  run cargo test -p "$package" --doc
+  run cargo test -p "$package" --doc --no-default-features
+done
+
+run cargo run -p saml-rs --example sso
+run cargo run -p saml-rs --example slo
