@@ -323,7 +323,12 @@ impl Outbound<SsoResponse> {
 
 impl Outbound<AuthnRequest> {
     pub(crate) fn from_context(raw_context: BindingContext) -> Result<Self, SamlError> {
-        outbound_from_context(raw_context, MessageField::Request, RelayState::try_new)
+        outbound_from_context(
+            raw_context,
+            MessageField::Request,
+            RelayState::try_new,
+            SimpleSignSignature::Optional,
+        )
     }
 }
 
@@ -336,7 +341,12 @@ impl Outbound<SsoResponse> {
                 binding: Binding::Redirect,
             });
         }
-        outbound_from_context(raw_context, MessageField::Response, RelayState::received)
+        outbound_from_context(
+            raw_context,
+            MessageField::Response,
+            RelayState::received,
+            SimpleSignSignature::Required,
+        )
     }
 }
 
@@ -348,7 +358,12 @@ impl Outbound<LogoutRequest> {
             let request = SoapRequest::try_new(endpoint, &raw_context.context)?;
             return soap_outbound(raw_context, OutboundAction::SoapRequest(request));
         }
-        outbound_from_context(raw_context, MessageField::Request, RelayState::try_new)
+        outbound_from_context(
+            raw_context,
+            MessageField::Request,
+            RelayState::try_new,
+            SimpleSignSignature::Required,
+        )
     }
 }
 
@@ -368,7 +383,12 @@ impl Outbound<LogoutResponse> {
             let response = SoapResponse::try_new(&raw_context.context)?;
             return soap_outbound(raw_context, OutboundAction::SoapResponse(response));
         }
-        outbound_from_context(raw_context, MessageField::Response, relay_state)
+        outbound_from_context(
+            raw_context,
+            MessageField::Response,
+            relay_state,
+            SimpleSignSignature::Required,
+        )
     }
 }
 
@@ -393,7 +413,12 @@ fn soap_outbound<Message>(
 
 impl Outbound<ManageNameIdRequest> {
     pub(crate) fn from_context(raw_context: BindingContext) -> Result<Self, SamlError> {
-        outbound_from_context(raw_context, MessageField::Request, RelayState::try_new)
+        outbound_from_context(
+            raw_context,
+            MessageField::Request,
+            RelayState::try_new,
+            SimpleSignSignature::Required,
+        )
     }
 }
 
@@ -401,8 +426,19 @@ impl Outbound<ManageNameIdResponse> {
     pub(crate) fn echoing_received_relay_state(
         raw_context: BindingContext,
     ) -> Result<Self, SamlError> {
-        outbound_from_context(raw_context, MessageField::Response, RelayState::received)
+        outbound_from_context(
+            raw_context,
+            MessageField::Response,
+            RelayState::received,
+            SimpleSignSignature::Required,
+        )
     }
+}
+
+#[derive(Clone, Copy)]
+enum SimpleSignSignature {
+    Required,
+    Optional,
 }
 
 type RelayStateConstructor = fn(String) -> Result<RelayState, SamlError>;
@@ -411,6 +447,7 @@ fn outbound_from_context<Message>(
     raw_context: BindingContext,
     expected_message: MessageField,
     relay_state: RelayStateConstructor,
+    simple_sign_signature: SimpleSignSignature,
 ) -> Result<Outbound<Message>, SamlError> {
     validate_context_message_kind(&raw_context, expected_message)?;
     let id = MessageId::try_new(raw_context.id.clone())?;
@@ -431,8 +468,8 @@ fn outbound_from_context<Message>(
             OutboundAction::Post(form)
         }
         Binding::SimpleSign => {
-            let signature = detached_signature_fields(&raw_context)?;
-            let form = post_form_from_context(&raw_context, Some(signature))?;
+            let signature = detached_signature_fields(&raw_context, simple_sign_signature)?;
+            let form = post_form_from_context(&raw_context, signature)?;
             OutboundAction::SimpleSignPost(form)
         }
         binding @ (Binding::Artifact | Binding::Soap) => {
@@ -504,12 +541,18 @@ fn reject_detached_signature_for_post(context: &BindingContext) -> Result<(), Sa
     Ok(())
 }
 
-fn detached_signature_fields(context: &BindingContext) -> Result<(&str, &str), SamlError> {
+fn detached_signature_fields(
+    context: &BindingContext,
+    simple_sign_signature: SimpleSignSignature,
+) -> Result<Option<(&str, &str)>, SamlError> {
     match (context.sig_alg.as_deref(), context.signature.as_deref()) {
-        (Some(algorithm), Some(signature)) => Ok((algorithm, signature)),
-        (None, None) => Err(SamlError::Invalid(
-            "SimpleSign requires SigAlg and Signature".into(),
-        )),
+        (Some(algorithm), Some(signature)) => Ok(Some((algorithm, signature))),
+        (None, None) => match simple_sign_signature {
+            SimpleSignSignature::Optional => Ok(None),
+            SimpleSignSignature::Required => Err(SamlError::Invalid(
+                "SimpleSign requires SigAlg and Signature".into(),
+            )),
+        },
         (Some(_), None) | (None, Some(_)) => Err(SamlError::Invalid(
             "partial detached signature state is invalid".into(),
         )),

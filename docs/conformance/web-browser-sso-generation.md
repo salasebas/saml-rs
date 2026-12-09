@@ -24,10 +24,9 @@ the receiving side. See
 for the initial role policies.
 
 The statuses hold on builds with a crypto provider. A build without one sends
-only an unsigned `AuthnRequest` over HTTP-Redirect or HTTP-POST, because
-`SpConfigBuilder::build` refuses a signing policy and `start_sso` refuses
-HTTP-POST-SimpleSign and an identity provider whose metadata sets
-`WantAuthnRequestsSigned`. Its identity provider issues no `Response`,
+only an unsigned `AuthnRequest`, because `SpConfigBuilder::build` refuses a
+signing policy and `start_sso` refuses an identity provider whose metadata
+sets `WantAuthnRequestsSigned`. Its identity provider issues no `Response`,
 success or error.
 
 ## Support
@@ -39,7 +38,7 @@ success or error.
 | `AuthnRequest` over HTTP-Redirect | Bindings §3.4, Profiles §4.1.3.3 | Supported |
 | `AuthnRequest` over HTTP-POST | Bindings §3.5, Profiles §4.1.3.3 | Supported |
 | `AuthnRequest` over HTTP-POST-SimpleSign | CS-01 §2 | Supported |
-| `AuthnRequest` over HTTP-POST-SimpleSign without `SigAlg` and `Signature` | CS-01 §2.4 | Not supported |
+| `AuthnRequest` over HTTP-POST-SimpleSign without `SigAlg` and `Signature` | CS-01 §2.4 | Supported |
 | `AuthnRequest` by HTTP-Artifact | Bindings §3.6, Profiles §4.1.3.3 | Not supported |
 | `RelayState` with the request | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported |
 | XML signature on the request over HTTP-POST | Profiles §4.1.3.3, §4.1.4.1, Bindings §3.5.5.2 | Supported |
@@ -338,7 +337,6 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | Write `Destination` on an unsigned request too | Without it, the identity provider cannot discard a request that reaches an endpoint other than the one the service provider chose. | Core §3.2.1 | Always |
 | Send the request to the first identity provider `SingleSignOnService` for the binding with an `https` `Location` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.1.3.3 | Always |
 | When no `SingleSignOnService` for the binding has an `https` `Location`, send the request to the first one, even an `http` one | Login keeps working with an identity provider that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS. | Profiles §4.1.3.3 | `StartSso::require_https` |
-| Require `SigAlg` and `Signature` to send an `AuthnRequest` over SimpleSign | Choosing SimpleSign commits the SP to authenticating the request and binding any `RelayState` to it. | CS-01 §2.4, §2.7.2 | Always |
 | Refuse to build an unsigned request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` | E7 does not require the refusal, but the service provider can reasonably expect the identity provider to reject an unsigned request. | Metadata §2.4.3, E7 | `SpValidationPolicy::authn_request_signing` |
 | Request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15, saml2int SDP-SP04 | `SpConfigBuilder::name_id_format`, `SpConfigBuilder::name_id_formats` |
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
@@ -500,9 +498,9 @@ none of these duties.
 - An `AuthnRequest` by HTTP-Artifact. Optional, Profiles §4.1.3.3.
   [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported) lists
   it for both roles.
-- An `AuthnRequest` or a `Response` over HTTP-POST-SimpleSign without
-  `SigAlg` and `Signature`. Optional, CS-01 §2.4. Send a message that needs
-  no detached signature over HTTP-POST when the peer supports that binding. [Single Logout](single-logout.md) keeps the signing rules of its
+- A `Response` over HTTP-POST-SimpleSign without `SigAlg` and `Signature`.
+  Optional, CS-01 §2.4. Send a response that needs no detached signature
+  over HTTP-POST when the service provider supports that binding. [Single Logout](single-logout.md) keeps the signing rules of its
   own messages.
 - `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount`, in the service
   provider request. Optional, Core §3.4.1.2. An application that proxies the

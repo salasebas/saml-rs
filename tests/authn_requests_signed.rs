@@ -19,12 +19,12 @@ use base64::Engine;
 use saml_rs::{
     AcsEndpoint, AlgorithmPolicy, ArtifactDelivery, ArtifactResolutionService, AuthnRequest,
     AuthnRequestRefusalReason, AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, ClockSkew,
-    DeliveredArtifact, EndpointUrl, EntityId, IdentityProvider, IdpConfig, IdpDescriptor,
-    IdpValidationPolicy, InMemoryReplayCache, Inbound, IssuedArtifacts, MessageAuthentication,
-    MetadataTrustPolicy, Outbound, RelayState, ReplayPolicy, RequestAgePolicy, RespondSso,
-    SamlError, SamlValidationContext, ServiceProvider, SignatureAlgorithm, SoapChannel, SpConfig,
-    SpDescriptor, SpValidationPolicy, SsoEndpoint, SsoResponseBinding, StartSso, Started, Status,
-    StatusMessage, SubordinateStatusCode,
+    DeliveredArtifact, EndpointUrl, EntityId, FormField, IdentityProvider, IdpConfig,
+    IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound, IssuedArtifacts,
+    MessageAuthentication, MetadataTrustPolicy, Outbound, RelayState, ReplayPolicy,
+    RequestAgePolicy, RespondSso, SamlError, SamlValidationContext, ServiceProvider,
+    SignatureAlgorithm, SoapChannel, SpConfig, SpDescriptor, SpValidationPolicy, SsoEndpoint,
+    SsoResponseBinding, StartSso, Started, Status, StatusMessage, SubordinateStatusCode,
 };
 use url::Url;
 
@@ -359,9 +359,11 @@ fn sign_when_idp_wants_signs_only_for_an_idp_whose_metadata_sets_the_flag(
     let (sp_descriptor, permissive_descriptor) = descriptors(&sp, &permissive)?;
     let post = sp.start_sso(&permissive_descriptor, StartSso::post())?;
     let redirect = sp.start_sso(&permissive_descriptor, StartSso::redirect())?;
+    let simple_sign = sp.start_sso(&permissive_descriptor, StartSso::simple_sign())?;
     for input in [
         post_input(&post.outbound)?,
         redirect_input(&redirect.outbound)?,
+        Inbound::simple_sign(simple_sign.outbound.post_form()?.fields().to_vec()),
     ] {
         let received = permissive.receive_sso(&sp_descriptor, input, validation())?;
         assert_eq!(
@@ -369,10 +371,35 @@ fn sign_when_idp_wants_signs_only_for_an_idp_whose_metadata_sets_the_flag(
             MessageAuthentication::Unauthenticated
         );
     }
-    let simple_sign = sp.start_sso(&permissive_descriptor, StartSso::simple_sign());
-    assert!(
-        matches!(simple_sign, Err(SamlError::Invalid(_))),
-        "{simple_sign:?}"
+    Ok(())
+}
+
+#[test]
+fn unsigned_simple_sign_request_omits_the_signature_fields_and_is_received_as_unsigned(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp(AuthnRequestSigningPolicy::DoNotSign)?;
+    let idp = idp(IdpValidationPolicy::default())?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+
+    let started = sp.start_sso(
+        &idp_descriptor,
+        StartSso::simple_sign().relay_state(RelayState::try_new("login-42")?),
+    )?;
+    let form = started.outbound.post_form()?;
+    assert_eq!(form.action().as_str(), IDP_SSO_POST);
+    let names: Vec<&str> = form.fields().iter().map(FormField::name).collect();
+    assert_eq!(names, ["SAMLRequest", "RelayState"]);
+    assert_eq!(form.value("RelayState"), Some("login-42"));
+
+    let received = idp.receive_sso(
+        &sp_descriptor,
+        Inbound::simple_sign(form.fields().to_vec()),
+        validation(),
+    )?;
+    assert_eq!(received.message().id(), started.pending.request_id());
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Unauthenticated
     );
     Ok(())
 }

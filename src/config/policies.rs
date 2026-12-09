@@ -150,11 +150,6 @@ pub enum AuthnRequestSigningPolicy {
     /// signature algorithm: the signing credential, or the HMAC secret for an
     /// HMAC algorithm. A build without a crypto provider returns
     /// [`crate::SamlError::Unsupported`].
-    ///
-    /// An HTTP-POST-SimpleSign request needs a signature, so
-    /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso) returns
-    /// [`crate::SamlError::Invalid`] for one to an identity provider that does
-    /// not set the flag.
     SignWhenIdpWants,
     /// Send unsigned AuthnRequests unless the IdP advertises `WantAuthnRequestsSigned`.
     /// In that case, request creation returns [`crate::SamlError::AuthnRequestSigningRequired`].

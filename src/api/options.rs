@@ -38,13 +38,11 @@ impl StartSso {
 
     /// Start SSO with HTTP-POST-SimpleSign AuthnRequest dispatch.
     ///
-    /// The binding needs `SigAlg` and `Signature`. When the identity
-    /// provider's metadata does not set `WantAuthnRequestsSigned`,
-    /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
-    /// returns [`SamlError::Invalid`](crate::SamlError::Invalid) under
-    /// [`AuthnRequestSigningPolicy::DoNotSign`](crate::AuthnRequestSigningPolicy::DoNotSign)
-    /// and
-    /// [`AuthnRequestSigningPolicy::SignWhenIdpWants`](crate::AuthnRequestSigningPolicy::SignWhenIdpWants).
+    /// A request that the
+    /// [`AuthnRequestSigningPolicy`](crate::AuthnRequestSigningPolicy) signs
+    /// carries the `SigAlg` and `Signature` form fields, and the signature
+    /// covers the request and its [`Self::relay_state`]. A request that the
+    /// policy leaves unsigned has neither field.
     pub fn simple_sign() -> Self {
         Self::new(SsoRequestBinding::SimpleSign)
     }
