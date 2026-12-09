@@ -337,6 +337,10 @@ pub struct NameIdPolicy {
 
 /// AuthnRequest NameID creation request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "AllowCreate is an optional xs:boolean: absent, true, or false"
+)]
 pub enum NameIdCreationRequest {
     /// The request did not specify whether the IdP may create a new identifier.
     Unspecified,
@@ -504,6 +508,10 @@ pub struct RequestedSubject {
 
 /// Identifier inside a requested [`RequestedSubject`] (Core §3.4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a requested Subject has no identifier, a BaseID, a NameID, or an EncryptedID"
+)]
 pub enum RequestedSubjectIdentifier {
     /// No `<BaseID>`, `<NameID>`, or `<EncryptedID>`. The presenter is the subject.
     NoIdentifier,

@@ -37,6 +37,10 @@ use xml::{render_request, render_response, RequestXml, Requester, ResponseXml};
 ///
 /// The identifier's format and qualifiers stay as established.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a ManageNameIDRequest carries NewID, NewEncryptedID, or Terminate, and a decrypted NewEncryptedID is read as NewId"
+)]
 pub enum NameIdChange {
     /// `<NewID>`: the requester's new value for the identifier.
     ///
@@ -93,6 +97,10 @@ impl ManageNameIdRequest {
 /// Marker for a `ManageNameIDResponse` in [`Inbound`](crate::Inbound) and
 /// [`Outbound`](crate::Outbound).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an uninhabited marker that names the ManageNameIDResponse message type"
+)]
 pub enum ManageNameIdResponse {}
 
 /// Result of reading a peer's `ManageNameIDRequest`.
@@ -100,6 +108,10 @@ pub enum ManageNameIdResponse {}
 /// `Response` is the answer for the binding: [`SoapResponse`] over SOAP, and
 /// [`Outbound<ManageNameIdResponse>`](crate::Outbound) over HTTP-Redirect.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the request goes to the caller or is already answered, and a new refusal is a NameIdManagementRefusal variant"
+)]
 pub enum NameIdManagementReceipt<Response = SoapResponse> {
     /// Apply the change, then answer with
     /// [`IdentityProvider::respond_name_id_management`](crate::IdentityProvider::respond_name_id_management),

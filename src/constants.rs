@@ -342,6 +342,10 @@ pub(crate) mod url_params {
 
 /// Certificate use in SAML metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the KeyTypes schema enumerates signing and encryption"
+)]
 pub enum CertUse {
     /// Signing certificate.
     Signing,

@@ -9,6 +9,10 @@ pub(super) const SECURITY_CONTACT: &str = "http://refeds.org/metadata/contactTyp
 
 /// A metadata value qualified by an XML Schema language tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "localizedNameType and localizedURIType carry only xml:lang and the value"
+)]
 pub struct LocalizedValue {
     /// `xml:lang`, for example `en` or `es-MX`.
     pub lang: String,

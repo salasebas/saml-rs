@@ -6,6 +6,10 @@ use crate::xml::fields::authn_request;
 
 /// Whether an [`AuthnContextReference`] names a class or a declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an authentication context reference names a class or a declaration"
+)]
 pub enum AuthnContextReferenceKind {
     /// `<AuthnContextClassRef>`.
     Class,
@@ -94,6 +98,10 @@ impl AuthnContextReference {
 ///
 /// An omitted attribute is [`Self::Exact`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the AuthnContextComparisonType schema enumerates these four values"
+)]
 pub enum AuthnContextComparison {
     /// `exact`.
     Exact,

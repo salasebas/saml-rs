@@ -57,13 +57,20 @@ its interoperability benefit against the protection it gives up.
 
 Put `#[non_exhaustive]` on a public enum whose set can grow: errors, reasons,
 bindings, algorithms, validation and encryption policies, and other capability
-lists. Leave a closed set from the standard, such as `TopLevelStatusCode`,
-exhaustive.
+lists. Leave a closed set exhaustive: one the standard fixes, such as
+`TopLevelStatusCode`, or one closed by construction, such as a marker type or
+a two-way answer like `MessageAuthentication`.
 
 Also mark each variant with named fields that only this crate builds, so a
 later field is not a breaking change. A variant that a public trait asks
 callers to return, such as `SamlError::ReplayDetected` for `ReplayCache`,
 stays constructible.
+
+`Cargo.toml` turns on `clippy::exhaustive_enums` and
+`clippy::exhaustive_structs`. They flag each public enum, and each public
+struct whose fields are all public, that has no `#[non_exhaustive]`. Such a
+type carries `#[expect]` for its lint, with a `reason` that says why its set
+is closed.
 
 ## Public structs that can grow
 
@@ -82,7 +89,8 @@ that keeps an invariant itself has private fields and exposes methods that
 preserve the invariant.
 
 Leave exhaustive a closed shape from the standard with no extension point,
-such as `LocalizedValue`. A new field there is a breaking change.
+such as `LocalizedValue`, and a unit marker such as `MessageDelivery`. A new
+field there is a breaking change.
 
 ## Stored snapshots
 

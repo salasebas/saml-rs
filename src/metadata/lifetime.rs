@@ -19,6 +19,10 @@ const DEFAULT_CACHE_DURATION: Duration = Duration::from_secs(86_400);
 /// and provider before it passes, or use
 /// [`MetadataLifetime::CacheDuration`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an EntityDescriptor lifetime is validUntil, cacheDuration, or both"
+)]
 pub enum MetadataLifetime {
     /// Write `validUntil`, truncated to whole seconds.
     ValidUntil(SystemTime),

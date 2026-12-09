@@ -102,6 +102,10 @@ pub(crate) fn answerable_statuses(version: Option<&str>) -> Result<AnswerableSta
 /// Core §3.2.2.2 allows only these four URIs. For logout, Core §3.7.3.2 says
 /// it reports only the session authority's own session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "SAML Core permits only these four top-level status codes"
+)]
 pub enum TopLevelStatusCode {
     /// `urn:oasis:names:tc:SAML:2.0:status:Success`.
     Success,

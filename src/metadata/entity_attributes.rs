@@ -185,6 +185,10 @@ impl<'a> IntoIterator for &'a EntityAttributes {
 /// assert_eq!(attribute.values()[0].as_str(), "pairwise-id");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the subject identifier profile allows only these four subject-id:req values"
+)]
 pub enum SubjectIdRequirement {
     /// `subject-id`: the `subject-id` attribute.
     SubjectId,
