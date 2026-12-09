@@ -42,8 +42,7 @@ the caller decoded.
 
 ### XML processor: received messages, SOAP envelopes, and metadata
 
-Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/name.rs`,
-`src/crypto/document.rs`
+Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/name.rs`, `src/crypto/document.rs`
 
 Signature verification and decryption read received XML with the uppsala
 parser, and the crate reads it with its own DOM. Both apply the line-end and
