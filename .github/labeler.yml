@@ -34,7 +34,7 @@ area:flow:
 area:logout:
   - changed-files:
       - any-glob-to-any-file:
-          - "src/logout.rs"
+          - "src/logout/**"
 
 rust:
   - changed-files:
@@ -46,6 +46,7 @@ tests:
   - changed-files:
       - any-glob-to-any-file:
           - "tests/**"
+          - "src/tests/**"
 
 fixtures:
   - changed-files:
@@ -58,8 +59,8 @@ security:
           - "SECURITY.md"
           - "deny.toml"
           - "src/crypto/**"
-          - "tests/hardening.rs"
-          - "tests/xsw.rs"
+          - "src/tests/hardening.rs"
+          - "src/tests/xsw.rs"
 
 documentation:
   - changed-files:

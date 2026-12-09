@@ -75,9 +75,7 @@ and minimize harm.
 
 When an incident does occur, it is important to report it promptly. To report a
 possible violation, open a private report through this repository's GitHub
-Security Advisories, or contact the maintainers privately. If no private channel
-is available yet, open a minimal public issue requesting a private disclosure
-channel and do not include sensitive details.
+Security Advisories, or contact the maintainers privately.
 
 Maintainers take reports of violations seriously and will make every effort to
 respond in a timely manner. They will investigate all reports, keeping
