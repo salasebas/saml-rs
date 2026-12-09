@@ -13,6 +13,11 @@ Report a suspected vulnerability in private.
 2. Until then, open a minimal public issue that does not include exploit
    details, and ask for a private disclosure channel.
 
+## Supported versions
+
+Until 1.0, only the latest minor release receives security fixes. A fix that
+needs a breaking change ships in a new minor release, with a migration guide.
+
 ## Scope
 
 Security-sensitive behaviour covers:

@@ -11,9 +11,10 @@ SSO, metadata, and Single Logout. No `libxml2`, `xmlsec1`, or OpenSSL build
 chain. XML signatures and encryption go through
 [`bergshamra`](https://crates.io/crates/bergshamra).
 
-> **Pre-1.0.** A minor release can change the API or runtime behaviour, and
-> the crate has had no external security audit. Review it, your configuration,
-> and your peers' metadata trust before production use.
+> **Pre-1.0.** A minor release can change the API or runtime behaviour, as
+> [Versioning](#versioning) describes. The crate has had no external security
+> audit. Review it, your configuration, and your peers' metadata trust before
+> production use.
 
 ## Project goals
 
@@ -185,6 +186,23 @@ store.set(key, serde_json::to_string(&started.pending.snapshot())?)?;
 
 The stored format is in
 [Cargo features on Next](https://samlrs.vercel.app/next/reference/features/#serialize-pending-snapshots-with-serde).
+
+## Versioning
+
+The release after 0.8 reshaped the API, as its
+[migration guide](docs/migrations/0.8.x-to-0.9.0/README.md) describes. After
+it, until 1.0:
+
+- A patch release never requires you to change code.
+- A minor release breaks only to fix a bug, a security issue, or a gap in SAML
+  conformance or interoperability, or to raise the minimum Rust version. It
+  does not rename or reshape an API that works.
+- A renamed type, function, or method keeps its old name as a `#[deprecated]`
+  alias for one minor release.
+- Each break has a [migration guide](docs/migrations/README.md).
+
+[SECURITY.md](SECURITY.md#supported-versions) says which releases receive
+security fixes.
 
 ## Documentation
 

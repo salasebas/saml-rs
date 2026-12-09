@@ -115,6 +115,10 @@ Add a guide in the same change that makes callers change code, runtime
 behaviour, feature flags, or the minimum Rust version. State what breaks, who
 must change, and the steps to upgrade.
 
+When you rename a public type, function, or method that a published release
+has, keep the old name as a `#[deprecated]` alias for one minor release, as
+[Versioning](README.md#versioning) promises.
+
 Put the guide in `docs/migrations/<current>.x-to-<next>.0/`, where `<current>`
 is the latest published minor release. For example, the guides for 0.8.0 are
 in `docs/migrations/0.7.x-to-0.8.0/`. Name the file for its topic, such as
