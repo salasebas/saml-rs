@@ -111,6 +111,22 @@ fn collect_entity_descriptors<'a>(node: &'a dom::Node, found: &mut Vec<&'a dom::
     }
 }
 
+/// The certificates of one `ds:X509Data` whose keys verify signatures and
+/// receive encrypted content: the one whose key the `X509Data` gives
+/// (XML Signature §4.4.4).
+#[cfg(crypto)]
+fn x509_data_keys<'a>(certificates: &[&'a str]) -> Result<Vec<&'a str>, SamlError> {
+    Ok(vec![crate::crypto::keys::x509_data_key_certificate(
+        certificates,
+    )?])
+}
+
+/// Without a crypto provider no certificate is loaded and no key is used.
+#[cfg(not(crypto))]
+fn x509_data_keys<'a>(certificates: &[&'a str]) -> Result<Vec<&'a str>, SamlError> {
+    Ok(certificates.to_vec())
+}
+
 /// X.509 certificates published by the `KeyDescriptor`s of the parsed SSO
 /// role descriptors, in document order.
 ///
@@ -119,45 +135,63 @@ fn collect_entity_descriptors<'a>(node: &'a dom::Node, found: &mut Vec<&'a dom::
 struct KeyCertificates {
     signing: Vec<String>,
     encryption: Vec<String>,
+    signing_keys: Vec<String>,
+    encryption_keys: Vec<String>,
 }
 
 impl KeyCertificates {
-    fn from_descriptors(descriptors: &[&dom::Node]) -> Self {
+    fn from_descriptors(descriptors: &[&dom::Node]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
         let key_descriptors = descriptors
             .iter()
             .flat_map(|descriptor| &descriptor.children)
             .filter(|child| child.local_name == "KeyDescriptor");
         for key_descriptor in key_descriptors {
-            let x509_certificates: Vec<String> = key_descriptor
+            let (signs, encrypts) = match key_descriptor.attr("use") {
+                None => (true, true),
+                Some(use_) if use_ == CertUse::Signing.as_str() => (true, false),
+                Some(use_) if use_ == CertUse::Encryption.as_str() => (false, true),
+                Some(_) => continue,
+            };
+            let x509_data = key_descriptor
                 .children_named("KeyInfo")
-                .flat_map(|key_info| key_info.children_named("X509Data"))
-                .flat_map(|x509_data| x509_data.children_named("X509Certificate"))
-                .map(|certificate| certificate.text.clone())
-                .collect();
-            match key_descriptor.attr("use") {
-                None => {
-                    certificates
-                        .signing
-                        .extend(x509_certificates.iter().cloned());
-                    certificates.encryption.extend(x509_certificates);
+                .flat_map(|key_info| key_info.children_named("X509Data"));
+            for x509_data in x509_data {
+                let x509_certificates: Vec<&str> = x509_data
+                    .children_named("X509Certificate")
+                    .map(|certificate| certificate.text.as_str())
+                    .collect();
+                if x509_certificates.is_empty() {
+                    continue;
                 }
-                Some(use_) if use_ == CertUse::Signing.as_str() => {
-                    certificates.signing.extend(x509_certificates);
+                let keys = x509_data_keys(&x509_certificates)?;
+                let owned = |certificates: &[&str]| -> Vec<String> {
+                    certificates.iter().map(ToString::to_string).collect()
+                };
+                if signs {
+                    certificates.signing.extend(owned(&x509_certificates));
+                    certificates.signing_keys.extend(owned(&keys));
                 }
-                Some(use_) if use_ == CertUse::Encryption.as_str() => {
-                    certificates.encryption.extend(x509_certificates);
+                if encrypts {
+                    certificates.encryption.extend(owned(&x509_certificates));
+                    certificates.encryption_keys.extend(owned(&keys));
                 }
-                Some(_) => {}
             }
         }
-        certificates
+        Ok(certificates)
     }
 
     fn for_use(&self, use_: CertUse) -> &[String] {
         match use_ {
             CertUse::Signing => &self.signing,
             CertUse::Encryption => &self.encryption,
+        }
+    }
+
+    fn keys_for_use(&self, use_: CertUse) -> &[String] {
+        match use_ {
+            CertUse::Signing => &self.signing_keys,
+            CertUse::Encryption => &self.encryption_keys,
         }
     }
 }
@@ -294,7 +328,7 @@ impl Metadata {
         Ok(Self {
             xml: xml.to_string(),
             meta,
-            key_certificates: KeyCertificates::from_descriptors(&descriptors),
+            key_certificates: KeyCertificates::from_descriptors(&descriptors)?,
             valid_until_bounds: validity::valid_until_bounds(&roots, &descriptors),
             description: description_read::EntityDescription::read(xml, entity, limits)?,
         })
@@ -353,13 +387,36 @@ impl Metadata {
     ///
     /// A `KeyDescriptor` without a `use` attribute declares its certificates
     /// for both signing and encryption.
+    ///
+    /// The list includes the issuer certificates of a chain. The crate
+    /// verifies signatures and encrypts with one key from each `ds:X509Data`:
+    /// the key of its sole certificate, or of the certificate in which the
+    /// chain of its certificates ends.
     pub fn x509_certificates(&self, use_: CertUse) -> Vec<String> {
         self.key_certificates.for_use(use_).to_vec()
     }
 
     /// First X.509 certificate declared for `use`.
+    ///
+    /// When the first `ds:X509Data` holds a chain, this may be an issuer
+    /// certificate. The crate encrypts for the key that the `ds:X509Data`
+    /// gives, as [`Self::x509_certificates`] describes.
     pub fn get_x509_certificate(&self, use_: CertUse) -> Option<String> {
         self.key_certificates.for_use(use_).first().cloned()
+    }
+
+    /// One certificate from each `ds:X509Data` declared for signing: the one
+    /// whose key verifies the signatures of this entity.
+    pub(crate) fn signing_key_certificates(&self) -> &[String] {
+        self.key_certificates.keys_for_use(CertUse::Signing)
+    }
+
+    /// The certificate of the first key declared for encryption.
+    pub(crate) fn encryption_key_certificate(&self) -> Option<&str> {
+        self.key_certificates
+            .keys_for_use(CertUse::Encryption)
+            .first()
+            .map(String::as_str)
     }
 
     /// First non-empty `SingleLogoutService` `Location` for `binding`.

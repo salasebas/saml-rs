@@ -6,7 +6,7 @@ use crate::browser::NameIdManagementBinding;
 use crate::config::EntityId;
 use crate::config::HmacSecret;
 use crate::config::IdentifierEncryptionPolicy;
-use crate::constants::{CertUse, ParserType};
+use crate::constants::ParserType;
 use crate::entity::{BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
@@ -205,7 +205,7 @@ fn parse_signed(
     expected_in_response_to: Option<&str>,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
-    let signing_certs = peer_meta.x509_certificates(CertUse::Signing);
+    let signing_certs = peer_meta.signing_key_certificates();
     let options = FlowOptions {
         binding: Some(NameIdManagementBinding::Redirect.as_binding()),
         parser_type: Some(parser_type),
@@ -214,7 +214,7 @@ fn parse_signed(
         check_signature: true,
         xml_signatures: setting.xml_signatures,
         from_issuer: peer_meta.get_entity_id(),
-        signing_certs: &signing_certs,
+        signing_certs,
         clock_drifts: validation.clock_drifts,
         now: Some(validation.now),
         redirect_inflate_max_bytes: setting.redirect_inflate_max_bytes,

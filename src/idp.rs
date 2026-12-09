@@ -702,9 +702,7 @@ impl IdentityProvider {
         now: Option<SystemTime>,
         clock_drifts: (i64, i64),
     ) -> Result<(FlowResult, bool), SamlError> {
-        let signing_certs = sp
-            .metadata
-            .x509_certificates(crate::constants::CertUse::Signing);
+        let signing_certs = sp.metadata.signing_key_certificates();
         let sp_declares_signed_requests = self.setting.verify_authn_request_signature_if_present
             && sp.metadata.is_authn_request_signed();
         crate::flow::flow_with_authentication(
@@ -717,7 +715,7 @@ impl IdentityProvider {
                 require_audience_restriction: true,
                 xml_signatures: self.setting.xml_signatures,
                 from_issuer: sp.metadata.get_entity_id(),
-                signing_certs: &signing_certs,
+                signing_certs,
                 hmac_secret: sp.setting.hmac_secret.as_ref(),
                 decrypt_key: None,
                 decrypt_key_pass: None,
@@ -762,7 +760,8 @@ fn written_authn_instant(
 #[cfg(crypto)]
 fn sp_encryption_certificate(sp: &ServiceProvider) -> Result<String, SamlError> {
     sp.metadata
-        .get_x509_certificate(crate::constants::CertUse::Encryption)
+        .encryption_key_certificate()
+        .map(str::to_string)
         .ok_or_else(|| SamlError::MissingMetadata("encryption certificate".into()))
 }
 

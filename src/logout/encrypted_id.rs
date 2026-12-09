@@ -1,7 +1,7 @@
 //! `<EncryptedID>` in place of the `<NameID>` of a `<LogoutRequest>`.
 
 use crate::config::IdentifierEncryptionPolicy;
-use crate::constants::{CertUse, ParserType};
+use crate::constants::ParserType;
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::flow::FlowResult;
@@ -29,9 +29,9 @@ pub(super) fn encrypt_name_id_for_peer(
         IdentifierEncryptionPolicy::PlaintextIdentifiers => Ok(xml),
         IdentifierEncryptionPolicy::EncryptIdentifiers => {
             let certificate = target_meta
-                .get_x509_certificate(CertUse::Encryption)
+                .encryption_key_certificate()
                 .ok_or_else(|| SamlError::MissingMetadata("encryption certificate".into()))?;
-            encrypt(&xml, &certificate, init_setting)
+            encrypt(&xml, certificate, init_setting)
         }
     }
 }

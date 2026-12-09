@@ -4,7 +4,7 @@ use crate::assertion_acceptance::{
     reject_unsolicited_bearer_in_response_to, UnsolicitedInResponseTo,
 };
 use crate::binding::{base64_encode, build_redirect_url};
-use crate::constants::{Binding, CertUse, ParserType};
+use crate::constants::{Binding, ParserType};
 use crate::entity::{
     generate_id, now_iso8601, BindingContext, CustomTagReplacement, EntitySetting,
 };
@@ -611,7 +611,7 @@ impl ServiceProvider {
         correlation: LoginResponseCorrelation<'_>,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
-        let signing_certs = idp.metadata.x509_certificates(CertUse::Signing);
+        let signing_certs = idp.metadata.signing_key_certificates();
         let decrypt_key = if self.setting.is_assertion_encrypted {
             self.setting.enc_private_key.as_deref()
         } else {
@@ -638,7 +638,7 @@ impl ServiceProvider {
                 require_audience_restriction: self.setting.require_audience_restriction,
                 xml_signatures: self.setting.xml_signatures,
                 from_issuer: idp.metadata.get_entity_id(),
-                signing_certs: &signing_certs,
+                signing_certs,
                 hmac_secret: idp.setting.hmac_secret.as_ref(),
                 decrypt_key,
                 decrypt_key_pass: self.setting.enc_private_key_pass.as_deref(),

@@ -44,6 +44,59 @@ rejection fixture below. Historical encrypted keys and
 expired certificates remain test-only inputs for their existing focused
 regressions and are not provider-support or production-security claims.
 
+## Identity provider certificate chain
+
+`key/idp-chain/ca.pem` is a test-only self-signed CA certificate with
+`basicConstraints=critical,CA:TRUE` and `keyUsage=critical,keyCertSign,cRLSign`, and `key/idp-chain/ca.key.pem` is its
+private key, kept so that tests can sign as the CA. `key/idp-chain/cert.pem`
+is a leaf certificate that this CA issued for the public key of
+`key/idp/provider_matrix_privkey.pkcs8.pem`, with
+`basicConstraints=critical,CA:FALSE` and
+`keyUsage=critical,digitalSignature,keyEncipherment`.
+`tests/metadata_x509data_keys.rs`
+publishes both certificates in one `X509Data` and checks that a message the
+CA key signs does not verify. OpenSSL `4.1.0` generated them with
+`genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`,
+`req -new -x509 -sha256 -days 36500 -subj "/CN=saml-rs test IdP CA"`, and
+`x509 -req -sha256 -days 36500 -set_serial 2` over a request for
+`/CN=saml-rs test IdP leaf`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/idp-chain/ca.key.pem` | `644eafd1a44502901a3a7e26ef0337ca0f2e2c9448f491554da319c2af4e8f66` |
+| `key/idp-chain/ca.pem` | `9e88768bdaf4a6dade7d8c982005b94463108d266fe1eaac805de9f7936bcbe6` |
+| `key/idp-chain/cert.pem` | `102381aafe7d96545b4811c57b1cda06a4d0aacc9576c54630f0bc254e3e5e5d` |
+
+`key/idp-chain/renamed-ca.pem` certifies the same CA key under the subject
+`/CN=saml-rs test IdP CA renamed`. `ca.pem` issued it, with
+`basicConstraints=critical,CA:TRUE` and
+`keyUsage=critical,keyCertSign,cRLSign`. `key/idp-chain/renamed-ca-cert.pem`
+is a leaf that the renamed CA issued for the public key of
+`key/idp/provider_matrix_privkey.pkcs8.pem`, with the leaf extensions above.
+OpenSSL `4.1.0` generated both with `x509 -req -sha256 -days 36500`, serials
+3 and 4.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/idp-chain/renamed-ca.pem` | `2743ca1194cecc00bf1b19f04b2d90b02ea32299e93af037cf493acc8706c887` |
+| `key/idp-chain/renamed-ca-cert.pem` | `69dd2ee57b1d91cdb64e1c60d5117b239baa83dda22a17a5118d0fe36e2da08b` |
+
+## Certificate cycle
+
+`key/certificate-cycle/a.pem` and `key/certificate-cycle/b.pem` are test-only
+CA certificates for two RSA-2048 keys. Each names the other as its issuer and
+is signed with the other's key, with `basicConstraints=critical,CA:TRUE` and
+`keyUsage=critical,keyCertSign,cRLSign`. `tests/metadata_x509data_keys.rs`
+publishes both in one `X509Data`. OpenSSL `4.1.0` generated them with
+`genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` and
+`x509 -req -sha256 -days 36500`, serials 10 and 11. The private keys were not
+kept.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/certificate-cycle/a.pem` | `774be4da7f9176264d384f2d3361f1e705db762b470075ea9797573364b35e3e` |
+| `key/certificate-cycle/b.pem` | `87dee247af552fde51de8cb292b842b25ec82cf7ef751548c51e1d24600f6451` |
+
 ## DSA signing fixture
 
 `key/dsa/privkey.pkcs8.pem` and `key/dsa/cert.pem` are a test-only DSA key and
@@ -244,6 +297,10 @@ canonical path; tests and unit tests load it from that path.
   IdP private key to its certificate.
 - `tests/fixtures/key/dsa/**` - the DSA signing fixture described above.
 - `tests/fixtures/key/rsa512/**` - the 512-bit RSA rejection fixture described
+  above.
+- `tests/fixtures/key/idp-chain/**` - the identity provider certificate chain
+  described above.
+- `tests/fixtures/key/certificate-cycle/**` - the certificate cycle described
   above.
 - `tests/fixtures/interop/**` - immutable external interoperability inputs and
   associated public test-only keys and metadata. The signing keys and

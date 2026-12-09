@@ -1,7 +1,7 @@
 use crate::browser::BrowserInput;
 use crate::config::HmacSecret;
 use crate::config::{AssertionElementEncryption, ReceivedEncryptedElements};
-use crate::constants::{Binding, CertUse, ParserType};
+use crate::constants::{Binding, ParserType};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::flow::{
@@ -192,7 +192,7 @@ fn parse_logout_request_inner(
     request: &HttpRequest,
     validation: LogoutFlowValidation<'_>,
 ) -> Result<(FlowResult, bool), SamlError> {
-    let signing_certs = from_meta.x509_certificates(CertUse::Signing);
+    let signing_certs = from_meta.signing_key_certificates();
     run_logout_flow(
         &FlowOptions {
             binding: Some(receipt.decode_as),
@@ -202,7 +202,7 @@ fn parse_logout_request_inner(
             require_audience_restriction: true,
             xml_signatures: self_setting.xml_signatures,
             from_issuer: from_meta.get_entity_id(),
-            signing_certs: &signing_certs,
+            signing_certs,
             hmac_secret: validation.peer_hmac_secret,
             decrypt_key: None,
             decrypt_key_pass: None,
@@ -233,7 +233,7 @@ fn parse_logout_response_inner(
     expected_in_response_to: Option<&str>,
     validation: LogoutFlowValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
-    let signing_certs = from_meta.x509_certificates(CertUse::Signing);
+    let signing_certs = from_meta.signing_key_certificates();
     Ok(run_logout_flow(
         &FlowOptions {
             binding: Some(receipt.decode_as),
@@ -243,7 +243,7 @@ fn parse_logout_response_inner(
             require_audience_restriction: true,
             xml_signatures: self_setting.xml_signatures,
             from_issuer: from_meta.get_entity_id(),
-            signing_certs: &signing_certs,
+            signing_certs,
             hmac_secret: validation.peer_hmac_secret,
             decrypt_key: None,
             decrypt_key_pass: None,
