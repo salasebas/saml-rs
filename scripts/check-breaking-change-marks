@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Usage: scripts/check-breaking-change-marks <title> <base>
+#
+# Checks that a pull request with a breaking change carries its two marks.
+# <title> is the pull request title, and <base> is the commit that HEAD is
+# compared with. The first mark is the Conventional Commits `!` before the
+# colon of the title, as in `fix(slo)!: ...`. The second mark is a migration
+# guide: a file that HEAD adds or edits in the directory of an upgrade that is
+# not released yet, docs/migrations/<current>.x-to-<next>.0/ with <next> above
+# the saml-rs version in Cargo.toml. Prints each missing mark as a GitHub
+# Actions error and exits 1 when a mark is missing.
+set -euo pipefail
+
+if (($# != 2)); then
+  echo "usage: scripts/check-breaking-change-marks <title> <base>" >&2
+  exit 2
+fi
+title=$1
+base=$2
+
+version=$(cargo metadata --no-deps --format-version 1 |
+  jq -r '.packages[] | select(.name == "saml-rs") | .version')
+IFS=. read -r major minor _ <<<"$version"
+
+breaking_title='^[a-z]+(\([^()]+\))?!: '
+upgrade_directory='^docs/migrations/[0-9]+\.[0-9]+\.x-to-([0-9]+)\.([0-9]+)\.0/'
+
+guide=
+while IFS= read -r path; do
+  if [[ $path =~ $upgrade_directory ]] &&
+    ((BASH_REMATCH[1] > major || (BASH_REMATCH[1] == major && BASH_REMATCH[2] > minor))); then
+    guide=$path
+  fi
+done < <(git diff --name-only --diff-filter=d "$base" HEAD -- docs/migrations)
+
+missing=0
+if ! [[ $title =~ $breaking_title ]]; then
+  echo "::error::The title has no \`!\` before its colon. A breaking change has a title such as \`fix(slo)!: ...\`. Edit the title, then run this job again."
+  missing=1
+fi
+if [[ -z $guide ]]; then
+  echo "::error::No migration guide is added or edited in an upgrade directory of docs/migrations/ that is above saml-rs $version. See \"How to add a migration guide\" in CONTRIBUTING.md."
+  missing=1
+fi
+if ((missing)); then
+  echo "A change to an API that no release contains needs neither mark. See \"How to open a pull request\" in CONTRIBUTING.md."
+fi
+exit "$missing"
