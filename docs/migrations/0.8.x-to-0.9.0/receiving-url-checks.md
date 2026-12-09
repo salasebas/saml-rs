@@ -62,5 +62,8 @@ URL itself. A supplied URL now returns:
 
 - `SamlError::DestinationMismatch` when the response's `Destination` names
   another URL. `expected` is the supplied URL.
+- `SamlError::SubjectConfirmationInvalid` with reason `RecipientMismatch`
+  when the bearer `Recipient` names another URL and the `Destination` does
+  not.
 - `SamlError::RecipientEndpointNotPublished` when it is not an assertion
   consumer for the pending request's binding.
