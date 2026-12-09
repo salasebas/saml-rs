@@ -66,7 +66,7 @@ thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 url = "2.5.9"
 uuid = { version = "1", default-features = false, features = ["v4"] }
-bergshamra = { version = "0.12.0", optional = true, default-features = false }
+bergshamra = { version = "0.12.2", optional = true, default-features = false }
 # bergshamra accepts uppsala 0.12.1, which skips the XML 1.0 §2.11 and §3.3.3
 # normalization that signature verification relies on.
 uppsala = { version = "0.12.2", optional = true }
