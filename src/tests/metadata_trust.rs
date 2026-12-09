@@ -635,8 +635,8 @@ fn exclusive_canonicalization_with_comments_is_part_of_the_profile(
         Err(SamlError::SignedReferenceMismatch) => {
             Err("exclusive canonicalization with comments was rejected as another transform".into())
         }
-        Err(SamlError::SignatureVerification { .. } | SamlError::Crypto { .. }) => Ok(()),
-        other => Err(format!("expected cryptographic rejection, got {other:?}").into()),
+        Err(SamlError::SignatureVerification { .. }) => Ok(()),
+        other => Err(format!("expected signature rejection, got {other:?}").into()),
     }
 }
 

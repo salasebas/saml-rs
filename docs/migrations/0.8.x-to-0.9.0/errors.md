@@ -327,8 +327,9 @@ fn binding_signature_failed(error: &SamlError) -> bool {
 For HTTP-Redirect and HTTP-POST-SimpleSign, handle a malformed base64
 `Signature` as `SamlError::Base64`. If any usable certificate rejects the
 signature and none verifies it, the error is still `BindingSignature`.
-If no configured certificate can be loaded, or the `XmlSignatureProfile`
-refuses each key, the verifier returns the first of those errors, a
+If no configured certificate can be loaded, or each key is refused because
+the `XmlSignatureProfile` or the crypto provider does not verify with a key of
+its size, the verifier returns the first of those errors, a
 `SamlError::Crypto`, so you can fix the configuration.
 
 ## Match `ReferenceDigest` for changed signed content
@@ -385,7 +386,8 @@ value:
   certificate for an RSA signature.
 - The crypto provider does not implement the `SignatureMethod` or `SigAlg`,
   such as RSA-SHA1 on `crypto-fips`.
-- The crypto provider does not verify with a key of that size.
+- The signature value is malformed, such as a `SignatureValue` that is not
+  base64, or an ECDSA `Signature` parameter of the wrong length.
 
 In 0.8, these cases returned `SamlError::Crypto` from a signed metadata import
 and from the `Signature` parameter of HTTP-Redirect and HTTP-POST-SimpleSign.
@@ -405,8 +407,12 @@ A document in which two elements share an identifier value that
 returns `XmlSignature` now, on every path. It returned `Crypto` before.
 
 A configured certificate that cannot be loaded, or whose key the
-`XmlSignatureProfile` refuses, still returns `SamlError::Crypto`. Every case
-still rejects the message.
+`XmlSignatureProfile` refuses, still returns `SamlError::Crypto`. So does an
+RSA certificate shorter than 2048 bits under `AllowWeakAlgorithms` on a build
+that cannot verify with it, which is every build except RustCrypto with
+`crypto-legacy-algorithms`. SSO responses and logout messages returned
+`XmlSignature` for that certificate in 0.8, so the certificate now fails as a
+configuration error on every path. Every case still rejects the message.
 
 If your code matched `Crypto` to report a peer whose key or algorithm does
 not fit, match the verification reasons instead:

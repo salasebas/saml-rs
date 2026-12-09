@@ -58,7 +58,7 @@ pub(super) fn invalid_signature_reason(invalid_reason: &str) -> SignatureVerific
 // check a signature: a trusted key of another type than `SignatureMethod`, a
 // `SignatureMethod` the build does not implement, a malformed signature, or an
 // identifier that two elements share. `verify_all` reports the per-signature
-// cases as `Invalid`, so every path reports them alike.
+// cases as `Invalid`.
 pub(super) fn unverifiable_signature() -> SamlError {
     SamlError::SignatureVerification {
         reason: SignatureVerificationReason::XmlSignature,

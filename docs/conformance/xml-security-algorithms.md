@@ -146,8 +146,9 @@ needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
   does not verify. An RSA key of 1024 to 2047 bits verifies only on
   RustCrypto with `crypto-legacy-algorithms`, for a message signature under
   `AllowWeakAlgorithms` and for typed metadata import under
-  `RequireSignatureAllowingWeakAlgorithms`. An RSA key shorter than 1024 bits
-  verifies on no build.
+  `RequireSignatureAllowingWeakAlgorithms`. On the other builds, those options
+  skip such a certificate, as the default profile does. An RSA key shorter
+  than 1024 bits verifies on no build.
 
 | `SignatureMethod` | Default build | `crypto-aws-lc` | `crypto-fips` |
 | --- | --- | --- | --- |
