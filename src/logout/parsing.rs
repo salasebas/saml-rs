@@ -1,12 +1,12 @@
 use crate::browser::{Inbound, Transport};
 use crate::config::HmacSecret;
-use crate::constants::{namespace, Binding, ParserType};
+use crate::constants::{namespace, Binding};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::flow::{
     correlated_status_message, flow_with_authentication,
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
     ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::Metadata;
@@ -123,9 +123,8 @@ pub(crate) fn parse_logout_request_at(
         &FlowOptions::for_message_without_assertion(
             MessageWithoutAssertion {
                 binding: receipt.decode_as,
-                parser_type: ParserType::LogoutRequest,
+                message: ExpectedMessage::LogoutRequest,
                 signature_check: receipt.signature,
-                expected_in_response_to: ExpectedInResponseTo::NotAResponse,
                 peer_hmac_secret: validation.peer_hmac_secret,
                 now: validation.now,
                 clock_skew: validation.clock_skew,
@@ -160,9 +159,10 @@ pub(crate) fn parse_logout_response_at(
         &FlowOptions::for_message_without_assertion(
             MessageWithoutAssertion {
                 binding: receipt.decode_as,
-                parser_type: ParserType::LogoutResponse,
+                message: ExpectedMessage::LogoutResponse {
+                    in_response_to: request_id,
+                },
                 signature_check: receipt.signature,
-                expected_in_response_to: ExpectedInResponseTo::Request(request_id),
                 peer_hmac_secret: validation.peer_hmac_secret,
                 now: validation.now,
                 clock_skew: validation.clock_skew,

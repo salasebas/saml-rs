@@ -8,8 +8,8 @@ use crate::constants::{Binding, ParserType, DEFAULT_MAX_DECRYPTION_WORK};
 use crate::entity::{format_saml_utc_date_time, generate_id, BindingContext, EntitySetting, User};
 use crate::error::SamlError;
 use crate::flow::{
-    flow_with_authentication, ExpectedAudience, ExpectedInResponseTo, ExpectedIssuer, FlowOptions,
-    FlowResult, HttpRequest, SignatureCheck,
+    flow_with_authentication, ExpectedAudience, ExpectedIssuer, ExpectedMessage, FlowOptions,
+    FlowResult, HttpRequest, LoginResponseCorrelation, SignatureCheck,
 };
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides, ResponseMessageSignature};
 use crate::logout::{
@@ -382,13 +382,32 @@ pub(crate) fn parse_logout_response(
 
 pub(crate) type RenderedLoginResponse = Result<(String, String), SamlError>;
 
+pub(crate) const FLOW_TEST_REQUEST_ID: &str = "_request";
+
 pub(crate) fn flow_options_checking_nothing(
     binding: Binding,
     parser_type: ParserType,
 ) -> FlowOptions<'static> {
     FlowOptions {
         binding,
-        parser_type,
+        message: match parser_type {
+            ParserType::SamlRequest => ExpectedMessage::AuthnRequest,
+            ParserType::SamlResponse => ExpectedMessage::LoginResponse {
+                audience: ExpectedAudience {
+                    entity_id: "https://sp.example.com/metadata",
+                    require_restriction: false,
+                },
+                in_response_to: LoginResponseCorrelation::Unsolicited,
+            },
+            ParserType::LogoutRequest => ExpectedMessage::LogoutRequest,
+            ParserType::LogoutResponse => ExpectedMessage::LogoutResponse {
+                in_response_to: FLOW_TEST_REQUEST_ID,
+            },
+            ParserType::ManageNameIdRequest => ExpectedMessage::ManageNameIdRequest,
+            ParserType::ManageNameIdResponse => ExpectedMessage::ManageNameIdResponse {
+                in_response_to: FLOW_TEST_REQUEST_ID,
+            },
+        },
         redirect_inflate_max_bytes: MAX_DEFLATE_RAW_DECODE_BYTES,
         xml_limits: XmlLimits::default(),
         schema_validator: None,
@@ -406,15 +425,6 @@ pub(crate) fn flow_options_checking_nothing(
         max_decryption_work: DEFAULT_MAX_DECRYPTION_WORK,
         clock_skew: ClockSkew::strict(),
         now: SystemTime::now(),
-        expected_audience: ExpectedAudience::NoAssertionInMessageType,
-        expected_in_response_to: match parser_type {
-            ParserType::SamlResponse => ExpectedInResponseTo::AbsentWhenUnsolicited,
-            ParserType::SamlRequest
-            | ParserType::LogoutRequest
-            | ParserType::LogoutResponse
-            | ParserType::ManageNameIdRequest
-            | ParserType::ManageNameIdResponse => ExpectedInResponseTo::NotAResponse,
-        },
     }
 }
 

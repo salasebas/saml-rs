@@ -30,10 +30,11 @@ enum ElementNamespace {
 pub(crate) fn accept_response_assertions(
     response_xml: &str,
     opts: &FlowOptions<'_>,
+    audience: ExpectedAudience<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
     let document = dom::parse_document(response_xml, opts.xml_limits)?;
-    if opts.expected_in_response_to.request_id().is_none() {
+    if opts.message.request_id().is_none() {
         if let Some(actual) = document.root.unqualified_attr("InResponseTo") {
             return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
         }
@@ -73,7 +74,7 @@ pub(crate) fn accept_response_assertions(
         opts.xml_limits,
     )?;
     validate_subject_confirmation(selected, opts, expected_recipient)?;
-    validate_audience(selected, opts)?;
+    validate_audience(selected, audience)?;
     validate_assertion_time(&extracted, opts)
 }
 
@@ -436,19 +437,12 @@ fn audience_restrictions_contain(assertion: &Node, expected: &str) -> AudienceCh
     }
 }
 
-fn validate_audience(assertion: &Node, opts: &FlowOptions<'_>) -> Result<(), SamlError> {
-    let (expected, require_restriction) = match opts.expected_audience {
-        ExpectedAudience::Entity {
-            entity_id,
-            require_restriction,
-        } => (entity_id, require_restriction),
-        ExpectedAudience::NoAssertionInMessageType => return Ok(()),
-    };
-    match audience_restrictions_contain(assertion, expected) {
+fn validate_audience(assertion: &Node, audience: ExpectedAudience<'_>) -> Result<(), SamlError> {
+    match audience_restrictions_contain(assertion, audience.entity_id) {
         AudienceCheck::Satisfied => Ok(()),
-        AudienceCheck::Absent if !require_restriction => Ok(()),
+        AudienceCheck::Absent if !audience.require_restriction => Ok(()),
         AudienceCheck::Absent | AudienceCheck::Rejected => Err(SamlError::AudienceMismatch {
-            expected: expected.to_string(),
+            expected: audience.entity_id.to_string(),
         }),
     }
 }
@@ -510,7 +504,7 @@ fn check_bearer_subject_confirmation(
         .unqualified_attr("InResponseTo")
         .map(collapse_whitespace)
         .as_deref()
-        != opts.expected_in_response_to.request_id()
+        != opts.message.request_id()
     {
         return Ok(SubjectConfirmationCheck::Invalid(
             SubjectConfirmationReason::InResponseToMismatch,

@@ -107,26 +107,61 @@ impl<'a> ExpectedIssuer<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExpectedAudience<'a> {
-    Entity {
-        entity_id: &'a str,
-        require_restriction: bool,
-    },
-    NoAssertionInMessageType,
+pub(crate) struct ExpectedAudience<'a> {
+    pub(crate) entity_id: &'a str,
+    pub(crate) require_restriction: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExpectedInResponseTo<'a> {
-    Request(&'a str),
-    AbsentWhenUnsolicited,
-    NotAResponse,
+pub(crate) enum LoginResponseCorrelation<'a> {
+    Unsolicited,
+    MessageId(&'a str),
 }
 
-impl<'a> ExpectedInResponseTo<'a> {
+impl<'a> LoginResponseCorrelation<'a> {
+    fn request_id(self) -> Option<&'a str> {
+        match self {
+            Self::MessageId(request_id) => Some(request_id),
+            Self::Unsolicited => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedMessage<'a> {
+    AuthnRequest,
+    LoginResponse {
+        audience: ExpectedAudience<'a>,
+        in_response_to: LoginResponseCorrelation<'a>,
+    },
+    LogoutRequest,
+    LogoutResponse {
+        in_response_to: &'a str,
+    },
+    ManageNameIdRequest,
+    ManageNameIdResponse {
+        in_response_to: &'a str,
+    },
+}
+
+impl<'a> ExpectedMessage<'a> {
+    pub(crate) fn parser_type(self) -> ParserType {
+        match self {
+            Self::AuthnRequest => ParserType::SamlRequest,
+            Self::LoginResponse { .. } => ParserType::SamlResponse,
+            Self::LogoutRequest => ParserType::LogoutRequest,
+            Self::LogoutResponse { .. } => ParserType::LogoutResponse,
+            Self::ManageNameIdRequest => ParserType::ManageNameIdRequest,
+            Self::ManageNameIdResponse { .. } => ParserType::ManageNameIdResponse,
+        }
+    }
+
     pub(crate) fn request_id(self) -> Option<&'a str> {
         match self {
-            Self::Request(request_id) => Some(request_id),
-            Self::AbsentWhenUnsolicited | Self::NotAResponse => None,
+            Self::LoginResponse { in_response_to, .. } => in_response_to.request_id(),
+            Self::LogoutResponse { in_response_to }
+            | Self::ManageNameIdResponse { in_response_to } => Some(in_response_to),
+            Self::AuthnRequest | Self::LogoutRequest | Self::ManageNameIdRequest => None,
         }
     }
 }
@@ -136,7 +171,7 @@ impl<'a> ExpectedInResponseTo<'a> {
 #[cfg_attr(not(crypto), allow(dead_code))]
 pub struct FlowOptions<'a> {
     pub binding: Binding,
-    pub parser_type: ParserType,
+    pub(crate) message: ExpectedMessage<'a>,
     pub redirect_inflate_max_bytes: usize,
     pub xml_limits: XmlLimits,
     pub schema_validator: Option<crate::SchemaValidator>,
@@ -154,16 +189,13 @@ pub struct FlowOptions<'a> {
     pub max_decryption_work: usize,
     pub clock_skew: ClockSkew,
     pub now: SystemTime,
-    pub(crate) expected_audience: ExpectedAudience<'a>,
-    pub(crate) expected_in_response_to: ExpectedInResponseTo<'a>,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MessageWithoutAssertion<'a> {
     pub(crate) binding: Binding,
-    pub(crate) parser_type: ParserType,
+    pub(crate) message: ExpectedMessage<'a>,
     pub(crate) signature_check: SignatureCheck,
-    pub(crate) expected_in_response_to: ExpectedInResponseTo<'a>,
     pub(crate) peer_hmac_secret: Option<&'a HmacSecret>,
     pub(crate) now: SystemTime,
     pub(crate) clock_skew: ClockSkew,
@@ -177,7 +209,7 @@ impl<'a> FlowOptions<'a> {
     ) -> Self {
         Self {
             binding: message.binding,
-            parser_type: message.parser_type,
+            message: message.message,
             redirect_inflate_max_bytes: setting.redirect_inflate_max_bytes,
             xml_limits: setting.xml_limits,
             schema_validator: setting.schema_validator,
@@ -195,8 +227,6 @@ impl<'a> FlowOptions<'a> {
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
             clock_skew: message.clock_skew,
             now: message.now,
-            expected_audience: ExpectedAudience::NoAssertionInMessageType,
-            expected_in_response_to: message.expected_in_response_to,
         }
     }
 
@@ -545,16 +575,10 @@ fn validate_context(
             response_issuer::validate_response_issuer(expected, saml_content, opts.xml_limits)?;
         }
     }
-    let is_response = matches!(
-        parser_type,
-        ParserType::SamlResponse | ParserType::LogoutResponse | ParserType::ManageNameIdResponse
-    );
-    if is_response {
-        validate_in_response_to(
-            extracted.get_str(fields::response::IN_RESPONSE_TO),
-            opts.expected_in_response_to.request_id(),
-        )?;
-    }
+    validate_in_response_to(
+        extracted.get_str(fields::response::IN_RESPONSE_TO),
+        opts.message.request_id(),
+    )?;
     validate_message_destination(
         parser_type,
         extracted,
@@ -562,10 +586,11 @@ fn validate_context(
         authentication,
         signed_destination,
     )?;
-    if parser_type == ParserType::SamlResponse {
+    if let ExpectedMessage::LoginResponse { audience, .. } = opts.message {
         crate::assertion_acceptance::accept_response_assertions(
             saml_content,
             opts,
+            audience,
             expected_recipient,
         )?;
     }
@@ -652,7 +677,7 @@ fn flow_inner(
 ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
     let received = ReceivedMessage::decode(
         opts.binding,
-        opts.parser_type,
+        opts.message.parser_type(),
         request,
         opts.redirect_inflate_max_bytes,
         opts.xml_limits,
@@ -680,7 +705,7 @@ pub(crate) fn validate_received_message(
         binding,
         xml,
     } = received;
-    let parser_type = opts.parser_type;
+    let parser_type = opts.message.parser_type();
     let document = crate::schema::document(&xml, opts.xml_limits, opts.schema_validator)?;
     validate_protocol_profile(&xml, parser_type, opts.xml_limits)?;
     if parser_type == ParserType::SamlResponse {

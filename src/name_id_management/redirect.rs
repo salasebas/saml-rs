@@ -10,7 +10,7 @@ use crate::entity::{BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    ExpectedInResponseTo, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
+    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion,
     ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::Metadata;
@@ -90,8 +90,7 @@ pub(crate) fn parse_request(
         setting,
         peer_meta,
         request,
-        ParserType::ManageNameIdRequest,
-        ExpectedInResponseTo::NotAResponse,
+        ExpectedMessage::ManageNameIdRequest,
         validation,
     )
 }
@@ -107,8 +106,9 @@ pub(crate) fn parse_response(
         setting,
         peer_meta,
         request,
-        ParserType::ManageNameIdResponse,
-        ExpectedInResponseTo::Request(request_id),
+        ExpectedMessage::ManageNameIdResponse {
+            in_response_to: request_id,
+        },
         validation,
     )
 }
@@ -228,18 +228,16 @@ fn parse_signed(
     setting: &EntitySetting,
     peer_meta: &Metadata,
     request: &HttpRequest,
-    parser_type: ParserType,
-    expected_in_response_to: ExpectedInResponseTo<'_>,
+    message: ExpectedMessage<'_>,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     let options = FlowOptions::for_message_without_assertion(
         MessageWithoutAssertion {
             binding: Binding::from(NameIdManagementBinding::Redirect),
-            parser_type,
+            message,
             // SAML Profiles 2.0 §4.5.3.1 and §4.5.3.2 require a signed message on
             // HTTP-Redirect.
             signature_check: SignatureCheck::Require,
-            expected_in_response_to,
             peer_hmac_secret: validation.peer_hmac_secret,
             now: validation.now,
             clock_skew: validation.clock_skew,

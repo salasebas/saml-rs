@@ -5,7 +5,7 @@ use crate::entity::{
 };
 use crate::error::SamlError;
 use crate::flow::{
-    ExpectedInResponseTo, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
+    ExpectedMessage, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
     MessageWithoutAssertion, SignatureCheck,
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
@@ -557,9 +557,8 @@ impl Engine {
             &FlowOptions::for_message_without_assertion(
                 MessageWithoutAssertion {
                     binding,
-                    parser_type: ParserType::SamlRequest,
+                    message: ExpectedMessage::AuthnRequest,
                     signature_check: SignatureCheck::VerifyIfPresent,
-                    expected_in_response_to: ExpectedInResponseTo::NotAResponse,
                     peer_hmac_secret: sp.setting.hmac_secret.as_ref(),
                     now,
                     clock_skew,
