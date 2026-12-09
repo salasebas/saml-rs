@@ -246,7 +246,7 @@ The application chooses the `status` argument, as the
 
 ### Identity provider: `respond_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/xml/name.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/model/identifiers.rs`, `src/xml/name.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

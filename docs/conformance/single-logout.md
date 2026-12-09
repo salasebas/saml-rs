@@ -409,7 +409,7 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`
 
 ### Identity provider and service provider: `receive_slo`, `finish_slo`
 
-Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/logout.rs`, `src/validator.rs`, `src/xml/date_time.rs`, `src/crypto/signature_profile.rs`
+Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/identifiers.rs`, `src/model/logout.rs`, `src/validator.rs`, `src/xml/date_time.rs`, `src/crypto/signature_profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

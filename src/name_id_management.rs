@@ -21,7 +21,6 @@ use crate::soap::{
 };
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::name::writable_in_response_to;
 use crate::xml::protocol_element::{issuer, parse_saml_with_limits, SamlElement};
 use crate::xml::status::read_status;
 use crate::xml::write::Prefixes;
@@ -510,7 +509,10 @@ pub(crate) fn receive(
         service_provider.provider().setting.hmac_secret.as_ref(),
         idp.setting.xml_signatures,
     );
-    let in_response_to = request.attr("ID");
+    let id = request
+        .required_attr("ID")
+        .and_then(|id| MessageId::answerable("ManageNameIDRequest", id));
+    let in_response_to = id.as_ref().ok().cloned();
     let signature_refusal = match (
         signature,
         answerable_statuses(request.attr("Version"))?,
@@ -538,7 +540,7 @@ pub(crate) fn receive(
             SoapAuthentication::Channel,
         ) => Some(Refusal::Denied(error)),
     };
-    let refuse = |refusal| refused(idp, in_response_to, authentication, refusal);
+    let refuse = |refusal| refused(idp, in_response_to.as_ref(), authentication, refusal);
     if let Some(refusal) = signature_refusal {
         return refuse(refusal);
     }
@@ -550,10 +552,7 @@ pub(crate) fn receive(
         Ok(Some(mismatch)) => return refuse(Refusal::VersionMismatch(mismatch)),
         Err(error) => return refuse(Refusal::Malformed(error)),
     }
-    let id = match request
-        .required_attr("ID")
-        .and_then(|id| MessageId::answerable("ManageNameIDRequest", id))
-    {
+    let id = match id {
         Ok(id) => id,
         Err(error) => return refuse(Refusal::Malformed(error)),
     };
@@ -608,17 +607,12 @@ pub(crate) fn respond(
             Some(issuer.as_str()),
         ));
     }
-    response(
-        idp,
-        Some(request.message().id().as_str()),
-        authentication,
-        status,
-    )
+    response(idp, Some(request.message().id()), authentication, status)
 }
 
 fn refused(
     idp: &LocalIdentityProvider<'_>,
-    request_id: Option<&str>,
+    request_id: Option<&MessageId>,
     authentication: SoapAuthentication,
     refusal: Refusal,
 ) -> Result<NameIdManagementReceipt, SamlError> {
@@ -632,7 +626,7 @@ fn refused(
 
 fn response(
     idp: &LocalIdentityProvider<'_>,
-    request_id: Option<&str>,
+    request_id: Option<&MessageId>,
     authentication: SoapAuthentication,
     status: &Status,
 ) -> Result<SoapResponse, SamlError> {
@@ -643,7 +637,7 @@ fn response(
             issued_at: idp.issued_at,
             issuer: idp.entity_id,
             destination: None,
-            in_response_to: request_id.and_then(writable_in_response_to),
+            in_response_to: request_id.map(MessageId::as_str),
             status,
         },
     )?;
