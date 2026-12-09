@@ -796,7 +796,7 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
         .children
         .iter()
         .find(|child| child.local_name == "Artifact" && child.namespace == namespace::PROTOCOL)
-        .map(|child| child.text.trim().to_string())
+        .map(|child| child.text.clone())
         .ok_or_else(|| {
             SamlError::ProtocolProfile("ArtifactResolve requires one Artifact element".into())
         })?;

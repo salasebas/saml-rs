@@ -718,21 +718,25 @@ fn an_unknown_or_unreadable_artifact_does_not_consume_another(
 
     let mut broken = artifact.as_str().to_string();
     broken.insert(1, '!');
-    let spaced = resolution
-        .request()
-        .envelope()
-        .replace(artifact.as_str(), &broken);
-    let unreadable = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
-        &spaced,
-        &EndpointUrl::try_new(RESOLUTION_URL)?,
-        &mut issued,
-        channel,
-    )?;
-    assert_eq!(
-        unreadable.release(),
-        ArtifactRelease::Withheld(ArtifactWithheld::NotOutstanding)
-    );
+    let non_ascii_whitespace = format!("&#xA0;{}&#xA0;", artifact.as_str());
+    for unreadable_spelling in [broken, non_ascii_whitespace] {
+        let spelled = resolution
+            .request()
+            .envelope()
+            .replace(artifact.as_str(), &unreadable_spelling);
+        let unreadable = parties.idp.answer_artifact_resolve(
+            &parties.sp_metadata,
+            &spelled,
+            &EndpointUrl::try_new(RESOLUTION_URL)?,
+            &mut issued,
+            channel,
+        )?;
+        assert_eq!(
+            unreadable.release(),
+            ArtifactRelease::Withheld(ArtifactWithheld::NotOutstanding),
+            "{unreadable_spelling:?}"
+        );
+    }
 
     let accepted = parties.idp.answer_artifact_resolve(
         &parties.sp_metadata,
