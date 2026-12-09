@@ -378,13 +378,17 @@ shows a local error page when it cannot resolve the requested endpoint.
 | Take the default `AssertionConsumerService` for Web Browser SSO from the first SAML 2.0 service provider role that publishes an HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact endpoint, at the endpoint the `isDefault` rule chooses among that role's endpoints of those bindings. Skip endpoints of other bindings, such as PAOS, HTTP-Redirect, SAML 1.1, or an unknown URI | Core §3.4.1 asks for the default "for the profile of use", and Profiles §4.2.6 (E20) lists PAOS endpoints of the ECP profile in the same element. E37 defines the default of the whole sequence and does not say which applies when it belongs to another profile. Profiles §4.1.2 allows only HTTP-POST and HTTP-Artifact for the response, and CS-01 adds HTTP-POST-SimpleSign. | Core §3.4.1, Profiles §4.1.2, §4.1.6, §4.2.6, Metadata §2.2.3, §2.3.2, E20, E37 | Always |
 | Fail when the binding of that default is not the selected response binding | Another endpoint would depart from the default that the service provider marked. | Core §3.4.1, Profiles §4.1.5 | Always |
 
-[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86)
-resolves the endpoint with OpenSAML 5.3.0, which
-[puts the role's default first](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L304-L309),
-[drops endpoints](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/DefaultEndpointResolver.java)
-outside HTTP-POST, HTTP-POST-SimpleSign, and HTTP-Artifact, and takes the
-first that remains. For `[POST isDefault="false", PAOS, POST]` it answers at
-the first POST endpoint, and this crate at the second.
+With the `idp.bindings.inMetadataOrder = false` that
+[Shibboleth IdP 5.3.0 ships](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/idp.properties#L197-L198),
+OpenSAML 5.3.0
+[applies the `isDefault` rule to one binding at a time](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L303-L325),
+in the order of the identity provider's
+[response bindings](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86):
+HTTP-POST, HTTP-POST-SimpleSign, and HTTP-Artifact. For
+`[POST isDefault="false", PAOS, POST]` it answers at the second POST endpoint,
+as this crate does, and for `[Artifact, POST]` it answers at the POST
+endpoint, while this crate takes the Artifact endpoint as the default and
+fails a call that selects HTTP-POST.
 [SimpleSAMLphp 2.4.13](https://github.com/simplesamlphp/simplesamlphp/blob/v2.4.13/modules/saml/src/IdP/SAML2.php#L198-L296)
 applies the `isDefault` order to the endpoints of the bindings it is
 configured to send, and
