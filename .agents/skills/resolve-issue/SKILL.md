@@ -17,15 +17,16 @@ To resolve several issues or pull requests at once, read
 
 ## Steps
 
-1. **Check the issue from zero.** Read the issue and its comments. Check each
-   claim against the code and tests on the latest `main`, and against the
-   sources in the order that `docs/standards-conformance.md` gives. A rule, a
-   count, or a reason from an earlier release, a conformance record, or a pull
-   request is a claim to check, not evidence. In each compared library, follow
-   the code to the line that decides the behaviour: how the object is built,
-   and which handler the default configuration runs. Cite file, line, and
-   version. Done when every claim is confirmed, refuted, or listed as not
-   verified.
+1. **Check the issue from zero.** Read the issue and its comments, and the
+   conformance record of each flow it touches. Check each claim against the
+   code and tests on the latest `main`, and against the sources in the order
+   that `docs/standards-conformance.md` gives. A rule, a count, or a reason
+   from an earlier release, a conformance record, or a pull request is a claim
+   to check, not evidence. Where the text leaves the point open and the
+   compared libraries decide it, follow each one's code to the line that
+   decides the behaviour: how the object is built, and which handler the
+   default configuration runs. Cite file, line, and version. Done when every
+   claim is confirmed, refuted, or listed as not verified.
 2. **Decide.** Choose one:
    - **Change:** the smallest change that serves a case real deployments
      meet. Compare the fix the issue proposes with at least one alternative.
@@ -42,18 +43,20 @@ To resolve several issues or pull requests at once, read
      evidence, then go to step 6.
    - **Change:** implement it. Apply it to each sibling flow that shares the
      rule: the other role, the other bindings, the other message types. Each
-     new check names the real case it stops, and why no earlier check in this
-     crate or in a dependency already stops it. Show each new test red
-     without the change.
+     new check, option, or helper names the real case it serves. A check also
+     says why no earlier check in this crate or in a dependency already stops
+     that case. Show each new test red without the change.
 5. **Review and open the pull request.** Run the checks that `CONTRIBUTING.md`
    lists for the change. Run a review loop with the reviewer, checking each
    finding yourself, until it approves the final diff. Rebase onto the latest
    `main`, push, and open the pull request. Write its body last, from the
-   final diff, with the evidence in the order of step 1. Read the remote
-   checks once and hand off: waiting for remote CI is not part of this skill.
-   Leave the pull request open.
+   final diff, with the evidence in the order of step 1. Leave the pull
+   request open.
 
-   When the `full-stop` skill is installed, run this step as that skill.
+   When the `full-stop` skill is installed, run this step as that skill. In
+   either case, read the remote checks once and hand off: this skill does not
+   wait for remote CI or babysit the pull request, and that overrides
+   `full-stop`.
 6. **Report.** See [Report](#report).
 
 ## While you work
