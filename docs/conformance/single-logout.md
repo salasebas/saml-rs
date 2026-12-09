@@ -252,6 +252,11 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 The application chooses the `status` argument, as
 [application duties](#application-duties) describe.
 
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/errors.xml#L65-L96)
+maps the events `MessageExpired` and `MessageAuthenticationError` to
+[`Requester` with `RequestDenied`](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-utilities.xml#L46-L49)
+when it answers with a SAML error.
+
 <a id="logout-acceptance"></a>
 
 ### Identity provider and service provider: `receive_slo`, `finish_slo`
