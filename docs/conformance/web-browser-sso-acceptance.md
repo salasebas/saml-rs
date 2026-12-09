@@ -540,7 +540,7 @@ Code: `src/assertion_acceptance.rs`, `src/validator.rs`, `src/model/sso.rs`, `sr
 
 ### Service provider: response fields and `Destination`
 
-Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`, `src/xml/protocol_element.rs`
+Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -659,12 +659,12 @@ and Shibboleth IdP raise an error before any `Response`.
 
 ### Identity provider: `RequestedAuthnContext`
 
-Code: `src/model/authn_context.rs`
+Code: `src/model/authn_context.rs`, `src/xml/profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Refuse a second `RequestedAuthnContext` | Core §3.3.2.2.1 binds the identity provider to the requested context, and reading only one of the two could authenticate the user with a context that the other excludes. | `AuthnRequestType`, Core §3.2.1, §3.3.2.2.1 | Always |
-| Refuse a `RequestedAuthnContext` without references, with both class and declaration references, or with a reference in another namespace | Core §3.3.2.2.1 compares the resulting context with one ordered set of class references or of declaration references, and skipping a foreign reference would compare it with a set that the requester did not send. | `RequestedAuthnContextType`, Core §3.2.1, §3.3.2.2.1 | Always |
+| Refuse a `RequestedAuthnContext` without references or with both class and declaration references, and reject a reference in another namespace | Core §3.3.2.2.1 compares the resulting context with one ordered set of class references or of declaration references, and skipping a foreign reference would compare it with a set that the requester did not send. | `RequestedAuthnContextType`, Core §3.2.1, §3.3.2.2.1 | Always |
 | Refuse a `Comparison` other than `exact`, `minimum`, `maximum`, and `better` | Core §3.3.2.2.1 gives each comparison its own rule, and reading another value as one of them could satisfy a requirement that the requester did not state. | `AuthnContextComparisonType`, Core §3.2.1, §3.3.2.2.1 | Always |
 | Accept a relative context reference | A request that lists one next to an absolute reference can still be answered with the absolute one, also under `exact`. | Core §1.3.2 | `AuthnRequest::requested_authn_context` |
 
@@ -674,7 +674,7 @@ Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/crypto/enc/decrypt.rs`,
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a second `Subject` or a second identifier in a requested `Subject`, and an identifier in a foreign namespace | Core §3.4.1.4 has the assertion `Subject` strongly match the requested one, so the request must name one principal, and skipping a foreign identifier would read the request as naming the presenter. | `AuthnRequestType`, `SubjectType`, Core §3.2.1, §3.4.1, §3.4.1.4 | Always |
+| Refuse a second `Subject` or a second identifier in a requested `Subject`, and reject an identifier in a foreign namespace | Core §3.4.1.4 has the assertion `Subject` strongly match the requested one, so the request must name one principal, and skipping a foreign identifier would read the request as naming the presenter. | `AuthnRequestType`, `SubjectType`, Core §3.2.1, §3.4.1, §3.4.1.4 | Always |
 | Accept and expose a `SubjectConfirmation` in the requested `Subject` | Accepting it keeps working a request that Core §3.4.1 allows, since Profiles §4.1.4.1 forbids it only to the service provider and gives the identity provider no rejection rule. | Core §3.4.1, Profiles §4.1.4.1 | Always |
 | Decrypt an unsigned request's `EncryptedID` only when its `EncryptedData` is AES-GCM | Any sender chooses the ciphertext of an unsigned request, E93 shows that CBC ciphertext without integrity protection is open to chosen-ciphertext attacks, and AES-GCM authenticates the ciphertext. | Profiles §4.1.4.1, E93 | Always |
 
