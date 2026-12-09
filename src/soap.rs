@@ -369,10 +369,11 @@ impl SoapBodyElement {
     /// other than SOAP 1.1 is ignored, and one that is unqualified or in the
     /// SOAP 1.1 namespace returns [`SoapFaultCode::Client`].
     ///
-    /// This method checks no signature. A typed receive operation that
-    /// verifies a signed payload also refuses the envelope when an element
-    /// after the `Body` and another element outside the `Header`, a second
-    /// trailing element included, carry the same identifier attribute value.
+    /// This method checks no signature. Artifact resolution and SOAP name
+    /// identifier management verify a signed message inside its envelope, so
+    /// they treat its signature as failed when an element after the `Body`
+    /// repeats an identifier attribute value of another element outside the
+    /// `Header`.
     pub fn from_envelope(envelope: &str) -> Result<Self, SamlError> {
         let body = read_soap_body(envelope, XmlLimits::default())?;
         Ok(Self {

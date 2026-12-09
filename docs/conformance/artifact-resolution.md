@@ -362,7 +362,7 @@ Code: `src/soap.rs`
 
 ### SOAP receiver: SOAP receive operations
 
-Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`, `src/crypto/verify.rs`
+Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -371,7 +371,6 @@ Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`, `src/crypto/ve
 | Accept a received envelope with processing instructions, other than the `xml-stylesheet` ones the XML reader refuses, and act on none | SOAP 1.1 §3 forbids them in a message but gives the receiver no rule, and ignoring them changes no SAML processing. | SOAP 1.1 §3 | Always |
 | Reject an envelope without a `Body`, with a second `Header`, or with another element before the `Body` | SOAP 1.1 §4 requires the `Body`, first in the `Envelope` or directly after its one `Header`, so another layout is not a SOAP envelope, and the receiver cannot tell which header entries it must process. | SOAP 1.1 §4, §4.3, WS-I BP 1.1 R9980 | Always |
 | Accept an element in a namespace other than SOAP 1.1 after the `Body`, and read no SAML content from it | SOAP 1.1 §4 permits these trailers, and WS-I R1011 forbids them only in the envelope a sender writes, where this crate adds none. The SAML message comes from the `Body` alone, so ignoring them changes no SAML processing. | SOAP 1.1 §4, WS-I BP 1.1 R1011 | Always |
-| Refuse a signed `Body` message when an element after the `Body` and another element outside the `Header`, a second trailer included, carry the same identifier attribute value | A signature reference names its target by this value, so a value that two elements share leaves the target ambiguous, and the receiver refuses rather than choose one. | SOAP 1.1 §4, Core §5.4.2 | Always |
 | Reject a second `Body`, and an element after the `Body` that is unqualified or in the SOAP 1.1 namespace | SOAP 1.1 §4 has one `Body` and requires an element after it to be namespace-qualified, and its schema admits only another namespace there, so another layout is not a SOAP envelope. | SOAP 1.1 §4, SOAP 1.1 envelope schema `Envelope` | Always |
 | Read `actor` after trimming space, tab, carriage return, and line feed, and treat an empty one as local | The SOAP 1.1 envelope schema types `actor` as `xs:anyURI`, whose value XML Schema collapses, and an empty value identifies no other actor, so the receiver keeps responsibility for mandatory headers. | SOAP 1.1 §4.2.2, XML Schema Part 2 §4.3.6 | Always |
 | Treat a local `mustUnderstand="true"` as mandatory | SOAP 1.1 specifies `0` and `1`, and skipping `true` would silently ignore processing the sender asked for. | SOAP 1.1 §4.2.3 | Always |
