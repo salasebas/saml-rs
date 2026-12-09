@@ -102,9 +102,9 @@ start other than your own, or your own when you can start no other, at
 5. **Review and open the pull request.** Run the checks that
    `CONTRIBUTING.md` lists for the change. Have a reviewer review the diff,
    check each finding yourself, and repeat with a fresh reviewer until one
-   approves the final diff. Search again for pull requests on the issue.
-   When one that addresses it has appeared since step 1, stop and report it.
-   Otherwise rebase onto the latest `main`, push, and open the pull request.
+   approves the final diff. Search again for pull requests on the issue, and
+   when one addresses it, stop and report it. Otherwise rebase onto the
+   latest `main`, push, and open the pull request.
    Write its body last, from the final diff and the decision, with the
    evidence in the source order of `docs/standards-conformance.md`. Read the
    remote checks once, report their state, and leave the pull request open.
