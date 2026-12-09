@@ -121,7 +121,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | --- | --- | --- | --- |
 | Reject a written `NameFormat` that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 | Reject a `basic` attribute name that is not an `xs:Name` | Mandatory | Core §8.2.3 | Always |
-| Declare `xsi:type="xs:string"` on each value of a `basic` attribute | Mandatory | Profiles §8.1.4, E51 | Always |
+| Declare `xsi:type="xs:string"` on each value of a `basic` attribute whose values are all text. An attribute with a `NameId` value is outside the Basic attribute profile, whose values take XML Schema simple types | Mandatory | Profiles §8.1.4, E49, E51 | Always |
 | Reject a `uri` attribute name that is not an absolute URI reference, checked as written, without whitespace collapse | Mandatory | Core §1.3.2, §8.2.2, `AttributeType` | Always |
 | Reject a written `Name`, `FriendlyName`, or nonempty value with no non-whitespace character | Mandatory | Core §1.3.1, §2.7.3.1.1, `AttributeType` | Always |
 | Omit `AttributeStatement` when the assertion has no attributes | Mandatory | Core §2.7.3, `AttributeStatementType` | Always |
@@ -313,7 +313,7 @@ Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
 | --- | --- | --- | --- |
 | Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, as Okta does by default, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
 | Require exactly one value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
-| Read a received identifier by its text regardless of `xsi:type` | Reason not recorded. | Subject Identifier §3.3.1 | Always |
+| Read a received identifier by its text regardless of `xsi:type` | Subject Identifier §3.3.1 sets the `xsi:type` rule for the identity provider, and the identifier grammar is checked on the text. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L12-L18) reads both identifiers with its [scoped decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/ScopedAttributeDecoder.cpp#L115-L117), which also reads the text whatever its type. | Subject Identifier §3.3.1 | Always |
 
 [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
 maps an attribute with an omitted or `unspecified` `NameFormat` that has no
