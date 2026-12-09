@@ -70,11 +70,13 @@ tests:
       - any-glob-to-any-file:
           - "**/tests/**"
           - "**/tests.rs"
+          - "**/*_tests.rs"
 
 fixtures:
   - changed-files:
       - any-glob-to-any-file:
           - "tests/fixtures/**"
+          - "examples/axum-sp/keys/**"
 
 security:
   - changed-files:
