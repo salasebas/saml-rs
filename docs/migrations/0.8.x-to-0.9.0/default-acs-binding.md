@@ -24,13 +24,24 @@ For example, some service providers list their HTTP-Artifact endpoint first:
 ```
 
 ```rust
-let response = idp.initiate_sso(
-    &sp,
-    SsoAssertion::new(name_id, authenticated_at),
-    RespondSso::post(),
-)?;
-// 0.8: Err(SamlError::Invalid("response binding conflicts with default AssertionConsumerService"))
-// 0.9: posts to https://sp.example.org/Shibboleth.sso/SAML2/POST
+use saml_rs::{IdentityProvider, NameId, RespondSso, SamlError, SpDescriptor, SsoAssertion};
+use std::time::SystemTime;
+
+fn initiate(
+    idp: &IdentityProvider,
+    sp: &SpDescriptor,
+    name_id: NameId,
+    authenticated_at: SystemTime,
+) -> Result<(), SamlError> {
+    let response = idp.initiate_sso(
+        sp,
+        SsoAssertion::new(name_id, authenticated_at),
+        RespondSso::post(),
+    )?;
+    // 0.8: Err(SamlError::Invalid("response binding conflicts with default AssertionConsumerService"))
+    // 0.9: posts to https://sp.example.org/Shibboleth.sso/SAML2/POST
+    Ok(())
+}
 ```
 
 The Shibboleth IdP, as shipped, answers this service provider at the same
