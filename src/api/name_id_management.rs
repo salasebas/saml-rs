@@ -47,7 +47,10 @@ impl IdentityProvider {
     ///
     /// Post [`StartedNameIdManagement::request`] with the deployment's HTTP
     /// client, then call [`StartedNameIdManagement::finish`] with the SOAP
-    /// response. `channel` records the protection that client provides.
+    /// response. `channel` records the protection that client provides. When
+    /// `channel` does not attest mutual authentication and integrity, the
+    /// request carries an XML signature made with this identity provider's
+    /// signing key, and `finish` requires a signed response.
     ///
     /// # Errors
     ///
@@ -57,9 +60,10 @@ impl IdentityProvider {
     /// is transient. Returns
     /// [`SamlError::MissingMetadata`] when this identity provider publishes no
     /// SOAP `ManageNameIDService`, or the service provider's metadata has
-    /// none. Returns [`SamlError::SoapChannelProtection`] when `channel` does
-    /// not authenticate both parties and protect integrity. Returns
-    /// [`SamlError::Invalid`] when the `name_id` value, a qualifier, or a new
+    /// none. When the request needs a signature, returns
+    /// [`SamlError::MissingKey`] when this identity provider has no signing
+    /// key, and [`SamlError::Unsupported`] on a build without a crypto
+    /// provider. Returns [`SamlError::Invalid`] when the `name_id` value, a qualifier, or a new
     /// value is made only of XML whitespace, when the persistent `name_id`
     /// value or a new value is longer than 256 characters, when an `entity`
     /// value or new value is not an absolute URI reference of at most 1024
@@ -147,16 +151,26 @@ impl IdentityProvider {
     /// returns its error first. A response to a request without an `ID`, or
     /// whose `ID` is not an `xs:NCName`, has no `InResponseTo`.
     ///
-    /// `sp` is the service provider the deployment authenticated on
-    /// `channel`. A present XML signature must cover the request and verify
-    /// against `sp`'s signing keys. A request from `sp`, at this identity
-    /// provider's endpoint, whose signature does not verify is refused with
-    /// `Requester` and `RequestDenied`. One that this identity provider cannot
-    /// verify, because the build has no crypto provider or the provider fails
-    /// to start, is refused with `Responder`.
+    /// When `channel` attests mutual authentication and integrity, `sp` is
+    /// the service provider the deployment authenticated on it, and the
+    /// request can be unsigned. On any other channel, such as TLS that
+    /// authenticates only this identity provider's server, the request must
+    /// carry an XML signature, and every response to it carries this
+    /// identity provider's signature. Without mutual authentication, anyone
+    /// who holds a copy of a signed request can send it again, so select
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache).
+    ///
+    /// A present XML signature must cover the request and verify against
+    /// `sp`'s signing keys. On a channel that attests mutual authentication,
+    /// a request from `sp`, at this identity provider's endpoint, whose
+    /// signature does not verify is refused with `Requester` and
+    /// `RequestDenied`. One that this identity provider cannot verify,
+    /// because the build has no crypto provider or the provider fails to
+    /// start, is refused with `Responder`.
     /// [`RefusedNameIdManagement::signature_error`](crate::RefusedNameIdManagement::signature_error)
     /// returns the cause of either. A request whose `Version` declares a
-    /// later major version gets neither refusal: see the errors below.
+    /// later major version gets neither refusal, and neither does a request
+    /// on another channel: see the errors below.
     ///
     /// `validation` selects the receiving endpoint
     /// that a present `Destination` must name when this identity provider
@@ -172,8 +186,12 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError::MissingMetadata`] when this identity provider
     /// publishes no SOAP `ManageNameIDService`. Returns
-    /// [`SamlError::SoapChannelProtection`] when `channel` does not
-    /// authenticate both parties and protect integrity. Returns another
+    /// [`SamlError::SoapChannelProtection`] for an unsigned request when
+    /// `channel` does not attest mutual authentication and integrity. On such
+    /// a channel, a request whose signature does not verify, or cannot be
+    /// verified, returns the error that a refusal would carry in
+    /// `signature_error`, and a refusal that this identity provider cannot
+    /// sign returns [`SamlError::MissingKey`]. Returns another
     /// [`SamlError`] when the envelope is not a SOAP 1.1
     /// `ManageNameIDRequest` from `sp`, its `Destination` is not the receiving
     /// endpoint, or the request version is too low for a SAML 2.0 response.
@@ -215,6 +233,9 @@ impl IdentityProvider {
     ///
     /// Return the [`SoapResponse`] on the request's HTTP exchange. A response
     /// to a request whose `ID` is not an `xs:NCName` has no `InResponseTo`.
+    /// The response carries this identity provider's XML signature when the
+    /// request arrived on a channel that did not attest mutual authentication
+    /// and integrity.
     ///
     /// `status` is what the response reports. Pass [`Status::success`] after
     /// applying the change. After a [`NameIdChange::NewId`], send that value
@@ -231,7 +252,9 @@ impl IdentityProvider {
     ///
     /// Returns [`SamlError::IssuerMismatch`] when the request was not received
     /// from `sp`. Returns [`SamlError::UnsupportedBinding`] when the request
-    /// arrived over HTTP-Redirect. Returns [`SamlError::Invalid`] when
+    /// arrived over HTTP-Redirect. Returns [`SamlError::MissingKey`] when the
+    /// response needs a signature and this identity provider has no signing
+    /// key. Returns [`SamlError::Invalid`] when
     /// `status` has a subordinate code that is not an absolute URI, such as a
     /// relative code read from a peer's response.
     ///

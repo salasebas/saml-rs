@@ -380,6 +380,13 @@ pub(crate) struct SoapBody {
     message_start: usize,
 }
 
+pub(crate) fn has_signature(message: &SamlElement) -> bool {
+    message
+        .children
+        .iter()
+        .any(|child| child.is(namespace::DSIG, "Signature"))
+}
+
 pub(crate) enum RequestSignature {
     Accepted,
     Unverifiable(SamlError),
@@ -395,11 +402,7 @@ impl SoapBody {
         hmac_secret: Option<&HmacSecret>,
         profile: XmlSignatureProfile,
     ) -> RequestSignature {
-        if !message
-            .children
-            .iter()
-            .any(|child| child.is(namespace::DSIG, "Signature"))
-        {
+        if !has_signature(message) {
             return RequestSignature::Accepted;
         }
         if let Err(error) = signature_verification_available() {
@@ -425,11 +428,7 @@ impl SoapBody {
         hmac_secret: Option<&HmacSecret>,
         profile: XmlSignatureProfile,
     ) -> Result<(), SamlError> {
-        if message
-            .children
-            .iter()
-            .any(|child| child.is(namespace::DSIG, "Signature"))
-        {
+        if has_signature(message) {
             let id = message
                 .attr("ID")
                 .ok_or(SamlError::SignedReferenceMismatch)?;

@@ -208,6 +208,7 @@ impl UndecryptedRequest {
                     issuer: self.issuer,
                     name_id,
                     change,
+                    soap_authentication: None,
                 }),
                 Err(undecryptable) => ParsedRequest::Refused(Refusal::Undecryptable(undecryptable)),
             },

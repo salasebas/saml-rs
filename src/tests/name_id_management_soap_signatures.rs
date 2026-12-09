@@ -7,10 +7,12 @@ use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
 use saml_rs::tests::signature_relocation::{relocate_signature, Relocation};
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, EndpointUrl, EntityId, IdentityProvider, IdpConfig,
-    InMemoryReplayCache, ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange,
-    NameIdManagementReceipt, NameIdManagementRefusal, PrivateKeyPem, ReplayPolicy, SamlError,
-    SamlValidationContext, ServiceProvider, SoapBodyElement, SoapChannel, SoapResponse, SpConfig,
-    SpDescriptor, SsoEndpoint, StartNameIdManagement, X509Credential,
+    InMemoryReplayCache, ManageNameIdService, MessageConfidentiality, MessageIntegrity,
+    MetadataTrustPolicy, NameId, NameIdChange, NameIdManagementReceipt, NameIdManagementRefusal,
+    PartyAuthentication, PrivateKeyPem, ReplayPolicy, SamlError, SamlValidationContext,
+    ServiceProvider, SoapBodyElement, SoapChannel, SoapRequest, SoapResponse, SpConfig,
+    SpDescriptor, SsoEndpoint, StartNameIdManagement, Status, X509Credential, XmlLimits,
+    XmlSignatureProfile,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -58,6 +60,47 @@ fn providers() -> Result<(IdentityProvider, SpDescriptor, SpDescriptor), Box<dyn
         descriptor(SP_KEY, SP_CERT)?,
         descriptor(PRIOR_KEY, PRIOR_CERT)?,
     ))
+}
+
+fn signing_identity_provider() -> Result<IdentityProvider, SamlError> {
+    Ok(IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP)?,
+            SsoEndpoint::redirect("https://idp.example.com/sso")?,
+        )
+        .manage_name_id_service(ManageNameIdService::soap(EndpointUrl::try_new(IDP_MANAGE)?))
+        .credentials(
+            Credentials::default().with_signing_credential(X509Credential::new(
+                CertificatePem::new(PRIOR_CERT),
+                PrivateKeyPem::new(PRIOR_KEY),
+            )),
+        )
+        .build()?,
+    ))
+}
+
+fn server_only_tls() -> SoapChannel {
+    SoapChannel::new(
+        PartyAuthentication::Unattested,
+        MessageIntegrity::Protected,
+        MessageConfidentiality::Protected,
+    )
+}
+
+fn verify_identity_provider_signature(envelope: &str) -> TestResult {
+    let body = crate::soap::read_soap_body(envelope, XmlLimits::default())?;
+    let message = crate::xml::protocol_element::parse_saml(&body.xml)?;
+    if !crate::soap::has_signature(&message) {
+        return Err(format!("the identity provider sent an unsigned message: {envelope}").into());
+    }
+    body.verify_signature_if_present(
+        envelope,
+        &message,
+        &[PRIOR_CERT.to_string()],
+        None,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    )?;
+    Ok(())
 }
 
 fn sign(xml: &str) -> Result<String, SamlError> {
@@ -337,5 +380,89 @@ fn soap_manage_name_id_response_verifies_the_sp_signature() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_signed_request_over_server_only_tls_gets_a_signed_response() -> TestResult {
+    let (_, sp, stale_sp) = providers()?;
+    let idp = signing_identity_provider()?;
+    let xml = format!(
+        r#"<samlp:ManageNameIDRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_request" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" Destination="{IDP_MANAGE}">
+            <saml:Issuer>{SP}</saml:Issuer>
+            <saml:NameID>current-value</saml:NameID>
+            <samlp:Terminate/>
+        </samlp:ManageNameIDRequest>"#
+    );
+    let request = SoapRequest::try_new(EndpointUrl::try_new(IDP_MANAGE)?, &sign(&xml)?)?;
+    let validation = || SamlValidationContext::new(SystemTime::UNIX_EPOCH, ReplayPolicy::NoCache);
+
+    let result = idp.receive_name_id_management(
+        &stale_sp,
+        request.envelope(),
+        server_only_tls(),
+        validation(),
+    );
+    assert!(
+        matches!(result, Err(SamlError::SignatureVerification { .. })),
+        "{result:?}"
+    );
+
+    let receipt =
+        idp.receive_name_id_management(&sp, request.envelope(), server_only_tls(), validation())?;
+    let NameIdManagementReceipt::Request(received) = receipt else {
+        return Err(format!("a signed request was refused: {receipt:?}").into());
+    };
+    assert_eq!(received.message().change(), &NameIdChange::Terminate);
+    let response = idp.respond_name_id_management(&sp, &received, &Status::success())?;
+    verify_identity_provider_signature(response.envelope())?;
+
+    let later_minor = SoapRequest::try_new(
+        EndpointUrl::try_new(IDP_MANAGE)?,
+        &sign(&xml.replacen(r#"Version="2.0""#, r#"Version="2.1""#, 1))?,
+    )?;
+    let receipt = idp.receive_name_id_management(
+        &sp,
+        later_minor.envelope(),
+        server_only_tls(),
+        validation(),
+    )?;
+    let NameIdManagementReceipt::Refused(refused) = receipt else {
+        return Err(format!("a later minor version was accepted: {receipt:?}").into());
+    };
+    assert_eq!(refused.reason(), NameIdManagementRefusal::VersionMismatch);
+    verify_identity_provider_signature(refused.response().envelope())?;
+    Ok(())
+}
+
+#[test]
+fn identity_provider_signs_its_request_over_server_only_tls_and_requires_a_signed_response(
+) -> TestResult {
+    let (_, sp, _) = providers()?;
+    let idp = signing_identity_provider()?;
+    let started = idp.start_name_id_management(
+        &sp,
+        &NameId::persistent("current-value")?,
+        &NameIdChange::Terminate,
+        StartNameIdManagement::new(),
+        server_only_tls(),
+    )?;
+    verify_identity_provider_signature(started.request().envelope())?;
+    let request = SoapBodyElement::from_envelope(started.request().envelope())?;
+    let request_id =
+        crate::xml::protocol_element::parse_saml(request.xml())?.required_attr("ID")?;
+    let response = format!(
+        r#"<samlp:ManageNameIDResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_response" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" InResponseTo="{request_id}">
+            <saml:Issuer>{SP}</saml:Issuer>
+            <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+        </samlp:ManageNameIDResponse>"#
+    );
+
+    let unsigned = started.finish(SoapResponse::try_new(&response)?.envelope());
+    assert!(
+        matches!(unsigned, Err(SamlError::SoapChannelProtection)),
+        "{unsigned:?}"
+    );
+    started.finish(SoapResponse::try_new(&sign(&response)?)?.envelope())?;
     Ok(())
 }

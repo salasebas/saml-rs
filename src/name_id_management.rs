@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::binding::sign_soap_message;
 use crate::config::{
     EntityId, HmacSecret, IdentifierEncryptionPolicy, NameIdFormat, SpDescriptor,
     XmlSignatureProfile,
@@ -15,8 +16,8 @@ use crate::model::{
     RequestVersionMismatch, SamlValidationContext, Status, SubordinateStatusCode,
 };
 use crate::soap::{
-    read_soap_body, read_soap_status_response, RequestSignature, SoapChannel, SoapRequest,
-    SoapResponse,
+    has_signature, read_soap_body, read_soap_status_response, RequestSignature, SoapChannel,
+    SoapRequest, SoapResponse,
 };
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::is_xml_whitespace_char;
@@ -58,6 +59,7 @@ pub struct ManageNameIdRequest {
     issuer: EntityId,
     name_id: NameId,
     change: NameIdChange,
+    soap_authentication: Option<SoapAuthentication>,
 }
 
 impl ManageNameIdRequest {
@@ -94,6 +96,36 @@ impl ManageNameIdRequest {
 /// [`Outbound`](crate::Outbound).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManageNameIdResponse {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SoapAuthentication {
+    Channel,
+    Signature,
+}
+
+impl SoapAuthentication {
+    fn for_channel(channel: SoapChannel) -> Self {
+        if channel.authenticates_peer() {
+            Self::Channel
+        } else {
+            Self::Signature
+        }
+    }
+
+    fn require_signed(self, message: &SamlElement) -> Result<(), SamlError> {
+        match self {
+            Self::Signature if !has_signature(message) => Err(SamlError::SoapChannelProtection),
+            Self::Channel | Self::Signature => Ok(()),
+        }
+    }
+
+    fn protect(self, setting: &EntitySetting, xml: String) -> Result<String, SamlError> {
+        match self {
+            Self::Channel => Ok(xml),
+            Self::Signature => sign_soap_message(setting, &xml),
+        }
+    }
+}
 
 /// Result of reading a peer's `ManageNameIDRequest`.
 ///
@@ -286,6 +318,7 @@ pub struct StartedNameIdManagement {
     signature_profile: XmlSignatureProfile,
     xml_limits: XmlLimits,
     schema_validator: Option<crate::SchemaValidator>,
+    authentication: SoapAuthentication,
 }
 
 impl PartialEq for StartedNameIdManagement {
@@ -299,6 +332,7 @@ impl PartialEq for StartedNameIdManagement {
             signature_profile,
             xml_limits,
             schema_validator,
+            authentication,
         } = self;
         request == &other.request
             && request_id == &other.request_id
@@ -308,6 +342,7 @@ impl PartialEq for StartedNameIdManagement {
             && signature_profile == &other.signature_profile
             && xml_limits == &other.xml_limits
             && crate::schema::validator_addresses_equal(*schema_validator, other.schema_validator)
+            && authentication == &other.authentication
     }
 }
 
@@ -325,6 +360,10 @@ impl StartedNameIdManagement {
     /// `Ok` means the service provider applied the change.
     /// A present XML signature must cover the response and verify against the
     /// service provider's signing keys captured when the exchange started.
+    /// When the `channel` passed to
+    /// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)
+    /// did not attest mutual authentication and integrity, the response must
+    /// carry that signature.
     ///
     /// The caller's duties after the exchange, such as which identifier to
     /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
@@ -333,9 +372,10 @@ impl StartedNameIdManagement {
     ///
     /// Returns [`SamlError::StatusNotSuccess`] with the service provider's
     /// status codes when it did not apply the change, for example
-    /// `UnknownPrincipal`. Returns another [`SamlError`] when the envelope is
-    /// not a `ManageNameIDResponse` from that service provider for this
-    /// request.
+    /// `UnknownPrincipal`. Returns [`SamlError::SoapChannelProtection`] for an
+    /// unsigned response that needs a signature. Returns another
+    /// [`SamlError`] when the envelope is not a `ManageNameIDResponse` from
+    /// that service provider for this request.
     pub fn finish(&self, response_envelope: &str) -> Result<(), SamlError> {
         let (body, response) = read_soap_status_response(
             response_envelope,
@@ -346,6 +386,7 @@ impl StartedNameIdManagement {
             &self.request_id,
         )?;
         require_peer_issuer(&response, &self.service_provider)?;
+        self.authentication.require_signed(&response)?;
         body.verify_signature_if_present(
             response_envelope,
             &response,
@@ -373,7 +414,7 @@ pub(crate) fn start(
     channel: SoapChannel,
 ) -> Result<StartedNameIdManagement, SamlError> {
     local_services(idp.metadata)?;
-    require_channel(channel)?;
+    let authentication = SoapAuthentication::for_channel(channel);
     let sp_entity_id = service_provider.entity_id().as_str();
     let receiver = service_provider
         .metadata()
@@ -405,6 +446,7 @@ pub(crate) fn start(
         service_provider.metadata().as_metadata(),
         receiver.role,
     )?;
+    let xml = authentication.protect(idp.setting, xml)?;
     let request = SoapRequest::try_new(EndpointUrl::try_new(receiver.location)?, &xml)?;
     Ok(StartedNameIdManagement {
         request,
@@ -419,6 +461,7 @@ pub(crate) fn start(
         signature_profile: idp.setting.xml_signatures,
         xml_limits: idp.setting.xml_limits,
         schema_validator: idp.setting.schema_validator,
+        authentication,
     })
 }
 
@@ -430,7 +473,7 @@ pub(crate) fn receive(
     mut validation: SamlValidationContext<'_>,
 ) -> Result<NameIdManagementReceipt, SamlError> {
     let locations = local_services(idp.metadata)?;
-    require_channel(channel)?;
+    let authentication = SoapAuthentication::for_channel(channel);
     let body = read_soap_body(request_envelope, idp.setting.xml_limits)?;
     crate::schema::validate(request_envelope, idp.setting.schema_validator)?;
     if body.local_name != "ManageNameIDRequest" || body.namespace != namespace::PROTOCOL {
@@ -439,6 +482,7 @@ pub(crate) fn receive(
         ));
     }
     let request = parse_saml_with_limits(&body.xml, idp.setting.xml_limits)?;
+    authentication.require_signed(&request)?;
     let sp_entity_id = service_provider.entity_id();
     require_peer_issuer(&request, sp_entity_id.as_str())?;
     let recipient = match validation.resolve_recipient_endpoint(&locations) {
@@ -466,52 +510,62 @@ pub(crate) fn receive(
         idp.setting.xml_signatures,
     );
     let in_response_to = request.attr("ID");
-    let signature_refusal = match (signature, answerable_statuses(request.attr("Version"))?) {
-        (
-            RequestSignature::Accepted,
-            AnswerableStatuses::Any | AnswerableStatuses::RequestVersionTooHigh,
-        ) => None,
+    let signature_refusal = match (
+        signature,
+        answerable_statuses(request.attr("Version"))?,
+        authentication,
+    ) {
+        (RequestSignature::Accepted, _, _) => None,
         (
             RequestSignature::Unverifiable(error) | RequestSignature::Rejected(error),
             AnswerableStatuses::RequestVersionTooHigh,
+            _,
+        )
+        | (
+            RequestSignature::Unverifiable(error) | RequestSignature::Rejected(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Signature,
         ) => return Err(error),
-        (RequestSignature::Unverifiable(error), AnswerableStatuses::Any) => {
-            Some(Refusal::Unverifiable(error))
-        }
-        (RequestSignature::Rejected(error), AnswerableStatuses::Any) => {
-            Some(Refusal::Denied(error))
-        }
+        (
+            RequestSignature::Unverifiable(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Channel,
+        ) => Some(Refusal::Unverifiable(error)),
+        (
+            RequestSignature::Rejected(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Channel,
+        ) => Some(Refusal::Denied(error)),
     };
+    let refuse = |refusal| refused(idp, in_response_to, authentication, refusal);
     if let Some(refusal) = signature_refusal {
-        return refused(idp, in_response_to, refusal);
+        return refuse(refusal);
     }
     match request
         .required_attr("Version")
         .and_then(|version| RequestVersionMismatch::for_request(&version))
     {
         Ok(None) => {}
-        Ok(Some(mismatch)) => {
-            return refused(idp, in_response_to, Refusal::VersionMismatch(mismatch))
-        }
-        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+        Ok(Some(mismatch)) => return refuse(Refusal::VersionMismatch(mismatch)),
+        Err(error) => return refuse(Refusal::Malformed(error)),
     }
     let id = match request.required_attr("ID").and_then(MessageId::try_new) {
         Ok(id) => id,
-        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+        Err(error) => return refuse(Refusal::Malformed(error)),
     };
     let issue_instant = match request.required_issue_instant() {
         Ok(issue_instant) => issue_instant,
-        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+        Err(error) => return refuse(Refusal::Malformed(error)),
     };
     let (identifier, change) = match identifier_and_change(&request) {
         Ok(content) => content,
-        Err(error) => return refused(idp, in_response_to, Refusal::Malformed(error)),
+        Err(error) => return refuse(Refusal::Malformed(error)),
     };
     if validation
         .check_manage_name_id_request_issue_instant(&issue_instant)
         .is_err()
     {
-        return refused(idp, in_response_to, Refusal::RequestAgeOutsideWindow);
+        return refuse(Refusal::RequestAgeOutsideWindow);
     }
     validation.check_and_store_message_replay(ReplayKey::ManageNameIdRequest(id.clone()))?;
     match plaintext_content(&body.xml, identifier, change, idp.setting) {
@@ -521,12 +575,13 @@ pub(crate) fn receive(
                 issuer: sp_entity_id.clone(),
                 name_id,
                 change,
+                soap_authentication: Some(authentication),
             },
             Binding::Soap,
             None,
             MessageAuthentication::Authenticated,
         )))),
-        Err(undecryptable) => refused(idp, in_response_to, Refusal::Undecryptable(undecryptable)),
+        Err(undecryptable) => refuse(Refusal::Undecryptable(undecryptable)),
     }
 }
 
@@ -536,11 +591,11 @@ pub(crate) fn respond(
     request: &Received<ManageNameIdRequest>,
     status: &Status,
 ) -> Result<SoapResponse, SamlError> {
-    if request.binding() != Binding::Soap {
+    let Some(authentication) = request.message().soap_authentication else {
         return Err(SamlError::UnsupportedBinding {
             binding: Binding::Soap,
         });
-    }
+    };
     let sp_entity_id = service_provider.entity_id();
     let issuer = request.message().issuer();
     if issuer != sp_entity_id {
@@ -549,25 +604,35 @@ pub(crate) fn respond(
             Some(issuer.as_str()),
         ));
     }
-    response(idp, Some(request.message().id().as_str()), status)
+    response(
+        idp,
+        Some(request.message().id().as_str()),
+        authentication,
+        status,
+    )
 }
 
 fn refused(
     idp: &LocalIdentityProvider<'_>,
     request_id: Option<&str>,
+    authentication: SoapAuthentication,
     refusal: Refusal,
 ) -> Result<NameIdManagementReceipt, SamlError> {
     Ok(NameIdManagementReceipt::Refused(
-        RefusedNameIdManagement::new(response(idp, request_id, &refusal.status())?, refusal),
+        RefusedNameIdManagement::new(
+            response(idp, request_id, authentication, &refusal.status())?,
+            refusal,
+        ),
     ))
 }
 
 fn response(
     idp: &LocalIdentityProvider<'_>,
     request_id: Option<&str>,
+    authentication: SoapAuthentication,
     status: &Status,
 ) -> Result<SoapResponse, SamlError> {
-    SoapResponse::try_new(&render_response(
+    let xml = render_response(
         &Prefixes::of(idp.setting)?,
         &ResponseXml {
             id: &generate_id(),
@@ -577,7 +642,8 @@ fn response(
             in_response_to: request_id.and_then(writable_in_response_to),
             status,
         },
-    )?)
+    )?;
+    SoapResponse::try_new(&authentication.protect(idp.setting, xml)?)
 }
 
 pub(crate) enum Identifier {
@@ -711,14 +777,6 @@ fn local_services(metadata: &Metadata) -> Result<Vec<String>, SamlError> {
     Ok(locations)
 }
 
-fn require_channel(channel: SoapChannel) -> Result<(), SamlError> {
-    if channel.authenticates_peer() {
-        Ok(())
-    } else {
-        Err(SamlError::SoapChannelProtection)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,6 +796,7 @@ mod tests {
             signature_profile: XmlSignatureProfile::ExcludeWeakAlgorithms,
             xml_limits: XmlLimits::default(),
             schema_validator: None,
+            authentication: SoapAuthentication::Channel,
         };
         let checked = StartedNameIdManagement {
             schema_validator: Some(|_| Ok(())),
