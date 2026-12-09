@@ -126,7 +126,7 @@ The request can limit how you authenticate the user. `receive_sso` reads these l
 The comparison of the requested context decides which context meets it:
 
 - With `AuthnContextComparison::Exact`, pass one of the requested references to `SsoAssertion::authn_context`. `respond_sso` rejects a success response with any other context.
-- With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. `respond_sso` does not check these comparisons.
+- With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. To have `respond_sso` reject a context that does not meet these comparisons, give your order to `IdpConfigBuilder::authn_context_strengths`.
 
 When you cannot meet a limit, answer with a failure. For `IsPassive`, add the `NoPassive` status code:
 

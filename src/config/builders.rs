@@ -25,7 +25,7 @@ use super::policies::{
     TemplatePolicy, XmlPolicy,
 };
 use crate::constants::transform_algorithm;
-use crate::model::EndpointUrl;
+use crate::model::{AuthnContextStrengths, EndpointUrl};
 
 /// Typed Service Provider configuration.
 ///
@@ -373,6 +373,7 @@ pub struct IdpConfig {
     metadata: IdpMetadataConfig,
     credentials: Credentials,
     pub(crate) issuance_lifetime: time::Duration,
+    pub(crate) authn_context_strengths: Option<AuthnContextStrengths>,
     validation: IdpValidationPolicy,
     algorithms: AlgorithmPolicy,
     xml: XmlPolicy,
@@ -387,6 +388,7 @@ impl fmt::Debug for IdpConfig {
             .field("metadata", &self.metadata)
             .field("credentials", &self.credentials)
             .field("issuance_lifetime", &self.issuance_lifetime)
+            .field("authn_context_strengths", &self.authn_context_strengths)
             .field("validation", &self.validation)
             .field("algorithms", &self.algorithms)
             .field("xml", &self.xml)
@@ -405,6 +407,7 @@ impl IdpConfig {
             metadata: IdpMetadataConfig::new(sso),
             credentials: Credentials::default(),
             issuance_lifetime: Duration::from_secs(300),
+            authn_context_strengths: None,
             validation: IdpValidationPolicy::default(),
             algorithms: AlgorithmPolicy::default(),
             xml: XmlPolicy::default(),
@@ -439,6 +442,11 @@ impl IdpConfig {
         )
     }
 
+    /// Strength levels of authentication contexts, when set.
+    pub fn authn_context_strengths(&self) -> Option<&AuthnContextStrengths> {
+        self.authn_context_strengths.as_ref()
+    }
+
     /// Validation policy.
     pub fn validation(&self) -> &IdpValidationPolicy {
         &self.validation
@@ -467,6 +475,7 @@ pub struct IdpConfigBuilder {
     pub(super) metadata: IdpMetadataConfig,
     pub(super) credentials: Credentials,
     pub(super) issuance_lifetime: Duration,
+    pub(super) authn_context_strengths: Option<AuthnContextStrengths>,
     pub(super) validation: IdpValidationPolicy,
     pub(super) algorithms: AlgorithmPolicy,
     pub(super) xml: XmlPolicy,
@@ -612,6 +621,18 @@ impl IdpConfigBuilder {
         self
     }
 
+    /// Set the strength levels against which
+    /// [`IdentityProvider::respond_sso`](crate::IdentityProvider::respond_sso)
+    /// checks the `minimum`, `better`, and `maximum` comparisons of a
+    /// requested authentication context.
+    ///
+    /// Without this setting, it checks only the `exact` comparison.
+    /// [`AuthnContextStrengths`] says which contexts meet each comparison.
+    pub fn authn_context_strengths(mut self, strengths: AuthnContextStrengths) -> Self {
+        self.authn_context_strengths = Some(strengths);
+        self
+    }
+
     /// Set IdP validation policy.
     pub fn validation(mut self, validation: IdpValidationPolicy) -> Self {
         self.validation = validation;
@@ -686,6 +707,7 @@ impl IdpConfigBuilder {
             metadata: self.metadata,
             credentials: self.credentials,
             issuance_lifetime,
+            authn_context_strengths: self.authn_context_strengths,
             validation: self.validation,
             algorithms: self.algorithms,
             xml: self.xml,

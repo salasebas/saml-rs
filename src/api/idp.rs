@@ -428,7 +428,8 @@ impl IdentityProvider {
     /// NameID format is not an absolute URI reference,
     /// [`SsoAssertion::authn_context`](crate::SsoAssertion::authn_context) is
     /// not an absolute URI reference or does not meet an exact
-    /// `RequestedAuthnContext`,
+    /// `RequestedAuthnContext`, or another comparison under
+    /// [`IdpConfigBuilder::authn_context_strengths`](crate::IdpConfigBuilder::authn_context_strengths),
     /// the authentication instant passed to
     /// [`SsoAssertion::new`](crate::SsoAssertion::new) is more than 180
     /// seconds later than the response `IssueInstant`, or is before year 1,
@@ -720,6 +721,7 @@ impl IdentityProvider {
             session_not_on_or_after,
             bearer_address,
             requested_authn_context: request.and_then(AuthnRequest::requested_authn_context),
+            authn_context_strengths: self.config.authn_context_strengths.as_ref(),
             requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
             requested_subject: request.and_then(AuthnRequest::requested_subject),
             response_signature: Some(response_signature),
