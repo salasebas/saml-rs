@@ -39,13 +39,6 @@ fn with_name_id_comment(xml: &str) -> Result<String, Box<dyn std::error::Error>>
     ))
 }
 
-fn without_name_id_comment(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
-    if !xml.contains(NAME_ID_COMMENT) {
-        return Err("missing NameID comment".into());
-    }
-    Ok(xml.replacen(NAME_ID_COMMENT, "", 1))
-}
-
 fn signed_with_comments_canonicalization(
     unsigned: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
@@ -97,14 +90,12 @@ fn the_rsa_sha2_profile_rejects_content_changed_after_signing_with_comments_cano
 }
 
 #[test]
-fn the_rsa_sha2_profile_leaves_a_name_id_comment_out_of_the_reference_digest_with_comments_canonicalization(
+fn the_rsa_sha2_profile_leaves_a_name_id_comment_added_after_signing_out_of_the_reference_digest(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = strict_rsa_sha2_exchange()?;
-    let signed = signed_with_comments_canonicalization(&with_name_id_comment(
-        &unsigned_response(&exchange)?,
-    )?)?;
+    let signed = signed_with_comments_canonicalization(&unsigned_response(&exchange)?)?;
 
-    let session = accept(&exchange, &without_name_id_comment(&signed)?)?;
+    let session = accept(&exchange, &with_name_id_comment(&signed)?)?;
 
     assert_eq!(
         session.name_id().ok_or("missing NameID")?.value(),
