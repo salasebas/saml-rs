@@ -68,6 +68,29 @@ when the corresponding identifier is malformed. Check which scopes the
 issuer is authorized to assert before using the identifier to select an
 account.
 
+## 7. Configure a decryption key for encrypted attributes
+
+**Affects:** service providers without a decryption credential whose identity
+provider sends an `<EncryptedAttribute>`. This applies to `finish_sso`,
+`finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`,
+`accept_unsolicited_sso_with_resolver`, and
+`accept_unsolicited_sso_with_outstanding_logout`, on every binding.
+
+**Before:** the session started without the encrypted attributes.
+`SsoSession::attributes` returned only the plaintext ones, and nothing showed
+that the identity provider had sent more.
+
+**Now:** the operation returns `SamlError::Unsupported` when the assertion the
+session reads carries an `<EncryptedAttribute>` and no decryption credential
+is configured. An `<EncryptedID>` in its `Subject` returns the same error, as
+[Handle SSO sessions without a NameID](sso-without-name-id.md) describes.
+
+**Upgrade:** load the private key and certificate that the identity provider
+encrypts for with `Credentials::with_decryption_credential`, and give the
+identity provider the regenerated metadata. If the service provider must not
+decrypt, configure the identity provider to stop encrypting attributes for
+it.
+
 ## Compare attributes that carry a `FriendlyName`
 
 The SP now preserves `FriendlyName` on received attributes. If you compare

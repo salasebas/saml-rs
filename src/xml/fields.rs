@@ -71,6 +71,7 @@ pub(crate) mod login_response {
     pub(crate) const AUTHN_STATEMENTS: &str = "sessionIndex";
     pub(crate) const ATTRIBUTES: &str = "attributes";
     pub(crate) const ATTRIBUTE_ELEMENTS: &str = "attributeNameFormats";
+    pub(crate) const ENCRYPTED_ATTRIBUTES: &str = "encryptedAttributes";
 }
 
 pub(crate) mod conditions {
@@ -264,6 +265,11 @@ pub fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
         .attrs(&["Name", "NameFormat", "FriendlyName"])
         .unqualified_attributes()
         .child_texts(&["AttributeValue"])
+        .source_xml(assertion),
+        ExtractorField::new(
+            login_response::ENCRYPTED_ATTRIBUTES,
+            &["Assertion", "AttributeStatement", "EncryptedAttribute"],
+        )
         .source_xml(assertion),
     ]
 }

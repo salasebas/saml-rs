@@ -197,6 +197,15 @@ pub(super) fn attributes_from_extract(
     extract: &Value,
     saml_content: &str,
 ) -> Result<Attributes, SamlError> {
+    if !matches!(
+        extract.get(login_response::ENCRYPTED_ATTRIBUTES),
+        None | Some(Value::Null)
+    ) {
+        return Err(SamlError::Unsupported(
+            "an assertion AttributeStatement carries an EncryptedAttribute that was not decrypted"
+                .into(),
+        ));
+    }
     let elements: Vec<&Value> = match extract.get(login_response::ATTRIBUTE_ELEMENTS) {
         Some(Value::Array(elements)) => elements.iter().collect(),
         Some(element @ Value::Object(_)) => vec![element],

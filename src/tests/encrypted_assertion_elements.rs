@@ -630,6 +630,26 @@ fn service_provider_without_the_key_keeps_the_single_key_error(
 }
 
 #[test]
+fn service_provider_without_a_decryption_key_refuses_an_encrypted_attribute(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let encryption = XmlEncryptionPolicy {
+        attributes: AttributeEncryptionPolicy::EncryptAttributes,
+        ..XmlEncryptionPolicy::default()
+    };
+    let exchange = exchange_encrypted_for(encryption, CERT, signing_credentials())?;
+
+    assert_eq!(exchange.xml.matches("<saml:EncryptedAttribute>").count(), 2);
+    match exchange.session {
+        Err(SamlError::Unsupported(message)) => assert_eq!(
+            message,
+            "an assertion AttributeStatement carries an EncryptedAttribute that was not decrypted"
+        ),
+        other => return Err(format!("expected Unsupported, got {other:?}").into()),
+    }
+    Ok(())
+}
+
+#[test]
 fn identifiers_and_attributes_stay_plaintext_until_selected(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = exchange(

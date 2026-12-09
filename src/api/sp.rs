@@ -384,7 +384,9 @@ impl ServiceProvider {
     /// [`SamlError::ProtocolProfile`]. A consumed assertion whose `Subject`
     /// names the principal with a `BaseID`, or with an `EncryptedID` that was
     /// not decrypted because no decryption key is configured, returns
-    /// [`SamlError::Unsupported`]. A `Subject` without a `NameID` that has a
+    /// [`SamlError::Unsupported`]. So does a consumed assertion with an
+    /// `EncryptedAttribute` in an `AttributeStatement` when no decryption key
+    /// is configured. A `Subject` without a `NameID` that has a
     /// child other than `SubjectConfirmation`, `BaseID`, or `EncryptedID`
     /// returns [`SamlError::ProtocolProfile`]. The `Conditions` time window returns
     /// [`SamlError::TimeWindowInvalid`] when both bounds are present and
@@ -503,8 +505,9 @@ impl ServiceProvider {
     /// Returns [`SamlError::RecipientEndpointNotPublished`] when
     /// the supplied recipient endpoint is not an assertion consumer published
     /// for the incoming binding. An `Attribute` without an unqualified `Name`
-    /// returns [`SamlError::ProtocolProfile`]. The assertion `Subject` and time
-    /// window rules are the same as for [`Self::finish_sso`].
+    /// returns [`SamlError::ProtocolProfile`]. The assertion `Subject`,
+    /// `EncryptedAttribute`, and time window rules are the same as for
+    /// [`Self::finish_sso`].
     pub fn accept_unsolicited_sso(
         &self,
         idp: &IdpDescriptor,

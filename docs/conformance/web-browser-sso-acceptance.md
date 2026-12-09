@@ -253,7 +253,7 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Decrypt each `EncryptedAssertion`, each `EncryptedID` in an assertion `Subject`, and each `EncryptedAttribute`, whatever `XmlEncryptionPolicy` selects. Evaluate each decrypted assertion as a plaintext one. Without a decryption key, an encrypted assertion or `NameID` leaves nothing to accept, and an `EncryptedAttribute` is not decoded | Mandatory | Conformance §3.4, Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
+| Decrypt each `EncryptedAssertion`, each `EncryptedID` in an assertion `Subject`, and each `EncryptedAttribute`, whatever `XmlEncryptionPolicy` selects. Evaluate each decrypted assertion as a plaintext one. Without a decryption key, an encrypted assertion or `NameID` leaves nothing to accept | Mandatory | Conformance §3.4, Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
 | Verify a signature that covers a CBC-encrypted `EncryptedID` or `EncryptedAttribute` before decrypting it | Recommended | Core §6.2, E93 | Always |
 
 The [key resolution rules](xml-security-algorithms.md#key-resolution) and
@@ -495,11 +495,12 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`, `src/flow/e
 
 ### Service provider: encrypted elements
 
-Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/crypto/enc.rs`, `src/crypto/enc/decrypt.rs`
+Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/crypto/enc.rs`, `src/crypto/enc/decrypt.rs`, `src/model/extract.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a response when an `EncryptedAssertion`, `EncryptedID`, or `EncryptedAttribute` does not decrypt with a configured key, such as one encrypted for another recipient | A ciphertext the configured keys cannot decrypt can come from a missed key rollover, a wrong certificate, or an unsupported algorithm, and skipping it would complete a login from a response read only in part. | Conformance §3.4 | Always |
+| Without a decryption key, reject a response whose selected assertion carries an `EncryptedAttribute` | The generated metadata offers an encryption key only for a loaded decryption credential, so the identity provider encrypted for a key this metadata does not offer, and skipping the element would complete a login from a response read only in part. | Conformance §3.4 | Always |
 | Reject an unsigned `Response` that mixes `Assertion` and `EncryptedAssertion` children, also when every assertion is signed, the encrypted one inside its encryption | Reason not recorded. | Profiles §4.1.4.5, E26, Core §3.3.3 | Always |
 | Reject a plaintext `Assertion`, `NameID`, or `Attribute` once its encrypted form is required | Encrypting a sibling leaves the plaintext element exposed. | Core §3.3.3, §2.4.1, §2.7.3 | `XmlEncryptionPolicy` fields `assertions`, `identifiers`, and `attributes` set to `EncryptAssertions`, `EncryptIdentifiers`, and `EncryptAttributes` |
 | Verify a signature that covers an `EncryptedID` or `EncryptedAttribute` before decrypting it under every non-CBC data-encryption algorithm | On every supported binding an accepted assertion is covered by a verified signature, so decrypting first would only expose the decryption key to ciphertext no signature covers, and an AES-GCM tag does not show who encrypted. | Core §6.2, E93 | Always |
