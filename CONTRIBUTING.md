@@ -46,13 +46,16 @@ and the tests on the default features. Use it while you iterate, and run
 The script leaves out three required jobs:
 
 - `provider-matrix` with `crypto-fips`. `kryptering` builds `crypto-fips` only
-  on Linux. On Linux, install the native build dependencies that the job
-  lists, set `CRYPTO_PROVIDER_FEATURES=crypto-fips`, and run the four commands
-  of the job. On macOS, leave the job to CI and say so in the pull request.
-- `msrv`. The job needs the toolchain that `rust-version` names, and its first
-  command rewrites `Cargo.lock` with dependency versions that the toolchain
-  can build. Run it when a change updates a dependency or uses a newer language
-  or standard library feature, then restore `Cargo.lock`:
+  on Linux. On Linux, install Go and the native build dependencies that the
+  job lists, set `CRYPTO_PROVIDER_FEATURES=crypto-fips`, and run the four
+  commands of the job. On macOS, leave the job to CI and say so in the pull
+  request.
+- `msrv`. The job needs `cargo-hack` and the toolchain that `rust-version`
+  names. Its first command rewrites `Cargo.lock` with dependency versions that
+  the toolchain can build, and the last command discards every unstaged change
+  to `Cargo.lock`. Run the job when a change updates a dependency or uses a
+  newer language or standard library feature. Commit or stage your own
+  `Cargo.lock` change first.
 
   ```bash
   CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.88 update

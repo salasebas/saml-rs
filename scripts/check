@@ -4,9 +4,10 @@
 # Runs the commands of the required jobs in .github/workflows/ci.yml and stops
 # at the first one that fails. The commands run by kind instead of by job, so
 # that a lint or build error in any feature set stops the run before the tests
-# start. `quick` runs only the format check, Clippy for each feature set, and
-# the tests on the default features. The pre-push hook in lefthook.yml runs
-# `quick`.
+# start. The first build uses --locked, so that a Cargo.lock that does not
+# match Cargo.toml stops the run as it does in CI. `quick` runs only the
+# format check, Clippy for each feature set, and the tests on the default
+# features. The pre-push hook in lefthook.yml runs `quick`.
 #
 # Three required jobs are left out. CONTRIBUTING.md says how to run them:
 # - the crypto-fips provider, which builds only on Linux;
@@ -43,20 +44,18 @@ doc() {
   run env RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc "$@"
 }
 
-# Lint
 run cargo fmt --all --check
-run cargo clippy --workspace --all-targets -- -D warnings
-run cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
 for features in "${providers[@]}"; do
   run cargo clippy --workspace --locked --all-targets --no-default-features --features "$features" -- -D warnings
 done
+run cargo clippy --workspace --all-targets -- -D warnings
+run cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
 
 if [[ ${1-} == quick ]]; then
   run cargo nextest run -p saml-rs
   exit
 fi
 
-# Build
 run cargo check -p saml-rs --no-default-features
 run cargo check -p saml-rs --no-default-features --features serde
 run cargo check -p saml-rs --examples
@@ -70,7 +69,6 @@ done
 echo "+ cargo package --list --allow-dirty -p saml-rs (build.rs is packaged)" >&2
 cargo package --list --allow-dirty -p saml-rs | awk '$0 == "build.rs" { found = 1 } END { exit !found }'
 
-# Docs
 doc -p saml-rs --lib --no-deps
 doc -p saml-rs --lib --no-deps --no-default-features
 for features in "${providers[@]}"; do
@@ -80,7 +78,6 @@ for package in "${compatibility[@]}"; do
   doc -p "$package" --lib --no-deps
 done
 
-# Tests
 run cargo nextest run -p saml-rs
 run cargo nextest run -p saml-rs --no-default-features
 run cargo nextest run -p saml-rs --features serde
@@ -92,7 +89,6 @@ for package in "${compatibility[@]}"; do
   run cargo nextest run -p "$package" --no-default-features
 done
 
-# Doc tests
 run cargo test -p saml-rs --doc
 run cargo test -p saml-rs --doc --no-default-features
 for package in "${compatibility[@]}"; do
@@ -100,6 +96,5 @@ for package in "${compatibility[@]}"; do
   run cargo test -p "$package" --doc --no-default-features
 done
 
-# Examples
 run cargo run -p saml-rs --example sso
 run cargo run -p saml-rs --example slo
