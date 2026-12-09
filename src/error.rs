@@ -47,10 +47,15 @@ pub enum SignatureVerificationReason {
     /// An embedded XML signature failed verification for a reason other than
     /// a [`Self::ReferenceDigest`] mismatch, such as no trusted key verifying
     /// `SignatureValue` over `SignedInfo`. A trusted certificate that is not
-    /// the signer's is the usual cause.
+    /// the signer's is the usual cause. It is also returned when no trusted
+    /// key can check the signature: a key of another type than the
+    /// `SignatureMethod`, a `SignatureMethod` or a key size that the crypto
+    /// provider does not implement, or a malformed signature.
     XmlSignature,
     /// The `Signature` that HTTP-Redirect or HTTP-POST-SimpleSign carries
-    /// beside the message failed verification.
+    /// beside the message failed verification. As with [`Self::XmlSignature`],
+    /// this includes a trusted key of another type than `SigAlg`, and a
+    /// `SigAlg` or a key size that the crypto provider does not implement.
     BindingSignature,
     /// A `DigestValue` of an embedded XML signature does not match the
     /// referenced content as received. The content changed after signing, or

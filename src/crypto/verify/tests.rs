@@ -986,3 +986,4 @@ fn no_signature_returns_false() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 mod coverage;
+mod unverifiable;

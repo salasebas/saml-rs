@@ -228,6 +228,66 @@ mod tests {
     }
 
     #[test]
+    fn detached_key_of_another_type_or_unknown_sig_alg_fails_as_binding_signature(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        const SP_PRIVKEY: &str =
+            include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
+        const SP_CERT: &str =
+            include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+        const EC_CERT: &str = include_str!("../../tests/fixtures/key/prime256v1/cert.pem");
+
+        let key = crate::crypto::keys::read_private_key(SP_PRIVKEY, None)?;
+        let sp = EntityId::try_new(SP_ENTITY_ID)?;
+        for (case, sig_alg, certificate) in [
+            ("EC certificate, RSA SigAlg", RSA_SHA256, EC_CERT),
+            (
+                "unknown SigAlg",
+                "urn:example:unknown-signature-method",
+                SP_CERT,
+            ),
+        ] {
+            let octet = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("SAMLRequest", "payload")
+                .append_pair("SigAlg", sig_alg)
+                .finish();
+            let request = HttpRequest {
+                query: vec![
+                    ("SAMLRequest".into(), "payload".into()),
+                    ("SigAlg".into(), sig_alg.into()),
+                    (
+                        "Signature".into(),
+                        crate::crypto::sign_octet_string(&octet, &key, RSA_SHA256)?,
+                    ),
+                ],
+                octet_string: Some(octet),
+                ..Default::default()
+            };
+            let certificates = vec![certificate.to_string()];
+            let options = FlowOptions {
+                signing_certs: &certificates,
+                ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
+            };
+            let result = verify_detached(
+                Binding::Redirect,
+                ParserType::SamlRequest,
+                &request,
+                &options,
+                "<samlp:AuthnRequest/>",
+            );
+            assert!(
+                matches!(
+                    result,
+                    Err(SamlError::SignatureVerification {
+                        reason: SignatureVerificationReason::BindingSignature,
+                    })
+                ),
+                "{case}: {result:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn detached_rolling_cert_unloadable_peer_keeps_invalid_verdict(
     ) -> Result<(), Box<dyn std::error::Error>> {
         const SP_PRIVKEY: &str =

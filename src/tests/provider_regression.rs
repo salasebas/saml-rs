@@ -159,13 +159,17 @@ fn non_fips_providers_verify_rsa_sha1_enveloped_signature() -> Result<(), Box<dy
 fn fips_provider_rejects_verifying_rsa_sha1() -> Result<(), Box<dyn std::error::Error>> {
     initialize_crypto_provider()?;
 
-    assert!(matches!(
-        verify_octet_string_signature(RSA_SHA1_OCTETS, RSA_SHA1_SIGNATURE, CERTIFICATE, RSA_SHA1),
-        Err(SamlError::Crypto { .. })
-    ));
+    assert!(!verify_octet_string_signature(
+        RSA_SHA1_OCTETS,
+        RSA_SHA1_SIGNATURE,
+        CERTIFICATE,
+        RSA_SHA1
+    )?);
     assert!(matches!(
         verify_signature(RESPONSE_SIGNED_SHA1, &[CERTIFICATE.to_string()]),
-        Err(SamlError::Crypto { .. })
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::XmlSignature
+        })
     ));
     Ok(())
 }

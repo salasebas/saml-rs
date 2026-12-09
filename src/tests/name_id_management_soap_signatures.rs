@@ -283,14 +283,10 @@ fn soap_manage_name_id_response_signature_is_checked_on_the_body_message_before_
     let result = started.finish(&with_trailer(&forged, &signed_copy));
     assert!(
         matches!(
-            &result,
-            Err(SamlError::Crypto {
-                source: Some(source),
-                ..
-            }) if matches!(
-                source.downcast_ref::<bergshamra::Error>(),
-                Some(bergshamra::Error::XmlStructure(message)) if message == "duplicate ID: _response"
-            )
+            result,
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::XmlSignature
+            })
         ),
         "{result:?}"
     );
