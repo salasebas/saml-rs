@@ -2,7 +2,6 @@
 
 use std::ops::Range;
 
-use bergshamra::xml::uppsala;
 use saml_rs::constants::{
     data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
 };

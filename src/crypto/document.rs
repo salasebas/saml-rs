@@ -1,6 +1,6 @@
 use crate::error::{xml_err, ResourceLimit, SamlError};
-use bergshamra::xml::uppsala::{self, parser::DEFAULT_MAX_DEPTH, XmlError};
 use bergshamra::xml::Document;
+use uppsala::{parser::DEFAULT_MAX_DEPTH, XmlError};
 
 // bergshamra's `decrypt` parses with uppsala's default depth cap, and its
 // canonicalization recurses once per nesting level, so a deeper cap could

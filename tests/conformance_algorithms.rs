@@ -397,7 +397,7 @@ fn method(algorithm: &str, parameters: &[(&str, &str, &str)]) -> EncryptionMetho
 }
 
 fn encryption_methods(xml: &str) -> Result<Vec<EncryptionMethod>, Box<dyn std::error::Error>> {
-    let document = bergshamra::xml::uppsala::parse(xml)?;
+    let document = uppsala::parse(xml)?;
     let algorithm = |node| -> Result<String, Box<dyn std::error::Error>> {
         let element = document.element(node).ok_or("missing element")?;
         Ok(element

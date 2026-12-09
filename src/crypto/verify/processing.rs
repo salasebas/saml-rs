@@ -377,7 +377,6 @@ pub(super) fn preflight_signature_processing(
 mod tests {
     use super::*;
     use bergshamra::core::algorithm::{HMAC_SHA384, HMAC_SHA512};
-    use bergshamra::xml::uppsala;
 
     #[test]
     fn hmac_truncation_uses_the_minimum_for_each_signature_method(

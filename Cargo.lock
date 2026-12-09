@@ -2388,6 +2388,7 @@ dependencies = [
  "sha1 0.11.0",
  "thiserror",
  "time",
+ "uppsala",
  "url",
  "uuid",
 ]
