@@ -52,6 +52,7 @@ for features in "${providers[@]}"; do
 done
 run cargo clippy --workspace --all-targets -- -D warnings
 run cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
+run cargo clippy -p saml-rs --all-targets --no-default-features -- -D warnings
 
 if [[ ${1-} == quick ]]; then
   run cargo nextest run -p saml-rs
