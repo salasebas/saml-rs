@@ -152,7 +152,7 @@ Code: `src/config/descriptors.rs`, `src/config/builders.rs`, `src/metadata/gener
 
 ### Identity provider: `start_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -251,7 +251,7 @@ The application chooses the `status` argument, as the
 
 ### Identity provider: `respond_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/model/identifiers.rs`, `src/xml/name.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/model/identifiers.rs`, `src/xml/name.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -349,7 +349,7 @@ Code: `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id
 
 ### Identity provider: `start_name_id_management`
 
-Code: `src/api/name_id_management.rs`, `src/logout/creation.rs`
+Code: `src/api/name_id_management.rs`, `src/logout/creation.rs`, `src/soap/authentication.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -377,7 +377,7 @@ deadline.
 
 ### Identity provider: `receive_name_id_management`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/status.rs`, `src/model/identifiers.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/crypto/verify.rs`, `src/model/status.rs`, `src/model/identifiers.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -411,7 +411,7 @@ Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect
 
 ### Identity provider and service provider: `respond_name_id_management`, `respond_name_id_management_redirect`
 
-Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`
+Code: `src/name_id_management.rs`, `src/api/name_id_management/redirect.rs`, `src/api/peer.rs`, `src/soap/authentication.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -430,7 +430,7 @@ Code: `src/soap.rs`, `src/name_id_management.rs`, `src/flow.rs`, `src/xml/status
 
 ### Identity provider: `StartedNameIdManagement::finish`
 
-Code: `src/name_id_management.rs`, `src/soap.rs`, `src/crypto/verify.rs`
+Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/crypto/verify.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

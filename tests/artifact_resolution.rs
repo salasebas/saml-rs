@@ -1596,7 +1596,7 @@ fn namespaces_declared_on_the_soap_envelope_reach_the_protocol_message(
 }
 
 #[test]
-fn the_issuer_answers_only_over_a_channel_that_authenticates_it(
+fn the_issuer_answers_an_unsigned_request_only_over_a_mutually_authenticated_channel(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
     let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
@@ -1654,7 +1654,7 @@ fn the_issuer_answers_only_over_a_channel_that_authenticates_it(
 }
 
 #[test]
-fn the_service_provider_resolves_only_over_a_confidential_channel(
+fn an_unsigned_resolution_needs_a_mutually_authenticated_confidential_channel(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
     let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);

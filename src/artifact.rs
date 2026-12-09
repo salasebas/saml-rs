@@ -19,7 +19,8 @@ use crate::model::{
 };
 use crate::soap::{
     read_soap_body, read_soap_status_response, reject_processing_instructions,
-    MessageConfidentiality, RequestSignature, SoapChannel, SoapRequest, SoapResponse,
+    MessageConfidentiality, RequestSignature, SoapAuthentication, SoapChannel, SoapRequest,
+    SoapResponse,
 };
 use crate::sp;
 use crate::xml::fragment::standalone_element;
@@ -123,13 +124,15 @@ pub enum ArtifactRelease {
     /// `VersionMismatch`, with `RequestVersionTooHigh` for a later major
     /// version, and the message is absent.
     VersionMismatch,
-    /// The request signature did not verify. The response status is
-    /// `Requester` with `RequestDenied`, and the message is absent.
+    /// The request signature did not verify on a channel that attests mutual
+    /// authentication. The response status is `Requester` with
+    /// `RequestDenied`, and the message is absent.
     /// [`AnsweredArtifact::error`] returns the verification error.
     RequestDenied,
     /// The request is signed, and this identity provider cannot verify the
-    /// signature: the build has no crypto provider, or the provider failed to
-    /// start. The response status is `Responder`, and the message is absent.
+    /// signature on a channel that attests mutual authentication: the build
+    /// has no crypto provider, or the provider failed to start. The response
+    /// status is `Responder`, and the message is absent.
     /// [`AnsweredArtifact::error`] returns [`SamlError::Unsupported`] or
     /// [`SamlError::Crypto`].
     VerificationUnavailable,
@@ -195,6 +198,7 @@ pub struct ArtifactResolution {
     signature_profile: XmlSignatureProfile,
     xml_limits: XmlLimits,
     schema_validator: Option<crate::SchemaValidator>,
+    authentication: SoapAuthentication,
 }
 
 impl PartialEq for ArtifactResolution {
@@ -209,6 +213,7 @@ impl PartialEq for ArtifactResolution {
             signature_profile,
             xml_limits,
             schema_validator,
+            authentication,
         } = self;
         request == &other.request
             && request_id == &other.request_id
@@ -219,6 +224,7 @@ impl PartialEq for ArtifactResolution {
             && signature_profile == &other.signature_profile
             && xml_limits == &other.xml_limits
             && crate::schema::validator_addresses_equal(*schema_validator, other.schema_validator)
+            && authentication == &other.authentication
     }
 }
 
@@ -234,8 +240,11 @@ impl ArtifactResolution {
     ///
     /// A present XML signature must cover the `ArtifactResponse` and verify
     /// against the identity provider's signing keys and the signature profile
-    /// captured when resolution started. The returned message is validated
-    /// separately by the caller's SAML flow.
+    /// captured when resolution started. When the `channel` passed to
+    /// [`ServiceProvider::resolve_artifact_with_signed_request`](crate::ServiceProvider::resolve_artifact_with_signed_request)
+    /// did not attest mutual authentication and integrity, the response must
+    /// carry that signature. The returned message is validated separately by
+    /// the caller's SAML flow.
     ///
     /// # Errors
     ///
@@ -246,9 +255,11 @@ impl ArtifactResolution {
     /// `ArtifactResolve` ID, and [`SamlError::IssuerMismatch`] when the
     /// `Issuer` is absent or differs from the identity provider's entity ID.
     /// Returns [`SamlError::ArtifactNotReturned`] when a `Success` response
-    /// carries no protocol message. An invalid signature returns a
-    /// verification error. A present signature without a crypto provider
-    /// returns [`SamlError::Unsupported`].
+    /// carries no protocol message. Returns
+    /// [`SamlError::SoapChannelProtection`] for an unsigned response that
+    /// needs a signature. An invalid signature returns a verification error.
+    /// A present signature without a crypto provider returns
+    /// [`SamlError::Unsupported`].
     pub fn finish(&self, response_envelope: &str) -> Result<ResolvedProtocolMessage, SamlError> {
         let (body, response) = read_soap_status_response(
             response_envelope,
@@ -266,6 +277,7 @@ impl ArtifactResolution {
                 Some(&issuer.value),
             ));
         }
+        self.authentication.require_signed(&response)?;
         body.verify_signature_if_present(
             response_envelope,
             &response,
@@ -388,14 +400,16 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
         .entity_id()
         .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
     let _service = soap_service(metadata, endpoint_index)?;
-    let prefixes = Prefixes::of(setting)?;
     // A schema-valid xs:ID needs no XML escaping. Reserve the largest one the response can echo.
     let request_id = "_".repeat(XmlLimits::default().max_attribute_value_bytes);
     let fixed_width_issue_instant = SystemTime::UNIX_EPOCH;
-    answered(
-        &prefixes,
-        fixed_width_issue_instant,
+    ArtifactAnswerer::new(
+        setting,
         entity_id,
+        fixed_width_issue_instant,
+        SoapAuthentication::Channel,
+    )?
+    .answer(
         Some(&request_id),
         &Status::success(),
         Some(&message_xml),
@@ -451,7 +465,10 @@ pub(crate) fn resolve(
         .as_metadata()
         .entity_id()
         .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
-    if !channel_allows(channel, ArtifactChannelRequirement::Confidential) {
+    let authentication = SoapAuthentication::for_channel(channel);
+    let unauthenticated_requester = authentication == SoapAuthentication::Signature
+        && matches!(signing, ArtifactResolveSigning::Unsigned);
+    if unauthenticated_requester || channel.confidentiality() != MessageConfidentiality::Protected {
         return Err(SamlError::SoapChannelProtection);
     }
     let idp_entity_id = identity_provider.entity_id().as_str();
@@ -499,6 +516,7 @@ pub(crate) fn resolve(
         signature_profile: setting.xml_signatures,
         xml_limits: setting.xml_limits,
         schema_validator: setting.schema_validator,
+        authentication,
     })
 }
 
@@ -513,9 +531,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
 ) -> Result<AnsweredArtifact, SamlError> {
     let metadata = &responder.metadata;
     let setting = &responder.setting;
-    if !channel.authenticates_peer() {
-        return Err(SamlError::SoapChannelProtection);
-    }
+    let authentication = SoapAuthentication::for_channel(channel);
     let entity_id = metadata
         .as_metadata()
         .entity_id()
@@ -536,23 +552,22 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         ));
     }
     let element = parse_saml_with_limits(&body.xml, setting.xml_limits)?;
+    authentication.require_signed(&element)?;
     let statuses = answerable_statuses(element.attr("Version"))?;
-    let prefixes = Prefixes::of(setting)?;
+    let answerer = ArtifactAnswerer::new(setting, &entity_id, issued_at, authentication)?;
     let id = element
         .required_attr("ID")
         .and_then(|id| MessageId::answerable("ArtifactResolve", id));
     let in_response_to = id.as_ref().ok().cloned();
     let refuse = |status: &Status, release, error| {
-        Ok(answered(
-            &prefixes,
-            issued_at,
-            &entity_id,
-            in_response_to.as_ref().map(MessageId::as_str),
-            status,
-            None,
-            release,
-        )?
-        .caused_by(error))
+        Ok(answerer
+            .answer(
+                in_response_to.as_ref().map(MessageId::as_str),
+                status,
+                None,
+                release,
+            )?
+            .caused_by(error))
     };
     let signature = body.check_request_signature(
         request_envelope,
@@ -564,23 +579,34 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         presenter.provider().setting.hmac_secret.as_ref(),
         setting.xml_signatures,
     );
-    match (signature, statuses) {
-        (
-            RequestSignature::Accepted,
-            AnswerableStatuses::Any | AnswerableStatuses::RequestVersionTooHigh,
-        ) => {}
+    match (signature, statuses, authentication) {
+        (RequestSignature::Accepted, _, _) => {}
         (
             RequestSignature::Unverifiable(error) | RequestSignature::Rejected(error),
             AnswerableStatuses::RequestVersionTooHigh,
+            _,
+        )
+        | (
+            RequestSignature::Unverifiable(error) | RequestSignature::Rejected(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Signature,
         ) => return Err(error),
-        (RequestSignature::Unverifiable(error), AnswerableStatuses::Any) => {
+        (
+            RequestSignature::Unverifiable(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Channel,
+        ) => {
             return refuse(
                 &Status::responder(),
                 ArtifactRelease::VerificationUnavailable,
                 error,
             )
         }
-        (RequestSignature::Rejected(error), AnswerableStatuses::Any) => {
+        (
+            RequestSignature::Rejected(error),
+            AnswerableStatuses::Any,
+            SoapAuthentication::Channel,
+        ) => {
             return refuse(
                 &Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
                 ArtifactRelease::RequestDenied,
@@ -594,10 +620,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     match version_mismatch {
         Ok(None) => {}
         Ok(Some(mismatch)) => {
-            return answered(
-                &prefixes,
-                issued_at,
-                &entity_id,
+            return answerer.answer(
                 in_response_to.as_ref().map(MessageId::as_str),
                 &mismatch.status(),
                 None,
@@ -633,10 +656,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         }
     };
     let success_without = |reason| {
-        answered(
-            &prefixes,
-            issued_at,
-            &entity_id,
+        answerer.answer(
             Some(id.as_str()),
             &Status::success(),
             None,
@@ -679,13 +699,16 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     {
         return success_without(ArtifactWithheld::DestinationMismatch);
     }
-    if !channel_allows(channel, entry.required_channel()) {
+    let channel_protects_message = match entry.required_channel() {
+        ArtifactChannelRequirement::Authenticated => true,
+        ArtifactChannelRequirement::Confidential => {
+            channel.confidentiality() == MessageConfidentiality::Protected
+        }
+    };
+    if !channel_protects_message {
         return success_without(ArtifactWithheld::InsufficientChannelProtection);
     }
-    let response = answered(
-        &prefixes,
-        issued_at,
-        &entity_id,
+    let response = answerer.answer(
         Some(id.as_str()),
         &Status::success(),
         Some(entry.message_xml()),
@@ -705,54 +728,69 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     }
 }
 
-fn answered(
-    prefixes: &Prefixes<'_>,
+struct ArtifactAnswerer<'a> {
+    setting: &'a EntitySetting,
+    prefixes: Prefixes<'a>,
+    issuer: &'a str,
     issued_at: SystemTime,
-    issuer: &str,
-    in_response_to: Option<&str>,
-    status: &Status,
-    message_xml: Option<&str>,
-    release: ArtifactRelease,
-) -> Result<AnsweredArtifact, SamlError> {
-    let xmlns_protocol = prefixes.xmlns_protocol();
-    let xmlns_assertion = prefixes.xmlns_assertion();
-    let id = generate_id();
-    let issue_instant = issue_instant_at(issued_at)?;
-    let mut attributes = vec![
-        (xmlns_protocol.as_str(), namespace::PROTOCOL),
-        (xmlns_assertion.as_str(), namespace::ASSERTION),
-        ("ID", id.as_str()),
-        ("Version", "2.0"),
-        ("IssueInstant", issue_instant.as_str()),
-    ];
-    if let Some(in_response_to) = in_response_to {
-        check_in_response_to(in_response_to)?;
-        attributes.push(("InResponseTo", in_response_to));
-    }
-    let mut writer = XmlWriter::new();
-    writer.start(&prefixes.protocol("ArtifactResponse"), &attributes);
-    writer.text_element(&prefixes.assertion("Issuer"), &[], issuer);
-    writer.status(prefixes, status, None);
-    if let Some(message_xml) = message_xml {
-        writer.raw(message_xml);
-    }
-    writer.end(&prefixes.protocol("ArtifactResponse"));
-    let response = SoapResponse::try_new(&writer.finish())?;
-    dom::parse_document(response.envelope(), XmlLimits::default())?;
-    Ok(AnsweredArtifact {
-        response,
-        release,
-        error: None,
-    })
+    authentication: SoapAuthentication,
 }
 
-fn channel_allows(channel: SoapChannel, required: ArtifactChannelRequirement) -> bool {
-    let authenticated = channel.authenticates_peer();
-    match required {
-        ArtifactChannelRequirement::Authenticated => authenticated,
-        ArtifactChannelRequirement::Confidential => {
-            authenticated && channel.confidentiality() == MessageConfidentiality::Protected
+impl<'a> ArtifactAnswerer<'a> {
+    fn new(
+        setting: &'a EntitySetting,
+        issuer: &'a str,
+        issued_at: SystemTime,
+        authentication: SoapAuthentication,
+    ) -> Result<Self, SamlError> {
+        Ok(Self {
+            setting,
+            prefixes: Prefixes::of(setting)?,
+            issuer,
+            issued_at,
+            authentication,
+        })
+    }
+
+    fn answer(
+        &self,
+        in_response_to: Option<&str>,
+        status: &Status,
+        message_xml: Option<&str>,
+        release: ArtifactRelease,
+    ) -> Result<AnsweredArtifact, SamlError> {
+        let prefixes = &self.prefixes;
+        let xmlns_protocol = prefixes.xmlns_protocol();
+        let xmlns_assertion = prefixes.xmlns_assertion();
+        let id = generate_id();
+        let issue_instant = issue_instant_at(self.issued_at)?;
+        let mut attributes = vec![
+            (xmlns_protocol.as_str(), namespace::PROTOCOL),
+            (xmlns_assertion.as_str(), namespace::ASSERTION),
+            ("ID", id.as_str()),
+            ("Version", "2.0"),
+            ("IssueInstant", issue_instant.as_str()),
+        ];
+        if let Some(in_response_to) = in_response_to {
+            check_in_response_to(in_response_to)?;
+            attributes.push(("InResponseTo", in_response_to));
         }
+        let mut writer = XmlWriter::new();
+        writer.start(&prefixes.protocol("ArtifactResponse"), &attributes);
+        writer.text_element(&prefixes.assertion("Issuer"), &[], self.issuer);
+        writer.status(prefixes, status, None);
+        if let Some(message_xml) = message_xml {
+            writer.raw(message_xml);
+        }
+        writer.end(&prefixes.protocol("ArtifactResponse"));
+        let xml = self.authentication.protect(self.setting, writer.finish())?;
+        let response = SoapResponse::try_new(&xml)?;
+        dom::parse_document(response.envelope(), XmlLimits::default())?;
+        Ok(AnsweredArtifact {
+            response,
+            release,
+            error: None,
+        })
     }
 }
 
@@ -866,6 +904,7 @@ mod tests {
             signature_profile: XmlSignatureProfile::ExcludeWeakAlgorithms,
             xml_limits: XmlLimits::default(),
             schema_validator: None,
+            authentication: SoapAuthentication::Channel,
         };
         let checked = ArtifactResolution {
             schema_validator: Some(|_| Ok(())),

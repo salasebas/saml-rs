@@ -42,7 +42,7 @@ a signed one.
 | `ArtifactResolutionService` in identity provider metadata | Profiles §4.1.6, Bindings §3.6.7, E2 | Supported | Supported |
 
 The artifact format, the dereference over a mutually authenticated,
-integrity-protected, and confidential channel (Profiles §4.1.4.4), the single
+integrity-protected, and confidential exchange (Profiles §4.1.4.4), the single
 use of the artifact, and its release only to the service provider the
 `Response` was issued to are in [Artifact resolution](artifact-resolution.md).
 

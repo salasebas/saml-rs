@@ -17,9 +17,9 @@ impl IdentityProvider {
     ///
     /// `endpoint_index` selects this identity provider's SOAP
     /// `ArtifactResolutionService`. The caller keeps `issued` and passes it to
-    /// [`Self::answer_artifact_resolve`], which releases a `<Response>` only
-    /// over a confidential channel and any other element over a mutually
-    /// authenticated, integrity-protected one. Answer an `AuthnRequest` with
+    /// [`Self::answer_artifact_resolve`], which releases the element only to
+    /// the service provider that the channel or a request signature
+    /// authenticates, and a `<Response>` only over a confidential channel. Answer an `AuthnRequest` with
     /// [`Self::respond_sso_artifact`] instead, which builds the `<Response>`.
     ///
     /// # Errors
@@ -209,9 +209,17 @@ impl IdentityProvider {
     /// It must be a SOAP `ArtifactResolutionService` location that this
     /// identity provider publishes. A present `Destination` must equal it.
     ///
-    /// The identity provider does not sign `ArtifactResponse`, so `channel`
-    /// must attest mutual authentication and integrity protection for every
-    /// answer, including one that withholds the message.
+    /// When `channel` attests mutual authentication and integrity, `presenter`
+    /// is the service provider the deployment authenticated on it, the
+    /// request can be unsigned, and the answer is unsigned. On any other
+    /// channel, such as TLS that authenticates only this identity provider's
+    /// server, `presenter` is the service provider that the request's
+    /// `Issuer` names, the request must carry an XML signature, and every
+    /// answer to it carries this identity provider's signature, including
+    /// one that withholds the message. Without mutual authentication, anyone
+    /// who holds a copy of a signed request can send it again. The copy gets
+    /// the message while the artifact is outstanding, and `Success` without
+    /// the message once it has been released.
     ///
     /// The protocol message is included only when `presenter` is the service
     /// provider the artifact was issued to, `channel` is also confidential
@@ -231,14 +239,16 @@ impl IdentityProvider {
     ///
     /// A present XML signature must cover the `ArtifactResolve` and verify
     /// against `presenter`'s signing keys before the request can be
-    /// processed. When it does not verify, the answer has status `Requester`
-    /// with `RequestDenied`, and [`AnsweredArtifact::error`] returns the
+    /// processed. On a channel that attests mutual authentication, a
+    /// signature that does not verify gets status `Requester` with
+    /// `RequestDenied`, and [`AnsweredArtifact::error`] returns the
     /// verification error. When this identity provider cannot verify it,
     /// because the build has no crypto provider or the provider fails to
     /// start, the answer has status `Responder`, and
     /// [`AnsweredArtifact::error`] returns [`SamlError::Unsupported`] or
     /// [`SamlError::Crypto`]. A request whose `Version` declares a later
-    /// major version gets neither answer: see the errors below.
+    /// major version gets neither answer, and neither does a request on
+    /// another channel: see the errors below.
     ///
     /// A request of version `2.0` without exactly one `Artifact` element,
     /// with a second `Issuer`, or without an `xs:NCName` `ID` or a UTC
@@ -254,16 +264,21 @@ impl IdentityProvider {
     /// # Errors
     ///
     /// Returns [`SamlError::TimeWindowInvalid`] when `presenter`'s metadata
-    /// has expired. Returns [`SamlError::SoapChannelProtection`] before
-    /// reading the request when `channel` does not attest mutual
-    /// authentication and integrity protection.
+    /// has expired.
     /// Returns [`SamlError::RecipientEndpointNotPublished`] when `received_at`
     /// is not a published SOAP `ArtifactResolutionService` location. Returns
     /// [`SamlError::SoapEnvelope`] when `request_envelope` cannot be read as a
     /// SOAP 1.1 envelope. Answer each error as
     /// [`SoapFault`](crate::SoapFault) describes. Returns
     /// [`SamlError::ProtocolProfile`] when the body is not one
-    /// `ArtifactResolve`, and when the request's `Version` has a major
+    /// `ArtifactResolve`. Returns [`SamlError::SoapChannelProtection`] for an
+    /// unsigned request when `channel` does not attest mutual authentication
+    /// and integrity. On such a channel, a request whose signature does not
+    /// verify, or cannot be verified, returns the error that a refusal would
+    /// carry in [`AnsweredArtifact::error`], and an answer that this identity
+    /// provider cannot sign returns [`SamlError::MissingKey`], or
+    /// [`SamlError::Unsupported`] on a build without a crypto provider.
+    /// Returns [`SamlError::ProtocolProfile`] when the request's `Version` has a major
     /// version below 2, even if its signature does not verify, because a
     /// SAML 2.0 answer would have a higher version than the request. A
     /// request whose `Version` has a later major version and whose present
@@ -366,9 +381,11 @@ impl ServiceProvider {
     /// The endpoint comes from the artifact's endpoint index in the identity
     /// provider metadata. Post [`ArtifactResolution::request`] with the
     /// deployment's HTTP client, then [`ArtifactResolution::finish`] with the
-    /// SOAP response. TLS and HTTP authentication stay with that client;
-    /// `channel` records the protection it provides, which must be mutual
-    /// authentication, integrity protection, and confidentiality.
+    /// SOAP response. TLS and HTTP authentication stay with that client, and
+    /// `channel` records the protection it provides. An unsigned request needs
+    /// a `channel` that attests mutual authentication, integrity protection,
+    /// and confidentiality. Over TLS that authenticates only the identity
+    /// provider's server, use [`Self::resolve_artifact_with_signed_request`].
     ///
     /// The artifact is single-use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
     /// a successful call stores [`ReplayKey::Artifact`](crate::ReplayKey::Artifact)
@@ -421,12 +438,18 @@ impl ServiceProvider {
     /// credential and algorithm. The signature follows `Issuer` and uses the
     /// configured signature prefix, if present.
     ///
-    /// The endpoint, channel protection, replay policy, and response handling
-    /// follow [`Self::resolve_artifact`].
+    /// `channel` must attest confidentiality. When it does not also attest
+    /// mutual authentication and integrity protection, as over TLS that
+    /// authenticates only the identity provider's server, the signature
+    /// authenticates the service provider, and [`ArtifactResolution::finish`]
+    /// requires a signed `ArtifactResponse`. The endpoint, replay policy, and
+    /// response handling follow [`Self::resolve_artifact`].
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`Self::resolve_artifact`]. Signing returns
+    /// Returns [`SamlError::SoapChannelProtection`] only when `channel` does
+    /// not attest confidentiality. Returns the other errors of
+    /// [`Self::resolve_artifact`]. Signing returns
     /// [`SamlError::Unsupported`] without a crypto provider,
     /// [`SamlError::MissingKey`] for a missing signing credential, or another
     /// [`SamlError`] if the credential cannot sign the request. A signing

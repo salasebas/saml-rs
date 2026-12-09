@@ -48,23 +48,30 @@ the top-level code instead of inside it, ask the peer to nest it:
 </samlp:Status>
 ```
 
-## Attest an authenticated channel for every artifact answer
+<a id="attest-an-authenticated-channel-for-every-artifact-answer"></a>
+
+## Authenticate every artifact answer by the channel or by signatures
 
 Profiles §5.3.2 and §5.4.2 require the artifact issuer to authenticate itself
 and protect the integrity of every `ArtifactResponse`, including one without
-the message. saml-rs does not sign `ArtifactResponse`, so the SOAP channel
-must provide that protection.
+the message. A SOAP channel that attests mutual authentication and integrity
+provides that protection. On any other channel, saml-rs signs the
+`ArtifactResponse`.
 
 `IdentityProvider::answer_artifact_resolve` now returns
-`SamlError::SoapChannelProtection` before it reads the request when `channel`
+`SamlError::SoapChannelProtection` for an unsigned request when `channel`
 does not attest `PartyAuthentication::Mutual` and
-`MessageIntegrity::Protected`. Before, it answered an unknown artifact, a
-different presenter, or a newer request version over any channel.
+`MessageIntegrity::Protected`. On such a channel, it reads a signed request,
+returns the error of a signature that does not verify, and signs every
+answer. Before, it answered an unknown artifact, a different presenter, or a
+newer request version over any channel, unsigned.
 `ArtifactWithheld::InsufficientChannelProtection` now means only that the
 channel is not confidential and the stored message requires confidentiality.
 
 If your handler passes `SoapChannel::unattested()` or another weaker value,
-pass the protection your TLS and HTTP layer establishes. Answer
+pass the protection your TLS and HTTP layer establishes. Over TLS without
+client certificates, give the identity provider a signing credential, and
+have the service provider sign its `ArtifactResolve`. Answer
 `SoapChannelProtection` as a refused exchange, for example with HTTP 403.
 
 ```rust
