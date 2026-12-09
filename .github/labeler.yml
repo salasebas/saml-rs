@@ -2,11 +2,18 @@ area:core:
   - changed-files:
       - any-glob-to-any-file:
           - "src/*.rs"
+          - "src/artifact/**"
+          - "src/assertion_acceptance/**"
+          - "src/config/**"
+          - "src/model/**"
+          - "src/name_id_management/**"
+          - "src/soap/**"
 
 area:bindings:
   - changed-files:
       - any-glob-to-any-file:
           - "src/binding/**"
+          - "src/browser/**"
 
 area:xml:
   - changed-files:
@@ -26,15 +33,26 @@ area:metadata:
 area:flow:
   - changed-files:
       - any-glob-to-any-file:
+          - "src/api/**"
           - "src/entity.rs"
           - "src/flow.rs"
+          - "src/flow/**"
           - "src/idp.rs"
+          - "src/idp/**"
           - "src/sp.rs"
+          - "src/sp/**"
 
 area:logout:
   - changed-files:
       - any-glob-to-any-file:
           - "src/logout/**"
+
+area:aliases:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/opensaml/**"
+          - "crates/samlet/**"
+          - "crates/samlify/**"
 
 rust:
   - changed-files:
@@ -65,8 +83,8 @@ security:
 documentation:
   - changed-files:
       - any-glob-to-any-file:
-          - "*.md"
-          - "src/**/*.rs"
+          - "**/*.md"
+          - "site/**"
 
 release:
   - changed-files:
