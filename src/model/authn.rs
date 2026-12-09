@@ -146,7 +146,7 @@ impl RefusedAuthnRequest {
         let (reason, status, content_error) = match refusal {
             Refusal::Unsigned => (
                 AuthnRequestRefusalReason::Unsigned,
-                Status::requester(),
+                Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
                 None,
             ),
             Refusal::Version(mismatch) => (
@@ -171,7 +171,7 @@ impl RefusedAuthnRequest {
             ),
             Refusal::OutsideAgeWindow => (
                 AuthnRequestRefusalReason::OutsideAgeWindow,
-                Status::requester(),
+                Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
                 None,
             ),
         };
@@ -214,11 +214,11 @@ impl std::fmt::Debug for RefusedAuthnRequest {
 pub enum AuthnRequestRefusalReason {
     /// No verified signature covers the request, and the service provider's
     /// metadata sets `AuthnRequestsSigned` or this identity provider requires
-    /// signed requests.
+    /// signed requests. The status is `Requester` with `RequestDenied`.
     Unsigned,
     /// The request `IssueInstant` is outside the age window that
     /// [`SamlValidationContext::with_authn_request_age`](crate::SamlValidationContext::with_authn_request_age)
-    /// sets.
+    /// sets. The status is `Requester` with `RequestDenied`.
     OutsideAgeWindow,
     /// The request has more than one `NameIDPolicy`, which `AuthnRequestType`
     /// allows once.

@@ -483,8 +483,10 @@ impl IdentityProvider {
     /// SP descriptor used to receive the request. The response returns the
     /// RelayState the request carried, or the one set with
     /// [`RespondSso::relay_state`] when it carried none, and has no assertion.
-    /// Its status is `Requester`,
-    /// with the subordinate code `UnsupportedBinding` for
+    /// Its status is `Requester`, with the subordinate code `RequestDenied`
+    /// for [`Unsigned`](crate::AuthnRequestRefusalReason::Unsigned) and
+    /// [`OutsideAgeWindow`](crate::AuthnRequestRefusalReason::OutsideAgeWindow),
+    /// and `UnsupportedBinding` for
     /// [`UnsupportedProtocolBinding`](crate::AuthnRequestRefusalReason::UnsupportedProtocolBinding).
     /// For [`VersionMismatch`](crate::AuthnRequestRefusalReason::VersionMismatch),
     /// it is `VersionMismatch`, with `RequestVersionTooHigh` for a later major

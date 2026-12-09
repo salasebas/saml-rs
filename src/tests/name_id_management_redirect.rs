@@ -981,24 +981,33 @@ fn a_bounded_request_age_rejects_a_request_outside_the_window_before_replay_stor
     let other_version = xml.replace(r#"Version="2.0""#, r#"Version="2.1""#);
     let mut cache = RecordingReplayCache::default();
 
+    let request_denied = format!(
+        r#"<samlp:StatusCode Value="{}"><samlp:StatusCode Value="{}"/></samlp:StatusCode>"#,
+        status_code::REQUESTER,
+        status_code::REQUEST_DENIED
+    );
+    let version_mismatch = format!(
+        r#"<samlp:StatusCode Value="{}"/>"#,
+        status_code::VERSION_MISMATCH
+    );
     for (seconds, message, reason, status) in [
         (
             60 * 60 + 1,
             &xml,
             NameIdManagementRefusal::RequestAgeOutsideWindow,
-            status_code::REQUESTER,
+            &request_denied,
         ),
         (
             -1,
             &xml,
             NameIdManagementRefusal::RequestAgeOutsideWindow,
-            status_code::REQUESTER,
+            &request_denied,
         ),
         (
             60 * 60 + 1,
             &other_version,
             NameIdManagementRefusal::VersionMismatch,
-            status_code::VERSION_MISMATCH,
+            &version_mismatch,
         ),
     ] {
         let NameIdManagementReceipt::Refused(refused) = sp.receive_name_id_management_redirect(
@@ -1013,7 +1022,7 @@ fn a_bounded_request_age_rejects_a_request_outside_the_window_before_replay_stor
         assert_eq!(refused.reason(), reason);
         let answer = redirect_message_xml(refused.response())?;
         assert!(answer.contains(r#"InResponseTo="_manage1""#));
-        assert!(answer.contains(&format!(r#"<samlp:StatusCode Value="{status}"/>"#)));
+        assert!(answer.contains(status.as_str()), "{answer}");
     }
     assert!(cache.seen.is_empty());
 

@@ -86,7 +86,7 @@ provider sends it. `Consent`, caller extensions, and `StatusDetail` are in
 | `PartialLogout` under the session authority's top-level status | Core §3.7.3.2 | Supported | Supported |
 | `StatusMessage` | Core §3.2.2.1, §3.2.2.3 | Supported | Supported |
 | `VersionMismatch` answer to a request of a newer version | Core §4.1.3.1, §4.1.3.2 | Supported | Supported |
-| `Requester` answer to an expired request, and `Requester` with `RequestDenied` to a SOAP request whose signature does not verify | Core §3.2.1, §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | Supported | Supported |
+| `Requester` with `RequestDenied` to an expired request and to a SOAP request whose signature does not verify | Core §3.2.1, §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | Supported | Supported |
 | The request's `RelayState`, returned in the response | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported | Supported |
 | Adding a `RelayState` to a response when the request carried none | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Not supported | Not supported |
 
@@ -234,6 +234,8 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `sr
 | Answer an authenticated request of a later 2.x version, such as 2.1, with `VersionMismatch` rather than process it | Optional | Core §4.1.3.1, §4.1.3.2 | `respond_slo_refusal` |
 | Answer an authenticated request with `Requester` when it has no `major.minor` `Version` or, at `2.0`, lacks a UTC `IssueInstant`, has a non-UTC `NotOnOrAfter`, lacks exactly one direct principal identifier, has a `SessionIndex` that is empty or has only XML whitespace, or, over SOAP, lacks `ID` | Mandatory | `RequestAbstractType`, `LogoutRequestType`, Core §1.3.1, §1.3.3, §3.2.1, §3.7.1, §3.7.2, §4.1.3, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::MalformedRequest`, `respond_slo_refusal` |
 | Answer an authenticated request at or after its skew-adjusted `NotOnOrAfter` with `Requester`, before replay storage | Mandatory | Core §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::Expired`, `respond_slo_refusal` |
+| Add the second-level status `RequestDenied` to that answer over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Recommended | Bindings §3.4.6, §3.5.6, CS-01 §2.8, Core §3.2.2.2 | Always |
+| Add it over SOAP | Optional | Core §3.2.2.2 | Always |
 | Answer a SOAP request from the peer, on its attested `SoapChannel` and at this provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::RequestDenied`, `respond_slo_refusal` |
 | Add the second-level status `RequestDenied` to that answer | Optional | Core §3.2.2.2 | Always |
 | Write `Issuer` without `Format` or with the `entity` format. Typed configuration holds its value to the [entity identifier rule](identifiers.md#entity-identifiers) | Mandatory | Profiles §4.4.4.2, Core §8.3.6 | Always |

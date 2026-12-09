@@ -273,9 +273,10 @@ impl ServiceProvider {
     /// The response uses the built-in XML and the request's RelayState. It
     /// carries [`RefusedLogoutRequest::status`]: `VersionMismatch`, with
     /// `RequestVersionTooHigh` for a newer major version, `Requester` with
-    /// `RequestDenied` for a SOAP request whose signature did not verify, or
-    /// `Requester` for a malformed or expired request. A response to a request without an `ID`
-    /// that is an `xs:NCName` has no `InResponseTo`.
+    /// `RequestDenied` for an expired request or a SOAP request whose
+    /// signature did not verify, or `Requester` for a malformed request. A
+    /// response to a request without an `ID` that is an `xs:NCName` has no
+    /// `InResponseTo`.
     ///
     /// # Errors
     ///

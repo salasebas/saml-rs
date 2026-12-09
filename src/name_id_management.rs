@@ -116,7 +116,7 @@ pub enum NameIdManagementRefusal {
     /// The request has an unsupported newer version. The status is `VersionMismatch`.
     VersionMismatch,
     /// The request's `IssueInstant` falls outside the configured age window.
-    /// The status is `Requester`.
+    /// The status is `Requester` with `RequestDenied`.
     RequestAgeOutsideWindow,
     /// The request's `EncryptedID` does not decrypt, with this provider's
     /// decryption key, to one `NameID`. The status is `Requester` with
@@ -182,15 +182,15 @@ impl Refusal {
             Self::Undecryptable(Undecryptable::Identifier(_)) => {
                 Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal())
             }
-            Self::Denied(_) => {
+            Self::Denied(_) | Self::RequestAgeOutsideWindow => {
                 Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
             }
             Self::Unverifiable(_) | Self::Undecryptable(Undecryptable::Unavailable(_)) => {
                 Status::responder()
             }
-            Self::RequestAgeOutsideWindow
-            | Self::Undecryptable(Undecryptable::NewIdentifier(_))
-            | Self::Malformed(_) => Status::requester(),
+            Self::Undecryptable(Undecryptable::NewIdentifier(_)) | Self::Malformed(_) => {
+                Status::requester()
+            }
         }
     }
 }

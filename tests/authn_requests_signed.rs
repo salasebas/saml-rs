@@ -24,7 +24,7 @@ use saml_rs::{
     MetadataTrustPolicy, Outbound, RelayState, ReplayPolicy, RequestAgePolicy, RespondSso,
     SamlError, SamlValidationContext, ServiceProvider, SignatureAlgorithm, SoapChannel, SpConfig,
     SpDescriptor, SpValidationPolicy, SsoEndpoint, SsoResponseBinding, StartSso, Started, Status,
-    StatusMessage,
+    StatusMessage, SubordinateStatusCode,
 };
 use url::Url;
 
@@ -36,6 +36,11 @@ const IDP_SSO_REDIRECT: &str = "https://idp.example.com/sso/redirect";
 
 fn validation() -> SamlValidationContext<'static> {
     SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache)
+}
+
+/// The status Bindings §3.4.6 and §3.5.6 recommend for a refused exchange.
+fn request_denied() -> Status {
+    Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
 }
 
 fn sp(
@@ -258,14 +263,16 @@ fn unsigned_browser_request_is_rejected_when_sp_metadata_sets_authn_requests_sig
                 status_message,
                 ..
             }) => {
-                assert_eq!(status, Status::requester());
+                assert_eq!(status, request_denied());
                 assert_eq!(
                     status_message.as_ref().map(StatusMessage::as_str),
                     Some("Send a signed authentication request.")
                 );
             }
             other => {
-                return Err(format!("expected a verified requester error, got {other:?}").into())
+                return Err(
+                    format!("expected a verified request-denied error, got {other:?}").into(),
+                )
             }
         }
     }
@@ -435,7 +442,7 @@ fn strict_idp_refuses_an_unsigned_request_for_a_removed_acs_at_the_current_defau
     Ok(())
 }
 
-fn assert_requester_error(
+fn assert_request_denied_error(
     sp: &ServiceProvider,
     idp_descriptor: &IdpDescriptor,
     started: &Started<AuthnRequest>,
@@ -452,10 +459,10 @@ fn assert_requester_error(
         validation(),
     ) {
         Err(SamlError::StatusNotSuccess { status, .. }) => {
-            assert_eq!(status, Status::requester());
+            assert_eq!(status, request_denied());
             Ok(())
         }
-        other => Err(format!("expected a correlated requester error, got {other:?}").into()),
+        other => Err(format!("expected a correlated request-denied error, got {other:?}").into()),
     }
 }
 
@@ -494,7 +501,7 @@ fn idp_requiring_signed_requests_returns_refusal_data_for_an_unsigned_request(
         };
         assert_eq!(refusal.reason(), AuthnRequestRefusalReason::Unsigned);
         let response = strict.respond_sso_refusal(&sp_descriptor, &refusal, RespondSso::post())?;
-        assert_requester_error(
+        assert_request_denied_error(
             &unsigned_sp,
             &idp_descriptor,
             started,
@@ -532,7 +539,7 @@ fn idp_returns_refusal_data_for_a_request_outside_its_age_window(
         &refusal,
         RespondSso::post().relay_state(RelayState::try_new("idp-chosen")?),
     )?;
-    assert_requester_error(
+    assert_request_denied_error(
         &unsigned_sp,
         &idp_descriptor,
         &started,
@@ -681,13 +688,15 @@ fn unsigned_request_refusal_reaches_an_artifact_acs() -> Result<(), Box<dyn std:
             status_message,
             ..
         }) => {
-            assert_eq!(status, Status::requester());
+            assert_eq!(status, request_denied());
             assert_eq!(
                 status_message.as_ref().map(StatusMessage::as_str),
                 Some(diagnostic)
             );
         }
-        other => return Err(format!("expected a verified requester error, got {other:?}").into()),
+        other => {
+            return Err(format!("expected a verified request-denied error, got {other:?}").into())
+        }
     }
     Ok(())
 }

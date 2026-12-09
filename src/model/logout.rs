@@ -131,7 +131,7 @@ impl RefusedLogoutRequest {
             relay_state: relay_state.cloned(),
             binding,
             reason: LogoutRequestRefusalReason::Expired,
-            status: Status::requester(),
+            status: Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
             error: None,
         }
     }
@@ -220,7 +220,7 @@ pub enum LogoutRequestRefusalReason {
     /// [`RefusedLogoutRequest::signature_error`] says why.
     RequestDenied,
     /// The request arrived at or after its `NotOnOrAfter`, after the
-    /// clock-skew allowance. The status is `Requester`.
+    /// clock-skew allowance. The status is `Requester` with `RequestDenied`.
     Expired,
 }
 
