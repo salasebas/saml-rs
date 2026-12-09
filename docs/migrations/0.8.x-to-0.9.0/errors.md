@@ -410,13 +410,14 @@ A document in which two elements share an identifier value that
 `PotentialWrappingAttack` does not cover, such as an `id` attribute, also
 returns `XmlSignature` now, on every path. It returned `Crypto` before.
 
-A configured certificate that cannot be loaded, or whose key the
-`XmlSignatureProfile` refuses, still returns `SamlError::Crypto`. So does an
-RSA certificate shorter than 2048 bits under `AllowWeakAlgorithms` on a build
-that cannot verify with it, which is every build except RustCrypto with
-`crypto-legacy-algorithms`. SSO responses and logout messages returned
-`XmlSignature` for that certificate in 0.8, so the certificate now fails as a
-configuration error on every path. Every case still rejects the message.
+When no configured certificate can be used, because each fails to load or
+the `XmlSignatureProfile` refuses its key, the error is still
+`SamlError::Crypto`. An RSA certificate shorter than 2048 bits under
+`AllowWeakAlgorithms` is now refused the same way on a build that cannot
+verify with it, which is every build except RustCrypto with
+`crypto-legacy-algorithms`. When it was the only certificate, SSO responses
+and logout messages returned `XmlSignature` for it in 0.8. Every case still
+rejects the message.
 
 If your code matched `Crypto` to report a peer whose key or algorithm does
 not fit, match the verification reasons instead:
