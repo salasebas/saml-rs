@@ -391,7 +391,10 @@ impl Metadata {
     /// The list includes the issuer certificates of a chain. The crate
     /// verifies signatures and encrypts with one key from each `ds:X509Data`:
     /// the key of its sole certificate, or of the certificate in which the
-    /// chain of its certificates ends.
+    /// chain of its certificates ends. `raw::flow`, `crypto::verify_signature`,
+    /// and `crypto::encrypt_assertion` trust or encrypt for every certificate
+    /// they are given, so pass them only that end-entity certificate of each
+    /// `ds:X509Data`.
     pub fn x509_certificates(&self, use_: CertUse) -> Vec<String> {
         self.key_certificates.for_use(use_).to_vec()
     }
