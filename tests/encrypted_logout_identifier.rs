@@ -20,14 +20,14 @@ use saml_rs::crypto::{
 };
 use saml_rs::raw::Binding;
 use saml_rs::{
-    AcsEndpoint, AuthnRequest, BrowserInput, CertificatePem, Credentials, DecryptionCredential,
-    EntityId, FormField, IdentifierEncryptionPolicy, IdpConfig, IdpDescriptor, IdpValidationPolicy,
-    InMemoryReplayCache, LogoutBinding, LogoutPolicy, LogoutRequest, LogoutResponse, LogoutSigning,
-    LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat, Outbound, OutstandingLogout,
-    PrivateKeyPem, Received, ReplayPolicy, RespondSlo, RespondSso, Saml, SamlError,
-    SamlValidationContext, SessionIndex, SloEndpoint, SpConfig, SpDescriptor, SpValidationPolicy,
-    SsoEndpoint, SsoResponse, StartSlo, StartSso, Status, Subject, SubordinateStatusCode,
-    XmlEncryptionPolicy, XmlPolicy,
+    AcsEndpoint, AuthnRequest, BrowserInput, CbcDecryptionPolicy, CertificatePem, Credentials,
+    DecryptionCredential, EntityId, FormField, IdentifierEncryptionPolicy, IdpConfig,
+    IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, LogoutBinding, LogoutPolicy,
+    LogoutRequest, LogoutResponse, LogoutSigning, LogoutSubject, MetadataTrustPolicy, NameId,
+    NameIdFormat, Outbound, OutstandingLogout, PrivateKeyPem, Received, ReplayPolicy, RespondSlo,
+    RespondSso, Saml, SamlError, SamlValidationContext, SessionIndex, SloEndpoint, SpConfig,
+    SpDescriptor, SpValidationPolicy, SsoEndpoint, SsoResponse, StartSlo, StartSso, Status,
+    Subject, SubordinateStatusCode, XmlEncryptionPolicy, XmlPolicy,
 };
 use url::Url;
 
@@ -818,6 +818,29 @@ fn identity_provider_answers_an_encrypted_id_without_a_readable_name_id_like_one
             .map_err(|error| format!("{plaintext}: {error}"))?;
         assert_eq!(name_id, None, "{plaintext}");
     }
+    Ok(())
+}
+
+#[test]
+fn identity_provider_that_refuses_cbc_answers_a_cbc_encrypted_id_without_a_name_id(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut refuse_cbc = XmlEncryptionPolicy::default();
+    refuse_cbc.cbc_decryption = CbcDecryptionPolicy::Reject;
+    let parties = parties_with(
+        sp_with(LogoutPolicy::recommended(), XmlEncryptionPolicy::default())?,
+        idp_with(LogoutPolicy::recommended(), refuse_cbc)?,
+    )?;
+    let identifier = |algorithm| -> Result<String, Box<dyn std::error::Error>> {
+        Ok(format!(
+            "<saml:EncryptedID>{}</saml:EncryptedID>",
+            encrypted_data(algorithm, &principal_name_id())?
+        ))
+    };
+    assert_eq!(received_name_id(&parties, &identifier(AES256_CBC)?)?, None);
+    assert_eq!(
+        received_name_id(&parties, &identifier(AES128_GCM)?)?,
+        Some(principal())
+    );
     Ok(())
 }
 

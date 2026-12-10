@@ -106,6 +106,7 @@ fn decrypt(xml: &str, child: EncryptedChild, setting: &EntitySetting) -> Result<
         &keys,
         AssertionDecryptionOptions {
             allow_rsa15_key_transport_decryption: setting.allow_rsa15_key_transport_decryption,
+            allow_cbc_decryption: setting.allow_cbc_decryption,
             max_decryption_work: setting.max_decryption_work,
         },
         setting.xml_limits,

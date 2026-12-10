@@ -28,8 +28,9 @@ pub use metadata_trust::MetadataTrustPolicy;
 pub use policies::{
     AlgorithmPolicy, AssertionEncryptionPolicy, AssertionSignaturePolicy,
     AttributeEncryptionPolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
-    AuthnRequestValidationPolicy, IdentifierEncryptionPolicy, IdpValidationPolicy, LogoutPolicy,
-    LogoutSignaturePolicy, NameIdCreationPolicy, ResponseSignaturePolicy, SpValidationPolicy,
-    TemplatePolicy, XmlEncryptionPolicy, XmlPolicy, XmlSignatureProfile,
+    AuthnRequestValidationPolicy, CbcDecryptionPolicy, IdentifierEncryptionPolicy,
+    IdpValidationPolicy, LogoutPolicy, LogoutSignaturePolicy, NameIdCreationPolicy,
+    ResponseSignaturePolicy, SpValidationPolicy, TemplatePolicy, XmlEncryptionPolicy, XmlPolicy,
+    XmlSignatureProfile,
 };
 pub(crate) use policies::{AssertionElementEncryption, ReceivedEncryptedElements};

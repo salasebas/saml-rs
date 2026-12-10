@@ -724,6 +724,7 @@ impl IdentityProvider {
                 element_decrypt_key: None,
                 received_encrypted_elements: ReceivedEncryptedElements::DecryptSelected,
                 allow_rsa15_key_transport_decryption: false,
+                allow_cbc_decryption: self.setting.allow_cbc_decryption,
                 max_decryption_work: self.setting.max_decryption_work,
                 clock_drifts,
                 now,

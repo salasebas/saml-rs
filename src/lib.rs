@@ -437,14 +437,15 @@ pub use browser::{
 pub use config::{
     AlgorithmPolicy, ArtifactResolutionService, AssertionEncryptionPolicy,
     AssertionSignaturePolicy, AttributeEncryptionPolicy, AudienceValidationPolicy,
-    AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, CertificatePem, Credentials,
-    DataEncryptionAlgorithm, DecryptionCredential, DigestAlgorithm, EntityId, HmacSecret,
-    IdentifierEncryptionPolicy, IdpConfig, IdpConfigBuilder, IdpDescriptor, IdpMetadataConfig,
-    IdpValidationPolicy, KeyEncryptionAlgorithm, LogoutPolicy, LogoutSignaturePolicy,
-    ManageNameIdService, MaskGenerationFunction, MetadataTrustPolicy, NameIdCreationPolicy,
-    NameIdFormat, Passphrase, PrivateKeyPem, ResponseSignaturePolicy, SignatureAlgorithm, SpConfig,
-    SpConfigBuilder, SpDescriptor, SpMetadataConfig, SpValidationPolicy, TemplatePolicy,
-    TransformAlgorithm, XmlEncryptionPolicy, XmlPolicy, XmlSignatureProfile,
+    AuthnRequestSigningPolicy, AuthnRequestValidationPolicy, CbcDecryptionPolicy, CertificatePem,
+    Credentials, DataEncryptionAlgorithm, DecryptionCredential, DigestAlgorithm, EntityId,
+    HmacSecret, IdentifierEncryptionPolicy, IdpConfig, IdpConfigBuilder, IdpDescriptor,
+    IdpMetadataConfig, IdpValidationPolicy, KeyEncryptionAlgorithm, LogoutPolicy,
+    LogoutSignaturePolicy, ManageNameIdService, MaskGenerationFunction, MetadataTrustPolicy,
+    NameIdCreationPolicy, NameIdFormat, Passphrase, PrivateKeyPem, ResponseSignaturePolicy,
+    SignatureAlgorithm, SpConfig, SpConfigBuilder, SpDescriptor, SpMetadataConfig,
+    SpValidationPolicy, TemplatePolicy, TransformAlgorithm, XmlEncryptionPolicy, XmlPolicy,
+    XmlSignatureProfile,
 };
 #[cfg(crypto)]
 pub use crypto::{

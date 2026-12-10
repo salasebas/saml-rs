@@ -16,8 +16,8 @@ use saml_rs::{
     TransformAlgorithm, XmlPolicy, XmlSignatureProfile,
 };
 use saml_rs::{
-    Attribute, AttributeValue, Attributes, DataEncryptionAlgorithm, DigestAlgorithm,
-    KeyEncryptionAlgorithm, MaskGenerationFunction, XmlEncryptionPolicy,
+    Attribute, AttributeValue, Attributes, CbcDecryptionPolicy, DataEncryptionAlgorithm,
+    DigestAlgorithm, KeyEncryptionAlgorithm, MaskGenerationFunction, XmlEncryptionPolicy,
 };
 #[cfg(feature = "crypto-rustcrypto")]
 use saml_rs::{HmacSecret, SignatureAlgorithm};
@@ -820,6 +820,44 @@ fn rsa15_key_transport_is_decrypted_only_when_selected() -> Result<(), Box<dyn s
         assert!(exchange
             .response_xml
             .contains(saml_rs::constants::key_encryption_algorithm::RSA_1_5));
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"))]
+#[test]
+fn cbc_data_encryption_is_refused_only_when_selected() -> Result<(), Box<dyn std::error::Error>> {
+    let gcm = AlgorithmPolicy {
+        data_encryption: DataEncryptionAlgorithm::Aes256Gcm,
+        ..AlgorithmPolicy::default()
+    };
+    for mut encryption in [
+        XmlEncryptionPolicy::encrypt_assertions(),
+        XmlEncryptionPolicy::encrypt_ids(),
+    ] {
+        encryption.cbc_decryption = CbcDecryptionPolicy::Reject;
+        let xml = XmlPolicy {
+            encryption,
+            ..XmlPolicy::default()
+        };
+        let cbc = peers(
+            rsa(AlgorithmPolicy::default()),
+            rsa(AlgorithmPolicy::default()),
+            xml,
+        )?;
+        let refused = signed_redirect_request_then_post_response(&cbc, RespondSso::post())
+            .err()
+            .ok_or("CBC accepted with CbcDecryptionPolicy::Reject")?;
+        assert!(
+            matches!(
+                refused.downcast_ref::<SamlError>(),
+                Some(SamlError::Unsupported(message)) if message.contains("CBC")
+            ),
+            "{refused:?}"
+        );
+
+        let gcm = peers(rsa(AlgorithmPolicy::default()), rsa(gcm.clone()), xml)?;
+        signed_redirect_request_then_post_response(&gcm, RespondSso::post())?;
     }
     Ok(())
 }

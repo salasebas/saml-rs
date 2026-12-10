@@ -142,6 +142,10 @@ pub struct FlowOptions<'a> {
     /// `false`, decryption returns `SamlError::Unsupported` before any key is
     /// decrypted.
     pub allow_rsa15_key_transport_decryption: bool,
+    /// Decrypt an `<EncryptedData>` that uses a CBC data encryption
+    /// algorithm. When `false`, decryption returns `SamlError::Unsupported`
+    /// before any key is decrypted.
+    pub allow_cbc_decryption: bool,
     /// Maximum estimated decryption work per inbound message. Defaults to 16.
     /// See [`crate::config::XmlEncryptionPolicy::with_max_decryption_work`].
     pub max_decryption_work: usize,
@@ -177,6 +181,7 @@ impl<'a> Default for FlowOptions<'a> {
             element_decrypt_key: None,
             received_encrypted_elements: ReceivedEncryptedElements::default(),
             allow_rsa15_key_transport_decryption: false,
+            allow_cbc_decryption: true,
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
             clock_drifts: (0, 0),
             now: None,
@@ -510,6 +515,7 @@ fn verify_and_prepare(
     let decrypt_required = decrypt_key.is_some();
     let decrypt_options = AssertionDecryptionOptions {
         allow_rsa15_key_transport_decryption: opts.allow_rsa15_key_transport_decryption,
+        allow_cbc_decryption: opts.allow_cbc_decryption,
         max_decryption_work: opts.max_decryption_work,
     };
     let load_keys = || {

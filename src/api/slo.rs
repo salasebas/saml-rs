@@ -94,6 +94,9 @@ impl Saml<Sp> {
     /// checks and the XML limits, or when neither a verified signature nor an
     /// authenticated SOAP channel covers it. Answer a request without a
     /// `NameID` with the status you give a `NameID` that names no session.
+    /// When every peer encrypts with AES-GCM,
+    /// [`CbcDecryptionPolicy::Reject`](crate::CbcDecryptionPolicy::Reject)
+    /// refuses CBC ciphertext before it is decrypted.
     pub fn receive_slo(
         &self,
         idp: &IdpDescriptor,

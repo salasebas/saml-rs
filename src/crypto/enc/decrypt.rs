@@ -17,6 +17,7 @@ use bergshamra::keys::Key;
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind, NodeSet};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
+const CBC_DECRYPTION_DISABLED: &str = "XML-Enc CBC data encryption is refused before decryption because CbcDecryptionPolicy::Reject is selected";
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
 
 /// Options for XML-Enc assertion decryption.
@@ -32,6 +33,14 @@ pub struct AssertionDecryptionOptions {
     /// attack. Set it only for a peer that cannot send RSA-OAEP. It also
     /// needs `crypto-legacy-algorithms`.
     pub allow_rsa15_key_transport_decryption: bool,
+    /// Decrypt an `<EncryptedData>` that uses a CBC data encryption
+    /// algorithm.
+    ///
+    /// When this is `false`, an encrypted element whose XML names
+    /// `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, or `tripledes-cbc` in an
+    /// `<EncryptionMethod>` is refused with [`SamlError::Unsupported`] before
+    /// any key is decrypted. See [`crate::CbcDecryptionPolicy::Reject`].
+    pub allow_cbc_decryption: bool,
     /// Maximum estimated decryption work per message, including revealed
     /// encrypted content. Zero refuses encrypted input. See
     /// [`crate::config::XmlEncryptionPolicy::with_max_decryption_work`].
@@ -42,21 +51,32 @@ impl Default for AssertionDecryptionOptions {
     fn default() -> Self {
         Self {
             allow_rsa15_key_transport_decryption: false,
+            allow_cbc_decryption: true,
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
         }
     }
 }
 
 /// Decrypt the `<EncryptedData>` in `xml` with the first of `enc_keys` that
-/// decrypts it, after refusing an unselected RSA-v1.5 `<EncryptionMethod>`
-/// anywhere in `xml`. When none does, the error is the first key's.
+/// decrypts it, after refusing an unselected RSA-v1.5 or CBC
+/// `<EncryptionMethod>` anywhere in `xml`. When none does, the error is the
+/// first key's.
 fn decrypt_with_keys(
     xml: &str,
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
 ) -> Result<String, SamlError> {
-    if !options.allow_rsa15_key_transport_decryption && names_rsa15_key_transport(xml)? {
+    if !options.allow_rsa15_key_transport_decryption
+        && names_algorithm(xml, |algorithm| {
+            algorithm == key_encryption_algorithm::RSA_1_5
+        })?
+    {
         return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
+    }
+    if !options.allow_cbc_decryption
+        && names_algorithm(xml, crate::constants::is_xml_encryption_cbc_algorithm)?
+    {
+        return Err(SamlError::Unsupported(CBC_DECRYPTION_DISABLED.into()));
     }
     let mut first_error = None;
     for enc_key in enc_keys {
@@ -78,9 +98,9 @@ fn decrypt_with_keys(
 }
 
 /// Whether an `<xenc:EncryptionMethod>` of `xml` has an `Algorithm` attribute
-/// naming RSA-v1.5. `bergshamra` parses the same text with `uppsala` and reads
+/// that `matches`. `bergshamra` parses the same text with `uppsala` and reads
 /// `Algorithm` by local name, so every such attribute is checked.
-fn names_rsa15_key_transport(xml: &str) -> Result<bool, SamlError> {
+fn names_algorithm(xml: &str, matches: impl Fn(&str) -> bool) -> Result<bool, SamlError> {
     let document = uppsala::parse(xml).map_err(crypto_err)?;
     Ok(document
         .descendants(document.root())
@@ -89,8 +109,7 @@ fn names_rsa15_key_transport(xml: &str) -> Result<bool, SamlError> {
             document.element(node).is_some_and(|element| {
                 element.matches_name_ns(ENC, "EncryptionMethod")
                     && element.attributes.iter().any(|attribute| {
-                        attribute.name.local_name == "Algorithm"
-                            && attribute.value == key_encryption_algorithm::RSA_1_5
+                        attribute.name.local_name == "Algorithm" && matches(&attribute.value)
                     })
             })
         }))

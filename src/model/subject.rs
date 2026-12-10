@@ -395,7 +395,8 @@ pub enum RequestedSubjectIdentifier {
     /// AES-GCM, or the ciphertext does not decrypt to one `<NameID>` whose
     /// value has a character other than XML whitespace and that passes the
     /// protocol profile and the XML limits, for example under an RSA-v1.5 key
-    /// transport that is not selected. A
+    /// transport that is not selected or a CBC data encryption that
+    /// [`crate::CbcDecryptionPolicy::Reject`] refuses. A
     /// decrypted one is [`Self::NameId`]. A decryption key that does not
     /// load is an error of `receive_sso` instead.
     EncryptedId,
