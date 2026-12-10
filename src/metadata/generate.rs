@@ -82,7 +82,9 @@ pub struct SpMetadataInput {
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
     /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
-    /// refuses a value made from a [`crate::NameId`].
+    /// refuses a value made from a [`crate::NameId`], and `subject-id:req`
+    /// attributes that do not state one requirement in the form that
+    /// [`crate::SubjectIdRequirement`] converts to.
     pub entity_attributes: Vec<Attribute>,
 }
 
@@ -120,7 +122,9 @@ pub struct IdpMetadataInput {
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
     /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
-    /// refuses a value made from a [`crate::NameId`].
+    /// refuses a value made from a [`crate::NameId`], and `subject-id:req`
+    /// attributes that do not state one requirement in the form that
+    /// [`crate::SubjectIdRequirement`] converts to.
     pub entity_attributes: Vec<Attribute>,
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// Use lowercase letters in literal scopes (`regexp: false`).
@@ -337,7 +341,11 @@ fn bool_str(value: bool) -> &'static str {
 /// value has no non-whitespace character, whose `NameFormat` is not an absolute URI
 /// reference, whose [`crate::AttributeNameFormat::Basic`] name is not an XML
 /// name, whose [`crate::AttributeNameFormat::Uri`] name is not an absolute URI
-/// reference, or whose text XML cannot carry.
+/// reference, or whose text XML cannot carry. Also returns
+/// [`SamlError::Invalid`] for a `subject-id:req` entity attribute with the
+/// `unspecified` or no `NameFormat`, without exactly one value, or with a
+/// value outside the four of [`crate::SubjectIdRequirement`], and for two
+/// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for an empty certificate and
 /// [`SamlError::Base64`] for malformed base64 in a certificate.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
@@ -398,7 +406,11 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// value has no non-whitespace character, whose `NameFormat` is not an absolute URI
 /// reference, whose [`crate::AttributeNameFormat::Basic`] name is not an XML
 /// name, whose [`crate::AttributeNameFormat::Uri`] name is not an absolute URI
-/// reference, or whose text XML cannot carry.
+/// reference, or whose text XML cannot carry. Also returns
+/// [`SamlError::Invalid`] for a `subject-id:req` entity attribute with the
+/// `unspecified` or no `NameFormat`, without exactly one value, or with a
+/// value outside the four of [`crate::SubjectIdRequirement`], and for two
+/// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for a scope with invalid XML text, a literal
 /// scope with uppercase ASCII letters, or an empty certificate.
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.

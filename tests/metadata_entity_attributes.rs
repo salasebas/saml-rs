@@ -493,3 +493,81 @@ fn generation_rejects_entity_attributes_it_cannot_write() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn generation_rejects_a_subject_id_requirement_the_profile_rules_out() -> TestResult {
+    for (case, attributes) in [
+        (
+            "two values",
+            vec![uri_attribute(
+                SUBJECT_ID_REQUIREMENT,
+                &["subject-id", "any"],
+            )],
+        ),
+        ("no value", vec![uri_attribute(SUBJECT_ID_REQUIREMENT, &[])]),
+        (
+            "unknown value",
+            vec![uri_attribute(SUBJECT_ID_REQUIREMENT, &["eppn"])],
+        ),
+        (
+            "different requirements",
+            vec![
+                Attribute::from(SubjectIdRequirement::SubjectId),
+                Attribute::from(SubjectIdRequirement::PairwiseId),
+            ],
+        ),
+        (
+            "no NameFormat",
+            vec![Attribute::new(
+                SUBJECT_ID_REQUIREMENT,
+                [AttributeValue::new("pairwise-id")],
+            )],
+        ),
+        (
+            "unspecified NameFormat",
+            vec![
+                Attribute::new(SUBJECT_ID_REQUIREMENT, [AttributeValue::new("pairwise-id")])
+                    .with_name_format(AttributeNameFormat::Unspecified),
+            ],
+        ),
+    ] {
+        let builder = SpConfig::builder(
+            EntityId::try_new(SP)?,
+            AcsEndpoint::post("https://sp.example.com/acs")?,
+        )
+        .entity_attributes(attributes)
+        .validation(sp_validation_without_crypto());
+        assert!(
+            matches!(
+                builder.build(),
+                Err(SamlError::Invalid(message)) if message.contains(SUBJECT_ID_REQUIREMENT)
+            ),
+            "{case}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn generation_accepts_a_repeated_requirement_and_the_name_in_another_format() -> TestResult {
+    let mut input = SpMetadataInput::default();
+    input.entity_id = SP.into();
+    input.assertion_consumer_services =
+        vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
+    input.entity_attributes = vec![
+        Attribute::from(SubjectIdRequirement::PairwiseId),
+        Attribute::from(SubjectIdRequirement::PairwiseId),
+        Attribute::new(SUBJECT_ID_REQUIREMENT, [AttributeValue::new("eppn")])
+            .with_name_format(AttributeNameFormat::Basic),
+    ];
+
+    let xml = generate_sp_metadata(&input)?;
+
+    assert_eq!(
+        Metadata::parse(&xml)?
+            .entity_attributes()?
+            .subject_id_requirement()?,
+        Some(SubjectIdRequirement::PairwiseId)
+    );
+    Ok(())
+}

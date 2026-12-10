@@ -233,7 +233,9 @@ impl SpConfigBuilder {
     ///
     /// Build one from a name in [`crate::constants::entity_attribute`] with
     /// [`crate::AttributeNameFormat::Uri`], or convert a
-    /// [`crate::SubjectIdRequirement`].
+    /// [`crate::SubjectIdRequirement`]. [`Self::build`] rejects a
+    /// `subject-id:req` attribute in any other form, and two that require
+    /// different identifiers.
     pub fn entity_attribute(mut self, attribute: crate::Attribute) -> Self {
         self.metadata.entity_attributes.push(attribute);
         self
@@ -573,7 +575,9 @@ impl IdpConfigBuilder {
     ///
     /// Build one from a name in [`crate::constants::entity_attribute`] with
     /// [`crate::AttributeNameFormat::Uri`], or convert a
-    /// [`crate::SubjectIdRequirement`].
+    /// [`crate::SubjectIdRequirement`]. [`Self::build`] rejects a
+    /// `subject-id:req` attribute in any other form, and two that require
+    /// different identifiers.
     pub fn entity_attribute(mut self, attribute: crate::Attribute) -> Self {
         self.metadata.entity_attributes.push(attribute);
         self

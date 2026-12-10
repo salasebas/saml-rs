@@ -165,7 +165,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Write that `Extensions` after any `ds:Signature` and before the role descriptors | Mandatory | Metadata §2.3.2, `EntityDescriptorType` | Always |
 | Write them in the entity's `Extensions`, not in the SP role's `Extensions` that saml2int SDP-SP39 uses | Optional | MDAttr §2.3, Subject Identifier §3.5.1 | Always |
 | Reject a generated `NameFormat` that is not an absolute URI reference, a `basic` name that is not an XML name, a `uri` name that is not an absolute URI reference, a `Name`, `FriendlyName`, or nonempty value with no non-whitespace character, or text XML cannot carry | Mandatory | Core §1.3.1, §1.3.2, §8.2.2, §8.2.3 | Always |
-| Publish `subject-id:req` with exactly one value: `subject-id`, `pairwise-id`, `none`, or `any`, with the URI `NameFormat` and no `xsi:type` | Mandatory | Subject Identifier §3.5.1, §4.2 | `Attribute::from(SubjectIdRequirement)` |
+| Publish `subject-id:req` with the URI `NameFormat`, no `xsi:type`, and exactly one value: `subject-id`, `pairwise-id`, `none`, or `any`, as `Attribute::from(SubjectIdRequirement)` builds it. Refuse that name with the `unspecified` or no `NameFormat`, or with another value count or value | Mandatory | Subject Identifier §3.5.1, §4.2 | Always |
 
 #### IdP scope declarations
 
@@ -331,6 +331,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
 | Reject an entity attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Core §2.7.3.1.1 | Always |
+| Refuse two `subject-id:req` attributes that require different identifiers | The profile sets no rule for a second attribute, but no one requirement can be chosen from them, and `EntityAttributes::subject_id_requirement` refuses them. | Subject Identifier §3.5.1 | Always |
 
 <a id="metadata-trust"></a>
 
