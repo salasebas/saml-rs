@@ -245,6 +245,14 @@ impl SsoSession {
     /// An `<Attribute>` without `NameFormat` has the same identity as one with
     /// the `unspecified` format. The attribute reports the `NameFormat` of its
     /// first element.
+    ///
+    /// A value's [`AttributeValue::as_str`] is the direct text of its
+    /// `<AttributeValue>`. When the value holds only a SAML `<NameID>`,
+    /// [`AttributeValue::name_id`] also returns that `NameID` with its `Format`
+    /// and qualifiers. Other child elements are not read.
+    ///
+    /// [`AttributeValue::as_str`]: crate::AttributeValue::as_str
+    /// [`AttributeValue::name_id`]: crate::AttributeValue::name_id
     pub fn attributes(&self) -> &Attributes {
         &self.attributes
     }
@@ -563,7 +571,7 @@ impl SsoSession {
             name_id,
             subject_confirmations_from_extract(&raw_flow.extract),
         );
-        let attributes = attributes_from_extract(&raw_flow.extract)?;
+        let attributes = attributes_from_extract(&raw_flow.extract, &raw_flow.saml_content)?;
         let authn_sessions =
             authn_sessions_from_extract(&raw_flow.extract, &raw_flow.saml_content)?;
         let audience = entity_ids_from_value(raw_flow.extract.get("audience"))?;

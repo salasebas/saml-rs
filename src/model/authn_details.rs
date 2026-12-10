@@ -101,15 +101,9 @@ pub(super) fn attach_statement_details(
     use crate::xml::protocol_element::parse_saml_with_limits;
 
     let document = parse_saml_with_limits(xml, XmlLimits::unbounded())?;
-    let assertion_id = extract.get_str("assertion.id");
-    let assertion = std::iter::once(&document)
-        .chain(document.children.iter())
-        .find(|element| {
-            element.is(namespace::ASSERTION, "Assertion") && element.attr("ID") == assertion_id
-        })
-        .ok_or_else(|| {
-            SamlError::Invalid("extracted AuthnStatement has no matching assertion".into())
-        })?;
+    let assertion = selected_assertion(&document, extract).ok_or_else(|| {
+        SamlError::Invalid("extracted AuthnStatement has no matching assertion".into())
+    })?;
     let statements: Vec<_> = assertion
         .children
         .iter()
@@ -134,4 +128,16 @@ pub(super) fn attach_statement_details(
             session
         })
         .collect())
+}
+
+pub(super) fn selected_assertion<'d>(
+    document: &'d SamlElement,
+    extract: &crate::util::Value,
+) -> Option<&'d SamlElement> {
+    let assertion_id = extract.get_str("assertion.id");
+    std::iter::once(document)
+        .chain(document.children.iter())
+        .find(|element| {
+            element.is(namespace::ASSERTION, "Assertion") && element.attr("ID") == assertion_id
+        })
 }

@@ -43,6 +43,7 @@ const URI: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
 const BASIC: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:basic";
 const DEPLOYMENT_FORMAT: &str = "https://example.com/attribute-name-format";
 const MAIL_OID: &str = "urn:oid:0.9.2342.19200300.100.1.3";
+const TARGETED_ID_OID: &str = "urn:oid:1.3.6.1.4.1.5923.1.1.1.10";
 
 fn validation() -> SamlValidationContext<'static> {
     SamlValidationContext::new(SystemTime::now(), ReplayPolicy::DisabledForCompatibility)
@@ -460,6 +461,36 @@ fn accept_peer_attributes(
             })
             .collect(),
     };
+    accept_peer_template(
+        template,
+        attributes
+            .iter()
+            .enumerate()
+            .map(|(index, (_, _, value))| (format!("value{index}"), (*value).to_string()))
+            .collect(),
+    )
+}
+
+/// A peer identity provider whose assertion carries `attribute_statement`
+/// as written.
+fn accept_peer_attribute_statement(
+    attribute_statement: &str,
+) -> Result<SsoSession, Box<dyn std::error::Error>> {
+    let template = LoginResponseTemplate {
+        context: Some(LOGIN_RESPONSE_TEMPLATE.replacen(
+            "{AttributeStatement}",
+            attribute_statement,
+            1,
+        )),
+        attributes: Vec::new(),
+    };
+    accept_peer_template(template, Vec::new())
+}
+
+fn accept_peer_template(
+    template: LoginResponseTemplate,
+    user_attributes: Vec<(String, String)>,
+) -> Result<SsoSession, Box<dyn std::error::Error>> {
     let sp = sp()?;
     let idp = idp_with(TemplatePolicy {
         login_response_template: Some(template),
@@ -469,11 +500,7 @@ fn accept_peer_attributes(
     let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
     let user = User {
         name_id: "alice@example.com".to_string(),
-        attributes: attributes
-            .iter()
-            .enumerate()
-            .map(|(index, (_, _, value))| (format!("value{index}"), (*value).to_string()))
-            .collect(),
+        attributes: user_attributes,
         session_index: None,
     };
     let context = idp.raw_identity_provider().create_login_response(
@@ -539,6 +566,43 @@ fn service_provider_reports_the_name_format_of_each_peer_attribute(
             ),
         ]
     );
+    Ok(())
+}
+
+/// `eduPersonTargetedID` in its SAML 2.0 form: a persistent `<saml:NameID>`
+/// as the content of the `<saml:AttributeValue>`.
+fn accept_targeted_id(value: &str) -> Result<SsoSession, Box<dyn std::error::Error>> {
+    accept_peer_attribute_statement(&format!(
+        "<saml:AttributeStatement><saml:Attribute Name=\"{TARGETED_ID_OID}\" NameFormat=\"{URI}\">\
+         <saml:AttributeValue>\n  <saml:NameID Format=\"{PERSISTENT}\" NameQualifier=\"{IDP_ENTITY_ID}\" \
+         SPNameQualifier=\"{SP_ENTITY_ID}\">{value}</saml:NameID>\n</saml:AttributeValue>\
+         </saml:Attribute></saml:AttributeStatement>"
+    ))
+}
+
+#[test]
+fn service_provider_reads_the_name_id_in_an_attribute_value(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let alice = accept_targeted_id("alice-at-sp")?;
+    let bob = accept_targeted_id("bob-at-sp")?;
+    let alice_id = attribute(&alice, TARGETED_ID_OID)?;
+    let bob_id = attribute(&bob, TARGETED_ID_OID)?;
+
+    let targeted_id = |value: &str| {
+        NameId::with_qualifiers(
+            value,
+            Some(NameIdFormat::Persistent),
+            Some(IDP_ENTITY_ID.to_string()),
+            Some(SP_ENTITY_ID.to_string()),
+            None,
+        )
+    };
+    let [alice_value] = alice_id.values() else {
+        return Err("eduPersonTargetedID must have one value".into());
+    };
+    assert_eq!(alice_value.name_id(), Some(&targeted_id("alice-at-sp")));
+    assert_eq!(alice_value.as_str(), "\n  \n");
+    assert_ne!(alice_id, bob_id);
     Ok(())
 }
 

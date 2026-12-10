@@ -1,18 +1,43 @@
+use super::subject::NameId;
 use crate::constants::attribute_name_format;
 
-/// A single SAML attribute value.
+/// A single SAML attribute value: its text, and the `<saml:NameID>` it holds,
+/// if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttributeValue(String);
+pub struct AttributeValue {
+    text: String,
+    name_id: Option<NameId>,
+}
 
 impl AttributeValue {
-    /// Wrap an attribute value.
+    /// Wrap a text attribute value.
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self {
+            text: value.into(),
+            name_id: None,
+        }
     }
 
-    /// Borrow the attribute value.
+    pub(crate) fn received(text: String, name_id: Option<NameId>) -> Self {
+        Self { text, name_id }
+    }
+
+    /// Borrow the direct text of the value. A value that holds a
+    /// `<saml:NameID>` has only XML whitespace or nothing here; read it with
+    /// [`Self::name_id`].
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
+    }
+
+    /// The `<saml:NameID>` that is the content of a received value, or `None`.
+    /// Compare the whole [`NameId`], `Format` and qualifiers included, to
+    /// identify the principal.
+    ///
+    /// [`crate::SsoSession::attributes`] sets it when an `<AttributeValue>`
+    /// holds exactly one `<saml:NameID>` with no child elements and only XML
+    /// whitespace beside it. A value made with [`Self::new`] has none.
+    pub fn name_id(&self) -> Option<&NameId> {
+        self.name_id.as_ref()
     }
 }
 

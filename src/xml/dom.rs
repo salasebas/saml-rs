@@ -405,7 +405,7 @@ fn is_xml_whitespace_char(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\r' | '\n')
 }
 
-fn is_xml_whitespace(text: &str) -> bool {
+pub(crate) fn is_xml_whitespace(text: &str) -> bool {
     text.chars().all(is_xml_whitespace_char)
 }
 
