@@ -599,7 +599,7 @@ mod tests {
     fn soap_header_entry_namespaces_total_at_most_the_input_limit() -> Result<(), SamlError> {
         let envelope = |entries: usize| {
             format!(
-                r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header xmlns:n="urn:{}">{}</soap:Header><soap:Body><samlp:ArtifactResolve xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/></soap:Body></soap:Envelope>"#,
+                r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header xmlns:n="urn:{}" n:a="1">{}</soap:Header><soap:Body><samlp:ArtifactResolve xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/></soap:Body></soap:Envelope>"#,
                 "n".repeat(8_188),
                 "<n:h/>".repeat(entries)
             )

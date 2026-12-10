@@ -22,7 +22,7 @@ fn metadata_import_bounds_the_namespace_names_a_document_makes_the_reader_copy(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let long = "a".repeat(2_000);
     let uses = DEFAULT_XML_MAX_BYTES / (long.len() + "urn:x:A".len()) + 1;
-    let extensions = "<n:e/>".repeat(uses);
+    let extensions = format!("<n:w>{}</n:w>", "<n:e/>".repeat(uses));
     let half = "b".repeat(DEFAULT_XML_MAX_ATTRIBUTE_VALUE_BYTES / 2);
 
     import(&idp_metadata(
@@ -54,5 +54,31 @@ fn metadata_import_bounds_the_namespace_names_a_document_makes_the_reader_copy(
             result.map(drop)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn metadata_import_bounds_the_declarations_exclusive_canonicalization_writes_again(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let name = format!("urn:x:{}", "a".repeat(2_048 - "n".len() - "urn:x:".len()));
+    let declaration = format!(r#"xmlns:n="{name}""#);
+    let uses = DEFAULT_XML_MAX_BYTES / ("n".len() + name.len());
+    assert_eq!(uses * ("n".len() + name.len()), DEFAULT_XML_MAX_BYTES);
+    let element = r#"<n:e n:a="1"/>"#;
+
+    import(&idp_metadata(&declaration, &element.repeat(uses)))?;
+    import(&idp_metadata(
+        &declaration,
+        &format!("<n:w>{}</n:w>", element.repeat(uses + 1)),
+    ))?;
+    let result = import(&idp_metadata(&declaration, &element.repeat(uses + 1)));
+    let expected = format!(
+        "ERR_XML_LIMIT_EXCEEDED: max XML namespace redeclaration bytes exceeded ({DEFAULT_XML_MAX_BYTES})"
+    );
+    assert!(
+        matches!(&result, Err(SamlError::Invalid(message)) if *message == expected),
+        "expected Invalid({expected:?}), got {:?}",
+        result.map(drop)
+    );
     Ok(())
 }

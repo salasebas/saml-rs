@@ -47,6 +47,12 @@ pub struct XmlLimits {
     /// attribute name in its namespace, and, while it is the default
     /// namespace, once for each element in its scope that declares a
     /// namespace.
+    ///
+    /// It also counts the prefix and namespace name of a binding once for
+    /// each element that uses the binding in its name or in an attribute
+    /// name, when an ancestor declares it and the element's parent does not
+    /// use it. Exclusive canonicalization writes the declaration again on each
+    /// such element.
     pub max_bytes: usize,
     /// Maximum nested element depth.
     pub max_depth: usize,

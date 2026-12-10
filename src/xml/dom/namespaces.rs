@@ -26,6 +26,12 @@ pub(crate) type NamespaceName = Arc<str>;
 /// scope that declares a namespace. The parser of the signature verifier
 /// keeps a decoded or normalized copy of such a name in each of those places,
 /// when it reads the document or a canonical form of part of it.
+///
+/// A binding that an element uses in its name or in an attribute name, that
+/// is declared on an ancestor, and that the element's parent does not use,
+/// counts its prefix and namespace name against [`XmlLimits::max_bytes`] once
+/// for that element. Exclusive canonicalization writes the declaration again
+/// on each such element.
 pub(crate) struct Scopes {
     names: HashSet<NamespaceName>,
     xml: NamespaceName,
@@ -37,6 +43,15 @@ pub(crate) struct Scopes {
     max_name_bytes: usize,
     decoded_bytes: usize,
     max_decoded_bytes: usize,
+    uses: Vec<Use>,
+    redeclared_bytes: usize,
+}
+
+/// A declaration, by its index among the declarations in scope, that the open
+/// element at `depth` uses.
+struct Use {
+    depth: usize,
+    declaration: usize,
 }
 
 struct Declaration {
@@ -62,6 +77,8 @@ impl Scopes {
             max_name_bytes: limits.max_attribute_value_bytes,
             decoded_bytes: 0,
             max_decoded_bytes: limits.max_bytes,
+            uses: Vec::new(),
+            redeclared_bytes: 0,
         }
     }
 
@@ -73,6 +90,13 @@ impl Scopes {
 
     /// Close the scope of the innermost open element.
     pub(crate) fn end(&mut self) {
+        while self
+            .uses
+            .last()
+            .is_some_and(|used| used.depth == self.depth)
+        {
+            self.uses.pop();
+        }
         while self
             .declarations
             .last()
@@ -144,7 +168,11 @@ impl Scopes {
     }
 
     fn resolve(&mut self, prefix: Option<&str>) -> Result<Option<NamespaceName>, SamlError> {
-        let bound = match (self.innermost(prefix), prefix) {
+        let innermost = self.innermost(prefix);
+        if let Some(index) = innermost {
+            self.count_use(index)?;
+        }
+        let bound = match (innermost.map(|index| &self.declarations[index]), prefix) {
             (Some(declaration), _) => declaration
                 .name
                 .as_ref()
@@ -162,16 +190,49 @@ impl Scopes {
         Ok(Some(name))
     }
 
-    fn innermost(&self, prefix: Option<&str>) -> Option<&Declaration> {
+    fn count_use(&mut self, declaration: usize) -> Result<(), SamlError> {
+        let depth = self.depth;
+        let used_at = |at: usize| {
+            self.uses
+                .iter()
+                .rev()
+                .take_while(|used| used.depth >= at)
+                .any(|used| used.depth == at && used.declaration == declaration)
+        };
+        if used_at(depth) {
+            return Ok(());
+        }
+        let used_by_parent = used_at(depth.saturating_sub(1));
+        self.uses.push(Use { depth, declaration });
+        let declared = &self.declarations[declaration];
+        if used_by_parent || declared.depth == depth {
+            return Ok(());
+        }
+        self.redeclared_bytes = self
+            .redeclared_bytes
+            .checked_add(declared.bytes)
+            .filter(|&total| total <= self.max_decoded_bytes)
+            .ok_or_else(|| {
+                limit_exceeded(
+                    "max XML namespace redeclaration bytes",
+                    self.max_decoded_bytes,
+                )
+            })?;
+        Ok(())
+    }
+
+    /// The index of the declaration that binds `prefix` in the innermost
+    /// open scope.
+    fn innermost(&self, prefix: Option<&str>) -> Option<usize> {
         self.declarations
             .iter()
-            .rev()
-            .find(|declaration| declaration.prefix.as_deref() == prefix)
+            .rposition(|declaration| declaration.prefix.as_deref() == prefix)
     }
 
     fn count_default_name(&mut self) -> Result<(), SamlError> {
         let decoded = self
             .innermost(None)
+            .map(|index| &self.declarations[index])
             .filter(|declaration| declaration.copied_per_use)
             .and_then(|declaration| declaration.name.as_ref())
             .map_or(0, |name| name.len());
