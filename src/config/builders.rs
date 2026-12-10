@@ -233,9 +233,7 @@ impl SpConfigBuilder {
     ///
     /// Build one from a name in [`crate::constants::entity_attribute`] with
     /// [`crate::AttributeNameFormat::Uri`], or convert a
-    /// [`crate::SubjectIdRequirement`]. [`Self::build`] rejects a
-    /// `subject-id:req` attribute in any other form, and two that require
-    /// different identifiers.
+    /// [`crate::SubjectIdRequirement`].
     pub fn entity_attribute(mut self, attribute: crate::Attribute) -> Self {
         self.metadata.entity_attributes.push(attribute);
         self
@@ -320,6 +318,8 @@ impl SpConfigBuilder {
     ///   ([`SamlError::Unsupported`]);
     /// - a tag prefix or the signature prefix is not an XML NCName or begins
     ///   with `xml` in any case, or the two tag prefixes are equal;
+    /// - an invalid or conflicting `subject-id:req` requirement fails
+    ///   [metadata generation](crate::metadata::generate_sp_metadata) ([`SamlError::Invalid`]);
     /// - generating SP metadata fails: a NameID format or an endpoint URL that
     ///   is not an absolute URI reference, such as a URL with `[` in its path,
     ///   two ACS endpoints with the same index, more ACS endpoints than
@@ -575,9 +575,7 @@ impl IdpConfigBuilder {
     ///
     /// Build one from a name in [`crate::constants::entity_attribute`] with
     /// [`crate::AttributeNameFormat::Uri`], or convert a
-    /// [`crate::SubjectIdRequirement`]. [`Self::build`] rejects a
-    /// `subject-id:req` attribute in any other form, and two that require
-    /// different identifiers.
+    /// [`crate::SubjectIdRequirement`].
     pub fn entity_attribute(mut self, attribute: crate::Attribute) -> Self {
         self.metadata.entity_attributes.push(attribute);
         self
@@ -695,6 +693,8 @@ impl IdpConfigBuilder {
     ///   ([`SamlError::Unsupported`]);
     /// - a tag prefix or the signature prefix is not an XML NCName or begins
     ///   with `xml` in any case, or the two tag prefixes are equal;
+    /// - an invalid or conflicting `subject-id:req` requirement fails
+    ///   [metadata generation](crate::metadata::generate_idp_metadata) ([`SamlError::Invalid`]);
     /// - generating IdP metadata fails: a NameID format or an endpoint URL
     ///   that is not an absolute URI reference, such as a URL with `[` in its
     ///   path, two artifact resolution endpoints with the same index, a

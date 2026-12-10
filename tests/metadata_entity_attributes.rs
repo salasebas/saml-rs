@@ -495,79 +495,79 @@ fn generation_rejects_entity_attributes_it_cannot_write() -> TestResult {
 }
 
 #[test]
-fn generation_rejects_a_subject_id_requirement_the_profile_rules_out() -> TestResult {
-    for (case, attributes) in [
+fn generation_rejects_invalid_or_conflicting_subject_id_requirements() -> TestResult {
+    let pairwise_id = || [AttributeValue::new("pairwise-id")];
+    for (check, attributes) in [
         (
-            "two values",
+            "must have exactly one value",
             vec![uri_attribute(
                 SUBJECT_ID_REQUIREMENT,
                 &["subject-id", "any"],
             )],
         ),
-        ("no value", vec![uri_attribute(SUBJECT_ID_REQUIREMENT, &[])]),
         (
-            "unknown value",
+            "must have exactly one value",
+            vec![uri_attribute(SUBJECT_ID_REQUIREMENT, &[])],
+        ),
+        (
+            "has unknown value `eppn`",
             vec![uri_attribute(SUBJECT_ID_REQUIREMENT, &["eppn"])],
         ),
         (
-            "different requirements",
+            "requires different subject identifiers",
             vec![
                 Attribute::from(SubjectIdRequirement::SubjectId),
                 Attribute::from(SubjectIdRequirement::PairwiseId),
             ],
         ),
         (
-            "no NameFormat",
-            vec![Attribute::new(
-                SUBJECT_ID_REQUIREMENT,
-                [AttributeValue::new("pairwise-id")],
-            )],
+            "must have the uri NameFormat",
+            vec![Attribute::new(SUBJECT_ID_REQUIREMENT, pairwise_id())],
         ),
         (
-            "unspecified NameFormat",
-            vec![
-                Attribute::new(SUBJECT_ID_REQUIREMENT, [AttributeValue::new("pairwise-id")])
-                    .with_name_format(AttributeNameFormat::Unspecified),
-            ],
+            "must have the uri NameFormat",
+            vec![Attribute::new(SUBJECT_ID_REQUIREMENT, pairwise_id())
+                .with_name_format(AttributeNameFormat::Unspecified)],
         ),
     ] {
         let builder = SpConfig::builder(
             EntityId::try_new(SP)?,
             AcsEndpoint::post("https://sp.example.com/acs")?,
         )
-        .entity_attributes(attributes)
+        .entity_attributes(attributes.clone())
         .validation(sp_validation_without_crypto());
         assert!(
             matches!(
                 builder.build(),
-                Err(SamlError::Invalid(message)) if message.contains(SUBJECT_ID_REQUIREMENT)
+                Err(SamlError::Invalid(message))
+                    if message == format!("{SUBJECT_ID_REQUIREMENT} {check}")
             ),
-            "{case}"
+            "{attributes:?}"
         );
     }
     Ok(())
 }
 
 #[test]
-fn generation_accepts_a_repeated_requirement_and_the_name_in_another_format() -> TestResult {
-    let mut input = SpMetadataInput::default();
-    input.entity_id = SP.into();
-    input.assertion_consumer_services =
-        vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
-    input.entity_attributes = vec![
+fn generation_writes_a_repeated_requirement_and_the_name_in_another_format_as_given() -> TestResult
+{
+    let published = vec![
         Attribute::from(SubjectIdRequirement::PairwiseId),
         Attribute::from(SubjectIdRequirement::PairwiseId),
         Attribute::new(SUBJECT_ID_REQUIREMENT, [AttributeValue::new("eppn")])
             .with_name_format(AttributeNameFormat::Basic),
     ];
+    let mut input = SpMetadataInput::default();
+    input.entity_id = SP.into();
+    input.assertion_consumer_services =
+        vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
+    input.entity_attributes = published.clone();
 
     let xml = generate_sp_metadata(&input)?;
 
     assert_eq!(
-        Metadata::parse(&xml)?
-            .entity_attributes()?
-            .subject_id_requirement()?,
-        Some(SubjectIdRequirement::PairwiseId)
+        Metadata::parse(&xml)?.entity_attributes()?.as_slice(),
+        published.as_slice()
     );
     Ok(())
 }

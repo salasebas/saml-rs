@@ -82,9 +82,7 @@ pub struct SpMetadataInput {
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
     /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
-    /// refuses a value made from a [`crate::NameId`], and `subject-id:req`
-    /// attributes that do not state one requirement in the form that
-    /// [`crate::SubjectIdRequirement`] converts to.
+    /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
 }
 
@@ -122,9 +120,7 @@ pub struct IdpMetadataInput {
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
     /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
-    /// refuses a value made from a [`crate::NameId`], and `subject-id:req`
-    /// attributes that do not state one requirement in the form that
-    /// [`crate::SubjectIdRequirement`] converts to.
+    /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// Use lowercase letters in literal scopes (`regexp: false`).
