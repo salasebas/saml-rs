@@ -10,8 +10,7 @@ merge, a closed issue with the evidence for changing nothing, or an issue
 labelled `upstream:bergshamra`. Each is a full result. The user merges.
 
 For a request that has no issue, such as a feature to consider, search for
-one as step 1 says. When no open issue holds the request, step 4 files
-one, unless a closed issue or pull request already declined it.
+one as step 1 says. Step 4 says when to file one.
 
 **Reviewer:** the model the user names, else the most capable model you can
 start other than your own, or your own when you can start no other, at
@@ -97,17 +96,17 @@ subagent, stop after step 2 and report the decision.
    and facts from step 1, and step 2 of this skill. Leave out your decision
    and the fixes you weighed. Ask it to check the facts that its decision
    rests on, and to give its decision in the same parts. Check each fact it
-   refutes yourself, and correct your decision before you compare. Where its
-   choice, the behaviour after it, the level, or the real case differs from
-   yours, send both with their evidence to a new reviewer and ask it to
-   refute each. Done when the reviewer's decision matches yours, or you
-   adopt the one that survives. When the new reviewer refutes both or
+   adds or refutes yourself, and correct your decision before you compare.
+   Where its choice, the behaviour after it, the level, or the real case
+   differs from yours, send both with their evidence to a new reviewer and
+   ask it to refute each. Done when the reviewer's decision matches yours,
+   or you adopt the one that survives. When the new reviewer refutes both or
    neither, stop, and go to step 6 with both decisions and their evidence in
    the report.
 4. **Act on it.** When no open issue holds the request: if the decision is
    No change because a closed issue or pull request declined the same
-   change, go to step 6; otherwise file an issue that states the request
-   first, so that a later run finds the decision.
+   change, go to step 6; otherwise first file an issue that states the
+   request, so that a later run finds the decision.
    - **No change:** close the issue with the decision as its comment, then go
      to step 6. When no real case is verified, the comment names the
      evidence that would reopen it.
@@ -116,8 +115,9 @@ subagent, stop after step 2 and report the decision.
    - **Change:** implement it. Show that each test of the changed behaviour
      fails without the change, or does not compile for a new API.
 
-   Without the rights to close or label an issue, comment the decision and
-   name in the report what the maintainer must do.
+   Without the rights to file, close, or label an issue, comment the
+   decision where you can, and name in the report what the maintainer must
+   do.
 5. **Review and open the pull request.** Rebase onto the latest `main` and
    run the checks that `CONTRIBUTING.md` lists for the change. Have a
    reviewer review the diff against the issue, the decision, and the review
@@ -132,17 +132,18 @@ subagent, stop after step 2 and report the decision.
    Write the pull request body last, from the final diff and the decision,
    with the evidence in the source order of `docs/standards-conformance.md`.
    The body closes the issue by its number, and names the real case that
-   each new check, option, or helper serves. Push, open the pull request, read the remote checks once, report
-   their state, and leave the pull request open.
+   each new check, option, or helper serves. Push, open the pull request,
+   read the remote checks once, report their state, and leave the pull
+   request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
 
-- **A suspected vulnerability stays private.** When you find one whose
-  attack no public issue already states, stop, also when a public issue
-  describes the behaviour without the attack. Publish no issue, comment,
-  test, decision, or pull request for it, and tell the user, who reports it
-  as `SECURITY.md` says.
+- **A suspected vulnerability stays private.** When the request, the issue,
+  or your own work shows one whose attack no public issue already states,
+  stop, also when a public issue describes the behaviour without the
+  attack. File or publish no issue, comment, test, decision, or pull
+  request for it, and tell the user, who reports it as `SECURITY.md` says.
 - **With work still owed, end a turn only on a tracked wait:** one where
   your harness wakes you when a check or a subagent finishes. Otherwise wait
   for it in the foreground and stay in the turn.
@@ -158,7 +159,8 @@ subagent, stop after step 2 and report the decision.
 
 ## Report
 
-- The pull request link and head, or the issue you closed or labelled.
+- The pull request link and head, the issue you closed or labelled, or,
+  when you stopped before either, the branch and commit that hold the work.
 - Each decision left to the user, with your recommendation, and the issues
   you filed or linked.
 - The decision in a few lines, and what you could not verify. When it is the
