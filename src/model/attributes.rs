@@ -1,12 +1,26 @@
 use super::subject::NameId;
 use crate::constants::attribute_name_format;
 
-/// A single SAML attribute value: its text, and the `<saml:NameID>` it holds,
-/// if any.
+/// A single SAML attribute value: its text, and what else a received
+/// `<AttributeValue>` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttributeValue {
     text: String,
-    name_id: Option<NameId>,
+    content: ReceivedContent,
+}
+
+/// What a received `<AttributeValue>` holds besides its direct text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReceivedContent {
+    /// No child element, or a value made with [`AttributeValue::new`].
+    Text,
+    /// `xsi:nil` is `true` or `1`.
+    Null,
+    /// One SAML `<NameID>` with no child element and only XML whitespace
+    /// beside it.
+    NameId(NameId),
+    /// Other child elements: the `<AttributeValue>` as standalone XML.
+    Structured(String),
 }
 
 impl AttributeValue {
@@ -14,19 +28,25 @@ impl AttributeValue {
     pub fn new(value: impl Into<String>) -> Self {
         Self {
             text: value.into(),
-            name_id: None,
+            content: ReceivedContent::Text,
         }
     }
 
-    pub(crate) fn received(text: String, name_id: Option<NameId>) -> Self {
-        Self { text, name_id }
+    pub(crate) fn received(text: String, content: ReceivedContent) -> Self {
+        Self { text, content }
     }
 
-    /// Borrow the direct text of the value. A value that holds a
-    /// `<saml:NameID>` has only XML whitespace or nothing here; read it with
-    /// [`Self::name_id`].
+    /// Borrow the direct text of the value. A null value has none, and a value
+    /// that holds elements has only the text beside them; read those with
+    /// [`Self::is_null`], [`Self::name_id`], and [`Self::structured_xml`].
     pub fn as_str(&self) -> &str {
         &self.text
+    }
+
+    /// Whether a received `<AttributeValue>` has `xsi:nil` set to `true` or
+    /// `1`, which makes it a null value rather than the empty string.
+    pub fn is_null(&self) -> bool {
+        matches!(self.content, ReceivedContent::Null)
     }
 
     /// The `<saml:NameID>` that is the content of a received value, or `None`.
@@ -34,10 +54,27 @@ impl AttributeValue {
     /// identify the principal.
     ///
     /// [`crate::SsoSession::attributes`] sets it when an `<AttributeValue>`
-    /// holds exactly one `<saml:NameID>` with no child elements and only XML
-    /// whitespace beside it. A value made with [`Self::new`] has none.
+    /// that is not null holds exactly one `<saml:NameID>` with no child
+    /// element and only XML whitespace beside it. A value made with
+    /// [`Self::new`] has none.
     pub fn name_id(&self) -> Option<&NameId> {
-        self.name_id.as_ref()
+        match &self.content {
+            ReceivedContent::NameId(name_id) => Some(name_id),
+            ReceivedContent::Text | ReceivedContent::Null | ReceivedContent::Structured(_) => None,
+        }
+    }
+
+    /// The XML of a received `<AttributeValue>` that is not null and holds
+    /// child elements other than one `<saml:NameID>`, or `None`.
+    ///
+    /// The XML is the element as received, with the namespace declarations
+    /// it inherits added to its start tag. Two such values are equal when
+    /// this XML and their direct text are identical.
+    pub fn structured_xml(&self) -> Option<&str> {
+        match &self.content {
+            ReceivedContent::Structured(xml) => Some(xml),
+            ReceivedContent::Text | ReceivedContent::Null | ReceivedContent::NameId(_) => None,
+        }
     }
 }
 

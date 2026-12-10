@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::attributes::{Attribute, AttributeValue, Attributes};
+use super::attributes::{Attribute, AttributeValue, Attributes, ReceivedContent};
 use super::authn_details::selected_assertion;
 use super::endpoint::EndpointUrl;
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
@@ -12,8 +12,11 @@ use crate::error::SamlError;
 use crate::util::Value;
 use crate::validator::conditions_time_bounds;
 use crate::xml::dom::{is_xml_whitespace, XmlLimits};
+use crate::xml::fragment::standalone_elements;
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::xml::{xs_boolean, xs_unsigned_short};
+
+const XML_SCHEMA_INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 pub(super) fn required_str<'a>(extract: &'a Value, path: &str) -> Result<&'a str, SamlError> {
     extract
@@ -138,20 +141,20 @@ pub(super) fn attributes_from_extract(
                 })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let name_ids = if texts.iter().flatten().any(|text| is_xml_whitespace(text)) {
-        attribute_value_name_ids(extract, saml_content, &texts)?
-    } else {
+    let contents = if texts.iter().all(Vec::is_empty) {
         vec![Vec::new(); texts.len()]
+    } else {
+        attribute_value_contents(extract, saml_content, &texts)?
     };
     let mut attributes: Vec<(&str, Option<&str>, Vec<AttributeValue>)> = Vec::new();
     let mut positions: HashMap<(&str, &str), usize> = HashMap::new();
-    for ((element, texts), name_ids) in elements.into_iter().zip(texts).zip(name_ids) {
+    for ((element, texts), contents) in elements.into_iter().zip(texts).zip(contents) {
         let name = element.get_str("name").unwrap_or_default();
         let name_format = element.get_str("nameFormat");
-        let mut name_ids = name_ids.into_iter();
         let values = texts
             .into_iter()
-            .map(|text| AttributeValue::received(text, name_ids.next().flatten()));
+            .zip(contents)
+            .map(|(text, content)| AttributeValue::received(text, content));
         let identity = (
             name,
             name_format.unwrap_or(attribute_name_format::UNSPECIFIED),
@@ -174,15 +177,28 @@ pub(super) fn attributes_from_extract(
     ))
 }
 
-fn attribute_value_name_ids(
+fn attribute_value_contents(
     extract: &Value,
     saml_content: &str,
     texts: &[Vec<String>],
-) -> Result<Vec<Vec<Option<NameId>>>, SamlError> {
+) -> Result<Vec<Vec<ReceivedContent>>, SamlError> {
     let mismatch = || SamlError::Invalid("extracted attributes do not match the assertion".into());
-    let document = parse_saml_with_limits(saml_content, XmlLimits::unbounded())?;
-    let assertion = selected_assertion(&document, extract).ok_or_else(mismatch)?;
-    let name_ids: Vec<Vec<Option<NameId>>> = assertion
+    // After a byte order mark, quick-xml reports some element offsets with
+    // it and some without it.
+    let saml_content = saml_content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(saml_content);
+    let document = parse_saml_with_limits(saml_content, XmlLimits::unbounded()).ok();
+    let Some(assertion) = document
+        .as_ref()
+        .and_then(|document| selected_assertion(document, extract))
+    else {
+        return Ok(texts
+            .iter()
+            .map(|texts| vec![ReceivedContent::Text; texts.len()])
+            .collect());
+    };
+    let values: Vec<Vec<&SamlElement>> = assertion
         .children
         .iter()
         .filter(|child| child.is(namespace::ASSERTION, "AttributeStatement"))
@@ -193,39 +209,74 @@ fn attribute_value_name_ids(
                 .children
                 .iter()
                 .filter(|child| child.is(namespace::ASSERTION, "AttributeValue"))
-                .map(name_id_content)
                 .collect()
         })
         .collect();
-    let same_shape = name_ids.len() == texts.len()
-        && name_ids
+    let same_shape = values.len() == texts.len()
+        && values
             .iter()
             .zip(texts)
-            .all(|(name_ids, texts)| name_ids.len() == texts.len());
+            .all(|(values, texts)| values.len() == texts.len());
     if !same_shape {
         return Err(mismatch());
     }
-    Ok(name_ids)
+    let structured_spans: Vec<_> = values
+        .iter()
+        .flatten()
+        .filter(|value| is_structured(value))
+        .map(|value| value.span.clone())
+        .collect();
+    let mut structured = standalone_elements(saml_content, &structured_spans)?.into_iter();
+    values
+        .into_iter()
+        .map(|values| {
+            values
+                .into_iter()
+                .map(|value| received_content(value, &mut structured).ok_or_else(mismatch))
+                .collect()
+        })
+        .collect()
 }
 
-fn name_id_content(value: &SamlElement) -> Option<NameId> {
+fn is_null(value: &SamlElement) -> bool {
+    xs_boolean(value.attr_ns(XML_SCHEMA_INSTANCE, "nil")) == Some(true)
+}
+
+fn is_structured(value: &SamlElement) -> bool {
+    !is_null(value) && !value.children.is_empty() && lone_name_id(value).is_none()
+}
+
+fn received_content(
+    value: &SamlElement,
+    structured: &mut impl Iterator<Item = String>,
+) -> Option<ReceivedContent> {
+    if is_null(value) {
+        return Some(ReceivedContent::Null);
+    }
+    if value.children.is_empty() {
+        return Some(ReceivedContent::Text);
+    }
+    if let Some(name_id) = lone_name_id(value) {
+        let attribute = |name| name_id.attr(name).map(str::to_string);
+        return Some(ReceivedContent::NameId(NameId::with_qualifiers(
+            name_id.text.clone(),
+            name_id.attr("Format").map(name_id_format_from_uri),
+            attribute("NameQualifier"),
+            attribute("SPNameQualifier"),
+            attribute("SPProvidedID"),
+        )));
+    }
+    structured.next().map(ReceivedContent::Structured)
+}
+
+fn lone_name_id(value: &SamlElement) -> Option<&SamlElement> {
     let [name_id] = value.children.as_slice() else {
         return None;
     };
-    if !is_xml_whitespace(&value.text)
-        || !name_id.is(namespace::ASSERTION, "NameID")
-        || !name_id.children.is_empty()
-    {
-        return None;
-    }
-    let attribute = |name| name_id.attr(name).map(str::to_string);
-    Some(NameId::with_qualifiers(
-        name_id.text.clone(),
-        name_id.attr("Format").map(name_id_format_from_uri),
-        attribute("NameQualifier"),
-        attribute("SPNameQualifier"),
-        attribute("SPProvidedID"),
-    ))
+    (is_xml_whitespace(&value.text)
+        && name_id.is(namespace::ASSERTION, "NameID")
+        && name_id.children.is_empty())
+    .then_some(name_id)
 }
 
 pub(super) fn subject_confirmations_from_extract(extract: &Value) -> Vec<SubjectConfirmation> {

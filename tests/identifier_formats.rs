@@ -569,40 +569,64 @@ fn service_provider_reports_the_name_format_of_each_peer_attribute(
     Ok(())
 }
 
-/// `eduPersonTargetedID` in its SAML 2.0 form: a persistent `<saml:NameID>`
-/// as the content of the `<saml:AttributeValue>`.
-fn accept_targeted_id(value: &str) -> Result<SsoSession, Box<dyn std::error::Error>> {
+/// Values of each kind for one principal: `eduPersonTargetedID` in its SAML
+/// 2.0 form, a persistent `<saml:NameID>` in the `<saml:AttributeValue>`; a
+/// null value beside an empty one; and element content mixed with text.
+fn accept_values_of(principal: &str) -> Result<SsoSession, Box<dyn std::error::Error>> {
     accept_peer_attribute_statement(&format!(
         "<saml:AttributeStatement><saml:Attribute Name=\"{TARGETED_ID_OID}\" NameFormat=\"{URI}\">\
          <saml:AttributeValue>\n  <saml:NameID Format=\"{PERSISTENT}\" NameQualifier=\"{IDP_ENTITY_ID}\" \
-         SPNameQualifier=\"{SP_ENTITY_ID}\">{value}</saml:NameID>\n</saml:AttributeValue>\
-         </saml:Attribute></saml:AttributeStatement>"
+         SPNameQualifier=\"{SP_ENTITY_ID}\">{principal}</saml:NameID>\n</saml:AttributeValue>\
+         </saml:Attribute><saml:Attribute Name=\"nickname\">\
+         <saml:AttributeValue xsi:nil=\"true\"/><saml:AttributeValue/></saml:Attribute>\
+         <saml:Attribute Name=\"address\"><saml:AttributeValue>a<x:b xmlns:x=\"urn:x\">{principal}</x:b>c\
+         </saml:AttributeValue></saml:Attribute></saml:AttributeStatement>"
     ))
 }
 
 #[test]
-fn service_provider_reads_the_name_id_in_an_attribute_value(
+fn service_provider_tells_null_name_id_and_structured_attribute_values_apart(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let alice = accept_targeted_id("alice-at-sp")?;
-    let bob = accept_targeted_id("bob-at-sp")?;
-    let alice_id = attribute(&alice, TARGETED_ID_OID)?;
-    let bob_id = attribute(&bob, TARGETED_ID_OID)?;
+    let alice = accept_values_of("alice")?;
+    let bob = accept_values_of("bob")?;
 
-    let targeted_id = |value: &str| {
-        NameId::with_qualifiers(
-            value,
+    let [targeted_id] = attribute(&alice, TARGETED_ID_OID)?.values() else {
+        return Err("eduPersonTargetedID must have one value".into());
+    };
+    assert_eq!(
+        targeted_id.name_id(),
+        Some(&NameId::with_qualifiers(
+            "alice",
             Some(NameIdFormat::Persistent),
             Some(IDP_ENTITY_ID.to_string()),
             Some(SP_ENTITY_ID.to_string()),
             None,
+        ))
+    );
+    assert_eq!(targeted_id.as_str(), "\n  \n");
+    let [null, empty] = attribute(&alice, "nickname")?.values() else {
+        return Err("nickname must have two values".into());
+    };
+    assert_eq!((null.is_null(), null.as_str()), (true, ""));
+    assert_eq!((empty.is_null(), empty.as_str()), (false, ""));
+    let [address] = attribute(&alice, "address")?.values() else {
+        return Err("address must have one value".into());
+    };
+    assert_eq!(address.as_str(), "ac");
+    assert_eq!(
+        address.structured_xml(),
+        Some(
+            "<saml:AttributeValue xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" \
+             xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
+             xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" \
+             xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">a<x:b xmlns:x=\"urn:x\">alice</x:b>c\
+             </saml:AttributeValue>"
         )
-    };
-    let [alice_value] = alice_id.values() else {
-        return Err("eduPersonTargetedID must have one value".into());
-    };
-    assert_eq!(alice_value.name_id(), Some(&targeted_id("alice-at-sp")));
-    assert_eq!(alice_value.as_str(), "\n  \n");
-    assert_ne!(alice_id, bob_id);
+    );
+    for name in [TARGETED_ID_OID, "address"] {
+        assert_ne!(attribute(&alice, name)?, attribute(&bob, name)?, "{name}");
+    }
+    assert_ne!(null, empty);
     Ok(())
 }
 

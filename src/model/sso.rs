@@ -247,12 +247,18 @@ impl SsoSession {
     /// first element.
     ///
     /// A value's [`AttributeValue::as_str`] is the direct text of its
-    /// `<AttributeValue>`. When the value holds only a SAML `<NameID>`,
-    /// [`AttributeValue::name_id`] also returns that `NameID` with its `Format`
-    /// and qualifiers. Other child elements are not read.
+    /// `<AttributeValue>`. [`AttributeValue::is_null`],
+    /// [`AttributeValue::name_id`], and [`AttributeValue::structured_xml`]
+    /// report a null value, a value that holds only a SAML `<NameID>`, and a
+    /// value with other child elements. A session made from a hand-built
+    /// [`FlowResult`] reads them from the assertion in its `saml_content`
+    /// whose `ID` is the extracted `assertion.id`. Without one, every value is
+    /// text.
     ///
     /// [`AttributeValue::as_str`]: crate::AttributeValue::as_str
+    /// [`AttributeValue::is_null`]: crate::AttributeValue::is_null
     /// [`AttributeValue::name_id`]: crate::AttributeValue::name_id
+    /// [`AttributeValue::structured_xml`]: crate::AttributeValue::structured_xml
     pub fn attributes(&self) -> &Attributes {
         &self.attributes
     }
