@@ -311,11 +311,11 @@ Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, as Okta does by default, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
+| Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
 | Require exactly one value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
 | Read a received identifier by its text regardless of `xsi:type` | Subject Identifier §3.3.1 sets the `xsi:type` rule for the identity provider, and the identifier grammar is checked on the text. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L12-L18) reads both identifiers with its [scoped decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/ScopedAttributeDecoder.cpp#L115-L117), which also reads the text whatever its type. | Subject Identifier §3.3.1 | Always |
 
-[Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
 maps an attribute with an omitted or `unspecified` `NameFormat` that has no
 rule of its own to the rule configured for the `uri` format.
 
