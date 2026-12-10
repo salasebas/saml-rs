@@ -74,18 +74,24 @@ fn duplicate_saml_id(node: &Node, seen: &mut HashSet<String>) -> Option<String> 
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum VerifiedTarget {
+enum ReferenceUri {
     WholeDocument,
     Id(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum VerifiedTarget {
+    WholeDocument,
+    Element { id: String, start: usize },
 }
 
 fn reference_resolution(reason: ReferenceResolutionReason) -> SamlError {
     SamlError::ReferenceResolution { reason }
 }
 
-fn verified_target_from_uri(uri: &str) -> Result<VerifiedTarget, SamlError> {
+fn reference_uri(uri: &str) -> Result<ReferenceUri, SamlError> {
     if uri.is_empty() || uri == "#xpointer(/)" {
-        return Ok(VerifiedTarget::WholeDocument);
+        return Ok(ReferenceUri::WholeDocument);
     }
 
     let fragment = uri
@@ -105,17 +111,20 @@ fn verified_target_from_uri(uri: &str) -> Result<VerifiedTarget, SamlError> {
                 ReferenceResolutionReason::UnsupportedReferenceUri,
             ));
         }
-        return Ok(VerifiedTarget::Id(id.to_string()));
+        return Ok(ReferenceUri::Id(id.to_string()));
     }
     if fragment.starts_with("xpointer(") {
         return Err(reference_resolution(
             ReferenceResolutionReason::UnsupportedReferenceUri,
         ));
     }
-    Ok(VerifiedTarget::Id(fragment.to_string()))
+    Ok(ReferenceUri::Id(fragment.to_string()))
 }
 
-fn verified_targets(references: &[VerifiedReference]) -> Result<Vec<VerifiedTarget>, SamlError> {
+fn verified_targets(
+    document: &BergshamraDocument<'_>,
+    references: &[VerifiedReference],
+) -> Result<Vec<VerifiedTarget>, SamlError> {
     if references.is_empty() {
         return Err(reference_resolution(
             ReferenceResolutionReason::MissingSignatureReference,
@@ -134,12 +143,19 @@ fn verified_targets(references: &[VerifiedReference]) -> Result<Vec<VerifiedTarg
                 reason: SignatureVerificationReason::ReferenceDigest,
             });
         }
-        let target = verified_target_from_uri(&reference.uri)?;
-        if matches!(target, VerifiedTarget::Id(_)) && reference.resolved_node.is_none() {
-            return Err(reference_resolution(
-                ReferenceResolutionReason::UnresolvedReference,
-            ));
-        }
+        let target = match reference_uri(&reference.uri)? {
+            ReferenceUri::WholeDocument => VerifiedTarget::WholeDocument,
+            ReferenceUri::Id(id) => VerifiedTarget::Element {
+                id,
+                start: reference
+                    .resolved_node
+                    .and_then(|node| document.node_range(node))
+                    .map(|range| range.start)
+                    .ok_or_else(|| {
+                        reference_resolution(ReferenceResolutionReason::UnresolvedReference)
+                    })?,
+            },
+        };
         targets.push(target);
     }
     Ok(targets)
@@ -149,17 +165,21 @@ fn node_saml_id(node: &Node) -> Option<&str> {
     node.attr("ID").or_else(|| node.attr("AssertionID"))
 }
 
+fn element_target_matches_node(id: &str, start: usize, node: &Node) -> bool {
+    start == node.start && node_saml_id(node) == Some(id)
+}
+
 fn target_matches_node(targets: &[VerifiedTarget], node: &Node) -> bool {
     targets.iter().any(|target| match target {
         VerifiedTarget::WholeDocument => true,
-        VerifiedTarget::Id(id) => node_saml_id(node).is_some_and(|node_id| node_id == id),
+        VerifiedTarget::Element { id, start } => element_target_matches_node(id, *start, node),
     })
 }
 
 fn id_target_matches_node(targets: &[VerifiedTarget], node: &Node) -> bool {
     targets.iter().any(|target| match target {
         VerifiedTarget::WholeDocument => false,
-        VerifiedTarget::Id(id) => node_saml_id(node).is_some_and(|node_id| node_id == id),
+        VerifiedTarget::Element { id, start } => element_target_matches_node(id, *start, node),
     })
 }
 
@@ -295,25 +315,24 @@ fn assertion_is_directly_covered(
     false
 }
 
-fn references_cover_direct_assertion(
+fn targets_cover_direct_assertion(
     document: &BergshamraDocument<'_>,
-    references: &[VerifiedReference],
+    root: &Node,
+    targets: &[VerifiedTarget],
 ) -> bool {
-    let Some(root) = document.document_element() else {
+    let Some(root_id) = document.document_element() else {
         return false;
     };
-    let Some(root_element) = document.element(root) else {
+    let Some(root_element) = document.element(root_id) else {
         return false;
     };
     if root_element.matches_name_ns(crate::constants::namespace::ASSERTION, "Assertion") {
-        return reference_covers_node(references, root);
+        return id_target_matches_node(targets, root);
     }
     root_element.matches_name_ns(crate::constants::namespace::PROTOCOL, "Response")
-        && document.children_iter(root).any(|child| {
-            document.element(child).is_some_and(|element| {
-                element.matches_name_ns(crate::constants::namespace::ASSERTION, "Assertion")
-                    && reference_covers_node(references, child)
-            })
+        && root.children_named("Assertion").any(|assertion| {
+            id_target_matches_node(targets, assertion)
+                && child_assertion_at(document, root_id, assertion.start).is_some()
         })
 }
 
@@ -343,12 +362,6 @@ fn verified_signature_algorithm(
         .ok_or_else(|| {
             SamlError::Crypto("verified signature is missing SignatureMethod Algorithm".into())
         })
-}
-
-fn reference_covers_node(references: &[VerifiedReference], node: BergshamraNodeId) -> bool {
-    references
-        .iter()
-        .any(|reference| reference.resolved_node == Some(node))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,36 +403,31 @@ fn child_assertion_at(
 fn verified_embedded_signature(
     document: &BergshamraDocument<'_>,
     signature_node: BergshamraNodeId,
-    references: &[VerifiedReference],
     targets: &[VerifiedTarget],
+    root: &Node,
     consumed_assertion: Option<&Node>,
 ) -> Result<Option<VerifiedEmbeddedSignature>, SamlError> {
-    let Some(root) = document.document_element() else {
+    let Some(root_id) = document.document_element() else {
         return Ok(None);
     };
     let root_element = document
-        .element(root)
+        .element(root_id)
         .ok_or_else(|| SamlError::Crypto("verified document root is not an element".into()))?;
-    let whole_document_covered = targets
-        .iter()
-        .any(|target| matches!(target, VerifiedTarget::WholeDocument));
 
     let response_covered = root_element
         .matches_name_ns(crate::constants::namespace::PROTOCOL, "Response")
-        && (whole_document_covered || reference_covers_node(references, root));
-    let assertion_node = if root_element
-        .matches_name_ns(crate::constants::namespace::ASSERTION, "Assertion")
-    {
-        Some(root)
-    } else if root_element.matches_name_ns(crate::constants::namespace::PROTOCOL, "Response") {
-        consumed_assertion.and_then(|consumed| child_assertion_at(document, root, consumed.start))
-    } else {
-        None
-    };
-    let assertion_directly_covered = assertion_node.is_some_and(|assertion| {
-        reference_covers_node(references, assertion)
-            || (assertion == root && whole_document_covered)
-    });
+        && target_matches_node(targets, root);
+    let assertion_directly_covered =
+        if root_element.matches_name_ns(crate::constants::namespace::ASSERTION, "Assertion") {
+            target_matches_node(targets, root)
+        } else if root_element.matches_name_ns(crate::constants::namespace::PROTOCOL, "Response") {
+            consumed_assertion.is_some_and(|consumed| {
+                child_assertion_at(document, root_id, consumed.start).is_some()
+                    && id_target_matches_node(targets, consumed)
+            })
+        } else {
+            false
+        };
 
     if !response_covered && !assertion_directly_covered {
         return Ok(None);
@@ -596,7 +604,7 @@ fn verify_first_signature_with_profile(
             ..
         }) => {
             enforce_profile_on_verified_signature(&document, signature_node, profile)?;
-            let targets = verified_targets(&references)?;
+            let targets = verified_targets(&document, &references)?;
             let content = verified_content(root, xml, &targets, prepared.protocol_response)?;
             Ok((true, Some(content)))
         }
@@ -754,16 +762,16 @@ pub(crate) fn verify_signatures_detailed_with_profile(
                 references,
                 ..
             } => {
-                let signature_targets = verified_targets(&references)?;
+                let signature_targets = verified_targets(&document, &references)?;
                 let signature = verified_embedded_signature(
                     &document,
                     signature_node,
-                    &references,
                     &signature_targets,
+                    root,
                     consumed,
                 )?;
                 if signature.is_some()
-                    || references_cover_direct_assertion(&document, &references)
+                    || targets_cover_direct_assertion(&document, root, &signature_targets)
                     || covered_content(root, &signature_targets, protocol_response).is_ok()
                 {
                     enforce_profile_on_verified_signature(&document, signature_node, profile)?;

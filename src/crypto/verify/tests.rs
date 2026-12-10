@@ -48,18 +48,15 @@ fn metadata_signature_transform_allowlist_preserves_canonicalization_interoperab
 
 #[test]
 fn same_document_reference_target_parsing() -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(verified_target_from_uri("")?, VerifiedTarget::WholeDocument);
+    assert_eq!(reference_uri("")?, ReferenceUri::WholeDocument);
     assert_eq!(
-        verified_target_from_uri("#_assertion123")?,
-        VerifiedTarget::Id("_assertion123".to_string())
+        reference_uri("#_assertion123")?,
+        ReferenceUri::Id("_assertion123".to_string())
     );
+    assert_eq!(reference_uri("#xpointer(/)")?, ReferenceUri::WholeDocument);
     assert_eq!(
-        verified_target_from_uri("#xpointer(/)")?,
-        VerifiedTarget::WholeDocument
-    );
-    assert_eq!(
-        verified_target_from_uri("#xpointer(id('_assertion123'))")?,
-        VerifiedTarget::Id("_assertion123".to_string())
+        reference_uri("#xpointer(id('_assertion123'))")?,
+        ReferenceUri::Id("_assertion123".to_string())
     );
     Ok(())
 }
@@ -67,13 +64,13 @@ fn same_document_reference_target_parsing() -> Result<(), Box<dyn std::error::Er
 #[test]
 fn unsupported_reference_target_parsing_fails() {
     assert!(matches!(
-        verified_target_from_uri("#"),
+        reference_uri("#"),
         Err(SamlError::ReferenceResolution {
             reason: ReferenceResolutionReason::UnsupportedReferenceUri
         })
     ));
     assert!(matches!(
-        verified_target_from_uri("#xpointer(//saml:Assertion)"),
+        reference_uri("#xpointer(//saml:Assertion)"),
         Err(SamlError::ReferenceResolution {
             reason: ReferenceResolutionReason::UnsupportedReferenceUri
         })

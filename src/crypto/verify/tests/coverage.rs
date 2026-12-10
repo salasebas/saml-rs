@@ -265,3 +265,114 @@ fn detailed_verification_aggregates_rolling_cert_coverage_after_first_signature_
     assert_eq!(result.verified_embedded_signatures().len(), 2);
     Ok(())
 }
+
+const RESPONSE_ID: &str = "_8e8dc5f69a98cc4c1ff3427e5ce34606fd672f91e6";
+const ASSERTION_ID: &str = "_d71a3a8e9fcc45c9e9d248ef7049393fc8f04e5f75";
+
+fn signature_template(reference_id: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let digest = digest_for_signature(RSA_SHA256).ok_or("unknown digest")?;
+    Ok(format!(
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc_c14n}\"/><ds:SignatureMethod Algorithm=\"{RSA_SHA256}\"/><ds:Reference URI=\"#{reference_id}\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{exc_c14n}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue></ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue></ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
+        dsig = namespace::DSIG,
+        exc_c14n = transform_algorithm::EXC_C14N,
+        enveloped = transform_algorithm::ENVELOPED_SIGNATURE,
+        cert = normalize_cert_string(SP_SIGNING_CERT),
+    ))
+}
+
+/// `RESPONSE` with `assertion_attributes` in place of the assertion `ID`, and
+/// an assertion signature over the element that `reference_id` names.
+fn assertion_signed_through(
+    assertion_attributes: &str,
+    reference_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = RESPONSE.replacen(&format!(r#"ID="{ASSERTION_ID}""#), assertion_attributes, 1);
+    let issuer_end = "https://idp.example.com/metadata</saml:Issuer><saml:Subject>";
+    if response.matches(issuer_end).count() != 1 {
+        return Err("expected one assertion Issuer".into());
+    }
+    sign_template(&response.replacen(
+        issuer_end,
+        &format!(
+            "https://idp.example.com/metadata</saml:Issuer>{}<saml:Subject>",
+            signature_template(reference_id)?
+        ),
+        1,
+    ))
+}
+
+fn verify_detailed(xml: &str) -> Result<SignatureVerification, SamlError> {
+    verify_signatures_detailed_with_profile(
+        xml,
+        &[SP_SIGNING_CERT.to_string()],
+        None,
+        XmlLimits::default(),
+        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
+    )
+}
+
+#[test]
+fn a_reference_through_a_prefixed_id_covers_no_assertion() -> Result<(), Box<dyn std::error::Error>>
+{
+    let signed_through_prefixed_id = assertion_signed_through(
+        &format!(r#"xmlns:x="urn:example:x" x:ID="_q" ID="{ASSERTION_ID}""#),
+        "_q",
+    )?;
+    assert!(matches!(
+        verify_detailed(&signed_through_prefixed_id),
+        Err(SamlError::SignedReferenceMismatch)
+    ));
+
+    let response_signed = sign_template(&signed_through_prefixed_id.replacen(
+        "</saml:Issuer><samlp:Status>",
+        &format!(
+            "</saml:Issuer>{}<samlp:Status>",
+            signature_template(RESPONSE_ID)?
+        ),
+        1,
+    ))?;
+    let result = verify_detailed(&response_signed)?;
+    let [signature] = result.verified_embedded_signatures() else {
+        return Err(format!(
+            "expected only the response signature as evidence: {:?}",
+            result.verified_embedded_signatures()
+        )
+        .into());
+    };
+    assert!(signature.response_covered() && !signature.assertion_directly_covered());
+    assert!(!result.assertion_directly_covered());
+    Ok(())
+}
+
+#[test]
+fn a_reference_to_the_unqualified_id_covers_its_assertion_after_a_byte_order_mark(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let signed = assertion_signed_through(
+        &format!(r#"ID="{ASSERTION_ID}" xmlns:x="urn:example:x" x:ID="_q""#),
+        ASSERTION_ID,
+    )?;
+    for xml in [signed.clone(), format!("\u{feff}{signed}")] {
+        assert!(verify_detailed(&xml)?.assertion_directly_covered());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_prefixed_id_that_repeats_another_id_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let signed = assertion_signed_through(&format!(r#"ID="{ASSERTION_ID}""#), ASSERTION_ID)?;
+    let with_status = |attributes: &str| {
+        signed.replacen("<samlp:Status>", &format!("<samlp:Status {attributes}>"), 1)
+    };
+
+    assert!(matches!(
+        verify_detailed(&with_status(&format!(
+            r#"xmlns:x="urn:example:x" ID="_status" x:ID="{ASSERTION_ID}""#
+        ))),
+        Err(SamlError::PotentialWrappingAttack)
+    ));
+    assert!(
+        verify_detailed(&with_status(&format!(r#"xmlns:ID="{ASSERTION_ID}""#)))?
+            .assertion_directly_covered()
+    );
+    Ok(())
+}

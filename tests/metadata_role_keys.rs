@@ -619,3 +619,49 @@ fn a_dual_role_entity_reads_and_issues_the_name_id_formats_of_the_parsed_role(
     }
     Ok(())
 }
+
+#[test]
+fn only_the_unqualified_use_of_a_key_descriptor_decides_whether_its_key_verifies_signatures(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = Saml::sp(
+        SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?)
+            .acs_endpoint(AcsEndpoint::post(SP_ACS)?)
+            .credentials(credentials(SP_ROLE_KEY, SP_ROLE_CERT))
+            .validation(SpValidationPolicy::recommended())
+            .build()?,
+    )?;
+    let sp_descriptor = SpDescriptor::from_metadata_xml_for(
+        EntityId::try_new(SP_ENTITY_ID)?,
+        sp.metadata_xml(),
+        MetadataTrustPolicy::UnsignedForCompatibility,
+    )?;
+    let identity_provider = idp_signing_with(IDP_ROLE_KEY, IDP_ROLE_CERT)?;
+    let published = identity_provider.metadata_xml();
+    if published
+        .matches(r#"<KeyDescriptor use="signing">"#)
+        .count()
+        != 1
+    {
+        return Err("expected one signing KeyDescriptor".into());
+    }
+    let with_uses = |uses: &str| {
+        IdpDescriptor::from_metadata_xml_for(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            &published.replace(
+                r#"<KeyDescriptor use="signing">"#,
+                &format!(r#"<KeyDescriptor xmlns:x="urn:x" {uses}>"#),
+            ),
+            MetadataTrustPolicy::UnsignedForCompatibility,
+        )
+    };
+
+    let signing = with_uses(r#"x:use="encryption" use="signing""#)?;
+    sso_response_from(&sp, &sp_descriptor, &signing, &identity_provider)??;
+    let encryption = with_uses(r#"x:use="signing" use="encryption""#)?;
+    let rejected = sso_response_from(&sp, &sp_descriptor, &encryption, &identity_provider)?;
+    assert!(
+        matches!(rejected, Err(SamlError::NoTrustedCertificate)),
+        "{rejected:?}"
+    );
+    Ok(())
+}

@@ -2,11 +2,12 @@
 
 use super::{
     allows_digest_method, allows_signature_method, bergshamra_ns,
-    metadata_signature_transform_allowed, reference_resolution, transform_algorithm,
-    verified_target_from_uri, BergshamraDocument, BergshamraNodeId, ReferenceResolutionReason,
+    metadata_signature_transform_allowed, reference_resolution, reference_uri, saml_id_attr,
+    transform_algorithm, BergshamraDocument, BergshamraNodeId, ReferenceResolutionReason,
     SamlError, XmlSignatureProfile,
 };
 use crate::xml::dom;
+use std::collections::HashSet;
 
 const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
 
@@ -153,7 +154,7 @@ pub(super) fn enforce_strict_profile_on_verified_signature(
             ReferenceResolutionReason::UnsupportedReferenceUri,
         ));
     }
-    verified_target_from_uri(uri)?;
+    reference_uri(uri)?;
 
     let digest_method =
         exactly_one_dsig_child(document, reference, bergshamra_ns::node::DIGEST_METHOD)
@@ -237,11 +238,31 @@ pub(super) fn document_signatures<'a>(
         })
 }
 
+/// Whether two `ID` or `AssertionID` attributes of `document`, prefixed or
+/// not, carry the same value.
+fn repeats_saml_id(document: &BergshamraDocument<'_>) -> bool {
+    let mut seen = HashSet::new();
+    document
+        .descendants(document.root())
+        .into_iter()
+        .filter_map(|node| document.element(node))
+        .flat_map(|element| &element.attributes)
+        .any(|attribute| {
+            attribute.name.prefix.as_deref() != Some("xmlns")
+                && saml_id_attr(&attribute.name.local_name)
+                && !attribute.value.is_empty()
+                && !seen.insert(attribute.value.as_ref())
+        })
+}
+
 pub(super) fn preflight_signature_processing(
     document: &BergshamraDocument<'_>,
     selection: SignatureSelection,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
+    if repeats_saml_id(document) {
+        return Err(SamlError::PotentialWrappingAttack);
+    }
     let count = match selection {
         SignatureSelection::First => 1,
         SignatureSelection::All => usize::MAX,
@@ -273,7 +294,7 @@ pub(super) fn preflight_signature_processing(
                     .element(reference)
                     .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
                     .unwrap_or_default();
-                verified_target_from_uri(uri)?;
+                reference_uri(uri)?;
                 enforce_reference_transforms(document, reference, profile)?;
             }
         }

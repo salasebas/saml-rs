@@ -131,9 +131,10 @@ impl Default for XmlLimits {
 pub struct Node {
     /// Local element name (namespace prefix stripped).
     pub local_name: String,
-    /// Attributes as `(local-name, unescaped-value)` pairs. A namespace
-    /// declaration (`xmlns` or `xmlns:prefix`) is not an attribute and is
-    /// left out.
+    /// The attributes in no namespace, as `(name, unescaped-value)` pairs.
+    /// A prefixed attribute is in a namespace and is left out, as is a
+    /// namespace declaration (`xmlns` or `xmlns:prefix`), which is not an
+    /// attribute.
     pub attrs: Vec<(String, String)>,
     /// Child elements in document order.
     pub children: Vec<Node>,
@@ -159,7 +160,7 @@ impl Node {
         self.children.iter().find(|child| child.local_name == name)
     }
 
-    /// Look up an attribute by local name.
+    /// Look up an attribute in no namespace by name.
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
@@ -325,7 +326,7 @@ fn read_element(
         local_name.into_inner().to_owned(),
         attrs
             .into_iter()
-            .filter(|(name, _)| name.as_namespace_binding().is_none())
+            .filter(|(name, _)| name.as_namespace_binding().is_none() && name.prefix().is_none())
             .map(|(name, value)| (local_name_str(name), value))
             .collect(),
     ))

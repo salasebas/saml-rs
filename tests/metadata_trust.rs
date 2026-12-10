@@ -43,24 +43,32 @@ fn sign_metadata_root(
     construct_saml_signature(xml, true, &key, CERT, RSA_SHA256, transforms, Some(&config))
 }
 
-fn signed_child_metadata() -> Result<String, Box<dyn std::error::Error>> {
+fn signature_template(reference_id: &str) -> Result<String, Box<dyn std::error::Error>> {
     let digest = digest_for_signature(RSA_SHA256).ok_or("unknown digest")?;
-    let signature = format!(
-        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc_c14n}\"/><ds:SignatureMethod Algorithm=\"{sig_alg}\"/><ds:Reference URI=\"#_signed_child\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{exc_c14n}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue></ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue></ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
+    Ok(format!(
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc_c14n}\"/><ds:SignatureMethod Algorithm=\"{sig_alg}\"/><ds:Reference URI=\"#{reference_id}\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{exc_c14n}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue></ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue></ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
         dsig = namespace::DSIG,
         exc_c14n = transform_algorithm::EXC_C14N,
         sig_alg = RSA_SHA256,
         enveloped = transform_algorithm::ENVELOPED_SIGNATURE,
         cert = normalize_cert_string(CERT),
-    );
-    let template = format!(
-        "<EntityDescriptor ID=\"_evil_root\" entityID=\"https://evil.example.com/metadata\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">{signature}<IDPSSODescriptor ID=\"_signed_child\" protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://trusted.example.com/sso\"/></IDPSSODescriptor></EntityDescriptor>"
-    );
+    ))
+}
+
+fn sign_template(template: &str) -> Result<String, Box<dyn std::error::Error>> {
     let key = load_private_key(PRIVKEY, None)?;
     let mut manager = KeysManager::new();
     manager.add_key(key);
     let ctx = DsigContext::new(manager).with_insecure(true);
-    Ok(sign(&ctx, &template)?)
+    Ok(sign(&ctx, template)?)
+}
+
+fn signed_child_metadata() -> Result<String, Box<dyn std::error::Error>> {
+    let signature = signature_template("_signed_child")?;
+    let template = format!(
+        "<EntityDescriptor ID=\"_evil_root\" entityID=\"https://evil.example.com/metadata\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">{signature}<IDPSSODescriptor ID=\"_signed_child\" protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\" Location=\"https://trusted.example.com/sso\"/></IDPSSODescriptor></EntityDescriptor>"
+    );
+    sign_template(&template)
 }
 
 const INCLUSIVE_C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
@@ -240,6 +248,28 @@ fn require_signature_rejects_signed_root_without_identifier(
     let xml = entity_document(None, &profile_signature("_md1"));
     assert_signature_shape_rejected(
         &xml,
+        trust(std::slice::from_ref(&CertificatePem::new(CERT))),
+    )
+}
+
+#[test]
+fn require_signature_rejects_a_reference_to_a_prefixed_root_identifier(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let signed = sign_template(
+        &idp_metadata_xml()
+            .replacen(
+                r#"<EntityDescriptor ID="_idp_md1""#,
+                r#"<EntityDescriptor xmlns:x="urn:x" x:ID="_idp_md1""#,
+                1,
+            )
+            .replacen(
+                "<IDPSSODescriptor",
+                &format!("{}<IDPSSODescriptor", signature_template("_idp_md1")?),
+                1,
+            ),
+    )?;
+    assert_signature_shape_rejected(
+        &signed,
         trust(std::slice::from_ref(&CertificatePem::new(CERT))),
     )
 }

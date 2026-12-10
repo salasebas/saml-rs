@@ -455,3 +455,53 @@ fn declarations_added_to_a_signed_logout_request_change_no_value_the_identity_pr
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
+
+/// Namespaces in XML 1.0 §6.2 puts an attribute without a prefix in no
+/// namespace, where the SAML schemas declare their attributes. A prefixed
+/// attribute of the same local name is a different attribute, and the
+/// canonical form sorts it after the unprefixed one, so writing it first
+/// keeps the signature valid.
+#[test]
+fn a_signed_prefixed_attribute_supplies_no_value_whatever_its_position() -> TestResult {
+    let now = instant("2026-07-15T12:01:00Z")?;
+    let plain = response_xml("2026-07-15T11:59:00Z", "2026-07-15T12:30:00Z").replacen(
+        "<p:Response ",
+        r#"<p:Response xmlns:x="urn:x" "#,
+        1,
+    );
+    let pairs = [(
+        format!(r#"NameQualifier="{IDP}""#),
+        r#"x:NameQualifier="https://other.example.com""#,
+    )];
+    let mut prefixed = plain.clone();
+    let mut swapped_pairs = Vec::new();
+    for (unqualified, qualified) in &pairs {
+        if prefixed.matches(unqualified.as_str()).count() != 1 {
+            return Err(format!("expected one {unqualified}").into());
+        }
+        prefixed = prefixed.replacen(unqualified, &format!("{unqualified} {qualified}"), 1);
+        swapped_pairs.push((
+            format!("{unqualified} {qualified}"),
+            format!("{qualified} {unqualified}"),
+        ));
+    }
+    for signed in [SignedElement::Message, SignedElement::Assertion] {
+        let expected = read_values(&accept(&sign(&plain, signed)?, signed, now)?);
+        let xml = sign(&prefixed, signed)?;
+        let mut swapped = xml.clone();
+        for (written, reordered) in &swapped_pairs {
+            if swapped.matches(written.as_str()).count() != 1 {
+                return Err(format!("{signed:?}: expected one {written}").into());
+            }
+            swapped = swapped.replacen(written, reordered, 1);
+        }
+        for xml in [&xml, &swapped] {
+            assert_eq!(
+                read_values(&accept(xml, signed, now)?),
+                expected,
+                "{signed:?}"
+            );
+        }
+    }
+    Ok(())
+}

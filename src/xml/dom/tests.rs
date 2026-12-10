@@ -247,8 +247,11 @@ fn parse_accepts_prefixes_declared_on_an_ancestor_and_the_xml_prefix() -> Result
         "</a:Root>",
     ))?;
 
-    assert_eq!(document.root.attr("lang"), Some("en"));
-    assert_eq!(document.root.children[0].attrs.len(), 3);
+    assert_eq!(document.root.attr("lang"), None);
+    assert_eq!(
+        document.root.children[0].attrs,
+        vec![("value".to_string(), "3".to_string())]
+    );
     Ok(())
 }
 
@@ -259,7 +262,7 @@ fn parse_accepts_the_xml_namespace_written_with_a_character_reference() -> Resul
         "xmlns:a=\"&#x75;rn:a\" xml:lang=\"en\" a:value=\"1\"/>",
     ))?;
 
-    assert_eq!(document.root.attr("lang"), Some("en"));
+    assert!(document.root.attrs.is_empty());
     Ok(())
 }
 
