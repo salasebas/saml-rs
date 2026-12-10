@@ -10,12 +10,12 @@ merge, a closed issue with the evidence for changing nothing, or an issue
 labelled `upstream:bergshamra`. Each is a full result. The user merges.
 
 For a request that has no issue, such as a feature to consider, search for
-one as step 1 says. When none holds the request, file one that states it. The
-next run finds the decision in that issue or in its pull request.
+one as step 1 says. When none holds the request, step 4 files one.
 
 **Reviewer:** the model the user names, else the most capable model you can
 start other than your own, or your own when you can start no other, at
-`high` effort, as a fresh read-only subagent.
+`high` effort, as a fresh read-only subagent. When you can start no
+subagent, stop after step 2 and report the decision.
 
 ## Steps
 
@@ -30,8 +30,7 @@ start other than your own, or your own when you can start no other, at
    against the sources in the order that `docs/standards-conformance.md`
    gives. Show each claim about current behaviour with a test or a command
    that you run on `main`, and keep its output. You may write this test
-   before step 3. It is not the implementation, and it can become the
-   regression test. A rule, a count, or a reason from an earlier release, a
+   before step 3. A rule, a count, or a reason from an earlier release, a
    conformance record, or a pull request is a claim to check, not evidence.
    Where the text leaves the point open and the compared libraries decide it,
    follow each one's code to the line that decides the behaviour: how the
@@ -43,19 +42,22 @@ start other than your own, or your own when you can start no other, at
      real case, in each flow that shares the rule: the other role, the other
      bindings, the other message types. First look for fixes the issue does
      not name: the dependency's API around the flaw, and how the compared
-     libraries solve it. Compare the fix the issue proposes with at least
-     one of them. A change that makes the crate refuse, or turn off by
+     libraries solve it. Compare at least two fixes, including any that the
+     issue proposes. A change that makes the crate refuse, or turn off by
      default, a feature that a Mandatory or Recommended requirement tells it
      to support must also meet both conditions of **Depart from a
      requirement** in `docs/standards-conformance.md`.
-   - **No change:** no real case is verified, the case is not severe, or
-     `bergshamra` or another dependency already handles it.
-   - **Upstream:** the fix needs an XML-DSig, XML-Enc, or C14N behaviour
-     that `bergshamra` lacks.
+   - **No change:** no real case is verified; a closed issue declined the
+     same change and you have no evidence that it did not weigh; or this
+     crate, `bergshamra`, or another dependency already handles it.
+   - **Upstream:** the fix of a verified real case needs an XML-DSig,
+     XML-Enc, or C14N behaviour that `bergshamra` lacks.
 
    A real case is one of these:
-   - a Mandatory rule of a feature that the crate implements, which the
-     crate does not meet;
+   - a Mandatory or Recommended rule of a feature that the crate implements,
+     which the crate does not meet;
+   - code, a build, or a document of the crate that contradicts what the
+     crate documents, as a run from step 1 shows;
    - a deployment or product that sends the input or needs the behaviour,
      shown by its own code, documentation, or a captured message;
    - a deployment profile whose text requires the behaviour;
@@ -66,12 +68,12 @@ start other than your own, or your own when you can start no other, at
    A text about a product, rather than the product's own code,
    documentation, or messages, leaves the case not verified.
 
-   This skill gives the direction that `AGENTS.md` asks for before a change
-   breaks callers or changes a default. The level and the default of the
-   change still come from `docs/standards-conformance.md`.
+   A run of this skill authorizes a change that breaks callers or changes a
+   default. That is the direction `AGENTS.md` asks for. The level and the
+   default of the change still come from `docs/standards-conformance.md`.
 
-   Write the decision down outside the repository, and post it nowhere
-   before step 4. It has these parts:
+   Keep the decision in your own notes, out of the repository, and post it
+   nowhere before step 4. It has these parts:
    - the current behaviour, with the run from step 1;
    - the decision, and the behaviour after it;
    - the clause that governs it and its level, or the lack of one;
@@ -85,48 +87,55 @@ start other than your own, or your own when you can start no other, at
 3. **Get the reviewer's own decision** before you implement. Send it the
    issue, the code it touches, the runs and facts from step 1, and step 2 of
    this skill. Leave out your decision and the fixes you weighed. Ask for its
-   decision in the same parts. Where its decision or fix differs from yours,
-   send both with their evidence to a new reviewer and ask it to refute
-   each. Done when the reviewer's decision matches yours, or you adopt the
-   one that survives. When the new reviewer refutes both or neither, the
-   user decides.
-4. **Act on it.**
+   decision in the same parts. Where its choice, the behaviour after it, or
+   the level differs from yours, send both with their evidence to a new
+   reviewer and ask it to refute each. Done when the reviewer's decision
+   matches yours, or you adopt the one that survives. When the new reviewer
+   refutes both or neither, stop, and put both decisions with their evidence
+   in the report.
+4. **Act on it.** When the request has no issue, file one first that states
+   the request.
    - **No change:** close the issue with the decision as its comment, then go
      to step 6. When no real case is verified, the comment names the
      evidence that would reopen it.
    - **Upstream:** label the issue `upstream:bergshamra`, comment the
      decision, then go to step 6.
-   - **Change:** implement it. Each new check, option, or helper names the
-     real case it serves. A check also says why no earlier check in this
-     crate or in a dependency already stops that case. Show each new test
-     red without the change.
+   - **Change:** implement it. Show that each test of the changed behaviour
+     fails without the change, or does not compile for a new API.
 
    Without the rights to close or label an issue, comment the decision and
    name in the report what the maintainer must do.
-5. **Review and open the pull request.** Run the checks that
-   `CONTRIBUTING.md` lists for the change. Have a reviewer review the diff,
-   check each finding yourself, and repeat with a fresh reviewer until one
-   approves the final diff. Search again for pull requests on the issue, and
-   when one addresses it, stop and report it. Otherwise rebase onto the
-   latest `main`, push, and open the pull request.
-   Write its body last, from the final diff and the decision, with the
-   evidence in the source order of `docs/standards-conformance.md`. Read the
-   remote checks once, report their state, and leave the pull request open.
+5. **Review and open the pull request.** Rebase onto the latest `main` and
+   run the checks that `CONTRIBUTING.md` lists for the change. Have a
+   reviewer review the diff against the issue, the decision, and the review
+   checklist of `docs/standards-conformance.md`. Check each finding
+   yourself, and repeat with a fresh reviewer until one approves the final
+   diff. Send each fresh reviewer the findings you rejected, with your
+   reasons.
+
+   Search again for open or merged pull requests on the issue, and when one
+   addresses it, stop and report it. When `main` moved, rebase again and
+   rerun the checks. Push and open the pull request. Write its body last,
+   from the final diff and the decision, with the evidence in the source
+   order of `docs/standards-conformance.md`. The body names the real case
+   that each new check, option, or helper serves, and for a check, why no
+   earlier check in this crate or in a dependency already stops that case.
+   Read the remote checks once, report their state, and leave the pull
+   request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
 
 - **A suspected vulnerability stays private.** When you find one that no
-  public issue already describes, stop. Report it as `SECURITY.md` says,
-  publish no issue, comment, test, decision, or pull request for it, and
-  tell the user.
-- **End a turn only on a tracked wait.** Before a turn ends with work still
-  owed, name what will wake you: a background command the harness tracks, or
-  a subagent's completion notice. With neither, run the check in the
-  foreground and stay in the turn.
-- **A silent reviewer has approved nothing.** A subagent can fail, or finish,
-  without its notice reaching you. Before you say you are waiting on one,
-  read its status once. Start a new one after fixing the cause of a failure.
+  public issue already describes, stop. Publish no issue, comment, test,
+  decision, or pull request for it, and tell the user, who reports it as
+  `SECURITY.md` says.
+- **End a turn only on a tracked wait.** End a turn with work still owed
+  only when your harness will wake you as a check or a subagent finishes.
+  Otherwise run the check in the foreground and stay in the turn.
+- **A silent reviewer has approved nothing.** That holds for a reviewer that
+  failed and for one whose reply never reached you. Start a new one after
+  you fix the cause of a failure.
 - **A dispute goes to the user.** When two reviewers in a row raise the same
   point and you reject it, stop, and put both sides in the report.
 - **Follow-ups.** File a separate issue only for a confirmed finding where you
@@ -139,8 +148,9 @@ start other than your own, or your own when you can start no other, at
 - Each decision left to the user, with your recommendation, and the issues
   you filed or linked.
 - The decision in a few lines, and what you could not verify. When it is the
-  fix the issue proposes, say so, and name what you weighed against it. The
-  evidence stays in the pull request body or the closing comment.
+  fix the issue proposes, say so, and name what you weighed against it. When
+  you opened a pull request or commented on the issue, the evidence stays
+  there. Otherwise it goes in the report.
 - For each change a caller can see (an API, a parameter, an error, a
   behaviour): before and after as a code example of real use, compared with
   the latest release, and whether it is breaking.
