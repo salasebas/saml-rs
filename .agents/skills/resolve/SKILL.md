@@ -10,7 +10,8 @@ merge, a closed issue with the evidence for changing nothing, or an issue
 labelled `upstream:bergshamra`. Each is a full result. The user merges.
 
 For a request that has no issue, such as a feature to consider, search for
-one as step 1 says. When none holds the request, step 4 files one.
+one as step 1 says. When no open issue holds the request, step 4 files
+one, unless a closed issue or pull request already declined it.
 
 **Reviewer:** the model the user names, else the most capable model you can
 start other than your own, or your own when you can start no other, at
@@ -45,9 +46,9 @@ subagent, stop after step 2 and report the decision.
      default, a feature that a Mandatory or Recommended requirement tells it
      to support must also meet both conditions of **Depart from a
      requirement** in `docs/standards-conformance.md`.
-   - **No change:** no real case is verified; a closed issue declined the
-     same change and you have no evidence that it did not weigh; this crate,
-     `bergshamra`, or another dependency already handles it; or
+   - **No change:** no real case is verified; a closed issue or pull request
+     declined the same change and you have no evidence that it did not weigh;
+     this crate, `bergshamra`, or another dependency already handles it; or
      `docs/standards-conformance.md` rules out every fix, as it rules out
      relaxing a Mandatory rule or a departure that fails a condition.
    - **Upstream:** the fix of a verified real case needs an XML-DSig,
@@ -69,8 +70,9 @@ subagent, stop after step 2 and report the decision.
    documentation, or messages, leaves the case not verified.
 
    An issue that asks for no change to the crate's behaviour or public API,
-   such as tests, CI, or a refactor, needs no real case. Choose **Change**
-   when step 1 confirms its claim, and **No change** when step 1 refutes it.
+   such as tests, CI, or a refactor, needs no real case: the gap that step 1
+   confirms takes its place. The other **Change** and **No change** rules
+   still apply.
 
    A run of this skill authorizes a change that breaks callers or changes a
    default. That is the direction `AGENTS.md` asks for. The level and the
@@ -90,20 +92,22 @@ subagent, stop after step 2 and report the decision.
    - what the change leaves out.
 
    Done when each part rests on evidence or is marked not verified.
-3. **Get the reviewer's own decision** before you implement. Send it the
-   issue (or the request, when no issue holds it), the code it touches, the
-   runs and facts from step 1, and step 2 of this skill. Leave out your
-   decision and the fixes you weighed. Ask it to check the facts that its
-   decision rests on, and to give its decision in the same parts. Where its
+3. **Get the reviewer's own decision** before you act. Send it the issue
+   (or the request, when no issue holds it), the code it touches, the runs
+   and facts from step 1, and step 2 of this skill. Leave out your decision
+   and the fixes you weighed. Ask it to check the facts that its decision
+   rests on, and to give its decision in the same parts. Check each fact it
+   refutes yourself, and correct your decision before you compare. Where its
    choice, the behaviour after it, the level, or the real case differs from
    yours, send both with their evidence to a new reviewer and ask it to
    refute each. Done when the reviewer's decision matches yours, or you
    adopt the one that survives. When the new reviewer refutes both or
-   neither, stop, and put both decisions with their evidence in the report.
-4. **Act on it.** When no open issue holds the request, file one that states
-   it first, so that a later run finds the decision. Skip that when the
-   decision is No change because a closed issue declined the same change,
-   and go to step 6.
+   neither, stop, and go to step 6 with both decisions and their evidence in
+   the report.
+4. **Act on it.** When no open issue holds the request: if the decision is
+   No change because a closed issue or pull request declined the same
+   change, go to step 6; otherwise file an issue that states the request
+   first, so that a later run finds the decision.
    - **No change:** close the issue with the decision as its comment, then go
      to step 6. When no real case is verified, the comment names the
      evidence that would reopen it.
@@ -127,24 +131,25 @@ subagent, stop after step 2 and report the decision.
    rerun the checks. A rebase that changed your diff needs a fresh approval.
    Write the pull request body last, from the final diff and the decision,
    with the evidence in the source order of `docs/standards-conformance.md`.
-   The body names the real case that each new check, option, or helper
-   serves. Push, open the pull request, read the remote checks once, report
+   The body closes the issue by its number, and names the real case that
+   each new check, option, or helper serves. Push, open the pull request, read the remote checks once, report
    their state, and leave the pull request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
 
-- **A suspected vulnerability stays private.** When you find one that no
-  public issue already describes, stop. Publish no issue, comment, test,
-  decision, or pull request for it, and tell the user, who reports it as
-  `SECURITY.md` says.
-- **End a turn only on a tracked wait:** one where your harness wakes you
-  when a check or a subagent finishes. Otherwise wait for it in the
-  foreground and stay in the turn.
+- **A suspected vulnerability stays private.** When you find one whose
+  attack no public issue already states, stop, also when a public issue
+  describes the behaviour without the attack. Publish no issue, comment,
+  test, decision, or pull request for it, and tell the user, who reports it
+  as `SECURITY.md` says.
+- **With work still owed, end a turn only on a tracked wait:** one where
+  your harness wakes you when a check or a subagent finishes. Otherwise wait
+  for it in the foreground and stay in the turn.
 - **A silent reviewer has approved nothing.** A reviewer can fail, or
-  finish, without its reply reaching you. Before you end a turn to wait on
-  one, read its status. Start a new one after you fix the cause of a
-  failure.
+  finish, without its reply reaching you. When a reviewer from an earlier
+  turn has not replied, read its status before you end another turn on it.
+  Start a new one after you fix the cause of a failure.
 - **A dispute goes to the user.** When two reviewers in a row raise the same
   point and you reject it, stop, and put both sides in the report.
 - **Follow-ups.** File a separate issue only for a confirmed finding where you
