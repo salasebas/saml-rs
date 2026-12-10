@@ -99,10 +99,12 @@ subagent, stop after step 2 and report the decision.
    adds or refutes yourself, and correct your decision before you compare.
    Where its choice, the behaviour after it, the level, or the real case
    differs from yours, send both with their evidence to a new reviewer and
-   ask it to refute each. Done when the reviewer's decision matches yours,
-   or you adopt the one that survives. When the new reviewer refutes both or
-   neither, stop, and go to step 6 with both decisions and their evidence in
-   the report.
+   ask it to refute each. Check each fact a refutation rests on: one whose
+   facts fail refutes nothing. Done when the reviewer's decision matches
+   yours, or you adopt the one that survives. When the new reviewer refutes
+   both or neither, stop, and go to step 6 with both decisions and their
+   evidence in the report. This review does not replace the council that
+   `docs/standards-conformance.md` asks for when the designs split evenly.
 4. **Act on it.** When no open issue holds the request: if the decision is
    No change because a closed issue or pull request declined the same
    change, go to step 6; otherwise first file an issue that states the
@@ -131,10 +133,10 @@ subagent, stop after step 2 and report the decision.
    rerun the checks. A rebase that changed your diff needs a fresh approval.
    Write the pull request body last, from the final diff and the decision,
    with the evidence in the source order of `docs/standards-conformance.md`.
-   The body closes the issue by its number, and names the real case that
-   each new check, option, or helper serves. Push, open the pull request,
-   read the remote checks once, report their state, and leave the pull
-   request open.
+   The body closes the issue by its number when there is one, and names the
+   real case that each new check, option, or helper serves. Push, open the
+   pull request, read the remote checks once, report their state, and leave
+   the pull request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
@@ -144,6 +146,8 @@ subagent, stop after step 2 and report the decision.
   stop, also when a public issue describes the behaviour without the
   attack. File or publish no issue, comment, test, decision, or pull
   request for it, and tell the user, who reports it as `SECURITY.md` says.
+  When the request or the issue states the attack, run step 1 first, which
+  publishes nothing, and tell the user which claims hold.
 - **With work still owed, end a turn only on a tracked wait:** one where
   your harness wakes you when a check or a subagent finishes. Otherwise wait
   for it in the foreground and stay in the turn.
@@ -159,8 +163,10 @@ subagent, stop after step 2 and report the decision.
 
 ## Report
 
-- The pull request link and head, the issue you closed or labelled, or,
-  when you stopped before either, the branch and commit that hold the work.
+- The pull request link and head, the issue you closed or labelled, or the
+  closed issue or pull request that already declined the request. When you
+  stopped before any of these, the branch and commit that hold the work, if
+  any.
 - Each decision left to the user, with your recommendation, and the issues
   you filed or linked.
 - The decision in a few lines, and what you could not verify. When it is the
