@@ -1,27 +1,16 @@
 //! Preflight restrictions and verified-signature profile checks.
 
 use super::{
-    allows_digest_method, allows_signature_method, bergshamra_ns,
-    metadata_signature_transform_allowed, reference_resolution, reference_uri, saml_id_attr,
-    transform_algorithm, BergshamraDocument, BergshamraNodeId, ReferenceResolutionReason,
-    SamlError, XmlSignatureProfile,
+    allows_canonicalization, allows_digest_method, allows_signature_method, bergshamra_ns,
+    reference_target, saml_id_attr, transform_algorithm, BergshamraDocument, BergshamraNodeId,
+    SamlError, VerifiedReference, XmlSignatureProfile,
 };
 use crate::xml::dom;
+use bergshamra::c14n::C14nMode;
+use bergshamra::xml::NodeKind;
 use std::collections::HashSet;
 
 const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
-
-fn exactly_one_dsig_child(
-    document: &BergshamraDocument<'_>,
-    parent: BergshamraNodeId,
-    local_name: &str,
-) -> Option<BergshamraNodeId> {
-    let mut children = document
-        .child_elements_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
-        .into_iter();
-    let only = children.next()?;
-    children.next().is_none().then_some(only)
-}
 
 fn dsig_algorithm<'a>(
     document: &'a BergshamraDocument<'_>,
@@ -32,7 +21,80 @@ fn dsig_algorithm<'a>(
         .and_then(|element| element.get_attribute(bergshamra_ns::attr::ALGORITHM))
 }
 
-/// Check one verifier-accepted signature against `profile`.
+struct SignatureParts {
+    signed_info: BergshamraNodeId,
+    canonicalization: BergshamraNodeId,
+    signature_method: BergshamraNodeId,
+    reference: BergshamraNodeId,
+    digest_method: BergshamraNodeId,
+}
+
+fn only_dsig_child(
+    document: &BergshamraDocument<'_>,
+    parent: BergshamraNodeId,
+    local_name: &str,
+) -> Result<BergshamraNodeId, SamlError> {
+    optional_dsig_child(document, parent, local_name)?.ok_or(SamlError::SignedReferenceMismatch)
+}
+
+fn optional_dsig_child(
+    document: &BergshamraDocument<'_>,
+    parent: BergshamraNodeId,
+    local_name: &str,
+) -> Result<Option<BergshamraNodeId>, SamlError> {
+    let mut children = document
+        .child_elements_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
+        .into_iter();
+    let first = children.next();
+    match children.next() {
+        Some(_) => Err(SamlError::SignedReferenceMismatch),
+        None => Ok(first),
+    }
+}
+
+// Bergshamra reads the first of each repeated child and every `Reference`.
+// Each child below occurs once in the XML-DSig schema, so refusing a repeat
+// keeps every check of this crate on the child that Bergshamra uses.
+fn signature_parts(
+    document: &BergshamraDocument<'_>,
+    signature: BergshamraNodeId,
+) -> Result<SignatureParts, SamlError> {
+    let signed_info = only_dsig_child(document, signature, bergshamra_ns::node::SIGNED_INFO)?;
+    only_dsig_child(document, signature, bergshamra_ns::node::SIGNATURE_VALUE)?;
+    optional_dsig_child(document, signature, bergshamra_ns::node::KEY_INFO)?;
+    if !document
+        .child_elements_by_name_ns(signature, bergshamra_ns::DSIG, bergshamra_ns::node::OBJECT)
+        .is_empty()
+    {
+        return Err(SamlError::SignedReferenceMismatch);
+    }
+    let canonicalization = only_dsig_child(
+        document,
+        signed_info,
+        bergshamra_ns::node::CANONICALIZATION_METHOD,
+    )?;
+    let signature_method =
+        only_dsig_child(document, signed_info, bergshamra_ns::node::SIGNATURE_METHOD)?;
+    optional_dsig_child(
+        document,
+        signature_method,
+        bergshamra_ns::node::HMAC_OUTPUT_LENGTH,
+    )?;
+    let reference = only_dsig_child(document, signed_info, bergshamra_ns::node::REFERENCE)?;
+    let digest_method = only_dsig_child(document, reference, bergshamra_ns::node::DIGEST_METHOD)?;
+    only_dsig_child(document, reference, bergshamra_ns::node::DIGEST_VALUE)?;
+    Ok(SignatureParts {
+        signed_info,
+        canonicalization,
+        signature_method,
+        reference,
+        digest_method,
+    })
+}
+
+/// Check one verifier-accepted signature: its one reference must resolve to
+/// the element that contains it, and its methods must be ones `profile`
+/// accepts.
 ///
 /// Callers apply this only to a signature that authenticated the message or
 /// metadata document being accepted. An invalid, untrusted, or unrelated
@@ -40,184 +102,102 @@ fn dsig_algorithm<'a>(
 pub(super) fn enforce_profile_on_verified_signature(
     document: &BergshamraDocument<'_>,
     signature_node: BergshamraNodeId,
+    references: &[VerifiedReference],
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
-    match profile {
-        XmlSignatureProfile::StrictRsaSha2 => {
-            reject_signature_object(document, signature_node)?;
-            enforce_strict_profile_on_verified_signature(document, signature_node)
-        }
-        XmlSignatureProfile::ExcludeWeakAlgorithms => {
-            reject_signature_object(document, signature_node)?;
-            enforce_algorithms_on_verified_signature(document, signature_node, profile)
-        }
-        XmlSignatureProfile::AllowProviderSupportedForCompatibility => Ok(()),
+    let [reference] = references else {
+        return Err(SamlError::SignedReferenceMismatch);
+    };
+    if reference.resolved_node.is_none()
+        || reference.resolved_node != document.parent(signature_node)
+    {
+        return Err(SamlError::SignedReferenceMismatch);
     }
+    enforce_profile_algorithms(document, signature_node, profile)
 }
 
-fn reject_signature_object(
+/// Check that `profile` accepts the canonicalization, signature, and digest
+/// methods of `signature`.
+pub(super) fn enforce_profile_algorithms(
     document: &BergshamraDocument<'_>,
-    signature_node: BergshamraNodeId,
+    signature: BergshamraNodeId,
+    profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
-    if document
-        .child_elements_by_name_ns(
-            signature_node,
-            bergshamra_ns::DSIG,
-            bergshamra_ns::node::OBJECT,
-        )
-        .is_empty()
+    let parts = signature_parts(document, signature)?;
+    let allowed = |node, allows: fn(XmlSignatureProfile, &str) -> bool| {
+        dsig_algorithm(document, node).is_some_and(|algorithm| allows(profile, algorithm))
+    };
+    if allowed(parts.canonicalization, allows_canonicalization)
+        && allowed(parts.signature_method, allows_signature_method)
+        && allowed(parts.digest_method, allows_digest_method)
     {
         Ok(())
     } else {
-        Err(SamlError::SignedReferenceMismatch)
+        Err(SamlError::AlgorithmUnsupported)
     }
 }
 
-fn enforce_algorithms_on_verified_signature(
-    document: &BergshamraDocument<'_>,
-    signature_node: BergshamraNodeId,
-    profile: XmlSignatureProfile,
-) -> Result<(), SamlError> {
-    for signed_info in document.child_elements_by_name_ns(
-        signature_node,
-        bergshamra_ns::DSIG,
-        bergshamra_ns::node::SIGNED_INFO,
-    ) {
-        for method in document.child_elements_by_name_ns(
-            signed_info,
-            bergshamra_ns::DSIG,
-            bergshamra_ns::node::SIGNATURE_METHOD,
-        ) {
-            if !dsig_algorithm(document, method)
-                .is_some_and(|algorithm| allows_signature_method(profile, algorithm))
-            {
-                return Err(SamlError::AlgorithmUnsupported);
-            }
-        }
-        for reference in document.child_elements_by_name_ns(
-            signed_info,
-            bergshamra_ns::DSIG,
-            bergshamra_ns::node::REFERENCE,
-        ) {
-            for digest in document.child_elements_by_name_ns(
-                reference,
-                bergshamra_ns::DSIG,
-                bergshamra_ns::node::DIGEST_METHOD,
-            ) {
-                if !dsig_algorithm(document, digest)
-                    .is_some_and(|algorithm| allows_digest_method(profile, algorithm))
-                {
-                    return Err(SamlError::AlgorithmUnsupported);
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn enforce_strict_profile_on_verified_signature(
-    document: &BergshamraDocument<'_>,
-    signature_node: BergshamraNodeId,
-) -> Result<(), SamlError> {
-    let signed_info =
-        exactly_one_dsig_child(document, signature_node, bergshamra_ns::node::SIGNED_INFO)
-            .ok_or(SamlError::SignedReferenceMismatch)?;
-    let canonicalization = exactly_one_dsig_child(
-        document,
-        signed_info,
-        bergshamra_ns::node::CANONICALIZATION_METHOD,
-    )
-    .ok_or(SamlError::AlgorithmUnsupported)?;
-    if dsig_algorithm(document, canonicalization) != Some(transform_algorithm::EXC_C14N) {
-        return Err(SamlError::AlgorithmUnsupported);
-    }
-    let signature_method =
-        exactly_one_dsig_child(document, signed_info, bergshamra_ns::node::SIGNATURE_METHOD)
-            .ok_or(SamlError::AlgorithmUnsupported)?;
-    if !dsig_algorithm(document, signature_method).is_some_and(|algorithm| {
-        allows_signature_method(XmlSignatureProfile::StrictRsaSha2, algorithm)
-    }) {
-        return Err(SamlError::AlgorithmUnsupported);
-    }
-    let reference = exactly_one_dsig_child(document, signed_info, bergshamra_ns::node::REFERENCE)
-        .ok_or(SamlError::SignedReferenceMismatch)?;
-    let Some(uri) = document
-        .element(reference)
-        .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
-    else {
-        return Err(reference_resolution(
-            ReferenceResolutionReason::UnsupportedReferenceUri,
-        ));
-    };
-    if !uri.starts_with('#') || uri.len() == 1 || uri.starts_with("#xpointer(") {
-        return Err(reference_resolution(
-            ReferenceResolutionReason::UnsupportedReferenceUri,
-        ));
-    }
-    reference_uri(uri)?;
-
-    let digest_method =
-        exactly_one_dsig_child(document, reference, bergshamra_ns::node::DIGEST_METHOD)
-            .ok_or(SamlError::AlgorithmUnsupported)?;
-    if !dsig_algorithm(document, digest_method).is_some_and(|algorithm| {
-        allows_digest_method(XmlSignatureProfile::StrictRsaSha2, algorithm)
-    }) {
-        return Err(SamlError::AlgorithmUnsupported);
-    }
-    enforce_reference_transforms(document, reference, XmlSignatureProfile::StrictRsaSha2)
-}
-
-/// Whether `profile` lets a reference carry the transform `algorithm`: the
-/// enveloped signature transform and the canonicalizations the profile reads.
-/// None of them leaves an element, attribute, or text of the referenced
-/// element out of the digest.
-fn allows_reference_transform(profile: XmlSignatureProfile, algorithm: &str) -> bool {
-    match profile {
-        XmlSignatureProfile::StrictRsaSha2 => matches!(
-            algorithm,
-            transform_algorithm::ENVELOPED_SIGNATURE | transform_algorithm::EXC_C14N
-        ),
-        XmlSignatureProfile::ExcludeWeakAlgorithms
-        | XmlSignatureProfile::AllowProviderSupportedForCompatibility => {
-            metadata_signature_transform_allowed(algorithm)
-        }
-    }
-}
-
+/// Accept the enveloped-signature transform, optionally followed by one
+/// canonicalization transform that `profile` accepts. None of them leaves an
+/// element, attribute, or text of the referenced element out of the digest.
 fn enforce_reference_transforms(
     document: &BergshamraDocument<'_>,
     reference: BergshamraNodeId,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
-    for transforms in document.child_elements_by_name_ns(
-        reference,
-        bergshamra_ns::DSIG,
-        bergshamra_ns::node::TRANSFORMS,
-    ) {
-        // Bergshamra executes every direct child whose local name is
-        // `Transform`, including elements outside the XML-DSig namespace. It
-        // digests the canonical form as it writes it only when no transform
-        // follows the canonicalization, and otherwise holds each intermediate
-        // result in memory. Reject any element child that is not an allowed
-        // XML-DSig transform, and any transform after a canonicalization.
-        let mut canonicalized = false;
-        for child in document.children_iter(transforms) {
-            let Some(element) = document.element(child) else {
-                continue;
-            };
-            let algorithm = element
-                .get_attribute(bergshamra_ns::attr::ALGORITHM)
-                .filter(|_| {
-                    !canonicalized
-                        && element
-                            .matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::TRANSFORM)
-                })
-                .filter(|&algorithm| allows_reference_transform(profile, algorithm))
-                .ok_or(SamlError::AlgorithmUnsupported)?;
-            canonicalized = algorithm != transform_algorithm::ENVELOPED_SIGNATURE;
-        }
+    let transforms = optional_dsig_child(document, reference, bergshamra_ns::node::TRANSFORMS)?
+        .ok_or(SamlError::SignedReferenceMismatch)?;
+    let mut algorithms = Vec::new();
+    // Bergshamra executes every direct child whose local name is
+    // `Transform`, including elements outside the XML-DSig namespace, and
+    // holds each intermediate result in memory when a transform follows the
+    // canonicalization.
+    for child in document.children_iter(transforms) {
+        let Some(element) = document.element(child) else {
+            continue;
+        };
+        let algorithm = element
+            .matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::TRANSFORM)
+            .then(|| element.get_attribute(bergshamra_ns::attr::ALGORITHM))
+            .flatten()
+            .filter(|&algorithm| {
+                algorithm == transform_algorithm::ENVELOPED_SIGNATURE
+                    || allows_canonicalization(profile, algorithm)
+            })
+            .ok_or(SamlError::AlgorithmUnsupported)?;
+        algorithms.push(algorithm);
     }
-    Ok(())
+    match algorithms.as_slice() {
+        [transform_algorithm::ENVELOPED_SIGNATURE] => Ok(()),
+        [transform_algorithm::ENVELOPED_SIGNATURE, canonicalization]
+            if *canonicalization != transform_algorithm::ENVELOPED_SIGNATURE =>
+        {
+            Ok(())
+        }
+        _ => Err(SamlError::SignedReferenceMismatch),
+    }
+}
+
+// Bergshamra canonicalizes `SignedInfo` without comments, whatever its
+// `CanonicalizationMethod` says.
+fn refuse_signed_info_comments(
+    document: &BergshamraDocument<'_>,
+    parts: &SignatureParts,
+) -> Result<(), SamlError> {
+    let with_comments = dsig_algorithm(document, parts.canonicalization)
+        .and_then(C14nMode::from_uri)
+        .is_some_and(|mode| mode.with_comments());
+    let has_comment = || {
+        document
+            .descendants(parts.signed_info)
+            .into_iter()
+            .any(|node| matches!(document.node_kind(node), Some(NodeKind::Comment(_))))
+    };
+    if with_comments && has_comment() {
+        Err(SamlError::SignedReferenceMismatch)
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) enum SignatureSelection {
@@ -255,6 +235,8 @@ fn repeats_saml_id(document: &BergshamraDocument<'_>) -> bool {
         })
 }
 
+/// Check each signature that the verifier will process before it resolves a
+/// reference, runs a transform, or verifies a value.
 pub(super) fn preflight_signature_processing(
     document: &BergshamraDocument<'_>,
     selection: SignatureSelection,
@@ -285,19 +267,15 @@ pub(super) fn preflight_signature_processing(
                     MAX_SIGNED_INFO_ELEMENTS,
                 ));
             }
-            for reference in document.child_elements_by_name_ns(
-                signed_info,
-                bergshamra_ns::DSIG,
-                bergshamra_ns::node::REFERENCE,
-            ) {
-                let uri = document
-                    .element(reference)
-                    .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
-                    .unwrap_or_default();
-                reference_uri(uri)?;
-                enforce_reference_transforms(document, reference, profile)?;
-            }
         }
+        let parts = signature_parts(document, signature)?;
+        let uri = document
+            .element(parts.reference)
+            .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
+            .unwrap_or_default();
+        reference_target(uri)?;
+        enforce_reference_transforms(document, parts.reference, profile)?;
+        refuse_signed_info_comments(document, &parts)?;
     }
     Ok(())
 }

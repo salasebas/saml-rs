@@ -1,6 +1,7 @@
-//! The transforms of an XML signature reference.
+//! The shape and transforms of an XML signature reference.
 //!
-//! Core §5.4.4 lets a verifier reject a signature whose reference carries a
+//! Core §5.4.2 gives a SAML signature one reference to the element that holds
+//! it. Core §5.4.4 lets a verifier reject a signature whose reference carries a
 //! transform other than the enveloped signature and canonicalization
 //! transforms, and otherwise requires it to ensure that no content of the
 //! message is excluded from the signature.
@@ -13,6 +14,7 @@ use std::time::SystemTime;
 use saml_rs::binding::base64_encode;
 use saml_rs::constants::namespace::{ASSERTION, PROTOCOL};
 use saml_rs::crypto::keys::load_private_key;
+use saml_rs::error::ReferenceResolutionReason;
 use saml_rs::{
     AcsEndpoint, AssertionSignaturePolicy, AuthnRequest, BrowserInput, EntityId, FormField,
     IdpConfig, IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, ReplayPolicy, Saml,
@@ -33,6 +35,7 @@ const OTHER_KEY: &str = include_str!("fixtures/key/idp/provider_matrix_privkey.p
 const DSIG: &str = "http://www.w3.org/2000/09/xmldsig#";
 const ENVELOPED: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const EXC_C14N: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
+const EXC_C14N_WITH_COMMENTS: &str = "http://www.w3.org/2001/10/xml-exc-c14n#WithComments";
 const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 const XPATH: &str = "http://www.w3.org/TR/1999/REC-xpath-19991116";
 const XSLT: &str = "http://www.w3.org/TR/1999/REC-xslt-19991116";
@@ -53,12 +56,28 @@ fn xpath_filter(expression: &str) -> String {
     )
 }
 
+fn saml_transforms() -> String {
+    format!("{}{}", transform(ENVELOPED), transform(EXC_C14N))
+}
+
+fn reference(uri: &str, transforms: &str) -> String {
+    format!(
+        r#"<ds:Reference URI="{uri}"><ds:Transforms>{transforms}</ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue></ds:DigestValue></ds:Reference>"#
+    )
+}
+
+/// An unsigned `ds:Signature` template with `canonicalization` and
+/// `references` in its `SignedInfo`.
+fn signature_with(canonicalization: &str, references: &str) -> String {
+    format!(
+        r#"<ds:Signature xmlns:ds="{DSIG}"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="{canonicalization}"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>{references}</ds:SignedInfo><ds:SignatureValue></ds:SignatureValue></ds:Signature>"#
+    )
+}
+
 /// An unsigned `ds:Signature` template whose one reference names `id` and
 /// carries `transforms`.
 fn signature(id: &str, transforms: &str) -> String {
-    format!(
-        r##"<ds:Signature xmlns:ds="{DSIG}"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="{EXC_C14N}"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#{id}"><ds:Transforms>{transforms}</ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue></ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue></ds:SignatureValue></ds:Signature>"##
-    )
+    signature_with(EXC_C14N, &reference(&format!("#{id}"), transforms))
 }
 
 fn sign(template: &str, key: &str) -> TestResult<String> {
@@ -71,8 +90,12 @@ fn sign(template: &str, key: &str) -> TestResult<String> {
 }
 
 fn response(assertion_signature: &str) -> String {
+    response_with("", assertion_signature)
+}
+
+fn response_with(response_signature: &str, assertion_signature: &str) -> String {
     format!(
-        r#"<p:Response xmlns:p="{PROTOCOL}" xmlns:a="{ASSERTION}" ID="_response" Version="2.0" IssueInstant="2026-07-15T12:00:00Z" Destination="{ACS}"><a:Issuer>{IDP}</a:Issuer><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status><a:Assertion ID="_assertion" Version="2.0" IssueInstant="2026-07-15T12:00:00Z"><a:Issuer>{IDP}</a:Issuer>{assertion_signature}<a:Subject><a:NameID>alice@example.com</a:NameID><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData Recipient="{ACS}" NotOnOrAfter="2026-07-15T12:10:00Z"/></a:SubjectConfirmation></a:Subject><a:Conditions NotBefore="2026-07-15T11:59:00Z" NotOnOrAfter="2026-07-15T12:30:00Z"><a:AudienceRestriction><a:Audience>{SP}</a:Audience></a:AudienceRestriction></a:Conditions><a:AuthnStatement AuthnInstant="2026-07-15T11:58:00Z" SessionIndex="_session"><a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement></a:Assertion></p:Response>"#
+        r#"<p:Response xmlns:p="{PROTOCOL}" xmlns:a="{ASSERTION}" ID="_response" Version="2.0" IssueInstant="2026-07-15T12:00:00Z" Destination="{ACS}"><a:Issuer>{IDP}</a:Issuer>{response_signature}<p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status><a:Assertion ID="_assertion" Version="2.0" IssueInstant="2026-07-15T12:00:00Z"><a:Issuer>{IDP}</a:Issuer>{assertion_signature}<a:Subject><a:NameID>alice@example.com</a:NameID><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData Recipient="{ACS}" NotOnOrAfter="2026-07-15T12:10:00Z"/></a:SubjectConfirmation></a:Subject><a:Conditions NotBefore="2026-07-15T11:59:00Z" NotOnOrAfter="2026-07-15T12:30:00Z"><a:AudienceRestriction><a:Audience>{SP}</a:Audience></a:AudienceRestriction></a:Conditions><a:AuthnStatement AuthnInstant="2026-07-15T11:58:00Z" SessionIndex="_session"><a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement></a:Assertion></p:Response>"#
     )
 }
 
@@ -166,11 +189,42 @@ fn received_name_id_format(
         .map(|received| format!("{:?}", received.message().name_id_policy())))
 }
 
-fn unrefused(case: &str, result: &Result<String, SamlError>) -> Option<String> {
+type Refusal = fn(&SamlError) -> bool;
+
+fn algorithm_unsupported(error: &SamlError) -> bool {
+    matches!(error, SamlError::AlgorithmUnsupported)
+}
+
+fn reference_mismatch(error: &SamlError) -> bool {
+    matches!(error, SamlError::SignedReferenceMismatch)
+}
+
+fn unsupported_reference_uri(error: &SamlError) -> bool {
+    matches!(
+        error,
+        SamlError::ReferenceResolution {
+            reason: ReferenceResolutionReason::UnsupportedReferenceUri
+        }
+    )
+}
+
+fn unrefused(case: &str, result: &Result<String, SamlError>, expected: Refusal) -> Option<String> {
     match result {
-        Err(SamlError::AlgorithmUnsupported) => None,
+        Err(error) if expected(error) => None,
         other => Some(format!("{case}: {other:?}")),
     }
+}
+
+/// `xml` with a copy of the first `ds:{element}` right after it.
+fn duplicate_first(xml: &str, element: &str) -> TestResult<String> {
+    let start = xml
+        .find(&format!("<ds:{element}"))
+        .ok_or("missing element")?;
+    let close = format!("</ds:{element}>");
+    let end = xml[start..].find(&close).ok_or("unterminated element")? + start + close.len();
+    let mut duplicated = xml.to_string();
+    duplicated.insert_str(end, &xml[start..end]);
+    Ok(duplicated)
 }
 
 #[test]
@@ -194,6 +248,7 @@ fn a_signature_that_filters_out_the_name_id_does_not_authenticate_the_assertion(
             Ok(unrefused(
                 &format!("{profile:?}"),
                 &accepted_name_id(&altered, profile)?,
+                algorithm_unsupported,
             ))
         })
         .collect::<TestResult<Vec<_>>>()?
@@ -222,6 +277,7 @@ fn a_signature_that_filters_out_the_name_id_policy_does_not_authenticate_the_aut
             Ok(unrefused(
                 &format!("{profile:?}"),
                 &received_name_id_format(&altered, profile)?,
+                algorithm_unsupported,
             ))
         })
         .collect::<TestResult<Vec<_>>>()?
@@ -237,29 +293,40 @@ fn a_transform_in_an_untrusted_signature_is_refused_before_it_runs() -> TestResu
     let stylesheet = format!(
         r#"<ds:Transform Algorithm="{XSLT}"><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"><xsl:template match="/"><xsl:apply-templates/></xsl:template></xsl:stylesheet></ds:Transform>"#
     );
-    let transforms = format!("{}{}", transform(ENVELOPED), transform(EXC_C14N));
+    let transforms = saml_transforms();
     let untrusted = sign(&response(&signature("_assertion", &transforms)), OTHER_KEY)?;
     let mut failures = Vec::new();
-    for forged_transforms in [
-        format!(
-            "{}{stylesheet}{}",
-            transform(ENVELOPED),
-            transform(EXC_C14N)
+    let rows: [(String, Refusal); 3] = [
+        (
+            format!(
+                "{}{stylesheet}{}",
+                transform(ENVELOPED),
+                transform(EXC_C14N)
+            ),
+            algorithm_unsupported,
         ),
-        format!(
-            "{}{}{}",
-            transform(ENVELOPED),
-            transform(EXC_C14N),
-            transform(EXC_C14N)
+        (
+            format!(
+                "{}{}{}",
+                transform(ENVELOPED),
+                transform(EXC_C14N),
+                transform(EXC_C14N)
+            ),
+            reference_mismatch,
         ),
-        format!("{}{}", transform(EXC_C14N), transform(ENVELOPED)),
-    ] {
+        (
+            format!("{}{}", transform(EXC_C14N), transform(ENVELOPED)),
+            reference_mismatch,
+        ),
+    ];
+    for (forged_transforms, expected) in rows {
         let forged = untrusted.replacen(&transforms, &forged_transforms, 1);
         assert_ne!(untrusted, forged);
         for profile in PROFILES {
             failures.extend(unrefused(
                 &format!("{forged_transforms} {profile:?}"),
                 &accepted_name_id(&forged, profile)?,
+                expected,
             ));
         }
     }
@@ -268,19 +335,116 @@ fn a_transform_in_an_untrusted_signature_is_refused_before_it_runs() -> TestResu
 }
 
 #[test]
-fn inclusive_canonicalization_is_refused_only_by_the_strict_profile() -> TestResult {
-    let transforms = format!("{}{}", transform(ENVELOPED), transform(C14N));
-    let signed = sign(&response(&signature("_assertion", &transforms)), KEY)?;
-    for profile in [
-        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
-        XmlSignatureProfile::ExcludeWeakAlgorithms,
-    ] {
-        assert_eq!(accepted_name_id(&signed, profile)??, "alice@example.com");
+fn inclusive_canonicalization_and_comments_are_refused_only_by_the_strict_profile() -> TestResult {
+    for canonicalization in [C14N, EXC_C14N_WITH_COMMENTS] {
+        let transforms = format!("{}{}", transform(ENVELOPED), transform(canonicalization));
+        let signed = sign(&response(&signature("_assertion", &transforms)), KEY)?;
+        for profile in [
+            XmlSignatureProfile::AllowProviderSupportedForCompatibility,
+            XmlSignatureProfile::ExcludeWeakAlgorithms,
+        ] {
+            assert_eq!(
+                accepted_name_id(&signed, profile)??,
+                "alice@example.com",
+                "{canonicalization} {profile:?}"
+            );
+        }
+        let strict = accepted_name_id(&signed, XmlSignatureProfile::StrictRsaSha2)?;
+        assert!(
+            matches!(strict, Err(SamlError::AlgorithmUnsupported)),
+            "{canonicalization}: {strict:?}"
+        );
     }
-    let strict = accepted_name_id(&signed, XmlSignatureProfile::StrictRsaSha2)?;
-    assert!(
-        matches!(strict, Err(SamlError::AlgorithmUnsupported)),
-        "{strict:?}"
+    Ok(())
+}
+
+#[test]
+fn a_signature_with_only_the_enveloped_signature_transform_is_accepted() -> TestResult {
+    let signed = sign(
+        &response(&signature("_assertion", &transform(ENVELOPED))),
+        KEY,
+    )?;
+    for profile in PROFILES {
+        assert_eq!(
+            accepted_name_id(&signed, profile)??,
+            "alice@example.com",
+            "{profile:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_signature_outside_the_saml_signature_shape_is_refused() -> TestResult {
+    let assertion_signature = response(&signature("_assertion", &saml_transforms()));
+    let both = format!(
+        "{}{}",
+        reference("#_response", &saml_transforms()),
+        reference("#_assertion", &saml_transforms())
     );
+    let with_comments = sign(
+        &response(&signature_with(
+            EXC_C14N_WITH_COMMENTS,
+            &reference("#_assertion", &saml_transforms()),
+        )),
+        KEY,
+    )?;
+    let rows: [(&str, String, Refusal); 7] = [
+        (
+            "whole-document URI",
+            sign(
+                &response_with(
+                    &signature_with(EXC_C14N, &reference("", &saml_transforms())),
+                    "",
+                ),
+                KEY,
+            )?,
+            unsupported_reference_uri,
+        ),
+        (
+            "two references",
+            sign(&response_with(&signature_with(EXC_C14N, &both), ""), KEY)?,
+            reference_mismatch,
+        ),
+        (
+            "Response signature over the assertion",
+            sign(
+                &response_with(&signature("_assertion", &saml_transforms()), ""),
+                KEY,
+            )?,
+            reference_mismatch,
+        ),
+        (
+            "assertion signature over the Response",
+            sign(&response(&signature("_response", &saml_transforms())), KEY)?,
+            reference_mismatch,
+        ),
+        (
+            "second DigestValue",
+            sign(&duplicate_first(&assertion_signature, "DigestValue")?, KEY)?,
+            reference_mismatch,
+        ),
+        (
+            "second SignedInfo",
+            duplicate_first(&sign(&assertion_signature, KEY)?, "SignedInfo")?,
+            reference_mismatch,
+        ),
+        (
+            "comment in a SignedInfo canonicalized with comments",
+            with_comments.replacen("<ds:SignedInfo>", "<ds:SignedInfo><!---->", 1),
+            reference_mismatch,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (case, signed, expected) in rows {
+        for profile in PROFILES {
+            failures.extend(unrefused(
+                &format!("{case} {profile:?}"),
+                &accepted_name_id(&signed, profile)?,
+                expected,
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

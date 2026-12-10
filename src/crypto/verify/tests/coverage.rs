@@ -1,39 +1,12 @@
 use super::*;
 
 #[test]
-fn detailed_verification_reports_one_signature_covering_response_and_assertion(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let signed = signature_over_response_and_assertion()?;
-    let result = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
-        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
-    )?;
-
-    let [signature] = result.verified_embedded_signatures() else {
-        return Err("expected one verified embedded signature".into());
-    };
-    assert!(result.verified() && result.assertion_directly_covered());
-    assert!(result.response_covered());
-    assert_eq!(signature.algorithm_uri(), RSA_SHA512);
-    assert!(signature.assertion_directly_covered() && signature.response_covered());
-    Ok(())
-}
-
-#[cfg(not(feature = "crypto-fips"))]
-#[test]
-fn verifies_signed_response_with_metadata_cert() -> Result<(), Box<dyn std::error::Error>> {
-    let (verified, content) = verify_signature(RESPONSE_SIGNED, &[IDP_CERT.to_string()])?;
+fn a_detached_signature_without_the_enveloped_signature_transform_is_refused() {
+    let result = verify_signature(RESPONSE_SIGNED, &[IDP_CERT.to_string()]);
     assert!(
-        verified,
-        "response_signed.xml should verify with the IdP cert"
+        matches!(result, Err(SamlError::SignedReferenceMismatch)),
+        "{result:?}"
     );
-    assert!(content
-        .ok_or("expected signed assertion")?
-        .contains("Assertion"));
-    Ok(())
 }
 
 #[test]
@@ -374,5 +347,36 @@ fn a_prefixed_id_that_repeats_another_id_is_refused() -> Result<(), Box<dyn std:
         verify_detailed(&with_status(&format!(r#"xmlns:ID="{ASSERTION_ID}""#)))?
             .assertion_directly_covered()
     );
+    Ok(())
+}
+
+#[test]
+fn a_signature_beside_the_assertion_it_references_does_not_cover_it(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let beside = sign_template(&RESPONSE.replacen(
+        "</saml:Issuer><samlp:Status>",
+        &format!(
+            "</saml:Issuer>{}<samlp:Status>",
+            signature_template(ASSERTION_ID)?
+        ),
+        1,
+    ))?;
+    for profile in [
+        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+        XmlSignatureProfile::StrictRsaSha2,
+    ] {
+        let result = verify_signatures_detailed_with_profile(
+            &beside,
+            &[SP_SIGNING_CERT.to_string()],
+            None,
+            XmlLimits::default(),
+            profile,
+        );
+        assert!(
+            matches!(result, Err(SamlError::SignedReferenceMismatch)),
+            "{profile:?}: {result:?}"
+        );
+    }
     Ok(())
 }

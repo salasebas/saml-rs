@@ -284,6 +284,9 @@ pub struct SignatureConfig {
     pub prefix: String,
     /// `local-name()` XPath of the reference element; `None` keeps the default
     /// (after the signed target's `<Issuer>`).
+    ///
+    /// A `saml-rs` verifier refuses a signature placed outside the element it
+    /// signs.
     pub reference: Option<String>,
     /// Placement relative to `reference`.
     pub action: SignatureAction,

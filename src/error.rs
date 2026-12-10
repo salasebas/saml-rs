@@ -283,7 +283,14 @@ pub enum SamlError {
         /// Stable reference-resolution reason for callers and logs.
         reason: ReferenceResolutionReason,
     },
-    /// Verified signed reference does not cover the consumed payload.
+    /// A signature does not have the shape of a SAML signature, or its
+    /// verified reference does not cover the consumed payload.
+    ///
+    /// The shape is one `Reference` to the element that holds the signature,
+    /// the enveloped-signature transform with at most one canonicalization
+    /// transform after it, no `ds:Object`, no repeated child that the
+    /// XML-DSig schema allows once, and no comment in a `SignedInfo`
+    /// canonicalized with comments.
     #[error("signed reference does not cover consumed payload")]
     SignedReferenceMismatch,
     /// Assertion-signature policy requires direct coverage of the consumed assertion.
@@ -297,8 +304,13 @@ pub enum SamlError {
         element: &'static str,
     },
 
-    /// A signature that authenticates the message selected an algorithm
-    /// outside the configured [`crate::XmlSignatureProfile`].
+    /// A signature selected an algorithm outside the configured
+    /// [`crate::XmlSignatureProfile`].
+    ///
+    /// A reference transform is checked on every signature the verifier
+    /// processes, before any signature is verified. The signature, digest,
+    /// and canonicalization methods are checked on a signature that
+    /// authenticates the message.
     #[error("signature algorithm is not allowed")]
     AlgorithmUnsupported,
 

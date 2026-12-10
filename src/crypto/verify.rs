@@ -13,7 +13,7 @@
 use super::keys::{load_certificate, load_hmac_secret};
 use super::response_root::root_uses_protocol_response_rules;
 use super::signature_profile::{
-    allows_digest_method, allows_signature_method, check_verification_key,
+    allows_canonicalization, allows_digest_method, allows_signature_method, check_verification_key,
     rejects_present_signature_that_does_not_verify,
 };
 use crate::assertion_acceptance::consumed_assertion;
@@ -29,8 +29,6 @@ use bergshamra::{DsigContext, KeysManager, VerifiedReference, VerifyResult};
 use std::collections::HashSet;
 
 mod processing;
-#[cfg(test)]
-use processing::enforce_strict_profile_on_verified_signature;
 use processing::{
     document_signatures, enforce_profile_on_verified_signature, preflight_signature_processing,
     SignatureSelection,
@@ -74,51 +72,28 @@ fn duplicate_saml_id(node: &Node, seen: &mut HashSet<String>) -> Option<String> 
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ReferenceUri {
-    WholeDocument,
-    Id(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum VerifiedTarget {
-    WholeDocument,
-    Element { id: String, start: usize },
+struct VerifiedTarget {
+    id: String,
+    start: usize,
 }
 
 fn reference_resolution(reason: ReferenceResolutionReason) -> SamlError {
     SamlError::ReferenceResolution { reason }
 }
 
-fn reference_uri(uri: &str) -> Result<ReferenceUri, SamlError> {
-    if uri.is_empty() || uri == "#xpointer(/)" {
-        return Ok(ReferenceUri::WholeDocument);
-    }
-
-    let fragment = uri
-        .strip_prefix('#')
-        .ok_or_else(|| reference_resolution(ReferenceResolutionReason::ExternalReference))?;
-    if fragment.is_empty() {
+/// The `ID` that a SAML signature reference names: `#` followed by the `ID`.
+fn reference_target(uri: &str) -> Result<&str, SamlError> {
+    if is_external_reference(uri) {
         return Err(reference_resolution(
-            ReferenceResolutionReason::UnsupportedReferenceUri,
+            ReferenceResolutionReason::ExternalReference,
         ));
     }
-    if let Some(id) = fragment
-        .strip_prefix("xpointer(id('")
-        .and_then(|rest| rest.strip_suffix("'))"))
-    {
-        if id.is_empty() {
-            return Err(reference_resolution(
-                ReferenceResolutionReason::UnsupportedReferenceUri,
-            ));
-        }
-        return Ok(ReferenceUri::Id(id.to_string()));
-    }
-    if fragment.starts_with("xpointer(") {
-        return Err(reference_resolution(
+    match uri.strip_prefix('#') {
+        Some(id) if !id.is_empty() && !id.starts_with("xpointer(") => Ok(id),
+        Some(_) | None => Err(reference_resolution(
             ReferenceResolutionReason::UnsupportedReferenceUri,
-        ));
+        )),
     }
-    Ok(ReferenceUri::Id(fragment.to_string()))
 }
 
 fn verified_targets(
@@ -143,20 +118,16 @@ fn verified_targets(
                 reason: SignatureVerificationReason::ReferenceDigest,
             });
         }
-        let target = match reference_uri(&reference.uri)? {
-            ReferenceUri::WholeDocument => VerifiedTarget::WholeDocument,
-            ReferenceUri::Id(id) => VerifiedTarget::Element {
-                id,
-                start: reference
-                    .resolved_node
-                    .and_then(|node| document.node_range(node))
-                    .map(|range| range.start)
-                    .ok_or_else(|| {
-                        reference_resolution(ReferenceResolutionReason::UnresolvedReference)
-                    })?,
-            },
-        };
-        targets.push(target);
+        let id = reference_target(&reference.uri)?;
+        let start = reference
+            .resolved_node
+            .and_then(|node| document.node_range(node))
+            .map(|range| range.start)
+            .ok_or_else(|| reference_resolution(ReferenceResolutionReason::UnresolvedReference))?;
+        targets.push(VerifiedTarget {
+            id: id.to_string(),
+            start,
+        });
     }
     Ok(targets)
 }
@@ -165,22 +136,10 @@ fn node_saml_id(node: &Node) -> Option<&str> {
     node.attr("ID").or_else(|| node.attr("AssertionID"))
 }
 
-fn element_target_matches_node(id: &str, start: usize, node: &Node) -> bool {
-    start == node.start && node_saml_id(node) == Some(id)
-}
-
 fn target_matches_node(targets: &[VerifiedTarget], node: &Node) -> bool {
-    targets.iter().any(|target| match target {
-        VerifiedTarget::WholeDocument => true,
-        VerifiedTarget::Element { id, start } => element_target_matches_node(id, *start, node),
-    })
-}
-
-fn id_target_matches_node(targets: &[VerifiedTarget], node: &Node) -> bool {
-    targets.iter().any(|target| match target {
-        VerifiedTarget::WholeDocument => false,
-        VerifiedTarget::Element { id, start } => element_target_matches_node(id, *start, node),
-    })
+    targets
+        .iter()
+        .any(|target| target.start == node.start && node_saml_id(node) == Some(target.id.as_str()))
 }
 
 fn verified_content_not_covered() -> SamlError {
@@ -256,7 +215,7 @@ fn response_assertions_covered(root: &Node, targets: &[VerifiedTarget]) -> bool 
         && (target_matches_node(targets, root)
             || assertions
                 .iter()
-                .all(|assertion| id_target_matches_node(targets, assertion)))
+                .all(|assertion| target_matches_node(targets, assertion)))
 }
 
 /// The element covered by a verified reference that a caller consumes: the
@@ -310,7 +269,7 @@ fn assertion_is_directly_covered(
         return !assertions.is_empty()
             && assertions
                 .iter()
-                .all(|assertion| id_target_matches_node(targets, assertion));
+                .all(|assertion| target_matches_node(targets, assertion));
     }
     false
 }
@@ -327,11 +286,11 @@ fn targets_cover_direct_assertion(
         return false;
     };
     if root_element.matches_name_ns(crate::constants::namespace::ASSERTION, "Assertion") {
-        return id_target_matches_node(targets, root);
+        return target_matches_node(targets, root);
     }
     root_element.matches_name_ns(crate::constants::namespace::PROTOCOL, "Response")
         && root.children_named("Assertion").any(|assertion| {
-            id_target_matches_node(targets, assertion)
+            target_matches_node(targets, assertion)
                 && child_assertion_at(document, root_id, assertion.start).is_some()
         })
 }
@@ -423,7 +382,7 @@ fn verified_embedded_signature(
         } else if root_element.matches_name_ns(crate::constants::namespace::PROTOCOL, "Response") {
             consumed_assertion.is_some_and(|consumed| {
                 child_assertion_at(document, root_id, consumed.start).is_some()
-                    && id_target_matches_node(targets, consumed)
+                    && target_matches_node(targets, consumed)
             })
         } else {
             false
@@ -603,7 +562,7 @@ fn verify_first_signature_with_profile(
             references,
             ..
         }) => {
-            enforce_profile_on_verified_signature(&document, signature_node, profile)?;
+            enforce_profile_on_verified_signature(&document, signature_node, &references, profile)?;
             let targets = verified_targets(&document, &references)?;
             let content = verified_content(root, xml, &targets, prepared.protocol_response)?;
             Ok((true, Some(content)))
@@ -774,7 +733,12 @@ pub(crate) fn verify_signatures_detailed_with_profile(
                     || targets_cover_direct_assertion(&document, root, &signature_targets)
                     || covered_content(root, &signature_targets, protocol_response).is_ok()
                 {
-                    enforce_profile_on_verified_signature(&document, signature_node, profile)?;
+                    enforce_profile_on_verified_signature(
+                        &document,
+                        signature_node,
+                        &references,
+                        profile,
+                    )?;
                 }
                 verified_embedded_signatures.extend(signature);
                 targets.extend(signature_targets);

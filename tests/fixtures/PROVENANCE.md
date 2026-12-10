@@ -148,6 +148,20 @@ is `misc/response.xml` signed with that key by `construct_saml_signature` and
 The certificate SHA-256 fingerprint is
 `F5:90:41:E6:A5:8C:02:F5:68:5A:D0:E6:9C:1C:15:09:10:07:78:A5:7C:AD:79:30:E1:0C:74:60:4C:16:F2:1C`.
 
+## RSA-SHA1 assertion fixture
+
+`misc/response_assertion_signed_rsa_sha1.xml` is `misc/response.xml` with
+its assertion signed by `construct_saml_signature` with `RSA_SHA1`, using the
+`key/idp/provider_matrix_privkey.pkcs8.pem` and `key/idp/cert.cer` pair on
+the default `crypto-bergshamra` feature. The signature is enveloped in the
+assertion and has the enveloped-signature and exclusive canonicalization
+transforms. The provider tests load it because `crypto-aws-lc` verifies
+RSA-SHA1 but does not sign it.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `misc/response_assertion_signed_rsa_sha1.xml` | `81b75260c7921a097412e3929b8fe571a307ea9da8f40002562928512c278949` |
+
 ## 1024-bit RSA fixture
 
 `key/rsa1024/privkey.pkcs8.pem` and `key/rsa1024/cert.pem` are a test-only
@@ -303,7 +317,8 @@ Every committed fixture belongs to one of these groups. Each fixture has one
 canonical path; tests and unit tests load it from that path.
 
 - `tests/fixtures/misc/**` - historical samlify XML request, response, and
-  metadata cases. `misc/spmeta.xml` and `misc/sp_metadata_98.xml` bind the
+  metadata cases, and the RSA-SHA1 assertion fixture described above.
+  `misc/spmeta.xml` and `misc/sp_metadata_98.xml` bind the
   metadata namespace as the default namespace of their root
   `EntityDescriptor`. Upstream binds it to an `md` prefix that no element
   uses, which leaves their role descriptors outside the metadata namespace.

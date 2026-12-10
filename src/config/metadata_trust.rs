@@ -55,7 +55,9 @@ pub enum MetadataTrustPolicy<'a> {
     /// Require a valid metadata signature from one of the pinned certificates.
     ///
     /// The signature must be an enveloped `#id` signature over the metadata
-    /// root. On a build that verifies MD5 or RIPEMD-160, a signature that uses
+    /// root. Its reference takes the enveloped-signature transform followed
+    /// by at most one exclusive canonicalization transform, with or without
+    /// comments. On a build that verifies MD5 or RIPEMD-160, a signature that uses
     /// one as its signature or digest algorithm is rejected with
     /// [`SamlError::AlgorithmUnsupported`]. A pinned RSA certificate shorter
     /// than 2048 bits is not used to verify.
@@ -65,7 +67,8 @@ pub enum MetadataTrustPolicy<'a> {
         trusted_certificates: &'a [CertificatePem],
     },
     /// Require a pinned metadata signature, and also accept inclusive
-    /// canonicalization.
+    /// Canonical XML 1.0 or 1.1, with or without comments, as the
+    /// canonicalization transform.
     ///
     /// The identifier, single `#id` reference, algorithm, and key-size checks
     /// of [`Self::RequireSignature`] stay on. See

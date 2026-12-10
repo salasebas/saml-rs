@@ -65,11 +65,22 @@ pub enum ResponseSignaturePolicy {
 /// HTTP-POST-SimpleSign message. A signature outside the profile is rejected
 /// with [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported).
 ///
-/// Under every profile, a reference of an embedded signature may carry only
-/// the enveloped-signature transform and canonicalization transforms. Another
-/// transform is rejected with
-/// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported)
-/// before any signature of the message is verified.
+/// Under every profile, the verifier checks each embedded signature it
+/// processes before it resolves a reference or verifies a signature value.
+/// The signature must have one `Reference` whose `URI` is `#` followed by an
+/// ID, the enveloped-signature transform followed by at most one
+/// canonicalization transform, no `ds:Object`, no second `SignedInfo`,
+/// `SignatureValue`, `KeyInfo`, method, `Transforms`, or `DigestValue`, and no
+/// comment in a `SignedInfo` canonicalized with comments. A signature that
+/// authenticates the message must also reference the element that contains
+/// it.
+///
+/// Another transform is rejected with
+/// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported),
+/// an empty, bare `#`, or XPointer `URI` with
+/// [`SamlError::ReferenceResolution`](crate::SamlError::ReferenceResolution),
+/// and any other shape with
+/// [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
 ///
 /// Recommended uses [`Self::ExcludeWeakAlgorithms`]. [`Self::StrictRsaSha2`] is
 /// library hardening. Selecting it does not require a signature directly on the
@@ -85,10 +96,9 @@ pub enum XmlSignatureProfile {
     /// element, when present, must belong to the XML-DSig namespace and use
     /// enveloped-signature or exclusive canonicalization.
     ///
-    /// An RSA key shorter than 2048 bits does not verify, a `ds:Object` in
-    /// the signature is rejected, and so is a signature present on a
-    /// `Response` or its assertions that does not verify, as under
-    /// [`Self::ExcludeWeakAlgorithms`].
+    /// An RSA key shorter than 2048 bits does not verify, and a signature
+    /// present on a `Response` or its assertions that does not verify is
+    /// rejected, as under [`Self::ExcludeWeakAlgorithms`].
     StrictRsaSha2,
     /// Accept every algorithm the selected cryptographic provider supports,
     /// except MD5 and RIPEMD-160 signatures and digests and RSA keys shorter
@@ -98,9 +108,6 @@ pub enum XmlSignatureProfile {
     /// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported). A shorter RSA certificate is not
     /// used to verify, and a message only it could verify is rejected.
     ///
-    /// A signature that authenticates the accepted message and contains a
-    /// `ds:Object` is rejected with [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
-    ///
     /// A received SSO `Response` is rejected with
     /// [`SamlError::SignatureVerification`](crate::SamlError::SignatureVerification)
     /// when a signature on the `Response` or on one of its assertions,
@@ -108,9 +115,11 @@ pub enum XmlSignatureProfile {
     /// authenticates it. On HTTP-Redirect and HTTP-POST-SimpleSign these
     /// embedded signatures are verified as well as the detached one.
     ExcludeWeakAlgorithms,
-    /// Accept every algorithm, RSA key size, and same-document reference shape
-    /// supported by the selected cryptographic provider, and a `ds:Object` in
-    /// the signature.
+    /// Accept every algorithm and RSA key size supported by the selected
+    /// cryptographic provider.
+    ///
+    /// The signature shape and transforms are those of
+    /// [`Self::ExcludeWeakAlgorithms`].
     ///
     /// A signature on a `Response` or an assertion that does not verify is
     /// ignored when the first signature of the message verifies, and

@@ -365,9 +365,8 @@ mod crypto {
     const SIGNED_SHA256: &str = include_str!("fixtures/misc/signed_request_sha256.xml");
     const SIGNED_SHA512: &str = include_str!("fixtures/misc/signed_request_sha512.xml");
     #[cfg(feature = "crypto-rustcrypto")]
-    const FALSE_SHA1: &str = include_str!("fixtures/misc/false_signed_request_sha1.xml");
-    const FALSE_SHA256: &str = include_str!("fixtures/misc/false_signed_request_sha256.xml");
-    const FALSE_SHA512: &str = include_str!("fixtures/misc/false_signed_request_sha512.xml");
+    const RESPONSE_SIGNED_SHA1: &str =
+        include_str!("fixtures/misc/response_assertion_signed_rsa_sha1.xml");
     const INVALID_RESPONSE: &str = include_str!("fixtures/misc/invalid_response.xml");
 
     #[cfg(feature = "crypto-rustcrypto")]
@@ -443,14 +442,25 @@ mod crypto {
     #[cfg(feature = "crypto-rustcrypto")]
     #[test]
     fn verify_xml_signature_sha1_with_metadata() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(verify_signature(RESPONSE_SIGNED, &idp_signing())?.0);
+        assert!(verify_signature(RESPONSE_SIGNED_SHA1, &idp_signing())?.0);
+        Ok(())
+    }
+    fn construct_alter_and_verify(alg: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let key = load_private_key(SP_PRIVKEY, None)?;
+        let signed = construct_saml_signature(REQUEST, true, &key, SIGN_CERT, alg, &[], None)?;
+        let altered = signed.replacen(
+            "https://sp.example.org/sp/sso",
+            "https://evil.example.com/sso",
+            1,
+        );
+        assert_ne!(altered, signed);
+        assert!(!verify_signature(&altered, &[SIGN_CERT.to_string()])?.0);
         Ok(())
     }
     #[cfg(feature = "crypto-rustcrypto")]
     #[test]
     fn integrity_check_request_sha1() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA1, &sp_signing())?.0);
-        Ok(())
+        construct_alter_and_verify(RSA_SHA1)
     }
     #[test]
     fn reject_issuer_only_request_sha256_with_metadata() -> Result<(), Box<dyn std::error::Error>> {
@@ -458,8 +468,7 @@ mod crypto {
     }
     #[test]
     fn integrity_check_request_sha256() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA256, &sp_signing())?.0);
-        Ok(())
+        construct_alter_and_verify(RSA_SHA256)
     }
     #[test]
     fn reject_issuer_only_request_sha512_with_metadata() -> Result<(), Box<dyn std::error::Error>> {
@@ -467,8 +476,7 @@ mod crypto {
     }
     #[test]
     fn integrity_check_request_sha512() -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!verify_signature(FALSE_SHA512, &sp_signing())?.0);
-        Ok(())
+        construct_alter_and_verify(RSA_SHA512)
     }
 
     // 27: rolling certificate — verification picks the matching cert from a list.

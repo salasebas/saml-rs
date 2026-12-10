@@ -1,5 +1,5 @@
 //! A signature that authenticates a received message and contains a
-//! `ds:Object` is rejected under the Recommended XML signature profile.
+//! `ds:Object` is rejected under every XML signature profile.
 #![cfg(crypto)]
 
 use std::time::SystemTime;
@@ -155,9 +155,10 @@ fn post_authn_request_with_object(
 }
 
 #[test]
-fn post_authn_request_with_object_is_rejected_unless_the_compatibility_profile_is_selected(
+fn post_authn_request_with_object_is_rejected_under_every_profile(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for profile in [
+        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
         XmlSignatureProfile::ExcludeWeakAlgorithms,
         XmlSignatureProfile::StrictRsaSha2,
     ] {
@@ -169,14 +170,6 @@ fn post_authn_request_with_object_is_rejected_unless_the_compatibility_profile_i
             validation(),
         ));
     }
-
-    let parties = parties(XmlSignatureProfile::AllowProviderSupportedForCompatibility)?;
-    let form = post_authn_request_with_object(&parties)?;
-    parties.idp.receive_sso(
-        &parties.sp_descriptor,
-        BrowserInput::<AuthnRequest>::post(form),
-        validation(),
-    )?;
     Ok(())
 }
 

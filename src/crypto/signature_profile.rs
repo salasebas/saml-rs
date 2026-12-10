@@ -4,13 +4,27 @@
 
 use crate::binding::base64_decode;
 use crate::config::XmlSignatureProfile;
-use crate::constants::{digest_algorithm, signature_algorithm};
+use crate::constants::{digest_algorithm, signature_algorithm, transform_algorithm};
 use crate::error::SamlError;
 use crate::xml::dom;
+use bergshamra::c14n::C14nMode;
 use bergshamra::core::algorithm as weak;
 use bergshamra::keys::Key;
 
 const MIN_RSA_KEY_BITS: usize = 2048;
+
+/// Whether `profile` accepts the canonicalization URI, as the
+/// `CanonicalizationMethod` of `SignedInfo` and as the canonicalization
+/// transform of a reference.
+pub(crate) fn allows_canonicalization(profile: XmlSignatureProfile, uri: &str) -> bool {
+    match profile {
+        XmlSignatureProfile::StrictRsaSha2 => uri == transform_algorithm::EXC_C14N,
+        XmlSignatureProfile::ExcludeWeakAlgorithms
+        | XmlSignatureProfile::AllowProviderSupportedForCompatibility => {
+            C14nMode::from_uri(uri).is_some()
+        }
+    }
+}
 
 /// Whether `profile` accepts the XML-DSig `SignatureMethod` or detached
 /// `SigAlg` URI.
