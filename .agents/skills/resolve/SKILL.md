@@ -1,6 +1,6 @@
 ---
 name: resolve
-description: Use when asked to resolve an issue of this repository, or to decide whether to build a feature or change a behaviour. Decides from the sources whether to change anything, then delivers a reviewed pull request or closes the issue with the evidence.
+description: Use when asked to resolve an issue of this repository, or to decide whether to build a feature or change a behaviour. Decides from the sources whether to change anything, then delivers a reviewed pull request, closes the issue with the evidence, or labels it upstream:bergshamra.
 ---
 
 # Resolve
@@ -23,20 +23,18 @@ subagent, stop after step 2 and report the decision.
    conformance record of each flow it touches. Search open and closed issues
    and pull requests for the same behaviour, by its domain terms and not by
    the issue's words. When an open pull request already addresses the issue,
-   stop and report it. A closed issue that declined the same change is a
-   decision. Reopen the question only with evidence that it did not weigh.
+   stop and report it.
 
    Check each claim against the code and tests on the latest `main`, and
    against the sources in the order that `docs/standards-conformance.md`
    gives. Show each claim about current behaviour with a test or a command
-   that you run on `main`, and keep its output. You may write this test
-   before step 3. A rule, a count, or a reason from an earlier release, a
-   conformance record, or a pull request is a claim to check, not evidence.
-   Where the text leaves the point open and the compared libraries decide it,
-   follow each one's code to the line that decides the behaviour: how the
-   object is built, and which handler the default configuration runs. Cite
-   file, line, and version. Done when every claim is confirmed, refuted, or
-   listed as not verified.
+   that you run on `main`, and keep its output. A rule, a count, or a reason
+   from an earlier release, a conformance record, or a pull request is a
+   claim to check, not evidence. Where the text leaves the point open and the
+   compared libraries decide it, follow each one's code to the line that
+   decides the behaviour: how the object is built, and which handler the
+   default configuration runs. Cite file, line, and version. Done when every
+   claim is confirmed, refuted, or listed as not verified.
 2. **Decide.** Choose one:
    - **Change:** the smallest change that fixes the root cause of a verified
      real case, in each flow that shares the rule: the other role, the other
@@ -48,16 +46,18 @@ subagent, stop after step 2 and report the decision.
      to support must also meet both conditions of **Depart from a
      requirement** in `docs/standards-conformance.md`.
    - **No change:** no real case is verified; a closed issue declined the
-     same change and you have no evidence that it did not weigh; or this
-     crate, `bergshamra`, or another dependency already handles it.
+     same change and you have no evidence that it did not weigh; this crate,
+     `bergshamra`, or another dependency already handles it; or
+     `docs/standards-conformance.md` rules out every fix, as it rules out
+     relaxing a Mandatory rule or a departure that fails a condition.
    - **Upstream:** the fix of a verified real case needs an XML-DSig,
      XML-Enc, or C14N behaviour that `bergshamra` lacks.
 
    A real case is one of these:
    - a Mandatory or Recommended rule of a feature that the crate implements,
      which the crate does not meet;
-   - code, a build, or a document of the crate that contradicts what the
-     crate documents, as a run from step 1 shows;
+   - behaviour, a build, or a document of the crate that contradicts the
+     crate's own rustdoc, records, or guides, as step 1 shows;
    - a deployment or product that sends the input or needs the behaviour,
      shown by its own code, documentation, or a captured message;
    - a deployment profile whose text requires the behaviour;
@@ -68,6 +68,10 @@ subagent, stop after step 2 and report the decision.
    A text about a product, rather than the product's own code,
    documentation, or messages, leaves the case not verified.
 
+   An issue that asks for no change to the crate's behaviour or public API,
+   such as tests, CI, or a refactor, needs no real case. Choose **Change**
+   when step 1 confirms its claim, and **No change** when step 1 refutes it.
+
    A run of this skill authorizes a change that breaks callers or changes a
    default. That is the direction `AGENTS.md` asks for. The level and the
    default of the change still come from `docs/standards-conformance.md`.
@@ -76,8 +80,10 @@ subagent, stop after step 2 and report the decision.
    nowhere before step 4. It has these parts:
    - the current behaviour, with the run from step 1;
    - the decision, and the behaviour after it;
-   - the clause that governs it and its level, or the lack of one;
-   - the real case and its source;
+   - the clause that governs it, the actor and direction it obligates, and
+     its level, or the lack of a clause;
+   - the real case and its source, and for a new check, why no earlier check
+     in this crate or in a dependency already stops that case;
    - what the primary reference does, and the count of designs where the
      text leaves the point open;
    - the fixes you weighed, and the strongest case against your choice;
@@ -85,16 +91,19 @@ subagent, stop after step 2 and report the decision.
 
    Done when each part rests on evidence or is marked not verified.
 3. **Get the reviewer's own decision** before you implement. Send it the
-   issue, the code it touches, the runs and facts from step 1, and step 2 of
-   this skill. Leave out your decision and the fixes you weighed. Ask for its
-   decision in the same parts. Where its choice, the behaviour after it, or
-   the level differs from yours, send both with their evidence to a new
-   reviewer and ask it to refute each. Done when the reviewer's decision
-   matches yours, or you adopt the one that survives. When the new reviewer
-   refutes both or neither, stop, and put both decisions with their evidence
-   in the report.
-4. **Act on it.** When the request has no issue, file one first that states
-   the request.
+   issue (or the request, when no issue holds it), the code it touches, the
+   runs and facts from step 1, and step 2 of this skill. Leave out your
+   decision and the fixes you weighed. Ask it to check the facts that its
+   decision rests on, and to give its decision in the same parts. Where its
+   choice, the behaviour after it, the level, or the real case differs from
+   yours, send both with their evidence to a new reviewer and ask it to
+   refute each. Done when the reviewer's decision matches yours, or you
+   adopt the one that survives. When the new reviewer refutes both or
+   neither, stop, and put both decisions with their evidence in the report.
+4. **Act on it.** When no open issue holds the request, file one that states
+   it first, so that a later run finds the decision. Skip that when the
+   decision is No change because a closed issue declined the same change,
+   and go to step 6.
    - **No change:** close the issue with the decision as its comment, then go
      to step 6. When no real case is verified, the comment names the
      evidence that would reopen it.
@@ -109,19 +118,18 @@ subagent, stop after step 2 and report the decision.
    run the checks that `CONTRIBUTING.md` lists for the change. Have a
    reviewer review the diff against the issue, the decision, and the review
    checklist of `docs/standards-conformance.md`. Check each finding
-   yourself, and repeat with a fresh reviewer until one approves the final
-   diff. Send each fresh reviewer the findings you rejected, with your
-   reasons.
+   yourself. After each fix, rerun the checks, and repeat with a fresh
+   reviewer until one approves the final diff. Send each fresh reviewer the
+   findings you rejected, with your reasons.
 
    Search again for open or merged pull requests on the issue, and when one
    addresses it, stop and report it. When `main` moved, rebase again and
-   rerun the checks. Push and open the pull request. Write its body last,
-   from the final diff and the decision, with the evidence in the source
-   order of `docs/standards-conformance.md`. The body names the real case
-   that each new check, option, or helper serves, and for a check, why no
-   earlier check in this crate or in a dependency already stops that case.
-   Read the remote checks once, report their state, and leave the pull
-   request open.
+   rerun the checks. A rebase that changed your diff needs a fresh approval.
+   Write the pull request body last, from the final diff and the decision,
+   with the evidence in the source order of `docs/standards-conformance.md`.
+   The body names the real case that each new check, option, or helper
+   serves. Push, open the pull request, read the remote checks once, report
+   their state, and leave the pull request open.
 6. **Report.** See [Report](#report).
 
 ## While you work
@@ -130,12 +138,13 @@ subagent, stop after step 2 and report the decision.
   public issue already describes, stop. Publish no issue, comment, test,
   decision, or pull request for it, and tell the user, who reports it as
   `SECURITY.md` says.
-- **End a turn only on a tracked wait.** End a turn with work still owed
-  only when your harness will wake you as a check or a subagent finishes.
-  Otherwise run the check in the foreground and stay in the turn.
-- **A silent reviewer has approved nothing.** That holds for a reviewer that
-  failed and for one whose reply never reached you. Start a new one after
-  you fix the cause of a failure.
+- **End a turn only on a tracked wait:** one where your harness wakes you
+  when a check or a subagent finishes. Otherwise wait for it in the
+  foreground and stay in the turn.
+- **A silent reviewer has approved nothing.** A reviewer can fail, or
+  finish, without its reply reaching you. Before you end a turn to wait on
+  one, read its status. Start a new one after you fix the cause of a
+  failure.
 - **A dispute goes to the user.** When two reviewers in a row raise the same
   point and you reject it, stop, and put both sides in the report.
 - **Follow-ups.** File a separate issue only for a confirmed finding where you
