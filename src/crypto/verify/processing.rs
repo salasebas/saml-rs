@@ -8,10 +8,11 @@ use super::{
 use crate::xml::dom;
 use bergshamra::c14n::C14nMode;
 use bergshamra::xml::NodeKind;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
 const MAX_SIGNATURES: usize = 16;
+const MAX_CANONICALIZATION_WORK_PER_ELEMENT: usize = 32;
 
 fn dsig_algorithm<'a>(
     document: &'a BergshamraDocument<'_>,
@@ -139,16 +140,17 @@ pub(super) fn enforce_profile_algorithms(
 }
 
 /// Accept the enveloped-signature transform, optionally followed by one
-/// canonicalization transform that `profile` accepts. None of them leaves an
-/// element, attribute, or text of the referenced element out of the digest.
+/// canonicalization transform that `profile` accepts, and return that
+/// canonicalization transform. None of them leaves an element, attribute, or
+/// text of the referenced element out of the digest.
 fn enforce_reference_transforms(
     document: &BergshamraDocument<'_>,
     reference: BergshamraNodeId,
     profile: XmlSignatureProfile,
-) -> Result<(), SamlError> {
+) -> Result<Option<BergshamraNodeId>, SamlError> {
     let transforms = optional_dsig_child(document, reference, bergshamra_ns::node::TRANSFORMS)?
         .ok_or(SamlError::SignedReferenceMismatch)?;
-    let mut algorithms = Vec::new();
+    let mut steps = Vec::new();
     // Bergshamra executes every direct child whose local name is
     // `Transform`, including elements outside the XML-DSig namespace, and
     // holds each intermediate result in memory when a transform follows the
@@ -166,16 +168,81 @@ fn enforce_reference_transforms(
                     || allows_canonicalization(profile, algorithm)
             })
             .ok_or(SamlError::AlgorithmUnsupported)?;
-        algorithms.push(algorithm);
+        steps.push((child, algorithm));
     }
-    match algorithms.as_slice() {
-        [transform_algorithm::ENVELOPED_SIGNATURE] => Ok(()),
-        [transform_algorithm::ENVELOPED_SIGNATURE, canonicalization]
-            if *canonicalization != transform_algorithm::ENVELOPED_SIGNATURE =>
+    match steps.as_slice() {
+        [(_, transform_algorithm::ENVELOPED_SIGNATURE)] => Ok(None),
+        [(_, transform_algorithm::ENVELOPED_SIGNATURE), (canonicalization, algorithm)]
+            if *algorithm != transform_algorithm::ENVELOPED_SIGNATURE =>
         {
-            Ok(())
+            Ok(Some(*canonicalization))
         }
         _ => Err(SamlError::SignedReferenceMismatch),
+    }
+}
+
+/// The prefixes of the `InclusiveNamespaces` `PrefixList` that Bergshamra
+/// reads from the children of `method`.
+fn prefix_list_len(document: &BergshamraDocument<'_>, method: BergshamraNodeId) -> usize {
+    document
+        .children_iter(method)
+        .filter_map(|child| document.element(child))
+        .find_map(|element| {
+            (*element.name.local_name == *bergshamra_ns::node::INCLUSIVE_NAMESPACES)
+                .then(|| element.get_attribute(bergshamra_ns::attr::PREFIX_LIST))
+                .flatten()
+        })
+        .map_or(0, |list| list.split_whitespace().count())
+}
+
+// Bergshamra's inclusive canonicalization copies every namespace binding in
+// scope at each element it writes, so one pass costs, for each element, one
+// visit, one more for each binding in scope, and one more for each KiB of
+// their prefixes and namespace names.
+fn inclusive_canonicalization_work(document: &BergshamraDocument<'_>) -> usize {
+    let mut in_scope: HashMap<&str, usize> = HashMap::new();
+    let mut in_scope_bytes = 0usize;
+    let mut visits = 0usize;
+    let mut copied_bytes = 0usize;
+    let mut open = vec![(document.children_iter(document.root()), Vec::new())];
+    while let Some((children, _)) = open.last_mut() {
+        let Some(child) = children.next() else {
+            if let Some((_, replaced)) = open.pop() {
+                for (prefix, previous) in replaced.into_iter().rev() {
+                    in_scope_bytes -= rebind(&mut in_scope, prefix, previous).unwrap_or(0);
+                    in_scope_bytes += previous.unwrap_or(0);
+                }
+            }
+            continue;
+        };
+        let Some(element) = document.element(child) else {
+            continue;
+        };
+        let mut replaced = Vec::new();
+        for (prefix, uri) in &element.namespace_declarations {
+            let binding =
+                (!uri.is_empty() || prefix.is_empty()).then_some(prefix.len() + uri.len());
+            let previous = rebind(&mut in_scope, prefix, binding);
+            in_scope_bytes = in_scope_bytes - previous.unwrap_or(0) + binding.unwrap_or(0);
+            replaced.push((prefix.as_ref(), previous));
+        }
+        visits = visits.saturating_add(1 + in_scope.len());
+        copied_bytes = copied_bytes.saturating_add(in_scope_bytes);
+        open.push((document.children_iter(child), replaced));
+    }
+    visits.saturating_add(copied_bytes / 1024)
+}
+
+/// Bind `prefix` to a namespace of `bytes`, or unbind it for `None`, and
+/// return the bytes of the binding it replaces.
+fn rebind<'d>(
+    in_scope: &mut HashMap<&'d str, usize>,
+    prefix: &'d str,
+    bytes: Option<usize>,
+) -> Option<usize> {
+    match bytes {
+        Some(bytes) => in_scope.insert(prefix, bytes),
+        None => in_scope.remove(prefix),
     }
 }
 
@@ -256,6 +323,13 @@ pub(super) fn preflight_signature_processing(
     if signatures.len() > MAX_SIGNATURES {
         return Err(dom::limit_exceeded("max signatures", MAX_SIGNATURES));
     }
+    let elements = document
+        .descendants(document.root())
+        .into_iter()
+        .filter(|&node| document.element(node).is_some())
+        .count();
+    let mut inclusive_work = None;
+    let mut work = 0usize;
     for signature in signatures {
         for signed_info in document.child_elements_by_name_ns(
             signature,
@@ -281,8 +355,31 @@ pub(super) fn preflight_signature_processing(
             .and_then(|element| element.get_attribute(bergshamra_ns::attr::URI))
             .unwrap_or_default();
         reference_target(uri)?;
-        enforce_reference_transforms(document, parts.reference, profile)?;
+        let canonicalization = enforce_reference_transforms(document, parts.reference, profile)?;
         refuse_signed_info_comments(document, &parts)?;
+        // A reference without a canonicalization transform is canonicalized
+        // with Canonical XML 1.0. Exclusive canonicalization copies each
+        // `PrefixList` prefix at each element it writes.
+        let exclusive = canonicalization
+            .and_then(|node| dsig_algorithm(document, node))
+            .and_then(C14nMode::from_uri)
+            .is_some_and(|mode| mode.is_exclusive());
+        let reference_work = if exclusive {
+            elements
+        } else {
+            *inclusive_work.get_or_insert_with(|| inclusive_canonicalization_work(document))
+        };
+        let prefixes = prefix_list_len(document, parts.canonicalization)
+            + canonicalization.map_or(0, |node| prefix_list_len(document, node));
+        work = work
+            .saturating_add(reference_work)
+            .saturating_add(elements.saturating_mul(prefixes));
+    }
+    if work > elements.saturating_mul(MAX_CANONICALIZATION_WORK_PER_ELEMENT) {
+        return Err(dom::limit_exceeded(
+            "max canonicalization work per element",
+            MAX_CANONICALIZATION_WORK_PER_ELEMENT,
+        ));
     }
     Ok(())
 }

@@ -199,6 +199,78 @@ fn a_message_with_more_than_16_signatures_is_refused_before_any_is_verified(
 }
 
 #[test]
+fn signatures_that_canonicalize_each_element_more_than_32_times_are_refused_before_any_is_verified(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exclusive = format!(r#"<ds:Transform Algorithm="{C14N}"/>"#);
+    let inclusive =
+        r#"<ds:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>"#;
+    let prefix_list = |prefixes: usize| {
+        let list: Vec<String> = (0..prefixes).map(|index| format!("p{index}")).collect();
+        format!(
+            r#"<ds:Transform Algorithm="{C14N}"><ec:InclusiveNamespaces xmlns:ec="{C14N}" PrefixList="{}"/></ds:Transform>"#,
+            list.join(" ")
+        )
+    };
+    let bindings: String = (0..14)
+        .map(|index| format!(r#" xmlns:p{index}="urn:n""#))
+        .collect();
+    let with_signatures = |transform: &str, declarations: &str, total: usize| {
+        let signature = signature("#_root").replacen(&exclusive, transform, 1);
+        let extensions = signature.repeat(total - 1);
+        sign(
+            &message(
+                "LogoutResponse",
+                &signature,
+                &format!("<samlp:Extensions>{extensions}</samlp:Extensions>{SUCCESS_STATUS}"),
+            )
+            .replacen(
+                r#" ID="_root""#,
+                &format!(r#"{declarations} ID="_root""#),
+                1,
+            ),
+        )
+    };
+    let certs = [CERT.to_string()];
+    for profile in [
+        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    ] {
+        let mut options = FlowOptions::default();
+        options.binding = Some(Binding::Post);
+        options.parser_type = Some(ParserType::LogoutResponse);
+        options.check_signature = true;
+        options.signing_certs = &certs;
+        options.xml_signatures = profile;
+        let verify = |xml: &str| {
+            flow(
+                &options,
+                &HttpRequest::post(vec![("SAMLResponse".into(), base64_encode(xml.as_bytes()))]),
+            )
+        };
+        let refused = |result: Result<_, SamlError>| {
+            matches!(
+                &result,
+                Err(SamlError::Invalid(message))
+                    if message == "ERR_XML_LIMIT_EXCEEDED: max canonicalization work per element exceeded (32)"
+            )
+        };
+
+        verify(&with_signatures(&prefix_list(31), "", 1)?)?;
+        assert!(
+            refused(verify(&with_signatures(&prefix_list(32), "", 1)?)),
+            "{profile:?}: a PrefixList of 32 prefixes"
+        );
+        verify(&with_signatures(inclusive, &bindings, 1)?)?;
+        verify(&with_signatures(&exclusive, &bindings, 2)?)?;
+        assert!(
+            refused(verify(&with_signatures(inclusive, &bindings, 2)?)),
+            "{profile:?}: two inclusive signatures with 16 bindings in scope"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn all_signature_processing_preflights_extension_references(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let extra = signature("Cargo.toml");
