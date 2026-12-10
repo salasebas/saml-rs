@@ -11,6 +11,7 @@ use bergshamra::xml::NodeKind;
 use std::collections::HashSet;
 
 const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
+const MAX_SIGNATURES: usize = 16;
 
 fn dsig_algorithm<'a>(
     document: &'a BergshamraDocument<'_>,
@@ -249,7 +250,13 @@ pub(super) fn preflight_signature_processing(
         SignatureSelection::First => 1,
         SignatureSelection::All => usize::MAX,
     };
-    for signature in document_signatures(document).take(count) {
+    let signatures: Vec<_> = document_signatures(document).take(count).collect();
+    // Bergshamra digests every reference of a signature before it checks the
+    // signature value.
+    if signatures.len() > MAX_SIGNATURES {
+        return Err(dom::limit_exceeded("max signatures", MAX_SIGNATURES));
+    }
+    for signature in signatures {
         for signed_info in document.child_elements_by_name_ns(
             signature,
             bergshamra_ns::DSIG,

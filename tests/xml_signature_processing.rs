@@ -156,6 +156,49 @@ fn a_signed_info_of_more_than_64_elements_is_refused_before_it_is_canonicalized(
 }
 
 #[test]
+fn a_message_with_more_than_16_signatures_is_refused_before_any_is_verified(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let with_signatures = |total: usize| {
+        let extensions = signature("#_root").repeat(total - 1);
+        sign(&message(
+            "LogoutResponse",
+            &signature("#_root"),
+            &format!("<samlp:Extensions>{extensions}</samlp:Extensions>{SUCCESS_STATUS}"),
+        ))
+    };
+    let certs = [CERT.to_string()];
+    for profile in [
+        XmlSignatureProfile::AllowProviderSupportedForCompatibility,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+        XmlSignatureProfile::StrictRsaSha2,
+    ] {
+        let mut options = FlowOptions::default();
+        options.binding = Some(Binding::Post);
+        options.parser_type = Some(ParserType::LogoutResponse);
+        options.check_signature = true;
+        options.signing_certs = &certs;
+        options.xml_signatures = profile;
+        let verify = |xml: &str| {
+            flow(
+                &options,
+                &HttpRequest::post(vec![("SAMLResponse".into(), base64_encode(xml.as_bytes()))]),
+            )
+        };
+        verify(&with_signatures(16)?)?;
+        let over_limit = verify(&with_signatures(17)?);
+        assert!(
+            matches!(
+                &over_limit,
+                Err(SamlError::Invalid(message))
+                    if message == "ERR_XML_LIMIT_EXCEEDED: max signatures exceeded (16)"
+            ),
+            "{profile:?}: {over_limit:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn all_signature_processing_preflights_extension_references(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let extra = signature("Cargo.toml");
