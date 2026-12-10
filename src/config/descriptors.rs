@@ -372,10 +372,10 @@ impl IdpDescriptor {
         trust: MetadataTrustPolicy<'_>,
     ) -> Result<Self, SamlError> {
         validate_peer_entity_id(expected_entity_id.as_str())?;
+        let trust = ensure_metadata_trust(xml, trust)?;
         let metadata = IdpMetadata::from_xml(xml)?;
         let actual_entity_id = metadata_entity_id(&metadata)?;
         ensure_expected_entity_id(&expected_entity_id, actual_entity_id)?;
-        let trust = ensure_metadata_trust(&metadata, trust)?;
         let validity = metadata.validity()?;
         Ok(Self {
             entity_id: expected_entity_id,
@@ -396,9 +396,9 @@ impl IdpDescriptor {
     /// requested trust policy cannot be satisfied, or a `validUntil` is not an
     /// `xs:dateTime` with a timezone.
     pub fn from_metadata_xml(xml: &str, trust: MetadataTrustPolicy<'_>) -> Result<Self, SamlError> {
+        let trust = ensure_metadata_trust(xml, trust)?;
         let metadata = IdpMetadata::from_xml(xml)?;
         let entity_id = EntityId::from_peer(metadata_entity_id(&metadata)?)?;
-        let trust = ensure_metadata_trust(&metadata, trust)?;
         let validity = metadata.validity()?;
         Ok(Self {
             entity_id,
@@ -488,10 +488,10 @@ impl SpDescriptor {
         trust: MetadataTrustPolicy<'_>,
     ) -> Result<Self, SamlError> {
         validate_peer_entity_id(expected_entity_id.as_str())?;
+        let trust = ensure_metadata_trust(xml, trust)?;
         let metadata = SpMetadata::from_xml(xml)?;
         let actual_entity_id = metadata_entity_id(&metadata)?;
         ensure_expected_entity_id(&expected_entity_id, actual_entity_id)?;
-        let trust = ensure_metadata_trust(&metadata, trust)?;
         let validity = metadata.validity()?;
         Ok(Self {
             entity_id: expected_entity_id,
@@ -512,9 +512,9 @@ impl SpDescriptor {
     /// requested trust policy cannot be satisfied, or a `validUntil` is not an
     /// `xs:dateTime` with a timezone.
     pub fn from_metadata_xml(xml: &str, trust: MetadataTrustPolicy<'_>) -> Result<Self, SamlError> {
+        let trust = ensure_metadata_trust(xml, trust)?;
         let metadata = SpMetadata::from_xml(xml)?;
         let entity_id = EntityId::from_peer(metadata_entity_id(&metadata)?)?;
-        let trust = ensure_metadata_trust(&metadata, trust)?;
         let validity = metadata.validity()?;
         Ok(Self {
             entity_id,

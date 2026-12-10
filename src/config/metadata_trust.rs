@@ -116,13 +116,10 @@ pub(super) fn ensure_expected_entity_id(
     )))
 }
 
-pub(super) fn ensure_metadata_trust<M>(
-    metadata: &M,
+pub(super) fn ensure_metadata_trust(
+    xml: &str,
     trust: MetadataTrustPolicy<'_>,
-) -> Result<AppliedMetadataTrust, SamlError>
-where
-    M: Deref<Target = Metadata>,
-{
+) -> Result<AppliedMetadataTrust, SamlError> {
     match trust {
         MetadataTrustPolicy::UnsignedForCompatibility => {
             Ok(AppliedMetadataTrust::UnsignedForCompatibility)
@@ -130,7 +127,7 @@ where
         MetadataTrustPolicy::RequireSignature {
             trusted_certificates,
         } => verify_pinned_metadata_signature(
-            metadata,
+            xml,
             trusted_certificates,
             MetadataSignatureTransforms::Profile,
             XmlSignatureProfile::ExcludeWeakAlgorithms,
@@ -138,7 +135,7 @@ where
         MetadataTrustPolicy::RequireSignatureAllowingOtherCanonicalization {
             trusted_certificates,
         } => verify_pinned_metadata_signature(
-            metadata,
+            xml,
             trusted_certificates,
             MetadataSignatureTransforms::AllowOtherCanonicalization,
             XmlSignatureProfile::ExcludeWeakAlgorithms,
@@ -146,7 +143,7 @@ where
         MetadataTrustPolicy::RequireSignatureAllowingWeakAlgorithmsForCompatibility {
             trusted_certificates,
         } => verify_pinned_metadata_signature(
-            metadata,
+            xml,
             trusted_certificates,
             MetadataSignatureTransforms::Profile,
             XmlSignatureProfile::AllowProviderSupportedForCompatibility,
@@ -155,22 +152,19 @@ where
 }
 
 #[cfg(crypto)]
-fn verify_pinned_metadata_signature<M>(
-    metadata: &M,
+fn verify_pinned_metadata_signature(
+    xml: &str,
     trusted_certificates: &[CertificatePem],
     transforms: MetadataSignatureTransforms,
     algorithms: XmlSignatureProfile,
-) -> Result<AppliedMetadataTrust, SamlError>
-where
-    M: Deref<Target = Metadata>,
-{
-    ensure_import_signature_shape(metadata.get_metadata(), transforms)?;
+) -> Result<AppliedMetadataTrust, SamlError> {
+    ensure_import_signature_shape(xml, transforms)?;
     let trusted_certificates: Vec<String> = trusted_certificates
         .iter()
         .map(|certificate| certificate.as_str().to_string())
         .collect();
     let verification = crate::crypto::verify::verify_metadata_signature_coverage_with_limits(
-        metadata.get_metadata(),
+        xml,
         &trusted_certificates,
         XmlLimits::default(),
         algorithms,
@@ -189,16 +183,13 @@ where
 }
 
 #[cfg(not(crypto))]
-fn verify_pinned_metadata_signature<M>(
-    metadata: &M,
+fn verify_pinned_metadata_signature(
+    xml: &str,
     _trusted_certificates: &[CertificatePem],
     transforms: MetadataSignatureTransforms,
     _algorithms: XmlSignatureProfile,
-) -> Result<AppliedMetadataTrust, SamlError>
-where
-    M: Deref<Target = Metadata>,
-{
-    ensure_import_signature_shape(metadata.get_metadata(), transforms)?;
+) -> Result<AppliedMetadataTrust, SamlError> {
+    ensure_import_signature_shape(xml, transforms)?;
     Err(SamlError::Unsupported(
         "signed metadata verification requires a crypto provider feature".into(),
     ))

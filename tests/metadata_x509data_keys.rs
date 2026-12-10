@@ -405,3 +405,36 @@ fn metadata_import_refuses_an_x509data_whose_certificates_do_not_give_one_key() 
     assert!(matches!(nine, Err(SamlError::Invalid(_))), "{nine:?}");
     Ok(())
 }
+
+#[test]
+fn metadata_that_requires_a_signature_is_authenticated_before_its_x509data_is_read() -> TestResult {
+    let published = identity_provider(ENTITY_KEY, ENTITY_CERT)?
+        .metadata_xml()
+        .to_string();
+    let trusted = [CertificatePem::new(ENTITY_CERT)];
+    let require_signature = |metadata: &str| {
+        IdpDescriptor::from_metadata_xml_for(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            metadata,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates: &trusted,
+            },
+        )
+    };
+    let unsigned = require_signature(&published).map(drop);
+    let unsigned_with_two_keys = require_signature(&replacing_x509_data(
+        &published,
+        ENTITY_CERT,
+        &x509_data(&[ENTITY_CERT, OTHER_CERT]),
+    )?)
+    .map(drop);
+    assert!(
+        matches!(unsigned, Err(SamlError::SignatureVerification { .. })),
+        "{unsigned:?}"
+    );
+    assert_eq!(
+        format!("{unsigned_with_two_keys:?}"),
+        format!("{unsigned:?}")
+    );
+    Ok(())
+}
