@@ -28,8 +28,8 @@ use saml_rs::{
 };
 use saml_rs::{
     AssertionEncryptionPolicy, Attribute, AttributeEncryptionPolicy, AttributeValue, Attributes,
-    DataEncryptionAlgorithm, DigestAlgorithm, IdentifierEncryptionPolicy,
-    KeyEncryptionAlgorithm, MaskGenerationFunction, XmlEncryptionPolicy,
+    DataEncryptionAlgorithm, DigestAlgorithm, IdentifierEncryptionPolicy, KeyEncryptionAlgorithm,
+    MaskGenerationFunction, XmlEncryptionPolicy,
 };
 use url::Url;
 

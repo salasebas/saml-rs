@@ -358,7 +358,7 @@ fn ec_key_agreement_decrypts_with_concat_kdf_and_refuses_pbkdf2(
         r#"<xenc11:KeyDerivationMethod Algorithm="{XENC11}ConcatKDF"><xenc11:ConcatKDFParams AlgorithmID="00" PartyUInfo="00" PartyVInfo="00"><ds:DigestMethod Algorithm="{XENC}sha256"/></xenc11:ConcatKDFParams></xenc11:KeyDerivationMethod>"#
     );
     let pbkdf2 = format!(
-        r#"<xenc11:KeyDerivationMethod Algorithm="{XENC11}pbkdf2"><xenc11:PBKDF2-params><xenc11:Salt><xenc11:Specified>AQIDBAUGBwg=</xenc11:Specified></xenc11:Salt><xenc11:IterationCount>1000</xenc11:IterationCount><xenc11:KeyLength>32</xenc11:KeyLength><xenc11:PRF Algorithm="http://www.w3.org/2001/04/xmldsig-more#hmac-sha256"/></xenc11:PBKDF2-params></xenc11:KeyDerivationMethod>"#
+        r#"<xenc11:KeyDerivationMethod Algorithm="{XENC11}pbkdf2"><xenc11:PBKDF2-params><xenc11:Salt><xenc11:Specified>AQIDBAUGBwgJCgsMDQ4PEA==</xenc11:Specified></xenc11:Salt><xenc11:IterationCount>1000</xenc11:IterationCount><xenc11:KeyLength>32</xenc11:KeyLength><xenc11:PRF Algorithm="http://www.w3.org/2001/04/xmldsig-more#hmac-sha256"/></xenc11:PBKDF2-params></xenc11:KeyDerivationMethod>"#
     );
 
     let exchange = encrypted_exchange(DataEncryptionAlgorithm::Aes256Gcm)?;
