@@ -376,7 +376,7 @@ Code: `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 | --- | --- | --- | --- |
 | Write a persistent `NameID` value over 256 characters, a transient one in a `LogoutRequest`, and an `entity` `NameID` that breaks Core §8.3.6, unchanged | A `LogoutRequest` must repeat the identifier the identity provider issued, identical under Core §3.3.4, and a `ManageNameIDRequest` must name it as both providers know it, so a session accepted with such an identifier can still be logged out or managed. | Conformance §3.3, Core §3.3.4, §3.6.1, §8.3.6, Profiles §4.4.4.1 | Always |
 
-In a `LogoutRequest`, [Shibboleth SP 3.6.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.0/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L528-L562),
+In a `LogoutRequest`, [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L528-L562),
 the [SimpleSAMLphp 2.5.5 service provider](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/Auth/Source/SP.php#L1076-L1102),
 and [PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1093-L1160)
 also send the session's `NameID` without these format checks, and PySAML2 writes the
