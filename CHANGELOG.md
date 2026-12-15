@@ -9,6 +9,21 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.8.3](https://github.com/salasebas/saml-rs/compare/v0.8.2...v0.8.3) - 2026-12-15
+
+### Deprecated
+
+This is the final release of `samlet` and `samlify`. Use `saml-rs` for future updates.
+We continue to maintain `opensaml`. This patch leaves the SAML API and behaviour unchanged.
+
+To keep your Rust imports, add `package = "saml-rs"` to your dependency in
+`Cargo.toml`. Keep your version requirement and feature flags. For example,
+replace `samlet = "0.8"` with the following line. For `samlify`, use `samlify` as the key.
+
+```toml
+samlet = { package = "saml-rs", version = "0.8" }
+```
+
 ## [0.8.2](https://github.com/salasebas/saml-rs/compare/v0.8.1...v0.8.2) - 2026-12-15
 
 ### Fixed
