@@ -716,7 +716,8 @@ fn respond_to_request(
 }
 
 #[test]
-fn an_acs_index_is_unique_only_within_its_sp_role() -> Result<(), Box<dyn std::error::Error>> {
+fn an_acs_index_selects_the_first_match_in_exactly_one_sp_role(
+) -> Result<(), Box<dyn std::error::Error>> {
     let first_role = acs(SsoResponseBinding::Post, FIRST_ACS, 0, "");
     let second_role = format!(
         "{}{}",
@@ -738,12 +739,8 @@ fn an_acs_index_is_unique_only_within_its_sp_role() -> Result<(), Box<dyn std::e
         other => return Err(format!("expected a refused shared index, got {other:?}").into()),
     }
 
-    let shared_with_paos = sp_with_roles(&[
-        format!(
-            r#"{first_role}<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.com/ecp" index="1"/>"#
-        ),
-        second_role.clone(),
-    ])?;
+    let paos = r#"<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.com/ecp" index="1"/>"#;
+    let shared_with_paos = sp_with_roles(&[format!("{first_role}{paos}"), second_role.clone()])?;
     match respond_to_request(&shared_with_paos, &index(1), RespondSso::post())? {
         Err(SamlError::Invalid(message)) => assert_eq!(
             message,
@@ -752,24 +749,33 @@ fn an_acs_index_is_unique_only_within_its_sp_role() -> Result<(), Box<dyn std::e
         other => return Err(format!("expected a refused shared index, got {other:?}").into()),
     }
 
+    let paos_first = sp_with_roles(&[format!("{paos}{second_role}")])?;
+    assert!(matches!(
+        respond_to_request(&paos_first, &index(1), RespondSso::post())?,
+        Err(SamlError::MissingMetadata(element)) if element == "AssertionConsumerService"
+    ));
+
     let repeated_in_one_role = sp_with_roles(&[
         first_role,
         format!(
-            "{second_role}{}",
+            "{second_role}{}{}",
             acs(
                 SsoResponseBinding::Post,
-                "https://sp.example.com/acs/again",
+                FIRST_ACS,
                 1,
-                ""
-            )
+                r#" isDefault="true""#
+            ),
+            acs(SsoResponseBinding::SimpleSign, DEFAULT_ACS, 1, "")
         ),
     ])?;
-    match respond_to_request(&repeated_in_one_role, &index(1), RespondSso::post())? {
-        Err(SamlError::Invalid(message)) => {
-            assert_eq!(message, "duplicate AssertionConsumerService index 1");
-        }
-        other => return Err(format!("expected a duplicate index error, got {other:?}").into()),
-    }
+    assert_eq!(
+        respond_to_request(&repeated_in_one_role, &index(1), RespondSso::post())??,
+        SECOND_ROLE_ACS
+    );
+    assert!(matches!(
+        respond_to_request(&repeated_in_one_role, &index(1), RespondSso::simple_sign())?,
+        Err(SamlError::Invalid(message)) if message == "response binding conflicts with AuthnRequest ACS index"
+    ));
     Ok(())
 }
 

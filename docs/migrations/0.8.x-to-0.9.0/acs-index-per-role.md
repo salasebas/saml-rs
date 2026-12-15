@@ -33,14 +33,17 @@ An `AssertionConsumerServiceIndex` that more than one SAML 2.0 SP role
 publishes is still refused with `SamlError::Invalid`, because the request does
 not name the role. The message now reads
 `AssertionConsumerService index 0 is published by more than one SPSSODescriptor`
-instead of `duplicate AssertionConsumerService index 0`. An index that one role
-publishes twice keeps the `duplicate` message. Match the variant, not the
-message.
+instead of `duplicate AssertionConsumerService index 0`. Match the error variant.
 
-Both checks now count every `AssertionConsumerService` with the index,
-including one whose binding saml-rs does not answer, such as PAOS. Before, a
-POST endpoint and a PAOS endpoint that shared an index resolved to the POST
-endpoint. This also applies to metadata with a single SP role.
+If only one role publishes the index, the first `AssertionConsumerService`
+with that index in document order now determines the location and binding.
+For example, two POST endpoints with the same index used to cause an error.
+The first now receives the response even if the second has `isDefault="true"`.
+
+Every binding counts, including PAOS. Before, a POST endpoint and a PAOS
+endpoint that shared an index resolved to the POST endpoint. If PAOS comes
+first in the same role, the identity provider can no longer send an assertion
+to the POST endpoint by that index.
 
 If one role repeats the index, ask the service provider to give each endpoint
 of that role its own index. If several roles publish it, ask the service

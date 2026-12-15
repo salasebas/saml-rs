@@ -171,7 +171,7 @@ impl SpMetadata {
     ) -> Result<Option<AcsMetadataEndpoint>, SamlError> {
         let mut found = None;
         for (role, services) in self.assertion_consumer_service_roles.iter().enumerate() {
-            let Some(endpoint) = role_endpoint_at_index(services, index)? else {
+            let Some(endpoint) = role_endpoint_at_index(services, index) else {
                 continue;
             };
             if found.is_some() {
@@ -221,17 +221,10 @@ fn role_endpoints(role: usize, services: &Value) -> impl Iterator<Item = AcsMeta
         .filter_map(move |value| acs_metadata_endpoint_from_value(role, value))
 }
 
-fn role_endpoint_at_index(services: &Value, index: u16) -> Result<Option<&Value>, SamlError> {
-    let mut matches = as_object_list(services)
+fn role_endpoint_at_index(services: &Value, index: u16) -> Option<&Value> {
+    as_object_list(services)
         .into_iter()
-        .filter(|value| endpoint_index(value) == Some(index));
-    let first = matches.next();
-    if matches.next().is_some() {
-        return Err(SamlError::Invalid(format!(
-            "duplicate AssertionConsumerService index {index}"
-        )));
-    }
-    Ok(first)
+        .find(|value| endpoint_index(value) == Some(index))
 }
 
 fn acs_metadata_endpoint_from_value(
