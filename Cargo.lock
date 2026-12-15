@@ -2448,20 +2448,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "samlet"
-version = "0.8.0"
-dependencies = [
- "saml-rs",
-]
-
-[[package]]
-name = "samlify"
-version = "0.8.0"
-dependencies = [
- "saml-rs",
-]
-
-[[package]]
 name = "scrypt"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

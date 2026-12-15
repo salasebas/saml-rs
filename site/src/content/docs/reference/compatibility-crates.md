@@ -3,14 +3,13 @@ title: "Compatibility crates"
 description: "Choose a crate and switch from samlet or samlify without changing Rust imports."
 ---
 
-Use [`saml-rs`](https://crates.io/crates/saml-rs) for new projects. The
-following packages re-export its API.
+Use [`saml-rs`](https://crates.io/crates/saml-rs) for new projects.
 
 | Package | Support | docs.rs |
 | --- | --- | --- |
 | [`opensaml`](https://crates.io/crates/opensaml) | Maintained | [docs](https://docs.rs/opensaml) |
-| [`samlet`](https://crates.io/crates/samlet) | Deprecated | [docs](https://docs.rs/samlet) |
-| [`samlify`](https://crates.io/crates/samlify) | Deprecated | [docs](https://docs.rs/samlify) |
+| [`samlet`](https://crates.io/crates/samlet/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlet/0.8.3) |
+| [`samlify`](https://crates.io/crates/samlify/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlify/0.8.3) |
 
 If you use `opensaml`, you can keep it. Replace the deprecated
 `OpenSamlError` type alias with `SamlError`.

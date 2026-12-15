@@ -231,15 +231,8 @@ jobs:
       - run: cargo run -p ${{ matrix.package }} --example slo
 
   compatibility:
-    name: Compatibility ${{ matrix.package }}
+    name: Compatibility opensaml
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        package:
-          - opensaml
-          - samlify
-          - samlet
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -251,12 +244,12 @@ jobs:
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: nextest
-      - run: cargo nextest run -p ${{ matrix.package }}
-      - run: cargo test -p ${{ matrix.package }} --doc
-      - run: RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc -p ${{ matrix.package }} --lib --no-deps
-      - run: cargo check -p ${{ matrix.package }} --all-targets --no-default-features
-      - run: cargo nextest run -p ${{ matrix.package }} --no-default-features
-      - run: cargo test -p ${{ matrix.package }} --doc --no-default-features
+      - run: cargo nextest run -p opensaml
+      - run: cargo test -p opensaml --doc
+      - run: RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc -p opensaml --lib --no-deps
+      - run: cargo check -p opensaml --all-targets --no-default-features
+      - run: cargo nextest run -p opensaml --no-default-features
+      - run: cargo test -p opensaml --doc --no-default-features
 
   markdown-doctests:
     name: Markdown doctests

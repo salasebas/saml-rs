@@ -222,8 +222,9 @@ Use `saml-rs` for new projects. If you already use
 [`opensaml`](https://crates.io/crates/opensaml), you can keep it. We maintain
 it alongside `saml-rs`.
 
-[`samlet`](crates/samlet/README.md) and [`samlify`](crates/samlify/README.md)
-are deprecated. To switch to `saml-rs` without changing Rust imports, keep
+Version 0.8.3 is the final release of [`samlet`](https://crates.io/crates/samlet/0.8.3)
+and [`samlify`](https://crates.io/crates/samlify/0.8.3).
+To switch to `saml-rs` without changing Rust imports, keep
 your dependency name in `Cargo.toml` and add `package = "saml-rs"`. Keep
 your version requirement and feature flags.
 

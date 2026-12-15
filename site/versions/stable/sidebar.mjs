@@ -26,7 +26,7 @@ export const sidebar = [
 					{ label: '0.6 to 0.7', slug: 'guides/upgrade/v0-6-to-v0-7' },
 					{
 						label: '0.7 to 0.8',
-						link: 'https://github.com/salasebas/saml-rs/blob/v0.8.0/docs/migrations/0.7-to-0.8.md',
+						link: 'https://github.com/salasebas/saml-rs/blob/v0.8.3/docs/migrations/0.7-to-0.8.md',
 					},
 				],
 			},

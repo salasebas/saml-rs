@@ -72,6 +72,6 @@ A new validation context allows five minutes of clock skew. Pass `ClockSkew::str
 
 Follow [Run the example](../tutorial/run-the-sso-example.md) to run both sides from the release checkout.
 
-The same calls, checked by `cargo test --doc`, are in the [crate-root SSO example](https://docs.rs/saml-rs/0.8.0/saml_rs/#sp-initiated-sso).
+The same calls, checked by `cargo test --doc`, are in the [crate-root SSO example](https://docs.rs/saml-rs/0.8.3/saml_rs/#sp-initiated-sso).
 
 Issue the response with [Identity provider](identity-provider-sso.md). End the session with [Single Logout](single-logout.md).
