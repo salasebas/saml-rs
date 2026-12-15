@@ -1,0 +1,5 @@
+{
+  "skillOverrides": {
+    "resolve": "user-invocable-only"
+  }
+}

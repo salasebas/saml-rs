@@ -14,10 +14,6 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   underlying standard unmet.
 - [Module map](docs/module-map.md): behaviour that a file name does not give
   away.
-- [Resolve](.agents/skills/resolve/SKILL.md): when you are asked to resolve
-  an issue, or to decide whether to build a feature or change a behaviour.
-  During this workflow, follow the skill's limits on GitHub actions even
-  when the rules below call for filing an issue.
 
 ## Working rules
 
@@ -52,6 +48,9 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   release-plz writes.
 
 ## Findings and issues
+
+When the user explicitly invokes [Resolve](.agents/skills/resolve/SKILL.md),
+create or update issues only on request, including upstream reports.
 
 Issues live in `salasebas/saml-rs`. Report confirmed pre-existing bugs and
 conformance gaps found during a task. Follow [the security policy](SECURITY.md)

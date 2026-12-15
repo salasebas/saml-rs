@@ -17,6 +17,7 @@ temp/
 !.agents/skills/
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 .cursor/
 .kiro/
 skills-lock.json
