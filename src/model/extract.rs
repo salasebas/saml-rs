@@ -141,11 +141,7 @@ pub(super) fn attributes_from_extract(
                 })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let contents = if texts.iter().all(Vec::is_empty) {
-        vec![Vec::new(); texts.len()]
-    } else {
-        attribute_value_contents(extract, saml_content, &texts)?
-    };
+    let contents = attribute_value_contents(extract, saml_content, &texts)?;
     let mut attributes: Vec<(&str, Option<&str>, Vec<AttributeValue>)> = Vec::new();
     let mut positions: HashMap<(&str, &str), usize> = HashMap::new();
     for ((element, texts), contents) in elements.into_iter().zip(texts).zip(contents) {

@@ -1108,19 +1108,30 @@ fn typed_models_sso_session_rejects_attributes_without_their_elements() {
 
     let mut other_values = minimal_sso_flow(None);
     other_values.saml_content = r#"<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion123"><saml:AttributeStatement><saml:Attribute Name="mail"><saml:AttributeValue>a@example.com</saml:AttributeValue><saml:AttributeValue>b@example.com</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>"#.to_string();
-    other_values.extract.insert(
-        "attributeNameFormats",
-        value_object(vec![
-            ("name", value_str("mail")),
-            ("attributeValue", value_str("a@example.com")),
-        ]),
-    );
+    let with_values = |values| {
+        let mut flow = other_values.clone();
+        flow.extract.insert(
+            "attributeNameFormats",
+            value_object(vec![
+                ("name", value_str("mail")),
+                ("attributeValue", values),
+            ]),
+        );
+        flow
+    };
 
     for (flow, missing) in [
         (without_elements, "attributeNameFormats"),
         (without_values, "attributeValue"),
         (null_elements, "attributeNameFormats"),
-        (other_values, "do not match the assertion"),
+        (
+            with_values(value_str("a@example.com")),
+            "do not match the assertion",
+        ),
+        (
+            with_values(Value::Array(vec![])),
+            "do not match the assertion",
+        ),
     ] {
         assert!(
             matches!(
