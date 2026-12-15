@@ -1,5 +1,5 @@
 [workspace]
-release_always = false
+release_always = true
 dependencies_update = false
 pr_labels = ["release"]
 pr_name = "release: saml-rs{% if version %} v{{ version }}{% endif %}"

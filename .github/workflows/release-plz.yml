@@ -1,9 +1,6 @@
 name: Release-plz
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions: {}
@@ -14,7 +11,7 @@ env:
 jobs:
   release:
     name: Release
-    if: github.event_name == 'push' && github.repository_owner == 'salasebas'
+    if: github.repository == 'salasebas/saml-rs' && github.ref == 'refs/heads/release/0.8.x'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -39,36 +36,5 @@ jobs:
         uses: $/.github/actions/release-plz
         with:
           command: release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  release-pr:
-    name: Release PR
-    if: github.repository_owner == 'salasebas'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    concurrency:
-      group: release-plz-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-      - name: Configure Git credentials
-        run: git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run release-plz release-pr
-        uses: $/.github/actions/release-plz
-        with:
-          command: release-pr
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
