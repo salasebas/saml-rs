@@ -185,6 +185,7 @@ operations pass them their SAML message.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Put exactly one SAML request or response in the SOAP `Body`, with no other element | Mandatory | Bindings §3.2.2.1, E19 | Always |
+| When a typed SOAP request references XML Schema, use only the final namespace (`http://www.w3.org/2001/XMLSchema`) | Recommended | Bindings §3.2.2.1 | Always |
 | Answer with a SOAP message whose `Body` holds a SAML response or a SOAP fault | Recommended | Bindings §3.2.2.1, E19 | `SoapResponse::try_new`, `SoapFault::new` |
 | Write no `DOCTYPE` and no processing instructions | Mandatory | [SOAP 1.1 §3](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383492) | Always |
 | Write a SOAP fault for a SOAP processing failure | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 | `SoapFault::new` |
@@ -228,6 +229,7 @@ These rows cover `answer_artifact_resolve`, `receive_slo` with
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Process SOAP requests that reference either the XML Schema namespace used in SOAP 1.1 (`http://www.w3.org/1999/XMLSchema`) or the final namespace (`http://www.w3.org/2001/XMLSchema`) | Mandatory | Bindings §3.2.2.1 | Always |
 | Require no header entry to process the SAML message | Mandatory | Bindings §3.2.2.2 | Always |
 | Process the request independently of the `SOAPAction` value | Mandatory | Bindings §3.2.3 | Always |
 | Process the SAML message without any HTTP request header. The receive operations take none | Mandatory | Bindings §3.2.3.1 | Always |
