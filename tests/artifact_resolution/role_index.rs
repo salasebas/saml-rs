@@ -59,6 +59,25 @@ fn a_resolution_index_is_unique_only_within_its_identity_provider_role(
             .resolve_artifact(&peer, artifact, confidential(), without_replay_cache()))
     };
     let shared_elsewhere = idp_roles_sharing_an_index("");
+    let unpublished = at_index(7)?;
+    assert!(matches!(
+        resolve(&shared_elsewhere, &unpublished)?,
+        Err(SamlError::MissingMetadata(detail)) if detail == "ArtifactResolutionService"
+    ));
+
+    let one_soap_role = shared_elsewhere.replace(
+        &format!(r#"Binding="{SOAP_BINDING}" Location="{RESOLUTION_URL}" index="0""#),
+        r#"Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example.com/post" index="3""#,
+    );
+    let fallback = resolve(&one_soap_role, &unpublished)??;
+    assert_eq!(
+        fallback.request().endpoint().as_str(),
+        "https://idp.example.com/second/artifact"
+    );
+    assert!(matches!(
+        resolve(&one_soap_role, &at_index(3)?)?,
+        Err(SamlError::Unsupported(_))
+    ));
 
     let published: Vec<(u16, String)> = IdpMetadata::from_xml(&shared_elsewhere)?
         .artifact_resolution_services()?

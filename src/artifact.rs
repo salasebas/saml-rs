@@ -399,7 +399,7 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
         .as_metadata()
         .entity_id()
         .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
-    let _service = soap_service(metadata, endpoint_index)?;
+    let _service = soap_service(metadata.artifact_resolution_service(endpoint_index)?)?;
     // A schema-valid xs:ID needs no XML escaping. Reserve the largest one the response can echo.
     let request_id = "_".repeat(XmlLimits::default().max_attribute_value_bytes);
     let fixed_width_issue_instant = SystemTime::UNIX_EPOCH;
@@ -477,7 +477,11 @@ pub(crate) fn resolve(
         return Err(SamlError::issuer_mismatch(idp_entity_id, None));
     }
     let prefixes = Prefixes::of(setting)?;
-    let service = soap_service(identity_provider.metadata(), artifact.endpoint_index())?;
+    let service = soap_service(
+        identity_provider
+            .metadata()
+            .artifact_resolve_destination(artifact.endpoint_index())?,
+    )?;
     let request_id = generate_id();
     let issue_instant = issue_instant_at(issued_at)?;
     let mut writer = XmlWriter::new();
@@ -795,12 +799,10 @@ impl<'a> ArtifactAnswerer<'a> {
 }
 
 fn soap_service(
-    metadata: &IdpMetadata,
-    index: u16,
+    service: Option<crate::metadata::ArtifactResolutionServiceEndpoint>,
 ) -> Result<crate::metadata::ArtifactResolutionServiceEndpoint, SamlError> {
-    let service = metadata
-        .artifact_resolution_service(index)?
-        .ok_or_else(|| SamlError::MissingMetadata("ArtifactResolutionService".into()))?;
+    let service =
+        service.ok_or_else(|| SamlError::MissingMetadata("ArtifactResolutionService".into()))?;
     if !service.is_soap() {
         return Err(SamlError::Unsupported(
             "ArtifactResolutionService binding is not SOAP".into(),

@@ -379,8 +379,11 @@ impl ServiceProvider {
     /// For an identity provider that requires a signed request, use
     /// [`Self::resolve_artifact_with_signed_request`].
     ///
-    /// The endpoint comes from the artifact's endpoint index in the identity
-    /// provider metadata. Post [`ArtifactResolution::request`] with the
+    /// Look up the artifact's endpoint index in the identity provider metadata.
+    /// If no selected role publishes that index and exactly one publishes SOAP
+    /// resolution services, use that role's first SOAP service in document order.
+    ///
+    /// Post [`ArtifactResolution::request`] with the
     /// deployment's HTTP client, then [`ArtifactResolution::finish`] with the
     /// SOAP response. TLS and HTTP authentication stay with that client, and
     /// `channel` records the protection it provides. An unsigned request needs
@@ -412,10 +415,12 @@ impl ServiceProvider {
     /// cannot store it, for example because it is full,
     /// [`SamlError::TimeWindowInvalid`] when a replay cache is passed without
     /// a retention, and another [`SamlError`] when the artifact
-    /// was not issued by `identity_provider` or metadata has no SOAP
-    /// resolution service at the artifact's index. Returns
-    /// [`SamlError::Invalid`] when more than one SAML 2.0 `IDPSSODescriptor`
-    /// publishes that index.
+    /// was not issued by `identity_provider`. Returns [`SamlError::Unsupported`]
+    /// when the index names a non-SOAP service and [`SamlError::Invalid`] when
+    /// more than one SAML 2.0 `IDPSSODescriptor` publishes that index or the
+    /// selected URL is invalid. If the index is absent, returns
+    /// [`SamlError::MissingMetadata`] when no role or several roles publish
+    /// SOAP resolution services.
     pub fn resolve_artifact(
         &self,
         identity_provider: &IdpDescriptor,

@@ -189,7 +189,7 @@ impl IdpMetadata {
     /// whitespace collapse, also when that leaves them empty.
     /// [`ServiceProvider::resolve_artifact`](crate::ServiceProvider::resolve_artifact)
     /// refuses an artifact whose index names an endpoint without the SOAP
-    /// binding or an absolute HTTP(S) location, and resolves the others.
+    /// binding or an absolute HTTP(S) location.
     ///
     /// # Errors
     ///
@@ -219,17 +219,25 @@ impl IdpMetadata {
         &self,
         index: u16,
     ) -> Result<Option<ArtifactResolutionServiceEndpoint>, SamlError> {
-        let mut published = self
-            .artifact_resolution_roles()?
-            .into_iter()
-            .filter_map(|role| role.into_iter().find(|service| service.index == index));
-        let service = published.next();
-        if published.next().is_some() {
-            return Err(SamlError::Invalid(format!(
-                "ArtifactResolutionService index {index} is published by more than one IDPSSODescriptor"
-            )));
+        Ok(indexed_service(&self.artifact_resolution_roles()?, index)?.cloned())
+    }
+
+    pub(crate) fn artifact_resolve_destination(
+        &self,
+        index: u16,
+    ) -> Result<Option<ArtifactResolutionServiceEndpoint>, SamlError> {
+        let roles = self.artifact_resolution_roles()?;
+        if let Some(service) = indexed_service(&roles, index)? {
+            return Ok(Some(service.clone()));
         }
-        Ok(service)
+        let mut candidates = roles.into_iter().filter_map(|role| {
+            role.into_iter()
+                .find(ArtifactResolutionServiceEndpoint::is_soap)
+        });
+        match (candidates.next(), candidates.next()) {
+            (Some(service), None) => Ok(Some(service)),
+            _ => Ok(None),
+        }
     }
 
     fn artifact_resolution_roles(
@@ -240,6 +248,23 @@ impl IdpMetadata {
             .map(role_artifact_resolution_endpoints)
             .collect()
     }
+}
+
+fn indexed_service(
+    roles: &[Vec<ArtifactResolutionServiceEndpoint>],
+    index: u16,
+) -> Result<Option<&ArtifactResolutionServiceEndpoint>, SamlError> {
+    let mut published = roles
+        .iter()
+        .flatten()
+        .filter(|service| service.index == index);
+    let service = published.next();
+    if published.next().is_some() {
+        return Err(SamlError::Invalid(format!(
+            "ArtifactResolutionService index {index} is published by more than one IDPSSODescriptor"
+        )));
+    }
+    Ok(service)
 }
 
 fn role_artifact_resolution_endpoints(
