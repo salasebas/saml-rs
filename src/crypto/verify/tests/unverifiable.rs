@@ -33,6 +33,7 @@ fn verify_soap_body(envelope: &str, certificates: &[String]) -> Result<(), SamlE
 
 fn detailed(xml: &str, certificates: &[String]) -> Result<SignatureVerification, SamlError> {
     verify_signatures_detailed_with_profile(
+        &mut 0,
         xml,
         certificates,
         None,

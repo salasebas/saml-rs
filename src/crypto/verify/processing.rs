@@ -133,8 +133,9 @@ pub(super) fn verify_all_signatures(
     document: &BergshamraDocument<'_>,
     xml: &str,
     profile: XmlSignatureProfile,
+    processed: &mut usize,
 ) -> Result<Vec<VerifyResult>, SamlError> {
-    preflight_signature_processing(document, SignatureSelection::All, profile)?;
+    preflight_signature_processing(document, SignatureSelection::All(processed), profile)?;
     // `verify_all` returns an `Err` only for a failure of the whole document,
     // such as an identifier that two elements share. It reports a signature it
     // cannot check as `Invalid`.
@@ -430,10 +431,9 @@ fn rebind<'d>(
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum SignatureSelection {
+pub(super) enum SignatureSelection<'a> {
     First,
-    All,
+    All(&'a mut usize),
 }
 
 pub(super) fn document_signatures<'a>(
@@ -451,21 +451,25 @@ pub(super) fn document_signatures<'a>(
 
 pub(super) fn preflight_signature_processing(
     document: &BergshamraDocument<'_>,
-    selection: SignatureSelection,
+    selection: SignatureSelection<'_>,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
-    let count = match selection {
-        SignatureSelection::First => 1,
-        SignatureSelection::All => MAX_SIGNATURES + 1,
+    let candidates = document_signatures(document);
+    let signatures: Vec<_> = match selection {
+        SignatureSelection::First => candidates.take(1).collect(),
+        SignatureSelection::All(processed) => {
+            let remaining = MAX_SIGNATURES - *processed;
+            let signatures: Vec<_> = candidates.take(remaining + 1).collect();
+            if signatures.len() > remaining {
+                return Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::XmlSignatures,
+                    maximum: MAX_SIGNATURES,
+                });
+            }
+            *processed += signatures.len();
+            signatures
+        }
     };
-    let signatures: Vec<_> = document_signatures(document).take(count).collect();
-    // Bergshamra digests each reference before checking the signature value.
-    if signatures.len() > MAX_SIGNATURES {
-        return Err(SamlError::LimitExceeded {
-            limit: ResourceLimit::XmlSignatures,
-            maximum: MAX_SIGNATURES,
-        });
-    }
 
     let mut work_per_element = 0usize;
     let mut inclusive_passes = 0usize;

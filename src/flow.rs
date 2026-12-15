@@ -411,6 +411,7 @@ impl<'a> ReceivedMessage<'a> {
 fn verify_present_signatures(
     _xml: &str,
     _opts: &FlowOptions<'_>,
+    _processed: &mut usize,
 ) -> Result<Vec<VerifiedXmlSignatureEvidence>, SamlError> {
     Err(SamlError::Unsupported(
         "signature verification requires a crypto provider feature".into(),

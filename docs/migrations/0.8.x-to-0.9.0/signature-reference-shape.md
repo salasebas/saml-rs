@@ -92,6 +92,11 @@ Changing `XmlLimits` does not raise these limits.
 | `ResourceLimit::SignedInfoElements` | 64 elements per `SignedInfo`, including itself | Remove extra elements from `SignedInfo` and keep one reference. |
 | `ResourceLimit::CanonicalizationWorkPerElement` | 32 units per document element across all processed signatures | Use exclusive canonicalization and list only the prefixes the signature needs in each `InclusiveNamespaces` `PrefixList`. |
 
+The 16-signature limit now spans verification before and after decryption.
+A signed response with 14 signed plaintext assertions and one signed
+encrypted assertion uses all 16 slots. A signature checked again after
+decryption counts again.
+
 Each signature costs one unit per element plus one for each prefix listed
 on its `CanonicalizationMethod` and reference transform. An inclusive
 reference transform, or no canonicalization transform, also costs one unit

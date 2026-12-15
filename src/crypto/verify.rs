@@ -488,6 +488,7 @@ fn reject_present_signature_that_does_not_verify(
 }
 
 pub(crate) fn verify_present_signatures(
+    processed: &mut usize,
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
@@ -504,7 +505,7 @@ pub(crate) fn verify_present_signatures(
         return Ok(Vec::new());
     };
     let document = parse_document(xml)?;
-    let results = verify_all_signatures(&prepared.context, &document, xml, profile)?;
+    let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
     let (_, signatures) = verified_coverage(&prepared, &document, &results, profile)?;
     Ok(signatures)
 }
@@ -643,6 +644,7 @@ impl VerifiedSignedContent {
 }
 
 pub(crate) fn verify_signatures_detailed_with_profile(
+    processed: &mut usize,
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
@@ -664,7 +666,7 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     // Signature nodes in the results index this DOM, so evidence is read
     // from the same document the verifier saw.
     let document = parse_document(xml)?;
-    let results = verify_all_signatures(&prepared.context, &document, xml, profile)?;
+    let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
     let xml_signature_failure =
         SignatureFailure::Invalid(SignatureVerificationReason::XmlSignature);
     let (results, first_signature_failure) = if root.local_name == "AuthnRequest" {

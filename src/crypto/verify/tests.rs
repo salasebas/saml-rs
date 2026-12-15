@@ -409,6 +409,7 @@ fn detailed_verification_ignores_foreign_extension_certificate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = signed_response_with_foreign_extension_certificate()?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -470,6 +471,7 @@ fn assert_xml_signature_failure(result: &Result<SignatureVerification, SamlError
 fn detailed_verification_rejects_invalid_first_signature_before_later_assertion_coverage(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &response_with_first_invalid_signature()?,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -492,6 +494,7 @@ fn detailed_verification_rejects_an_untrusted_response_signature(
     let untrusted = remove_signature_key_info(&untrusted)?;
     let signed = assertion_signed_response_with_extra_signature(&untrusted)?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -513,6 +516,7 @@ fn detailed_verification_excludes_valid_unrelated_signature_evidence(
     )?)?;
     let signed = assertion_signed_response_with_extra_signature(&unrelated)?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -540,6 +544,7 @@ fn invalid_extra_response_signature_is_rejected_under_every_profile(
     let signed = assertion_signed_response_with_extra_signature(&extra)?;
     let verify_under = |profile| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             &signed,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -563,6 +568,7 @@ fn strict_profile_rejects_verified_covering_signature_with_two_references(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = signature_over_response_and_assertion()?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -584,6 +590,7 @@ fn every_profile_rejects_a_foreign_xpath_transform_on_a_verified_assertion_signa
         XmlSignatureProfile::StrictRsaSha2,
     ] {
         let result = verify_signatures_detailed_with_profile(
+            &mut 0,
             &signed,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -611,6 +618,7 @@ fn excluding_weak_algorithms_rejects_md5_and_ripemd160_but_keeps_sha1(
 
     let verify_under = |signed: &str, profile| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             signed,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -651,6 +659,7 @@ fn strict_profile_ignores_verified_signature_that_does_not_authenticate_the_resp
     let signed =
         with_issuer_only_signature(RESPONSE, "http://www.w3.org/TR/2001/REC-xml-c14n-20010315")?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -708,6 +717,7 @@ fn detailed_rolling_cert_unloadable_peer_keeps_invalid_verdict(
     let tampered = tampered_signed_request()?;
     for certs in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
         let result = verify_signatures_detailed_with_profile(
+            &mut 0,
             &tampered,
             &certs,
             None,
@@ -760,6 +770,7 @@ fn rolling_cert_key_info_naming_another_trusted_cert_still_verifies(
     for certs in [vec![signer.clone(), named.clone()], vec![named, signer]] {
         assert!(verify_signature(&signed, &certs)?.0);
         let detailed = verify_signatures_detailed_with_profile(
+            &mut 0,
             &signed,
             &certs,
             None,
@@ -782,6 +793,7 @@ fn rolling_cert_rejects_signer_outside_the_trusted_keys() -> Result<(), Box<dyn 
         SignatureVerificationReason::XmlSignature,
     );
     let detailed = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &certs,
         None,
@@ -804,6 +816,7 @@ fn rolling_certs_and_hmac_secret_verify_only_with_their_own_key(
     let certs = [SP_SIGNING_CERT.to_string(), IDP_CERT.to_string()];
     let verify = |signed: &str| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             signed,
             &certs,
             Some(&secret),
@@ -920,6 +933,7 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let verify = |xml: &str| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             xml,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -929,6 +943,7 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
     };
     let evidence = |xml: &str| {
         verify_present_signatures(
+            &mut 0,
             xml,
             &[SP_SIGNING_CERT.to_string()],
             None,

@@ -110,13 +110,6 @@ fn encrypted_identifiers(
     )?)
 }
 
-fn first_assertion_range(xml: &str) -> Result<std::ops::Range<usize>, Box<dyn std::error::Error>> {
-    let start = xml.find("<saml:Assertion").ok_or("missing assertion")?;
-    let end_tag = "</saml:Assertion>";
-    let end = xml[start..].find(end_tag).ok_or("unterminated assertion")? + start + end_tag.len();
-    Ok(start..end)
-}
-
 fn with_first_identifier_for_another_recipient(
     exchange: &Exchange,
 ) -> Result<String, Box<dyn std::error::Error>> {

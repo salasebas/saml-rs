@@ -194,6 +194,7 @@ fn providers_reject_a_512_bit_rsa_certificate_for_signature_verification(
     ));
     assert!(matches!(
         verify_signatures_detailed_with_profile(
+            &mut 0,
             RSA_512_RESPONSE_SIGNED,
             &[RSA_512_CERTIFICATE.to_string()],
             None,

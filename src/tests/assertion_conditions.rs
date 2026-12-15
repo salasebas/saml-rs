@@ -1307,6 +1307,42 @@ mod encrypted_assertions {
         )
     }
 
+    fn first_assertion_range(
+        xml: &str,
+    ) -> Result<std::ops::Range<usize>, Box<dyn std::error::Error>> {
+        let start = xml.find("<saml:Assertion").ok_or("missing assertion")?;
+        let end_tag = "</saml:Assertion>";
+        let end =
+            xml[start..].find(end_tag).ok_or("unterminated assertion")? + start + end_tag.len();
+        Ok(start..end)
+    }
+
+    #[test]
+    fn response_and_decrypted_assertions_share_the_signature_limit(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let exchange = post_exchange(SpValidationPolicy::default())?;
+        let mixed = sign_and_encrypt_first(&two_assertions(&exchange)?, AES_128_GCM)?;
+        let mut response = sign_first_assertion(&mixed, RSA_SHA256)?;
+        let at = first_assertion_range(&response)?.start;
+        for count in 2..=15 {
+            let next = replace_element_id(&mixed, "<saml:Assertion", &format!("_plain{count}"))?;
+            let signed = sign_first_assertion(&next, RSA_SHA256)?;
+            response.insert_str(at, &signed[first_assertion_range(&signed)?]);
+            if count == 14 {
+                accept(&exchange, &sign_response(&response)?)?;
+            }
+        }
+        expect_error(accept(&exchange, &sign_response(&response)?), |error| {
+            matches!(
+                error,
+                SamlError::LimitExceeded {
+                    limit: saml_rs::ResourceLimit::XmlSignatures,
+                    maximum: 16,
+                }
+            )
+        })
+    }
+
     #[test]
     fn each_assertion_signed_inside_its_encryption_must_be_signed_when_assertions_must_be_signed(
     ) -> Result<(), Box<dyn std::error::Error>> {

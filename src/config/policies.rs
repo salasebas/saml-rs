@@ -105,8 +105,10 @@ pub enum ResponseSignaturePolicy {
 /// comments. A signature that authenticates the message must also reference
 /// the element that contains it.
 ///
-/// All profiles process at most 16 signatures per message and 64 elements
-/// per `SignedInfo`, including itself. Combined canonicalization work is
+/// All profiles process at most 16 signatures per message across verification
+/// passes before and after decryption. Checking a signature twice counts twice.
+/// Each `SignedInfo` may contain at most 64 elements, including itself.
+/// Combined canonicalization work is
 /// limited to 32 units per document element. Exceeding a limit returns
 /// [`crate::SamlError::LimitExceeded`] with [`crate::ResourceLimit::XmlSignatures`],
 /// [`crate::ResourceLimit::SignedInfoElements`], or

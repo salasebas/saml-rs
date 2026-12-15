@@ -63,7 +63,7 @@ fn verify_present_signature(
     }
     if uses_detached_signature(binding, request) {
         verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
-        verify_present_signatures(xml, opts)?;
+        verify_present_signatures(xml, opts, &mut 0)?;
         return Ok(MessageAuthentication::Authenticated);
     }
     let mut signature_only = opts.clone();

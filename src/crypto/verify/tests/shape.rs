@@ -70,7 +70,7 @@ fn response(signature: &str) -> String {
 fn preflight(signature: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
     let xml = response(signature);
     let document = parse_document(&xml)?;
-    preflight_signature_processing(&document, SignatureSelection::All, profile)
+    preflight_signature_processing(&document, SignatureSelection::All(&mut 0), profile)
 }
 
 fn signed_response(
@@ -97,6 +97,7 @@ fn verify_response(
     profile: XmlSignatureProfile,
 ) -> Result<SignatureVerification, SamlError> {
     verify_signatures_detailed_with_profile(
+        &mut 0,
         xml,
         &[SP_SIGNING_CERT.to_string()],
         None,

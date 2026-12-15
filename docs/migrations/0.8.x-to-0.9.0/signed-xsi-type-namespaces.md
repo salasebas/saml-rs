@@ -28,10 +28,12 @@ A signature carries the list when the element it signs holds an `xsi:type`
 value in plaintext at the time of signing:
 
 - A `Response` or `Assertion` from `respond_sso`, `initiate_sso`,
-  `respond_sso_artifact`, or `initiate_sso_artifact` with an attribute value
-  other than a `subject-id` or `pairwise-id` value. The identity provider
-  writes such a value with `xsi:type="xs:string"`, or `xsd:string` when the
-  assertion prefix is `xs`. The identity provider encrypts attributes before
+  `respond_sso_artifact`, or `initiate_sso_artifact` with a typed text value.
+  The identity provider omits `xsi:type` for `subject-id` and `pairwise-id`.
+  If any value of an attribute is a `NameId`, it also omits `xsi:type` for
+  every value of that attribute, including text. For other text values it
+  writes `xsi:type="xs:string"`, or `xsd:string` when the assertion prefix
+  is `xs`. The identity provider encrypts attributes before
   it signs the assertion, and the assertion before it signs the response. A
   signature whose element holds the values only in encrypted form gets no
   list.
