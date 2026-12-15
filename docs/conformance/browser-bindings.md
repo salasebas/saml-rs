@@ -224,11 +224,24 @@ Code: `src/binding/encoding.rs`, `src/binding/parameters.rs`, `src/model/relay.r
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Accept a received base64 value without its final `=` padding | A value from an encoder that drops the padding still decodes, as it does in OpenSAML 5.2.3. | RFC 2045 §6.8 | Always |
+| Accept a received base64 value when the sender omits all trailing `=` characters | Both roles accept the unpadded value because it decodes to the same bytes as the padded value. | RFC 2045 §6.8 | Always |
 | Reject incomplete padding, a last character whose unused bits are not zero, and any other character outside the base64 alphabet, U+000B and non-ASCII whitespace included | No RFC 2045 encoder writes such a value, so refusing it keeps a value altered in transit from being read, as RFC 2045 §6.8 permits. | RFC 2045 §6.8 | Always |
 | Reject a received `RelayState` longer than `MAX_RECEIVED_RELAY_STATE_BYTES`, 4096 bytes | The bound limits the memory that an unauthenticated value can use and still admits a value over the 80-byte limit, which binds only the creator. | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | Always |
 | Reject a second `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` among the parameters the operation reads, matched by its decoded name | saml-rs reads, verifies, or returns one value, and a caller's framework could read the other one. | Bindings §3.4.3, §3.4.4, §3.4.4.1, §3.5.3, §3.5.4, §3.6.3, CS-01 §2.3, §2.4 | Always |
 | Reject a received message that also carries the message field of the other kind, such as `SAMLResponse` next to `SAMLRequest` | A typed operation reads one message kind, and with both fields the application and saml-rs could read different messages. | Bindings §3.4.4.1, §3.5.4, CS-01 §2.4 | Always |
+
+RFC 2045 §6.8 requires encoders to add padding but does not require decoders
+to reject its omission. For HTTP-POST, Shibboleth IdP 5.3.0 accepts unpadded
+messages through [OpenSAML Java 5.3.0][java-post], [shib-shared 9.3.0][java-base64],
+and [Commons Codec 1.22.1][codec-padding]. Shibboleth SP 3.6.1 rejects them
+because [OpenSAML C++ 3.3.2][cpp-post] calls [Xerces-C 3.2.5][xerces-padding],
+which requires a multiple of four characters after removing whitespace.
+
+[java-post]: https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPPostDecoder.java#L145
+[java-base64]: https://codeberg.org/Shibboleth/java-shib-shared/src/tag/9.3.0/shib-support/src/main/java/net/shibboleth/shared/codec/Base64Support.java#L118-L145
+[codec-padding]: https://github.com/apache/commons-codec/blob/rel/commons-codec-1.22.1/src/main/java/org/apache/commons/codec/binary/Base64.java#L1019-L1042
+[cpp-post]: https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/saml2/binding/impl/SAML2POSTDecoder.cpp#L115
+[xerces-padding]: https://github.com/apache/xerces-c/blob/v3.2.5/src/xercesc/util/Base64.cpp#L461-L518
 
 <a id="received-query-policies"></a>
 
