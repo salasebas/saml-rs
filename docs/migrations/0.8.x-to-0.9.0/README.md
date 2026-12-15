@@ -5,10 +5,19 @@ This guide moves an integration of `saml-rs`, `opensaml`, `samlify`, or
 re-export the same API, so every step applies to them too. Compatible
 additions are in the [changelog](../../../CHANGELOG.md).
 
-`samlify` is deprecated and will no longer be maintained. To move off it,
-rename the `samlify` key in `Cargo.toml` to `saml-rs`, keeping its version,
-`default-features`, and `features`. Then change the import path from
-`samlify` to `saml_rs`. The API and the feature flags are the same.
+`opensaml` remains supported. If you use `samlet` or `samlify`, switch to
+`saml-rs` before upgrading the API. Both aliases are deprecated. Keep your
+dependency key, version requirement, `default-features` and `features` in
+`Cargo.toml`. Add `package = "saml-rs"` to keep your Rust imports unchanged.
+
+```toml
+# Replaces samlet = "0.8"
+samlet = { package = "saml-rs", version = "0.8" }
+```
+
+For `samlify`, use `samlify` as the key instead. Run `cargo check` before
+changing the version. If you prefer the standard import path, change the
+dependency key to `saml-rs` and use `saml_rs` in Rust.
 
 After 0.9, [Versioning](../../../README.md#versioning) limits when a minor
 release can break, and a renamed API keeps its old name for one minor release.

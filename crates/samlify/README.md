@@ -4,59 +4,34 @@
 [![docs.rs](https://img.shields.io/docsrs/samlify)](https://docs.rs/samlify)
 [![MIT licensed](https://img.shields.io/crates/l/samlify)](https://github.com/salasebas/saml-rs/blob/main/LICENSE)
 
-**Deprecated.** `samlify` will no longer be maintained. Please use
-[`saml-rs`](https://crates.io/crates/saml-rs).
+**Deprecated.** This is the last release of `samlify`. Use
+[`saml-rs`](https://crates.io/crates/saml-rs) for future updates.
 
-In `Cargo.toml`, rename the `samlify` key to `saml-rs`. Keep its version,
-`default-features`, and `features`, so the same crypto provider stays
-selected:
+## Switch packages without changing imports
+
+In `Cargo.toml`, keep the key `samlify` and add `package = "saml-rs"`.
+Keep your current version requirement and feature flags. For example, if
+you use `samlify = "0.8"`, replace it with this dependency.
 
 ```toml
 [dependencies]
-# Before
-samlify = { version = "…", default-features = false, features = ["crypto-rustcrypto"] }
-# Now
-saml-rs = { version = "…", default-features = false, features = ["crypto-rustcrypto"] }
+samlify = { package = "saml-rs", version = "0.8" }
 ```
 
-Then change the import path from `samlify` to `saml_rs`:
+Cargo now resolves `saml-rs` directly. Existing `samlify::` imports still
+work. Run `cargo check` before upgrading to a different minor version.
 
-```rust
-use saml_rs::{IdentityProvider, ServiceProvider};
-```
+If you prefer the standard import path, rename the dependency to `saml-rs`
+and change `samlify::` to `saml_rs::` in Rust.
 
-The API and the feature flags are the same.
+This Rust crate is separate from the Node.js samlify project.
 
-This package remains a compatibility re-export, so existing dependencies keep
-resolving. Do not add `samlify` to a new project. This package is not the
-Node.js samlify project.
-
-The implementation, examples, and issue tracker are in
-[salasebas/saml-rs](https://github.com/salasebas/saml-rs).
-
-**Help:** [open an issue](https://github.com/salasebas/saml-rs/issues) on the
-source repository.
-
-## Use saml-rs
-
-Follow the [saml-rs guide](https://github.com/salasebas/saml-rs/blob/main/README.md):
-
-- [Signed SSO example](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs)
-- [Single Logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
-- [API reference](https://docs.rs/saml-rs)
 - [Migration guides](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/README.md)
+- [API reference](https://docs.rs/saml-rs)
+- [Security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security)
+- [Report an issue](https://github.com/salasebas/saml-rs/issues)
 
-From a clone of the source repository:
-
-```sh
-cargo run -p saml-rs --example sso
-```
-
-## Security
-
-Read the
-[saml-rs security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security)
-before production use. This crate has not had an external security audit.
+This crate has had no external security audit.
 
 ## License
 

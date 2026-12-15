@@ -216,11 +216,16 @@ security fixes.
 | See the rules each flow claims | [Conformance records](docs/conformance/README.md) |
 | Contribute | [Contributing](CONTRIBUTING.md) |
 
-The [`opensaml`](https://crates.io/crates/opensaml) and
-[`samlet`](https://crates.io/crates/samlet) crates re-export this API under
-other names. New code depends on `saml-rs`.
-[`samlify`](https://crates.io/crates/samlify) is deprecated and will no longer
-be maintained. Please use `saml-rs`.
+## Compatibility crates
+
+Use `saml-rs` for new projects. If you already use
+[`opensaml`](https://crates.io/crates/opensaml), you can keep it. We maintain
+it alongside `saml-rs`.
+
+[`samlet`](crates/samlet/README.md) and [`samlify`](crates/samlify/README.md)
+are deprecated. To switch to `saml-rs` without changing Rust imports, keep
+your dependency name in `Cargo.toml` and add `package = "saml-rs"`. Keep
+your version requirement and feature flags.
 
 ## License
 
