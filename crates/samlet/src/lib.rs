@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
-//! Maintained compatibility re-export of [`saml-rs`](https://crates.io/crates/saml-rs).
+//! Deprecated. Use [`saml-rs`](https://crates.io/crates/saml-rs) for future updates.
+//!
+//! To keep `samlet::` imports, add `package = "saml-rs"` to the `samlet`
+//! dependency in `Cargo.toml`. Keep your version requirement and feature flags.
 //!
 //! ```
 //! use samlet::{Saml, Sp};

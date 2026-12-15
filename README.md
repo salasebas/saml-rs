@@ -146,10 +146,16 @@ verification, and encryption return `SamlError::Unsupported`. Details are in
 | See the rules each flow claims | [Conformance records](docs/conformance/) |
 | Contribute | [Contributing](CONTRIBUTING.md) |
 
-The [`opensaml`](https://crates.io/crates/opensaml),
-[`samlify`](https://crates.io/crates/samlify), and
-[`samlet`](https://crates.io/crates/samlet) crates re-export this API under
-other names. New code depends on `saml-rs`.
+## Compatibility crates
+
+Use `saml-rs` for new projects. We maintain
+[`opensaml`](https://crates.io/crates/opensaml) for existing integrations.
+
+[`samlet`](https://crates.io/crates/samlet) and
+[`samlify`](https://crates.io/crates/samlify) are deprecated. To switch to
+`saml-rs` without changing Rust imports, keep your dependency name in
+`Cargo.toml` and add `package = "saml-rs"`. Keep your version requirement
+and feature flags.
 
 ## License
 

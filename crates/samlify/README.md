@@ -4,56 +4,34 @@
 [![docs.rs](https://img.shields.io/docsrs/samlify)](https://docs.rs/samlify)
 [![MIT licensed](https://img.shields.io/crates/l/samlify)](https://github.com/salasebas/saml-rs/blob/main/LICENSE)
 
-Compatibility re-export of [`saml-rs`](https://crates.io/crates/saml-rs). The
-implementation, examples, and issue tracker are in
-[salasebas/saml-rs](https://github.com/salasebas/saml-rs). This package is not
-the Node.js samlify project.
+**Deprecated.** This is the last release of `samlify`. Use
+[`saml-rs`](https://crates.io/crates/saml-rs) for future updates.
 
-It is maintained with `saml-rs` and is pre-1.0. The import path is `samlify`.
-There has been no external security audit.
+## Switch packages without changing imports
 
-New code depends on `saml-rs`. Keep `samlify` when an existing dependency
-already uses this name.
+In `Cargo.toml`, keep the key `samlify` and add `package = "saml-rs"`.
+Keep your current version requirement and feature flags. For example, if
+you use `samlify = "0.8"`, replace it with this dependency.
 
-**Help:** [open an issue](https://github.com/salasebas/saml-rs/issues) on the
-source repository.
-
-## How to keep an existing dependency
-
-```sh
-cargo add samlify
+```toml
+[dependencies]
+samlify = { package = "saml-rs", version = "0.8" }
 ```
 
-```rust
-use samlify::{Saml, Sp};
-```
+Cargo now resolves `saml-rs` directly. Existing `samlify::` imports still
+work. Run `cargo check` before upgrading to a different minor version.
 
-Feature flags match `saml-rs` and are forwarded to it. With
-`default-features = false`, select one crypto provider before calling signing
-or encryption APIs. The feature list is in the
-[saml-rs README](https://github.com/salasebas/saml-rs/blob/main/README.md#features).
+If you prefer the standard import path, rename the dependency to `saml-rs`
+and change `samlify::` to `saml_rs::` in Rust.
 
-## How to use the re-exported API
+This Rust crate is separate from the Node.js samlify project.
 
-Follow the [saml-rs guide](https://github.com/salasebas/saml-rs/blob/main/README.md)
-for service-provider SSO, logout, and upgrades:
-
-- [Signed SSO example](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs)
-- [Single Logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
-- [API reference](https://docs.rs/samlify)
 - [Migration guides](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/README.md)
+- [API reference](https://docs.rs/saml-rs)
+- [Security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security)
+- [Report an issue](https://github.com/salasebas/saml-rs/issues)
 
-From a clone of the source repository:
-
-```sh
-cargo run -p saml-rs --example sso
-```
-
-## Security
-
-`samlify` 0.5 and later forbid unsafe code and re-export the `saml-rs`
-validation and crypto policy. The properties are the
-[saml-rs security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security).
+This crate has had no external security audit.
 
 ## License
 

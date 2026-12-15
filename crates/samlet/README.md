@@ -4,55 +4,32 @@
 [![docs.rs](https://img.shields.io/docsrs/samlet)](https://docs.rs/samlet)
 [![MIT licensed](https://img.shields.io/crates/l/samlet)](https://github.com/salasebas/saml-rs/blob/main/LICENSE)
 
-Compatibility re-export of [`saml-rs`](https://crates.io/crates/saml-rs). The
-implementation, examples, and issue tracker are in
-[salasebas/saml-rs](https://github.com/salasebas/saml-rs).
+**Deprecated.** This is the last release of `samlet`. Use
+[`saml-rs`](https://crates.io/crates/saml-rs) for future updates.
 
-It is maintained with `saml-rs` and is pre-1.0. The import path is `samlet`.
-There has been no external security audit.
+## Switch packages without changing imports
 
-New code depends on `saml-rs`. Keep `samlet` when an existing dependency
-already uses this name.
+In `Cargo.toml`, keep the key `samlet` and add `package = "saml-rs"`.
+Keep your current version requirement and feature flags. For example, if
+you use `samlet = "0.8"`, replace it with this dependency.
 
-**Help:** [open an issue](https://github.com/salasebas/saml-rs/issues) on the
-source repository.
-
-## How to keep an existing dependency
-
-```sh
-cargo add samlet
+```toml
+[dependencies]
+samlet = { package = "saml-rs", version = "0.8" }
 ```
 
-```rust
-use samlet::{Saml, Sp};
-```
+Cargo now resolves `saml-rs` directly. Existing `samlet::` imports still
+work. Run `cargo check` before upgrading to a different minor version.
 
-Feature flags match `saml-rs` and are forwarded to it. With
-`default-features = false`, select one crypto provider before calling signing
-or encryption APIs. The feature list is in the
-[saml-rs README](https://github.com/salasebas/saml-rs/blob/main/README.md#features).
+If you prefer the standard import path, rename the dependency to `saml-rs`
+and change `samlet::` to `saml_rs::` in Rust.
 
-## How to use the re-exported API
-
-Follow the [saml-rs guide](https://github.com/salasebas/saml-rs/blob/main/README.md)
-for service-provider SSO, logout, and upgrades:
-
-- [Signed SSO example](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs)
-- [Single Logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
-- [API reference](https://docs.rs/samlet)
 - [Migration guides](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/README.md)
+- [API reference](https://docs.rs/saml-rs)
+- [Security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security)
+- [Report an issue](https://github.com/salasebas/saml-rs/issues)
 
-From a clone of the source repository:
-
-```sh
-cargo run -p saml-rs --example sso
-```
-
-## Security
-
-`samlet` 0.5 and later forbid unsafe code and re-export the `saml-rs`
-validation and crypto policy. The properties are the
-[saml-rs security notes](https://github.com/salasebas/saml-rs/blob/main/README.md#security).
+This crate has had no external security audit.
 
 ## License
 
