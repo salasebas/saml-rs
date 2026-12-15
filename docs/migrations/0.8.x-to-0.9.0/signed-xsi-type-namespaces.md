@@ -2,23 +2,23 @@
 
 This change affects code that compares the XML that saml-rs signs as text,
 such as a test that holds an expected `Response`. No code fails to compile,
-and no option writes the 0.8 form.
+and no option writes the 0.8.0 form.
 
-An embedded XML signature now names the prefixes of the signed element's
+Since 0.8.1, an embedded XML signature names the prefixes of the signed element's
 `xsi:type` values in an `ec:InclusiveNamespaces` `PrefixList` on its exclusive
 canonicalization transform. Exclusive canonicalization signs a namespace
-declaration only where an element or attribute name uses its prefix. In 0.8
+declaration only where an element or attribute name uses its prefix. In 0.8.0
 the transform had no `PrefixList`, so anyone who held a signed response could
 change the namespace that `xsi:type="xs:string"` names and keep the signature
 valid.
 
-Before (0.8):
+Before (0.8.0):
 
 ```xml
 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
 ```
 
-Now:
+Since 0.8.1:
 
 ```xml
 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"><ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs"/></ds:Transform>

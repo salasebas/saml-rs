@@ -109,14 +109,14 @@ When a configured key decrypts the `EncryptedID` and it holds something other
 than one `NameID` or `BaseID`, or the decrypted identifier fails the protocol
 checks, an XML limit, or your `SchemaValidator`, `receive_slo` now returns the
 request with `name_id()` returning `None`, as for an `EncryptedID` that no key
-decrypts. Before, it returned `SamlError::ProtocolProfile`,
-`SamlError::LimitExceeded`, or your validator's error. The signer of a
+decrypts. This behavior also applies in 0.8.1. In 0.8.0, the operation
+could return a protocol, XML limit, or schema validation error. The signer of a
 request need not be the party that encrypted its ciphertext, so the sender
 must not learn whether a plaintext it cannot read is well-formed. Answer a
 request without a `NameID` with `respond_slo` and the status you give a
 request whose `NameID` names no session. A decrypted `Assertion` also
 produces a request whose `name_id()` returns `None`, and so does a decrypted
-`NameID` with only XML whitespace, which 0.8 returned with that value.
+`NameID` with only XML whitespace, which 0.8.0 returned with that value.
 
 These requests still return an error:
 
@@ -154,7 +154,8 @@ and send `refused.response()` as you would for an undecryptable identifier.
 A request whose `EncryptedID` decrypts to a `NameID`, or whose
 `NewEncryptedID` decrypts to a `NewID`, with only XML whitespace is now
 refused with `NameIdManagementRefusal::UndecryptableIdentifier` or
-`UndecryptableNewIdentifier`. Before, it was received with that empty value.
+`UndecryptableNewIdentifier`. This also applies in 0.8.1. In 0.8.0, the
+receiver accepted the empty value.
 
 ## Response versions
 

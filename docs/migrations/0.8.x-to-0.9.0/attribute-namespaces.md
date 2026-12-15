@@ -16,7 +16,7 @@ binding, including decrypted content. It covers the values returned by
 `RequestedAuthnContext`, and `LogoutRequest`, and the values that the time,
 replay, and correlation checks compare.
 
-Before, in 0.8, the DOM listed namespace declarations and prefixed attributes
+In 0.8.0, the DOM listed namespace declarations and prefixed attributes
 under their local names, and the first one in document order supplied the
 value. Exclusive canonicalization leaves an unused namespace declaration out
 of the signed bytes, so a declaration added to a signed message changed the
@@ -25,8 +25,8 @@ extend `Conditions` `NotOnOrAfter`, `AuthnStatement` `SessionNotOnOrAfter`,
 or a `LogoutRequest` `NotOnOrAfter`, or replace an `AuthnRequest`
 `AssertionConsumerServiceURL`.
 
-A `ds:Reference` that names a prefixed attribute such as `x:ID` now covers no
-element. Before, such a reference covered the element when the prefixed
+Since 0.8.1, a `ds:Reference` that names a prefixed attribute such as `x:ID`
+covers no element. In 0.8.0, such a reference covered the element when the prefixed
 attribute came before `ID`. For a SOAP logout message, for a message received
 over a browser binding, and for its plaintext assertions, the protocol profile
 runs first: it refuses

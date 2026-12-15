@@ -1,6 +1,6 @@
 # Move peers from PBKDF2 to ConcatKDF key derivation
 
-An entity now refuses an encrypted element whose key agreement derives its
+Since 0.8.1, an entity refuses an encrypted element whose key agreement derives its
 key with PBKDF2 (`http://www.w3.org/2009/xmlenc11#pbkdf2`). Only an entity
 with an elliptic-curve decryption credential could decrypt one before.
 

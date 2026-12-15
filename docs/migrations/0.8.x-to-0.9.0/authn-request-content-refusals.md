@@ -80,8 +80,9 @@ breaks the protocol profile, such as a qualified `NameQualifier`, an XML
 limit, or your `XmlPolicy` schema validator no longer returns an error from
 `receive_sso`. The request is received, and its requested subject identifier
 is `RequestedSubjectIdentifier::EncryptedId`, as for an `EncryptedID` that
-does not decrypt. In 0.8, `receive_sso` returned the profile, XML, or
-validator error. A decrypted `NameID` with only XML whitespace, which 0.8
+does not decrypt. This also applies in 0.8.1. In 0.8.0, `receive_sso`
+returned the profile, XML, or validator error. A decrypted `NameID` with
+only XML whitespace, which 0.8.0
 returned as `RequestedSubjectIdentifier::NameId` with that value, is now
 `RequestedSubjectIdentifier::EncryptedId` too. The signer need not be the party that encrypted the
 ciphertext, so the identity provider no longer tells it whether the

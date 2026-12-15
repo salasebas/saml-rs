@@ -7,12 +7,15 @@
 **Affects:** service providers that read `SsoSession::attributes`, and code
 that calls `AttributeValue::as_str`.
 
-**Before:** `AttributeValue` held a `String`, and `as_str` returned `&str`.
-The service provider read each received `AttributeValue` as its direct text.
+In 0.8.0, `AttributeValue` held a `String`. The service provider read each
+received `AttributeValue` as its direct text.
 A value that held a `NameID`, the usual form of `eduPersonTargetedID`, read as
 the whitespace around the element, so every principal of that identity
 provider had the same value. A value with `xsi:nil="true"` read as `""`, like
 an empty value, and `a<b>b</b>c` read as `"ac"`.
+
+In 0.8.1, `is_null()`, `name_id()`, and `structured_xml()` expose the other
+forms of a value. In both releases, `as_str()` returns direct text as `&str`.
 
 **Now:** `AttributeValue` is a `#[non_exhaustive]` enum, and the service
 provider reads each value as one variant:
@@ -33,10 +36,13 @@ writes a `NameId` value as a `NameID` element, and returns
 an accepted session. `generate_sp_metadata` and `generate_idp_metadata` return
 `SamlError::Invalid` for a value that is not text.
 
-**Upgrade:** read text through `as_str` and handle `None`. Match the variant
-where a value decides an account or access. Compare a whole `NameId`, with its
-qualifiers, not only its `value()`, and key the account on the issuer too,
-because the qualifiers are optional.
+**Upgrade:** read text through `as_str` and handle `None`. Keep using
+`name_id()` for identifiers. Replace `value.is_null()` with
+`matches!(value, AttributeValue::Null)`. Where you called `structured_xml()`,
+match `AttributeValue::Structured(content)` and read `content.xml()`.
+When a value determines account access, compare the whole `NameId`,
+including its qualifiers. Include the issuer in the account key because
+the qualifiers are optional.
 
 Before:
 
