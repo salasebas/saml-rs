@@ -1,5 +1,5 @@
 use crate::assertion_acceptance::is_bearer_confirmation;
-use crate::config::{validate_entity_id_syntax, IdentifierEncryptionPolicy, NameIdFormat};
+use crate::config::{validate_entity_id_syntax, NameIdFormat};
 use crate::constants::name_id_format;
 use crate::entity::generate_id;
 use crate::error::SamlError;
@@ -8,7 +8,6 @@ use crate::xml::dom;
 use crate::xml::{OutboundNameIdQualifiers, XmlLimits};
 
 const MAX_OPAQUE_NAME_ID_CHARS: usize = 256;
-const ENCRYPTED_NAME_ID_POLICY_FORMAT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted";
 
 pub(crate) fn validate_name_id_format(format_uri: Option<&str>) -> Result<(), SamlError> {
     match format_uri {
@@ -396,22 +395,18 @@ impl NameIdPolicy {
         self.creation_request
     }
 
+    pub(crate) fn requires_encrypted_id(&self) -> bool {
+        self.format().map(NameIdFormat::as_uri)
+            == Some("urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted")
+    }
+
     pub(crate) fn ensure_met_by(
         &self,
         issued_format: Option<&str>,
         issued_sp_name_qualifier: Option<&str>,
         recipient_entity_id: Option<&str>,
-        identifier_encryption: IdentifierEncryptionPolicy,
     ) -> Result<(), SamlError> {
         let requested_uri = name_id_format_in_effect(self.format().map(NameIdFormat::as_uri));
-        if requested_uri == ENCRYPTED_NAME_ID_POLICY_FORMAT {
-            return match identifier_encryption {
-                IdentifierEncryptionPolicy::EncryptIdentifiers => Ok(()),
-                IdentifierEncryptionPolicy::PlaintextIdentifiers => {
-                    Err(SamlError::NameIdPolicyRequiresEncryptedId)
-                }
-            };
-        }
         let requested = NameIdFormat::from_uri(&requested_uri);
         match requested {
             NameIdFormat::EmailAddress

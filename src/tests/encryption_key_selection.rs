@@ -3,8 +3,8 @@
 
 use super::encrypted_assertion_elements::{
     alice, attributes, credentials, descriptors, each_encrypted_element, exchange_between, idp,
-    signing_credentials, sp, sp_validation, sp_with_credentials, xml, CERT, IDP_ENTITY_ID,
-    IDP_SSO_POST, SP_ENTITY_ID, UNKNOWN_CERT,
+    signing_credentials, sp, sp_requesting_encrypted_id, sp_validation, sp_with_credentials, xml,
+    CERT, IDP_ENTITY_ID, IDP_SSO_POST, SP_ENTITY_ID, UNKNOWN_CERT,
 };
 use std::time::SystemTime;
 
@@ -13,9 +13,10 @@ use saml_rs::metadata::SpMetadata;
 use saml_rs::util::normalize_cert_string;
 use saml_rs::{
     AlgorithmPolicy, AssertionEncryptionPolicy, AttributeEncryptionPolicy, DigestAlgorithm,
-    EntityId, IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, KeyEncryptionAlgorithm,
-    MaskGenerationFunction, MetadataTrustPolicy, RespondSso, SamlError, SpDescriptor, SsoAssertion,
-    SsoEndpoint, XmlEncryptionPolicy,
+    EntityId, IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, Inbound,
+    KeyEncryptionAlgorithm, MaskGenerationFunction, MetadataTrustPolicy, ReplayPolicy, RespondSso,
+    SamlError, SamlValidationContext, SpDescriptor, SsoAssertion, SsoEndpoint, StartSso,
+    XmlEncryptionPolicy,
 };
 
 const EC_CERT: &str = include_str!("../../tests/fixtures/key/prime256v1/cert.pem");
@@ -250,6 +251,55 @@ fn crypto_error(
         }
         other => Err(format!("expected a Crypto error, got {other:?}").into()),
     }
+}
+
+#[test]
+fn requested_encrypted_id_requires_a_usable_key() -> Result<(), Box<dyn std::error::Error>> {
+    let requester = sp_requesting_encrypted_id()?;
+    let default_idp = idp(XmlEncryptionPolicy::default())?;
+    let always = idp(XmlEncryptionPolicy {
+        identifiers: IdentifierEncryptionPolicy::EncryptIdentifiers,
+        ..XmlEncryptionPolicy::default()
+    })?;
+    let keyless = sp_with_credentials(
+        XmlEncryptionPolicy::default(),
+        sp_validation(),
+        signing_credentials(),
+    )?;
+    let unusable = requester.metadata_xml().replace(
+        &normalize_cert_string(CERT),
+        &normalize_cert_string(EC_CERT),
+    );
+    let (_, issuer) = descriptors(&requester, &default_idp)?;
+    for metadata in [keyless.metadata_xml(), &unusable] {
+        let descriptor = sp_descriptor(metadata)?;
+        let started = requester.start_sso(&issuer, StartSso::post())?;
+        let received = default_idp.receive_sso(
+            &descriptor,
+            Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+            SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
+        )?;
+        let respond = |provider: &IdentityProvider| {
+            provider.respond_sso(
+                &descriptor,
+                &received,
+                SsoAssertion::new(alice(), SystemTime::now()),
+                RespondSso::post(),
+            )
+        };
+        assert!(matches!(
+            respond(&default_idp),
+            Err(SamlError::NameIdPolicyRequiresEncryptedId)
+        ));
+        if metadata == keyless.metadata_xml() {
+            assert!(
+                matches!(respond(&always), Err(SamlError::MissingMetadata(field)) if field == "encryption certificate")
+            );
+        } else {
+            assert!(matches!(respond(&always), Err(SamlError::Crypto { .. })));
+        }
+    }
+    Ok(())
 }
 
 #[test]

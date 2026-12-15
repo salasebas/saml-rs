@@ -366,6 +366,38 @@ fn idp_required_authn_request_signatures_return_unsupported_without_default_cryp
 }
 
 #[test]
+fn requested_encrypted_id_keeps_its_policy_error_without_crypto(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{NameIdFormat, RespondSso, SsoAssertion};
+
+    let (_, idp, peer, issuer) = typed_protocol_facades()?;
+    let sp = ServiceProvider::new(
+        sp_config_builder()?
+            .name_id_format(NameIdFormat::Custom(
+                "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted".into(),
+            ))
+            .build()?,
+    );
+    let started = sp.start_sso(&issuer, StartSso::post())?;
+    let received = idp.receive_sso(
+        &peer,
+        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+        typed_validation(),
+    )?;
+    let response = idp.respond_sso(
+        &peer,
+        &received,
+        SsoAssertion::new(NameId::new("alice"), SystemTime::now()),
+        RespondSso::post(),
+    );
+    assert!(
+        matches!(response, Err(SamlError::NameIdPolicyRequiresEncryptedId)),
+        "{response:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn idp_encrypted_assertions_return_unsupported_without_default_crypto(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut xml = XmlPolicy::default();

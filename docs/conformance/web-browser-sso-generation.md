@@ -288,7 +288,7 @@ against the `RequestedAuthnContext`, the `NameIDPolicy`, and the requested
 | Issue the `NameID` `Format` the `NameIDPolicy` names, when it is a Core §8.3 format other than `unspecified` or `encrypted` | Mandatory | Core §3.4.1.1, E15, `NameIDPolicyType` | Always |
 | Issue the `SPNameQualifier` the `NameIDPolicy` names, under the same condition | Mandatory | Core §3.4.1.1, E15 | Always |
 | Honor the requested `SPNameQualifier` namespace when `NameIDPolicy` omits `Format` or requests `unspecified`. A persistent or pairwise transient identifier can omit the qualifier for the direct SP namespace | Mandatory | Core §3.4.1.1, §8.3.7, §8.3.8 | Always |
-| Write an `EncryptedID` in each issued assertion subject when `NameIDPolicy` names `encrypted` | Mandatory | Core §3.4.1.1, E6, E15, `SubjectType` | `XmlEncryptionPolicy::identifiers` |
+| Write an `EncryptedID` in each issued assertion subject when `NameIDPolicy` names `encrypted` | Mandatory | Core §3.4.1.1, E6, E15, `SubjectType` | Always |
 | Issue a `Subject` that strongly matches the requested `NameID` in value, `Format`, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID`, unless the next row applies. Compare formats after `xs:anyURI` whitespace collapse, and read an omitted format as `unspecified` | Mandatory | Core §3.4.1.4, §3.3.4, E75 | Always |
 | Issue a `NameID` in another format than the requested one when it is the format the `NameIDPolicy` names, without comparing value and qualifiers | Optional | Core §3.4.1.4, E75 | Always |
 | Reject a success response to a requested `BaseID`, which an issued `NameID` cannot strongly match | Mandatory | Core §3.4.1.4, §3.3.4 | Always |
@@ -306,7 +306,7 @@ Code: `src/crypto/enc/encrypt.rs`, `src/idp.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Encrypt each assertion as an `EncryptedAssertion` | Optional | Core §2.3.4 | `XmlEncryptionPolicy::assertions` |
-| Encrypt each subject `NameID` as an `EncryptedID` | Optional | Core §2.2.4, §3.4.1.1 | `XmlEncryptionPolicy::identifiers` |
+| Encrypt each subject `NameID` as an `EncryptedID` even when the service provider does not request encryption | Optional | Core §2.2.4, §3.4.1.1 | `XmlEncryptionPolicy::identifiers` |
 | Encrypt each `Attribute` as an `EncryptedAttribute` | Optional | Core §2.7.3.2 | `XmlEncryptionPolicy::attributes` |
 | Replace `NameID` with `EncryptedID` and `Attribute` with `EncryptedAttribute` in the same location. Each wrapper contains `EncryptedData` for the original element | Mandatory | Core §2.2.4, §2.7.3.2, §6.1, E30 | Always |
 | Include `Type` on `EncryptedData` | Recommended | Core §2.2.4, §2.3.4, §2.7.3.2, §6.1 | Always |

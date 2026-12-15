@@ -232,7 +232,9 @@ let response = idp.respond_sso(
 
 Assertion encryption stays off until you set `XmlEncryptionPolicy::assertions` to `AssertionEncryptionPolicy::EncryptAssertions`.
 
-When `NameIDPolicy` requests `encrypted`, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers` and use SP metadata with an encryption certificate. Pass the identifier in its actual format. The assertion subject contains `EncryptedID`. If you cannot meet the policy, send `SsoOutcome::Failure` with an error status.
+When `NameIDPolicy` requests `encrypted`, pass the identifier in its actual format. The IdP uses the SP's encryption key to write an `EncryptedID` for that response. If the SP publishes no usable key, send `SsoOutcome::Failure` with an error status.
+
+To encrypt subject identifiers for every SP, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers`.
 
 ## Attributes and name identifiers
 

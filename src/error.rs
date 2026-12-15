@@ -565,8 +565,8 @@ pub enum SamlError {
         /// Format of the identifier that would be issued, or `None` if omitted.
         issued: Option<NameIdFormat>,
     },
-    /// The request requires an `EncryptedID` and identifier encryption is disabled.
-    #[error("NameIDPolicy requires EncryptedID but identifier encryption is disabled")]
+    /// The identity provider cannot encrypt the identifier required by the request.
+    #[error("cannot encrypt the subject identifier as required by NameIDPolicy")]
     NameIdPolicyRequiresEncryptedId,
     /// A `<Response>` with status `Success` carries no assertion to read: none
     /// at all, or only `<EncryptedAssertion>` elements that were not
