@@ -75,7 +75,9 @@ fn decrypt_with_keys(
     for enc_key in enc_keys {
         let mut manager = KeysManager::new();
         manager.add_key(enc_key.clone());
-        match decrypt(&EncContext::new(manager), xml) {
+        // A cap of 0 makes bergshamra refuse every PBKDF2 key derivation.
+        let context = EncContext::new(manager).with_max_pbkdf2_iterations(0);
+        match decrypt(&context, xml) {
             Ok(decrypted) => return Ok(decrypted),
             Err(error) => {
                 first_error.get_or_insert(error);

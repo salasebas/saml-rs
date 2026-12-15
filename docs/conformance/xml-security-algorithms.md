@@ -70,6 +70,7 @@ management either role encrypts identifiers for its peer.
 | AES-128-GCM and AES-256-GCM | E50, XML Encryption 1.1 §5.2.4 | Supported | Supported |
 | XML Encryption 1.1 RSA-OAEP with a SHA-256, SHA-384, or SHA-512 digest and MGF1 | E50, XML Encryption 1.1 §5.5.2 | [Partial](#encryption-algorithms-by-provider) | [Partial](#encryption-algorithms-by-provider) |
 | Other encryption algorithms | E50 | [Partial](#encryption-algorithms-by-provider) | [Partial](#encryption-algorithms-by-provider) |
+| PBKDF2 key derivation | XML Encryption 1.1 §5.4.2 | Not supported | Not supported |
 | `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | XML Encryption 1.0 §3.5.1, E43 | Supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` inside the encrypted element | XML Encryption 1.0 §3.5.2, E43 | Not supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
@@ -591,3 +592,9 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
   replaces it, recommends integrity protection before decrypting CBC
   ciphertext. The decrypter refuses every `CipherReference` before it
   decrypts any key.
+- PBKDF2 key derivation in a key agreement or an `xenc11:DerivedKey`.
+  Optional, XML Encryption 1.1 §5.1.1. The message sets PBKDF2's iteration
+  count and output length (§5.4.2), so one `EncryptedKey` can demand seconds
+  of work that `max_decryption_work` does not bound. The decrypter refuses it
+  before any key is derived, as a key that does not decrypt. Key agreement
+  with ConcatKDF, which §5.6.4 requires for ECDH-ES, still decrypts.

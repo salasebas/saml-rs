@@ -35,6 +35,7 @@ Check the topics that affect your integration.
 - [Rename the signature and replay policies](signature-and-replay-policies.md)
 - [Update AuthnRequest signature verification](authn-request-signatures.md)
 - [Update truncated XML HMAC signatures](hmac-truncation.md)
+- [Move peers from PBKDF2 to ConcatKDF key derivation](pbkdf2-key-derivation.md)
 - [Authenticate browser logout messages](logout-authentication.md)
 - [Send one principal identifier per logout request](logout-request-identifier.md)
 - [Record the issuer of outstanding logouts](outstanding-logout.md)
