@@ -2,11 +2,9 @@
 
 If you run an identity provider, `IdentityProvider::respond_sso`,
 `initiate_sso`, and their artifact variants now return `SamlError::Invalid`
-for an attribute that SAML Core does not allow in an assertion. Metadata
-generation returns the same error for such an entity attribute, from
-`SpConfigBuilder::build`, `IdpConfigBuilder::build`, `generate_sp_metadata`,
-and `generate_idp_metadata`. Before, these attributes were written, except
-a `basic` name that was empty or had only whitespace.
+for an attribute that SAML Core does not allow in an assertion. Before, these
+attributes were written, except a `basic` name that was empty or had only
+whitespace.
 
 An attribute is rejected in these cases:
 

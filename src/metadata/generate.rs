@@ -337,7 +337,11 @@ fn bool_str(value: bool) -> &'static str {
 /// value has no non-whitespace character, whose `NameFormat` is not an absolute URI
 /// reference, whose [`crate::AttributeNameFormat::Basic`] name is not an XML
 /// name, whose [`crate::AttributeNameFormat::Uri`] name is not an absolute URI
-/// reference, or whose text XML cannot carry.
+/// reference, or whose text XML cannot carry. Also returns
+/// [`SamlError::Invalid`] for a `subject-id:req` entity attribute with the
+/// `unspecified` or no `NameFormat`, without exactly one value, or with a
+/// value outside the four of [`crate::SubjectIdRequirement`], and for two
+/// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for an empty certificate and
 /// [`SamlError::Base64`] for malformed base64 in a certificate.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
@@ -398,7 +402,11 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// value has no non-whitespace character, whose `NameFormat` is not an absolute URI
 /// reference, whose [`crate::AttributeNameFormat::Basic`] name is not an XML
 /// name, whose [`crate::AttributeNameFormat::Uri`] name is not an absolute URI
-/// reference, or whose text XML cannot carry.
+/// reference, or whose text XML cannot carry. Also returns
+/// [`SamlError::Invalid`] for a `subject-id:req` entity attribute with the
+/// `unspecified` or no `NameFormat`, without exactly one value, or with a
+/// value outside the four of [`crate::SubjectIdRequirement`], and for two
+/// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for a scope with invalid XML text, a literal
 /// scope with uppercase ASCII letters, or an empty certificate.
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.

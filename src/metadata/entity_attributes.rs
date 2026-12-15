@@ -123,39 +123,48 @@ impl EntityAttributes {
     /// have exactly one value, a value is not the text of one of the four the
     /// profile defines, or two attributes require different identifiers.
     pub fn subject_id_requirement(&self) -> Result<Option<SubjectIdRequirement>, SamlError> {
-        let mut requirement = None;
-        for attribute in self.named(SUBJECT_ID_REQUIREMENT) {
-            let [value] = attribute.values() else {
-                return Err(SamlError::Invalid(format!(
-                    "{SUBJECT_ID_REQUIREMENT} must have exactly one value"
-                )));
-            };
-            let value = value.as_str().ok_or_else(|| {
-                SamlError::Invalid(format!("{SUBJECT_ID_REQUIREMENT} value is not text"))
-            })?;
-            let value = SubjectIdRequirement::from_value(value)?;
-            if requirement.is_some_and(|required| required != value) {
-                return Err(SamlError::Invalid(format!(
-                    "{SUBJECT_ID_REQUIREMENT} requires different subject identifiers"
-                )));
-            }
-            requirement = Some(value);
-        }
-        Ok(requirement)
-    }
-
-    fn named(&self, name: &'static str) -> impl Iterator<Item = &Attribute> {
-        self.0
-            .iter()
-            .filter(move |attribute| attribute.matches_uri_name(name))
+        subject_id_requirement(&self.0)
     }
 
     fn values(&self, name: &'static str) -> Vec<&str> {
-        self.named(name)
+        named(&self.0, name)
             .flat_map(Attribute::values)
             .filter_map(AttributeValue::as_str)
             .collect()
     }
+}
+
+fn named<'a>(
+    attributes: &'a [Attribute],
+    name: &'static str,
+) -> impl Iterator<Item = &'a Attribute> {
+    attributes
+        .iter()
+        .filter(move |attribute| attribute.matches_uri_name(name))
+}
+
+fn subject_id_requirement(
+    attributes: &[Attribute],
+) -> Result<Option<SubjectIdRequirement>, SamlError> {
+    let mut requirement = None;
+    for attribute in named(attributes, SUBJECT_ID_REQUIREMENT) {
+        let [value] = attribute.values() else {
+            return Err(SamlError::Invalid(format!(
+                "{SUBJECT_ID_REQUIREMENT} must have exactly one value"
+            )));
+        };
+        let value = value.as_str().ok_or_else(|| {
+            SamlError::Invalid(format!("{SUBJECT_ID_REQUIREMENT} value is not text"))
+        })?;
+        let value = SubjectIdRequirement::from_value(value)?;
+        if requirement.is_some_and(|required| required != value) {
+            return Err(SamlError::Invalid(format!(
+                "{SUBJECT_ID_REQUIREMENT} requires different subject identifiers"
+            )));
+        }
+        requirement = Some(value);
+    }
+    Ok(requirement)
 }
 
 impl IntoIterator for EntityAttributes {
@@ -288,6 +297,14 @@ pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(),
             )));
         }
     }
+    if named(attributes, SUBJECT_ID_REQUIREMENT)
+        .any(|attribute| attribute.name_format() != Some(&AttributeNameFormat::Uri))
+    {
+        return Err(SamlError::Invalid(format!(
+            "{SUBJECT_ID_REQUIREMENT} must have the uri NameFormat"
+        )));
+    }
+    subject_id_requirement(attributes)?;
     Ok(())
 }
 
