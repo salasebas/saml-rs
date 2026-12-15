@@ -24,4 +24,4 @@ HTTP-Artifact delivery of an `AuthnRequest` or a logout message, SOAP profiles o
 
 A request for one of the remaining profiles needs the profile, the binding, the peer product, and a minimal expected flow on [an issue](https://github.com/salasebas/saml-rs/issues).
 
-Claimed rules for the flows that do exist are the [conformance records](conformance.md). Method signatures are on [docs.rs](https://docs.rs/saml-rs/0.8.0/saml_rs/).
+Claimed rules for the flows that do exist are the [conformance records](conformance.md). Method signatures are on [docs.rs](https://docs.rs/saml-rs/0.8.3/saml_rs/).

@@ -27,8 +27,6 @@ include = [
 resolver = "2"
 members = [
     "crates/opensaml",
-    "crates/samlify",
-    "crates/samlet",
     "crates/markdown-doctests",
     "examples/axum-sp",
 ]

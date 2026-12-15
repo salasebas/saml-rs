@@ -10,7 +10,7 @@ You will run one program that plays both sides of a login. It prints `alice@exam
 Clone the release and run the example from its repository root with current stable Rust.
 
 ```sh
-git clone --branch v0.8.0 https://github.com/salasebas/saml-rs.git
+git clone --branch v0.8.3 https://github.com/salasebas/saml-rs.git
 cd saml-rs
 cargo run -p saml-rs --example sso
 ```
@@ -44,4 +44,4 @@ The example has to compile on its own, so it imports unsigned metadata and does 
 
 - Accept the login in your application: [Service provider](../guides/service-provider-sso.md).
 - Issue the response yourself: [Identity provider](../guides/identity-provider-sso.md).
-- Source of this lesson: [`examples/sso.rs`](https://github.com/salasebas/saml-rs/blob/v0.8.0/examples/sso.rs).
+- Source of this lesson: [`examples/sso.rs`](https://github.com/salasebas/saml-rs/blob/v0.8.3/examples/sso.rs).

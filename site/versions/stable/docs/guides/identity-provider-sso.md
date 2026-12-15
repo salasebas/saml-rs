@@ -109,4 +109,4 @@ Pass the common domain without a leading period. The cookie domain is `.example.
 
 ## Next
 
-The paired flow is [Service provider](service-provider-sso.md). A round trip that includes logout is [`examples/slo.rs`](https://github.com/salasebas/saml-rs/blob/v0.8.0/examples/slo.rs).
+The paired flow is [Service provider](service-provider-sso.md). A round trip that includes logout is [`examples/slo.rs`](https://github.com/salasebas/saml-rs/blob/v0.8.3/examples/slo.rs).

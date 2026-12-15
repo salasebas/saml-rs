@@ -34,7 +34,7 @@ For new behaviour in a large module, prefer a focused file. Examples include
 `src/api/slo.rs`, `src/soap.rs`, `src/xml/dom.rs`, `src/idp.rs`,
 `src/metadata/mod.rs`, and `src/xml/profile.rs`.
 
-The compatibility crates in `crates/<name>` re-export `saml-rs`.
+`crates/opensaml` re-exports `saml-rs`.
 
 `crates/markdown-doctests` is not published. Its build script gives rustdoc
 the README, the site guides, and the newest migration guide, so that

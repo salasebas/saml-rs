@@ -1,12 +1,10 @@
 # How to upgrade from 0.8 to 0.9
 
-This guide moves an integration of `saml-rs`, `opensaml`, `samlify`, or
-`samlet` from the latest `0.8.x` release to `0.9.x`. The compatibility crates
-re-export the same API, so every step applies to them too. Compatible
-additions are in the [changelog](../../../CHANGELOG.md).
+This guide covers `saml-rs` and `opensaml`. See the
+[changelog](../../../CHANGELOG.md) for compatible additions.
 
-`opensaml` remains supported. If you use `samlet` or `samlify`, switch to
-`saml-rs` before upgrading the API. Both aliases are deprecated. Keep your
+The final version of `samlet` and `samlify` is `0.8.3`. If you use either
+crate, switch to `saml-rs` before upgrading the API. Keep your
 dependency key, version requirement, `default-features` and `features` in
 `Cargo.toml`. Add `package = "saml-rs"` to keep your Rust imports unchanged.
 
@@ -17,7 +15,9 @@ samlet = { package = "saml-rs", version = "0.8" }
 
 For `samlify`, use `samlify` as the key instead. Run `cargo check` before
 changing the version. If you prefer the standard import path, change the
-dependency key to `saml-rs` and use `saml_rs` in Rust.
+dependency key to `saml-rs` and use `saml_rs` in Rust. If you depend on
+the Git repository, keep the `git` source and set `package = "saml-rs"`
+before updating to a commit that removes the alias.
 
 After 0.9, [Versioning](../../../README.md#versioning) limits when a minor
 release can break, and a renamed API keeps its old name for one minor release.

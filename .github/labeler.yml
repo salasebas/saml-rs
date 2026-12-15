@@ -56,8 +56,6 @@ area:aliases:
   - changed-files:
       - any-glob-to-any-file:
           - "crates/opensaml/**"
-          - "crates/samlet/**"
-          - "crates/samlify/**"
 
 rust:
   - changed-files:
