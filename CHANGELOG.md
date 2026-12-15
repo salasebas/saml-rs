@@ -9,6 +9,12 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.8.2](https://github.com/salasebas/saml-rs/compare/v0.8.1...v0.8.2) - 2026-12-15
+
+### Fixed
+
+- *(crypto)* enforce the 16-signature limit across verification before and after decryption
+
 ## [0.8.1](https://github.com/salasebas/saml-rs/compare/v0.8.0...v0.8.1) - 2026-12-15
 
 ### Security
