@@ -8,7 +8,7 @@
 The identity provider is the session authority, and the service provider is
 a session participant. `ServiceProvider::start_async_slo` and
 `IdentityProvider::receive_slo_with_async` add asynchronous logout over
-HTTP-Redirect and HTTP-POST.
+HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign.
 
 Normative text is Core §3.7, Profiles §4.4, and Bindings §3.2, §3.4, and
 §3.5, as corrected by Approved Errata 05, the HTTP-POST-SimpleSign
@@ -70,8 +70,8 @@ returns a received one unchanged.
 | `NotOnOrAfter` on a received request | Core §3.7.1 | Supported | Supported |
 | `NotOnOrAfter` at or after that of the latest assertion of the targeted session | Core §3.7.3.2 | Not supported | — |
 | `Reason`, sent and received | Core §3.7.1, §3.7.3, E10 | Supported | Supported |
-| The asynchronous marker on HTTP-Redirect and HTTP-POST | Async SLO §2.1, §2.2 | Supported | Supported |
-| The asynchronous marker on HTTP-POST-SimpleSign and SOAP | Async SLO §2.1 | Not supported | Not supported |
+| The asynchronous marker on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Async SLO §2.1, §2.2 | Supported | Supported |
+| The asynchronous marker on SOAP | [SOAP exchange](#not-supported) | Not supported | Not supported |
 | `supportsAsynchronous` on a metadata endpoint | Async SLO §2.3 | Not supported | Not supported |
 
 The identity provider recognizes the asynchronous marker, and the service
@@ -189,8 +189,8 @@ Code: `src/model/sso.rs`
 
 Code: `src/api/slo.rs`, `src/logout/rendering.rs`, `src/binding/signed_message.rs`
 
-`start_async_slo` is the request initiator of Async SLO on HTTP-Redirect and
-HTTP-POST, and the `start_slo` rules above also apply. Under Async SLO §2.2,
+`start_async_slo` initiates Async SLO over HTTP-Redirect, HTTP-POST, or
+HTTP-POST-SimpleSign. The `start_slo` rules above apply. Under Async SLO §2.2,
 the identity provider gives the user the outcome and sends no
 `LogoutResponse` to the initiator.
 
@@ -289,8 +289,8 @@ Response recipients apply the shared
 
 Code: `src/api/slo.rs`, `src/logout/parsing.rs`
 
-`receive_slo_with_async` recognizes the marker on HTTP-Redirect and HTTP-POST,
-and the `receive_slo` rules above also apply.
+`receive_slo_with_async` recognizes the marker on HTTP-Redirect, HTTP-POST,
+and HTTP-POST-SimpleSign. The `receive_slo` rules above apply.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -571,9 +571,10 @@ it does not claim.
   The identity provider APIs exchange logout messages with service providers
   only, and [Profiles §4.4.3](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf#page=34)
   describes the deployment flow.
-- The asynchronous marker on HTTP-POST-SimpleSign and SOAP, at both roles,
-  Async SLO §2.1. `start_async_slo` sends it, and `receive_slo_with_async`
-  recognizes it, on HTTP-Redirect and HTTP-POST only.
+- The asynchronous marker on SOAP, at both roles. A SOAP requester waits for
+  a `LogoutResponse` on the same exchange, but Async SLO §2.2 forbids that
+  response. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L570-L573)
+  adds the marker only with a front-channel encoder.
 - `supportsAsynchronous` on a metadata endpoint. Optional, Async SLO §2.3.
   The application calls `start_async_slo` for an identity provider endpoint
   that it knows supports the extension.

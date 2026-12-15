@@ -102,7 +102,7 @@ impl ServiceProvider {
         )
     }
 
-    /// Start SP-initiated Asynchronous Single Logout with HTTP-Redirect or HTTP-POST.
+    /// Start SP-initiated Asynchronous Single Logout over a browser binding.
     ///
     /// Use this with an IdP endpoint known to support the OASIS Asynchronous
     /// Single Logout extension. The IdP presents the logout result to the user.
@@ -112,7 +112,7 @@ impl ServiceProvider {
     /// # Errors
     ///
     /// Applies the request and peer checks of [`Self::start_slo`].
-    /// Returns [`SamlError::UnsupportedBinding`] for SOAP or HTTP-POST-SimpleSign.
+    /// Returns [`SamlError::UnsupportedBinding`] for SOAP.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "This public operation takes the subject and options by value, as start_slo does"
@@ -124,8 +124,8 @@ impl ServiceProvider {
         options: StartSlo,
     ) -> Result<Outbound<LogoutRequest>, SamlError> {
         match options.binding {
-            LogoutBinding::Redirect | LogoutBinding::Post => {}
-            LogoutBinding::SimpleSign | LogoutBinding::Soap => {
+            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {}
+            LogoutBinding::Soap => {
                 return Err(SamlError::UnsupportedBinding {
                     binding: options.binding.into(),
                 });
@@ -596,7 +596,7 @@ impl IdentityProvider {
     }
 
     /// Receive an SP LogoutRequest with support for Asynchronous Single Logout
-    /// on HTTP-Redirect and HTTP-POST.
+    /// on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign.
     ///
     /// For [`IdpLogoutAction::CompleteLocally`], use the request's issuer,
     /// `NameID`, and session indexes to find the relevant sessions. End those
@@ -1011,7 +1011,7 @@ fn receive_slo_impl(
         (mode, binding),
         (
             SloReceiveMode::RecognizeAsynchronous,
-            LogoutBinding::Redirect | LogoutBinding::Post
+            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
         )
     );
     let document = parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?;
