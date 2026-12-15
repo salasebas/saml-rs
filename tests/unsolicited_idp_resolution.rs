@@ -468,7 +468,7 @@ fn enforces_configured_xml_limit_before_calling_the_resolver() -> TestResult {
 #[test]
 fn counts_namespace_names_written_with_a_reference_before_calling_the_resolver() -> TestResult {
     let sp = service_provider()?;
-    let names = "<p:e/>".repeat(70);
+    let names = format!("<p:group>{}</p:group>", "<p:e/>".repeat(69));
     let response = |namespace: &str| {
         let xml = format!(
             concat!(

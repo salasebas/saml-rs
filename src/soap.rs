@@ -914,6 +914,34 @@ mod tests {
     }
 
     #[test]
+    fn soap_header_entries_share_the_document_namespace_redeclaration_limit(
+    ) -> Result<(), SamlError> {
+        let limits = XmlLimits {
+            max_bytes: 2_048,
+            ..XmlLimits::default()
+        };
+        let name = format!("urn:{}", "n".repeat(512 - "n".len() - "urn:".len()));
+        let envelope = |attribute: &str, entries: usize| {
+            format!(
+                r#"<s:Envelope xmlns:s="{SOAP_NAMESPACE}"><s:Header xmlns:n="{name}"{attribute}>{}</s:Header><s:Body><Request/></s:Body></s:Envelope>"#,
+                "<n:h/>".repeat(entries)
+            )
+        };
+        read_soap_body(&envelope("", 4), limits)?;
+        read_soap_body(&envelope(r#" n:a="1""#, 5), limits)?;
+        let over = read_soap_body(&envelope("", 5), limits);
+        assert!(matches!(
+            over,
+            Err(SamlError::SoapEnvelope { fault: SoapFaultCode::Client, source })
+                if matches!(source.downcast_ref::<SamlError>(), Some(SamlError::LimitExceeded {
+                    limit: crate::ResourceLimit::XmlNamespaceRedeclarationBytes,
+                    maximum: 2_048,
+                }))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn soap_envelope_scan_uses_the_configured_namespace_budget() -> Result<(), SamlError> {
         let declarations: String = (0..129)
             .map(|index| format!(r#" xmlns:n{index}="urn:example:{index}""#))

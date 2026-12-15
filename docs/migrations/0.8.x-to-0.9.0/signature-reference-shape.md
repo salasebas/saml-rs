@@ -1,10 +1,12 @@
 # Handle peer signatures outside the SAML signature shape
 
-This change affects a service provider or identity provider whose peer signs
-messages, assertions, or metadata in a form that SAML Core §5.4 does not ask
-a signer for. No code fails to compile.
+This change affects service providers and identity providers that verify
+signed messages, assertions, or metadata. If you already use 0.8.1, check
+how you [handle signature processing limits](#handle-signature-processing-limits).
 
-In 0.8, the verifier ran any transform that the crypto provider implements,
+## Check the signature shape
+
+In 0.8.0, the verifier ran any transform that the crypto provider implements,
 such as XPath, XSLT, and Base64, under every profile except `StrictRsaSha2`,
 and it ran them before it checked `SignatureValue`. Under the same profiles
 it accepted a reference with an empty `URI` or an XPointer, more than one
@@ -13,22 +15,23 @@ reference, a signature beside the element it signs, and a repeated
 `XmlSignatureProfile::AllowProviderSupportedForCompatibility`, the 0.8
 default, it also accepted a `ds:Object`.
 
-0.9 checks each signature that it verifies, under every profile, before it
-resolves a reference or verifies a signature value. That is every
+The verifier checks the signature shape under every profile before it
+resolves a reference or verifies a signature value. It checks every
 `ds:Signature` in a received SAML message, the body message's own signature
-over SOAP, and the root signature of signed metadata. Each signature must
-have:
+over SOAP, and the root signature of signed metadata.
 
-- one `Reference`, whose `URI` is `#` followed by the `ID` of the element
-  that contains the signature;
-- the enveloped-signature transform, optionally followed by one
-  canonicalization transform;
-- no `ds:Object`;
-- one `SignedInfo`, `SignatureValue`, `CanonicalizationMethod`,
-  `SignatureMethod`, `DigestMethod`, and `DigestValue`, and at most one
-  `KeyInfo`, `Transforms`, and `HMACOutputLength`;
-- no comment in `SignedInfo` when its `CanonicalizationMethod` keeps
+- Use one `Reference` whose `URI` is `#` followed by an ID.
+- Use the enveloped-signature transform, optionally followed by one
+  canonicalization transform.
+- Omit `ds:Object`.
+- Include one `SignedInfo`, `SignatureValue`, `CanonicalizationMethod`,
+  `SignatureMethod`, `Transforms`, `DigestMethod`, and `DigestValue`.
+- Include at most one `KeyInfo` and one `HMACOutputLength`.
+- Omit comments in `SignedInfo` when its `CanonicalizationMethod` keeps
   comments.
+
+For a signature to authenticate an element, its reference must resolve to
+the element that contains the signature.
 
 The canonicalization transform is exclusive canonicalization, with or
 without comments. Except under `StrictRsaSha2`, it can also be inclusive
@@ -36,8 +39,8 @@ Canonical XML 1.0 or 1.1. `StrictRsaSha2` now accepts exclusive
 canonicalization with comments, which Core §5.4.3 and §5.4.4 list, both in
 `SignedInfo` and as the transform.
 
-In the service provider and identity provider receive operations, a
-message that breaks these rules fails with one of these errors:
+The service provider and identity provider receive operations report the
+error that matches the input.
 
 | Input | Error |
 | --- | --- |
@@ -57,11 +60,11 @@ return it. The responders, `answer_artifact_resolve` and
 return the error as its cause. For a request whose `Version` declares a
 later major version, which no such status may answer, they return the error
 itself. Signed metadata import refuses most of these
-shapes with `SamlError::SignedReferenceMismatch`, as in 0.8, and now also
+shapes with `SamlError::SignedReferenceMismatch`, as in 0.8.0, and now also
 refuses a second canonicalization transform, a transform before the
 enveloped-signature transform, and a repeated child.
 
-In 0.8, such a signature failed with `SamlError::SignatureVerification` after
+In 0.8.0, such a signature failed with `SamlError::SignatureVerification` after
 verification, or the verifier ignored it when it was not directly in the
 message or in one of its assertions.
 
@@ -75,3 +78,23 @@ accepts another shape. If a peer's messages now fail with one of these
 errors, ask the peer to sign each element with an enveloped signature over
 its own `ID`, with the enveloped-signature and exclusive canonicalization
 transforms, as SAML Core §5.4 describes.
+
+## Handle signature processing limits
+
+Version 0.8.1 introduced three fixed limits. If you matched
+`SamlError::Invalid` with `ERR_XML_LIMIT_EXCEEDED`, match
+`SamlError::LimitExceeded` and its `limit` and `maximum` fields instead.
+Changing `XmlLimits` does not raise these limits.
+
+| `limit` | `maximum` | What to ask the peer to change |
+| --- | --- | --- |
+| `ResourceLimit::XmlSignatures` | 16 signatures per message | Remove unnecessary signatures, including those in extensions. |
+| `ResourceLimit::SignedInfoElements` | 64 elements per `SignedInfo`, including itself | Remove extra elements from `SignedInfo` and keep one reference. |
+| `ResourceLimit::CanonicalizationWorkPerElement` | 32 units per document element across all processed signatures | Use exclusive canonicalization and list only the prefixes the signature needs in each `InclusiveNamespaces` `PrefixList`. |
+
+Each signature costs one unit per element plus one for each prefix listed
+on its `CanonicalizationMethod` and reference transform. An inclusive
+reference transform, or no canonicalization transform, also costs one unit
+per namespace binding in scope at each element. Each full KiB of prefixes
+and namespace names across those bindings adds one unit per inclusive pass.
+The verifier compares the total with 32 times the document's element count.

@@ -196,7 +196,7 @@ the variant in the right column:
 
 | Before | After |
 | --- | --- |
-| `Invalid` with `ERR_XML_LIMIT_EXCEEDED` | `LimitExceeded` with the `ResourceLimit::Xml*` limit and its `maximum` |
+| `Invalid` with `ERR_XML_LIMIT_EXCEEDED` | `LimitExceeded` with the corresponding `ResourceLimit` and its `maximum`. See [signature processing limits](signature-reference-shape.md#handle-signature-processing-limits) and [namespace limits](namespace-name-references.md). |
 | `Invalid` with `ERR_BASE64_OUTPUT_LIMIT_EXCEEDED` | `LimitExceeded` with `ResourceLimit::Base64DecodedBytes` |
 | `Invalid` with `ERR_DEFLATE_OUTPUT_LIMIT_EXCEEDED` | `LimitExceeded` with `ResourceLimit::InflatedBytes` |
 | `Invalid` with `ERR_DECRYPTION_LIMIT_EXCEEDED` | `LimitExceeded` with `ResourceLimit::DecryptionWork` |

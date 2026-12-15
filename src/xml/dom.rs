@@ -22,13 +22,21 @@ const DEFAULT_XML_MAX_ELEMENT_TEXT_BYTES: usize = DEFAULT_XML_MAX_BYTES;
 pub struct XmlLimits {
     /// Maximum input bytes accepted before parsing.
     ///
-    /// The same maximum bounds the decoded bytes of the namespace names that
-    /// a document writes with a character or entity reference, or that hold a
-    /// quotation mark. Such a name counts once for each element and attribute
-    /// name in its namespace, and, while it is the default namespace, once for
-    /// each element in its scope that declares a namespace. Exceeding it
-    /// returns
+    /// The parser applies this maximum separately to two other totals.
+    ///
+    /// A namespace name counts toward the first total if it contains a quotation
+    /// mark or the document writes it with a reference, literal tab, line feed,
+    /// or carriage return. The parser counts its decoded bytes once per element
+    /// and attribute name in that namespace. While the name is the default
+    /// namespace, it also counts once per element in its scope that declares
+    /// a namespace. Exceeding this total returns
     /// [`ResourceLimit::XmlDecodedNamespaceNameBytes`].
+    ///
+    /// The second total bounds the declarations that exclusive canonicalization
+    /// can repeat. When an element or one of its attributes uses an inherited
+    /// binding that the parent does not use, the parser counts the bytes of
+    /// the prefix and namespace name once for that element. Exceeding this
+    /// total returns [`ResourceLimit::XmlNamespaceRedeclarationBytes`].
     ///
     /// Defaults to 1 MiB (1,048,576 bytes).
     pub max_bytes: usize,

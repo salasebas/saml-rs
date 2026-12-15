@@ -223,14 +223,6 @@ pub enum ResourceLimit {
     /// ancestors. The maximum is
     /// [`crate::XmlLimits::max_attributes_per_element`].
     XmlNamespaceBindings,
-    /// Bytes of the prefixes and namespace names declared on one element and
-    /// its ancestors. The maximum is
-    /// [`crate::XmlLimits::max_attribute_value_bytes`].
-    XmlNamespaceNameBytesInScope,
-    /// Decoded bytes of the namespace names that a document writes with a
-    /// reference or that hold a quotation mark, counted as
-    /// [`crate::XmlLimits::max_bytes`] describes. The maximum is that limit.
-    XmlDecodedNamespaceNameBytes,
     /// Decoded bytes of one attribute value,
     /// [`crate::XmlLimits::max_attribute_value_bytes`].
     XmlAttributeValueBytes,
@@ -251,6 +243,23 @@ pub enum ResourceLimit {
     /// Bytes of a received `RelayState`,
     /// [`crate::MAX_RECEIVED_RELAY_STATE_BYTES`].
     RelayStateBytes,
+    /// Bytes of the prefixes and namespace names declared on one element and
+    /// its ancestors. The maximum is
+    /// [`crate::XmlLimits::max_attribute_value_bytes`].
+    XmlNamespaceNameBytesInScope,
+    /// Decoded bytes of namespace names written with a reference, literal
+    /// tab, line feed, or carriage return, or containing a quotation mark, counted as
+    /// [`crate::XmlLimits::max_bytes`] describes. The maximum is that limit.
+    XmlDecodedNamespaceNameBytes,
+    /// Prefix and namespace name bytes that exclusive canonicalization can
+    /// write again. The maximum is [`crate::XmlLimits::max_bytes`].
+    XmlNamespaceRedeclarationBytes,
+    /// XML signatures processed per message. The maximum is 16.
+    XmlSignatures,
+    /// Elements in a signature's `SignedInfo`, including itself. The maximum is 64.
+    SignedInfoElements,
+    /// Combined canonicalization work per document element. The maximum is 32 units.
+    CanonicalizationWorkPerElement,
     /// Certificates in one `ds:X509Data` of a metadata `KeyDescriptor`. The
     /// maximum is 8.
     X509DataCertificates,
@@ -266,6 +275,14 @@ impl fmt::Display for ResourceLimit {
             Self::XmlNamespaceBindings => f.write_str("XML namespace bindings in scope"),
             Self::XmlNamespaceNameBytesInScope => f.write_str("XML namespace name bytes in scope"),
             Self::XmlDecodedNamespaceNameBytes => f.write_str("XML decoded namespace name bytes"),
+            Self::XmlNamespaceRedeclarationBytes => {
+                f.write_str("XML namespace redeclaration bytes")
+            }
+            Self::XmlSignatures => f.write_str("XML signatures"),
+            Self::SignedInfoElements => f.write_str("SignedInfo elements"),
+            Self::CanonicalizationWorkPerElement => {
+                f.write_str("canonicalization work per element")
+            }
             Self::XmlAttributeValueBytes => f.write_str("XML attribute value bytes"),
             Self::XmlElementTextBytes => f.write_str("XML text bytes per element"),
             Self::Base64DecodedBytes => f.write_str("base64-decoded bytes"),

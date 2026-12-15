@@ -28,15 +28,9 @@ pub(super) enum Resolved<'n> {
 /// total at most [`XmlLimits::max_attribute_value_bytes`], because
 /// canonicalization copies the namespaces in scope for each element.
 ///
-/// A namespace name written with a character or entity reference, or holding
-/// a quotation mark that canonical XML writes as `&quot;`, counts against
-/// [`XmlLimits::max_bytes`] again for each element and attribute name in that
-/// namespace, and, while it is the default namespace, for each element in its
-/// scope that declares a namespace. In uppsala versions before 0.12.2, the
-/// signature verifier's parser keeps a decoded copy of such a name in each of
-/// those places when it reads the document or a canonical form of part of
-/// it. From 0.12.2 it stores the name once and copies it again for each
-/// name and declaration in that namespace on an element it reads.
+/// [`XmlLimits::max_bytes`] independently bounds the normalized namespace
+/// names the signature parser can copy and the declarations exclusive
+/// canonicalization can repeat.
 pub(super) struct Scopes {
     names: HashSet<NamespaceName>,
     xml: NamespaceName,
@@ -49,7 +43,14 @@ pub(super) struct Scopes {
     name_bytes: usize,
     max_name_bytes: usize,
     decoded_bytes: usize,
-    max_decoded_bytes: usize,
+    uses: Vec<BindingUse>,
+    redeclared_bytes: usize,
+    max_bytes: usize,
+}
+
+struct BindingUse {
+    depth: usize,
+    declaration: usize,
 }
 
 struct Declaration {
@@ -76,7 +77,9 @@ impl Scopes {
             name_bytes: 0,
             max_name_bytes: limits.max_attribute_value_bytes,
             decoded_bytes: 0,
-            max_decoded_bytes: limits.max_bytes,
+            uses: Vec::new(),
+            redeclared_bytes: 0,
+            max_bytes: limits.max_bytes,
         }
     }
 
@@ -94,6 +97,7 @@ impl Scopes {
 
     /// Close the scope of the innermost open element.
     pub(super) fn end(&mut self) {
+        while self.uses.pop_if(|used| used.depth == self.depth).is_some() {}
         while let Some(declaration) = self
             .declarations
             .pop_if(|declaration| declaration.depth == self.depth)
@@ -141,7 +145,7 @@ impl Scopes {
                 limit: ResourceLimit::XmlNamespaceNameBytesInScope,
                 maximum: self.max_name_bytes,
             })?;
-        let copied_per_use = written.contains('&') || name.contains('"');
+        let copied_per_use = written.contains(['&', '\t', '\n', '\r']) || name.contains('"');
         let name = (!name.is_empty()).then(|| self.intern(name));
         self.declarations.push(Declaration {
             depth: self.depth,
@@ -176,43 +180,66 @@ impl Scopes {
         prefix: Option<&'n str>,
         takes_default: bool,
     ) -> Result<Resolved<'n>, SamlError> {
-        let declaration = match (prefix, takes_default) {
-            (None, false) => return Ok(Resolved::Unbound),
-            (Some("xmlns"), _) => return Ok(Resolved::Bound(Arc::clone(&self.xmlns))),
-            (Some("xml"), _) => match self.innermost(prefix) {
-                Some(declaration) => Some(declaration),
-                None => return Ok(Resolved::Bound(Arc::clone(&self.xml))),
-            },
-            (prefix, _) => self.innermost(prefix),
-        };
-        let bound = declaration.and_then(|declaration| {
-            declaration
-                .name
-                .as_ref()
-                .map(|name| (Arc::clone(name), declaration.copied_per_use))
-        });
-        match (bound, prefix) {
-            (Some((name, copied_per_use)), _) => {
-                if copied_per_use {
-                    self.count_decoded(name.len())?;
-                }
-                Ok(Resolved::Bound(name))
-            }
-            (None, None) => Ok(Resolved::Unbound),
-            (None, Some(prefix)) => Ok(Resolved::Unknown(prefix)),
+        if prefix.is_none() && !takes_default {
+            return Ok(Resolved::Unbound);
         }
+        let Some(index) = self.innermost(prefix) else {
+            return Ok(match prefix {
+                Some("xmlns") => Resolved::Bound(Arc::clone(&self.xmlns)),
+                Some("xml") => Resolved::Bound(Arc::clone(&self.xml)),
+                Some(prefix) => Resolved::Unknown(prefix),
+                None => Resolved::Unbound,
+            });
+        };
+        self.count_use(index)?;
+        let declaration = &self.declarations[index];
+        let Some(name) = declaration.name.clone() else {
+            return Ok(Resolved::Unbound);
+        };
+        if declaration.copied_per_use {
+            self.count_decoded(name.len())?;
+        }
+        Ok(Resolved::Bound(name))
     }
 
-    fn innermost(&self, prefix: Option<&str>) -> Option<&Declaration> {
-        self.declarations
+    fn count_use(&mut self, declaration: usize) -> Result<(), SamlError> {
+        let depth = self.depth;
+        let previous = self
+            .uses
             .iter()
             .rev()
-            .find(|declaration| declaration.prefix.as_deref() == prefix)
+            .take_while(|used| used.depth >= depth.saturating_sub(1))
+            .find(|used| used.declaration == declaration);
+        if previous.is_some_and(|used| used.depth == depth) {
+            return Ok(());
+        }
+        let used_by_parent = previous.is_some();
+        self.uses.push(BindingUse { depth, declaration });
+        let declared = &self.declarations[declaration];
+        if declared.depth == depth || used_by_parent {
+            return Ok(());
+        }
+        self.redeclared_bytes = self
+            .redeclared_bytes
+            .checked_add(declared.bytes)
+            .filter(|&total| total <= self.max_bytes)
+            .ok_or(SamlError::LimitExceeded {
+                limit: ResourceLimit::XmlNamespaceRedeclarationBytes,
+                maximum: self.max_bytes,
+            })?;
+        Ok(())
+    }
+
+    fn innermost(&self, prefix: Option<&str>) -> Option<usize> {
+        self.declarations
+            .iter()
+            .rposition(|declaration| declaration.prefix.as_deref() == prefix)
     }
 
     fn count_default_name(&mut self) -> Result<(), SamlError> {
         let decoded = self
             .innermost(None)
+            .map(|index| &self.declarations[index])
             .filter(|declaration| declaration.copied_per_use)
             .and_then(|declaration| declaration.name.as_ref())
             .map_or(0, |name| name.len());
@@ -223,10 +250,10 @@ impl Scopes {
         self.decoded_bytes = self
             .decoded_bytes
             .checked_add(bytes)
-            .filter(|&total| total <= self.max_decoded_bytes)
+            .filter(|&total| total <= self.max_bytes)
             .ok_or(SamlError::LimitExceeded {
                 limit: ResourceLimit::XmlDecodedNamespaceNameBytes,
-                maximum: self.max_decoded_bytes,
+                maximum: self.max_bytes,
             })?;
         Ok(())
     }
@@ -316,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_namespace_name_written_with_a_reference_counts_for_each_name_that_uses_it(
+    fn a_namespace_name_the_signature_parser_copies_counts_for_each_name_that_uses_it(
     ) -> Result<(), SamlError> {
         let limits = XmlLimits {
             max_bytes: 2_000,
@@ -325,6 +352,8 @@ mod tests {
         let reference = format!("urn:&#97;{}", "b".repeat(95));
         let literal = format!("urn:a{}", "b".repeat(95));
         let quoted = format!("urn:a\"{}", "b".repeat(94));
+        let [tab, line_feed, carriage_return] =
+            ["\t", "\n", "\r"].map(|whitespace| format!("urn:{whitespace}{}", "b".repeat(95)));
         let xml_reference = "&#x68;ttp://www.w3.org/XML/1998/namespace";
         let xml_literal = "http://www.w3.org/XML/1998/namespace";
         let elements: fn(&str, usize) -> String = |name, children| {
@@ -359,6 +388,9 @@ mod tests {
             (attributes, &reference, &literal, 20),
             (declaring_children, &reference, &literal, 19),
             (single_quoted, &quoted, &literal, 19),
+            (elements, &tab, &literal, 19),
+            (elements, &line_feed, &literal, 19),
+            (elements, &carriage_return, &literal, 19),
             (xml_attributes, xml_reference, xml_literal, 55),
         ] {
             parse_document(&document(counted, most), limits)?;

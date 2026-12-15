@@ -2,39 +2,37 @@
 
 [How to upgrade from 0.8 to 0.9](README.md)
 
-saml-rs now bounds the namespace names of a received document in two ways,
-before any signature is verified:
+If you match `ERR_XML_LIMIT_EXCEEDED` in a `SamlError::Invalid` message from
+0.8.1, match the `limit` field of `SamlError::LimitExceeded` instead. For a
+SOAP envelope, check the source of `SamlError::SoapEnvelope` with a
+`Client` fault.
 
-- The prefixes and namespace names declared on an element and its ancestors
-  total at most `XmlLimits::max_attribute_value_bytes`, 16 KiB by default. A
-  document over this total fails with `SamlError::LimitExceeded` and
-  `ResourceLimit::XmlNamespaceNameBytesInScope`.
-- `XmlLimits::max_bytes`, 1 MiB by default, also bounds the namespace names
-  that the document writes with a character or entity reference, such as
-  `xmlns:p="urn:ex&#97;mple"`, or that hold a quotation mark. Such a name
-  counts once for each element and attribute name in its namespace. While it
-  is the default namespace, it also counts once for each element in its scope
-  that declares a namespace. A document over the limit fails with
-  `SamlError::LimitExceeded` and `ResourceLimit::XmlDecodedNamespaceNameBytes`.
+| `ResourceLimit` variant | What the reader counts | Default maximum |
+| --- | --- | --- |
+| `XmlNamespaceNameBytesInScope` | Bytes of prefixes and namespace names declared on one element and its ancestors | `XmlLimits::max_attribute_value_bytes`, 16 KiB |
+| `XmlDecodedNamespaceNameBytes` | Bytes of namespace names that the signature parser can copy after normalization | `XmlLimits::max_bytes`, 1 MiB |
+| `XmlNamespaceRedeclarationBytes` | Bytes of prefixes and namespace names that exclusive canonicalization can write again | `XmlLimits::max_bytes`, 1 MiB |
 
-The limits apply to every typed receive operation of both roles, on every
-binding, and to metadata imports. A SOAP receive operation returns
-`SamlError::SoapEnvelope` with a `Client` fault, and its source is that
-`SamlError::LimitExceeded`.
+If you upgrade from 0.8.0, these limits apply to received messages and
+metadata before signature verification. The reader checks each total
+separately. A document can exceed one even when its input fits in 1 MiB.
 
-Any other namespace name counts only toward the first limit. saml-rs now stores each namespace name of a document once, however
-many names use it.
+A namespace name counts toward the decoded total if it contains a quotation
+mark or the sender writes it with a reference, literal tab, line feed, or
+carriage return. The reader counts it once per element and attribute name
+in that namespace. While it is the default namespace, the reader also counts
+it once per element in its scope that declares a namespace.
 
-Before, in 0.8, saml-rs copied the namespace name for each element and
-qualified attribute name in that namespace, and the signature verifier did
-the same for a name written with a reference. The canonicalization of a
-signature copied the namespaces in scope for each element. A message within
-the input limit could make them allocate more than a thousand times its size.
+A binding counts toward the repeated declarations when an element uses
+it in its name or an attribute name, inherits it from an ancestor, and its
+parent does not use it. The reader counts each such binding once per element.
 
-No code change is needed. SAML messages and metadata declare a few hundred
-bytes of namespace names, and write them without references. When a peer's
-messages or metadata hit a limit, ask the peer to remove the namespace
-declarations that it does not use, and to write a namespace name without
-references where XML allows it. A namespace name that needs a reference, such
-as `&amp;` for an ampersand, counts once for each use. For a document that
-you expect to use such a name often, raise `XmlLimits::max_bytes`.
+The SOAP reader no longer keeps a copy of the namespace name for each
+header entry. The document limits apply to header entries, and the separate
+0.8.1 limit on those copies no longer applies.
+
+If a peer exceeds a limit, ask the peer to remove unused declarations or
+write names without references where XML permits. For repeated declarations,
+ask the peer to group related extensions under a parent that uses the same
+prefix if the extension schema allows it. Raising `XmlLimits::max_bytes`
+also increases the input size and memory that unverified messages can use.

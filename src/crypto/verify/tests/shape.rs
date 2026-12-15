@@ -1,4 +1,5 @@
 use super::*;
+use crate::ResourceLimit;
 
 const C14N_10: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 const C14N_11_WITH_COMMENTS: &str = "http://www.w3.org/2006/12/xml-c14n11#WithComments";
@@ -70,6 +71,148 @@ fn preflight(signature: &str, profile: XmlSignatureProfile) -> Result<(), SamlEr
     let xml = response(signature);
     let document = parse_document(&xml)?;
     preflight_signature_processing(&document, SignatureSelection::All, profile)
+}
+
+fn signed_response(
+    info: &str,
+    declarations: &str,
+    count: usize,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let root = signature(&format!("{info}{SIGNATURE_VALUE}"));
+    let extra = root.repeat(count - 1);
+    let template = response(&format!(
+        "{root}<samlp:Extensions>{extra}</samlp:Extensions>"
+    ))
+    .replacen(
+        r#" ID="_response""#,
+        &format!(r#"{declarations} ID="_response""#),
+        1,
+    )
+    .replace(">AAAA<", "><");
+    sign_template(&template)
+}
+
+fn verify_response(
+    xml: &str,
+    profile: XmlSignatureProfile,
+) -> Result<SignatureVerification, SamlError> {
+    verify_signatures_detailed_with_profile(
+        xml,
+        &[SP_SIGNING_CERT.to_string()],
+        None,
+        XmlLimits::default(),
+        profile,
+    )
+}
+
+#[test]
+fn signature_limit_counts_only_signatures_selected_for_verification(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let at_limit = signed_response(&saml_signed_info(), "", 16)?;
+    let over_limit = signed_response(&saml_signed_info(), "", 17)?;
+    for profile in PROFILES {
+        assert!(verified(&verify_response(&at_limit, profile)?)?.response_covered());
+        let result = verify_response(&over_limit, profile);
+        assert!(
+            matches!(
+                result,
+                Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::XmlSignatures,
+                    maximum: 16,
+                })
+            ),
+            "{profile:?}: {result:?}"
+        );
+    }
+    assert!(verify_signature(&over_limit, &[SP_SIGNING_CERT.to_string()])?.0);
+    Ok(())
+}
+
+#[test]
+fn signed_info_limit_counts_the_element_itself_and_all_descendant_elements(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const TEMPLATE_ELEMENTS: usize = 9;
+    let with_elements = |total: usize| {
+        let extra = r#"<x:e xmlns:x="urn:example:extension"/>"#.repeat(total - TEMPLATE_ELEMENTS);
+        let info =
+            saml_signed_info().replace("</ds:SignedInfo>", &format!("{extra}</ds:SignedInfo>"));
+        signed_response(&info, "", 1)
+    };
+    let certs = [SP_SIGNING_CERT.to_string()];
+    assert!(verify_signature(&with_elements(64)?, &certs)?.0);
+    let result = verify_signature(&with_elements(65)?, &certs);
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::SignedInfoElements,
+                maximum: 64,
+            })
+        ),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn canonicalization_work_includes_prefixes_and_accumulates_across_signatures(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exclusive = transform_algorithm::EXC_C14N;
+    let with_prefixes = |count| {
+        let list = (1..count)
+            .map(|index| format!("p{index}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let with_list = |name: &str, prefixes: &str| {
+            format!(
+                r#"<ds:{name} Algorithm="{exclusive}"><ec:InclusiveNamespaces xmlns:ec="{exclusive}" PrefixList="{prefixes}"/></ds:{name}>"#
+            )
+        };
+        let info = saml_signed_info()
+            .replace(
+                &method("CanonicalizationMethod", exclusive),
+                &with_list("CanonicalizationMethod", "p0"),
+            )
+            .replace(&transform(exclusive), &with_list("Transform", &list));
+        signed_response(&info, "", 1)
+    };
+    let bindings = |count| {
+        (0..count)
+            .map(|index| format!(r#" xmlns:p{index}="urn:n""#))
+            .collect::<String>()
+    };
+    let declarations = bindings(14);
+    let inclusive = saml_signed_info().replace(&transform(exclusive), &transform(C14N_10));
+    let implicit = saml_signed_info().replace(&transform(exclusive), "");
+    let fewer_bindings = bindings(12);
+    let long_binding = fewer_bindings.replacen("urn:n", &format!("urn:{}", "a".repeat(2_048)), 1);
+    let profile = XmlSignatureProfile::ExcludeWeakAlgorithms;
+    for xml in [
+        with_prefixes(31)?,
+        signed_response(&inclusive, &declarations, 1)?,
+        signed_response(&saml_signed_info(), &declarations, 2)?,
+        signed_response(&implicit, &fewer_bindings, 2)?,
+    ] {
+        assert!(verified(&verify_response(&xml, profile)?)?.response_covered());
+    }
+    for xml in [
+        with_prefixes(32)?,
+        signed_response(&inclusive, &declarations, 2)?,
+        signed_response(&implicit, &long_binding, 2)?,
+    ] {
+        let result = verify_response(&xml, profile);
+        assert!(
+            matches!(
+                result,
+                Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::CanonicalizationWorkPerElement,
+                    maximum: 32,
+                })
+            ),
+            "{result:?}"
+        );
+    }
+    Ok(())
 }
 
 fn algorithm_unsupported(result: &Result<(), SamlError>) -> bool {
