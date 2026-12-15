@@ -159,7 +159,6 @@ Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 | Reject an `AttributeValue` whose `xsi:nil` is not an `xs:boolean`, or is true on an element with text or child elements | Recommended | Core §2.7.3.1.1, XML Schema Part 1 §3.3.4, Profiles §4.1.4.3, E26 | Always |
 | Read an `AttributeValue` whose `xsi:nil` is `true` or `1` as `AttributeValue::Null`, and an empty one without it as the empty string | Mandatory | Core §2.7.3.1.1, XML Schema Part 1 §2.6.2 | Always |
 | Read an `AttributeValue` that has child elements as element content, never as its text | Mandatory | Core §2.7.3.1.1, `AttributeValue` of type `anyType` | Always |
-| Read a received `NameFormat` with XML Schema whitespace collapse, and the `Name` as sent | Mandatory | `AttributeType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
 | Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
@@ -256,14 +255,6 @@ Code: `src/model/subject.rs`, `src/logout/creation.rs`, `src/name_id_management/
 subject for an accepted `NameID` with such a value. It keeps such a qualifier,
 so that the identity provider's `LogoutRequest` still matches the session.
 
-### Identity provider and service provider: `SsoSession::name_id`, `LogoutRequest::name_id`, `RequestedSubject::name_id`, `NameIdPolicy::format`, `ManageNameIdRequest::name_id`
-
-Code: `src/model/extract.rs`, `src/model/authn.rs`, `src/name_id_management.rs`, `src/config/algorithms.rs`
-
-| Rule | Level | Section | Option |
-| --- | --- | --- | --- |
-| Read the `Format` of a received `NameID` or `NameIDPolicy` with XML Schema whitespace collapse: in an assertion `Subject`, a `LogoutRequest`, an `AuthnRequest` `Subject` or `NameIDPolicy`, and a `ManageNameIDRequest` | Mandatory | `NameIDType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
-
 <a id="entity-identifiers"></a>
 
 ### Identity provider and service provider: `SpConfigBuilder::build`, `IdpConfigBuilder::build`, `generate_sp_metadata`, `generate_idp_metadata`
@@ -281,7 +272,6 @@ Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Compare a received `Issuer` with the expected entity ID exactly, including in SOAP | Mandatory | Core §1.3.1, `NameIDType` | Always |
-| Read an `Issuer`'s `Format` with [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) where the flow checks that format | Mandatory | `NameIDType`, XML Schema Part 2 §4.3.6 | Always |
 
 <a id="generated-message-and-assertion-identifiers"></a>
 
@@ -331,6 +321,7 @@ Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 | --- | --- | --- | --- |
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
 | Read a SAML `NameID` that is the only child of its `AttributeValue`, apart from XML whitespace, as `AttributeValue::NameId`, like the `NameID` of an assertion `Subject`. Report other element content as `AttributeValue::Structured` with its standalone XML | An `eduPersonTargetedID` value, and a structured value that the application never reads, keep the login working, and element content never reads like a text or null value. | Core §2.7.3.1.1 | Always |
+| Collapse XML whitespace in a received `NameFormat` and preserve the parsed `Name` | Lookup respects the `whiteSpace` facet of each type, `collapse` for `xs:anyURI` and `preserve` for `xs:string`. | `AttributeType`, E49, XML Schema Part 2 §3.2.1, §3.2.17, §4.3.6 | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
 
@@ -385,14 +376,25 @@ it is given the same way.
 [simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/saml/NameID.php#L60-L67)
 refuses an `entity` `NameID` with a qualifier when it parses one, so it holds no session that would need it.
 
+<a id="identity-provider-and-service-provider-ssosessionname_id-logoutrequestname_id-requestedsubjectname_id-nameidpolicyformat-managenameidrequestname_id-1"></a>
+
 ### Identity provider and service provider: `SsoSession::name_id`, `LogoutRequest::name_id`, `RequestedSubject::name_id`, `NameIdPolicy::format`, `ManageNameIdRequest::name_id`
 
-Code: `src/model/extract.rs`, `src/model/authn.rs`, `src/name_id_management.rs`
+Code: `src/model/extract.rs`, `src/model/authn.rs`, `src/name_id_management.rs`, `src/config/algorithms.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Collapse XML whitespace in the `Format` of a received `NameID` in an assertion subject, `LogoutRequest`, `AuthnRequest` subject, or `ManageNameIDRequest`, and of a `NameIDPolicy` in an `AuthnRequest` | Surrounding whitespace leaves the same `xs:anyURI` value, so the caller gets the same format. | `NameIDType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Accept a received `Format` that is not an absolute URI reference, and report it | A message whose `NameID` or `NameIDPolicy` has a relative `Format`, such as `local-format`, is still processed, and the caller still sees that format. | Core §1.3.2 | Always |
 | Accept a received persistent or transient `<NameID>` that misses the producer rules, including one over 256 characters | A principal whose identity provider issued such an identifier, such as a persistent value over 256 characters, still logs in, and a logout or management request that repeats it unchanged is still accepted. | Conformance §3.3, Core §8.3.7, §8.3.8 | Always |
+
+### Identity provider and service provider: received `Issuer` format
+
+Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Apply [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) to an `Issuer`'s `Format` where the flow checks it | The check recognizes the same `xs:anyURI` value for the entity format despite surrounding whitespace, while issuer text still compares exactly. | `NameIDType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 
 ### Identity provider and service provider: `SpConfigBuilder::build`, `IdpConfigBuilder::build`, `generate_sp_metadata`, `generate_idp_metadata`
 

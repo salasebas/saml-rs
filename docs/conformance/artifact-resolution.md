@@ -112,7 +112,7 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`, `src/entity.rs`, `src/binding/si
 | Write `Issuer` with the service provider's entity ID, without `Format` or with the `entity` format. The crate omits `Format` | Mandatory | Profiles §5.4.1 | Always |
 | Write `ID`, `Version` `2.0`, and a UTC `IssueInstant`, and never a time with a leap second | Mandatory | `RequestAbstractType`, Core §3.2.1, §1.3.3 | Always |
 | Set `Destination` to the endpoint location | Optional | Core §3.2.1 | Always |
-| Send exactly one `samlp:Artifact` that holds the received artifact | Mandatory | `ArtifactResolveType` | Always |
+| Send exactly one `samlp:Artifact` that holds the received artifact | Mandatory | Core §1.1, §3.5.1, `ArtifactResolveType`, Profiles §5.3.1 | Always |
 | Authenticate to the responder and protect integrity | Recommended | Profiles §5.3.1, §5.4.1 | Always |
 | Dereference a Web Browser SSO `<Response>` only over an exchange that is mutually authenticated, integrity-protected, and confidential | Mandatory | Profiles §4.1.4.4 | `SoapChannel`, `resolve_artifact_with_signed_request` |
 | Sign the `ArtifactResolve` with the service provider's signing credential | Optional | Core §3.5.1, Profiles §5.3.1, §5.4.1 | `resolve_artifact_with_signed_request` |
