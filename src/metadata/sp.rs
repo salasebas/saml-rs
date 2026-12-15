@@ -66,6 +66,12 @@ impl SpMetadata {
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`. XML parsing, resource limits, and SP-specific metadata
     /// extraction can also fail.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_xml(xml: &str) -> Result<Self, SamlError> {
         Self::from_xml_with_policy(xml, &crate::XmlPolicy::default())
     }
@@ -199,7 +205,7 @@ impl SpMetadata {
     }
 
     #[cfg(crypto)]
-    pub(crate) fn encryption_key_certificates(&self, acs: &AcsMetadataEndpoint) -> &[Vec<String>] {
+    pub(crate) fn encryption_key_certificates(&self, acs: &AcsMetadataEndpoint) -> &[String] {
         self.inner.role_encryption_key_certificates(acs.role)
     }
 

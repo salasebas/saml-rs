@@ -72,12 +72,15 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             .iter()
             .find(|node| node.local_name == "Extensions")
             .ok_or("missing Extensions")?;
-        assert_eq!(extensions.namespace, "urn:oasis:names:tc:SAML:2.0:protocol");
+        assert_eq!(
+            &*extensions.namespace,
+            "urn:oasis:names:tc:SAML:2.0:protocol"
+        );
         let [marker] = extensions.children.as_slice() else {
             return Err("expected one direct Extensions child".into());
         };
         assert_eq!(marker.local_name, "Asynchronous");
-        assert_eq!(marker.namespace, ASYNC_NAMESPACE);
+        assert_eq!(&*marker.namespace, ASYNC_NAMESPACE);
         assert!(marker.attrs.is_empty() && marker.children.is_empty() && marker.text.is_empty());
 
         let ordinary_receipt = idp.receive_slo(

@@ -257,15 +257,7 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
     ] {
         let consumed = attribute(&exchange.session, name)?;
         assert_eq!(consumed.name_format(), Some(&format), "{name}");
-        assert_eq!(
-            consumed
-                .values()
-                .iter()
-                .map(AttributeValue::as_str)
-                .collect::<Vec<_>>(),
-            expected,
-            "{name}"
-        );
+        assert_eq!(consumed.values(), values(&expected).as_slice(), "{name}");
     }
     let locale = attribute(&exchange.session, "locale")?;
     assert_eq!(locale.name_format(), None);
@@ -369,11 +361,8 @@ fn service_provider_reads_a_name_id_attribute_value_only_in_the_assertion_namesp
         return Err("expected one value".into());
     };
     assert_eq!(
-        (read.as_str(), read.name_id()),
-        (
-            "\n  \n",
-            Some(&NameId::persistent("https://idp!https://sp!0a1b")?)
-        )
+        read,
+        &AttributeValue::NameId(NameId::persistent("https://idp!https://sp!0a1b")?)
     );
 
     for content in [
@@ -381,10 +370,12 @@ fn service_provider_reads_a_name_id_attribute_value_only_in_the_assertion_namesp
         "<saml:NameID>0a1b</saml:NameID><saml:NameID>2c3d</saml:NameID>",
     ] {
         let session = accept_peer_attribute_statement(&value(content))?;
-        assert_eq!(
-            attribute(&session, EPTID_OID)?.values(),
-            [AttributeValue::new("")],
-            "{content}"
+        let [read] = attribute(&session, EPTID_OID)?.values() else {
+            return Err(format!("expected one value: {content}").into());
+        };
+        assert!(
+            matches!(read, AttributeValue::Structured(_)),
+            "{content}: {read:?}"
         );
     }
     Ok(())

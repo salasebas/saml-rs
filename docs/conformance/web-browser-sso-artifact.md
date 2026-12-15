@@ -35,7 +35,7 @@ a signed one.
 | Unsolicited `Response` by artifact | Profiles §4.1.5 | Supported | Supported |
 | `RelayState` with a `Response` artifact | Bindings §3.6.3.1, Profiles §4.1.5 | Supported | Supported |
 | XML signature on the `Response` or on each assertion | Profiles §4.1.3.5, E93 | Supported | Supported |
-| Namespace names in the resolved `Response` compared after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | — | [Partial](web-browser-sso-acceptance.md#namespace-declarations-with-character-references) |
+| Namespace names in the resolved `Response` compared after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | — | Supported |
 | Successful `Response` without an XML signature, protected by the artifact resolution channel | Profiles §4.1.3.5, §4.1.4.4, E93 | Not supported | Not supported |
 | `AuthnRequest` by artifact, with its `RelayState` | Profiles §4.1.3.3, Bindings §3.6.3.1 | Not supported | Not supported |
 | HTTP-Artifact `AssertionConsumerService` in service provider metadata | Bindings §3.6.7, E2 | Supported | Supported |

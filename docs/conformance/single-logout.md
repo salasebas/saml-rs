@@ -340,7 +340,7 @@ not claim the IdP or SP operational mode.
 
 ### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
 
-Code: `src/soap.rs`, `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/parsing.rs`, `src/http_header.rs`, `src/browser/endpoints.rs`, `src/metadata/generate.rs`
+Code: `src/soap.rs`, `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/parsing.rs`, `src/browser/input.rs`, `src/crypto/verify.rs`, `src/http_header.rs`, `src/browser/endpoints.rs`, `src/metadata/generate.rs`
 
 These operations carry one SOAP request and its response, which either role
 can start. The `start_slo`, `respond_slo`, and `receive_slo` rules above also
@@ -353,6 +353,7 @@ apply.
 | Authenticate the requester and protect message integrity. Typed SOAP generation signs the `LogoutRequest` | Mandatory | Profiles §4.4.3.1, §4.4.4.1 | Always |
 | Authenticate the responder and protect message integrity. Typed SOAP generation signs the `LogoutResponse` | Mandatory | Profiles §4.4.3.4, §4.4.4.2 | Always |
 | Authenticate a received `LogoutRequest` or `LogoutResponse`. Require its XML signature unless the channel attests mutual authentication and integrity, and verify a present signature either way | Mandatory | Core §3.7.3.1, Profiles §4.4.4.1, §4.4.4.2 | `Inbound::soap`, `SoapChannel` |
+| Verify a received signature where the message sits in the SOAP envelope, so that its reference keeps the namespaces and `xml` attributes the envelope puts in scope | Mandatory | XML Signature 1.1 §4.4.3.3 | Always |
 | Set the request `Destination` to the peer SOAP `SingleLogoutService` `Location` | Optional | Core §3.2.1 | Always |
 | Compare a present `LogoutRequest` `Destination` with the local SOAP `SingleLogoutService` after collapsing XML whitespace. Accept a signed SOAP request without it | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
 | Omit `Destination` from the `LogoutResponse` | Optional | Core §3.2.2 | Always |
@@ -474,11 +475,12 @@ Code: `src/logout/creation.rs`, `src/logout/encrypted_id.rs`, `src/crypto/enc/en
 
 ### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
 
-Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/flow.rs`, `src/model/logout.rs`, `src/model/endpoint.rs`
+Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/logout.rs`, `src/model/endpoint.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
+| Require the verified signature to reference the message `ID`, with the enveloped-signature transform followed by at most one canonicalization transform. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) and [reference and coverage processing](xml-security-algorithms.md#reference-and-coverage-processing) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the whole message it reads. | Core §5.4.2, §5.4.4 | Always |
 | Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` that is not from the peer, or that the `SoapChannel` does not authenticate and whose signature is missing or does not verify | Only an authenticated request identifies the requester that Profiles §4.4.3.4 and §4.4.3.5 have the responder answer. | Profiles §4.4.3.4, §4.4.3.5, §4.4.4.1 | `Inbound::soap` |
 | Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` whose present signature this build cannot verify, because it has no crypto provider or the provider fails to start | `respond_slo_refusal` signs every SOAP `LogoutResponse`, and a build that cannot verify a signature cannot sign one either. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `Inbound::soap` |
 | Return the signature error, and no refusal, for a SOAP `LogoutRequest` of a later major version whose present signature does not verify | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.4.3.4, §4.4.3.5 | Always |

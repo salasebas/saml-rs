@@ -157,6 +157,12 @@ impl Metadata {
     ///
     /// Returns [`SamlError`] when XML parsing, parser resource limits,
     /// extraction, or the single-`EntityDescriptor` check fails.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn parse(xml: &str) -> Result<Self, SamlError> {
         Self::parse_with_policy(xml, &crate::XmlPolicy::default())
     }
@@ -213,10 +219,12 @@ impl Metadata {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] for an attribute without `Name`. Import
+    /// Returns [`SamlError::Invalid`] for an attribute without `Name`, and
+    /// [`SamlError::ProtocolProfile`] for an `AttributeValue` whose `xsi:nil`
+    /// is not an `xs:boolean`, or is true on an element with content. Import
     /// itself does not reject entity attributes.
     pub fn entity_attributes(&self) -> Result<EntityAttributes, SamlError> {
-        entity_attributes::entity_attributes(&self.bound_extensions)
+        entity_attributes::entity_attributes(&self.bound_extensions, &self.xml)
     }
 
     /// Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` that
@@ -270,13 +278,23 @@ impl Metadata {
     /// in document order.
     ///
     /// A `KeyDescriptor` without a `use` attribute declares its certificates
-    /// for both signing and encryption.
+    /// for both signing and encryption. A `use` attribute with a prefix, such
+    /// as `md:use`, is a different attribute and sets no use.
+    ///
+    /// The list includes the issuer certificates of a chain. The crate
+    /// verifies signatures and encrypts with one key from each `ds:X509Data`:
+    /// the key of its sole certificate, or of the certificate in which the
+    /// chain of its certificates ends.
     pub fn x509_certificates(&self, use_: CertUse) -> &[String] {
         self.key_certificates.for_use(use_)
     }
 
+    pub(crate) fn signing_key_certificates(&self) -> &[String] {
+        self.key_certificates.signing_keys()
+    }
+
     #[cfg(crypto)]
-    pub(crate) fn role_encryption_key_certificates(&self, role: usize) -> &[Vec<String>] {
+    pub(crate) fn role_encryption_key_certificates(&self, role: usize) -> &[String] {
         self.key_certificates.role_encryption_keys(role)
     }
 

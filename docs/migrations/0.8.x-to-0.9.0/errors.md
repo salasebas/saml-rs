@@ -209,7 +209,7 @@ the variant in the right column:
 | `Xml` for elements nested deeper than 65,535 levels, with `XmlLimits::max_depth` above 65,535 | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 65,535 |
 | `Crypto` from signing or signature verification, or `Xml` from encryption or decryption, for elements nested deeper than 128 levels | `LimitExceeded` with `ResourceLimit::XmlDepth` and `maximum` 128 |
 | `Xml` with `ERR_EMPTY_ASSERTION` | `AssertionMissing` |
-| `Crypto` with `ERR_UNDEFINED_ENCRYPTED_ASSERTION` | `EncryptionRequired { element: "Assertion", .. }` for a plaintext assertion, `AssertionMissing` for none |
+| `Crypto` with `ERR_UNDEFINED_ENCRYPTED_ASSERTION` | `EncryptionRequired { element: "Assertion", .. }` for a plaintext assertion that `XmlEncryptionPolicy` requires in encrypted form, `AssertionMissing` for none. For an unsigned response with a plaintext and an encrypted assertion, see [unsigned responses whose assertions are each signed](assertion-signatures-in-unsigned-responses.md) |
 | `Crypto` for XML that signature verification or decryption could not parse | `Xml` with the parser error as `source` |
 
 Before the upgrade, a limit check compared text:

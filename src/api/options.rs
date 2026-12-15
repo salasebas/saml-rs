@@ -207,9 +207,16 @@ impl StartSso {
     /// Append an element to the AuthnRequest's `<Extensions>`.
     ///
     /// The request carries the elements in the order you add them. By default
-    /// it omits `<Extensions>`. Exclusive canonicalization in the default
-    /// HTTP-POST signature omits a namespace declaration if its prefix
-    /// appears only in text or an attribute value.
+    /// it omits `<Extensions>`.
+    ///
+    /// With exclusive canonicalization, the default, the HTTP-POST signature
+    /// lists the prefix of every `xsi:type` value in the request, and signs
+    /// the declarations of a listed prefix wherever it is in scope. The
+    /// signer finds prefixes in `xsi:type` values only. A QName in another
+    /// attribute value or in text keeps its declaration in the signature when
+    /// an `xsi:type` value uses the same prefix, or when the element that
+    /// holds it uses that prefix in its own name or in one of its attribute
+    /// names.
     ///
     /// HTTP-Redirect does not carry an element that holds an XML signature,
     /// a `ds:Signature` at any depth:

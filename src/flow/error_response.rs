@@ -53,7 +53,6 @@ fn verify_present_signature(
     root: &crate::xml::dom::Node,
 ) -> Result<MessageAuthentication, SamlError> {
     let verify = match opts.signature_check {
-        #[cfg(test)]
         SignatureCheck::Skip => false,
         SignatureCheck::VerifyIfPresent | SignatureCheck::Require => {
             signature_is_present(binding, request, root)

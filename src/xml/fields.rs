@@ -69,9 +69,6 @@ pub(crate) mod login_response {
     pub(crate) const SUBJECT_CONFIRMATION: &str = "subjectConfirmation";
     pub(crate) const SUBJECT: &str = "subject";
     pub(crate) const AUTHN_STATEMENTS: &str = "sessionIndex";
-    pub(crate) const ATTRIBUTES: &str = "attributes";
-    pub(crate) const ATTRIBUTE_ELEMENTS: &str = "attributeNameFormats";
-    pub(crate) const ENCRYPTED_ATTRIBUTES: &str = "encryptedAttributes";
 }
 
 pub(crate) mod conditions {
@@ -83,13 +80,6 @@ pub(crate) mod authn_statement {
     pub(crate) const AUTHN_INSTANT: &str = "authnInstant";
     pub(crate) const SESSION_NOT_ON_OR_AFTER: &str = "sessionNotOnOrAfter";
     pub(crate) const SESSION_INDEX: &str = "sessionIndex";
-}
-
-pub(crate) mod attribute {
-    pub(crate) const NAME: &str = "name";
-    pub(crate) const NAME_FORMAT: &str = "nameFormat";
-    pub(crate) const FRIENDLY_NAME: &str = "friendlyName";
-    pub(crate) const VALUES: &str = "attributeValue";
 }
 
 pub(crate) mod logout_request {
@@ -109,9 +99,7 @@ pub fn login_request_fields() -> Vec<ExtractorField> {
             "IsPassive",
             "ProviderName",
         ]),
-        ExtractorField::new(authn_request::VERSION, &["AuthnRequest"])
-            .attrs(&["Version"])
-            .unqualified_attributes(),
+        ExtractorField::new(authn_request::VERSION, &["AuthnRequest"]).attrs(&["Version"]),
         ExtractorField::new(ISSUER, &["AuthnRequest", "Issuer"]),
         ExtractorField::new(
             authn_request::NAME_ID_POLICY,
@@ -193,23 +181,23 @@ pub fn login_request_fields() -> Vec<ExtractorField> {
 }
 
 pub(crate) fn login_error_response_fields() -> Vec<ExtractorField> {
-    vec![ExtractorField::new(response::KEY, &["Response"])
-        .attrs(&["Destination", "InResponseTo"])
-        .unqualified_attributes()]
+    vec![ExtractorField::new(response::KEY, &["Response"]).attrs(&["Destination", "InResponseTo"])]
 }
 
 pub fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
     vec![
         ExtractorField::new(login_response::ASSERTION, &["Assertion"])
             .attrs(&["ID", "IssueInstant"])
-            .unqualified_attributes()
             .source_xml(assertion),
         ExtractorField::new(login_response::CONDITIONS, &["Assertion", "Conditions"])
             .attrs(&["NotBefore", "NotOnOrAfter"])
             .source_xml(assertion),
-        ExtractorField::new(response::KEY, &["Response"])
-            .attrs(&["ID", "IssueInstant", "Destination", "InResponseTo"])
-            .unqualified_attributes(),
+        ExtractorField::new(response::KEY, &["Response"]).attrs(&[
+            "ID",
+            "IssueInstant",
+            "Destination",
+            "InResponseTo",
+        ]),
         ExtractorField::new(
             login_response::AUDIENCE,
             &["Assertion", "Conditions", "AudienceRestriction", "Audience"],
@@ -250,26 +238,6 @@ pub fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
             &["Assertion", "AuthnStatement"],
         )
         .attrs(&["AuthnInstant", "SessionNotOnOrAfter", "SessionIndex"])
-        .source_xml(assertion),
-        ExtractorField::new(
-            login_response::ATTRIBUTES,
-            &["Assertion", "AttributeStatement", "Attribute"],
-        )
-        .aggregate(&["Name"], &["AttributeValue"])
-        .unqualified_attributes()
-        .source_xml(assertion),
-        ExtractorField::new(
-            login_response::ATTRIBUTE_ELEMENTS,
-            &["Assertion", "AttributeStatement", "Attribute"],
-        )
-        .attrs(&["Name", "NameFormat", "FriendlyName"])
-        .unqualified_attributes()
-        .child_texts(&["AttributeValue"])
-        .source_xml(assertion),
-        ExtractorField::new(
-            login_response::ENCRYPTED_ATTRIBUTES,
-            &["Assertion", "AttributeStatement", "EncryptedAttribute"],
-        )
         .source_xml(assertion),
     ]
 }
@@ -312,18 +280,24 @@ pub(crate) fn manage_name_id_request_fields() -> Vec<ExtractorField> {
 
 pub(crate) fn manage_name_id_response_fields() -> Vec<ExtractorField> {
     vec![
-        ExtractorField::new(response::KEY, &["ManageNameIDResponse"])
-            .attrs(&["ID", "IssueInstant", "Destination", "InResponseTo"])
-            .unqualified_attributes(),
+        ExtractorField::new(response::KEY, &["ManageNameIDResponse"]).attrs(&[
+            "ID",
+            "IssueInstant",
+            "Destination",
+            "InResponseTo",
+        ]),
         ExtractorField::new(ISSUER, &["ManageNameIDResponse", "Issuer"]),
     ]
 }
 
 pub fn logout_response_fields() -> Vec<ExtractorField> {
     vec![
-        ExtractorField::new(response::KEY, &["LogoutResponse"])
-            .attrs(&["ID", "IssueInstant", "Destination", "InResponseTo"])
-            .unqualified_attributes(),
+        ExtractorField::new(response::KEY, &["LogoutResponse"]).attrs(&[
+            "ID",
+            "IssueInstant",
+            "Destination",
+            "InResponseTo",
+        ]),
         ExtractorField::new(ISSUER, &["LogoutResponse", "Issuer"]),
         ExtractorField::new(SIGNATURE, &["LogoutResponse", "Signature"]).capture_source(),
     ]

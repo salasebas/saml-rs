@@ -19,7 +19,9 @@ Bindings §3.4.4.1 and the HTTP-POST-SimpleSign
 (CS-01) §2.5 name the `SigAlg` methods.
 [XML Signature 1.1](https://www.w3.org/TR/xmldsig-core1/) and XML Encryption
 [1.0](https://www.w3.org/TR/2002/REC-xmlenc-core-20021210/) and
-[1.1](https://www.w3.org/TR/xmlenc-core1/) define the algorithms. This record
+[1.1](https://www.w3.org/TR/xmlenc-core1/) define the algorithms, and
+[Exclusive XML Canonicalization 1.0](https://www.w3.org/TR/xml-exc-c14n/)
+(Excl-C14N) defines the `InclusiveNamespaces` `PrefixList`. This record
 claims neither operational mode, and Conformance §5 (TLS) is not in it.
 
 <a id="builds-without-a-crypto-provider"></a>
@@ -47,12 +49,15 @@ management either role encrypts identifiers for its peer.
 | DSAwithSHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | RSAwithSHA1 and DSAwithSHA1 as the `SigAlg` of HTTP-Redirect and HTTP-POST-SimpleSign | Bindings §3.4.4.1, CS-01 §2.5 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | Exclusive canonicalization without comments, in `SignedInfo` and as a reference transform | Core §5.4.3, E83 | Supported | Supported |
-| Exclusive canonicalization with comments, in `SignedInfo` and as a reference transform | Core §5.4.3, §5.4.4 | [Partial](#exclusive-canonicalization-with-comments) | [Partial](#exclusive-canonicalization-with-comments) |
+| Exclusive canonicalization with comments, in `SignedInfo` and as a reference transform | Core §5.4.3, §5.4.4, E83 | [Partial](#exclusive-canonicalization-with-comments) | [Partial](#exclusive-canonicalization-with-comments) |
+| `InclusiveNamespaces` `PrefixList` on an exclusive canonicalization reference transform | Excl-C14N §3, §4 | [Partial](#exclusive-canonicalization-prefixlist) | [Partial](#exclusive-canonicalization-prefixlist) |
 | RSA-SHA256, RSA-SHA384, and RSA-SHA512 | E50 | Supported | Supported |
 | ECDSA-SHA256, ECDSA-SHA384, and ECDSA-SHA512 | E50, RFC 9231 §2.3.6 | [Partial](#generation-by-provider) | Supported |
 | Ed25519 | E50, RFC 9231 §2.3.12 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
 | Other signature and digest algorithms | E50, E81 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
 | Explicit `HMACOutputLength` on an HMAC `SignatureMethod` | XMLDSig 1.1 §4.4.2, §6.3.1 | Not supported | Supported |
+| A reference transform other than the enveloped-signature transform followed by one canonicalization transform, such as XPath or XSLT | Core §5.4.4 | Not supported | Not supported |
+| A signature with more than one `Reference`, a `Reference` whose `URI` is not `#` followed by an ID, or a `ds:Object` | Core §5.4.2, §5.4.5, E91 | Not supported | Not supported |
 
 ### XML Encryption
 
@@ -73,6 +78,7 @@ management either role encrypts identifiers for its peer.
 | `EncryptedKey` beside `EncryptedData` without a `ds:RetrievalMethod` | E43 | Not supported | Not supported |
 | `CipherReference` in place of `CipherValue` | XML Encryption 1.0 §3.3.1 | Not supported | Not supported |
 | An error for `EncryptionMethod` content that its algorithm does not permit | XML Encryption 1.0 §3.2 | — | Not supported |
+| Decrypt and replace, reading the decrypted element with the namespaces in scope at the encrypted element | Core §6.1, XML Encryption 1.1 §4.5.1, §4.5.2 | — | Supported |
 
 ## Partial support
 
@@ -99,6 +105,18 @@ management either role encrypts identifiers for its peer.
 The CI `provider-matrix` job runs the tests on RustCrypto with
 `crypto-legacy-algorithms`, `crypto-aws-lc`, and `crypto-fips`. RustCrypto
 without `crypto-legacy-algorithms` is not in that job.
+
+### Exclusive canonicalization with comments
+
+- **Supported:** every `XmlSignatureProfile` verifies it in `SignedInfo` and
+  as the reference transform. The signer writes it as the reference transform
+  when `signed_reference_transforms` lists it as a
+  `TransformAlgorithm::Custom` URI.
+- **Not supported:** the signer canonicalizes `SignedInfo` without comments.
+  The verifier refuses a `SignedInfo` that holds a comment, as
+  [reference and coverage processing](#reference-and-coverage-processing)
+  says. A `#` and ID reference drops comments in either form, as XMLDSig 1.1
+  §4.4.3.3 says.
 
 ### Generation by provider
 
@@ -188,21 +206,15 @@ the same names in the xmlsec namespace
 | SHA3-224 | Yes | No | No |
 | MD5, RIPEMD-160 | Legacy | No | No |
 
-### Exclusive canonicalization with comments
+### Exclusive canonicalization `PrefixList`
 
-- **Supported:** the verifier accepts `xml-exc-c14n#WithComments` as the
-  `CanonicalizationMethod` and as a reference transform. A reference whose
-  `URI` is `#` followed by an `ID` selects no comments (XMLDSig 1.1
-  §4.4.3.3), so its digest covers the same content as without comments. The
-  signer writes the reference transform when
-  `AlgorithmPolicy::signed_reference_transforms` names it as
-  `TransformAlgorithm::Custom`.
-- **Not supported:** the signer always writes the `CanonicalizationMethod`
-  without comments. The verifier canonicalizes `SignedInfo` without comments
-  whatever `CanonicalizationMethod` names. A signature whose signer
-  canonicalized a comment inside `SignedInfo` does not verify, and the
-  `SignatureValue` check does not detect a comment added to `SignedInfo`
-  after signing.
+- **Supported:** the signer lists the prefixes of `xsi:type` values, and the
+  verifier reads a `PrefixList` on any exclusive canonicalization reference
+  transform.
+- **Not supported:** a prefix that holds U+1680 OGHAM SPACE MARK, an XML name
+  character that bergshamra reads as a separator. The signer refuses to
+  sign such an element, and a peer's signature that lists such a prefix
+  can fail to verify.
 
 ### Encryption algorithms by provider
 
@@ -275,7 +287,7 @@ the service provider generate.
 | Put `ds:Signature` right after the signed element's `Issuer`, or first when the element has no `Issuer` | Mandatory | `RequestAbstractType`, `StatusResponseType`, `AssertionType` | Always |
 | Write no `ds:Object` | Recommended | Core §5.4.5, E91 | Always |
 | Write `KeyInfo` with the signing certificate as `X509Certificate`, and leave `KeyInfo` out of an HMAC signature | Optional | Core §5.4.6, E91 | Always |
-| Write the enveloped-signature transform in every embedded signature. The signer writes no transform parameters, so no other transform can take the signature out of its own digest | Mandatory | Core §5.4.1, XMLDSig §6.6.4 | Always |
+| Write the enveloped-signature transform in every embedded signature. The only transform parameter the signer writes is an exclusive canonicalization `PrefixList`, which takes nothing out of the digest, so no other transform can take the signature out of its own digest | Mandatory | Core §5.4.1, XMLDSig §6.6.4 | Always |
 
 <a id="inbound-xml-signature-verification"></a>
 
@@ -298,7 +310,9 @@ roles, and SOAP name identifier management messages at the identity provider.
 | --- | --- | --- | --- |
 | Allow additional provider-supported algorithms in an embedded signature and in a detached `SigAlg` signature on HTTP-Redirect and HTTP-POST-SimpleSign. `ExcludeWeakAlgorithms` leaves out the [weak algorithms and keys](#weak-algorithms-and-keys), and `AllowWeakAlgorithms` accepts the provider-supported set | Optional | E50 | `XmlSignatureProfile::ExcludeWeakAlgorithms`, `AllowWeakAlgorithms` |
 | Allow additional provider-supported algorithms in a pinned metadata signature. `RequireSignatureAllowingWeakAlgorithms` accepts the provider-supported set, and the other policies leave out the weak algorithms and keys | Optional | E50, E81 | `MetadataTrustPolicy` variants. See [weak algorithms and keys](#weak-algorithms-and-keys) |
-| Reject a signature that authenticates the message and contains a `ds:Object` | Recommended | Core §5.4.5, E91 | `XmlSignatureProfile::ExcludeWeakAlgorithms`, `StrictRsaSha2`. `AllowWeakAlgorithms` relaxes it |
+| Reject a signature with a `ds:Object` child | Recommended | Core §5.4.5, E91 | Always |
+| Reject a signature whose reference has a transform other than the enveloped-signature transform and a canonicalization transform | Optional | Core §5.4.4 | Always |
+| Accept a transform outside the Core §5.4.4 list only when it excludes no content of the SAML message: inclusive Canonical XML 1.0 or 1.1, with or without comments | Mandatory | Core §5.4.4 | `XmlSignatureProfile::ExcludeWeakAlgorithms`, `AllowWeakAlgorithms` |
 
 #### HMAC truncation
 
@@ -351,7 +365,7 @@ Code: `src/crypto/enc/encrypt.rs`
 
 ### Decrypter: `XmlEncryptionPolicy`
 
-Code: `src/crypto/enc/decrypt.rs`
+Code: `src/crypto/enc/decrypt.rs`, `src/xml/fragment.rs`
 
 #### Key resolution
 
@@ -364,6 +378,16 @@ tries its configured decryption keys in order, and with each one the embedded
 | Decrypt with an `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.1 | Always |
 | With several embedded `EncryptedKey` elements, use the first one the entity can decrypt | Recommended | E43 | Always |
 | Resolve a `ds:RetrievalMethod` of type `EncryptedKey` whose same-document reference names an `EncryptedKey` inside the encrypted element, such as a sibling of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Always |
+
+#### Decrypted content
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Replace each `EncryptedAssertion`, `EncryptedID`, `NewEncryptedID`, and `EncryptedAttribute` with its decrypted element, read with the namespaces in scope at the encrypted element. The decrypted element declares each binding that the encrypted element changes from its parent, including `xmlns=""`, unless it declares that prefix itself | Optional | Core §6.1, XML Encryption 1.1 §4.5.1, §4.5.2 | Always |
+
+A declaration that the decrypted element takes from its encrypted element
+supplies no attribute value. [XML input](xml-input.md#xml-processor-received-messages-soap-envelopes-and-metadata)
+keeps that rule for every received message.
 
 ## Library policies
 
@@ -385,10 +409,22 @@ Code: `src/config/algorithms.rs`, `src/crypto/sign.rs`, `src/binding/signed_mess
 | Generate a SHA-1 signature (RSAwithSHA1, DSAwithSHA1, HMAC-SHA1) only when the caller selects it | Conformance §4.1 requires SHA-1 to be implemented, not used, and saml2int SDP-ALG01 calls SHA-1 weakening. | Conformance §4.1, E50 | `SignatureAlgorithm::RsaSha1`, `DsaSha1`, `HmacSha1` |
 | Use SHA-256 for the reference digest of an embedded signature outside the built-in digest mapping | SHA-256 is the existing reference digest default and works independently of the signature method. | XMLDSig §4.4.2, §4.4.3.5 | ECDSA, Ed25519, and unmapped `Custom` methods |
 | Sign `respond_sso_artifact`, `initiate_sso_artifact`, the SOAP `ArtifactResolve` and `ArtifactResponse`, SOAP logout messages, and SOAP name identifier management messages with the enveloped-signature and exclusive canonicalization transforms only | Canonical XML would put the SOAP envelope's namespace declarations into the digest of a verifier that checks in place. | — | Always |
+| Name the prefix of each `xsi:type` value in the signed element in the `InclusiveNamespaces` `PrefixList` of each exclusive canonicalization transform, and `#default` for an unprefixed value. Write no `InclusiveNamespaces` when the signed element has no `xsi:type` value | Exclusive canonicalization signs a declaration only where a name uses its prefix, so anyone who holds the message could otherwise rebind the prefix of a signed type and keep the signature valid. | Core §5.4.3, Excl-C14N §1.3 | Always |
+| Refuse to sign with exclusive canonicalization an element with an `xsi:type` prefix that holds U+1680 OGHAM SPACE MARK, an XML name character | Bergshamra splits a `PrefixList` at Unicode whitespace, so it would leave that prefix's declarations out of the digest that the list claims to cover. | Excl-C14N §4 | Always |
 | Reject a non-empty `signed_reference_transforms` that does not start with the enveloped-signature transform, in the SP and IdP config builders | The signer fails on that transform after a canonicalization transform, so the builders refuse the order before the first message. | XMLDSig §6.6.4 | Always |
 | Reject a non-HMAC method, `Custom` included, that needs a key of another family than the signing key, such as RSA-SHA256 with an EC key, in the SP and IdP config builders | No build signs with that key and method, and `build()` already loads the key, so it reports the mistake at startup instead of at the first signed message, such as every SSO response after a key rotation. | — | Always |
 | Reject `SignatureAlgorithm::Ed25519` on `crypto-fips` in the SP and IdP config builders | No released version has this variant, so the refusal breaks no existing configuration and reports the mistake when the config is built instead of at the first signed message. | — | Always |
 | Accept a method that the crypto provider does not recognize or does not sign with, such as a mistyped `Custom` URI or RSA-SHA1 on `crypto-aws-lc`. The first signed message fails when it is created | Released versions build these configurations. | — | Always |
+
+The signer finds prefixes in `xsi:type` values only, so a QName in another
+attribute value or in the text of caller XML, such as an element passed to
+`StartSso::extension`, keeps its declaration in the digest only when an
+`xsi:type` value uses that prefix, or the element that holds it uses the
+prefix in its own name or in an attribute name.
+[OpenSAML Java 5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-api/src/main/java/org/opensaml/saml/common/SAMLObjectContentReference.java#L157-L170)
+builds its `PrefixList` from the QName values that its object model knows, and
+[ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/xml_security.rb#L122)
+writes the fixed list `#default samlp saml ds xs xsi md`.
 
 ### Verifier: `XmlSignatureProfile`, `MetadataTrustPolicy`
 
@@ -396,7 +432,7 @@ Code: `src/crypto/signature_profile.rs`, `src/crypto/verify.rs`, `src/crypto/ver
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, exclusive canonicalization of `SignedInfo`, with or without comments, and one `Reference` whose `URI` is `#` followed by an `ID` | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the reference and canonicalization forms that Core §5.4.2 and §5.4.3 do not ask of a signer. | Core §5.4.2, §5.4.3, E50 | `XmlSignatureProfile::StrictRsaSha2` |
+| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, and exclusive canonicalization, with or without comments, in `SignedInfo` and as the canonicalization transform | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the canonicalization forms that Core §5.4.3 and §5.4.4 do not ask of a signer. | Core §5.4.3, §5.4.4, E50 | `XmlSignatureProfile::StrictRsaSha2` |
 | Accept a detached `SigAlg` only when it is RSA-SHA256, RSA-SHA384, or RSA-SHA512, and reject another before verifying the signature. This profile omits both SHA-1 algorithms required by those bindings | A caller who selects the strict profile as hardening gets the same RSA-SHA2 restriction on HTTP-Redirect and HTTP-POST-SimpleSign as on an embedded signature, so a detached RSA-SHA1 signature is refused there too. | Bindings §3.4.4.1, CS-01 §2.5 | `XmlSignatureProfile::StrictRsaSha2` |
 | Reject an explicit `ds:HMACOutputLength` below 160 bits, where the [HMAC truncation](#hmac-truncation) rule applies | A lower floor would let a peer choose a shorter tag and reduce the number of bits an attacker must guess for an accepted signature. | XMLDSig 1.1 §6.3.1 | Always |
 
@@ -406,7 +442,7 @@ These policies apply to every profile and to both roles.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Verify a certificate-backed message signature with the peer descriptor's signing certificates, ignoring their chain, validity period, and revocation. HMAC uses the shared secret | Accepted metadata is the trust decision, as in the explicit-key model of Metadata IOP §2.6.1, which forbids path validation of those keys. | Metadata IOP §2.6.1 | Always |
+| Verify a certificate-backed message signature with the peer descriptor's [signing keys](metadata-and-replay.md#metadata-consumer-keys), ignoring their certificates' chain, validity period, and revocation. HMAC uses the shared secret | Accepted metadata is the trust decision, as in the explicit-key model of Metadata IOP §2.6.1, which forbids path validation of those keys. | Metadata IOP §2.6.1 | Always |
 | Verify a metadata signature with the key of a caller-pinned certificate, not with the HMAC secret, and without checking the certificate's chain, validity period, or revocation | The caller's pin is the trust decision, and the crate makes no PKI claim about the pinned certificate. | Metadata IOP §2.3 | Always |
 
 #### Reference and coverage processing
@@ -416,17 +452,31 @@ and claim no whole SAML profile or binding. The protocol schema places
 optional `ds:Signature` and `samlp:Extensions` children on
 `RequestAbstractType` and `StatusResponseType`, and `ExtensionsType` permits
 foreign-namespace elements with lax processing, so signature placement alone
-does not describe every XML-DSig signature the verifier processes.
+does not describe every XML-DSig signature the verifier processes. A
+processed signature is one the dependency verifies: every `ds:Signature` in a
+received message, the body message's own signature over SOAP, and the root
+signature of signed metadata. Unless a row names a verified signature, its
+check, like the `ds:Object` and transform rules above, runs on each processed
+signature before any is verified.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Reject a reference outside the input document in every processed signature, including an optional signature outside the SAML candidate positions, before resolving references or executing transforms | Core §5.4.2 binds a signer, not a receiver, and the dependency would resolve local files. | Core §5.4.2 | Always |
-| Check the reference transforms of each processed signature before processing, even an invalid or unrelated one, and allow only the enveloped-signature transform and exclusive canonicalization, with or without comments. Other profiles keep their existing handling | Library policy: beyond Core §5.4.4's permission to reject other transforms, and the dependency executes transforms before it verifies `SignatureValue`. | Core §5.4.4 | `XmlSignatureProfile::StrictRsaSha2` |
+| Check the reference transforms of each processed signature before processing, even an invalid or unrelated one, and allow only the enveloped-signature transform followed by at most one canonicalization transform that the profile allows | The dependency runs transforms before it verifies `SignatureValue`, so the check keeps unauthenticated input from running XPath, XSLT, or a chain of transforms. | Core §5.4.4 | Always |
+| Reject a processed signature with more than one `Reference`, or with a `Reference` whose `URI` is not `#` followed by an ID, such as an empty `URI` or an XPointer | A second, whole-document, or XPointer reference does not name the one element the signature is for, and the dependency digests each reference before it verifies `SignatureValue`. | Core §5.4.2 | Always |
+| Reject a processed signature with more than one `SignedInfo`, `SignatureValue`, `KeyInfo`, `CanonicalizationMethod`, `SignatureMethod`, `HMACOutputLength`, `Transforms`, `DigestMethod`, or `DigestValue` | The XML-DSig schema allows each of these once, and refusing a repeat keeps every check of the crate on the child that the dependency digests and verifies. | XMLDSig 1.1 §4 | Always |
+| Reject a processed signature whose `SignedInfo` holds a comment and whose `CanonicalizationMethod` keeps comments | The dependency canonicalizes `SignedInfo` without comments, so it would leave such a comment unauthenticated and fail a signer that included it. | XMLDSig 1.1 §4.4.1 | Always |
+| Reject a verified signature over the accepted content when its reference does not resolve to the element that contains the signature | The verifier then checks the position of the signed element as well as its ID, so a signature counts only for the element it envelops. | Core §5.4.1 | Always |
 | Count a signature as verified only when it covers the accepted content. Assertion-bearing protocol responses keep their direct-Assertion coverage and extraction rules. Other documents require root coverage, and a signature over a different sibling object is insufficient | A verification success is an API contract that the accepted content is covered. | — | Always |
+| Count a same-document reference as covering an element only when the verifier resolved it to that element and its fragment equals the element's unqualified `ID`, or its unqualified `AssertionID` when it has no `ID`. A reference resolved through a prefixed attribute named `ID` covers nothing | The dependency matches `ID` by local name in any namespace, so a prefixed `ID` written first can name the element for it and not for the crate. | Core §5.4.2 | Always |
 
-Core §5.4.4 requires a verifier that accepts other transforms to keep every
-part of the SAML message in the signature. The preflight restrictions are
-implementation controls, not a new receiver `MUST` inferred from signer rules.
+[OpenSAML 5.1.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.1.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLSignatureProfileValidator.java#L70-L92),
+[cpp-opensaml 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/signature/SignatureProfileValidator.cpp#L64-L128),
+and [PySAML2 7.5.2](https://github.com/IdentityPython/pysaml2/blob/v7.5.2/src/saml2/sigver.py#L1422-L1499)
+check, before the cryptographic check, that a signature has one reference,
+at most two transforms including the enveloped-signature transform, and no
+`ds:Object`. The reference names the signature's parent by its ID, or in
+both OpenSAML versions it can also have an empty `URI`.
 
 Profiles §4.1.4.5 requires a signature on each HTTP-POST browser SSO
 assertion or on its `Response`. The identity provider's rule is in
@@ -437,8 +487,8 @@ and the service provider's rule is in
 #### SOAP body signatures
 
 This policy applies under every `XmlSignatureProfile` to SOAP artifact
-resolution, for both roles, and to SOAP name identifier management at the
-identity provider.
+resolution and SOAP single logout, for both roles, and to SOAP name
+identifier management at the identity provider.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -491,6 +541,26 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 ## Not supported
+
+### Left out of the verifier
+
+- Reference transforms other than the enveloped-signature transform followed
+  by one canonicalization transform. Core §5.4.4 says a signature SHOULD NOT
+  contain them and lets a verifier reject them. The dependency runs the
+  transforms before it verifies `SignatureValue`, so an unauthenticated
+  message could make the verifier run XPath, XSLT, or a chain of transforms.
+  The verifier refuses such a signature before it processes any signature, as
+  the [reference and coverage policies](#reference-and-coverage-processing)
+  say.
+- Several references, a reference whose `URI` is not `#` followed by an ID,
+  and `ds:Object`. Core §5.4.2 requires one same-document reference to the
+  signed element's `ID`. Another reference does not name the element that the
+  signature is for, which is the shape that XML signature wrapping uses, and
+  an external `URI` would make the dependency read a local file. A
+  `ds:Object` can carry unsigned data, so Core §5.4.5 (E91) says a verifier
+  should reject it. The verifier refuses such a signature before it processes
+  any signature, as the
+  [reference and coverage policies](#reference-and-coverage-processing) say.
 
 ### Not implemented in the decrypter
 

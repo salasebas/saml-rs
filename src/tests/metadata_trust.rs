@@ -500,6 +500,21 @@ fn require_signature_rejects_a_transform_other_than_enveloped_and_exclusive_cano
 }
 
 #[test]
+fn require_signature_rejects_a_second_canonicalization_transform(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cert = CertificatePem::new(CERT);
+    let signed = sign_metadata_root(
+        idp_metadata_xml(),
+        &[
+            transform_algorithm::ENVELOPED_SIGNATURE.to_string(),
+            transform_algorithm::EXC_C14N.to_string(),
+            transform_algorithm::EXC_C14N.to_string(),
+        ],
+    )?;
+    assert_signature_shape_rejected(&signed, trust(std::slice::from_ref(&cert)))
+}
+
+#[test]
 fn relaxed_policy_accepts_inclusive_canonicalization() -> Result<(), Box<dyn std::error::Error>> {
     let cert = CertificatePem::new(CERT);
     let signed = sign_metadata_root(

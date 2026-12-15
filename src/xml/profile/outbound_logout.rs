@@ -11,7 +11,7 @@ use crate::xml::dom::{parse_document, Document, XmlLimits};
 use crate::xml::name::{check_in_response_to, is_ncname};
 use crate::xml::parse_generated_saml_utc_date_time;
 use quick_xml::events::BytesStart;
-use quick_xml::NsReader;
+use quick_xml::name::NamespaceResolver;
 use url::Url;
 
 #[derive(Debug)]
@@ -105,7 +105,7 @@ fn require_generated_issue_instant(
 }
 
 fn validate_outbound_logout_root(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expectation: &OutboundLogoutExpectation<'_>,
@@ -121,7 +121,7 @@ fn validate_outbound_logout_root(
         )));
     }
     let attributes = validate_closed_unqualified_attributes(
-        reader,
+        resolver,
         element,
         &[
             b"ID",
@@ -205,7 +205,7 @@ fn is_absolute_saml_uri(value: &str) -> bool {
 }
 
 fn validate_outbound_status_code(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     level: StatusCodeLevel<'_>,
@@ -214,7 +214,7 @@ fn validate_outbound_status_code(
         return Err(profile_error("StatusCode has an invalid namespace"));
     }
     let attributes =
-        validate_closed_unqualified_attributes(reader, element, &[b"Value"], &[b"Value"])?;
+        validate_closed_unqualified_attributes(resolver, element, &[b"Value"], &[b"Value"])?;
     let value = attribute_value(&attributes, b"Value").ok_or_else(|| {
         profile_error("StatusCode is missing required unqualified attribute Value")
     })?;
@@ -247,7 +247,7 @@ fn validate_outbound_status_code(
 }
 
 fn validate_outbound_root_child(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expectation: &OutboundLogoutExpectation<'_>,
@@ -256,7 +256,7 @@ fn validate_outbound_root_child(
     let local = element.local_name();
     match (local.into_inner().as_bytes(), element_namespace, &state.root_stage) {
         (b"Issuer", NamespaceKind::Assertion, RootStage::ExpectIssuer) => {
-            validate_outbound_entity_issuer(reader, element, "LogoutResponse")?;
+            validate_outbound_entity_issuer(resolver, element, "LogoutResponse")?;
             state.root_stage = RootStage::AfterIssuer;
             Ok(OutboundLogoutElement::Issuer)
         }
@@ -276,7 +276,7 @@ fn validate_outbound_root_child(
             NamespaceKind::Protocol,
             RootStage::AfterIssuer | RootStage::AfterSignature,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.root_stage = RootStage::AfterExtensions;
             Ok(OutboundLogoutElement::Extensions { child_seen: false })
         }
@@ -285,7 +285,7 @@ fn validate_outbound_root_child(
             NamespaceKind::Protocol,
             RootStage::AfterIssuer | RootStage::AfterSignature | RootStage::AfterExtensions,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.root_stage = RootStage::AfterStatus;
             Ok(OutboundLogoutElement::Status)
         }
@@ -296,7 +296,7 @@ fn validate_outbound_root_child(
 }
 
 fn validate_outbound_status_child(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expectation: &OutboundLogoutExpectation<'_>,
@@ -314,7 +314,7 @@ fn validate_outbound_status_child(
             StatusStage::ExpectStatusCode,
         ) => {
             validate_outbound_status_code(
-                reader,
+                resolver,
                 element,
                 element_namespace,
                 StatusCodeLevel::TopLevel {
@@ -329,7 +329,7 @@ fn validate_outbound_status_child(
             NamespaceKind::Protocol,
             StatusStage::AfterStatusCode,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.status_stage = StatusStage::AfterStatusMessage;
             Ok(OutboundLogoutElement::StatusMessage)
         }
@@ -338,7 +338,7 @@ fn validate_outbound_status_child(
             NamespaceKind::Protocol,
             StatusStage::AfterStatusCode | StatusStage::AfterStatusMessage,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.status_stage = StatusStage::AfterStatusDetail;
             Ok(OutboundLogoutElement::StatusDetail)
         }
@@ -349,7 +349,7 @@ fn validate_outbound_status_child(
 }
 
 fn validate_outbound_logout_start(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     stack: &mut [OutboundLogoutElement],
@@ -357,19 +357,19 @@ fn validate_outbound_logout_start(
     state: &mut OutboundLogoutState,
 ) -> Result<OutboundLogoutElement, SamlError> {
     let Some(parent) = stack.last_mut() else {
-        validate_outbound_logout_root(reader, element, element_namespace, expectation, state)?;
+        validate_outbound_logout_root(resolver, element, element_namespace, expectation, state)?;
         return Ok(OutboundLogoutElement::Root);
     };
 
     match parent {
         OutboundLogoutElement::Root => {
-            validate_outbound_root_child(reader, element, element_namespace, expectation, state)
+            validate_outbound_root_child(resolver, element, element_namespace, expectation, state)
         }
         OutboundLogoutElement::Issuer => Err(profile_error(
             "LogoutResponse Issuer must not contain child elements",
         )),
         OutboundLogoutElement::Status => {
-            validate_outbound_status_child(reader, element, element_namespace, expectation, state)
+            validate_outbound_status_child(resolver, element, element_namespace, expectation, state)
         }
         OutboundLogoutElement::StatusCode { child_seen } => {
             if *child_seen
@@ -381,7 +381,7 @@ fn validate_outbound_logout_start(
                 ));
             }
             validate_outbound_status_code(
-                reader,
+                resolver,
                 element,
                 element_namespace,
                 StatusCodeLevel::Subordinate,
@@ -474,9 +474,9 @@ pub(crate) fn validate_logout_response_outbound(
     let state = validate_outbound_stream(
         xml,
         "LogoutResponse",
-        |reader, element, element_namespace, stack, state| {
+        |resolver, element, element_namespace, stack, state| {
             validate_outbound_logout_start(
-                reader,
+                resolver,
                 element,
                 element_namespace,
                 stack,

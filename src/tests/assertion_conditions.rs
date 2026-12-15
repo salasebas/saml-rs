@@ -1106,13 +1106,9 @@ mod encrypted_assertions {
     use saml_rs::{AssertionEncryptionPolicy, XmlPolicy};
 
     mod decrypted_context;
+    mod unsigned_responses;
 
     const OTHER_RECIPIENT_CERT: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
-    const ENCRYPTED_ID: &str = concat!(
-        "<saml:EncryptedID><xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\">",
-        "<xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData>",
-        "</xenc:EncryptedData></saml:EncryptedID>",
-    );
 
     fn decrypting_sp(
         acs: AcsEndpoint,
@@ -1363,38 +1359,6 @@ mod encrypted_assertions {
     }
 
     #[test]
-    fn an_encrypted_id_in_several_assertions_of_an_unsigned_response_is_not_decrypted(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let exchange = post_exchange(SpValidationPolicy::default())?;
-        let plaintext = two_assertions(&exchange)?;
-        let last = plaintext
-            .rfind("<saml:Assertion")
-            .ok_or("missing assertion")?;
-        let name_id_start = plaintext[last..]
-            .find("<saml:NameID")
-            .ok_or("missing NameID")?
-            + last;
-        let end_tag = "</saml:NameID>";
-        let name_id_end = plaintext[name_id_start..]
-            .find(end_tag)
-            .ok_or("unterminated NameID")?
-            + name_id_start
-            + end_tag.len();
-        let with_encrypted_id = format!(
-            "{}{ENCRYPTED_ID}{}",
-            &plaintext[..name_id_start],
-            &plaintext[name_id_end..]
-        );
-        let first_signed = sign_first_assertion(&with_encrypted_id, RSA_SHA256)?;
-        let xml = sign_first_assertion(&move_last_assertion_first(&first_signed)?, RSA_SHA256)?;
-        assert_eq!(xml.matches("</ds:Signature>").count(), 2);
-        expect_error(
-            accept(&exchange, &xml),
-            |error| matches!(error, SamlError::Unsupported(message) if message.contains("several assertions")),
-        )
-    }
-
-    #[test]
     fn the_session_assertion_signed_inside_its_encryption_is_evaluated(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let exchange = post_exchange(SpValidationPolicy::default())?;
@@ -1488,13 +1452,7 @@ mod encrypted_assertions {
         for unsigned_response in both_orders(&plaintext_signed)? {
             assert_eq!(unsigned_response.matches("</ds:Signature>").count(), 1);
             expect_error(accept(&exchange, &unsigned_response), |error| {
-                matches!(
-                    error,
-                    SamlError::EncryptionRequired {
-                        element: "Assertion",
-                        ..
-                    }
-                )
+                matches!(error, SamlError::PotentialWrappingAttack)
             })?;
         }
         Ok(())

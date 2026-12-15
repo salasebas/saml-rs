@@ -62,7 +62,7 @@ impl SsoDescriptorRole {
         mut valid_until_bounds: ValidUntilBounds,
     ) -> Result<SelectedDescriptors, SamlError> {
         let local_name = match self {
-            Self::Any => return Ok(Self::untyped_descriptors(entity, namespaced)),
+            Self::Any => return Self::untyped_descriptors(entity, namespaced),
             Self::ServiceProvider => "SPSSODescriptor",
             Self::IdentityProvider => "IDPSSODescriptor",
         };
@@ -105,7 +105,7 @@ impl SsoDescriptorRole {
             return Err(SamlError::MissingMetadata(local_name.into()));
         }
         Ok(SelectedDescriptors {
-            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors),
+            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors)?,
             namespaced: namespaced_descriptors.into_iter().cloned().collect(),
             entity_id,
             valid_until_bounds,
@@ -114,7 +114,10 @@ impl SsoDescriptorRole {
         })
     }
 
-    fn untyped_descriptors(entity: &dom::Node, namespaced: &SamlElement) -> SelectedDescriptors {
+    fn untyped_descriptors(
+        entity: &dom::Node,
+        namespaced: &SamlElement,
+    ) -> Result<SelectedDescriptors, SamlError> {
         let namespaced_descriptors: Vec<&SamlElement> = entity
             .children
             .iter()
@@ -122,14 +125,14 @@ impl SsoDescriptorRole {
             .filter(|(child, _)| is_sso_descriptor(child))
             .map(|(_, descriptor)| descriptor)
             .collect();
-        SelectedDescriptors {
-            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors),
+        Ok(SelectedDescriptors {
+            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors)?,
             namespaced: namespaced_descriptors.into_iter().cloned().collect(),
             entity_id: entity.attr("entityID").map(str::to_owned),
             valid_until_bounds: ValidUntilBounds::default(),
             signing_flags: SigningFlags::default(),
             scope_elements: Vec::new(),
-        }
+        })
     }
 
     fn no_descriptors() -> SelectedDescriptors {

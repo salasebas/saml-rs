@@ -50,7 +50,7 @@ fn a_confirmation_only_subject_signs_in_without_a_logout_subject(
         assert!(session.logout_subject().is_none());
         assert_eq!(
             session.attributes().first_value("department"),
-            Some("engineering")
+            Some(&saml_rs::AttributeValue::new("engineering"))
         );
     }
     Ok(())

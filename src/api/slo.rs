@@ -7,9 +7,8 @@ use crate::flow::{MessageAuthentication, Peer};
 use crate::logout::{
     create_logout_request_for_subject_inner, create_logout_response_inner, decrypt_encrypted_id,
     has_async_slo_marker, parse_logout_request_at, parse_logout_response_at,
-    refuse_failed_signature, CreatedLogoutRequest, LogoutFlowValidation, LogoutReceipt,
-    LogoutRequestContent, LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation,
-    LogoutResponseInput,
+    refuse_failed_signature, CreatedLogoutRequest, LogoutFlowValidation, LogoutRequestContent,
+    LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation, LogoutResponseInput,
 };
 use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
 use crate::model::{
@@ -149,7 +148,9 @@ impl ServiceProvider {
     /// Receive an IdP LogoutRequest.
     ///
     /// Browser requests require a verified signature. SOAP also accepts an
-    /// unsigned request over a mutually authenticated, integrity-protected channel.
+    /// unsigned request over a mutually authenticated, integrity-protected
+    /// channel, and verifies a present signature as
+    /// [`Inbound::soap`](crate::Inbound::soap) describes.
     ///
     /// A request must carry exactly one `<BaseID>`, `<NameID>`, or
     /// `<EncryptedID>` as a direct child in the SAML assertion namespace.
@@ -343,7 +344,9 @@ impl ServiceProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. Browser responses require a verified signature.
+    /// retention. Browser responses require a verified signature, and a SOAP
+    /// response is authenticated as [`Inbound::soap`](crate::Inbound::soap)
+    /// describes.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
@@ -483,7 +486,9 @@ impl IdentityProvider {
     /// Receive an SP LogoutRequest.
     ///
     /// Browser requests require a verified signature. SOAP also accepts an
-    /// unsigned request over a mutually authenticated, integrity-protected channel.
+    /// unsigned request over a mutually authenticated, integrity-protected
+    /// channel, and verifies a present signature as
+    /// [`Inbound::soap`](crate::Inbound::soap) describes.
     /// To support browser requests with the Asynchronous Single Logout
     /// extension, use [`Self::receive_slo_with_async`].
     ///
@@ -757,7 +762,9 @@ impl IdentityProvider {
     /// receiving URL; or when replay validation fails for a `Success`
     /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
     /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. Browser responses require a verified signature.
+    /// retention. Browser responses require a verified signature, and a SOAP
+    /// response is authenticated as [`Inbound::soap`](crate::Inbound::soap)
+    /// describes.
     /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
     /// after authentication and the issuer, correlation, and recipient checks.
     /// The error carries the peer's operator diagnostic when present.
@@ -959,14 +966,13 @@ fn receive_slo_impl(
             None,
         ),
     };
-    let receipt = LogoutReceipt::of_input(&input)?;
     let attested_soap_envelope = input.attested_soap_envelope().map(str::to_owned);
-    let request =
-        input.into_http_request(local_setting.xml_limits, local_setting.schema_validator)?;
+    let (receipt, request) =
+        input.into_logout_receipt(local_setting.xml_limits, local_setting.schema_validator)?;
     let flow = parse_logout_request_at(
         local_setting,
         peer,
-        receipt,
+        &receipt,
         &request,
         LogoutFlowValidation::typed(
             expected_recipient.as_deref(),
@@ -1156,13 +1162,12 @@ fn finish_slo_impl(
             )?)
         }
     };
-    let receipt = LogoutReceipt::of_input(&input)?;
-    let request =
-        input.into_http_request(local_setting.xml_limits, local_setting.schema_validator)?;
+    let (receipt, request) =
+        input.into_logout_receipt(local_setting.xml_limits, local_setting.schema_validator)?;
     let parsed = parse_logout_response_at(
         local_setting,
         peer,
-        receipt,
+        &receipt,
         &request,
         pending.request_id().as_str(),
         LogoutFlowValidation::typed(

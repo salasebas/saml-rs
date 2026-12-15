@@ -398,7 +398,7 @@ pub(crate) fn parse_logout_request(
         parse_logout_request_at(
             self_setting,
             peer,
-            LogoutReceipt::browser(binding),
+            &LogoutReceipt::Browser(binding),
             request,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
@@ -416,7 +416,7 @@ pub(crate) fn parse_logout_response(
         parse_logout_response_at(
             self_setting,
             peer,
-            LogoutReceipt::browser(binding),
+            &LogoutReceipt::Browser(binding),
             request,
             request_id,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),

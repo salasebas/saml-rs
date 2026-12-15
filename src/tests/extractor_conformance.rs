@@ -2,7 +2,6 @@ use saml_rs::util::Value;
 use saml_rs::xml::{extract, ExtractorField};
 
 const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response_signed.xml");
-const SPMETA: &str = include_str!("../../tests/fixtures/misc/spmeta.xml");
 
 #[test]
 fn fetch_multiple_attributes() -> Result<(), Box<dyn std::error::Error>> {
@@ -86,70 +85,5 @@ fn fetch_entire_context_of_existing_node() -> Result<(), Box<dyn std::error::Err
         .get("messageSignature")
         .map(Value::is_null)
         .unwrap_or(true));
-    Ok(())
-}
-
-#[test]
-fn fetch_attribute_with_wildcard_local_path() -> Result<(), Box<dyn std::error::Error>> {
-    let r = extract(
-        SPMETA,
-        &[ExtractorField::new(
-            "certificate",
-            &["EntityDescriptor", "~SSODescriptor", "KeyDescriptor"],
-        )
-        .aggregate(&["use"], &["KeyInfo", "X509Data", "X509Certificate"])],
-    )?;
-    assert!(r.get_str("certificate.signing").is_some());
-    assert!(r.get_str("certificate.encryption").is_some());
-    Ok(())
-}
-
-#[test]
-fn fetch_attribute_with_non_wildcard_local_path() -> Result<(), Box<dyn std::error::Error>> {
-    let r = extract(
-        RESPONSE,
-        &[ExtractorField::new(
-            "attributes",
-            &["Response", "Assertion", "AttributeStatement", "Attribute"],
-        )
-        .aggregate(&["Name"], &["AttributeValue"])],
-    )?;
-    assert_eq!(r.get_str("attributes.uid"), Some("test"));
-    assert_eq!(r.get_str("attributes.mail"), Some("test@example.com"));
-    assert_eq!(
-        r.get("attributes.eduPersonAffiliation")
-            .and_then(Value::as_array)
-            .map(<[_]>::len),
-        Some(2)
-    );
-    Ok(())
-}
-
-#[test]
-fn fetch_one_attribute_as_key_another_as_value() -> Result<(), Box<dyn std::error::Error>> {
-    let r = extract(
-        SPMETA,
-        &[ExtractorField::new(
-            "singleSignOnService",
-            &[
-                "EntityDescriptor",
-                "~SSODescriptor",
-                "AssertionConsumerService",
-            ],
-        )
-        .aggregate(&["Binding"], &[])
-        .attrs(&["Location"])],
-    )?;
-    let sso = r.get("singleSignOnService").ok_or("missing sso")?;
-    assert_eq!(
-        sso.get_key("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST")
-            .and_then(Value::as_str),
-        Some("https://sp.example.org/sp/sso")
-    );
-    assert_eq!(
-        sso.get_key("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact")
-            .and_then(Value::as_str),
-        Some("https://sp.example.org/sp/sso")
-    );
     Ok(())
 }

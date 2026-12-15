@@ -489,9 +489,10 @@ pub use model::{
     Received, RefusedAuthnRequest, RefusedLogoutRequest, RelayState, ReplayCache, ReplayKey,
     ReplayPolicy, RequestAgePolicy, RequestedAuthnContext, RequestedSubject,
     RequestedSubjectIdentifier, SamlInstant, SamlValidationContext, ScopedAttributeViolation,
-    SessionIndex, SsoResponse, SsoSession, Status, StatusMessage, SubjectConfirmation, SubjectId,
-    SubjectLocality, SubordinateStatusCode, TopLevelStatusCode, VerifiedXmlSignature,
-    VerifiedXmlSignatureCoverage, MAX_RECEIVED_RELAY_STATE_BYTES, MAX_RELAY_STATE_BYTES,
+    SessionIndex, SsoResponse, SsoSession, Status, StatusMessage, StructuredValue,
+    SubjectConfirmation, SubjectId, SubjectLocality, SubordinateStatusCode, TopLevelStatusCode,
+    VerifiedXmlSignature, VerifiedXmlSignatureCoverage, MAX_RECEIVED_RELAY_STATE_BYTES,
+    MAX_RELAY_STATE_BYTES,
 };
 pub use name_id_management::{
     ManageNameIdRequest, ManageNameIdResponse, NameIdChange, NameIdManagementReceipt,

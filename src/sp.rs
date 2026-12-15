@@ -1,5 +1,5 @@
 use crate::binding::{build_redirect_url, encode_base64};
-use crate::constants::{Binding, CertUse, ParserType};
+use crate::constants::{Binding, ParserType};
 use crate::entity::{generate_id, issue_instant_at, BindingContext, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::{
@@ -335,7 +335,7 @@ impl Engine {
                 signature_check: SignatureCheck::Require,
                 xml_signatures: self.setting.xml_signatures,
                 from_issuer: idp.entity_id,
-                signing_certs: idp.metadata.x509_certificates(CertUse::Signing),
+                signing_certs: idp.metadata.signing_key_certificates(),
                 hmac_secret: idp.hmac_secret,
                 decrypt_key: self.setting.enc_private_key.as_deref(),
                 require_encrypted_assertions: self.setting.is_assertion_encrypted,

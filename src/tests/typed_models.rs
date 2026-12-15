@@ -146,13 +146,15 @@ impl IntoHttpRequest for Inbound<SsoResponse> {
 
 impl IntoHttpRequest for Inbound<LogoutRequest> {
     fn into_request(self) -> Result<saml_rs::flow::HttpRequest, SamlError> {
-        self.into_http_request(XmlLimits::default(), None)
+        self.into_logout_receipt(XmlLimits::default(), None)
+            .map(|(_, request)| request)
     }
 }
 
 impl IntoHttpRequest for Inbound<LogoutResponse> {
     fn into_request(self) -> Result<saml_rs::flow::HttpRequest, SamlError> {
-        self.into_http_request(XmlLimits::default(), None)
+        self.into_logout_receipt(XmlLimits::default(), None)
+            .map(|(_, request)| request)
     }
 }
 
@@ -935,9 +937,7 @@ fn minimal_sso_flow_with_issue_instants(
             ("nameID", value_str("alice@example.com")),
         ]),
     };
-    if let Some(authn_statements) = authn_statements {
-        set_authn_statements(&mut flow, authn_statements);
-    }
+    set_authn_statements(&mut flow, authn_statements.unwrap_or(Value::Null));
     flow
 }
 
@@ -1208,53 +1208,6 @@ fn typed_models_sso_session_rejects_malformed_assertion_issue_instant_with_profi
 }
 
 #[test]
-fn typed_models_sso_session_rejects_attributes_without_their_elements() {
-    let mut without_elements = minimal_sso_flow(None);
-    without_elements.extract.insert(
-        "attributes",
-        value_object(vec![("mail", value_str("a@example.com"))]),
-    );
-    let mut without_values = minimal_sso_flow(None);
-    without_values.extract.insert(
-        "attributeNameFormats",
-        value_object(vec![("name", value_str("mail"))]),
-    );
-
-    let mut null_elements = minimal_sso_flow(None);
-    null_elements.extract.insert(
-        "attributes",
-        value_object(vec![("mail", value_str("a@example.com"))]),
-    );
-    null_elements
-        .extract
-        .insert("attributeNameFormats", Value::Null);
-
-    for (flow, missing) in [
-        (without_elements, "attributeNameFormats"),
-        (without_values, "attributeValue"),
-        (null_elements, "attributeNameFormats"),
-    ] {
-        assert!(
-            matches!(
-                SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
-                Err(SamlError::Invalid(ref message)) if message.contains(missing)
-            ),
-            "{missing}"
-        );
-    }
-
-    let mut no_attributes = minimal_sso_flow(None);
-    no_attributes
-        .extract
-        .insert("attributes", value_object(Vec::new()));
-    assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(no_attributes, Vec::new(), None)
-            .map(|session| session.attributes().as_slice().is_empty()),
-        Ok(true)
-    ));
-}
-
-#[test]
 fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut flow = FlowResult {
@@ -1283,23 +1236,6 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
                 value_str("urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"),
             ),
             (
-                "attributes",
-                value_object(vec![(
-                    "eduPersonAffiliation",
-                    Value::Array(vec![value_str("users"), value_str("examplerole1")]),
-                )]),
-            ),
-            (
-                "attributeNameFormats",
-                value_object(vec![
-                    ("name", value_str("eduPersonAffiliation")),
-                    (
-                        "attributeValue",
-                        Value::Array(vec![value_str("users"), value_str("examplerole1")]),
-                    ),
-                ]),
-            ),
-            (
                 "conditions",
                 value_object(vec![
                     ("notBefore", value_str("2026-07-04T11:59:00Z")),
@@ -1320,6 +1256,13 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
             ("authnInstant", value_str("2026-07-04T12:00:00Z")),
             ("sessionNotOnOrAfter", value_str("2026-07-04T13:00:00Z")),
         ]),
+    );
+    flow.saml_content = flow.saml_content.replace(
+        "</saml:Assertion>",
+        "<saml:AttributeStatement><saml:Attribute Name=\"eduPersonAffiliation\">\
+         <saml:AttributeValue>users</saml:AttributeValue>\
+         <saml:AttributeValue>examplerole1</saml:AttributeValue>\
+         </saml:Attribute></saml:AttributeStatement></saml:Assertion>",
     );
 
     let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
@@ -1352,7 +1295,7 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
             .iter()
             .map(saml_rs::AttributeValue::as_str)
             .collect::<Vec<_>>(),
-        vec!["users", "examplerole1"]
+        vec![Some("users"), Some("examplerole1")]
     );
     assert_eq!(
         session
@@ -1795,10 +1738,6 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
 
     let parsed =
         sp.parse_login_response_with_request_id(&idp, Binding::Post, &request, "_request123")?;
-    let raw_values = parsed
-        .extract
-        .get("attributes.eduPersonAffiliation")
-        .cloned();
     let session = SsoSession::try_from_with_verified_xml_signatures(parsed, Vec::new(), None)?;
     let affiliation = session
         .attributes()
@@ -1806,19 +1745,12 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
         .ok_or("missing affiliation")?;
 
     assert_eq!(
-        raw_values,
-        Some(Value::Array(vec![
-            value_str("users"),
-            value_str("examplerole1")
-        ]))
-    );
-    assert_eq!(
         affiliation
             .values()
             .iter()
             .map(saml_rs::AttributeValue::as_str)
             .collect::<Vec<_>>(),
-        vec!["users", "examplerole1"]
+        vec![Some("users"), Some("examplerole1")]
     );
     Ok(())
 }

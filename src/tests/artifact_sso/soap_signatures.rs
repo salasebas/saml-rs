@@ -53,9 +53,9 @@ fn sign_in_envelope(
     c14n: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let message = SoapBodyElement::from_envelope(envelope)?;
-    let id = crate::xml::protocol_element::parse_saml(message.xml())?
-        .required_attr("ID")?
-        .replace('\n', "&#10;");
+    let id = crate::binding::xml_escape(
+        &crate::xml::protocol_element::parse_saml(message.xml())?.required_attr("ID")?,
+    );
     let signature = format!(
         r##"<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
           <ds:SignedInfo>
@@ -554,6 +554,54 @@ fn the_service_provider_needs_both_messages_signed_over_server_only_tls() -> Tes
         validation(),
     )?;
     assert_eq!(session.name_id().ok_or("missing NameID")?.value(), USER);
+    Ok(())
+}
+
+#[test]
+fn artifact_resolve_signature_with_an_object_is_denied_under_every_profile() -> TestResult {
+    for profile in [
+        XmlSignatureProfile::AllowWeakAlgorithms,
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
+    ] {
+        let parties = signature_parties(
+            AcsEndpoint::artifact(SP_ACS_ARTIFACT)?.with_default(),
+            profile,
+        )?;
+        let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+        let outbound = parties.idp.initiate_sso_artifact(
+            &parties.sp_metadata,
+            SsoAssertion::new(principal(), SystemTime::now()),
+            RespondSso::artifact(ArtifactDelivery::redirect(0)),
+            &mut issued,
+        )?;
+        let delivered = delivered_by(&outbound)?;
+        let channel = confidential();
+        let resolution = parties.sp.resolve_artifact(
+            &parties.idp_metadata,
+            delivered.artifact(),
+            channel,
+            validation(),
+        )?;
+        let signed = sign_rsa(resolution.request().envelope(), PRIVKEY)?;
+        let with_object = signed.replacen("</ds:Signature>", "<ds:Object/></ds:Signature>", 1);
+        assert_ne!(with_object, signed);
+        let denied = parties.idp.answer_artifact_resolve(
+            &parties.sp_metadata,
+            &with_object,
+            &EndpointUrl::try_new(RESOLUTION_URL)?,
+            &mut issued,
+            channel,
+        )?;
+        assert_eq!(
+            denied.release(),
+            ArtifactRelease::RequestDenied,
+            "{profile:?}"
+        );
+        assert!(
+            matches!(denied.error(), Some(SamlError::SignedReferenceMismatch)),
+            "{profile:?}: {denied:?}"
+        );
+    }
     Ok(())
 }
 

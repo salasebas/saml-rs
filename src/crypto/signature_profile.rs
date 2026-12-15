@@ -1,8 +1,9 @@
 use crate::binding::decode_base64;
 use crate::config::XmlSignatureProfile;
-use crate::constants::{digest_algorithm, signature_algorithm};
+use crate::constants::{digest_algorithm, signature_algorithm, transform_algorithm};
 use crate::error::{crypto_err, SamlError};
 use crate::xml::dom;
+use bergshamra::c14n::C14nMode;
 use bergshamra::core::algorithm as weak;
 use bergshamra::crypto::sign::uri_matches_algorithm;
 use bergshamra::keys::Key;
@@ -17,6 +18,18 @@ const PROVIDER_VERIFIES_SHORT_RSA_KEYS: bool = cfg!(all(
     feature = "crypto-rustcrypto",
     feature = "crypto-legacy-algorithms"
 ));
+
+pub(crate) fn allows_canonicalization(profile: XmlSignatureProfile, uri: &str) -> bool {
+    match profile {
+        XmlSignatureProfile::StrictRsaSha2 => matches!(
+            uri,
+            transform_algorithm::EXC_C14N | transform_algorithm::EXC_C14N_WITH_COMMENTS
+        ),
+        XmlSignatureProfile::ExcludeWeakAlgorithms | XmlSignatureProfile::AllowWeakAlgorithms => {
+            C14nMode::from_uri(uri).is_some()
+        }
+    }
+}
 
 pub(crate) fn allows_signature_method(profile: XmlSignatureProfile, uri: &str) -> bool {
     match profile {

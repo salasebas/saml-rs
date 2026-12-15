@@ -58,7 +58,7 @@ and refuses a signed one. Its identity provider refuses a signed
 | SimpleSign `SigAlg` and `Signature` on the `Response` | CS-01 §2.4 to §2.6 | [Partial](browser-bindings.md#detached-signatures) |
 | Unsigned error `Response` | Core §3.2.2, Profiles §4.1.4.5, E26 | Supported |
 | `WantAssertionsSigned` in the service provider's metadata | Metadata §2.4.4, Profiles §4.1.6 | Supported |
-| Namespace names compared after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | [Partial](#namespace-declarations-with-character-references) |
+| Namespace names compared after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | Supported |
 
 [XML Signature and XML Encryption algorithms](xml-security-algorithms.md) has
 the algorithms that each build verifies and decrypts, and
@@ -154,23 +154,6 @@ has how `respond_sso` answers the request.
   those bindings, the caller selects the `IdpDescriptor` and calls
   `accept_unsolicited_sso`.
 
-### Namespace declarations with character references
-
-- **Supported:** the service provider reads a `Response` whose protocol and
-  assertion namespace declarations spell the namespace without character
-  references.
-- **Not supported:** an otherwise valid `Response`, over HTTP-POST or
-  HTTP-POST-SimpleSign or resolved from an artifact, can fail when a
-  declaration spells the protocol or assertion namespace with an XML
-  character reference, because the protocol profile and assertion condition
-  checks compare raw namespace bindings. No option changes it, and Namespaces
-  in XML 1.0 §2.3 requires comparing the normalized values.
-
-[Namespaces in XML 1.0 §2.3](https://www.w3.org/TR/REC-xml-names/#NSNameComparison)
-defines the comparison.
-[SimpleSAMLphp 6.0.0](https://github.com/simplesamlphp/saml2/blob/v6.0.0/src/Binding/HTTPPost.php#L89-L105)
-passes normalized DOM names to its HTTP-POST message reader.
-
 ### Error `Response` to a refused request
 
 - **Supported:** `receive_sso` returns refusal data for a request that
@@ -231,7 +214,7 @@ Code: `src/sp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| For HTTP-POST, require an XML signature on the successful `Response` or on each assertion | Mandatory | Profiles §4.1.4.5, E26, E93 | Always |
+| For HTTP-POST, require an XML signature on the successful `Response` or on each assertion, a decrypted one included | Mandatory | Profiles §4.1.4.5, E26, E93 | Always |
 | Verify every signature on the `Response` and on its assertions, including decrypted ones, and rely on no `Response` or assertion whose signature fails | Mandatory | Profiles §4.1.4.3, E26, Core §2.3.3, §3.2.2 | Always |
 | Require a signature on the `Response` when an `EncryptedAssertion` uses AES-CBC or Triple DES | Recommended | Core §6.2, Profiles §4.1.4.3, E93 | `ResponseSignaturePolicy::AllowUnsignedEncryptedCbc` relaxes it |
 | Require `SigAlg` with a SimpleSign `Signature` | Mandatory | CS-01 §2.6 | Always |
@@ -239,6 +222,11 @@ Code: `src/sp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`
 | Process a SimpleSign `Response` without `Signature` as HTTP-POST, success or error, so that the HTTP-POST signature rows, signature policies, and [replay cache requirement](metadata-and-replay.md#replay) apply to it. Compare `Destination` with the SimpleSign `AssertionConsumerService` | Optional | CS-01 §2.10 | Always |
 | Report each verified embedded signature that covers the `Response` or directly covers the selected assertion, including after SimpleSign verification or assertion decryption | Optional | Core §5.4, CS-01 §2.4 to §2.6 | `SsoSession::verified_xml_signatures` |
 | Write `WantAssertionsSigned="true"` in the generated service provider metadata | Optional | Metadata §2.4.4 | `AssertionSignaturePolicy::RequireSigned` |
+
+The record reads "each assertion" in E26 as each assertion that the service
+provider decrypts or uses. A service provider without a decryption key does
+neither with an `EncryptedAssertion`, as its encrypted-element policy below
+records.
 
 [XML Signature and XML Encryption algorithms](xml-security-algorithms.md#inbound-xml-signature-verification)
 keeps the verifier rules of both roles: the
@@ -253,7 +241,7 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Decrypt each `EncryptedAssertion`, each `EncryptedID` in an assertion `Subject`, and each `EncryptedAttribute`, whatever `XmlEncryptionPolicy` selects. Evaluate each decrypted assertion as a plaintext one. Without a decryption key, an encrypted assertion or `NameID` leaves nothing to accept | Mandatory | Conformance §3.4, Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
+| With a decryption key, decrypt each `EncryptedAssertion`, each `EncryptedID` in an assertion `Subject`, and each `EncryptedAttribute`, whatever `XmlEncryptionPolicy` selects. Evaluate each decrypted assertion as a plaintext one, in the place of its `EncryptedAssertion` | Mandatory | Conformance §3.4, Core §2.3.4, §2.2.4, §2.7.3.2, §6.1 | Always |
 | Verify a signature that covers a CBC-encrypted `EncryptedID` or `EncryptedAttribute` before decrypting it | Recommended | Core §6.2, E93 | Always |
 
 The [key resolution rules](xml-security-algorithms.md#key-resolution) and
@@ -315,12 +303,15 @@ Code: `src/assertion_acceptance.rs`, `src/validator.rs`, `src/model/extract.rs`,
 treat `OneTimeUse` as valid, report it with `SsoSession::is_one_time_use`, and
 retain each bearer assertion `ID` with a replay cache.
 
+<a id="namespace-declarations-with-character-references"></a>
+
 ### Service provider: response fields and `Destination`
 
-Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/status.rs`, `src/xml/protocol_element.rs`
+Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/status.rs`, `src/xml/protocol_element.rs`, `src/xml/profile.rs`, `src/assertion_acceptance.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Compare XML namespace names in a `Response` and its assertions after normalizing the declaration value, so that a name written with a character reference is the same name | Mandatory | [Namespaces in XML 1.0 §2.3](https://www.w3.org/TR/REC-xml-names/#NSNameComparison) | Always |
 | For the session, correlation, repeated-ID, and replay checks, read the `Response` `ID`, `IssueInstant`, `Destination`, and `InResponseTo`, and the assertion `ID` and `IssueInstant`, only from unqualified attributes | Mandatory | `StatusResponseType`, `AssertionType` | Always |
 | Compare a present `Destination` with the receiving URL after collapsing XML whitespace. Require it on a signed browser POST response | Mandatory | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
 | Reject a top-level `StatusCode` other than the four that Core lists | Mandatory | Core §3.2.2.2 | Always |
@@ -495,16 +486,14 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`, `src/flow/e
 
 ### Service provider: encrypted elements
 
-Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/crypto/enc.rs`, `src/crypto/enc/decrypt.rs`, `src/model/extract.rs`
+Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/crypto/enc.rs`, `src/crypto/enc/decrypt.rs`, `src/model/attributes.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject a response when an `EncryptedAssertion`, `EncryptedID`, or `EncryptedAttribute` does not decrypt with a configured key, such as one encrypted for another recipient | A ciphertext the configured keys cannot decrypt can come from a missed key rollover, a wrong certificate, or an unsupported algorithm, and skipping it would complete a login from a response read only in part. | Conformance §3.4 | Always |
-| Without a decryption key, reject a response whose selected assertion carries an `EncryptedAttribute` | The generated metadata offers an encryption key only for a loaded decryption credential, so the identity provider encrypted for a key this metadata does not offer, and skipping the element would complete a login from a response read only in part. | Conformance §3.4 | Always |
-| Reject an unsigned `Response` that mixes `Assertion` and `EncryptedAssertion` children, also when every assertion is signed, the encrypted one inside its encryption | Reason not recorded. | Profiles §4.1.4.5, E26, Core §3.3.3 | Always |
+| With a decryption key, reject a response when an `EncryptedAssertion`, `EncryptedID`, or `EncryptedAttribute` does not decrypt, such as one encrypted for another recipient | A ciphertext the configured keys cannot decrypt can come from a missed key rollover, a wrong certificate, or an unsupported algorithm, and skipping it would complete a login from a response read only in part. | Conformance §3.4 | Always |
+| Without a decryption key, neither decrypt nor use an `EncryptedAssertion` or `EncryptedID`. Use only the plaintext assertions for the session and the assertion checks, and refuse a consumed assertion whose `Subject` holds an `EncryptedID` or that carries an `EncryptedAttribute` | A service provider without a key publishes no encryption key, so it accepts a login from its signed plaintext assertions, takes no value from ciphertext it can neither decrypt nor verify, and completes no login from an assertion it could read only in part. | Conformance §3.4, Profiles §4.1.4.3, E26 | `Credentials::with_decryption_credential` |
 | Reject a plaintext `Assertion`, `NameID`, or `Attribute` once its encrypted form is required | Encrypting a sibling leaves the plaintext element exposed. | Core §3.3.3, §2.4.1, §2.7.3 | `XmlEncryptionPolicy` fields `assertions`, `identifiers`, and `attributes` set to `EncryptAssertions`, `EncryptIdentifiers`, and `EncryptAttributes` |
 | Verify a signature that covers an `EncryptedID` or `EncryptedAttribute` before decrypting it under every non-CBC data-encryption algorithm | On every supported binding an accepted assertion is covered by a verified signature, so decrypting first would only expose the decryption key to ciphertext no signature covers, and an AES-GCM tag does not show who encrypted. | Core §6.2, E93 | Always |
-| With several assertions, refuse an `EncryptedID` or `EncryptedAttribute` unless a `Response` signature or a SimpleSign detached signature authenticates the message | The nested decryption step learns only whether the `Response` is authenticated, not whether each assertion's own signature covers it. | Core §6.2, Profiles §4.1.4.5, E26, E93 | Always |
 | Reject a response with an `EncryptedAssertion` that holds anything but one `EncryptedData` followed only by `EncryptedKey` elements | The decrypter reads one `EncryptedData` and the keys after it, so accepting another child would complete a login from a wrapper read only in part. | `EncryptedElementType`, Core §2.3.4 | Always |
 | Reject an `EncryptedAssertion` whose plaintext is not one `Assertion`, and an `EncryptedID` or `EncryptedAttribute` whose plaintext is not one `NameID` or `Attribute` in the assertion namespace | The decrypted element takes the place of its wrapper, so the service provider reads it only by the rules of the plaintext element it replaces. | Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
 
@@ -516,7 +505,7 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Use the first bearer assertion with an `AuthnStatement` for the session | `SsoSession` exposes the fields of one assertion. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
+| Use the first bearer assertion with an `AuthnStatement` for the session, in document order, with each decrypted assertion in the place of its `EncryptedAssertion` | `SsoSession` exposes the fields of one assertion. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a response in which no bearer assertion has an `AuthnStatement` | Without one, the identity provider does not state that the principal authenticated, so the assertion cannot start a login session. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response, without falling back to another assertion, when the selected bearer assertion fails its confirmation, audience, or `Conditions` check, or breaks a statement-shape or `AuthnInstant` rule | Accepting another assertion would discard the authentication evidence selected for the session. | Profiles §4.1.4.3, E26 | Always |
 | Reject a response whose assertions repeat an `ID`, compared after XML whitespace collapse, including after decryption and without an embedded signature | A signature `Reference` and the replay cache name an assertion by its `ID`, so a repeated `ID` would let a signature or a replay entry of one assertion stand for another. | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |

@@ -133,9 +133,10 @@ fn post_authn_request_with_object(
 }
 
 #[test]
-fn post_authn_request_with_object_is_rejected_unless_weak_algorithms_are_allowed(
+fn post_authn_request_with_object_is_rejected_under_every_profile(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for profile in [
+        XmlSignatureProfile::AllowWeakAlgorithms,
         XmlSignatureProfile::ExcludeWeakAlgorithms,
         XmlSignatureProfile::StrictRsaSha2,
     ] {
@@ -147,12 +148,6 @@ fn post_authn_request_with_object_is_rejected_unless_weak_algorithms_are_allowed
             validation(),
         ));
     }
-
-    let parties = parties(XmlSignatureProfile::AllowWeakAlgorithms)?;
-    let form = post_authn_request_with_object(&parties)?;
-    parties
-        .idp
-        .receive_sso(&parties.sp_descriptor, Inbound::post(form), validation())?;
     Ok(())
 }
 

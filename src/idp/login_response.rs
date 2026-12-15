@@ -3,7 +3,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::model::{
     check_issued_subject_identifiers, is_subject_identifier, Attribute, AttributeNameFormat,
-    AuthnContextReference, AuthnContextReferenceKind, Status,
+    AttributeValue, AuthnContextReference, AuthnContextReferenceKind, Status,
 };
 use crate::xml::name::check_in_response_to;
 use crate::xml::write::{Prefixes, XmlWriter};
@@ -262,9 +262,9 @@ fn write_attribute_statement(
         let value_attrs: &[(&str, &str)] = if untyped { &[] } else { &string_value_attrs };
         writer.start(&attribute_name, &attrs);
         for value in attribute.values() {
-            match value.name_id() {
-                None => writer.text_element(&value_name, value_attrs, value.as_str()),
-                Some(name_id) => {
+            match value {
+                AttributeValue::Text(text) => writer.text_element(&value_name, value_attrs, text),
+                AttributeValue::NameId(name_id) => {
                     writer.start(&value_name, &[]);
                     write_name_id(
                         writer,
@@ -274,6 +274,12 @@ fn write_attribute_statement(
                         name_id.into(),
                     );
                     writer.end(&value_name);
+                }
+                AttributeValue::Null | AttributeValue::Structured(_) => {
+                    return Err(SamlError::Invalid(format!(
+                        "attribute `{}` has a value that is not text or a NameID, and only those values are written",
+                        attribute.name()
+                    )));
                 }
             }
         }

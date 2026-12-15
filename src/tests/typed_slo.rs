@@ -21,6 +21,7 @@ mod issue_instant;
 mod prefixes;
 mod session_matching;
 mod soap_response_destination;
+mod soap_signature_context;
 mod soap_trailers;
 
 #[path = "typed_slo/version_refusals.rs"]
@@ -63,7 +64,7 @@ use saml_rs::binding::{
 use saml_rs::constants::Binding;
 use saml_rs::constants::{
     signature_algorithm::RSA_SHA256,
-    transform_algorithm::{C14N, ENVELOPED_SIGNATURE},
+    transform_algorithm::{C14N, ENVELOPED_SIGNATURE, EXC_C14N},
     ParserType,
 };
 use saml_rs::crypto::{keys::read_private_key, sign_octet_string, sign_saml_xml};

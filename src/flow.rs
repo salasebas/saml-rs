@@ -2,7 +2,7 @@ use crate::assertion_acceptance::first_login_assertion_xml;
 use crate::binding::{decode_base64_with_limit, deflate_raw_decode, single_parameter};
 use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
 use crate::config::{EntityId, HmacSecret, X509Credential};
-use crate::constants::{Binding, CertUse, ParserType};
+use crate::constants::{Binding, ParserType};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::metadata::Metadata;
@@ -78,7 +78,6 @@ fn unsupported_binding(binding: Binding) -> SamlError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureCheck {
-    #[cfg(test)]
     Skip,
     VerifyIfPresent,
     Require,
@@ -200,7 +199,7 @@ impl<'a> FlowOptions<'a> {
             signature_check: message.signature_check,
             xml_signatures: setting.xml_signatures,
             from_issuer: peer.entity_id,
-            signing_certs: peer.metadata.x509_certificates(CertUse::Signing),
+            signing_certs: peer.metadata.signing_key_certificates(),
             hmac_secret: peer.hmac_secret,
             decrypt_key: None,
             decrypt_key_pass: None,
@@ -389,7 +388,7 @@ impl<'a> ReceivedMessage<'a> {
             Binding::Artifact | Binding::Soap => return Err(unsupported_binding(binding)),
         };
         xml_limits.check_input_bytes(bytes.len())?;
-        let xml = crate::xml::decode_utf8(bytes)?;
+        let xml = crate::xml::decode_received_bytes(bytes)?;
         Ok(Self {
             request,
             binding,
@@ -647,11 +646,6 @@ fn decrypt_assertion_elements(
     let key_pem = opts
         .decrypt_key
         .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
-    crate::encrypted_elements::require_one_assertion_unless_message_authenticated(
-        &prepared.saml_content,
-        prepared.authentication,
-        opts.xml_limits,
-    )?;
     let (saml_content, assertion) = crate::encrypted_elements::decrypt_verified_assertion_elements(
         &prepared.saml_content,
         prepared.assertion.as_deref(),
@@ -722,7 +716,6 @@ pub(crate) fn validate_received_message(
     }
 
     let verify_signature = match opts.signature_check {
-        #[cfg(test)]
         SignatureCheck::Skip => false,
         SignatureCheck::VerifyIfPresent => signature_is_present(binding, request, &document.root),
         SignatureCheck::Require => true,

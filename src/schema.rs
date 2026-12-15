@@ -7,6 +7,11 @@ use crate::SamlError;
 /// support the schemas for every input used by the configured role. It can run
 /// more than once per operation and must not rely on call counts.
 /// No callback is installed by default. Built-in protocol checks always run.
+///
+/// The document is the decoded characters, and its XML declaration still
+/// names the encoding the document arrived in, such as `UTF-16` for a UTF-16
+/// browser binding message. A callback that hands the string's bytes to an
+/// XML parser tells the parser that they are UTF-8.
 pub type SchemaValidator = fn(&str) -> Result<(), String>;
 
 pub(crate) fn validator_addresses_equal(

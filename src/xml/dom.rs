@@ -3,7 +3,7 @@ use crate::xml::name::is_ncname;
 use crate::xml::{is_xml_char, utf8_bom_len};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, Event};
-use quick_xml::name::{NamespaceError, NamespaceResolver, QName};
+use quick_xml::name::{NamespaceError, QName};
 use quick_xml::Reader;
 
 const DEFAULT_XML_MAX_BYTES: usize = 1024 * 1024;
@@ -21,6 +21,14 @@ const DEFAULT_XML_MAX_ELEMENT_TEXT_BYTES: usize = DEFAULT_XML_MAX_BYTES;
 #[non_exhaustive]
 pub struct XmlLimits {
     /// Maximum input bytes accepted before parsing.
+    ///
+    /// The same maximum bounds the decoded bytes of the namespace names that
+    /// a document writes with a character or entity reference, or that hold a
+    /// quotation mark. Such a name counts once for each element and attribute
+    /// name in its namespace, and, while it is the default namespace, once for
+    /// each element in its scope that declares a namespace. Exceeding it
+    /// returns
+    /// [`ResourceLimit::XmlDecodedNamespaceNameBytes`].
     ///
     /// Defaults to 1 MiB (1,048,576 bytes).
     pub max_bytes: usize,
@@ -40,11 +48,17 @@ pub struct XmlLimits {
     /// Maximum attributes on one element.
     ///
     /// The DOM parser and protocol-profile validation also use this number as
-    /// the maximum namespace bindings allowed in scope at once.
+    /// the maximum namespace declarations on one element and its ancestors.
+    /// A declaration of the `xml` prefix does not count.
     ///
     /// Defaults to 64.
     pub max_attributes_per_element: usize,
     /// Maximum decoded bytes for one attribute value.
+    ///
+    /// The DOM parser also uses this number as the maximum total bytes of the
+    /// prefixes and namespace names declared on one element and its
+    /// ancestors. Exceeding that total returns
+    /// [`ResourceLimit::XmlNamespaceNameBytesInScope`].
     ///
     /// Defaults to 16 KiB (16,384 bytes).
     pub max_attribute_value_bytes: usize,
@@ -131,30 +145,28 @@ impl Default for XmlLimits {
 }
 
 mod element;
+mod namespaces;
 
 pub(crate) use element::push_normalized_namespaces;
 use element::{Element, LocalAttribute};
 pub(crate) use element::{Node, QualifiedElement};
+use namespaces::{NamespaceName, Scopes};
 
 #[derive(Debug, Clone)]
 pub struct Document {
     pub root: Node,
 }
 
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "The shared parser also accepts projections that drop an attribute"
-)]
 fn local_attribute(
     name: QName<'_>,
-    namespace: Option<&str>,
+    namespace: Option<NamespaceName>,
     value: String,
-) -> Option<LocalAttribute> {
-    Some(LocalAttribute {
+) -> LocalAttribute {
+    LocalAttribute {
         name: name.local_name().into_inner().to_owned(),
         qualified: namespace.is_some() || name.prefix().is_some(),
         value,
-    })
+    }
 }
 
 fn checked_append_text(
@@ -290,7 +302,7 @@ pub(crate) fn parse_standalone_element(
         limits,
         ParseMode::StandaloneElement,
         |_, uri, _| {
-            namespace.get_or_insert_with(|| uri.unwrap_or_default().to_owned());
+            namespace.get_or_insert_with(|| uri.as_deref().unwrap_or_default().to_owned());
         },
         local_attribute,
     )?;
@@ -328,29 +340,28 @@ pub(crate) fn parse_all_roots(xml: &str, limits: XmlLimits) -> Result<Vec<Node>,
 pub(crate) fn parse_roots_with_element_names(
     xml: &str,
     limits: XmlLimits,
-    on_name: impl FnMut(usize, Option<&str>, &str),
+    mut on_name: impl FnMut(usize, Option<&str>, &str),
 ) -> Result<Vec<Node>, SamlError> {
-    parse_roots_inner(xml, limits, ParseMode::Roots, on_name, local_attribute)
+    parse_roots_inner(
+        xml,
+        limits,
+        ParseMode::Roots,
+        |start, namespace, name| on_name(start, namespace.as_deref(), name),
+        local_attribute,
+    )
 }
 
 pub(crate) fn parse_qualified_document(
     xml: &str,
     limits: XmlLimits,
 ) -> Result<QualifiedElement, SamlError> {
+    let no_namespace = NamespaceName::from("");
     single_root(parse_roots_inner(
         xml,
         limits,
         ParseMode::Document,
-        |_, ns, _| ns.unwrap_or_default().to_owned(),
-        |name, ns, value| {
-            (ns != Some(element::XMLNS_NAMESPACE)).then(|| {
-                (
-                    ns.map(str::to_owned),
-                    name.local_name().into_inner().to_owned(),
-                    value,
-                )
-            })
-        },
+        |_, namespace, _| namespace.unwrap_or_else(|| NamespaceName::clone(&no_namespace)),
+        |name, namespace, value| (namespace, name.local_name().into_inner().to_owned(), value),
     )?)
 }
 
@@ -358,15 +369,14 @@ fn parse_roots_inner<N, A>(
     xml: &str,
     limits: XmlLimits,
     mode: ParseMode,
-    mut element_namespace: impl FnMut(usize, Option<&str>, &str) -> N,
-    attribute: impl Fn(QName<'_>, Option<&str>, String) -> Option<A>,
+    mut element_namespace: impl FnMut(usize, Option<NamespaceName>, &str) -> N,
+    attribute: impl Fn(QName<'_>, Option<NamespaceName>, String) -> A,
 ) -> Result<Vec<Element<N, A>>, SamlError> {
     limits.check_input_bytes(xml.len())?;
     check_xml_chars(xml)?;
     let mut reader = Reader::from_str(xml);
     reader.config_mut().check_comments = true;
-    let mut resolver = NamespaceResolver::default();
-    resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
+    let mut scopes = Scopes::new(limits);
     let bom_len = utf8_bom_len(xml);
     let mut stack: Vec<Element<N, A>> = Vec::new();
     let mut roots = Vec::new();
@@ -382,7 +392,7 @@ fn parse_roots_inner<N, A>(
                 limits.check_depth(stack.len().saturating_add(1))?;
                 let node = element::read_element(
                     e,
-                    &mut resolver,
+                    &mut scopes,
                     limits,
                     mode,
                     before..after,
@@ -390,14 +400,14 @@ fn parse_roots_inner<N, A>(
                     &attribute,
                 )?;
                 if matches!(event, Event::Empty(_)) {
-                    resolver.pop();
+                    scopes.end();
                     push_child(&mut stack, &mut roots, node);
                 } else {
                     stack.push(node);
                 }
             }
             Event::End(_) => {
-                resolver.pop();
+                scopes.end();
                 if let Some(mut node) = stack.pop() {
                     node.end = after;
                     push_child(&mut stack, &mut roots, node);
@@ -452,10 +462,7 @@ fn parse_roots_inner<N, A>(
                     instruction.target()
                 )));
             }
-            Event::PI(instruction)
-                if matches!(mode, ParseMode::StandaloneElement)
-                    && !is_ncname(instruction.target()) =>
-            {
+            Event::PI(instruction) if !is_ncname(instruction.target()) => {
                 return Err(SamlError::xml(
                     "processing instruction target must be an XML NCName",
                 ));
@@ -528,13 +535,52 @@ mod tests {
     #[test]
     fn parses_root_and_attrs() -> Result<(), SamlError> {
         let doc = parse_document(
-            "<a:Root xmlns:a=\"urn:x\" id=\"1\"><b>hi</b></a:Root>",
+            "<a:Root xmlns:id=\"urn:declared\" xmlns:a=\"urn:x\" id=\"1\"><b>hi</b></a:Root>",
             XmlLimits::default(),
         )?;
         assert_eq!(doc.root.local_name, "Root");
+        let attributes: Vec<_> = doc
+            .root
+            .attrs
+            .iter()
+            .map(|attribute| (attribute.name.as_str(), attribute.value.as_str()))
+            .collect();
+        assert_eq!(attributes, [("id", "1")]);
         assert_eq!(doc.root.attr("id"), Some("1"));
         assert_eq!(doc.root.children.len(), 1);
         assert_eq!(doc.root.children[0].text, "hi");
+        Ok(())
+    }
+
+    #[test]
+    fn attr_reads_only_the_attribute_in_no_namespace() -> Result<(), SamlError> {
+        let cases = [
+            (
+                r#"<Root xmlns:x="urn:x" x:value="qualified" value="plain"/>"#,
+                Some("plain"),
+            ),
+            (
+                r#"<Root xmlns:x="urn:x" value="plain" x:value="qualified"/>"#,
+                Some("plain"),
+            ),
+            (r#"<Root xmlns:x="urn:x" x:value="qualified"/>"#, None),
+            (
+                r#"<Root xmlns:value="urn:declared" value="plain"/>"#,
+                Some("plain"),
+            ),
+            (r#"<Root xmlns:value="urn:declared"/>"#, None),
+            (r#"<Root xmlns="urn:default"/>"#, None),
+        ];
+        for (xml, value) in cases {
+            let root = parse_document(xml, XmlLimits::default())?.root;
+            assert_eq!(root.attr("value"), value, "{xml}");
+            assert_eq!(root.attr("xmlns"), None, "{xml}");
+        }
+        let fragment = parse_fragment_with_limits(
+            r#"<p:Root p:value="undeclared prefix"/>"#,
+            XmlLimits::default(),
+        )?;
+        assert_eq!(fragment.root.attr("value"), None);
         Ok(())
     }
 
@@ -574,6 +620,20 @@ mod tests {
                 "{xml:?}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn parse_normalizes_literal_whitespace_in_attribute_values_to_spaces() -> Result<(), SamlError>
+    {
+        let root = parse_document(
+            "<a v=\"x\ty\nz\rw\r\nv\" r=\"x&#9;y&#10;z&#13;&#10;w\"/>",
+            XmlLimits::default(),
+        )?
+        .root;
+
+        assert_eq!(root.attr("v"), Some("x y z w v"));
+        assert_eq!(root.attr("r"), Some("x\ty\nz\r\nw"));
         Ok(())
     }
 
@@ -667,6 +727,56 @@ mod tests {
         );
 
         assert!(matches!(result, Err(SamlError::Xml { .. })));
+    }
+
+    #[test]
+    fn processing_instruction_targets_are_ncnames_other_than_xml() -> Result<(), SamlError> {
+        let refused = [
+            "<?1target data?><Root/>",
+            "<?-target data?><Root/>",
+            "<?p:target data?><Root/>",
+            "<Root><?p:target data?></Root>",
+            "<Root/><?p:target?>",
+            "<?XML version=\"1.0\"?><Root/>",
+            "<Root><?Xml data?></Root>",
+            "<Root/><?xml version=\"1.0\"?>",
+            "<Root><?xml version=\"1.0\"?></Root>",
+        ];
+        for xml in refused {
+            for (mode, result) in [
+                (
+                    "document",
+                    parse_document(xml, XmlLimits::default()).map(drop),
+                ),
+                (
+                    "roots",
+                    parse_all_roots(xml, XmlLimits::default()).map(drop),
+                ),
+                (
+                    "fragment",
+                    parse_fragment_with_limits(xml, XmlLimits::default()).map(drop),
+                ),
+                (
+                    "standalone element",
+                    parse_standalone_element(xml, XmlLimits::default()).map(drop),
+                ),
+            ] {
+                assert!(
+                    matches!(result, Err(SamlError::Xml { .. })),
+                    "{mode} {xml:?}: {result:?}"
+                );
+            }
+        }
+        for xml in [
+            "<?target data?><Root/>",
+            "<Root><?xml-model href=\"model.rnc\"?><?_target?></Root>",
+        ] {
+            parse_document(xml, XmlLimits::default())?;
+            parse_all_roots(xml, XmlLimits::default())?;
+            parse_fragment_with_limits(xml, XmlLimits::default())?;
+            parse_standalone_element(xml, XmlLimits::default())?;
+        }
+        Ok(())
     }
 
     #[test]
@@ -802,8 +912,10 @@ mod tests {
             XmlLimits::default(),
         )?;
 
-        assert_eq!(document.root.attr("lang"), Some("en"));
+        assert_eq!(document.root.attrs.len(), 1);
+        assert_eq!(document.root.attr("lang"), None);
         assert_eq!(document.root.children[0].attrs.len(), 3);
+        assert_eq!(document.root.children[0].attr("value"), Some("3"));
         Ok(())
     }
 
@@ -818,7 +930,8 @@ mod tests {
             XmlLimits::default(),
         )?;
 
-        assert_eq!(document.root.attr("lang"), Some("en"));
+        assert_eq!(document.root.attrs.len(), 2);
+        assert_eq!(document.root.attr("lang"), None);
         Ok(())
     }
 

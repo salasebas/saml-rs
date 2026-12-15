@@ -149,7 +149,7 @@ fn generate_entity_descriptor(
     ]);
     let mut w = MetadataWriter::new();
     w.start("EntityDescriptor", &attributes);
-    write_entity_attributes(&mut w, entity_attributes);
+    write_entity_attributes(&mut w, entity_attributes)?;
     write_role(&mut w)?;
     write_description(&mut w, organization, contacts);
     w.end("EntityDescriptor");

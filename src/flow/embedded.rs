@@ -202,9 +202,18 @@ pub(super) fn verify_and_prepare(
     let response_signature_required = response_signature_is_required(response_signature, &xml)?;
     let key = encrypted_assertion_key(root, parser_type, opts);
     let verified = match (verification, key) {
-        (SignatureVerification::Absent | SignatureVerification::Unverified(_), Some(key))
-            if !response_signature_required =>
-        {
+        (SignatureVerification::Verified(verified), Some(key)) if verified.response_covered() => {
+            return prepare_verified_then_decrypted(
+                &xml,
+                &verified,
+                root,
+                key,
+                parser_type,
+                opts,
+                assertion_signature,
+            );
+        }
+        (_, Some(key)) if !response_signature_required => {
             return prepare_decrypted_then_verified(
                 &xml,
                 key,
@@ -218,23 +227,7 @@ pub(super) fn verify_and_prepare(
     if response_signature_required && !verified.response_covered() {
         return Err(SamlError::SignedReferenceMismatch);
     }
-    let Some(key) = key else {
-        return prepare_verified(xml, verified, parser_type, assertion_signature);
-    };
-    let signed_content = if verified.response_covered() {
-        xml.as_str()
-    } else {
-        verified.content()
-    };
-    prepare_verified_then_decrypted(
-        signed_content,
-        &verified,
-        root,
-        key,
-        parser_type,
-        opts,
-        assertion_signature,
-    )
+    prepare_verified(xml, verified, parser_type, assertion_signature)
 }
 
 fn prepare_decrypted_then_verified(
@@ -256,7 +249,7 @@ fn prepare_decrypted_then_verified(
 }
 
 fn prepare_verified_then_decrypted(
-    signed_content: &str,
+    xml: &str,
     verified: &VerifiedSignedContent,
     root: &Node,
     key: &str,
@@ -264,7 +257,7 @@ fn prepare_verified_then_decrypted(
     opts: &FlowOptions<'_>,
     assertion_signature: AssertionSignatureRequirement,
 ) -> Result<PreparedMessage, SamlError> {
-    let (content, assertions) = decrypt_assertions(signed_content, key, parser_type, opts)?;
+    let (content, assertions) = decrypt_assertions(xml, key, parser_type, opts)?;
     let assertion = first_login_assertion_xml(&content, opts.xml_limits)?;
     if root.child_named("Assertion").is_some() {
         meet_assertion_signature_requirement(assertion_signature, verified)?;

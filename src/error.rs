@@ -219,9 +219,18 @@ pub enum ResourceLimit {
     /// Attributes on one element,
     /// [`crate::XmlLimits::max_attributes_per_element`].
     XmlAttributesPerElement,
-    /// Namespace bindings in scope at once. The maximum is
+    /// Namespace declarations other than `xmlns:xml` on one element and its
+    /// ancestors. The maximum is
     /// [`crate::XmlLimits::max_attributes_per_element`].
     XmlNamespaceBindings,
+    /// Bytes of the prefixes and namespace names declared on one element and
+    /// its ancestors. The maximum is
+    /// [`crate::XmlLimits::max_attribute_value_bytes`].
+    XmlNamespaceNameBytesInScope,
+    /// Decoded bytes of the namespace names that a document writes with a
+    /// reference or that hold a quotation mark, counted as
+    /// [`crate::XmlLimits::max_bytes`] describes. The maximum is that limit.
+    XmlDecodedNamespaceNameBytes,
     /// Decoded bytes of one attribute value,
     /// [`crate::XmlLimits::max_attribute_value_bytes`].
     XmlAttributeValueBytes,
@@ -242,6 +251,9 @@ pub enum ResourceLimit {
     /// Bytes of a received `RelayState`,
     /// [`crate::MAX_RECEIVED_RELAY_STATE_BYTES`].
     RelayStateBytes,
+    /// Certificates in one `ds:X509Data` of a metadata `KeyDescriptor`. The
+    /// maximum is 8.
+    X509DataCertificates,
 }
 
 impl fmt::Display for ResourceLimit {
@@ -252,12 +264,15 @@ impl fmt::Display for ResourceLimit {
             Self::XmlElements => f.write_str("XML elements"),
             Self::XmlAttributesPerElement => f.write_str("XML attributes per element"),
             Self::XmlNamespaceBindings => f.write_str("XML namespace bindings in scope"),
+            Self::XmlNamespaceNameBytesInScope => f.write_str("XML namespace name bytes in scope"),
+            Self::XmlDecodedNamespaceNameBytes => f.write_str("XML decoded namespace name bytes"),
             Self::XmlAttributeValueBytes => f.write_str("XML attribute value bytes"),
             Self::XmlElementTextBytes => f.write_str("XML text bytes per element"),
             Self::Base64DecodedBytes => f.write_str("base64-decoded bytes"),
             Self::InflatedBytes => f.write_str("inflated bytes"),
             Self::DecryptionWork => f.write_str("decryption work units"),
             Self::RelayStateBytes => f.write_str("received RelayState bytes"),
+            Self::X509DataCertificates => f.write_str("certificates per metadata X509Data"),
         }
     }
 }
@@ -667,8 +682,15 @@ pub enum SamlError {
         /// Stable reference-resolution reason for callers and logs.
         reason: ReferenceResolutionReason,
     },
-    /// Verified signed reference does not cover the consumed payload.
-    #[error("signed reference does not cover consumed payload")]
+    /// A signature does not have the shape of a SAML signature, or its
+    /// verified reference does not cover the consumed payload.
+    ///
+    /// The shape is one `Reference` to the element that holds the signature,
+    /// the enveloped-signature transform with at most one canonicalization
+    /// transform after it, no `ds:Object`, no repeated child that the
+    /// XML-DSig schema allows once, and no comment in a `SignedInfo`
+    /// canonicalized with comments.
+    #[error("signature reference does not have the accepted shape or does not cover the consumed payload")]
     SignedReferenceMismatch,
     /// Assertion-signature policy requires direct coverage of the consumed assertion.
     #[error("consumed assertion is not directly covered by a trusted XML signature")]
@@ -683,10 +705,15 @@ pub enum SamlError {
         element: &'static str,
     },
 
-    /// A signature that authenticates the message selected an algorithm
-    /// outside the configured [`crate::XmlSignatureProfile`], or a received
-    /// signature that did not verify uses a `SignatureMethod`, `DigestMethod`,
-    /// or `SigAlg` that the crypto provider does not implement.
+    /// A signature selected an algorithm outside the configured
+    /// [`crate::XmlSignatureProfile`], or a received signature that did not
+    /// verify uses a `SignatureMethod`, `DigestMethod`, or `SigAlg` that the
+    /// crypto provider does not implement.
+    ///
+    /// A reference transform is checked on every signature in the message
+    /// before any signature is verified. The signature, digest, and
+    /// canonicalization methods are checked on a signature that
+    /// authenticates the message.
     #[error("signature algorithm is not allowed")]
     AlgorithmUnsupported,
 

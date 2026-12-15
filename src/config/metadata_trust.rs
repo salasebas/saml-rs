@@ -51,7 +51,9 @@ pub enum MetadataTrustPolicy<'a> {
     /// Require a valid metadata signature from one of the pinned certificates.
     ///
     /// The signature must be an enveloped `#id` signature over the metadata
-    /// root, and the only `ds:Signature` in the document. An element named
+    /// root, and the only `ds:Signature` in the document. Its reference takes
+    /// the enveloped-signature transform followed by at most one exclusive
+    /// canonicalization transform, with or without comments. An element named
     /// `Signature` or `Object` in another namespace, such as extension
     /// content, is not an XML signature element. Metadata without a signature
     /// is rejected with [`SamlError::SignatureMissing`], and a signature that
@@ -80,7 +82,8 @@ pub enum MetadataTrustPolicy<'a> {
         trusted_certificates: &'a [CertificatePem],
     },
     /// Require a pinned metadata signature and also accept inclusive
-    /// Canonical XML 1.0 and 1.1 reference transforms, with or without comments.
+    /// Canonical XML 1.0 or 1.1, with or without comments, as the
+    /// canonicalization transform.
     ///
     /// The identifier, single `#id` reference, algorithm, and key-size checks
     /// of [`Self::RequireSignature`] stay on. See

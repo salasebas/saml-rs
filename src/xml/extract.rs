@@ -1,15 +1,12 @@
 use super::dom::{self, Node, XmlLimits};
 use crate::error::SamlError;
-use crate::util::{camel_case, zip_object, Value};
+use crate::util::{camel_case, Value};
 
 #[derive(Debug, Clone)]
 pub struct ExtractorField {
     pub key: String,
     local_path: Vec<String>,
     pub attributes: Vec<String>,
-    unqualified_attributes: bool,
-    pub index: Option<Vec<String>>,
-    pub attribute_path: Option<Vec<String>>,
     pub context: bool,
     pub shortcut: Option<String>,
 }
@@ -24,9 +21,6 @@ impl ExtractorField {
             key: key.to_string(),
             local_path: to_vec(path),
             attributes: Vec::new(),
-            unqualified_attributes: false,
-            index: None,
-            attribute_path: None,
             context: false,
             shortcut: None,
         }
@@ -37,32 +31,8 @@ impl ExtractorField {
         self
     }
 
-    pub(crate) fn unqualified_attributes(mut self) -> Self {
-        self.unqualified_attributes = true;
-        self
-    }
-
-    fn attribute<'a>(&self, node: &'a Node, name: &str) -> Option<&'a str> {
-        if self.unqualified_attributes {
-            node.unqualified_attr(name)
-        } else {
-            node.attr(name)
-        }
-    }
-
     pub fn capture_source(mut self) -> Self {
         self.context = true;
-        self
-    }
-
-    pub fn aggregate(mut self, index: &[&str], attribute_path: &[&str]) -> Self {
-        self.index = Some(to_vec(index));
-        self.attribute_path = Some(to_vec(attribute_path));
-        self
-    }
-
-    pub fn child_texts(mut self, path: &[&str]) -> Self {
-        self.attribute_path = Some(to_vec(path));
         self
     }
 
@@ -72,18 +42,11 @@ impl ExtractorField {
     }
 }
 
-fn seg_matches(local: &str, seg: &str) -> bool {
-    match seg.strip_prefix('~') {
-        Some(sub) => local.contains(sub),
-        None => local == seg,
-    }
-}
-
 fn select_path<'a>(root: &'a Node, path: &[String]) -> Vec<&'a Node> {
     let Some((first, rest)) = path.split_first() else {
         return Vec::new();
     };
-    if !seg_matches(&root.local_name, first) {
+    if root.local_name != *first {
         return Vec::new();
     }
     let mut current = vec![root];
@@ -91,19 +54,7 @@ fn select_path<'a>(root: &'a Node, path: &[String]) -> Vec<&'a Node> {
         current = current
             .iter()
             .flat_map(|n| n.children.iter())
-            .filter(|c| seg_matches(&c.local_name, seg))
-            .collect();
-    }
-    current
-}
-
-fn descend<'a>(node: &'a Node, names: &[String]) -> Vec<&'a Node> {
-    let mut current = vec![node];
-    for name in names {
-        current = current
-            .iter()
-            .flat_map(|n| n.children.iter())
-            .filter(|c| seg_matches(&c.local_name, name))
+            .filter(|c| c.local_name == *seg)
             .collect();
     }
     current
@@ -117,44 +68,8 @@ fn one_or_array(mut values: Vec<Value>) -> Value {
     }
 }
 
-fn aggregate(
-    nodes: &[&Node],
-    index: &[String],
-    attribute_path: &[String],
-    field: &ExtractorField,
-) -> Value {
-    let key_attr = index.first().map(String::as_str).unwrap_or_default();
-    let mut keys: Vec<String> = Vec::new();
-    let mut values: Vec<Value> = Vec::new();
-    for node in nodes {
-        keys.push(
-            field
-                .attribute(node, key_attr)
-                .unwrap_or_default()
-                .to_string(),
-        );
-        let targets = descend(node, attribute_path);
-        let vals: Vec<Value> = if field.attributes.is_empty() {
-            targets.iter().map(|t| Value::Str(t.text.clone())).collect()
-        } else {
-            let attr = &field.attributes[0];
-            targets
-                .iter()
-                .filter_map(|target| field.attribute(target, attr))
-                .map(|v| Value::Str(v.to_string()))
-                .collect()
-        };
-        values.push(one_or_array(vals));
-    }
-    zip_object(&keys, values, false)
-}
-
 fn extract_field(src: &str, root: &Node, field: &ExtractorField) -> Value {
     let nodes = select_path(root, &field.local_path);
-
-    if let (Some(index), Some(attribute_path)) = (&field.index, &field.attribute_path) {
-        return aggregate(&nodes, index, attribute_path, field);
-    }
 
     if field.context {
         return match nodes.len() {
@@ -173,24 +88,14 @@ fn extract_field(src: &str, root: &Node, field: &ExtractorField) -> Value {
         let objs: Vec<Value> = nodes
             .iter()
             .map(|n| {
-                let mut entries: Vec<(String, Value)> = field
+                let entries: Vec<(String, Value)> = field
                     .attributes
                     .iter()
                     .filter_map(|a| {
-                        field
-                            .attribute(n, a)
+                        n.attr(a)
                             .map(|v| (camel_case(a), Value::Str(v.to_string())))
                     })
                     .collect();
-                if let Some(path) = &field.attribute_path {
-                    if let Some(last) = path.last() {
-                        let texts = descend(n, path)
-                            .iter()
-                            .map(|t| Value::Str(t.text.clone()))
-                            .collect();
-                        entries.push((camel_case(last), Value::Array(texts)));
-                    }
-                }
                 Value::Object(entries)
             })
             .collect();
@@ -199,7 +104,7 @@ fn extract_field(src: &str, root: &Node, field: &ExtractorField) -> Value {
 
     if field.attributes.len() == 1 {
         let attr = &field.attributes[0];
-        return match nodes.iter().find_map(|n| field.attribute(n, attr)) {
+        return match nodes.iter().find_map(|n| n.attr(attr)) {
             Some(v) => Value::Str(v.to_string()),
             None => Value::Null,
         };
@@ -258,7 +163,6 @@ mod tests {
     use crate::xml::fields;
 
     const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
-    const SPMETA: &str = include_str!("../../tests/fixtures/misc/spmeta.xml");
 
     fn assertion_of(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
         let field = ExtractorField::new("a", &["Response", "Assertion"]).capture_source();
@@ -370,59 +274,6 @@ mod tests {
     }
 
     #[test]
-    fn attribute_aggregation_and_wildcard() -> Result<(), Box<dyn std::error::Error>> {
-        let attrs = extract(
-            RESPONSE,
-            &[ExtractorField::new(
-                "attributes",
-                &["Response", "Assertion", "AttributeStatement", "Attribute"],
-            )
-            .aggregate(&["Name"], &["AttributeValue"])],
-        )?;
-        assert_eq!(attrs.get_str("attributes.uid"), Some("test"));
-        assert_eq!(attrs.get_str("attributes.mail"), Some("test@example.com"));
-        assert_eq!(
-            attrs
-                .get("attributes.eduPersonAffiliation")
-                .and_then(Value::as_array)
-                .map(<[_]>::len),
-            Some(2)
-        );
-
-        let cert = extract(
-            SPMETA,
-            &[ExtractorField::new(
-                "certificate",
-                &["EntityDescriptor", "~SSODescriptor", "KeyDescriptor"],
-            )
-            .aggregate(&["use"], &["KeyInfo", "X509Data", "X509Certificate"])],
-        )?;
-        assert!(cert.get_str("certificate.signing").is_some());
-        assert!(cert.get_str("certificate.encryption").is_some());
-
-        let sso = extract(
-            SPMETA,
-            &[ExtractorField::new(
-                "singleSignOnService",
-                &[
-                    "EntityDescriptor",
-                    "~SSODescriptor",
-                    "AssertionConsumerService",
-                ],
-            )
-            .aggregate(&["Binding"], &[])
-            .attrs(&["Location"])],
-        )?;
-        assert_eq!(
-            sso.get("singleSignOnService")
-                .and_then(|m| m.get_key("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"))
-                .and_then(Value::as_str),
-            Some("https://sp.example.org/sp/sso")
-        );
-        Ok(())
-    }
-
-    #[test]
     fn login_response_field_set() -> Result<(), Box<dyn std::error::Error>> {
         let assertion = assertion_of(RESPONSE)?;
         let result = extract(RESPONSE, &fields::login_response_fields(&assertion))?;
@@ -433,41 +284,6 @@ mod tests {
         assert_eq!(
             result.get_str("issuer"),
             Some("https://idp.example.com/metadata")
-        );
-        assert_eq!(result.get_str("attributes.uid"), Some("test"));
-        let name_formats: Vec<_> = result
-            .get("attributeNameFormats")
-            .and_then(Value::as_array)
-            .unwrap_or(&[])
-            .iter()
-            .map(|attribute| {
-                (
-                    attribute.get_str("name"),
-                    attribute.get_str("nameFormat"),
-                    attribute.get("attributeValue"),
-                )
-            })
-            .collect();
-        let basic = Some("urn:oasis:names:tc:SAML:2.0:attrname-format:basic");
-        let texts = |texts: &[&str]| {
-            Value::Array(
-                texts
-                    .iter()
-                    .map(|text| Value::Str(text.to_string()))
-                    .collect(),
-            )
-        };
-        assert_eq!(
-            name_formats,
-            [
-                (Some("uid"), basic, Some(&texts(&["test"]))),
-                (Some("mail"), basic, Some(&texts(&["test@example.com"]))),
-                (
-                    Some("eduPersonAffiliation"),
-                    basic,
-                    Some(&texts(&["users", "examplerole1"]))
-                ),
-            ]
         );
         assert_eq!(
             result.get_str("response.inResponseTo"),

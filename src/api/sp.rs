@@ -220,7 +220,10 @@ impl ServiceProvider {
     /// because required metadata, signing keys, or supported bindings are unavailable.
     /// Returns [`SamlError::SignedContentOnRedirect`] for
     /// [`StartSso::redirect`] when a [`StartSso::extension`] element holds an
-    /// XML signature.
+    /// XML signature. Returns [`SamlError::Invalid`] for a request signed on
+    /// HTTP-POST with exclusive canonicalization, the default reference
+    /// transform, when an `xsi:type` prefix in a [`StartSso::extension`]
+    /// element holds U+1680 OGHAM SPACE MARK.
     ///
     /// # Examples
     ///
@@ -323,6 +326,12 @@ impl ServiceProvider {
     ///
     /// The service provider verifies every signature on the response and its
     /// assertions, including any embedded signatures on HTTP-POST-SimpleSign.
+    /// With a decryption credential, it decrypts each `EncryptedAssertion`
+    /// and checks the decrypted assertion as a plaintext one, so an unsigned
+    /// response needs a signature on each assertion, inside its encryption
+    /// for an encrypted one. Without a decryption credential, it neither
+    /// decrypts nor uses an `EncryptedAssertion`, and the session and the
+    /// assertion checks below use only the plaintext assertions.
     ///
     /// The session reads the assertion that [`SsoSession`] describes. Its
     /// bearer confirmation, audience, conditions, and session expiry decide
@@ -361,8 +370,11 @@ impl ServiceProvider {
     /// artifact or another identity provider; when XML, signature, certificate
     /// trust, audience, condition, or time validation fails; when no bearer
     /// assertion has an `AuthnStatement` ([`SamlError::ProtocolProfile`]); when the
-    /// assertions do not share one issuer, or repeat an `ID`
-    /// ([`SamlError::PotentialWrappingAttack`]); or when replay
+    /// assertions do not share one issuer, or repeat an `ID`, or when an
+    /// unsigned response carries several assertions, a decrypted one
+    /// included, and at least one of them is covered by a verified signature
+    /// while another is not ([`SamlError::PotentialWrappingAttack`]); or when
+    /// replay
     /// validation fails. When `pending` carries
     /// [`PendingAuthnRequest::required_authn_context`], returns
     /// [`SamlError::AuthnContextMismatch`] unless a validated `AuthnStatement`
@@ -380,13 +392,15 @@ impl ServiceProvider {
     /// Returns [`SamlError::RecipientEndpointNotPublished`] when the supplied
     /// recipient endpoint is not an assertion consumer published for the
     /// pending request's binding.
-    /// An `Attribute` without an unqualified `Name` returns
-    /// [`SamlError::ProtocolProfile`]. A consumed assertion whose `Subject`
-    /// names the principal with a `BaseID`, or with an `EncryptedID` that was
-    /// not decrypted because no decryption key is configured, returns
-    /// [`SamlError::Unsupported`]. So does a consumed assertion with an
-    /// `EncryptedAttribute` in an `AttributeStatement` when no decryption key
-    /// is configured. A `Subject` without a `NameID` that has a
+    /// An `Attribute` without an unqualified `Name`, and an `AttributeValue`
+    /// whose `xsi:nil` is not an `xs:boolean` or is true on an element with
+    /// content, return [`SamlError::ProtocolProfile`]. A consumed assertion
+    /// whose `Subject` names the principal with a `BaseID`, or with an
+    /// `EncryptedID` that was not decrypted because no decryption key is
+    /// configured, returns [`SamlError::Unsupported`]. So does a consumed
+    /// assertion with an `EncryptedAttribute` in an `AttributeStatement` when
+    /// no decryption key is configured. A `Subject` without a `NameID` that
+    /// has a
     /// child other than `SubjectConfirmation`, `BaseID`, or `EncryptedID`
     /// returns [`SamlError::ProtocolProfile`]. The `Conditions` time window returns
     /// [`SamlError::TimeWindowInvalid`] when both bounds are present and
@@ -486,8 +500,10 @@ impl ServiceProvider {
     /// verification fails, destination, recipient, audience, condition, or
     /// time validation fails, no bearer assertion has an `AuthnStatement`
     /// ([`SamlError::ProtocolProfile`]),
-    /// the assertions do not share one issuer or repeat an
-    /// `ID` ([`SamlError::PotentialWrappingAttack`]), or replay
+    /// the assertions do not share one issuer or repeat an `ID`, or an
+    /// unsigned response carries several assertions and at least one of them
+    /// is covered by a verified signature while another is not
+    /// ([`SamlError::PotentialWrappingAttack`]), or replay
     /// validation fails. After response parsing and verification, HTTP-POST,
     /// or HTTP-POST-SimpleSign without a `Signature` field, returns
     /// [`SamlError::ReplayCacheRequired`] if the cache is absent. Returns
@@ -505,9 +521,9 @@ impl ServiceProvider {
     /// Returns [`SamlError::RecipientEndpointNotPublished`] when
     /// the supplied recipient endpoint is not an assertion consumer published
     /// for the incoming binding. An `Attribute` without an unqualified `Name`
-    /// returns [`SamlError::ProtocolProfile`]. The assertion `Subject`,
-    /// `EncryptedAttribute`, and time window rules are the same as for
-    /// [`Self::finish_sso`].
+    /// returns [`SamlError::ProtocolProfile`]. The attribute value,
+    /// `EncryptedAttribute`, assertion `Subject`, and time window rules are the
+    /// same as for [`Self::finish_sso`].
     pub fn accept_unsolicited_sso(
         &self,
         idp: &IdpDescriptor,

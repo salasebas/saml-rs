@@ -93,6 +93,29 @@ pub enum ResponseSignaturePolicy {
 /// profile. An HTTP-POST-SimpleSign detached signature, when present, must
 /// also verify.
 ///
+/// Under every profile, the verifier checks each signature it verifies
+/// before it resolves a reference or verifies a signature value: every
+/// `ds:Signature` in a received SAML message, wherever it sits, the body
+/// message's own signature over SOAP, and the root signature of signed
+/// metadata. The signature must have one `Reference` whose `URI` is `#`
+/// followed by an ID, the enveloped-signature transform followed by at most one
+/// canonicalization transform that the profile allows, no `ds:Object`, no
+/// second `SignedInfo`, `SignatureValue`, `KeyInfo`, method, `Transforms`, or
+/// `DigestValue`, and no comment in a `SignedInfo` canonicalized with
+/// comments. A signature that authenticates the message must also reference
+/// the element that contains it.
+///
+/// In the service provider and identity provider receive operations, another
+/// transform is rejected with
+/// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported),
+/// an empty, bare `#`, or XPointer `URI`, and a `URI` outside the document,
+/// with [`SamlError::ReferenceResolution`](crate::SamlError::ReferenceResolution),
+/// and any other shape with
+/// [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+/// SOAP body signatures and signed metadata compare the reference `URI` with
+/// the message or metadata `ID` first, and reject a mismatch with
+/// [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+///
 /// [`SpValidationPolicy::default`] and [`IdpValidationPolicy::default`]
 /// select [`Self::ExcludeWeakAlgorithms`]. [`Self::StrictRsaSha2`] is
 /// library hardening. Selecting it does not require a signature directly on the
@@ -110,29 +133,28 @@ pub enum ResponseSignaturePolicy {
 pub enum XmlSignatureProfile {
     /// Require RSA-SHA256/384/512.
     ///
-    /// An embedded signature must also have one local `#id` reference, a
-    /// SHA-256/384/512 digest, and exclusive canonicalization with or without
-    /// comments. Each transform element, when present, must belong to the
-    /// XML-DSig namespace and use enveloped-signature or exclusive
-    /// canonicalization with or without comments.
+    /// An embedded signature must also have a SHA-256/384/512 digest and
+    /// exclusive canonicalization, with or without comments, in `SignedInfo`
+    /// and as its canonicalization transform.
     ///
-    /// The verifier rejects RSA keys shorter than 2048 bits and a
-    /// `ds:Object` in a signature that authenticates the message.
+    /// The verifier rejects RSA keys shorter than 2048 bits.
     StrictRsaSha2,
     /// Accept every algorithm the selected cryptographic provider supports,
     /// except MD5 and RIPEMD-160 signatures and digests and RSA keys shorter
     /// than 2048 bits.
     ///
-    /// A signature method or digest outside the profile is rejected with
-    /// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported). A shorter RSA certificate is not
-    /// used to verify, and a message only it could verify is rejected.
-    ///
-    /// A signature that authenticates the accepted message and contains a
-    /// `ds:Object` is rejected with [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+    /// The canonicalization transform may be exclusive or inclusive Canonical
+    /// XML 1.0 or 1.1, with or without comments. A signature method or digest
+    /// outside the profile is rejected with
+    /// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported).
+    /// A shorter RSA certificate is not used to verify, and a message only it
+    /// could verify is rejected.
     ExcludeWeakAlgorithms,
-    /// Accept every algorithm, RSA key size, and same-document reference shape
-    /// supported by the selected cryptographic provider, and a `ds:Object` in
-    /// the signature. A `ds:Object` can carry unsigned data.
+    /// Accept every algorithm and RSA key size supported by the selected
+    /// cryptographic provider.
+    ///
+    /// The canonicalization transforms and the signature shape are those of
+    /// [`Self::ExcludeWeakAlgorithms`].
     ///
     /// Only RustCrypto with `crypto-legacy-algorithms` verifies with an RSA
     /// key shorter than 2048 bits, down to 1024 bits. On other builds, such a
@@ -655,14 +677,21 @@ pub struct AlgorithmPolicy {
     /// exclusive canonicalization, and an empty list selects it. A peer may
     /// reject a signature with any other transform, and Canonical XML puts
     /// the namespace declarations of the signed element's ancestors into the
-    /// digest.
+    /// digest. A saml-rs verifier accepts only the enveloped-signature
+    /// transform followed by at most one canonicalization transform.
     ///
     /// A list that is not empty must start with the enveloped-signature
     /// transform, as [`TransformAlgorithm::EnvelopedSignature`] or a
     /// [`TransformAlgorithm::Custom`] with its URI, and the config builders
-    /// reject another list. The signer writes no transform parameters, so
-    /// without that transform the signature digests its own value and no
-    /// peer can verify it.
+    /// reject another list. Without that transform the signature digests its
+    /// own value and no peer can verify it.
+    ///
+    /// When the signed element has `xsi:type` values, each exclusive
+    /// canonicalization transform carries an `ec:InclusiveNamespaces`
+    /// `PrefixList` that names their prefixes, and `#default` for an
+    /// unprefixed value, so the signature covers the namespace declarations
+    /// those types resolve with. That list is the only transform parameter
+    /// the signer writes.
     ///
     /// They apply to responses from `respond_sso` and `initiate_sso`, to an
     /// `AuthnRequest` with an XML signature, and to logout messages signed on

@@ -12,14 +12,15 @@ use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
 use saml_rs::error::SubjectConfirmationReason;
 use saml_rs::{
     AcsEndpoint, AlgorithmPolicy, ArtifactDelivery, ArtifactRelease, ArtifactResolutionService,
-    ArtifactWithheld, AuthnRequest, DeliveredArtifact, EndpointUrl, EntityId, FormField,
-    IdentityProvider, IdpConfig, IdpConfigBuilder, IdpDescriptor, Inbound, IssuedArtifacts,
-    MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, NameIdFormat, Outbound,
-    PartyAuthentication, PendingAuthnRequest, Received, RelayState, ReplayPolicy,
-    ResolvedProtocolMessage, RespondSso, SamlError, SamlValidationContext, ServiceProvider,
-    SoapChannel, SoapResponse, SpConfig, SpConfigBuilder, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, SsoResponse, SsoResponseBinding, SsoSession, StartSso, Status, StatusMessage,
-    SubordinateStatusCode, TransformAlgorithm, MAX_RECEIVED_RELAY_STATE_BYTES,
+    ArtifactWithheld, Attribute, AttributeValue, Attributes, AuthnRequest, DeliveredArtifact,
+    EndpointUrl, EntityId, FormField, IdentityProvider, IdpConfig, IdpConfigBuilder, IdpDescriptor,
+    Inbound, IssuedArtifacts, MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy,
+    NameId, NameIdFormat, Outbound, PartyAuthentication, PendingAuthnRequest, Received, RelayState,
+    ReplayPolicy, ResolvedProtocolMessage, RespondSso, SamlError, SamlValidationContext,
+    ServiceProvider, SoapChannel, SoapResponse, SpConfig, SpConfigBuilder, SpDescriptor,
+    SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponse, SsoResponseBinding, SsoSession, StartSso,
+    Status, StatusMessage, SubordinateStatusCode, TransformAlgorithm,
+    MAX_RECEIVED_RELAY_STATE_BYTES,
 };
 #[cfg(not(feature = "crypto-fips"))]
 use saml_rs::{
@@ -30,6 +31,8 @@ use url::Url;
 
 mod elliptic_curve;
 mod soap_signatures;
+#[cfg(not(feature = "crypto-fips"))]
+mod unsigned_responses;
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
 const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
@@ -200,7 +203,9 @@ fn a_response_delivered_as_an_artifact_establishes_the_session(
     let response = parties.idp.respond_sso_artifact(
         &parties.sp_metadata,
         &request,
-        SsoAssertion::new(principal(), SystemTime::now()),
+        SsoAssertion::new(principal(), SystemTime::now()).attributes(Attributes::new([
+            Attribute::new("mail", [AttributeValue::new(USER)]),
+        ])),
         RespondSso::artifact(ArtifactDelivery::redirect(0)),
         &mut issued,
     )?;
@@ -224,6 +229,10 @@ fn a_response_delivered_as_an_artifact_establishes_the_session(
     let session = follow_redirect_and_finish(&parties, &pending, &response, &mut issued)?;
     assert_eq!(session.name_id().ok_or("missing NameID")?.value(), USER);
     assert_eq!(session.issuer().as_str(), IDP_ENTITY_ID);
+    assert_eq!(
+        session.attributes().first_value("mail"),
+        Some(&AttributeValue::new(USER))
+    );
     Ok(())
 }
 

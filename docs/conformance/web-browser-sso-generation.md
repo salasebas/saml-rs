@@ -445,11 +445,14 @@ Code: `src/crypto/enc/encrypt.rs`, `src/crypto/enc.rs`, `src/crypto/keys.rs`, `s
 | --- | --- | --- | --- |
 | Encrypt for the first service provider encryption key the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses, such as an EC key or an RSA key too small for the key transport | E68 lets the encrypting party use any published key, and OpenSAML 5.2.0 also skips a credential without a usable key transport. | Metadata §2.4.1.1, E62, E68 | Always |
 | Take the keys of the SP role whose `AssertionConsumerService` receives the response. When the request names only its location, and several roles publish that location and binding, take the first such role in document order | E68 scopes keys to one role, and roles that publish one location and binding name one recipient, so document order picks one role's keys without mixing roles. | Metadata §2.4.1.1, E62, E68 | Always |
-| Read one key from each `ds:X509Data` of a `KeyDescriptor` whose `use` is `encryption` or absent, in document order. Its sole certificate is the entity certificate, whatever else the `KeyInfo` declares. Among several certificates, the entity certificate is the first one that issued none of the others. If each issued another, it is the first certificate. When the crypto provider refuses a certificate signature, such as SHA-1, its signer does not count as having issued that certificate | XML Signature allows the certificates of an `X509Data` in any order, and OpenSAML 5.2.0 [`InlineX509DataProvider`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.0/opensaml-xmlsec-impl/src/main/java/org/opensaml/xmlsec/keyinfo/impl/provider/InlineX509DataProvider.java) also reads one credential per `X509Data`, takes a sole certificate as the entity certificate, and falls back to the first certificate. | XML Signature §4.4, §4.4.4, Metadata §2.4.1.1 | Always |
 | Look up that certificate only when the response has an element to encrypt | A response without such an element uses no encryption key. | Core §2.7.3.2, E68 | Always |
 | Encrypt the inclusive canonical form of the `NameID` or `Attribute` | That form declares every namespace in scope. | Core §6.1 | Always |
 | Encrypt each content key for one recipient, and write no `Recipient` on its `EncryptedKey` | The message has one receiving entity, Core §2.2.4, §2.3.4, and §2.7.3.2 recommend `Recipient` for an `EncryptedKey` beside `EncryptedData`, and with one embedded key a decrypter has no key to choose between. | Core §2.2.4, §2.3.4, §2.7.3.2, E43 | Always |
 | Encrypt the `NameID` or `Attribute` before the assertion or response is signed | The signature then covers the ciphertext, and E43 and E93 replace the original Core §6.2 ordering rule. | Core §6.2, E43, E93 | Always |
+
+The encryption keys are those that the
+[metadata consumer reads](metadata-and-replay.md#metadata-consumer-keys), one
+from each `ds:X509Data` of the role, in document order.
 
 The identity provider encrypts with the configured `AlgorithmPolicy`
 algorithms and reads no `md:EncryptionMethod` of a `KeyDescriptor`

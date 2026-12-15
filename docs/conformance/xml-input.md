@@ -5,44 +5,69 @@ provider and on every binding, parses received XML under the `XmlLimits` in
 its provider's `XmlPolicy::limits`. `MetadataAggregate::from_xml` takes its
 `XmlLimits` as an argument.
 
-Normative text is XML 1.0 (Fifth Edition) §2.8 and §5.1, which make a
-malformed XML declaration a fatal error, and §4.3.3, which defines the
-character encodings an XML processor reads. Namespaces in XML 1.0 (Third
-Edition) §7 and §8 make a processor report an element or attribute name that
-is not a `QName`. §2.11 makes a processor pass each line end as a line feed,
-and §3.3.3 makes it read literal whitespace in an attribute value as a space.
-XML 1.0 sets no resource limits, so each limit is library policy.
+Normative text is XML 1.0 (Fifth Edition) §2.6, §2.8, and §5.1, which make
+a malformed processing instruction or XML declaration a fatal error, and
+§4.3.3, which defines the character encodings an XML processor reads. Its
+§2.11 turns each line break into a line feed before parsing. Its §3.3.3
+turns a tab, line feed, or carriage return in an attribute value into a
+space, and keeps the character that a character reference names.
+Canonical XML 1.0 §2.1 asks the processor that reads a signed document for
+UTF-8 and UTF-16.
+Namespaces in XML 1.0 (Third Edition) §7 and §8 make a processor report an
+element or attribute name that is not a `QName`, and a processing
+instruction target with a colon. Its §2.3 compares namespace names after
+normalizing the declaration value, its §3 makes `xmlns` and `xmlns:` names
+namespace declarations, and its §6.2 puts an unprefixed attribute in no
+namespace. XML 1.0 sets no resource limits, so each limit is library policy.
 
 ## Support
 
 | Feature | Section | XML processor |
 | --- | --- | --- |
 | Report an XML declaration that does not match `XMLDecl` as a fatal error | XML 1.0 §2.8, §5.1 | Supported |
+| Report a processing instruction whose target does not match `PITarget` or contains a colon | XML 1.0 §2.6, §5.1, Namespaces in XML 1.0 §7 | Supported |
 | Report an element or attribute name that does not match `QName` | XML 1.0 §2.3, Namespaces in XML 1.0 §7, §8 | Supported |
+| Compare namespace names after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | Supported |
+| Identify an attribute by its namespace and local name, apart from namespace declarations | Namespaces in XML 1.0 §3, §6.2, XML Information Set §2.2 | Supported |
 | Read a literal CRLF or CR as one line feed | XML 1.0 §2.11 | Supported |
 | Read a literal tab, line feed, or carriage return in an attribute value as a space | XML 1.0 §3.3.3 | Supported |
 | Read an entity encoded in UTF-8, with or without a byte order mark | XML 1.0 §4.3.3 | Supported |
-| Read an entity encoded in UTF-16 | XML 1.0 §4.3.3 | Not supported |
+| Read an entity encoded in UTF-16, which starts with a byte order mark | XML 1.0 §4.3.3 | Supported |
+| Read an entity encoded in ISO-8859-1 or US-ASCII that its `encoding` declaration names | XML 1.0 §4.3.3 | Supported |
 | Read an entity in another encoding that its `encoding` declaration names | XML 1.0 §4.3.3 | Not supported |
-| Report an `encoding` declaration that does not match the bytes as a fatal error | XML 1.0 §4.3.3 | Not supported |
+| Report an `encoding` declaration that does not match the bytes as a fatal error | XML 1.0 §4.3.3 | Supported |
 
 ## Rules
 
 ### XML processor: browser binding receive operations
 
-Code: `src/flow.rs`, `src/browser/input.rs`, `src/xml/mod.rs`, `src/xml/dom.rs`
+Code: `src/flow.rs`, `src/browser/input.rs`, `src/xml/encoding.rs`, `src/xml/dom.rs`
 
 The browser bindings decode the base64 or DEFLATE payload to bytes and read
-them as XML. SOAP envelopes and metadata reach the crate as Rust strings that
-the caller decoded.
+them as XML, with no transport information about their encoding. SOAP
+envelopes and metadata reach the crate as Rust strings that the caller
+decoded.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Read a received browser binding payload as UTF-8, with or without a byte order mark | Mandatory | XML 1.0 §4.3.3 | Always |
+| Read a received browser binding payload that starts with the byte order mark `FE FF` or `FF FE` as UTF-16, big-endian or little-endian as the mark says | Mandatory | XML 1.0 §4.3.3, Canonical XML 1.0 §2.1 | Always |
+| Read a payload as UTF-8 when it starts with the byte order mark `EF BB BF`, or when it has no byte order mark and its XML declaration names `UTF-8` or no encoding, so that UTF-16 without a byte order mark is refused | Mandatory | XML 1.0 §4.3.3 | Always |
+| Refuse a payload with a byte sequence that is not legal in the encoding read: ill-formed UTF-8, a byte above `7F` in US-ASCII, an odd number of UTF-16 bytes, or an unpaired surrogate | Mandatory | XML 1.0 §4.3.3 | Always |
+| Refuse a payload whose XML declaration names another encoding than its byte order mark, or, without a mark, an encoding that saml-rs does not read: one other than `UTF-8`, `ISO-8859-1`, and `US-ASCII`, such as `windows-1252` or `UTF-16`. Names are compared without regard to case, and an alias such as `latin1` or `UTF8` names an encoding that saml-rs does not read | Mandatory | XML 1.0 §4.3.3 | Always |
+
+[OpenSAML 5.1.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.1.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPPostDecoder.java#L130-L132),
+[cpp-opensaml 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2POSTDecoder.cpp#L115-L124),
+[PySAML2 7.5.2](https://github.com/IdentityPython/pysaml2/blob/v7.5.2/src/saml2/__init__.py#L85-L87),
+and [SimpleSAMLphp saml2 5.0.0](https://github.com/simplesamlphp/saml2/blob/v5.0.0/src/Binding/HTTPPost.php#L97-L100)
+hand the decoded bytes to Xerces, expat, or libxml2, which read UTF-16 and
+the declared encoding. [crewjam/saml 0.5.1](https://github.com/crewjam/saml/blob/v0.5.1/service_provider.go#L950-L956)
+reads the bytes as UTF-8 whatever the declaration names, through the
+pass-through charset readers of [etree 1.5.0](https://github.com/beevik/etree/blob/v1.5.0/etree.go#L80-L85),
+so it refuses UTF-16.
 
 ### XML processor: received messages, SOAP envelopes, and metadata
 
-Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/name.rs`, `src/crypto/document.rs`
+Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/xml/name.rs`, `src/xml/profile.rs`, `src/xml/status.rs`, `src/soap.rs`, `src/assertion_acceptance.rs`, `src/crypto/document.rs`
 
 Signature verification and decryption read received XML with the uppsala
 parser, and the crate reads it with its own DOM. Both apply the line-end and
@@ -51,7 +76,11 @@ attribute-value rules, so a signature covers the values the crate returns.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Reject an XML declaration that does not match `XMLDecl`: `version` with a `1.x` number, then optional `encoding` and `standalone`, in that order, separated by whitespace, with no other pseudo-attribute | Mandatory | XML 1.0 §2.8, §2.9, §4.3.3, §5.1 | Always |
+| Reject a processing instruction whose target is not an `NCName`, or is `xml` in any case, such as an XML declaration after the start of the input | Mandatory | XML 1.0 §2.6, §2.8, Namespaces in XML 1.0 §7 | Always |
 | Reject an element or attribute name that does not match `QName`: one `NCName`, or two joined by one colon, of XML 1.0 Fifth Edition name characters | Mandatory | XML 1.0 §2.3, Namespaces in XML 1.0 §7, §8 | Always |
+| Resolve each element and attribute name against the normalized value of its namespace declaration, so a namespace name written with a character reference, such as `urn:oasis:names:tc:SAML:2.0:&#x70;rotocol`, is the same name | Mandatory | Namespaces in XML 1.0 §2.3 | Always |
+| Read no value from a namespace declaration. An `xmlns` or `xmlns:` name binds a prefix and is not an attribute of its element, even when its prefix spells a SAML attribute name | Mandatory | Namespaces in XML 1.0 §3, XML Information Set §2.2 | Always |
+| Read each SAML protocol, assertion, and metadata attribute only from the attribute in no namespace. A prefixed attribute with the same local name, such as `x:NotOnOrAfter`, is another attribute | Mandatory | Namespaces in XML 1.0 §6.2, `attributeFormDefault` of the SAML assertion, protocol, and metadata schemas | Always |
 | Read a literal CRLF or CR in text or CDATA as one line feed, and keep a carriage return written as `&#xD;` | Mandatory | XML 1.0 §2.11 | Always |
 | Read a literal tab, line feed, carriage return, or CRLF in an attribute value as one space, and keep a character written as a reference such as `&#x9;` | Mandatory | XML 1.0 §3.3.3 | Always |
 
@@ -59,11 +88,11 @@ attribute-value rules, so a signature covers the values the crate returns.
 
 ### Document type declarations
 
-Code: `src/xml/dom.rs`
+Code: `src/xml/dom.rs`, `src/crypto/enc/decrypt.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a received browser binding message or metadata document that has a document type declaration, with or without an internal subset, before reading its elements | A DTD can declare entities that expand the input or that load external resources, so refusing it keeps entity expansion and external entity attacks out of the parser. | XML 1.0 §2.8, §5.1 | Always |
+| Refuse a received browser binding message, a metadata document, or the plaintext of a decrypted element that has a document type declaration, with or without an internal subset, before reading its elements | A DTD can declare entities that expand the input or that load external resources, so refusing it keeps entity expansion and external entity attacks out of the parser. | XML 1.0 §2.8, §5.1 | Always |
 
 [Artifact resolution](artifact-resolution.md#soap-receiver-policies) keeps
 the same refusal for a received SOAP envelope, because SOAP 1.1 §3 forbids a
@@ -71,40 +100,46 @@ document type declaration in a SOAP message.
 
 ### Resource limits
 
-Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/crypto/document.rs`
+Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/crypto/document.rs`
 
 The values are the defaults of `XmlLimits::default()`. Byte counts are UTF-8
-bytes. Attribute values and text are counted after entity and character
-references are decoded.
+bytes, and a browser binding payload in UTF-16 or ISO-8859-1 is also counted
+in its received bytes before it is decoded. Attribute values and text are counted after entity
+and character references are decoded.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Refuse input over 1 MiB (1,048,576 bytes) before parsing | It bounds the memory and time an unauthenticated message can use, and SAML messages are a few kilobytes. | — | `XmlLimits::max_bytes` |
+| Count a namespace name written with a reference, or holding a quotation mark, against the same 1 MiB once for each name in its namespace, and, as the default namespace, once for each element in its scope that declares one | The signature verifier's parser keeps a decoded copy of such a name in each of those places in uppsala versions before 0.12.2, which the bergshamra requirement allows, and from 0.12.2 copies it again for each name and declaration in that namespace on an element it reads, so the count bounds those copies by the input limit. | — | `XmlLimits::max_bytes` |
 | Refuse elements nested deeper than 1,024 levels | It bounds the work of walking the tree, and SAML messages and metadata nest about a dozen levels. | — | `XmlLimits::max_depth` |
-| Refuse elements nested deeper than 65,535 levels, even when `XmlLimits::max_depth` is higher | The quick-xml namespace resolver counts nesting depth in a 16-bit integer and cannot track a deeper element. | — | Always |
+| Refuse elements nested deeper than 65,535 levels, even when `XmlLimits::max_depth` is higher | The streaming readers resolve names with the quick-xml namespace resolver, which counts nesting depth in a 16-bit integer, and the tree reader keeps the same ceiling, so every reader refuses such a document with the same error. | — | Always |
 | Refuse elements nested deeper than 128 levels in XML that signing, signature verification, decryption, or the encryption of identifiers and attributes reads, even when `XmlLimits::max_depth` is higher | The uppsala parser that bergshamra uses reads that XML with a 128-level cap, and bergshamra's canonicalization recurses once per level, so a deeper cap could exhaust the thread stack. | — | Always |
 | Refuse a document with more than 50,000 elements | It bounds the memory of the parsed tree, and a SAML message has a few hundred elements, though a federation aggregate can have more. | — | `XmlLimits::max_elements` |
 | Refuse an element with more than 64 attributes, namespace declarations included | SAML elements carry about a dozen attributes, and the limit bounds the work for one element. | — | `XmlLimits::max_attributes_per_element` |
-| Refuse more than 64 namespace declarations in scope at once | The cost of resolving and canonicalizing each element grows with the declarations in scope, and SAML messages declare about ten. | — | `XmlLimits::max_attributes_per_element` |
+| Refuse more than 64 namespace declarations other than `xmlns:xml` on an element and its ancestors | The cost of resolving and canonicalizing each element grows with the declarations in scope, and SAML messages declare about ten. | — | `XmlLimits::max_attributes_per_element` |
+| Refuse prefixes and namespace names declared on an element and its ancestors that total more than 16 KiB (16,384 bytes) | Canonicalization copies the namespaces in scope for each element, and the namespace declarations of a SAML message total a few hundred bytes. | — | `XmlLimits::max_attribute_value_bytes` |
 | Refuse an attribute value over 16 KiB (16,384 bytes) | SAML attribute values are identifiers, instants, and URIs, far below that size. | — | `XmlLimits::max_attribute_value_bytes` |
 | Refuse more than 1 MiB (1,048,576 bytes) of direct text in one element | Base64 certificates and ciphertext are the largest text values, and with the default input limit no text reaches this one first. | — | `XmlLimits::max_element_text_bytes` |
 
 ### Character encoding
 
-Code: `src/xml/mod.rs`, `src/xml/dom/element.rs`
+Code: `src/xml/encoding.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Read the document as UTF-8 whatever its `encoding` declaration names | The parser takes text that is already decoded: a string the caller decoded, or a browser binding payload refused unless it is valid UTF-8. Refusing a declaration that names another encoding would also refuse an ASCII document that declares one, such as ISO-8859-1, which OpenSAML [C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/saml2/binding/impl/SAML2POSTDecoder.cpp#L113-L124) and [Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPPostDecoder.java#L96-L99) decode by its declaration into the same text. | XML 1.0 §4.3.3 | Always |
+| Read a received browser binding payload without a byte order mark in ISO-8859-1 or US-ASCII when its XML declaration names that encoding, and in no other encoding that XML 1.0 lets a processor add | Xerces, expat, and libxml2, which the SAML libraries in [the encoding rules](#xml-processor-browser-binding-receive-operations) use, all read these two encodings, and the other encodings that each parser reads differ. | XML 1.0 §4.3.3 | Always |
+| Read a SOAP envelope or metadata document that the caller passes as a Rust string as the characters of that string, whatever its `encoding` declaration names | The caller has already decoded the bytes, so a document it decoded from UTF-16 or from an encoding saml-rs does not read stays readable. | XML 1.0 §4.3.3, Appendix F.2 | Always |
+
+XML 1.0 Appendix F.2, which is not normative, leaves the priority between a
+declaration and external encoding information to the protocol that delivers
+the document. A Rust string carries characters, not bytes that a declaration
+could describe.
 
 ## Not supported
 
-- Reading an entity encoded in UTF-16. Mandatory for an XML processor, XML 1.0
-  §4.3.3. A UTF-16 payload, like any payload that is not UTF-8, is refused as
-  malformed XML.
-- Reading another encoding that an `encoding` declaration names. XML 1.0
-  §4.3.3 does not require a processor to support it. The document is read as
-  UTF-8, as the [character encoding policy](#character-encoding) says.
-- Reporting an `encoding` declaration that does not match the bytes as a fatal
-  error. Mandatory for an XML processor without external encoding
-  information, XML 1.0 §4.3.3.
+- Reading an encoding other than UTF-8, UTF-16, ISO-8859-1, and US-ASCII
+  that an `encoding` declaration names. XML 1.0 §4.3.3 does not require a
+  processor to support it. A browser binding payload that names one is
+  refused, and a caller that receives such a SOAP
+  envelope or metadata document decodes it into a Rust string, as the
+  [character encoding policy](#character-encoding) says.

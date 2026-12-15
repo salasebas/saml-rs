@@ -1,0 +1,302 @@
+//! How a service provider reads the content of each received
+//! `AttributeValue`, and how the writers refuse a value they do not write.
+//!
+//! SAML Core §2.7.3.1.1: an `AttributeValue` is `xs:anyType`, so it holds
+//! text, element content, or, with `xsi:nil`, a null value. XML Schema Part 1
+//! §3.3.4 requires a nilled element to be empty.
+#![cfg(crypto)]
+
+use std::time::SystemTime;
+
+use super::identifier_formats::{accept_peer_attribute_statement, alice, respond};
+use crate::xml::dom::{parse_standalone_element, XmlLimits};
+use saml_rs::metadata::{generate_sp_metadata, Endpoint, SpMetadataInput};
+use saml_rs::{
+    Attribute, AttributeScopePolicy, AttributeValue, Attributes, EntityId, NameId, NameIdFormat,
+    RespondSso, SamlError, SsoAssertion, SsoSession,
+};
+
+const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
+const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
+const EPTID: &str = "urn:oid:1.3.6.1.4.1.5923.1.1.1.10";
+const URI: &str = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
+const PERSISTENT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent";
+const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+const SUBJECT_ID: &str = "urn:oasis:names:tc:SAML:attribute:subject-id";
+const PAIRWISE_ID: &str = "urn:oasis:names:tc:SAML:attribute:pairwise-id";
+
+fn statement(attributes: &str) -> String {
+    format!("<saml:AttributeStatement>{attributes}</saml:AttributeStatement>")
+}
+
+fn attribute(name: &str, values: &[&str]) -> String {
+    format!(
+        "<saml:Attribute Name=\"{name}\" NameFormat=\"{URI}\">{}</saml:Attribute>",
+        values.concat()
+    )
+}
+
+fn accept_values(values: &[&str]) -> Result<SsoSession, Box<dyn std::error::Error>> {
+    accept_peer_attribute_statement(&statement(&attribute("role", values)))
+}
+
+fn values(session: &SsoSession, name: &str) -> Result<Vec<AttributeValue>, String> {
+    Ok(session
+        .attributes()
+        .get(name)
+        .ok_or_else(|| format!("missing attribute {name}"))?
+        .values()
+        .to_vec())
+}
+
+fn targeted_id(value: &str) -> String {
+    statement(&attribute(
+        EPTID,
+        &[&format!(
+            "<saml:AttributeValue>\n  <saml:NameID Format=\"{PERSISTENT}\" \
+             NameQualifier=\"{IDP_ENTITY_ID}\" SPNameQualifier=\"{SP_ENTITY_ID}\">{value}\
+             </saml:NameID>\n</saml:AttributeValue>"
+        )],
+    ))
+}
+
+fn pseudonym(value: &str) -> NameId {
+    NameId::new(value)
+        .with_format(NameIdFormat::Persistent)
+        .with_name_qualifier(IDP_ENTITY_ID)
+        .with_sp_name_qualifier(SP_ENTITY_ID)
+}
+
+#[test]
+fn service_provider_reads_a_name_id_value_as_that_name_id() -> Result<(), Box<dyn std::error::Error>>
+{
+    let alice = accept_peer_attribute_statement(&targeted_id("alice-pseudonym"))?;
+    let bob = accept_peer_attribute_statement(&targeted_id("bob-pseudonym"))?;
+
+    assert_eq!(
+        values(&alice, EPTID)?,
+        [AttributeValue::NameId(pseudonym("alice-pseudonym"))]
+    );
+    assert_eq!(
+        values(&bob, EPTID)?,
+        [AttributeValue::NameId(pseudonym("bob-pseudonym"))]
+    );
+    assert_eq!(
+        alice
+            .attributes()
+            .first_value(EPTID)
+            .map(AttributeValue::as_str),
+        Some(None)
+    );
+    Ok(())
+}
+
+#[test]
+fn service_provider_reads_a_null_value_apart_from_the_empty_string(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_values(&[
+        "<saml:AttributeValue xsi:nil=\"true\"/>",
+        "<saml:AttributeValue xsi:nil=\" 1 \"></saml:AttributeValue>",
+        &format!("<saml:AttributeValue xmlns:i=\"{XSI}\" i:nil=\"true\"/>"),
+        "<saml:AttributeValue/>",
+        "<saml:AttributeValue xsi:nil=\"false\">staff</saml:AttributeValue>",
+        "<saml:AttributeValue xmlns:x=\"urn:example\" x:nil=\"true\"/>",
+        "<saml:AttributeValue xsi:type=\"xs:string\">admin</saml:AttributeValue>",
+        "<saml:AttributeValue xmlns:i=\"http://www.w3.org/2001/XMLSchema-&#105;nstance\" i:nil=\"true\"/>",
+        "<saml:AttributeValue xmlns:nil=\"true\" nil=\"true\"/>",
+        "<saml:AttributeValue xsi:nil=\"&#9;true&#10;\"/>",
+    ])?;
+
+    assert_eq!(
+        values(&session, "role")?,
+        [
+            AttributeValue::Null,
+            AttributeValue::Null,
+            AttributeValue::Null,
+            AttributeValue::new(""),
+            AttributeValue::new("staff"),
+            AttributeValue::new(""),
+            AttributeValue::new("admin"),
+            AttributeValue::Null,
+            AttributeValue::new(""),
+            AttributeValue::Null,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn service_provider_reports_other_element_content_as_standalone_xml(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let contents = [
+        "a<b>b</b>c",
+        "<x:Group xmlns:x=\"urn:example\">staff</x:Group>",
+        "staff<saml:NameID>alice</saml:NameID>",
+        "<saml:NameID>alice</saml:NameID><saml:NameID>bob</saml:NameID>",
+        "<x:NameID xmlns:x=\"urn:example\">alice</x:NameID>",
+        "<saml:NameID>alice<x:Part xmlns:x=\"urn:example\"/></saml:NameID>",
+    ];
+    let elements: Vec<String> = contents
+        .iter()
+        .map(|content| format!("<saml:AttributeValue>{content}</saml:AttributeValue>"))
+        .collect();
+    let elements: Vec<&str> = elements.iter().map(String::as_str).collect();
+    let session = accept_values(&elements)?;
+    let read = values(&session, "role")?;
+
+    assert_eq!(read.len(), contents.len());
+    for (value, content) in read.iter().zip(contents) {
+        let AttributeValue::Structured(structured) = value else {
+            return Err(format!("{content} read as {value:?}").into());
+        };
+        let xml = structured.xml();
+        assert!(xml.starts_with("<saml:AttributeValue "), "{xml}");
+        assert!(
+            xml.ends_with(&format!(">{content}</saml:AttributeValue>")),
+            "{xml}"
+        );
+        for declaration in [
+            "xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"",
+            "xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\"",
+            "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"",
+            "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"",
+        ] {
+            assert!(xml.contains(declaration), "{declaration} in {xml}");
+        }
+        parse_standalone_element(xml, XmlLimits::default())?;
+    }
+    assert_ne!(read[0], read[1]);
+    Ok(())
+}
+
+#[test]
+fn service_provider_refuses_a_null_value_that_is_not_empty_or_not_a_boolean(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for value in [
+        "<saml:AttributeValue xsi:nil=\"true\">admin</saml:AttributeValue>",
+        "<saml:AttributeValue xsi:nil=\"1\"> </saml:AttributeValue>",
+        "<saml:AttributeValue xsi:nil=\"true\"><saml:NameID>alice</saml:NameID></saml:AttributeValue>",
+        "<saml:AttributeValue xsi:nil=\"yes\"/>",
+    ] {
+        let error = accept_values(&[value])
+            .err()
+            .ok_or_else(|| format!("{value} was accepted"))?;
+        assert!(
+            matches!(
+                error.downcast_ref::<SamlError>(),
+                Some(SamlError::ProtocolProfile(message)) if message.contains("xsi:nil")
+            ),
+            "{value}: {error:?}"
+        );
+    }
+    accept_values(&["<saml:AttributeValue xsi:nil=\"true\"><!-- null --></saml:AttributeValue>"])?;
+    Ok(())
+}
+
+#[test]
+fn subject_identifiers_are_read_only_from_text_values() -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&statement(&format!(
+        "{}{}",
+        attribute(
+            SUBJECT_ID,
+            &["<saml:AttributeValue>alice<x:Part xmlns:x=\"urn:example\">-admin</x:Part>@example.org</saml:AttributeValue>"],
+        ),
+        attribute(PAIRWISE_ID, &["<saml:AttributeValue xsi:nil=\"true\"/>"]),
+    )))?;
+    for result in [
+        session.subject_id().map(|id| id.map(|id| id.to_string())),
+        session.pairwise_id().map(|id| id.map(|id| id.to_string())),
+    ] {
+        assert!(
+            matches!(result, Err(SamlError::ProtocolProfile(ref message)) if message.contains("not text")),
+            "{result:?}"
+        );
+    }
+
+    let session = accept_peer_attribute_statement(&statement(&attribute(
+        SUBJECT_ID,
+        &["<saml:AttributeValue xsi:type=\"xs:token\"> alice@example.org </saml:AttributeValue>"],
+    )))?;
+    assert_eq!(
+        session.subject_id()?.map(|id| id.to_string()),
+        Some("alice@example.org".to_string())
+    );
+    Ok(())
+}
+
+#[test]
+fn scope_check_reports_a_value_that_is_not_text() -> Result<(), Box<dyn std::error::Error>> {
+    let affiliation = "urn:oid:1.3.6.1.4.1.5923.1.1.1.9";
+    let session = accept_peer_attribute_statement(&statement(&attribute(
+        affiliation,
+        &[
+            "<saml:AttributeValue>staff@example.com</saml:AttributeValue>",
+            "<saml:AttributeValue>staff<x:Part xmlns:x=\"urn:example\"/>@example.com</saml:AttributeValue>",
+            "<saml:AttributeValue xsi:nil=\"true\"/>",
+        ],
+    )))?;
+    let issuer = EntityId::try_new(IDP_ENTITY_ID)?;
+    let violations = session.scoped_attribute_violations(
+        &[affiliation],
+        AttributeScopePolicy::Explicit {
+            issuer: &issuer,
+            scopes: &["example.com"],
+        },
+    )?;
+
+    let reported: Vec<_> = violations
+        .iter()
+        .map(|violation| (violation.value, violation.scope))
+        .collect();
+    let read = values(&session, affiliation)?;
+    assert_eq!(reported, [(&read[1], None), (&AttributeValue::Null, None)]);
+    Ok(())
+}
+
+#[test]
+fn writers_refuse_a_value_they_do_not_write() -> Result<(), Box<dyn std::error::Error>> {
+    let structured = accept_values(&["<saml:AttributeValue>a<b/>c</saml:AttributeValue>"])?;
+    let not_text = [
+        AttributeValue::Null,
+        AttributeValue::NameId(pseudonym("alice-pseudonym")),
+        values(&structured, "role")?.remove(0),
+    ];
+    for value in not_text {
+        let attribute = Attribute::new("role", [AttributeValue::new("staff"), value.clone()]);
+
+        let issued = respond(
+            SsoAssertion::new(alice(), SystemTime::now())
+                .attributes(Attributes::new([attribute.clone()])),
+            RespondSso::post(),
+        );
+        let identity_provider_writes = matches!(value, AttributeValue::NameId(_));
+        assert_eq!(
+            issued.as_ref().map(|_| ()).map_err(|error| matches!(
+                error,
+                SamlError::Invalid(message) if message.contains("not text or a NameID")
+            )),
+            if identity_provider_writes {
+                Ok(())
+            } else {
+                Err(true)
+            },
+            "{value:?}"
+        );
+
+        let published = generate_sp_metadata(&SpMetadataInput {
+            entity_id: SP_ENTITY_ID.into(),
+            assertion_consumer_services: vec![Endpoint::new(
+                saml_rs::constants::Binding::Post,
+                "https://sp.example.com/acs",
+            )],
+            entity_attributes: vec![attribute],
+            ..SpMetadataInput::default()
+        });
+        assert!(
+            matches!(published, Err(SamlError::Invalid(ref message)) if message.contains("not text")),
+            "{value:?}: {:?}",
+            published.map(|_| "published")
+        );
+    }
+    Ok(())
+}

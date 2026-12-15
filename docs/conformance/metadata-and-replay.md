@@ -24,9 +24,11 @@ the [Login and Discovery User Interface](https://docs.oasis-open.org/security/sa
 (MDUI), [Algorithm Support](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-algsupport-v1.0-cs01.pdf),
 and [Registration and Publication Information](https://docs.oasis-open.org/security/saml/Post2.0/saml-metadata-rpi/v1.0/cs01/saml-metadata-rpi-v1.0-cs01.pdf)
 (RPI) specifications. The [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html)
-rows name their requirement.
+rows name their requirement. The key rows cite
+[XML Signature](https://www.w3.org/TR/2008/REC-xmldsig-core-20080610/) and the
+[SAML V2.0 Metadata Interoperability Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-metadata-iop-os.html)
+(Metadata IOP).
 
-<a id="partial-support"></a>
 <a id="signature-on-the-document-root"></a>
 
 The statuses hold on builds with a crypto provider. A build without one
@@ -66,6 +68,7 @@ descriptor imports and `MetadataAggregate`.
 | `isDefault="false"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Not supported | Supported |
 | `KeyDescriptor` with an X.509 certificate and a `use` of `signing` or `encryption` | Metadata §2.4.1.1, E62, E68 | Supported | Supported |
 | `KeyDescriptor` without `use`, for signing and encryption | Metadata §2.4.1.1, E62 | Not supported | Supported |
+| A certificate chain in the `ds:X509Data` of a `KeyDescriptor` | Metadata §2.4.1.1, XML Signature §4.4.4 | Not supported | [Partial](#certificate-chains-in-one-x509data) |
 | Other `ds:KeyInfo` content, such as `ds:KeyValue` or `ds:KeyName` | Metadata §2.4.1.1, E69 | Not supported | Not supported |
 | `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1 | Not supported | Not supported |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
@@ -80,7 +83,7 @@ descriptor imports and `MetadataAggregate`.
 | Feature | Section | Publisher | Consumer |
 | --- | --- | --- | --- |
 | `saml:Attribute` with text values in `mdattr:EntityAttributes` | MDAttr §2.2, §2.3 | Supported | Supported |
-| `saml:Attribute` with element content in an `AttributeValue`, in `mdattr:EntityAttributes` | MDAttr §2.2, Core §2.7.3.1.1 | Not supported | Not supported |
+| `saml:Attribute` with a null value or element content in an `AttributeValue`, in `mdattr:EntityAttributes` | MDAttr §2.2, Core §2.7.3.1.1 | Not supported | Supported |
 | `saml:Assertion` in `mdattr:EntityAttributes` | MDAttr §2.3, §2.4 | Not supported | Not supported |
 | Entity category, entity category support, and assurance certification attributes | RFC 8409 §3, §4, Identity Assurance §3 | Supported | Supported |
 | `subject-id:req` | Subject Identifier §3.5.1 | Supported | Supported |
@@ -100,6 +103,21 @@ descriptor imports and `MetadataAggregate`.
 
 Replay of a protocol message `ID` is library policy. Artifact single use is
 in [Artifact resolution](artifact-resolution.md).
+
+## Partial support
+
+### Certificate chains in one X509Data
+
+- **Supported:** a chain in any order, with or without its root, whose
+  links between certificates of two public keys pass bergshamra's checks.
+  In such a link, the issuer's name and key verify the issued certificate
+  under the build's signature policy. The issuer has `basicConstraints`
+  with `cA` true and, when it has `keyUsage`, `keyCertSign`. Neither
+  certificate has an unrecognized critical extension.
+- **Not supported:** a link between two public keys that fails a check, such
+  as an issuer without `basicConstraints`, or a SHA-1 signature on the
+  issued certificate on a build without `crypto-legacy-algorithms`. When the
+  chain needs that link to reach the key, import refuses the `ds:X509Data`.
 
 ## Rules
 
@@ -185,6 +203,9 @@ no trust policy and no `validUntil` check.
 
 The `ds:Object` rule for message signatures is in
 [inbound XML signature verification](xml-security-algorithms.md#inbound-xml-signature-verification).
+The transform order and count and the other checks that every received
+signature shares are in
+[reference and coverage processing](xml-security-algorithms.md#reference-and-coverage-processing).
 
 <a id="reading-peer-metadata"></a>
 <a id="federation-aggregate-import"></a>
@@ -208,14 +229,16 @@ policy and role selection as the single-entity import.
 
 ### Metadata consumer: keys
 
-Code: `src/metadata/key_certificates.rs`, `src/flow.rs`, `src/crypto/verify.rs`
+Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `src/crypto/verify.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Read the keys of a peer from the `KeyDescriptor` elements of the role it acts in. Verify its signatures and encrypt to it with that role's certificates | Mandatory | Metadata §2.4.1 | Always |
-| Verify with the certificates of a `KeyDescriptor` whose `use` is `signing` or absent, and encrypt with those whose `use` is `encryption` or absent | Mandatory | Metadata §2.4.1.1, E62 | Always |
+| Read the keys of a peer from the `KeyDescriptor` elements of the role it acts in. Verify its signatures and encrypt to it with that role's keys | Mandatory | Metadata §2.4.1 | Always |
+| Verify with the keys of a `KeyDescriptor` whose `use` is `signing` or absent, and encrypt with the keys of one whose `use` is `encryption` or absent | Mandatory | Metadata §2.4.1.1, E62 | Always |
+| Read one key from each `ds:X509Data`: the validation key that its certificates contain or chain to. A certificate of that chain gives no other key | Mandatory | XML Signature §4.4, §4.4.4, Metadata IOP §2.6.1 | Always |
+| Read `use` only from the unqualified attribute. A prefixed attribute named `use` is another attribute | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read a certificate only from a `ds:X509Certificate` in a `ds:X509Data` of the `ds:KeyInfo` of a `KeyDescriptor`, each in its own namespace. An element of the same local name in another namespace holds no key | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, XML Signature §4.4, §4.4.4 | Always |
-| Try every certificate published for the same use when verifying | Recommended | E68 | Always |
+| Try the keys of every `KeyDescriptor` published for the same use when verifying | Recommended | E68 | Always |
 
 <a id="typed-metadata-accessors"></a>
 
@@ -246,7 +269,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`, `src/model/attribute_value.rs`
 
 These rows do not claim saml2int. Releasing attributes by entity category is
 the application's.
@@ -254,6 +277,7 @@ the application's.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Read the `saml:Attribute` children of every `mdattr:EntityAttributes` in the `Extensions` of the `EntityDescriptor` and of each enclosing `EntitiesDescriptor`, outermost group first, as attributes of the entity, from the document `RequireSignature` verified. Import adds no rejection | Optional | MDAttr §2.2, §2.3 | `Metadata::entity_attributes`, `SpDescriptor::entity_attributes`, `IdpDescriptor::entity_attributes` |
+| Read each `AttributeValue` by the service provider's [attribute value rules](identifiers.md#service-provider-attribute-values): a null value apart from the empty string, and element content never as its text | Mandatory | MDAttr §2.2, Core §2.7.3.1.1 | Always |
 | Return entity category and category support values in order | Optional | RFC 8409 §3.1, §4.1 | `EntityAttributes::entity_categories`, `EntityAttributes::entity_category_support` |
 | Combine the values of every matching attribute into one list | Recommended | RFC 8409 §3.1, §4.1 | Always |
 | Compare the values as opaque strings, with no order between versions | Mandatory | RFC 8409 §3.2, §4.2 | Always |
@@ -295,7 +319,7 @@ contract defines the result when an assertion deadline passes before storage.
 
 ### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
 
-Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
+Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -306,6 +330,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/model/endpoin
 | Write `validUntil` in UTC truncated to whole seconds, and refuse one outside the years 0001 to 9999 | Truncation never extends the validity the caller chose, and the import reads only four-digit years. | Metadata §2.3.2, XML Schema 1.0 Part 2 §3.2.7 | `MetadataLifetime` |
 | Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
+| Reject an entity attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Core §2.7.3.1.1 | Always |
 
 <a id="metadata-trust"></a>
 
@@ -341,13 +366,43 @@ Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/metadata_trust
 
 ### Metadata consumer: keys
 
-Code: `src/metadata/key_certificates.rs`, `src/flow.rs`, `src/crypto/verify.rs`
+Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `src/crypto/verify.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Verify a certificate-based message signature with the signing keys of the peer's role. A certificate embedded in the message neither selects nor restricts the key | The sender chooses what the message embeds, so only keys from the peer's metadata authenticate it. | Metadata §2.4.1.1, E69 | Always |
 | Reject a message signed with a key that only the peer's other role publishes | Metadata §2.4.1 gives each role the keys the entity uses in that role, so when the two roles run in separate deployments with separate keys, one deployment's key does not authenticate the other's messages. | Metadata §2.4.1 | Always |
 | Ignore a `KeyDescriptor` whose `use` is neither value | `KeyTypes` defines no other purpose, so such a key authorizes neither use, and the rest of the role stays usable. | Metadata §2.4.1.1, `KeyTypes` | Always |
+| Accept a `KeyDescriptor` that carries a prefixed attribute named `use`, and read its purpose from the unqualified `use` alone. With no unqualified `use`, the key serves both uses, including a key marked `md:use="encryption"` | The key purposes then match those of consumers that read only the unqualified attribute, and the metadata's author chooses its keys either way. | `KeyDescriptorType`, E62 | Always |
+| Find the validation key of a `ds:X509Data` of several certificates, in any order, as the one public key that issued no certificate of another public key and that the certificates of every other public key reach through the certificates they issued | XML Signature §4.4.4 orders no certificate and names no way to find the key, and each link of a chain is a certificate that its issuer signed. | XML Signature §4.4.4 | Always |
+| Refuse at import a `ds:X509Data` of several certificates in which no public key, or more than one, is that key | An entity certificate and its issuer, or a certificate outside the chain, cannot then be told apart, and trusting both would let the issuer sign for the peer or read what is encrypted to it. | XML Signature §4.4.4, Metadata IOP §2.5.1 | Always |
+| Refuse at import a `ds:X509Data` of several certificates when one of them does not load | The certificate that does not load can be the entity certificate, and without it the issuer would become the key. | XML Signature §4.4.4 | Always |
+| Refuse at import a `ds:X509Data` of more than 8 certificates | Finding the key checks each pair of certificates before the metadata signature is verified, and a published chain needs fewer. | — | Always |
+| Read a key from each `ds:X509Data` of a `ds:KeyInfo`, even when they hold different keys | A peer that adds a rollover key in a second `ds:X509Data` keeps working, as with OpenSAML and PySAML2. | XML Signature §4.4 | Always |
+
+OpenSAML
+[5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/metadata/impl/KeyDescriptorUnmarshaller.java#L54),
+ruby-saml
+[1.18.0](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.0/lib/onelogin/ruby-saml/idp_metadata_parser.rb#L352-L362),
+and SimpleSAMLphp
+[saml2 5.0.0](https://github.com/simplesamlphp/saml2/blob/v5.0.0/src/XML/md/KeyDescriptor.php#L115)
+read only the unqualified `use` and keep the descriptor.
+
+OpenSAML 5.2.3
+[`InlineX509DataProvider`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-xmlsec-impl/src/main/java/org/opensaml/xmlsec/keyinfo/impl/provider/InlineX509DataProvider.java#L209-L263)
+reads one key from each `ds:X509Data`: its sole certificate, one that a hint
+such as `X509SubjectName` names, or else its first certificate. Shibboleth SP
+xmltooling 3.3.0
+[`InlineKeyResolver`](https://codeberg.org/Shibboleth/cpp-xmltooling/src/tag/3.3.0/xmltooling/security/impl/InlineKeyResolver.cpp#L370-L380)
+and SimpleSAMLphp 2.4.2
+[`SAMLParser`](https://github.com/simplesamlphp/simplesamlphp/blob/v2.4.2/src/SimpleSAML/Metadata/SAMLParser.php#L1175-L1206)
+read the first certificate of a `KeyDescriptor`, and PySAML2 7.5.5
+[keeps the last one](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/xmldsig/__init__.py#L995-L996)
+of each `ds:X509Data`. crewjam/saml 0.5.1
+[`getIDPSigningCerts`](https://github.com/crewjam/saml/blob/v0.5.1/service_provider.go#L378-L394)
+and ruby-saml 1.18.0
+[`certificates`](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.0/lib/onelogin/ruby-saml/idp_metadata_parser.rb#L350-L381)
+verify with every certificate.
 
 <a id="metadata-endpoint-policies"></a>
 
@@ -393,14 +448,17 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 ### Metadata consumer: entity attributes and scopes
 
-Code: `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`
+Code: `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/model/attribute_value.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Ignore `EntityAttributes` in a role descriptor's `Extensions` or nested in another extension element | MDAttr §2.3 leaves its meaning undefined outside the `Extensions` of an entity or group. | MDAttr §2.3 | Always |
 | Match a well-known entity attribute by its `Name` with the URI `NameFormat`, no `NameFormat`, or `unspecified`, and ignore `FriendlyName` | Core §2.7.3.1 gives an absent `NameFormat` the unspecified meaning, and the Shibboleth `EntityAttributes` predicate matches such an attribute. | RFC 8409 §§3.1, 4.1, Identity Assurance §3.3, Subject Identifier §3.5.1 | Always |
 | Include the values that an enclosing `EntitiesDescriptor` binds | RFC 8409 §3.1 defines the attribute only in the entity's own `Extensions`, and MDAttr §2.3 binds a group's attributes to each member. | RFC 8409 §3.1, MDAttr §2.3 | Always |
-| Reject a read `subject-id:req` without exactly one value, with a value outside the four, or repeated with a different requirement. Import does not reject it | The profile rules these out, and one requirement cannot be chosen from them. | Subject Identifier §3.5.1 | `EntityAttributes::subject_id_requirement` |
+| Reject a read `subject-id:req` without exactly one value, with a value that is not the text of one of the four, or repeated with a different requirement. Import does not reject it | The profile rules these out, and one requirement cannot be chosen from them. | Subject Identifier §3.5.1 | `EntityAttributes::subject_id_requirement` |
+| Leave a value that is not text out of `entity_categories`, `entity_category_support`, and `assurance_certifications` | A null or structured value names no category or framework, so the entity is never counted in one that its metadata did not name as text. | RFC 8409 §3.1, §4.1, Identity Assurance §3 | Always |
+| Report element content as `AttributeValue::NameId` or `AttributeValue::Structured`, as the [service provider policy](identifiers.md#service-provider-attribute-value-policies) does | A structured entity attribute value keeps its content and stays apart from text. | MDAttr §2.2, Core §2.7.3.1.1 | Always |
+| Fail `entity_attributes` for an `AttributeValue` whose `xsi:nil` is not an `xs:boolean`, or is true on an element with content, as the [service provider rule](identifiers.md#service-provider-attribute-values) refuses it. Import does not reject it | Such a value can be read as null or as its content, and either reading guesses which value the publisher meant. | Core §2.7.3.1.1, XML Schema Part 1 §3.3.4 | Always |
 | Ignore `RegistrationInfo` in a role descriptor's `Extensions` or nested in another extension element | RPI §2.1 leaves its meaning undefined outside the `Extensions` of an entity or group. | RPI §2.1 | Always |
 | When more than one `RegistrationInfo` applies to the entity, read the nearest: the entity's, then the innermost group's, and the first within one `Extensions`. Import does not reject the document | RPI §2.1 rules out more than one but sets no reader behaviour, and OpenSAML Java 5.3.0's registration authority predicate reads the elements in this order. | RPI §2.1 | Always |
 | Reject a read of the registrar when `RegistrationInfo` has no `registrationAuthority`. Import does not reject it | The schema requires the attribute, and without it no registrar is named. | RPI §2.1.1 | `Metadata::registration_authority` |

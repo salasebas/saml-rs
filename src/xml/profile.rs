@@ -2,10 +2,9 @@ use crate::constants::{name_id_format, namespace, ParserType};
 use crate::error::{xml_err, SamlError};
 use crate::xml::dom::{push_normalized_namespaces, reader_err, XmlLimits};
 use crate::xml::parse_saml_utc_date_time;
-use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{NamespaceResolver, ResolveResult};
-use quick_xml::{NsReader, Reader, XmlVersion};
+use quick_xml::{Reader, XmlVersion};
 
 mod outbound_logout;
 mod outbound_logout_request;
@@ -82,13 +81,7 @@ fn element_label(element: &BytesStart<'_>) -> String {
 enum UnexpectedAttributePolicy {
     Ignore,
     Reject,
-    AllowForeignAssertionAttributes(NamespaceValues),
-}
-
-#[derive(Debug, Clone, Copy)]
-enum NamespaceValues {
-    Raw,
-    Normalized,
+    AllowForeignAssertionAttributes,
 }
 
 fn validate_attributes(
@@ -119,8 +112,8 @@ fn validate_attributes(
             (ResolveResult::Unbound, _) => {}
             (
                 ResolveResult::Bound(namespace),
-                UnexpectedAttributePolicy::AllowForeignAssertionAttributes(values),
-            ) if is_foreign_assertion_attribute(namespace.into_inner(), values)? => continue,
+                UnexpectedAttributePolicy::AllowForeignAssertionAttributes,
+            ) if namespace.into_inner() != namespace::ASSERTION => continue,
             _ => {
                 return Err(profile_error(format!(
                     "attribute {} on {} must be unqualified",
@@ -148,14 +141,6 @@ fn validate_attributes(
     Ok(values)
 }
 
-fn is_foreign_assertion_attribute(uri: &str, values: NamespaceValues) -> Result<bool, SamlError> {
-    let uri = match values {
-        NamespaceValues::Raw => unescape(uri).map_err(xml_err)?,
-        NamespaceValues::Normalized => std::borrow::Cow::Borrowed(uri),
-    };
-    Ok(uri != namespace::ASSERTION)
-}
-
 fn validate_unqualified_attributes(
     resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
@@ -172,13 +157,13 @@ fn validate_unqualified_attributes(
 }
 
 fn validate_closed_unqualified_attributes(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     consumed: &[&[u8]],
     required: &[&[u8]],
 ) -> Result<Vec<(Vec<u8>, String)>, SamlError> {
     validate_attributes(
-        reader.resolver(),
+        resolver,
         element,
         consumed,
         required,
@@ -225,12 +210,12 @@ fn require_issue_instant(
 }
 
 fn validate_outbound_entity_issuer(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     message: &str,
 ) -> Result<(), SamlError> {
     let attributes = validate_closed_unqualified_attributes(
-        reader,
+        resolver,
         element,
         &[
             b"Format",
@@ -266,7 +251,7 @@ fn validate_outbound_stream<E, S: Default>(
     xml: &str,
     message: &str,
     mut start: impl FnMut(
-        &NsReader<&[u8]>,
+        &NamespaceResolver,
         &BytesStart<'_>,
         NamespaceKind,
         &mut [E],
@@ -284,23 +269,39 @@ fn validate_outbound_stream<E, S: Default>(
         text.iter()
             .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
     };
-    let mut reader = NsReader::from_str(xml);
+    let mut reader = Reader::from_str(xml);
+    let mut resolver = NamespaceResolver::default();
     let mut stack = Vec::new();
     let mut state = S::default();
     loop {
-        let (resolved, event) = reader.read_resolved_event().map_err(reader_err)?;
-        let element_namespace = classify_namespace(&resolved);
+        let event = reader.read_event().map_err(reader_err)?;
         let in_structural = stack.last().is_some_and(&is_structural);
         match event {
             Event::Start(element) => {
-                let current = start(&reader, &element, element_namespace, &mut stack, &mut state)?;
+                let element_namespace = enter_element(&mut resolver, &element)?;
+                let current = start(
+                    &resolver,
+                    &element,
+                    element_namespace,
+                    &mut stack,
+                    &mut state,
+                )?;
                 stack.push(current);
             }
             Event::Empty(element) => {
-                let current = start(&reader, &element, element_namespace, &mut stack, &mut state)?;
+                let element_namespace = enter_element(&mut resolver, &element)?;
+                let current = start(
+                    &resolver,
+                    &element,
+                    element_namespace,
+                    &mut stack,
+                    &mut state,
+                )?;
+                resolver.pop();
                 finish(&current, &state)?;
             }
             Event::End(_) => {
+                resolver.pop();
                 let current = stack
                     .pop()
                     .ok_or_else(|| SamlError::xml("unexpected closing element"))?;
@@ -332,6 +333,15 @@ fn validate_outbound_stream<E, S: Default>(
         }
     }
     Ok(state)
+}
+
+fn enter_element(
+    resolver: &mut NamespaceResolver,
+    element: &BytesStart<'_>,
+) -> Result<NamespaceKind, SamlError> {
+    push_normalized_namespaces(resolver, element)?;
+    let (resolved, _) = resolver.resolve_element(element.name());
+    Ok(classify_namespace(&resolved))
 }
 
 fn root_consumed_attributes(parser_type: ParserType) -> &'static [&'static [u8]] {
@@ -570,7 +580,6 @@ fn validate_element(
     element_namespace: NamespaceKind,
     stack: &[ExpandedName],
     parser_type: ParserType,
-    namespace_values: NamespaceValues,
 ) -> Result<(), SamlError> {
     if stack.is_empty() {
         return validate_root(resolver, element, element_namespace, parser_type);
@@ -613,7 +622,7 @@ fn validate_element(
                 expanded.local.as_slice(),
                 b"SubjectConfirmationData" | b"Attribute"
             ) {
-            UnexpectedAttributePolicy::AllowForeignAssertionAttributes(namespace_values)
+            UnexpectedAttributePolicy::AllowForeignAssertionAttributes
         } else {
             UnexpectedAttributePolicy::Ignore
         };
@@ -631,13 +640,6 @@ pub(crate) fn validate_protocol_profile(
     let mut reader = Reader::from_str(xml);
     let mut resolver = NamespaceResolver::default();
     resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
-    let namespace_values = match parser_type {
-        ParserType::SamlRequest | ParserType::LogoutResponse => NamespaceValues::Normalized,
-        ParserType::SamlResponse
-        | ParserType::LogoutRequest
-        | ParserType::ManageNameIdRequest
-        | ParserType::ManageNameIdResponse => NamespaceValues::Raw,
-    };
     let mut stack = Vec::new();
     let mut saw_root = false;
 
@@ -645,25 +647,9 @@ pub(crate) fn validate_protocol_profile(
         let event = reader.read_event().map_err(reader_err)?;
         match event {
             Event::Start(ref element) | Event::Empty(ref element) => {
-                match namespace_values {
-                    NamespaceValues::Raw => resolver
-                        .push(element)
-                        .map_err(|error| reader_err(error.into()))?,
-                    NamespaceValues::Normalized => {
-                        push_normalized_namespaces(&mut resolver, element)?;
-                    }
-                }
-                let (resolved, local) = resolver.resolve_element(element.name());
-                let element_namespace = classify_namespace(&resolved);
-                validate_element(
-                    &resolver,
-                    element,
-                    element_namespace,
-                    &stack,
-                    parser_type,
-                    namespace_values,
-                )?;
-                let local = local.into_inner().as_bytes();
+                let element_namespace = enter_element(&mut resolver, element)?;
+                validate_element(&resolver, element, element_namespace, &stack, parser_type)?;
+                let local = element.local_name().into_inner().as_bytes();
                 if matches!(event, Event::Empty(_)) {
                     resolver.pop();
                 } else {
@@ -700,12 +686,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn assertion_attribute_wildcard_compares_the_normalized_namespace(
+    fn compares_namespace_names_after_normalizing_the_declaration(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!is_foreign_assertion_attribute(
-            "urn:oasis:names:tc:SAML:2.0:asserti&#111;n",
-            NamespaceValues::Raw,
-        )?);
+        let message = |name: &str, content: &str| {
+            format!(
+                r#"<p:{name} xmlns:p="urn:oasis:names:tc:SAML:2.0:&#x70;rotocol" xmlns:a="urn:oasis:names:tc:SAML:2.0:asserti&#111;n" ID="_message" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><a:Issuer>https://peer.example.com</a:Issuer>{content}</p:{name}>"#
+            )
+        };
+        let status = r#"<p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>"#;
+        let assertion = |confirmation_data: &str| {
+            format!(
+                r#"{status}<a:Assertion ID="_assertion" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><a:Issuer>https://peer.example.com</a:Issuer><a:Subject><a:NameID>alice</a:NameID><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">{confirmation_data}</a:SubjectConfirmation></a:Subject></a:Assertion>"#
+            )
+        };
+        let cases = [
+            (ParserType::SamlRequest, message("AuthnRequest", "")),
+            (
+                ParserType::SamlResponse,
+                message("Response", &assertion("<a:SubjectConfirmationData/>")),
+            ),
+            (
+                ParserType::LogoutRequest,
+                message("LogoutRequest", "<a:NameID>alice</a:NameID>"),
+            ),
+            (
+                ParserType::LogoutResponse,
+                message("LogoutResponse", status),
+            ),
+            (
+                ParserType::ManageNameIdRequest,
+                message(
+                    "ManageNameIDRequest",
+                    "<a:NameID>alice</a:NameID><p:Terminate/>",
+                ),
+            ),
+            (
+                ParserType::ManageNameIdResponse,
+                message("ManageNameIDResponse", status),
+            ),
+        ];
+        for (parser_type, xml) in cases {
+            validate_protocol_profile(&xml, parser_type, XmlLimits::default())
+                .map_err(|error| format!("{parser_type:?}: {error}"))?;
+        }
+
+        let assertion_namespace_attribute = message(
+            "Response",
+            &assertion(r#"<a:SubjectConfirmationData a:Recipient="https://sp.example.com/acs"/>"#),
+        );
+        assert!(matches!(
+            validate_protocol_profile(
+                &assertion_namespace_attribute,
+                ParserType::SamlResponse,
+                XmlLimits::default(),
+            ),
+            Err(SamlError::ProtocolProfile(message))
+                if message == "attribute Recipient on SubjectConfirmationData must be unqualified"
+        ));
         Ok(())
     }
 

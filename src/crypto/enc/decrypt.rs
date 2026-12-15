@@ -13,7 +13,9 @@ use crate::entity::EntitySetting;
 use crate::error::{crypto_err, SamlError};
 use crate::flow::{FlowOptions, MessageAuthentication};
 use crate::xml::dom::{self, XmlLimits};
+use crate::xml::fragment::with_namespace_declarations;
 use bergshamra::keys::Key;
+use bergshamra::xml::uppsala::namespace::build_resolver_for_node;
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
@@ -354,11 +356,12 @@ fn logout_request_encrypted_id(
         "Assertion" if carries("Assertion")? => return Ok(EncryptedIdContent::Unread),
         _ => return Ok(EncryptedIdContent::Malformed(must_carry(kind))),
     }
-    Ok(EncryptedIdContent::Decrypted(DecryptedElement {
-        range: node_range(document, encrypted_id)?,
-        plaintext: decrypted[plaintext.start..plaintext.end].to_string(),
-        revealed_elements: work::revealed_elements(&decrypted)?,
-    }))
+    Ok(EncryptedIdContent::Decrypted(replacing(
+        document,
+        encrypted_id,
+        &decrypted,
+        &decrypted[plaintext.start..plaintext.end],
+    )?))
 }
 
 struct DecryptedElement {
@@ -417,11 +420,45 @@ fn decrypted_element(
     let peer_keys = require_encrypted_element_children(document, element, kind)?;
     let decrypted = decrypt_with_keys(&encrypted_wrapper(document, element)?, enc_keys, options)?;
     let plaintext = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
+    replacing(document, element, &decrypted, plaintext)
+}
+
+fn replacing(
+    document: &XmlDocument<'_>,
+    element: NodeId,
+    decrypted: &str,
+    plaintext: &str,
+) -> Result<DecryptedElement, SamlError> {
     Ok(DecryptedElement {
         range: node_range(document, element)?,
-        plaintext: plaintext.to_string(),
-        revealed_elements: work::revealed_elements(&decrypted)?,
+        plaintext: with_namespace_declarations(plaintext, changed_bindings(document, element)?)?,
+        revealed_elements: work::revealed_elements(decrypted)?,
     })
+}
+
+/// The namespace bindings `element` declares that differ from those in scope
+/// at its parent.
+///
+/// XML Encryption 1.1 §4.5.1 reads decrypted content with the namespaces in
+/// scope at the `EncryptedData` parent. The decrypted element that replaces
+/// `element` declares these bindings to keep that reading.
+pub(super) fn changed_bindings<'d>(
+    document: &'d XmlDocument<'d>,
+    element: NodeId,
+) -> Result<Vec<(&'d str, &'d str)>, SamlError> {
+    let declared = document
+        .element(element)
+        .ok_or_else(|| SamlError::xml("encrypted element is not an element"))?;
+    let parent = document
+        .parent(element)
+        .ok_or_else(|| SamlError::xml("encrypted element has no parent"))?;
+    let in_scope = build_resolver_for_node(document, parent);
+    Ok(declared
+        .namespace_declarations
+        .iter()
+        .map(|(prefix, uri)| (prefix.as_ref(), uri.as_ref()))
+        .filter(|(prefix, uri)| in_scope.resolve(prefix).map_or("", |bound| bound.as_ref()) != *uri)
+        .collect())
 }
 
 pub(super) fn encrypted_wrapper(

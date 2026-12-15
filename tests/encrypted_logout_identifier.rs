@@ -869,6 +869,30 @@ fn encrypted_data(plaintext: &str) -> Result<String, Box<dyn std::error::Error>>
     )?)
 }
 
+/// XML Encryption 1.1 §4.5.2 decrypts `EncryptedData` in the context of its
+/// parent, where the `EncryptedID` declares the prefix of the `NameID`.
+#[test]
+fn a_decrypted_name_id_keeps_a_prefix_declared_only_on_its_encrypted_id(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let parties = parties()?;
+    let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
+    let identifier = encrypted_id(&format!(
+        r#"<n:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">{PRINCIPAL}</n:NameID>"#
+    ))?
+    .replacen(
+        "<saml:EncryptedID>",
+        r#"<saml:EncryptedID xmlns:n="urn:oasis:names:tc:SAML:2.0:assertion">"#,
+        1,
+    );
+    let received = receive(
+        &parties,
+        Initiator::Sp,
+        soap_request_with_identifier(&sent, &identifier)?,
+    )?;
+    assert_eq!(received.message().name_id(), Some(&principal()));
+    Ok(())
+}
+
 fn soap_request_with_identifier(
     sent: &Sent,
     identifier: &str,

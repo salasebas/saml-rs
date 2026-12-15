@@ -5,7 +5,7 @@ use crate::config::{
     EntityId, HmacSecret, IdentifierEncryptionPolicy, NameIdFormat, SpDescriptor,
     XmlSignatureProfile,
 };
-use crate::constants::{namespace, Binding, CertUse};
+use crate::constants::{namespace, Binding};
 use crate::entity::{generate_id, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::MessageAuthentication;
@@ -436,7 +436,7 @@ pub(crate) fn start(
         signing_certificates: service_provider
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing)
+            .signing_key_certificates()
             .to_vec(),
         hmac_secret: service_provider.provider().setting.hmac_secret.clone(),
         signature_profile: idp.setting.xml_signatures,
@@ -486,7 +486,7 @@ pub(crate) fn receive(
         service_provider
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing),
+            .signing_key_certificates(),
         service_provider.provider().setting.hmac_secret.as_ref(),
         idp.setting.xml_signatures,
     );

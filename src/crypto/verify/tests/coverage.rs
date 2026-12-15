@@ -44,40 +44,12 @@ fn authn_request_uses_only_the_single_direct_signature_result(
 }
 
 #[test]
-fn detailed_verification_reports_one_signature_covering_response_and_assertion(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let signed = signature_over_response_and_assertion()?;
-    let result = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
-        XmlSignatureProfile::AllowWeakAlgorithms,
-    )?;
-
-    let result = verified(&result)?;
-    let [signature] = result.signatures() else {
-        return Err("expected one verified embedded signature".into());
-    };
-    assert!(result.assertion_directly_covered());
-    assert!(result.response_covered());
-    assert_eq!(signature.algorithm_uri(), RSA_SHA512);
-    assert!(signature.assertion_directly_covered() && signature.response_covered());
-    Ok(())
-}
-
-#[cfg(not(feature = "crypto-fips"))]
-#[test]
-fn verifies_signed_response_with_metadata_cert() -> Result<(), Box<dyn std::error::Error>> {
-    let (verified, content) = verify_signature(RESPONSE_SIGNED, &[IDP_CERT.to_string()])?;
+fn a_detached_signature_without_the_enveloped_signature_transform_is_refused() {
+    let result = verify_signature(RESPONSE_SIGNED, &[IDP_CERT.to_string()]);
     assert!(
-        verified,
-        "response_signed.xml should verify with the IdP cert"
+        matches!(result, Err(SamlError::SignedReferenceMismatch)),
+        "{result:?}"
     );
-    assert!(content
-        .ok_or("expected signed assertion")?
-        .contains("Assertion"));
-    Ok(())
 }
 
 #[test]
@@ -225,7 +197,7 @@ fn assert_both_verifiers_agree(
     let detailed = verified(&detailed)?;
     assert_eq!(detailed.response_covered(), response_covered);
     assert!(!detailed.assertion_directly_covered());
-    assert_eq!(content.as_deref(), Some(detailed.content()));
+    assert_eq!(content, Some(detailed.clone().into_content()));
     Ok(content)
 }
 

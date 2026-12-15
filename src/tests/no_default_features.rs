@@ -22,8 +22,8 @@ use saml_rs::{
     FormField, IdentityProvider, IdpConfig, IdpDescriptor, Inbound, LogoutSubject,
     MessageAuthentication, MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId,
     PartyAuthentication, PrivateKeyPem, RelayState, ReplayPolicy, ResponseSignaturePolicy,
-    SamlError, SamlValidationContext, ServiceProvider, SloEndpoint, SoapChannel, SpConfig,
-    SpDescriptor, SsoEndpoint, StartSlo, StartSso, X509Credential, XmlPolicy,
+    SamlError, SamlValidationContext, ServiceProvider, SloEndpoint, SoapChannel, SoapResponse,
+    SpConfig, SpDescriptor, SsoEndpoint, StartSlo, StartSso, X509Credential, XmlPolicy,
 };
 use std::time::SystemTime;
 
@@ -413,6 +413,64 @@ fn typed_facade_crypto_required_paths_return_unsupported_without_default_crypto(
         ),
         typed_validation(),
     ));
+    Ok(())
+}
+
+/// Profiles §4.4.4.1 authenticates a SOAP `LogoutRequest` by its signature or
+/// by the channel. Only verifying a present signature needs a crypto provider.
+#[test]
+fn soap_logout_request_without_a_crypto_provider_needs_a_signature_or_an_attested_channel(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new("https://sp.example.com/metadata")?,
+            AcsEndpoint::post("https://sp.example.com/acs")?,
+        )
+        .slo_endpoint(SloEndpoint::soap("https://sp.example.com/slo")?)
+        .validation(sp_validation_without_crypto())
+        .build()?,
+    );
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new("https://idp.example.com/metadata")?,
+            SsoEndpoint::post("https://idp.example.com/sso")?,
+        )
+        .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo")?)
+        .build()?,
+    );
+    let sp_descriptor = SpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://sp.example.com/metadata")?,
+        sp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let unsigned = r#"<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_logout" Version="2.0" IssueInstant="2025-01-01T00:00:00Z"><saml:Issuer>https://sp.example.com/metadata</saml:Issuer><saml:NameID>alice@example.com</saml:NameID></samlp:LogoutRequest>"#;
+    let signed = unsigned.replacen(
+        "</saml:Issuer>",
+        r#"</saml:Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"/>"#,
+        1,
+    );
+    let receive = |xml: &str, channel: SoapChannel| {
+        SoapResponse::try_new(xml).and_then(|message| {
+            idp.receive_slo(
+                &sp_descriptor,
+                Inbound::soap(message.envelope(), channel),
+                typed_validation(),
+            )
+        })
+    };
+
+    assert!(matches!(
+        receive(unsigned, SoapChannel::unattested()),
+        Err(SamlError::SignatureMissing)
+    ));
+    for channel in [
+        SoapChannel::unattested(),
+        SoapChannel::mutually_authenticated_confidential(),
+    ] {
+        assert_unsupported(&receive(&signed, channel));
+    }
+    let received = receive(unsigned, SoapChannel::mutually_authenticated_confidential())?;
+    assert_eq!(received.message().id().as_str(), "_logout");
     Ok(())
 }
 

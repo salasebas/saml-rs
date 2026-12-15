@@ -85,6 +85,59 @@ OpenSSL `4.1.0` generated them with
 | `key/sp-chain/ca.pem` | `2be277eb6a04d6fb0ab66ea41ccce2b792c36479ce7a0785cec771ac03001ac5` |
 | `key/sp-chain/cert.pem` | `ad117f542437c9ae8554e5223b2278546d756e66f8b2fbf0bc5a2a946dea37d3` |
 
+## Identity provider certificate chain
+
+`key/idp-chain/ca.pem` is a test-only self-signed CA certificate with
+`basicConstraints=critical,CA:TRUE` and `keyUsage=critical,keyCertSign,cRLSign`, and `key/idp-chain/ca.key.pem` is its
+private key, kept so that tests can sign as the CA. `key/idp-chain/cert.pem`
+is a leaf certificate that this CA issued for the public key of
+`key/idp/provider_matrix_privkey.pkcs8.pem`, with
+`basicConstraints=critical,CA:FALSE` and
+`keyUsage=critical,digitalSignature,keyEncipherment`.
+`tests/metadata_x509data_keys.rs`
+publishes both certificates in one `X509Data` and checks that a message the
+CA key signs does not verify. OpenSSL `4.1.0` generated them with
+`genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`,
+`req -new -x509 -sha256 -days 36500 -subj "/CN=saml-rs test IdP CA"`, and
+`x509 -req -sha256 -days 36500 -set_serial 2` over a request for
+`/CN=saml-rs test IdP leaf`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/idp-chain/ca.key.pem` | `644eafd1a44502901a3a7e26ef0337ca0f2e2c9448f491554da319c2af4e8f66` |
+| `key/idp-chain/ca.pem` | `9e88768bdaf4a6dade7d8c982005b94463108d266fe1eaac805de9f7936bcbe6` |
+| `key/idp-chain/cert.pem` | `102381aafe7d96545b4811c57b1cda06a4d0aacc9576c54630f0bc254e3e5e5d` |
+
+`key/idp-chain/renamed-ca.pem` certifies the same CA key under the subject
+`/CN=saml-rs test IdP CA renamed`. `ca.pem` issued it, with
+`basicConstraints=critical,CA:TRUE` and
+`keyUsage=critical,keyCertSign,cRLSign`. `key/idp-chain/renamed-ca-cert.pem`
+is a leaf that the renamed CA issued for the public key of
+`key/idp/provider_matrix_privkey.pkcs8.pem`, with the leaf extensions above.
+OpenSSL `4.1.0` generated both with `x509 -req -sha256 -days 36500`, serials
+3 and 4.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/idp-chain/renamed-ca.pem` | `2743ca1194cecc00bf1b19f04b2d90b02ea32299e93af037cf493acc8706c887` |
+| `key/idp-chain/renamed-ca-cert.pem` | `69dd2ee57b1d91cdb64e1c60d5117b239baa83dda22a17a5118d0fe36e2da08b` |
+
+## Certificate cycle
+
+`key/certificate-cycle/a.pem` and `key/certificate-cycle/b.pem` are test-only
+CA certificates for two RSA-2048 keys. Each names the other as its issuer and
+is signed with the other's key, with `basicConstraints=critical,CA:TRUE` and
+`keyUsage=critical,keyCertSign,cRLSign`. `tests/metadata_x509data_keys.rs`
+publishes both in one `X509Data`. OpenSSL `4.1.0` generated them with
+`genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` and
+`x509 -req -sha256 -days 36500`, serials 10 and 11. The private keys were not
+kept.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `key/certificate-cycle/a.pem` | `774be4da7f9176264d384f2d3361f1e705db762b470075ea9797573364b35e3e` |
+| `key/certificate-cycle/b.pem` | `87dee247af552fde51de8cb292b842b25ec82cf7ef751548c51e1d24600f6451` |
+
 ## DSA signing fixture
 
 `key/dsa/privkey.pkcs8.pem` and `key/dsa/cert.pem` are a test-only DSA key and
@@ -122,6 +175,20 @@ is `misc/response.xml` signed with that key by `construct_saml_signature` and
 
 The certificate SHA-256 fingerprint is
 `F5:90:41:E6:A5:8C:02:F5:68:5A:D0:E6:9C:1C:15:09:10:07:78:A5:7C:AD:79:30:E1:0C:74:60:4C:16:F2:1C`.
+
+## RSA-SHA1 assertion fixture
+
+`misc/response_assertion_signed_rsa_sha1.xml` is `misc/response.xml` with
+its assertion signed by `sign_saml_xml` with `RSA_SHA1`, using the
+`key/idp/provider_matrix_privkey.pkcs8.pem` and `key/idp/cert.cer` pair on
+the default `crypto-bergshamra` feature. The signature is enveloped in the
+assertion and has the enveloped-signature and exclusive canonicalization
+transforms. The provider tests load it because `crypto-aws-lc` verifies
+RSA-SHA1 but does not sign it.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `misc/response_assertion_signed_rsa_sha1.xml` | `13d63bd59937cae3605e820edf538646bb1be07f872b99b3d0e14182791b35b8` |
 
 ## 1024-bit RSA fixture
 
@@ -295,7 +362,7 @@ Every committed fixture belongs to one of these groups. Each fixture has one
 canonical path; tests and unit tests load it from that path.
 
 - `tests/fixtures/misc/**` - historical samlify XML request, response, and
-  metadata cases. `misc/spmeta.xml` and `misc/sp_metadata_98.xml` bind the
+  metadata cases, and the RSA-SHA1 assertion fixture described above. `misc/spmeta.xml` and `misc/sp_metadata_98.xml` bind the
   metadata namespace as the default namespace of their root
   `EntityDescriptor`. Upstream binds it to an `md` prefix that no element
   uses, which leaves their role descriptors outside the metadata namespace.
@@ -311,6 +378,10 @@ canonical path; tests and unit tests load it from that path.
 - `tests/fixtures/key/{prime256v1,secp384r1,secp521r1,ed25519}/**` - the
   elliptic-curve signing fixtures described above.
 - `tests/fixtures/key/rsa512/**` - the 512-bit RSA rejection fixture described
+  above.
+- `tests/fixtures/key/idp-chain/**` - the identity provider certificate chain
+  described above.
+- `tests/fixtures/key/certificate-cycle/**` - the certificate cycle described
   above.
 - `tests/fixtures/interop/**` - immutable external interoperability inputs and
   associated public test-only keys and metadata. The signing keys and

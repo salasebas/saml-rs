@@ -2,9 +2,9 @@ use super::attributes::Attributes;
 use super::audience_restriction::AudienceRestriction;
 use super::authn_statement::AuthnStatement;
 use super::extract::{
-    assertion_subject_name_id, attributes_from_extract, audience_restrictions_from_extract,
-    authn_statements_from_extract, conditions_instants, optional_request_id,
-    required_saml_utc_instant, required_str, subject_confirmations_from_extract,
+    assertion_subject_name_id, audience_restrictions_from_extract, authn_statements_from_extract,
+    conditions_instants, extracted_assertion, optional_request_id, required_saml_utc_instant,
+    required_str, subject_confirmations_from_extract,
 };
 use super::identifiers::{AssertionId, MessageId, SamlInstant};
 use super::subject::{NameId, SubjectConfirmation};
@@ -20,6 +20,7 @@ use crate::error::{SamlError, TimeWindowField};
 use crate::flow::FlowResult;
 use crate::util::Value;
 use crate::xml::fields::{login_response, response};
+use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::{dom, parse_saml_utc_instant, XmlLimits};
 use std::time::SystemTime;
 use time::{Duration, OffsetDateTime};
@@ -98,8 +99,9 @@ impl VerifiedXmlSignature {
 /// Parsed SSO login session.
 ///
 /// The assertion fields come from the first bearer assertion with an
-/// `AuthnStatement`, in document order. A response in which no bearer
-/// assertion has one is rejected.
+/// `AuthnStatement`, in document order. A decrypted assertion stands in the
+/// place of its `EncryptedAssertion` in that order. A response in which no
+/// bearer assertion has one is rejected.
 #[derive(Debug, Clone)]
 pub struct SsoSession {
     response_id: MessageId,
@@ -183,18 +185,14 @@ impl SsoSession {
     /// Attributes, one for each `Name` and `NameFormat` pair in document
     /// order, with the values of every `<Attribute>` that has that pair.
     ///
+    /// Each received `AttributeValue` is one [`crate::AttributeValue`]
+    /// variant: text, a null value, a `NameID`, or other structured content.
+    /// Match the variant before reading a value as text.
+    ///
     /// The `Name` is compared exactly. The `NameFormat` is compared and
     /// reported after XML whitespace collapse. An `<Attribute>` without
     /// `NameFormat` has the same identity as one with the `unspecified`
     /// format. The attribute reports the `NameFormat` of its first element.
-    ///
-    /// A value's [`AttributeValue::as_str`] is the direct text of its
-    /// `<AttributeValue>`. When the value holds only a SAML `<NameID>`,
-    /// [`AttributeValue::name_id`] also returns that `NameID` with its `Format`
-    /// and qualifiers. Other child elements are not read.
-    ///
-    /// [`AttributeValue::as_str`]: crate::AttributeValue::as_str
-    /// [`AttributeValue::name_id`]: crate::AttributeValue::name_id
     pub fn attributes(&self) -> &Attributes {
         &self.attributes
     }
@@ -214,7 +212,8 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is not `uniqueID@scope`.
+    /// do not have exactly one value, or the value is not text of the form
+    /// `uniqueID@scope`.
     pub fn subject_id(&self) -> Result<Option<SubjectId>, SamlError> {
         SubjectId::received(&self.attributes)
     }
@@ -234,7 +233,8 @@ impl SsoSession {
     /// # Errors
     ///
     /// Returns [`SamlError::ProtocolProfile`] when those attributes together
-    /// do not have exactly one value, or the value is not `uniqueID@scope`.
+    /// do not have exactly one value, or the value is not text of the form
+    /// `uniqueID@scope`.
     pub fn pairwise_id(&self) -> Result<Option<PairwiseId>, SamlError> {
         PairwiseId::received(&self.attributes)
     }
@@ -541,11 +541,12 @@ impl SsoSession {
         let in_response_to = optional_request_id(&raw_flow.extract, response::IN_RESPONSE_TO)?;
         let name_id = assertion_subject_name_id(&raw_flow.extract)?;
         let subject_confirmations = subject_confirmations_from_extract(&raw_flow.extract);
-        let attributes = attributes_from_extract(&raw_flow.extract, &raw_flow.saml_content)?;
-        let authn_statements =
-            authn_statements_from_extract(&raw_flow.extract, &raw_flow.saml_content)?;
         let audience_restrictions = audience_restrictions_from_extract(&raw_flow.extract)?;
         let (not_before, not_on_or_after) = conditions_instants(&raw_flow.extract)?;
+        let document = parse_saml_with_limits(&raw_flow.saml_content, XmlLimits::unbounded())?;
+        let assertion = extracted_assertion(&document, &raw_flow.extract)?;
+        let attributes = Attributes::received(assertion, &raw_flow.saml_content)?;
+        let authn_statements = authn_statements_from_extract(&raw_flow.extract, assertion)?;
         let session_not_on_or_after = earliest_session_not_on_or_after(&authn_statements)?;
         let one_time_use = !matches!(
             raw_flow.extract.get(login_response::ONE_TIME_USE),

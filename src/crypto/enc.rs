@@ -727,6 +727,24 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn an_encrypted_element_carries_only_the_bindings_it_changes_from_its_parent(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = concat!(
+            r#"<r:Root xmlns:r="urn:r" xmlns:a="urn:a" xmlns:b="urn:outer" xmlns="urn:default">"#,
+            r#"<r:Wrapper xmlns:a="urn:&#97;" xmlns:b="urn:inner" xmlns:c="urn:c" "#,
+            r#"xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns=""/></r:Root>"#,
+        );
+        let document = bergshamra::xml::uppsala::parse(xml)?;
+        let root = document.document_element().ok_or("missing root")?;
+        let wrapper = document.first_child(root).ok_or("missing wrapper")?;
+        assert_eq!(
+            decrypt::changed_bindings(&document, wrapper)?,
+            [("b", "urn:inner"), ("c", "urn:c"), ("", "")]
+        );
+        Ok(())
+    }
+
     #[cfg(feature = "crypto-legacy-algorithms")]
     #[test]
     fn decrypt_refuses_rsa15_key_transport_unless_selected(

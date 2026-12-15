@@ -408,6 +408,12 @@ impl IdpDescriptor {
     /// selected descriptor has no `Binding`, no `Location` or an empty one, no
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -493,7 +499,9 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] for an attribute without `Name`.
+    /// Returns [`SamlError::Invalid`] for an attribute without `Name`, and
+    /// [`SamlError::ProtocolProfile`] for an `AttributeValue` whose `xsi:nil`
+    /// is not an `xs:boolean`, or is true on an element with content.
     pub fn entity_attributes(&self) -> Result<crate::metadata::EntityAttributes, SamlError> {
         self.raw_metadata().entity_attributes()
     }
@@ -685,6 +693,12 @@ impl SpDescriptor {
     /// `AssertionConsumerService` of a selected descriptor has no `Binding`, no
     /// `Location` or an empty one, no `index` or one that is not an integer, or
     /// an `isDefault` that is not an `xs:boolean`.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -770,7 +784,9 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] for an attribute without `Name`.
+    /// Returns [`SamlError::Invalid`] for an attribute without `Name`, and
+    /// [`SamlError::ProtocolProfile`] for an `AttributeValue` whose `xsi:nil`
+    /// is not an `xs:boolean`, or is true on an element with content.
     pub fn entity_attributes(&self) -> Result<crate::metadata::EntityAttributes, SamlError> {
         self.raw_metadata().entity_attributes()
     }

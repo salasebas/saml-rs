@@ -174,16 +174,20 @@ fn scoped_values_are_checked_against_only_the_assertion_issuers_policy() -> Test
         assert_eq!(
             reported,
             [
-                (SUBJECT_ID, foreign_subject.as_str(), Some(other_scope)),
+                (
+                    SUBJECT_ID,
+                    Some(foreign_subject.as_str()),
+                    Some(other_scope)
+                ),
                 (
                     AFFILIATION,
-                    uppercase_affiliation.as_str(),
+                    Some(uppercase_affiliation.as_str()),
                     Some(uppercase_scope.as_str()),
                 ),
-                (AFFILIATION, "affiliate", None),
-                (AFFILIATION, missing_local.as_str(), None),
-                (AFFILIATION, "alice@", None),
-                (AFFILIATION, extra_delimiter.as_str(), None),
+                (AFFILIATION, Some("affiliate"), None),
+                (AFFILIATION, Some(missing_local.as_str()), None),
+                (AFFILIATION, Some("alice@"), None),
+                (AFFILIATION, Some(extra_delimiter.as_str()), None),
             ]
         );
         assert!(matches!(
@@ -452,6 +456,68 @@ fn enforces_configured_xml_limit_before_calling_the_resolver() -> TestResult {
             Err(SamlError::LimitExceeded {
                 limit: ResourceLimit::Base64DecodedBytes,
                 maximum: 32,
+                ..
+            })
+        ),
+        "{result:?}",
+    );
+    assert!(!called);
+    Ok(())
+}
+
+#[test]
+fn counts_namespace_names_written_with_a_reference_before_calling_the_resolver() -> TestResult {
+    let sp = service_provider()?;
+    let names = "<p:e/>".repeat(70);
+    let response = |namespace: &str| {
+        let xml = format!(
+            concat!(
+                r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" "#,
+                r#"xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:p="{namespace}" "#,
+                r#"ID="_response" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">"#,
+                r#"<saml:Issuer>{issuer}</saml:Issuer><samlp:Extensions>{names}</samlp:Extensions>"#,
+                r#"<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>"#,
+                r#"</samlp:Status></samlp:Response>"#,
+            ),
+            namespace = namespace,
+            issuer = FIRST_IDP,
+            names = names,
+        );
+        Inbound::post(vec![FormField::new(
+            "SAMLResponse",
+            STANDARD.encode(xml.as_bytes()),
+        )])
+    };
+    let name = "a".repeat(16_000);
+
+    let mut called = false;
+    sp.accept_unsolicited_sso_with_resolver(
+        response(&format!("urn:example:a{name}")),
+        post_validation(&mut Default::default()),
+        |_| {
+            called = true;
+            None
+        },
+    )
+    .err()
+    .ok_or("an unknown issuer must be refused")?;
+    assert!(called, "a namespace name written as itself is stored once");
+
+    let mut called = false;
+    let result = sp.accept_unsolicited_sso_with_resolver(
+        response(&format!("urn:example:&#97;{name}")),
+        post_validation(&mut Default::default()),
+        |_| {
+            called = true;
+            None
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::XmlDecodedNamespaceNameBytes,
+                maximum: 1_048_576,
                 ..
             })
         ),

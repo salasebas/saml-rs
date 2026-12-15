@@ -1,7 +1,7 @@
 use crate::config::{
     CertificatePem, Credentials, HmacSecret, Passphrase, SignatureAlgorithm, X509Credential,
 };
-use crate::error::{crypto_err, SamlError};
+use crate::error::{crypto_err, ResourceLimit, SamlError};
 use crate::util::normalize_cert_string;
 use bergshamra::crypto::sign::{
     canonical_signature_uri, is_hmac_algorithm, key_algorithm_matches_signature_uri,
@@ -153,35 +153,105 @@ pub(crate) fn load_certificate(cert: &str) -> Result<Key, SamlError> {
     load_x509_cert_pem(pem.as_bytes()).map_err(crypto_err)
 }
 
-/// Load the entity certificate of one `ds:X509Data`: the first certificate
-/// that issued none of the others, else the first certificate.
-pub(crate) fn load_entity_certificate(certificates: &[&str]) -> Result<Key, SamlError> {
-    let keys: Vec<Result<Key, SamlError>> = certificates
+struct ChainCertificate<'a> {
+    text: &'a str,
+    der: Vec<u8>,
+    public_key: Vec<u8>,
+}
+
+const MAX_X509_DATA_CERTIFICATES: usize = 8;
+
+/// Choose the certificate whose public key one `ds:X509Data` gives: its sole
+/// certificate, or among several, a certificate of the one public key that
+/// issued no certificate of another public key and that the certificates of
+/// every other public key reach through the certificates they issued.
+pub(crate) fn x509_data_key_certificate<'a>(
+    certificates: &[&'a str],
+) -> Result<&'a str, SamlError> {
+    if let [sole] = certificates {
+        return Ok(sole);
+    }
+    if certificates.len() > MAX_X509_DATA_CERTIFICATES {
+        return Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::X509DataCertificates,
+            maximum: MAX_X509_DATA_CERTIFICATES,
+        });
+    }
+    super::provider::ensure_crypto_provider_initialized()?;
+    let chain = certificates
         .iter()
-        .map(|certificate| load_certificate(certificate))
-        .collect();
-    let ders: Vec<Option<&[u8]>> = keys
-        .iter()
-        .map(|key| {
-            key.as_ref()
-                .ok()
-                .and_then(|key| key.x509_chain.first())
-                .map(Vec::as_slice)
-        })
-        .collect();
-    let issues_another = |issuer: usize| {
-        ders[issuer].is_some_and(|issuer_der| {
-            ders.iter().any(|subject_der| {
-                subject_der.is_some_and(|der| der != issuer_der && issued_by(der, issuer_der))
-            })
-        })
+        .map(|text| chain_certificate(text))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut keys: Vec<&ChainCertificate<'a>> = Vec::new();
+    let mut key_index = Vec::with_capacity(chain.len());
+    for certificate in &chain {
+        let index = match keys
+            .iter()
+            .position(|key| key.public_key == certificate.public_key)
+        {
+            Some(index) => index,
+            None => {
+                keys.push(certificate);
+                keys.len() - 1
+            }
+        };
+        key_index.push(index);
+    }
+    let mut issued_keys: Vec<Vec<usize>> = vec![Vec::new(); keys.len()];
+    for (issuer, &issuer_key) in chain.iter().zip(&key_index) {
+        for (subject, &subject_key) in chain.iter().zip(&key_index) {
+            if issuer_key != subject_key
+                && !issued_keys[issuer_key].contains(&subject_key)
+                && issued_by(&subject.der, &issuer.der)
+            {
+                issued_keys[issuer_key].push(subject_key);
+            }
+        }
+    }
+    let not_one_key = || {
+        SamlError::Invalid(
+            "the certificates of a KeyDescriptor X509Data do not identify one key".into(),
+        )
     };
-    let entity = (0..keys.len())
-        .find(|&index| !issues_another(index))
-        .unwrap_or(0);
-    keys.into_iter()
-        .nth(entity)
-        .unwrap_or_else(|| Err(SamlError::MissingMetadata("encryption certificate".into())))
+    let ends: Vec<usize> = (0..keys.len())
+        .filter(|&key| issued_keys[key].is_empty())
+        .collect();
+    let [end] = ends[..] else {
+        return Err(not_one_key());
+    };
+    let mut reaching_end = vec![end];
+    while let Some(key) = (0..keys.len()).find(|key| {
+        !reaching_end.contains(key)
+            && issued_keys[*key]
+                .iter()
+                .any(|subject_key| reaching_end.contains(subject_key))
+    }) {
+        reaching_end.push(key);
+    }
+    if reaching_end.len() != keys.len() {
+        return Err(not_one_key());
+    }
+    Ok(keys[end].text)
+}
+
+fn chain_certificate(text: &str) -> Result<ChainCertificate<'_>, SamlError> {
+    let does_not_load = |source: SamlError| SamlError::Crypto {
+        message:
+            "a certificate of a KeyDescriptor X509Data with several certificates does not load"
+                .into(),
+        source: Some(Box::new(source)),
+    };
+    let key = load_certificate(text).map_err(does_not_load)?;
+    match (key.x509_chain.first(), key.to_spki_der()) {
+        (Some(der), Some(public_key)) => Ok(ChainCertificate {
+            text,
+            der: der.clone(),
+            public_key,
+        }),
+        (None, _) | (_, None) => Err(does_not_load(SamlError::crypto(
+            "certificate did not load as one X.509 certificate with a public key",
+        ))),
+    }
 }
 
 fn issued_by(subject: &[u8], issuer: &[u8]) -> bool {

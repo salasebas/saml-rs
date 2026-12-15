@@ -1,7 +1,8 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-use super::attributes::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
+use super::attribute_value::AttributeValue;
+use super::attributes::{Attribute, AttributeNameFormat, Attributes};
 use crate::constants::attribute_name::{PAIRWISE_ID, SUBJECT_ID};
 use crate::error::SamlError;
 use crate::xml::dom::is_xml_whitespace_char;
@@ -226,12 +227,15 @@ fn received_value<'a>(
         .iter()
         .flat_map(|attribute| attribute.values())
         .collect();
-    match values.as_slice() {
-        [value] => Ok(Some(value.as_str().trim_matches(is_xml_whitespace_char))),
-        _ => Err(SamlError::ProtocolProfile(format!(
+    let [value] = values.as_slice() else {
+        return Err(SamlError::ProtocolProfile(format!(
             "`{name}` attribute must have exactly one AttributeValue"
-        ))),
-    }
+        )));
+    };
+    let text = value.as_str().ok_or_else(|| {
+        SamlError::ProtocolProfile(format!("`{name}` attribute value is not text"))
+    })?;
+    Ok(Some(text.trim_matches(is_xml_whitespace_char)))
 }
 
 pub(crate) fn is_subject_identifier(attribute: &Attribute) -> bool {
@@ -256,12 +260,11 @@ pub(crate) fn check_issued_subject_identifiers(attributes: &[Attribute]) -> Resu
                 "`{name}` attribute must have the uri NameFormat"
             )));
         }
-        let [value] = attribute.values() else {
+        let [value] = attribute.text_values()?[..] else {
             return Err(SamlError::Invalid(format!(
                 "`{name}` attribute must have exactly one value"
             )));
         };
-        let value = value.as_str();
         let separator = scope_separator(value).ok_or_else(|| {
             SamlError::Invalid(format!("`{name}` attribute value must be uniqueID@scope"))
         })?;

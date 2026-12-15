@@ -5,7 +5,7 @@ fn receive_slo_reads_a_logout_request_issued_in_a_leap_second_or_with_whitespace
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (issue_instant, read) in [
         ("2024-01-01T00:00:60Z", "2024-01-01T00:00:60Z"),
-        (" \t\n\r2000-01-01T00:00:00Z \t\n\r", "2000-01-01T00:00:00Z"),
+        ("  2000-01-01T00:00:00Z  ", "2000-01-01T00:00:00Z"),
         (
             "&#x9;&#xA;&#xD;2000-01-01T00:00:00Z&#x20;&#x9;",
             "2000-01-01T00:00:00Z",

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Value {
     #[default]
@@ -25,26 +23,10 @@ impl Value {
         self.get(path).and_then(Value::as_str)
     }
 
-    #[cfg(test)]
-    pub(crate) fn get_key(&self, key: &str) -> Option<&Value> {
-        match self {
-            Value::Object(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
             Value::Null | Value::Array(_) | Value::Object(_) => None,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn as_array(&self) -> Option<&[Value]> {
-        match self {
-            Value::Array(items) => Some(items),
-            _ => None,
         }
     }
 
@@ -115,31 +97,6 @@ pub(crate) fn camel_case(input: &str) -> String {
     out
 }
 
-pub(crate) fn zip_object(keys: &[String], values: Vec<Value>, skip_duplicated: bool) -> Value {
-    let mut out: Vec<(String, Value)> = Vec::new();
-    let mut positions: HashMap<&str, usize> = HashMap::new();
-    for (key, value) in keys.iter().zip(values) {
-        let Some(&position) = positions.get(key.as_str()) else {
-            positions.insert(key, out.len());
-            out.push((key.clone(), value));
-            continue;
-        };
-        let slot = &mut out[position].1;
-        if skip_duplicated {
-            *slot = value;
-            continue;
-        }
-        match slot {
-            Value::Array(items) => items.push(value),
-            existing @ (Value::Null | Value::Str(_) | Value::Object(_)) => {
-                let prev = std::mem::take(existing);
-                *existing = Value::Array(vec![prev, value]);
-            }
-        }
-    }
-    Value::Object(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,29 +116,5 @@ mod tests {
         assert_eq!(v.get_str("request.id"), Some("_abc"));
         assert_eq!(v.get("request.missing"), None);
         assert_eq!(v.get_str("nope.id").unwrap_or(""), "");
-    }
-
-    #[test]
-    fn zip_object_skip_vs_aggregate() {
-        let keys = vec!["a".to_string(), "a".to_string()];
-        let skip = zip_object(
-            &keys,
-            vec![Value::Str("1".into()), Value::Str("2".into())],
-            true,
-        );
-        assert_eq!(skip.get_str("a"), Some("2"));
-
-        let agg = zip_object(
-            &keys,
-            vec![Value::Str("1".into()), Value::Str("2".into())],
-            false,
-        );
-        assert_eq!(
-            agg.get("a"),
-            Some(&Value::Array(vec![
-                Value::Str("1".into()),
-                Value::Str("2".into())
-            ]))
-        );
     }
 }
