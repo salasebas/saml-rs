@@ -100,6 +100,12 @@ pub fn crypto_provider_info() -> Result<CryptoProviderInfo, SamlError> {
 /// Returns [`SamlError::Crypto`] when provider initialization or FIPS
 /// attestation fails.
 pub fn initialize_crypto_provider() -> Result<CryptoProviderInfo, SamlError> {
+    // tsp-ltv can use a different version of Kryptering than Bergshamra.
+    // Each version requires its own FIPS initialization.
+    #[cfg(feature = "crypto-fips")]
+    tsp_ltv::initialize_backend()
+        .map_err(|error| provider_error("certificate verification initialization", error))?;
+
     bergshamra::initialize_backend()
         .map(provider_info)
         .map_err(|error| provider_error("initialization", error))

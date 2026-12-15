@@ -52,6 +52,9 @@ both signing and verifying `RSA_SHA1`.
 ## How to surface provider initialisation at startup
 
 `saml-rs` initialises Bergshamra before the first crypto operation.
+With `crypto-fips`, it also initialises the provider that `tsp-ltv` uses to
+verify certificate chains. The two libraries can use different versions of
+Kryptering, each with its own FIPS state.
 Initialisation, attestation, unsupported-algorithm, and key-import failures map
 to `SamlError::Crypto`. To see an initialisation failure at startup instead of
 on the first SAML operation, call `initialize_crypto_provider`:
