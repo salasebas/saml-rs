@@ -48,6 +48,8 @@ change the decision, say what would settle it and leave the question open.
 ## Implement and verify
 
 Proceed only when the evidence supports a change within the requested scope.
+For implementation requests, this skill authorizes breaking changes and
+changes to defaults within that scope, as required by `AGENTS.md`.
 Fix the root cause across the flows that share the rule. For a behaviour
 change, show that a focused test fails before the change and
 passes afterwards.
