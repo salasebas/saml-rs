@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
-//! Deprecated. This crate will no longer be maintained.
-//! Please use [`saml-rs`](https://crates.io/crates/saml-rs).
+//! Deprecated. Use [`saml-rs`](https://crates.io/crates/saml-rs) for future updates.
+//!
+//! To keep `samlify::` imports, add `package = "saml-rs"` to the `samlify`
+//! dependency in `Cargo.toml`. Keep your version requirement and feature flags.
 //!
 //! ```
 //! use samlify::ServiceProvider;
