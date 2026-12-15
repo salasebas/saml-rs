@@ -267,9 +267,8 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| For each role, take the earliest `validUntil` on the role, its entity, or an enclosing group | Mandatory | `EntitiesDescriptorType`, `EntityDescriptorType`, `RoleDescriptorType`, E76, E94 | Always |
+| For each role, take the earliest unqualified `validUntil` on the role, its entity, or any enclosing group. A prefixed attribute such as `ext:validUntil` does not set this limit | Mandatory | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.2, E76, E94, Namespaces in XML 1.0 §6.2 | Always |
 | Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
-| Read only the unqualified `validUntil` | Mandatory | `EntityDescriptorType` | Always |
 | Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |
 | Keep using a descriptor whose `cacheDuration` has elapsed | Optional | E94 | Always |
 
