@@ -146,7 +146,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Write entity-level `Organization`, then `ContactPerson`, after the role descriptors | Mandatory | Metadata §2.3.2 | `organization`, `contact`, `contacts` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | Write at least one name, display name, and URL, each with an `xml:lang` that matches the XML Schema 1.0 [language pattern](https://www.w3.org/TR/xmlschema-2/#language), in an `Organization`. Require an absolute `OrganizationURL` and `errorURL` | Mandatory | Metadata §2.2.4, §2.2.5, §2.3.2.1, Core §1.3.2 | Always |
 | Write a `ContactPerson` with one of the five `contactType` values and only `mailto:` email addresses | Mandatory | Metadata §2.3.2.2 | Always |
-| Write at least one child element in each `ContactPerson`: a company, given name, surname, email address, or telephone number. Import accepts a contact with none | Recommended | Metadata §2.3.2.2, E82 | Always |
+| Write at least one child element in each `ContactPerson`: a company, given name, surname, email address, or telephone number. An empty contact carries no information. Import accepts a contact with none | Recommended | Metadata §2.3.2.2, E82 | Always |
 | Publish the REFEDS security contact | Optional | REFEDS Security Contact | `ContactType::Security` |
 
 #### Lifetime
@@ -179,7 +179,7 @@ as `EntityAttributes::subject_id_requirement` reads them.
 | --- | --- | --- | --- |
 | Support publishing scopes in the IdP role's `Extensions` | Mandatory | Subject Identifier §3.5.2, §4.1, `RoleDescriptorType` | `IdpConfigBuilder::scopes`, `IdpMetadataInput::scopes` |
 | Write `regexp` explicitly on every declaration, as metadata that is signed needs | Recommended | Subject Identifier §3.5.2.2 | Always |
-| Write each literal scope in lowercase, and refuse one with an uppercase ASCII letter | Recommended | Subject Identifier §3.3.1, §3.5.2 | Always |
+| Write each literal scope in lowercase, and refuse one with an uppercase ASCII letter | Recommended | Subject Identifier §3.3.1, §3.5.2 | Unless `IdpConfigBuilder::allow_uppercase_scopes` or `IdpMetadataInput::allow_uppercase_scopes` is set |
 
 ### Identity provider and service provider: decryption with published keys
 

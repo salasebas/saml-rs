@@ -70,9 +70,10 @@ impl SsoAssertion {
     /// [`crate::AttributeValue::Structured`] value is rejected. It is also rejected when
     /// a `subject-id` or `pairwise-id`
     /// attribute lacks the `uri` `NameFormat`, appears twice, does not have
-    /// exactly one `uniqueID@scope` value, has an upper case letter in its
-    /// scope, mixes upper and lower case letters in its unique ID, or has a
-    /// [`crate::NameId`] value. A [`crate::NameId`] value is rejected as the
+    /// exactly one `uniqueID@scope` value, mixes upper and lower case letters in
+    /// its unique ID, or has a [`crate::NameId`] value. The scope must be
+    /// lowercase unless you call [`crate::IdpConfigBuilder::allow_uppercase_scopes`].
+    /// A [`crate::NameId`] value is rejected as the
     /// assertion `Subject` `NameID` would be: a blank value or qualifier, a
     /// `Format` that is not an absolute URI, a persistent or transient value
     /// longer than 256 characters, or an `entity` value that breaks its rules.

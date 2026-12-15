@@ -359,3 +359,46 @@ fn a_bearer_address_is_written_in_dotted_decimal_on_the_confirmation_data(
     )?;
     Ok(())
 }
+
+#[test]
+fn idp_preserves_uppercase_scopes_in_metadata_and_identifiers(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{Attribute, Attributes, MetadataScope, PairwiseId, SubjectId};
+
+    let config = IdpConfig::builder(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        SsoEndpoint::post(IDP_SSO_POST)?,
+    )
+    .credentials(signing_credentials())
+    .allow_uppercase_scopes()
+    .scopes([MetadataScope {
+        value: "UGent.be".into(),
+        regexp: false,
+    }])
+    .build()?;
+    let idp = IdentityProvider::new(config);
+    assert!(idp
+        .metadata_xml()
+        .contains(r#"<shibmd:Scope regexp="false">UGent.be</shibmd:Scope>"#));
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let (peer, _) = descriptors(&sp, &idp)?;
+    let issue = |subject: &str| {
+        let attributes = Attributes::new([
+            Attribute::from(SubjectId::try_new(subject)?),
+            Attribute::from(PairwiseId::try_new("XYZ@UGent.be")?),
+        ]);
+        idp.initiate_sso(
+            &peer,
+            SsoAssertion::new(principal(), SystemTime::now()).attributes(attributes),
+            RespondSso::post(),
+        )
+    };
+    let xml = response_xml(&issue("alice@UGent.be")?)?;
+    assert!(xml.contains(">alice@UGent.be<"));
+    assert!(xml.contains(">XYZ@UGent.be<"));
+    assert!(matches!(
+        issue("Alice@UGent.be"),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

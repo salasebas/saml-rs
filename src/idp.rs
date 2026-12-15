@@ -106,6 +106,7 @@ struct LoginResponseRendering<'a> {
 pub struct Engine {
     pub setting: EntitySetting,
     pub metadata: IdpMetadata,
+    allow_uppercase_scopes: bool,
 }
 
 impl Engine {
@@ -127,7 +128,11 @@ impl Engine {
         if setting.entity_id.is_none() {
             setting.entity_id = metadata.as_metadata().entity_id().map(str::to_string);
         }
-        Self { setting, metadata }
+        Self {
+            setting,
+            metadata,
+            allow_uppercase_scopes: false,
+        }
     }
 
     pub fn from_config(
@@ -135,7 +140,9 @@ impl Engine {
         setting: EntitySetting,
     ) -> Result<Self, SamlError> {
         let metadata_xml = generate_idp_metadata(config)?;
-        Self::from_metadata(&metadata_xml, setting)
+        let mut engine = Self::from_metadata(&metadata_xml, setting)?;
+        engine.allow_uppercase_scopes = config.allow_uppercase_scopes;
+        Ok(engine)
     }
 
     pub fn metadata_xml(&self) -> &str {
@@ -239,6 +246,7 @@ impl Engine {
                 authn_context: &authn_context,
             },
             typed_attributes: rendering.typed_attributes,
+            allow_uppercase_scopes: self.allow_uppercase_scopes,
         };
         let xml = render_default_login_response(&response)?;
         Ok(RenderedLoginResponse {

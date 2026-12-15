@@ -263,6 +263,7 @@ pub struct IdpMetadataConfig {
     pub(super) error_url: Option<String>,
     pub(super) entity_attributes: Vec<crate::Attribute>,
     pub(super) scopes: Vec<crate::metadata::MetadataScope>,
+    pub(super) allow_uppercase_scopes: bool,
 }
 
 impl IdpMetadataConfig {
@@ -279,6 +280,7 @@ impl IdpMetadataConfig {
             error_url: None,
             entity_attributes: Vec::new(),
             scopes: Vec::new(),
+            allow_uppercase_scopes: false,
         }
     }
 

@@ -41,6 +41,7 @@ pub(super) struct LoginResponseXml<'a> {
     pub(super) bearer_address: Option<&'a str>,
     pub(super) authn_statement: AuthnStatementXml<'a>,
     pub(super) typed_attributes: &'a [Attribute],
+    pub(super) allow_uppercase_scopes: bool,
 }
 
 pub(super) fn render_default_login_response(
@@ -122,7 +123,12 @@ pub(super) fn render_default_login_response(
     writer.end(&prefixes.assertion("AudienceRestriction"));
     writer.end(&prefixes.assertion("Conditions"));
     write_authn_statement(&mut writer, assertion_prefix, &input.authn_statement);
-    write_attribute_statement(&mut writer, assertion_prefix, input.typed_attributes)?;
+    write_attribute_statement(
+        &mut writer,
+        assertion_prefix,
+        input.typed_attributes,
+        input.allow_uppercase_scopes,
+    )?;
     writer.end(&assertion_name);
     writer.end(&response_name);
     Ok(writer.finish())
@@ -216,11 +222,12 @@ fn write_attribute_statement(
     writer: &mut XmlWriter,
     prefix: &str,
     attributes: &[Attribute],
+    allow_uppercase_scopes: bool,
 ) -> Result<(), SamlError> {
     if attributes.is_empty() {
         return Ok(());
     }
-    check_issued_subject_identifiers(attributes)?;
+    check_issued_subject_identifiers(attributes, allow_uppercase_scopes)?;
     let statement_name = qname(prefix, "AttributeStatement");
     let attribute_name = qname(prefix, "Attribute");
     let value_name = qname(prefix, "AttributeValue");

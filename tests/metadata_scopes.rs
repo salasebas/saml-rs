@@ -198,3 +198,27 @@ fn publishes_scopes_in_role_extensions_alongside_existing_entity_extensions() ->
     );
     Ok(())
 }
+
+#[test]
+fn generator_preserves_uppercase_literal_scopes_on_request() -> TestResult {
+    use saml_rs::constants::Binding;
+    use saml_rs::metadata::{generate_idp_metadata, Endpoint, IdpMetadataInput};
+
+    let mut input = IdpMetadataInput::default();
+    input.entity_id = IDP.into();
+    input
+        .single_sign_on_services
+        .push(Endpoint::new(Binding::Post, "https://idp.example.org/sso"));
+    input.scopes.push(MetadataScope {
+        value: "UGent.be".into(),
+        regexp: false,
+    });
+    assert!(matches!(
+        generate_idp_metadata(&input),
+        Err(SamlError::Invalid(_))
+    ));
+    input.allow_uppercase_scopes = true;
+    let xml = generate_idp_metadata(&input)?;
+    assert_eq!(IdpMetadata::from_xml(&xml)?.scopes()?, input.scopes);
+    Ok(())
+}

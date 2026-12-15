@@ -123,8 +123,12 @@ pub struct IdpMetadataInput {
     /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
     /// Scope declarations published in the IdP role's `Extensions`, in order.
-    /// Use lowercase letters in literal scopes (`regexp: false`).
+    /// By default, literal scopes (`regexp: false`) must be lowercase.
     pub scopes: Vec<super::MetadataScope>,
+    /// Allow uppercase ASCII letters in literal scopes. Defaults to `false`.
+    /// Relying parties compare literal scopes case-sensitively, so issue
+    /// scoped values with the same case you publish.
+    pub allow_uppercase_scopes: bool,
 }
 
 fn generate_entity_descriptor(
@@ -407,8 +411,9 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// `unspecified` or no `NameFormat`, without exactly one value, or with a
 /// value outside the four of [`crate::SubjectIdRequirement`], and for two
 /// that require different identifiers.
-/// Returns [`SamlError::Invalid`] for a scope with invalid XML text, a literal
-/// scope with uppercase ASCII letters, or an empty certificate.
+/// Returns [`SamlError::Invalid`] for a scope with invalid XML text or an empty
+/// certificate. A literal scope with uppercase ASCII letters also returns this
+/// error unless [`IdpMetadataInput::allow_uppercase_scopes`] is set.
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.
 pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError> {
     if cfg.single_sign_on_services.is_empty() {
@@ -439,7 +444,7 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
         role_attributes.push(("errorURL", error_url));
     }
     w.start("IDPSSODescriptor", &role_attributes);
-    super::scope::write_scopes(w, &cfg.scopes)?;
+    super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
     write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_endpoints(w, "SingleLogoutService", &cfg.single_logout_services)?;

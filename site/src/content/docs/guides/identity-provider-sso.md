@@ -308,7 +308,7 @@ An entity category is a claim in the metadata. Act on it only when the metadata 
 
 In an interfederation aggregate such as eduGAIN, the metadata also names the federation that registered each service provider. `sp.registration_authority()?` returns that federation's identifier, so you can apply its release rules. Compare the value exactly. Like an entity category, it is a claim in the metadata, and the same trust applies. `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` checks who signed the metadata and does not read this value.
 
-To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The response is rejected when the scope has an upper case letter, or the unique ID has both upper and lower case letters.
+To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The IdP rejects a unique ID that mixes uppercase and lowercase letters. By default, it also rejects uppercase ASCII letters in the scope.
 
 ```rust
 # use saml_rs::{Attribute, Attributes, PairwiseId, SamlError, SubjectId};
@@ -324,7 +324,9 @@ Give each subject one stable `pairwise-id` value for each service provider, and 
 
 A service provider can name the identifier it needs with the `subject-id:req` entity attribute. Read it with `sp.entity_attributes()?.subject_id_requirement()?`, and send what it requires. If you cannot or will not meet the requirement, leave the identifier out or answer with a failure. A saml2int identity provider must read this requirement.
 
-If you publish metadata for these identifiers, pass the scopes you issue to `IdpConfigBuilder::scopes`. For a saml2int deployment, list each lowercase scope as a `MetadataScope` with `regexp: false`. The scopes appear in the IdP role's `Extensions`. See [IdP scope declarations](../reference/conformance/metadata-and-replay.md#idp-scope-declarations).
+If you publish metadata for these identifiers, pass the scopes you issue to `IdpConfigBuilder::scopes`. For a saml2int deployment, list each scope as a `MetadataScope` with `regexp: false`. The scopes appear in the IdP role's `Extensions`. See [IdP scope declarations](../reference/conformance/metadata-and-replay.md#idp-scope-declarations).
+
+If your deployment uses a scope such as `UGent.be`, call `IdpConfigBuilder::allow_uppercase_scopes()`. This lets you publish the literal scope and issue identifiers such as `alice@UGent.be`. Use the same case in both places because service providers compare literal scopes case-sensitively.
 
 `NameId::generate_transient()` returns a new opaque value on every call. For a persistent identifier, call `NameId::generate_persistent()` once for a principal and service provider, store the value, and pass it to `NameId::persistent(stored)` on later responses. Do not issue a stored value for another principal. When several processes can handle the first sign-in of the same principal, store the value under a uniqueness constraint on the principal and service provider, and issue the stored value. `NameId::new` takes any value and `with_format` takes any format, but a persistent or transient value longer than 256 characters is rejected when the response is generated. `with_name_qualifier`, `with_sp_name_qualifier`, and `with_sp_provided_id` set the qualifier attributes. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
 

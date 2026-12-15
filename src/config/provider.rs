@@ -90,6 +90,7 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
         error_url: metadata.error_url().map(str::to_string),
         entity_attributes: metadata.entity_attributes().to_vec(),
         scopes: metadata.scopes().to_vec(),
+        allow_uppercase_scopes: metadata.allow_uppercase_scopes,
     }
 }
 

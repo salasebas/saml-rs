@@ -61,6 +61,7 @@ pub(super) fn read_scopes(elements: &[SamlElement]) -> Result<Vec<MetadataScope>
 pub(super) fn write_scopes(
     w: &mut MetadataWriter,
     scopes: &[MetadataScope],
+    allow_uppercase_scopes: bool,
 ) -> Result<(), SamlError> {
     if scopes.is_empty() {
         return Ok(());
@@ -72,7 +73,10 @@ pub(super) fn write_scopes(
                 "shibmd:Scope contains invalid XML text".into(),
             ));
         }
-        if !scope.regexp && scope.value.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        if !allow_uppercase_scopes
+            && !scope.regexp
+            && scope.value.bytes().any(|byte| byte.is_ascii_uppercase())
+        {
             return Err(SamlError::Invalid(
                 "literal shibmd:Scope must be lower case".into(),
             ));
