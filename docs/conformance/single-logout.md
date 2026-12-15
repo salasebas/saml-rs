@@ -137,6 +137,9 @@ provider sends it. `Consent`, caller extensions, and `StatusDetail` are in
   decrypts carries no `NameID`, so `matches_sp_session` matches no session
   and `OutstandingLogout::try_new` cannot record it, as the
   [session matching policy](#session-matching-policies) records.
+  A request without `NotOnOrAfter` can still match a stored session.
+  `OutstandingLogout::try_new` requires a deadline, so the documented flow
+  records no such request and does not apply it to later assertions.
 
 ## Rules
 

@@ -343,6 +343,13 @@ Code: `src/model/outstanding_logout.rs`, `src/api/sp.rs`, `src/validator.rs`
 | Stop applying the logout once its `NotOnOrAfter` is reached | Mandatory | Core §3.7.3.1 | Always |
 | Apply the `NotOnOrAfter` clock skew to the logout deadline | Recommended | Core §1.3.3, E92 | `SamlValidationContext::with_clock_skew`, `ClockSkew::strict` |
 
+Core §3.7.1 makes `NotOnOrAfter` optional, and §3.7.3.1 gives no expiry
+rule when it is absent. The [documented logout flow](single-logout.md#session-matching)
+records no request without `NotOnOrAfter`.
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2Logout.cpp#L473-L474)
+also [skips recording such requests](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/impl/StorageServiceSessionCache.cpp#L681-L731)
+for later assertions.
+
 <a id="scoped-attributes"></a>
 
 ### Service provider: `SsoSession::scoped_attribute_violations`
