@@ -159,7 +159,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 #### Entity attributes
 
 `Attribute::from(SubjectIdRequirement)` supplies the `subject-id:req` name,
-format, and value. The generator applies the `subject-id:req` row to every
+format, and value. The generator applies the `subject-id:req` rules to every
 attribute with that name and the `uri` or `unspecified` `NameFormat`, or none,
 as `EntityAttributes::subject_id_requirement` reads them.
 
@@ -170,7 +170,8 @@ as `EntityAttributes::subject_id_requirement` reads them.
 | Write that `Extensions` after any `ds:Signature` and before the role descriptors | Mandatory | Metadata §2.3.2, `EntityDescriptorType` | Always |
 | Write them in the entity's `Extensions`, not in the SP role's `Extensions` that saml2int SDP-SP39 uses | Optional | MDAttr §2.3, Subject Identifier §3.5.1 | Always |
 | Reject a generated `NameFormat` that is not an absolute URI reference, a `basic` name that is not an XML name, a `uri` name that is not an absolute URI reference, a `Name`, `FriendlyName`, or nonempty value with no non-whitespace character, or text XML cannot carry | Mandatory | Core §1.3.1, §1.3.2, §8.2.2, §8.2.3 | Always |
-| Write `subject-id:req` with the `uri` `NameFormat`, no `xsi:type`, and exactly one value: `subject-id`, `pairwise-id`, `none`, or `any` | Mandatory | Subject Identifier §3.5.1, §4.2 | Always |
+| Write `subject-id:req` with the `uri` `NameFormat` and exactly one value: `subject-id`, `pairwise-id`, `none`, or `any` | Mandatory | Subject Identifier §3.5.1, §4.2 | Always |
+| Omit `xsi:type` from the `subject-id:req` value | Recommended | Subject Identifier §3.5.1 | Always |
 
 #### IdP scope declarations
 
