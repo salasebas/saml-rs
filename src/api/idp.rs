@@ -301,8 +301,8 @@ impl IdentityProvider {
     ///
     /// Returns the error that [`Self::respond_sso`] returns for an assertion
     /// when the request issuer does not match `sp`, the SP metadata has
-    /// expired or publishes the request's ACS index twice, `binding` is not
-    /// the binding of the published ACS that the request selects, or the SP
+    /// expired, several SAML 2.0 SP roles publish the request's ACS index,
+    /// `binding` differs from that of the selected ACS, or the SP
     /// metadata publishes no ACS with `binding` when the request selects none.
     /// When you support more than one response binding, try the next one on
     /// such an error.
@@ -360,6 +360,11 @@ impl IdentityProvider {
     /// writes a response with that error status and no assertion. `options`
     /// selects delivery and response signing. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
+    ///
+    /// If one SAML 2.0 SP role repeats the requested ACS index, the first
+    /// match in metadata order determines the location and binding. A later
+    /// match cannot override it, even with `isDefault="true"`.
+    ///
     /// A request without an ACS URL, ACS index, or `ProtocolBinding` is
     /// answered at the SP metadata's default ACS for the binding that
     /// `options` selects: the `isDefault` choice among the endpoints of that
@@ -415,8 +420,8 @@ impl IdentityProvider {
     /// response binding for a request without ACS or binding selection, the
     /// configured issuance expiration overflows the
     /// supported timestamp range, or response creation fails.
-    /// Returns [`SamlError::Invalid`] when one SAML 2.0 `SPSSODescriptor`
-    /// publishes the request's ACS index twice, or more than one publishes it.
+    /// Returns [`SamlError::Invalid`] when more than one SAML 2.0
+    /// `SPSSODescriptor` publishes the request's ACS index.
     /// Returns [`SamlError::NameIdPolicyFormatMismatch`] if the effective
     /// identifier format differs from a specific standard format in the
     /// request's `NameIDPolicy`. Returns
