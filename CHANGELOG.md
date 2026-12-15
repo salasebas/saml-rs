@@ -9,6 +9,19 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.8.1](https://github.com/salasebas/saml-rs/compare/v0.8.0...v0.8.1) - 2026-12-15
+
+### Security
+
+- Read unqualified SAML attributes and IDs consistently during XML parsing and signature verification. Apply XML whitespace normalization in both paths.
+- Check the structure, transforms, and coverage of received signatures. Sign the namespace bindings that `xsi:type` values use.
+- Limit namespace storage and the work needed to verify signatures. Refuse PBKDF2 key derivation during decryption.
+- Verify required metadata signatures before reading peer keys. Use the end-entity certificate from each `X509Data` chain.
+- Handle unreadable decrypted identifiers like identifiers that fail to decrypt. CBC decryption remains enabled by default. When all senders use AES-GCM, set `XmlEncryptionPolicy::cbc_decryption` to `CbcDecryptionPolicy::Reject` on every receiver that shares the key.
+- Distinguish null, `NameID`, and structured attribute values. Applications that identify accounts by `eduPersonTargetedID` must use `AttributeValue::name_id()`. The existing `as_str()` still returns only direct text.
+
+See the [upgrade guide](https://github.com/salasebas/saml-rs/blob/v0.8.1/docs/migrations/0.7-to-0.8.md#9-later-08-patch-releases) for configuration examples and changes to accepted messages.
+
 ## [0.8.0](https://github.com/salasebas/saml-rs/compare/v0.7.0...v0.8.0) - 2026-11-14
 
 ### Added
