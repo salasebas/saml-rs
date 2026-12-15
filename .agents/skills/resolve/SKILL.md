@@ -1,0 +1,59 @@
+---
+name: resolve
+description: Resolve a saml-rs issue or assess whether to add a feature or change behaviour, with or without an issue.
+---
+
+# Resolve
+
+If the user asks for an assessment, stop after the recommendation.
+For a fix, work locally unless the user asks you to publish it.
+Create or update GitHub issues only on request.
+
+Keep suspected vulnerabilities private. Follow [SECURITY.md](../../../SECURITY.md)
+even if a public issue describes the symptom.
+
+## Verify the problem
+
+Read the request and any relevant issue comments. Search open and closed
+issues and pull requests by domain terms. If an open pull request covers
+the request, link it and work only on any remaining gap.
+
+Check each claim against the latest `main`. For claims about current
+behaviour, run a focused test or command and keep the result. Distinguish
+what you confirmed, what you disproved, and what you could not verify.
+
+For SAML behaviour, read the affected conformance records and follow
+[Standards conformance](../../../docs/standards-conformance.md) to identify
+the rule and resolve ambiguity. When a reference implementation matters,
+trace its default path and cite the version, file, and line.
+
+## Decide what to change
+
+Identify the problem the change would solve. Use a requirement, a conflict
+with the crate's documented behaviour, or direct evidence from a deployment,
+product, or reproduction. For maintenance work, show the gap in the build,
+tests, or code.
+
+Check whether the crate or a dependency already handles the case. Before
+adding a check, show how the input reaches it. If `bergshamra` lacks the
+required XML-DSig, XML-Enc, or C14N behaviour, report the upstream gap.
+
+Consider alternatives to the proposed fix, including existing dependency
+APIs. Explain the strongest objection to your recommendation. If a previous
+decision rejected the same change, identify what evidence has changed.
+
+If the evidence rules out a change, explain why. If a missing fact could
+change the decision, say what would settle it and leave the question open.
+
+## Implement and verify
+
+Proceed only when the evidence supports a change within the requested scope.
+For implementation requests, this skill authorizes breaking changes and
+changes to defaults within that scope, as required by `AGENTS.md`.
+Fix the root cause across the flows that share the rule. For a behaviour
+change, show that a focused test fails before the change and
+passes afterwards.
+
+Check the final diff against the request. Run the relevant checks from
+[Contributing](../../../CONTRIBUTING.md) and rerun affected checks after fixes.
+Report what changed for callers, what you verified, and any remaining risks.
