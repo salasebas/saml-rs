@@ -198,7 +198,7 @@ impl fmt::Debug for ReplayPolicy<'_> {
 
 /// Maximum age for an inbound authentication or name identifier management request.
 ///
-/// [`Self::Disabled`] skips the comparison. [`Self::Bounded`] accepts an
+/// The default, [`Self::Disabled`], skips the comparison. [`Self::Bounded`] accepts an
 /// instant inside an inclusive window of `max_age`, widened by the context
 /// clock skew. The classification is
 /// `docs/conformance/web-browser-sso-acceptance.md` and
@@ -341,12 +341,14 @@ impl<'a> SamlValidationContext<'a> {
     ///
     /// These messages are an `AuthnRequest`, a `LogoutRequest` without
     /// `NotOnOrAfter`, a `LogoutResponse`, a `ManageNameIDRequest`, a
-    /// `ManageNameIDResponse`, and an artifact. The library has no acceptance
-    /// deadline for them, so keep each key for as long as you would
-    /// accept the message. With [`Self::with_authn_request_age`], choose a
-    /// retention longer than the maximum age plus the clock skew in both
-    /// directions, because the window includes both ends and an entry expires
-    /// at its deadline.
+    /// `ManageNameIDResponse`, and an artifact. Keep each key for as long as
+    /// you would accept the message. By default, neither request age policy
+    /// limits acceptance after the cache drops the key.
+    ///
+    /// When you bound the request age with [`Self::with_authn_request_age`]
+    /// or [`Self::with_manage_name_id_request_age`], choose a retention longer
+    /// than `max_age` plus both clock-skew tolerances. The window includes
+    /// both ends and an entry expires at its deadline.
     ///
     /// Set a positive duration that can be added to the validation instant
     /// ([`Self::now`]). When a receive operation uses this duration for the
