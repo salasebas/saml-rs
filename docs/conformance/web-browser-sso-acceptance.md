@@ -311,8 +311,7 @@ Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Compare XML namespace names in a `Response` and its assertions after normalizing the declaration value, so that a name written with a character reference is the same name | Mandatory | [Namespaces in XML 1.0 §2.3](https://www.w3.org/TR/REC-xml-names/#NSNameComparison) | Always |
-| For the session, correlation, repeated-ID, and replay checks, read the `Response` `ID`, `IssueInstant`, `Destination`, and `InResponseTo`, and the assertion `ID` and `IssueInstant`, only from unqualified attributes | Mandatory | `StatusResponseType`, `AssertionType` | Always |
-| Compare a present `Destination` with the receiving URL after collapsing XML whitespace. Require it on a signed browser POST response | Mandatory | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
+| Compare a present unqualified `Destination` with the receiving URL after collapsing XML whitespace. Require it on a signed browser POST response | Mandatory | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4, `StatusResponseType`, Namespaces in XML 1.0 §6.2, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
 | Accept a `RelayState` the identity provider adds when the request carried none, and on an unsolicited response | Optional | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 
 [Identifiers](identifiers.md#identity-provider-and-service-provider-received-issuer)
@@ -516,7 +515,7 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 | Use the first bearer assertion with an `AuthnStatement` for the session, in document order, with each decrypted assertion in the place of its `EncryptedAssertion` | `SsoSession` exposes the fields of one assertion. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a response in which no bearer assertion has an `AuthnStatement` | Without one, the identity provider does not state that the principal authenticated, so the assertion cannot start a login session. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response, without falling back to another assertion, when the selected bearer assertion fails its confirmation, audience, or `Conditions` check, or breaks a statement-shape or `AuthnInstant` rule | Accepting another assertion would discard the authentication evidence selected for the session. | Profiles §4.1.4.3, E26 | Always |
-| Reject a response whose assertions repeat an `ID` after XML whitespace collapse, even after decryption or without an embedded signature. See also the [document-wide identifier check](xml-security-algorithms.md#reference-and-coverage-processing) | A signature `Reference` and the replay cache both use the `ID` to identify one assertion. | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |
+| Reject a response whose assertions repeat an unqualified `ID` after XML whitespace collapse, even after decryption or without an embedded signature. See also the [document-wide identifier check](xml-security-algorithms.md#reference-and-coverage-processing) | A signature `Reference` and the replay cache both use the `ID` to identify one assertion. | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |
 | Permit other assertions beside the selected one, with or without a bearer confirmation, whatever their `Subject`. Apply the issuer and signature rules to each. The session reads no value from them | E26 leaves their processing outside the profile and lets their `Subject` content differ, and these rules keep every assertion of one response tied to one IdP. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response if any assertion's `Issuer` differs from the responding identity provider's entity ID | All assertion IDs recorded for one session must belong to the same identity provider. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a selected assertion whose `Subject` names the principal with a `BaseID` | Core §3.7.3.1 requires the SP to apply a logout that names this `BaseID`, and the library cannot interpret or compare an extension identifier. | Core §2.2.1, §2.4.1, §3.7.3.1 | Always |
@@ -538,10 +537,12 @@ Code: `src/assertion_acceptance.rs`, `src/validator.rs`, `src/model/sso.rs`, `sr
 
 ### Service provider: response fields and `Destination`
 
-Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`
+Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/assertion_acceptance.rs`, `src/model/validation.rs`, `src/model/sso.rs`, `src/xml/profile.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| For the session, read the unqualified `ID` and `IssueInstant` of the `Response` and the selected assertion. For response correlation, read the unqualified `InResponseTo` | A qualified attribute with the same local name identifies a different field. | `StatusResponseType`, `AssertionType`, Namespaces in XML 1.0 §6.2 | Always |
+| Reject a `Response` with a qualified `ID`, `Version`, `IssueInstant`, `Destination`, or `InResponseTo`. Also reject it if an assertion, including a decrypted one, has a qualified `ID`, `Version`, or `IssueInstant` | A reader that matches only the local name could mistake the qualified attribute for the SAML field. | `StatusResponseType`, `AssertionType` | Always |
 | Reject a second direct `Issuer` on the `Response` | The issuer checks compare one value, and a second `Issuer` could name an entity other than the one compared. | `StatusResponseType`, Core §3.2.2 | Always |
 | Reject a present `Response` issuer other than the IdP's entity ID. An omitted issuer is accepted with a supplied descriptor, or by the resolver only through the plaintext fallback | A successful response then gets the `Issuer` check that an error response gets, so no session is accepted from a `Response` whose `Issuer` names another entity. | Profiles §4.1.4.2, E17, Core §3.2.2 | Always |
 | Require a successful solicited `Response` to carry the pending request ID in `InResponseTo`, compared after XML whitespace collapse | Otherwise an assertion with a matching bearer confirmation could complete a pending login inside a response whose own request correlation is missing or inconsistent. | Core §3.2.2, Profiles §4.1.4.3, E26 | Always |
