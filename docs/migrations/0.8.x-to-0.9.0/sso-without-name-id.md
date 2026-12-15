@@ -48,3 +48,9 @@ error:
 
 If you match `SamlError::Invalid` for these subjects, match the new variant
 instead.
+
+An `EncryptedID` whose decrypted `NameID` has only XML whitespace now returns
+`SamlError::ProtocolProfile`, as an `EncryptedID` that decrypts to an element
+other than `NameID` does. Before, the session returned that `NameID` with its
+whitespace value. A `NameID` sent in the clear with only XML whitespace is
+still accepted.

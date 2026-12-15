@@ -345,6 +345,7 @@ impl Engine {
                 allow_rsa15_key_transport_decryption: self
                     .setting
                     .allow_rsa15_key_transport_decryption,
+                allow_cbc_decryption: self.setting.allow_cbc_decryption,
                 max_decryption_work: self.setting.max_decryption_work,
                 clock_skew: options.clock_skew,
                 now: options.now,

@@ -131,11 +131,12 @@ pub enum NameIdManagementRefusal {
     /// The status is `Requester` with `RequestDenied`.
     RequestAgeOutsideWindow,
     /// The request's `EncryptedID` does not decrypt, with this provider's
-    /// decryption key, to one `NameID`. The status is `Requester` with
-    /// `UnknownPrincipal`.
+    /// decryption key, to one `NameID` whose value has a character other
+    /// than XML whitespace. The status is `Requester` with `UnknownPrincipal`.
     UndecryptableIdentifier,
     /// The request's `NewEncryptedID` does not decrypt, with this provider's
-    /// decryption key, to one `NewID`. The status is `Requester`.
+    /// decryption key, to one `NewID` whose value has a character other than
+    /// XML whitespace. The status is `Requester`.
     UndecryptableNewIdentifier,
     /// The request carries an `EncryptedID` or `NewEncryptedID`, and this
     /// provider has a decryption credential it cannot use: the build has no

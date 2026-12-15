@@ -463,10 +463,40 @@ pub enum Rsa15KeyTransportPolicy {
     AllowDecryption,
 }
 
+/// Whether an entity decrypts an `<EncryptedData>` that uses a CBC data
+/// encryption algorithm: `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, or
+/// `tripledes-cbc`.
+///
+/// It applies to every encrypted element the entity receives, such as an
+/// `<EncryptedAssertion>`, `<EncryptedID>`, or `<EncryptedAttribute>`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CbcDecryptionPolicy {
+    /// Decrypt CBC `<EncryptedData>`.
+    #[default]
+    AllowDecryption,
+    /// Reject an encrypted element whose `<EncryptedData>` names a CBC
+    /// algorithm with [`SamlError::Unsupported`](crate::SamlError::Unsupported)
+    /// before any key is decrypted.
+    ///
+    /// A message signature does not show that its signer encrypted the
+    /// ciphertext it carries, so a trusted peer can send changed CBC
+    /// ciphertext that was encrypted for this entity's key and read the
+    /// answers as a decryption oracle (XML Encryption 1.1 §6.1.1). Decrypting
+    /// CBC with a key also weakens AES-GCM ciphertext for the same key
+    /// (XML Encryption 1.1 §6.1.3). Select it when every peer encrypts with
+    /// AES-GCM.
+    ///
+    /// A `<LogoutRequest>` or `<AuthnRequest>` whose `<EncryptedID>` is
+    /// refused is answered as one that no key decrypts, and a
+    /// `<ManageNameIDRequest>` gets its undecryptable-identifier refusal.
+    Reject,
+}
+
 /// XML encryption policy.
 ///
 /// [`Default`](Default::default) encrypts nothing, rejects RSA-v1.5 key
-/// transport, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
+/// transport, decrypts CBC data encryption, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
 /// units of decryption work. Start from it and assign the fields you change.
 ///
 /// A received `<EncryptedData>` or `<EncryptedKey>` that names its ciphertext
@@ -516,6 +546,8 @@ pub struct XmlEncryptionPolicy {
     /// Whether a received `<EncryptedKey>` that uses RSA-v1.5 key transport
     /// is decrypted.
     pub rsa15_key_transport: Rsa15KeyTransportPolicy,
+    /// Whether a received `<EncryptedData>` that uses CBC is decrypted.
+    pub cbc_decryption: CbcDecryptionPolicy,
     /// Maximum estimated decryption work per inbound message.
     ///
     /// Each XML Encryption `EncryptedData`, `EncryptedKey`, and `DerivedKey`
@@ -537,6 +569,7 @@ impl Default for XmlEncryptionPolicy {
             identifiers: IdentifierEncryptionPolicy::default(),
             attributes: AttributeEncryptionPolicy::default(),
             rsa15_key_transport: Rsa15KeyTransportPolicy::default(),
+            cbc_decryption: CbcDecryptionPolicy::default(),
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
         }
     }
@@ -547,6 +580,13 @@ impl XmlEncryptionPolicy {
         match self.rsa15_key_transport {
             Rsa15KeyTransportPolicy::Reject => false,
             Rsa15KeyTransportPolicy::AllowDecryption => true,
+        }
+    }
+
+    pub(super) fn allows_cbc_decryption(self) -> bool {
+        match self.cbc_decryption {
+            CbcDecryptionPolicy::AllowDecryption => true,
+            CbcDecryptionPolicy::Reject => false,
         }
     }
 

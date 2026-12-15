@@ -168,9 +168,8 @@ has how `respond_sso` answers the request.
   protocol profile, which covers qualified attributes and elements in a
   foreign namespace. Nor to an unsigned request of a later major version
   that must be signed, or to a request whose `Version` is not
-  `major.minor`. Nor to a request whose decrypted requested `Subject` the
-  `XmlPolicy` schema check refuses. Nor to a request whose `ID` is not an
-  `xs:NCName`, which no `Response` can name in `InResponseTo`.
+  `major.minor`. Nor to a request whose `ID` is not an `xs:NCName`, which no
+  `Response` can name in `InResponseTo`.
   Nor to a request whose signature does not verify: Core §3.2.1 recommends
   an error but forbids relying on the content that names the requester and
   the `ID` to answer. `receive_sso` returns the error, and the identity provider
@@ -467,8 +466,7 @@ Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/api/requested_subject.r
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Permit schema-allowed foreign attributes on `SubjectConfirmationData` in the requested `Subject` | Mandatory | Core §2.4.1.2, §3.4.1, `SubjectConfirmationDataType` | Always |
-| Process a requested encrypted `NameID` when decryption succeeds. If the key is absent, the unsigned ciphertext is ineligible, or decryption does not yield one `NameID`, retain the unread `EncryptedID`. Only an error response can answer that request | Mandatory | Conformance §3.4, Core §3.4.1, §3.4.1.4 | Always |
-| Refuse a request whose decrypted `NameID` breaks the protocol profile | Mandatory | Core §3.4.1.4, Profiles §4.1.4.1 | Always |
+| Process a requested encrypted `NameID` when decryption succeeds. If the key is absent, the unsigned ciphertext is ineligible, or decryption does not yield one `NameID` that passes the protocol profile, the XML limits, and the `XmlPolicy` schema check, retain the unread `EncryptedID`. Only an error response can answer that request | Mandatory | Conformance §3.4, Core §3.4.1, §3.4.1.4, Profiles §4.1.4.1 | Always |
 
 ## Library policies
 
@@ -496,6 +494,7 @@ Code: `src/flow.rs`, `src/flow/embedded.rs`, `src/encrypted_elements.rs`, `src/c
 | Verify a signature that covers an `EncryptedID` or `EncryptedAttribute` before decrypting it under every non-CBC data-encryption algorithm | On every supported binding an accepted assertion is covered by a verified signature, so decrypting first would only expose the decryption key to ciphertext no signature covers, and an AES-GCM tag does not show who encrypted. | Core §6.2, E93 | Always |
 | Reject a response with an `EncryptedAssertion` that holds anything but one `EncryptedData` followed only by `EncryptedKey` elements | The decrypter reads one `EncryptedData` and the keys after it, so accepting another child would complete a login from a wrapper read only in part. | `EncryptedElementType`, Core §2.3.4 | Always |
 | Reject an `EncryptedAssertion` whose plaintext is not one `Assertion`, and an `EncryptedID` or `EncryptedAttribute` whose plaintext is not one `NameID` or `Attribute` in the assertion namespace | The decrypted element takes the place of its wrapper, so the service provider reads it only by the rules of the plaintext element it replaces. | Core §2.3.4, §2.2.4, §2.7.3.2 | Always |
+| Reject an `EncryptedID` whose decrypted `NameID` has only XML whitespace, as one whose plaintext is not one `NameID` | Core §1.3.1 makes such a `NameID` invalid. The signer of a response need not be the party that encrypted its CBC ciphertext, and an empty `NameID` is the only plaintext the service provider would accept that fits in one AES block, so accepting it would tell that signer whether a block it chose decrypts to one, the oracle of XML Encryption 1.1 §6.1.1. OpenSAML 5.3.0 accepts it. A `NameID` sent in the clear with only XML whitespace is still accepted. | Core §1.3.1, §6.2, E93, XML Encryption 1.1 §6.1.1 | Always |
 
 <a id="assertion-selection-policies"></a>
 
@@ -665,6 +664,7 @@ Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/crypto/enc/decrypt.rs`,
 | Refuse a second `Subject` or a second identifier in a requested `Subject`, and reject an identifier in a foreign namespace | Core §3.4.1.4 has the assertion `Subject` strongly match the requested one, so the request must name one principal, and skipping a foreign identifier would read the request as naming the presenter. | `AuthnRequestType`, `SubjectType`, Core §3.2.1, §3.4.1, §3.4.1.4 | Always |
 | Accept and expose a `SubjectConfirmation` in the requested `Subject` | Accepting it keeps working a request that Core §3.4.1 allows, since Profiles §4.1.4.1 forbids it only to the service provider and gives the identity provider no rejection rule. | Core §3.4.1, Profiles §4.1.4.1 | Always |
 | Decrypt an unsigned request's `EncryptedID` only when its `EncryptedData` is AES-GCM | Any sender chooses the ciphertext of an unsigned request, E93 shows that CBC ciphertext without integrity protection is open to chosen-ciphertext attacks, and AES-GCM authenticates the ciphertext. | Profiles §4.1.4.1, E93 | Always |
+| Keep a signed request's `EncryptedID` unread when its decrypted `NameID` holds encrypted content, has only XML whitespace, or breaks the protocol profile, an XML limit, or the `XmlPolicy` schema check, as when it does not decrypt, instead of refusing the request as malformed | The signer need not be the party that encrypted its CBC ciphertext, so a distinct answer would tell a service provider whether a plaintext it cannot read is well-formed, the oracle of XML Encryption 1.1 §6.1.1. The request still gets only an error response. | Core §1.3.1, §3.4.1.4, §6.2, E93, XML Encryption 1.1 §6.1.1 | Always |
 
 <a id="caller-duties-in-the-identity-provider"></a>
 

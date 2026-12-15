@@ -231,6 +231,8 @@ unless its row or cell says otherwise.
   RSA-v1.5 only with `crypto-legacy-algorithms`. `crypto-fips` lacks Triple
   DES and RSA-v1.5, and refuses the SHA-1 digest and MGF1 of RSA-OAEP-MGF1P.
   RSA-v1.5 decryption also needs `Rsa15KeyTransportPolicy::AllowDecryption`.
+  `CbcDecryptionPolicy::Reject` stops Triple DES, AES-128, AES-192, and
+  AES-256 CBC decryption.
 
 | Algorithm | RustCrypto | `crypto-aws-lc` | `crypto-fips` |
 | --- | --- | --- | --- |
@@ -339,8 +341,8 @@ a SAML rule narrows it.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Encrypt and decrypt with AES-128 and AES-256 block encryption | Mandatory | Conformance §4.2 | `DataEncryptionAlgorithm::Aes128Cbc`, `Aes256Cbc` |
-| Encrypt and decrypt with Triple DES block encryption | Mandatory | Conformance §4.2 | `DataEncryptionAlgorithm::TripleDesCbc` |
+| Encrypt and decrypt with AES-128 and AES-256 block encryption | Mandatory | Conformance §4.2 | `DataEncryptionAlgorithm::Aes128Cbc`, `Aes256Cbc`, and `CbcDecryptionPolicy::AllowDecryption`, the default, to decrypt |
+| Encrypt and decrypt with Triple DES block encryption | Mandatory | Conformance §4.2 | `DataEncryptionAlgorithm::TripleDesCbc`, and `CbcDecryptionPolicy::AllowDecryption`, the default, to decrypt |
 | Encrypt and decrypt with RSA-OAEP-MGF1P key transport | Mandatory | Conformance §4.2 | `KeyEncryptionAlgorithm::RsaOaepMgf1p` (default except on FIPS) |
 | Encrypt and decrypt with RSA-v1.5 key transport | Mandatory | Conformance §4.2 | `KeyEncryptionAlgorithm::Rsa15`, and `Rsa15KeyTransportPolicy::AllowDecryption` to decrypt |
 | Encrypt and decrypt with AES-128-GCM and AES-256-GCM. Forward a custom URI to the provider | Optional | E50, XML Encryption 1.1 §5.2.4 | `DataEncryptionAlgorithm::Aes128Gcm`, `Aes256Gcm`, `Custom` |
@@ -539,6 +541,8 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | --- | --- | --- | --- |
 | Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
 | Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | A `CipherReference` can name ciphertext outside the assertion signature (XMLDSig 1.1 §8.1.1), so a relaying party could replace it under a verified signature. No SAML text or E43 example uses it, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it. | XML Encryption 1.0 §3.3.1 | Always |
+| Decrypt an encrypted element without its comments and processing instructions | The decrypter writes the plaintext into the element's canonical text, where a processing instruction is written unescaped, so one after `EncryptedData` could complete a plaintext that is not one element and give a peer that cannot read it a readable identifier. | E93, XML Encryption 1.1 §6.1.1 | Always |
+| Decrypt CBC data encryption by default. With `CbcDecryptionPolicy::Reject`, reject an `EncryptionMethod` that names `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, or `tripledes-cbc` before any key is decrypted | Conformance §4.2 requires CBC decryption, and OpenSAML 5.3.0 decrypts it by default. saml-rs, OpenSAML 5.3.0, and python3-saml 1.16.0 encrypt with CBC by default, and Shibboleth SP 3.6.1 does when the peer metadata names no `EncryptionMethod`. A message signature does not show that its signer encrypted the ciphertext it carries, so a trusted peer can read the answers to changed CBC ciphertext as a decryption oracle, and a key that decrypts CBC also weakens AES-GCM ciphertext for it. OpenSAML 5.3.0, which the Shibboleth IdP runs, and SimpleSAMLphp 2.4.13 also let a deployment exclude these algorithms. | E93, XML Encryption 1.1 §6.1.1, §6.1.3 | `XmlEncryptionPolicy::cbc_decryption`, `CbcDecryptionPolicy::Reject` |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 ## Not supported

@@ -162,7 +162,9 @@ for each of the four modes and are not supported in full at either role:
 
 On RustCrypto with `crypto-legacy-algorithms`, as in the default build,
 every algorithm requirement holds. RSA-v1.5 decryption also needs
-`Rsa15KeyTransportPolicy::AllowDecryption`.
+`Rsa15KeyTransportPolicy::AllowDecryption`, and `CbcDecryptionPolicy::Reject`
+gives up the Triple DES and AES CBC decryption that Conformance §4.2
+requires.
 
 <a id="saml-defined-identifiers"></a>
 <a id="encrypted-elements"></a>

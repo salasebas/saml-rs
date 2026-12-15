@@ -101,10 +101,8 @@ fn decrypt(
             return Ok(LogoutRequestContent::Malformed(error))
         }
     };
-    let extract = match read_decrypted_request(&saml_content, setting) {
-        Ok(extract) => extract,
-        Err(error @ SamlError::LimitExceeded { .. }) => return Err(error),
-        Err(error) => return Ok(LogoutRequestContent::Malformed(error)),
+    let Ok(extract) = read_decrypted_request(&saml_content, setting) else {
+        return Ok(LogoutRequestContent::Readable(Box::new(request)));
     };
     if extract
         .get_str(crate::xml::fields::name_id::VALUE)

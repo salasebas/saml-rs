@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::{
-    assertion_children, assertion_elements, namespace_complete, node_range, root_children,
+    assertion_children, assertion_elements, canonical_nodes, node_range, root_children,
     selected_kinds, splice, EncryptedElementKind, ENC, ENCRYPTED_ASSERTION, ENCRYPTED_ATTRIBUTE,
     ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
@@ -16,9 +16,10 @@ use crate::xml::dom::{self, XmlLimits};
 use crate::xml::fragment::with_namespace_declarations;
 use bergshamra::keys::Key;
 use bergshamra::xml::uppsala::namespace::build_resolver_for_node;
-use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind};
+use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind, NodeSet};
 use bergshamra::{decrypt, EncContext, KeysManager};
 
+const CBC_DECRYPTION_DISABLED: &str = "XML-Enc CBC data encryption is refused before decryption because CbcDecryptionPolicy::Reject is selected";
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
 const CIPHER_REFERENCE_REFUSED: &str =
     "XML-Enc CipherReference is refused before decryption: the ciphertext must be in CipherValue";
@@ -35,6 +36,7 @@ pub(crate) struct AssertionDecryptionOptions {
     /// attack. Set it only for a peer that cannot send RSA-OAEP. It also
     /// needs `crypto-legacy-algorithms`.
     pub allow_rsa15_key_transport_decryption: bool,
+    pub allow_cbc_decryption: bool,
     pub max_decryption_work: usize,
 }
 
@@ -42,6 +44,7 @@ impl Default for AssertionDecryptionOptions {
     fn default() -> Self {
         Self {
             allow_rsa15_key_transport_decryption: false,
+            allow_cbc_decryption: true,
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
         }
     }
@@ -51,6 +54,7 @@ impl From<&EntitySetting> for AssertionDecryptionOptions {
     fn from(setting: &EntitySetting) -> Self {
         Self {
             allow_rsa15_key_transport_decryption: setting.allow_rsa15_key_transport_decryption,
+            allow_cbc_decryption: setting.allow_cbc_decryption,
             max_decryption_work: setting.max_decryption_work,
         }
     }
@@ -60,6 +64,7 @@ impl From<&FlowOptions<'_>> for AssertionDecryptionOptions {
     fn from(options: &FlowOptions<'_>) -> Self {
         Self {
             allow_rsa15_key_transport_decryption: options.allow_rsa15_key_transport_decryption,
+            allow_cbc_decryption: options.allow_cbc_decryption,
             max_decryption_work: options.max_decryption_work,
         }
     }
@@ -102,14 +107,23 @@ fn refuse_before_decryption(
         if element.matches_name_ns(ENC, "CipherReference") {
             return Err(SamlError::Unsupported(CIPHER_REFERENCE_REFUSED.into()));
         }
-        if !options.allow_rsa15_key_transport_decryption
-            && element.matches_name_ns(ENC, "EncryptionMethod")
-            && element.attributes.iter().any(|attribute| {
-                attribute.name.local_name == "Algorithm"
-                    && attribute.value == key_encryption_algorithm::RSA_1_5
-            })
-        {
-            return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
+        if !element.matches_name_ns(ENC, "EncryptionMethod") {
+            continue;
+        }
+        for attribute in &element.attributes {
+            if attribute.name.local_name != "Algorithm" {
+                continue;
+            }
+            if !options.allow_rsa15_key_transport_decryption
+                && attribute.value == key_encryption_algorithm::RSA_1_5
+            {
+                return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
+            }
+            if !options.allow_cbc_decryption
+                && crate::constants::is_xml_encryption_cbc_algorithm(&attribute.value)
+            {
+                return Err(SamlError::Unsupported(CBC_DECRYPTION_DISABLED.into()));
+            }
         }
     }
     Ok(())
@@ -221,14 +235,20 @@ pub(crate) fn decrypt_authn_request_encrypted_id(
             }
             let enc_keys =
                 crate::crypto::keys::load_decryption_keys(key_pem, key_pass, additional)?;
-            let Ok(replacement) = decrypted_element(
+            let Ok(
+                replacement @ DecryptedElement {
+                    revealed_elements: 0,
+                    ..
+                },
+            ) = decrypted_element(
                 document,
                 encrypted_id,
                 ENCRYPTED_ID,
                 &enc_keys,
                 options,
                 limits,
-            ) else {
+            )
+            else {
                 return Ok(None);
             };
             Ok(Some(vec![replacement]))
@@ -283,11 +303,10 @@ pub(crate) fn decrypt_assertion_elements(
 #[derive(Debug)]
 pub(crate) enum LogoutRequestEncryptedId {
     Decrypted(String),
-    /// No configured key decrypts it, or it carries an `Assertion`, which
-    /// Core §2.2.4 allows and saml-rs does not read.
+    /// No configured key decrypts it to one `NameID` with a value, or one
+    /// `BaseID`.
     Unread,
-    /// The `EncryptedID`, or what a configured key decrypts from it, breaks
-    /// Core §2.2.4 or `EncryptedElementType`.
+    /// The `EncryptedID` breaks `EncryptedElementType`.
     Malformed(SamlError),
 }
 
@@ -344,26 +363,40 @@ fn logout_request_encrypted_id(
     ) else {
         return Ok(EncryptedIdContent::Unread);
     };
-    let plaintext = match decrypted_child(&decrypted, peer_keys, kind, limits) {
-        Ok(plaintext) => plaintext,
-        Err(error @ SamlError::LimitExceeded { .. }) => return Err(error),
-        Err(error) => return Ok(EncryptedIdContent::Malformed(error)),
+    let Ok(Some(identifier)) = decrypted_identifier(&decrypted, peer_keys, limits) else {
+        return Ok(EncryptedIdContent::Unread);
     };
-    let carries = |name| -> Result<bool, SamlError> {
-        Ok(!root_children(&parse_document(&decrypted)?, kind.namespace, name)?.is_empty())
+    let Ok(plaintext) = with_namespace_declarations(
+        &decrypted[identifier],
+        changed_bindings(document, encrypted_id)?,
+    ) else {
+        return Ok(EncryptedIdContent::Unread);
     };
-    match plaintext.local_name.as_str() {
-        "NameID" => {}
-        "BaseID" if carries("BaseID")? => {}
-        "Assertion" if carries("Assertion")? => return Ok(EncryptedIdContent::Unread),
-        _ => return Ok(EncryptedIdContent::Malformed(must_carry(kind))),
-    }
-    Ok(EncryptedIdContent::Decrypted(replacing(
-        document,
-        encrypted_id,
-        &decrypted,
-        &decrypted[plaintext.start..plaintext.end],
-    )?))
+    Ok(EncryptedIdContent::Decrypted(DecryptedElement {
+        range: node_range(document, encrypted_id)?,
+        plaintext,
+        revealed_elements: 0,
+    }))
+}
+
+/// The range of the `NameID` or `BaseID` that `decrypted` carries, when it
+/// holds no encrypted element of its own.
+fn decrypted_identifier(
+    decrypted: &str,
+    peer_keys: usize,
+    limits: XmlLimits,
+) -> Result<Option<Range<usize>>, SamlError> {
+    let kind = LOGOUT_REQUEST_ENCRYPTED_ID;
+    let plaintext = decrypted_child(decrypted, peer_keys, kind, limits)?;
+    let readable = match plaintext.local_name.as_str() {
+        "NameID" => true,
+        "BaseID" => {
+            !root_children(&parse_document(decrypted)?, kind.namespace, "BaseID")?.is_empty()
+        }
+        _ => false,
+    };
+    Ok((readable && work::revealed_elements(decrypted)? == 0)
+        .then_some(plaintext.start..plaintext.end))
 }
 
 struct DecryptedElement {
@@ -469,7 +502,16 @@ pub(super) fn encrypted_wrapper(
 ) -> Result<String, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
-    crate::xml::decode_utf8(namespace_complete(document, element)?)
+    // bergshamra splices the plaintext into the wrapper text, and C14N
+    // writes a processing instruction unescaped, so one after
+    // `EncryptedData` could complete a plaintext that is not one element.
+    let mut nodes = NodeSet::tree_without_comments(element, document);
+    for node in document.descendants(element) {
+        if let Some(NodeKind::ProcessingInstruction(_)) = document.node_kind(node) {
+            nodes.remove_id(node);
+        }
+    }
+    crate::xml::decode_utf8(canonical_nodes(document, &nodes)?)
 }
 
 fn require_encrypted_element_children(
@@ -550,6 +592,9 @@ fn decrypted_child(
     if keys.len() != peer_keys
         || keys.any(|key| key.local_name != "EncryptedKey")
         || !is_xml_whitespace(&root.text)
+        || kind.requires_plaintext_value
+            && plaintext.local_name == kind.plaintext
+            && is_xml_whitespace(&plaintext.text)
     {
         return Err(must_carry(kind));
     }

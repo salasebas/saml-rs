@@ -402,7 +402,9 @@ impl ServiceProvider {
     /// no decryption key is configured. A `Subject` without a `NameID` that
     /// has a
     /// child other than `SubjectConfirmation`, `BaseID`, or `EncryptedID`
-    /// returns [`SamlError::ProtocolProfile`]. The `Conditions` time window returns
+    /// returns [`SamlError::ProtocolProfile`], and so does an `EncryptedID`
+    /// whose plaintext is not one `NameID` with a character other than XML
+    /// whitespace. The `Conditions` time window returns
     /// [`SamlError::TimeWindowInvalid`] when both bounds are present and
     /// `NotBefore` is at or after `NotOnOrAfter`. The same bounds in bearer
     /// `SubjectConfirmationData` leave that confirmation unsatisfied.

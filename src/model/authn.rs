@@ -235,9 +235,8 @@ pub enum AuthnRequestRefusalReason {
     /// second `Subject` or `RequestedAuthnContext`, a `Subject` with more than
     /// one identifier, a `RequestedAuthnContext` without references or with
     /// both kinds, a `Comparison`, `ForceAuthn`, `IsPassive`, `AllowCreate`, or
-    /// `AssertionConsumerServiceIndex` outside its schema type, an
-    /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL, or a
-    /// decrypted requested `NameID` that breaks the protocol profile. The
+    /// `AssertionConsumerServiceIndex` outside its schema type, or an
+    /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL. The
     /// status is `Requester`.
     /// [`RefusedAuthnRequest::content_error`] says what was wrong.
     ///

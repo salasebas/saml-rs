@@ -174,9 +174,8 @@ impl ServiceProvider {
     /// without exactly one principal identifier, with a `SessionIndex` that
     /// is empty or has only XML whitespace, received at or after its
     /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
-    /// key configured, with an `<EncryptedID>` that is malformed or that a
-    /// configured key decrypts to something other than one `<NameID>`,
-    /// `<BaseID>`, or `<Assertion>`, as
+    /// key configured, with an `<EncryptedID>` that does not hold one
+    /// `<EncryptedData>` followed only by `<EncryptedKey>`, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. The same applies over SOAP to a request whose present
     /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
@@ -203,12 +202,19 @@ impl ServiceProvider {
     ///
     /// A decrypted `<NameID>` is available through [`LogoutRequest::name_id`].
     /// Without a decryption key, or if no configured key decrypts the
-    /// `<EncryptedID>`, or it contains a `<BaseID>` or an `<Assertion>`, the
-    /// request has no `NameID`. You can
-    /// still answer it with [`Self::respond_slo`]. A decryption that exceeds
+    /// `<EncryptedID>` to one `<NameID>` whose value has a character other
+    /// than XML whitespace and that passes the protocol checks, the XML
+    /// limits, and your `SchemaValidator`, the request has no `NameID`. A
+    /// decrypted `<BaseID>` or `<Assertion>` gives none either. Answer such
+    /// a request with [`Self::respond_slo`] and the status you give a
+    /// request whose `NameID` names no session, so that the sender cannot
+    /// tell whether a plaintext it cannot read is well-formed. When every
+    /// peer encrypts with AES-GCM,
+    /// [`CbcDecryptionPolicy::Reject`](crate::CbcDecryptionPolicy::Reject)
+    /// refuses CBC ciphertext before it is decrypted. A request that exceeds
     /// [`XmlEncryptionPolicy::max_decryption_work`](crate::XmlEncryptionPolicy::max_decryption_work)
-    /// or an XML limit returns [`SamlError::LimitExceeded`], and a key that
-    /// fails to load returns its error.
+    /// or an XML limit before decryption returns [`SamlError::LimitExceeded`],
+    /// and a key that fails to load returns its error.
     pub fn receive_slo(
         &self,
         idp: &IdpDescriptor,
@@ -519,9 +525,8 @@ impl IdentityProvider {
     /// without exactly one principal identifier, with a `SessionIndex` that
     /// is empty or has only XML whitespace, received at or after its
     /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
-    /// key configured, with an `<EncryptedID>` that is malformed or that a
-    /// configured key decrypts to something other than one `<NameID>`,
-    /// `<BaseID>`, or `<Assertion>`, as
+    /// key configured, with an `<EncryptedID>` that does not hold one
+    /// `<EncryptedData>` followed only by `<EncryptedKey>`, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
     /// describes. The same applies over SOAP to a request whose present
     /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)

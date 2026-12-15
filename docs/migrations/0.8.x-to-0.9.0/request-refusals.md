@@ -28,16 +28,11 @@ also returns this refusal for an authenticated request whose `ID` is not an
 `xs:NCName`, such as `1abc` or a UUID that starts with a digit. Before,
 `receive_slo` returned `Ok` for such a request, and `respond_slo` then
 returned `SamlError::ProtocolProfile` after you had ended the sessions. With a
-decryption key configured, it also returns this refusal when a configured key decrypts the request's
-`EncryptedID` and it holds something other than one `NameID`, `BaseID`, or
-`Assertion`, or the decrypted identifier fails the protocol checks or your
-`SchemaValidator`, or when the `EncryptedID` does not hold one `EncryptedData`
-followed only by `EncryptedKey`. These requests returned
-`SamlError::ProtocolProfile` or your validator's error. The refusal comes
-after the request `ID` is stored, so a resent request returns
-`SamlError::ReplayDetected`. A
-decrypted `Assertion` now produces a received request whose `name_id()`
-returns `None`, as for a `BaseID`. A SOAP
+decryption key configured, it also returns this refusal when the request's
+`EncryptedID` does not hold one `EncryptedData` followed only by
+`EncryptedKey`. Such a request returned `SamlError::ProtocolProfile`. The
+refusal comes after the request `ID` is stored, so a resent request returns
+`SamlError::ReplayDetected`. A SOAP
 response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `refusal.reason()` to tell
 `LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
 `refusal.content_error()` for the error that `receive_slo` returned before.
@@ -110,6 +105,19 @@ match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
 }
 ```
 
+When a configured key decrypts the `EncryptedID` and it holds something other
+than one `NameID` or `BaseID`, or the decrypted identifier fails the protocol
+checks, an XML limit, or your `SchemaValidator`, `receive_slo` now returns the
+request with `name_id()` returning `None`, as for an `EncryptedID` that no key
+decrypts. Before, it returned `SamlError::ProtocolProfile`,
+`SamlError::LimitExceeded`, or your validator's error. The signer of a
+request need not be the party that encrypted its ciphertext, so the sender
+must not learn whether a plaintext it cannot read is well-formed. Answer a
+request without a `NameID` with `respond_slo` and the status you give a
+request whose `NameID` names no session. A decrypted `Assertion` also
+produces a request whose `name_id()` returns `None`, and so does a decrypted
+`NameID` with only XML whitespace, which 0.8 returned with that value.
+
 These requests still return an error:
 
 - A request that is not authenticated, not from the peer, or sent to another
@@ -130,9 +138,9 @@ These requests still return an error:
 - A request with the asynchronous marker, through `receive_slo_with_async`,
   because the initiator expects no `LogoutResponse`. An expired one still
   returns `SamlError::TimeWindowInvalid`.
-- A request whose `EncryptedID` exceeds `max_decryption_work` or an XML limit
-  when decrypted, which returns `SamlError::LimitExceeded`, or a local
-  decryption key that fails to load.
+- A request that exceeds `max_decryption_work` or an XML limit before its
+  `EncryptedID` is decrypted, which returns `SamlError::LimitExceeded`, or a
+  local decryption key that fails to load.
 
 ## Name identifier management
 
@@ -142,6 +150,11 @@ If your handler catches `TimeWindowInvalid` for
 `NameIdManagementRedirectReceipt::Refused` over HTTP-Redirect. Read
 `NameIdManagementRefusal::RequestAgeOutsideWindow` from `refused.reason()`
 and send `refused.response()` as you would for an undecryptable identifier.
+
+A request whose `EncryptedID` decrypts to a `NameID`, or whose
+`NewEncryptedID` decrypts to a `NewID`, with only XML whitespace is now
+refused with `NameIdManagementRefusal::UndecryptableIdentifier` or
+`UndecryptableNewIdentifier`. Before, it was received with that empty value.
 
 ## Response versions
 

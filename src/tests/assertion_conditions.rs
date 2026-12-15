@@ -1358,6 +1358,51 @@ mod encrypted_assertions {
         })
     }
 
+    /// Core §1.3.1: a `NameID` needs a character other than XML whitespace.
+    /// The sender of a signed response need not be the party that encrypted
+    /// its CBC ciphertext, so a blank `NameID` fails as any `EncryptedID`
+    /// plaintext that is not one `NameID` does (E93).
+    #[test]
+    fn an_encrypted_id_of_a_blank_name_id_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+        let exchange = post_exchange(SpValidationPolicy::default())?;
+        let original = response_xml(&exchange.response_fields)?;
+        let with_encrypted_name_id = |name_id: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let template = format!(
+                "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\" Type=\"http://www.w3.org/2001/04/xmlenc#Element\"><xenc:EncryptionMethod Algorithm=\"{AES_256}\"/><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm=\"{RSA_OAEP_MGF1P}\"/><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedData>"
+            );
+            let mut keys = bergshamra::KeysManager::new();
+            keys.add_key(saml_rs::crypto::keys::load_certificate(CERT)?);
+            let plaintext = format!(
+                "<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">{name_id}</saml:NameID>"
+            );
+            let data = bergshamra::encrypt(
+                &bergshamra::EncContext::new(keys),
+                &template,
+                plaintext.as_bytes(),
+            )?;
+            let start = original.find("<saml:NameID").ok_or("missing NameID")?;
+            let end_tag = "</saml:NameID>";
+            let end = original[start..]
+                .find(end_tag)
+                .ok_or("unterminated NameID")?
+                + start
+                + end_tag.len();
+            let mut xml = original.clone();
+            xml.replace_range(
+                start..end,
+                &format!("<saml:EncryptedID>{data}</saml:EncryptedID>"),
+            );
+            resigned(&xml)
+        };
+
+        let session = accept(&exchange, &with_encrypted_name_id("alice")?)?;
+        assert_eq!(session.name_id().map(NameId::value), Some("alice"));
+        expect_error(
+            accept(&exchange, &with_encrypted_name_id(" \t")?),
+            |error| matches!(error, SamlError::ProtocolProfile(message) if message == "EncryptedID must carry one NameID"),
+        )
+    }
+
     #[test]
     fn the_session_assertion_signed_inside_its_encryption_is_evaluated(
     ) -> Result<(), Box<dyn std::error::Error>> {

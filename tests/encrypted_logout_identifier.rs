@@ -24,14 +24,14 @@ use bergshamra::{encrypt, EncContext, KeysManager};
 use flate2::read::DeflateDecoder;
 use saml_rs::constants::status_code;
 use saml_rs::{
-    AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdentifierEncryptionPolicy,
-    IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, Inbound, LogoutBinding,
-    LogoutRequest, LogoutRequestRefusalReason, LogoutResponse, LogoutSubject, MetadataTrustPolicy,
-    NameId, NameIdFormat, Outbound, OutboundDelivery, OutstandingLogout, PrivateKeyPem, Received,
-    ReplayPolicy, RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider,
-    SessionIndex, SloEndpoint, SoapBodyElement, SoapChannel, SoapRequest, SpConfig, SpDescriptor,
-    SsoAssertion, SsoEndpoint, StartSlo, StartSso, Status, SubordinateStatusCode, X509Credential,
-    XmlEncryptionPolicy, XmlPolicy,
+    AcsEndpoint, CbcDecryptionPolicy, CertificatePem, Credentials, EntityId, FormField,
+    IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache,
+    Inbound, LogoutBinding, LogoutRequest, LogoutRequestRefusalReason, LogoutResponse,
+    LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat, Outbound, OutboundDelivery,
+    OutstandingLogout, PrivateKeyPem, Received, ReplayPolicy, RespondSlo, RespondSso, SamlError,
+    SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapBodyElement,
+    SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo,
+    StartSso, Status, SubordinateStatusCode, X509Credential, XmlEncryptionPolicy, XmlPolicy,
 };
 use url::Url;
 
@@ -677,6 +677,42 @@ fn identity_provider_answers_an_encrypted_id_that_no_decryption_key_decrypts(
 }
 
 #[test]
+fn identity_provider_that_refuses_cbc_answers_a_cbc_encrypted_id_without_a_name_id(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut refuse_cbc = XmlEncryptionPolicy::default();
+    refuse_cbc.cbc_decryption = CbcDecryptionPolicy::Reject;
+    let parties = parties_with(
+        sp_with(XmlEncryptionPolicy::default())?,
+        idp_with(refuse_cbc)?,
+    )?;
+    let options =
+        StartSlo::soap().identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers);
+    let sent = start(&parties, Initiator::Sp, options)?;
+    assert!(request_xml(&sent.outbound)?.contains("xmlenc#aes256-cbc"));
+    let received = receive(
+        &parties,
+        Initiator::Sp,
+        request_input(&sent.outbound, LogoutBinding::Soap)?,
+    )?;
+    assert_eq!(received.message().name_id(), None);
+
+    let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
+    let gcm = encrypted_id(&format!(
+        r#"<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">{PRINCIPAL}</saml:NameID>"#
+    ))?;
+    let received = receive(
+        &parties,
+        Initiator::Sp,
+        soap_request_with_identifier(&sent, &gcm)?,
+    )?;
+    assert_eq!(
+        received.message().name_id().map(NameId::value),
+        Some(PRINCIPAL)
+    );
+    Ok(())
+}
+
+#[test]
 fn identity_provider_answers_a_plaintext_base_id() -> Result<(), Box<dyn std::error::Error>> {
     assert_answers_without_name_id(BASE_ID)
 }
@@ -734,18 +770,48 @@ fn identity_provider_answers_an_encrypted_assertion() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn logout_encrypted_id_refuses_other_saml_elements() -> Result<(), Box<dyn std::error::Error>> {
-    assert_refuses_encrypted_identifier(&encrypted_id(
+fn identity_provider_answers_another_encrypted_saml_element(
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_answers_without_name_id(&encrypted_id(
         r#"<saml:Attribute xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" Name="account"/>"#,
     )?)
 }
 
 #[test]
-fn logout_encrypted_id_refuses_base_id_from_another_namespace(
+fn identity_provider_answers_an_encrypted_base_id_from_another_namespace(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert_refuses_encrypted_identifier(&encrypted_id(
+    assert_answers_without_name_id(&encrypted_id(
         r#"<example:BaseID xmlns:example="urn:example:identifiers"/>"#,
     )?)
+}
+
+#[test]
+fn identity_provider_answers_an_encrypted_name_id_without_a_value(
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_answers_without_name_id(&encrypted_id(
+        r#"<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/>"#,
+    )?)
+}
+
+#[test]
+fn a_processing_instruction_does_not_complete_a_decrypted_plaintext(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let parties = parties()?;
+    let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
+    let envelope = soap_envelope_with_identifier(&sent, &encrypted_id("<!--")?)?.replace(
+        "</saml:EncryptedID>",
+        &format!("<?x --><saml:NameID>{PRINCIPAL}</saml:NameID><?y ?></saml:EncryptedID>"),
+    );
+    let received = receive(
+        &parties,
+        Initiator::Sp,
+        Inbound::soap(
+            &envelope,
+            SoapChannel::mutually_authenticated_confidential(),
+        ),
+    )?;
+    assert_eq!(received.message().name_id(), None);
+    Ok(())
 }
 
 #[test]
@@ -759,7 +825,8 @@ fn logout_encrypted_id_refuses_a_second_encrypted_data() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn logout_encrypted_id_keeps_resource_limits_as_errors() -> Result<(), Box<dyn std::error::Error>> {
+fn logout_encrypted_id_limits_reveal_nothing_about_the_plaintext(
+) -> Result<(), Box<dyn std::error::Error>> {
     let base_id_with = |elements: usize| {
         BASE_ID.replace(
             ">opaque</saml:BaseID>",
@@ -770,17 +837,36 @@ fn logout_encrypted_id_keeps_resource_limits_as_errors() -> Result<(), Box<dyn s
     no_decryption_work.encryption.max_decryption_work = 0;
     let mut sixteen_elements = XmlPolicy::default();
     sixteen_elements.limits.max_elements = 16;
-    for (limit, policy, plaintext) in [
-        ("decryption work", no_decryption_work, base_id_with(1)),
+    let mut ciphertext_work = XmlPolicy::default();
+    ciphertext_work.encryption.max_decryption_work = 2;
+    let encrypted_content = BASE_ID.replace(
+        ">opaque</saml:BaseID>",
+        r#"><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:BaseID>"#,
+    );
+    for (limit, policy, plaintext, decrypted) in [
+        (
+            "decryption work revealed by the plaintext",
+            ciphertext_work,
+            encrypted_content,
+            true,
+        ),
+        (
+            "decryption work",
+            no_decryption_work,
+            base_id_with(1),
+            false,
+        ),
         (
             "a 17-element decrypted EncryptedID",
             sixteen_elements,
             base_id_with(16),
+            true,
         ),
         (
             "an 18-element decrypted request",
             sixteen_elements,
             base_id_with(15),
+            true,
         ),
     ] {
         let idp = IdentityProvider::new(
@@ -796,20 +882,63 @@ fn logout_encrypted_id_keeps_resource_limits_as_errors() -> Result<(), Box<dyn s
         let parties = parties_with(sp_with(XmlEncryptionPolicy::default())?, idp)?;
         let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
         let input = soap_request_with_identifier(&sent, &encrypted_id(&plaintext)?)?;
-        let result = receive(&parties, Initiator::Sp, input);
-        assert!(
-            matches!(result, Err(SamlError::LimitExceeded { .. })),
-            "{limit}: {:?}",
-            result.err()
+        match (receive(&parties, Initiator::Sp, input), decrypted) {
+            (Ok(received), true) => assert_eq!(received.message().name_id(), None, "{limit}"),
+            (Err(SamlError::LimitExceeded { .. }), false) => {}
+            (result, _) => return Err(format!("{limit}: {result:?}").into()),
+        }
+    }
+    Ok(())
+}
+
+/// Flipping IV bit `0x80` turns the plaintext's `<` into invalid UTF-8, which
+/// does not decrypt, and bit `0x01` turns it into `=`, which is not
+/// well-formed XML (XML Encryption 1.1 §6.1.1).
+#[test]
+fn changed_cbc_ciphertext_is_answered_as_ciphertext_that_does_not_decrypt(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let encrypted = encrypted_data_with(
+        "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
+        &format!(
+            r#"<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">{PRINCIPAL}</saml:NameID>"#
+        ),
+    )?;
+    let value = encrypted
+        .rfind("<xenc:CipherValue>")
+        .ok_or("missing CipherValue")?
+        + "<xenc:CipherValue>".len();
+    let end = value
+        + encrypted[value..]
+            .find("</xenc:CipherValue>")
+            .ok_or("missing CipherValue end")?;
+    let ciphertext =
+        STANDARD.decode(encrypted[value..end].split_whitespace().collect::<String>())?;
+    let parties = parties()?;
+    for mask in [0x80, 0x01] {
+        let mut changed = ciphertext.clone();
+        changed[0] ^= mask;
+        let identifier = format!(
+            "<saml:EncryptedID>{}{}{}</saml:EncryptedID>",
+            &encrypted[..value],
+            STANDARD.encode(&changed),
+            &encrypted[end..]
         );
+        let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
+        let received = receive(
+            &parties,
+            Initiator::Sp,
+            soap_request_with_identifier(&sent, &identifier)?,
+        )
+        .map_err(|error| format!("mask {mask:#04x}: {error:?}"))?;
+        assert_eq!(received.message().name_id(), None, "mask {mask:#04x}");
     }
     Ok(())
 }
 
 #[test]
-fn logout_encrypted_id_refuses_a_name_id_from_another_namespace(
+fn identity_provider_answers_an_encrypted_name_id_from_another_namespace(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert_refuses_encrypted_identifier(&encrypted_id(
+    assert_answers_without_name_id(&encrypted_id(
         r#"<example:NameID xmlns:example="urn:example:identifiers">alice</example:NameID>"#,
     )?)
 }
@@ -848,9 +977,17 @@ fn encrypted_id(plaintext: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 fn encrypted_data(plaintext: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let template = r#"<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"
+    encrypted_data_with("http://www.w3.org/2009/xmlenc11#aes128-gcm", plaintext)
+}
+
+fn encrypted_data_with(
+    algorithm: &str,
+    plaintext: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let template = format!(
+        r#"<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"
         Type="http://www.w3.org/2001/04/xmlenc#Element">
-        <xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes128-gcm"/>
+        <xenc:EncryptionMethod Algorithm="{algorithm}"/>
         <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
             <xenc:EncryptedKey>
                 <xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/>
@@ -858,13 +995,14 @@ fn encrypted_data(plaintext: &str) -> Result<String, Box<dyn std::error::Error>>
             </xenc:EncryptedKey>
         </ds:KeyInfo>
         <xenc:CipherData><xenc:CipherValue/></xenc:CipherData>
-    </xenc:EncryptedData>"#;
+    </xenc:EncryptedData>"#
+    );
     let mut keys = KeysManager::new();
     saml_rs::initialize_crypto_provider()?;
     keys.add_key(load_x509_cert_pem(CERT.as_bytes())?);
     Ok(encrypt(
         &EncContext::new(keys),
-        template,
+        &template,
         plaintext.as_bytes(),
     )?)
 }
@@ -897,6 +1035,13 @@ fn soap_request_with_identifier(
     sent: &Sent,
     identifier: &str,
 ) -> Result<Inbound<LogoutRequest>, SamlError> {
+    Ok(Inbound::soap(
+        &soap_envelope_with_identifier(sent, identifier)?,
+        SoapChannel::mutually_authenticated_confidential(),
+    ))
+}
+
+fn soap_envelope_with_identifier(sent: &Sent, identifier: &str) -> Result<String, SamlError> {
     let endpoint = sent.outbound.soap_request()?.endpoint();
     let request_id = sent.outbound.id().as_str();
     let xml = format!(
@@ -909,11 +1054,9 @@ fn soap_request_with_identifier(
         </samlp:LogoutRequest>"#,
         destination = endpoint.as_str(),
     );
-    let request = SoapRequest::try_new(endpoint.clone(), &xml)?;
-    Ok(Inbound::soap(
-        request.envelope(),
-        SoapChannel::mutually_authenticated_confidential(),
-    ))
+    Ok(SoapRequest::try_new(endpoint.clone(), &xml)?
+        .envelope()
+        .to_owned())
 }
 
 fn assert_refuses_encrypted_identifier(
