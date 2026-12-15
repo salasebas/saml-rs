@@ -306,14 +306,13 @@ retain each bearer assertion `ID` with a replay cache.
 
 ### Service provider: response fields and `Destination`
 
-Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/status.rs`, `src/xml/protocol_element.rs`, `src/xml/profile.rs`, `src/assertion_acceptance.rs`
+Code: `src/api/sp.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/xml/protocol_element.rs`, `src/xml/profile.rs`, `src/assertion_acceptance.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Compare XML namespace names in a `Response` and its assertions after normalizing the declaration value, so that a name written with a character reference is the same name | Mandatory | [Namespaces in XML 1.0 §2.3](https://www.w3.org/TR/REC-xml-names/#NSNameComparison) | Always |
 | For the session, correlation, repeated-ID, and replay checks, read the `Response` `ID`, `IssueInstant`, `Destination`, and `InResponseTo`, and the assertion `ID` and `IssueInstant`, only from unqualified attributes | Mandatory | `StatusResponseType`, `AssertionType` | Always |
 | Compare a present `Destination` with the receiving URL after collapsing XML whitespace. Require it on a signed browser POST response | Mandatory | Core §3.2.2, Bindings §3.5.5.2, CS-01 §2.4, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
-| Reject a top-level `StatusCode` other than the four that Core lists | Mandatory | Core §3.2.2.2 | Always |
 | Accept a `RelayState` the identity provider adds when the request carried none, and on an unsolicited response | Optional | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 
 [Identifiers](identifiers.md#identity-provider-and-service-provider-received-issuer)
@@ -391,7 +390,10 @@ identifier management, and artifact resolution.
 | --- | --- | --- | --- |
 | Collapse XML whitespace in both `StatusCode` values before comparing or reporting them | Mandatory | Core §3.2.2.2, `StatusCodeType`, [XML Schema Part 2 §4.3.6](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) | Always |
 
-The same recipients apply the [`Status` shape policy](#status-shape).
+Core §3.2.2.2 requires the responder to use `Success`, `Requester`, `Responder`,
+or `VersionMismatch` as the top-level `StatusCode`. In SSO, only `Success`
+can lead to a session. The same recipients apply the [`Status` policies](#status-shape)
+for message structure and unknown top-level codes.
 
 <a id="identity-provider"></a>
 
@@ -586,11 +588,12 @@ HTTP-POST-SimpleSign `Response`, as the error response rules do.
 
 ### Response recipient: `Status`
 
-Code: `src/xml/status.rs`
+Code: `src/xml/status.rs`, `src/model/status.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Require one `Status` with one top-level `StatusCode`, at most one subordinate `StatusCode`, and a `Value` on each of them | The recipient learns the outcome only from these codes, so a response without a top-level code, or with two codes at one level, states no single outcome. | `StatusResponseType`, `StatusType`, `StatusCodeType`, Core §3.2.2.1 | Always |
+| Reject an unknown top-level `StatusCode` as a protocol violation | `TopLevelStatusCode` can represent only the four outcomes that Core defines. | Core §3.2.2.2 | Always |
 
 ### Identity provider: `receive_sso` signatures and refusals
 
