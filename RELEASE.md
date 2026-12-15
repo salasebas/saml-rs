@@ -1,67 +1,27 @@
-# How to release saml-rs
+# How to publish a maintenance patch
 
-This guide is for publishing the independent, unofficial **saml-rs** Rust
-package.
+Publish `saml-rs` and `opensaml` at the same version from `release/0.8.x`.
+Only `saml-rs` gets a Git tag and a GitHub release.
 
-This repository publishes one crate after the migration: `saml-rs`.
+## Prepare the patch
 
-Git tags use `v*`, for example `v0.1.5`.
+1. Check out `release/0.8.x` and confirm that it contains the intended fixes.
+2. Run `release-plz update` against the last release on this branch.
+   Use the default crypto provider for semver checks, as the release action does.
+3. Check the version in `Cargo.toml` and `crates/opensaml/Cargo.toml`.
+   Check that `opensaml` depends on the new version of `saml-rs`.
+4. Review `Cargo.lock` and `CHANGELOG.md`. Run the tests for the changed code.
+5. Commit the release files and push the branch.
 
-## How to publish through release-plz
+## Publish the patch
 
-1. Merge changes to `main` using Conventional Commit titles: `fix: ...`,
-   `feat: ...`, or `feat!: ...` / `BREAKING CHANGE: ...`.
-2. The `Release-plz` workflow opens or updates a release PR.
-3. Review the version bump, `Cargo.lock`, and `CHANGELOG.md`.
-4. Merge the release PR after CI passes.
-5. `release-plz release` publishes the crate, creates the `vX.Y.Z` tag, and
-   creates the GitHub release.
+The release workflow uses trusted publishing in the `release` environment.
+Check the remote branch tip before starting the workflow. The workflow
+publishes directly from that commit.
 
-`release-plz.toml` sets `release_always = false`, so publication happens only
-from the merged release PR, not from every push to `main`.
+```bash
+gh workflow run release-plz.yml --repo salasebas/saml-rs --ref release/0.8.x
+```
 
-Old alias crates are retired and frozen. Do not yank healthy published alias
-versions as a deprecation mechanism; yank only for a bad release, security, or
-legal reason.
-
-## How to configure GitHub and crates.io
-
-Recommended setup is crates.io trusted publishing:
-
-1. In GitHub, allow Actions to create pull requests.
-2. In GitHub, create the `release` environment and allow deployments from the
-   `main` branch. The workflow runs from `main`; the `vX.Y.Z` tag is created
-   later by release-plz.
-3. In crates.io, configure trusted publishing for `saml-rs`: repository
-   `salasebas/saml-rs`, workflow `.github/workflows/release-plz.yml`,
-   environment `release`.
-4. Do not configure `CARGO_REGISTRY_TOKEN` when using trusted publishing.
-
-The GitHub repository is `salasebas/saml-rs`. The published crate name is
-`saml-rs`.
-
-## How to publish by hand
-
-1. Bump `[package] version` in the root `Cargo.toml`.
-2. Refresh `Cargo.lock` with `cargo build`.
-3. Run checks:
-
-   ```bash
-   cargo fmt --all --check
-   cargo clippy -p saml-rs --all-targets -- -D warnings
-   cargo nextest run -p saml-rs
-   cargo test -p saml-rs --doc
-   cargo check -p saml-rs --no-default-features
-   ```
-
-4. Update `CHANGELOG.md`.
-5. Publish the crate:
-
-   ```bash
-   cargo publish -p saml-rs
-   ```
-
-6. Create the `vX.Y.Z` tag and GitHub release.
-
-Use `cargo publish -p saml-rs --dry-run` to validate a publish without
-uploading.
+Verify both versions on crates.io. Check that the GitHub release points
+to the tag for the commit you published.
