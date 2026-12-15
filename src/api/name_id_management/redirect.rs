@@ -143,6 +143,13 @@ impl ServiceProvider {
     /// `ManageNameIDService` that
     /// [`Self::respond_name_id_management_redirect`] would choose.
     ///
+    /// Anyone with a copy of a signed request can send it again. Select
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache) and
+    /// set a bounded window with [`SamlValidationContext::with_manage_name_id_request_age`].
+    /// Set [`SamlValidationContext::with_replay_retention`] longer than
+    /// `max_age` plus both clock-skew tolerances so the request expires
+    /// before the cache drops its `ID`.
+    ///
     /// The caller's duties after the exchange, such as which identifier to
     /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
     ///
@@ -379,6 +386,12 @@ impl IdentityProvider {
     /// [`NameIdManagementReceipt::Refused`] already carries the browser
     /// action that answers the request.
     ///
+    /// To prevent replay, select
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache) and
+    /// set a bounded window with [`SamlValidationContext::with_manage_name_id_request_age`].
+    /// Set [`SamlValidationContext::with_replay_retention`] longer than
+    /// `max_age` plus both clock-skew tolerances.
+    ///
     /// The caller's duties after the exchange, such as which identifier to
     /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
     ///
@@ -394,19 +407,23 @@ impl IdentityProvider {
     /// use saml_rs::{
     ///     Inbound, ReceiveNameIdManagement, NameIdManagementReceipt, ReplayPolicy,
     ///     RespondNameIdManagement, SamlValidationContext, SpDescriptor, Status,
-    ///     SubordinateStatusCode, IdentityProvider,
+    ///     SubordinateStatusCode, IdentityProvider, ReplayCache, RequestAgePolicy,
     /// };
-    /// use std::time::SystemTime;
+    /// use std::time::{Duration, SystemTime};
     ///
     /// # fn respond(
     /// #     idp: &IdentityProvider,
     /// #     sp: &SpDescriptor,
     /// #     raw_query: String,
+    /// #     cache: &mut dyn ReplayCache,
+    /// #     max_age: Duration,
+    /// #     retention: Duration,
     /// #     recognized: bool,
     /// #     apply: impl Fn(&saml_rs::NameIdChange) -> std::io::Result<()>,
     /// # ) -> Result<(), saml_rs::SamlError> {
-    /// let validation =
-    ///     SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache);
+    /// let validation = SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(cache))
+    ///     .with_manage_name_id_request_age(RequestAgePolicy::Bounded { max_age })
+    ///     .with_replay_retention(retention);
     /// let input = Inbound::redirect(raw_query);
     /// let received = idp.receive_name_id_management_redirect(
     ///     sp,
