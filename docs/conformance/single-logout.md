@@ -401,19 +401,20 @@ Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/metadata/mod.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Send a SOAP request to the first peer `SingleLogoutService` for the binding | Metadata §2.2.2 states no order among endpoints of one binding, leaves the choice to the metadata consumer, and mentions client-side failover. PySAML2 7.5.5 and the crewjam/saml v0.6.3 service provider also take the first endpoint. `start_slo` returns one request without sending it, so it cannot fail over. Its input holds no assertion consumer URL to match an endpoint against. | Metadata §2.2.2 | Always |
+| Send a SOAP request to the first peer `SingleLogoutService` for the binding | Metadata leaves the choice to the consumer. `start_slo` builds one request without the session's assertion consumer URL, so it uses metadata order, as PySAML2 7.5.5 does. | Metadata §2.2.2 | Always |
 | On a browser binding, send a request to the first peer `SingleLogoutService` for the binding whose `Location` is `https`, and a response to the first whose response URL is `https` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.4.3.1, §4.4.3.4 | Always |
 | On a browser binding, when no peer `SingleLogoutService` for the binding has an `https` URL, send to the first one, even an `http` one | Logout keeps working with a peer that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS, as for the [`AuthnRequest`](web-browser-sso-generation.md#library-policies). | Profiles §4.4.3.1, §4.4.3.4 | `StartSlo::require_https`, `RespondSlo::require_https` |
 
 [Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/logout/saml2-logoutprop-beans.xml#L46-L53)
-sends a SOAP `LogoutRequest` to the SOAP `SingleLogoutService` whose
-`Location` shares
-[the longest prefix](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L162-L197)
-with the assertion consumer URL that it recorded at sign-on, and to the first
-SOAP one when it recorded none.
+passes the [assertion consumer URL from the session](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-saml-impl/src/main/java/net/shibboleth/idp/saml/session/impl/BestMatchLocationLookupStrategy.java#L64-L76)
+to [OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L162-L202)
+when it propagates logout over SOAP. OpenSAML chooses the SOAP `SingleLogoutService`
+whose `Location` shares the longest prefix with that URL. Without the URL,
+OpenSAML takes the first SOAP endpoint.
+
 [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L361-L393)
-starts with the first SOAP `SingleLogoutService` and sends a new request to the
-next after an error.
+tries SOAP endpoints in metadata order. If the exchange throws an exception,
+it builds a new request for the next SOAP endpoint.
 
 ### Identity provider and service provider: `respond_slo`, `respond_slo_refusal`
 
