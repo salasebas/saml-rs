@@ -458,6 +458,13 @@ fn identity_provider_metadata_publishes_the_soap_resolution_service(
         missing,
         Err(SamlError::MissingMetadata(detail)) if detail == "ArtifactResolutionService"
     ));
+    let unpublished = parties
+        .idp
+        .issue_artifact(&peer, &web_sso_response(), 1, &mut issued);
+    assert!(matches!(
+        unpublished,
+        Err(SamlError::MissingMetadata(detail)) if detail == "ArtifactResolutionService"
+    ));
     Ok(())
 }
 
@@ -906,7 +913,10 @@ fn an_outstanding_artifact_resolves_after_its_endpoint_index_is_unpublished(
         ArtifactResolutionService::new(0, EndpointUrl::try_new(RESOLUTION_URL)?),
         ArtifactResolutionService::new(1, second.clone()),
     ])?;
-    let renumbered = idp_with(vec![ArtifactResolutionService::new(0, second.clone())])?;
+    let renumbered = idp_with(vec![
+        ArtifactResolutionService::new(2, second.clone()),
+        ArtifactResolutionService::new(0, EndpointUrl::try_new(RESOLUTION_URL)?),
+    ])?;
     let issuer_metadata = IdpDescriptor::from_metadata_xml(
         EntityId::try_new(IDP_ENTITY_ID)?,
         issuer.metadata_xml(),
@@ -922,6 +932,17 @@ fn an_outstanding_artifact_resolves_after_its_endpoint_index_is_unpublished(
         channel,
         without_replay_cache(),
     )?;
+    assert_eq!(resolution.request().endpoint(), &second);
+
+    let updated = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        renumbered.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let resolution =
+        parties
+            .sp
+            .resolve_artifact(&updated, &artifact, channel, without_replay_cache())?;
     assert_eq!(resolution.request().endpoint(), &second);
 
     let answer = renumbered.answer_artifact_resolve(
@@ -1046,17 +1067,6 @@ fn a_missing_or_non_soap_resolution_service_is_not_used() -> Result<(), Box<dyn 
         bytes[3] = index[1];
     })?;
     let channel = confidential();
-    let missing = parties.sp.resolve_artifact(
-        &parties.idp_metadata,
-        &other_index,
-        channel,
-        without_replay_cache(),
-    );
-    assert!(matches!(
-        missing,
-        Err(SamlError::MissingMetadata(detail)) if detail == "ArtifactResolutionService"
-    ));
-
     let mut posted = parties.idp.metadata_xml().to_string();
     let replaced = posted.replacen(
         SOAP_BINDING,
@@ -1075,6 +1085,13 @@ fn a_missing_or_non_soap_resolution_service_is_not_used() -> Result<(), Box<dyn 
             .sp
             .resolve_artifact(&peer, &artifact, channel, without_replay_cache());
     assert!(matches!(unsupported, Err(SamlError::Unsupported(_))));
+    let missing = parties
+        .sp
+        .resolve_artifact(&peer, &other_index, channel, without_replay_cache());
+    assert!(matches!(
+        missing,
+        Err(SamlError::MissingMetadata(detail)) if detail == "ArtifactResolutionService"
+    ));
     Ok(())
 }
 

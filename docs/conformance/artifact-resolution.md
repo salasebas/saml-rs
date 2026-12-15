@@ -108,7 +108,7 @@ Code: `src/artifact.rs`, `src/metadata/idp.rs`, `src/entity.rs`, `src/binding/si
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Prepare `ArtifactResolve` for SOAP, a synchronous binding, addressed directly to the artifact issuer's endpoint that the `EndpointIndex` names | Mandatory | Profiles §5.3.1, §5.5, Bindings §3.6.4.2, E31 | Always |
+| Prepare `ArtifactResolve` for SOAP, a synchronous binding, addressed directly to the artifact issuer | Mandatory | Profiles §5.3.1, Bindings §3.6.5, E31 | Always |
 | Write `Issuer` with the service provider's entity ID, without `Format` or with the `entity` format. The crate omits `Format` | Mandatory | Profiles §5.4.1 | Always |
 | Write `ID`, `Version` `2.0`, and a UTC `IssueInstant`, and never a time with a leap second | Mandatory | `RequestAbstractType`, Core §3.2.1, §1.3.3 | Always |
 | Set `Destination` to the endpoint location | Optional | Core §3.2.1 | Always |
@@ -278,11 +278,16 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Resolve only an artifact whose `SourceID` is the SHA-1 of the selected identity provider's entity ID | SAML V2.0 metadata publishes no other `SourceID`, so another value names an issuer that the selected descriptor cannot be shown to be. | Bindings §3.6.4, §3.6.4.2 | Always |
+| Use the service at `EndpointIndex` only if it supports SOAP. If the index is unpublished, use the first SOAP service in document order only when one role publishes SOAP services | An outstanding artifact can outlive its index. This follows Shibboleth SP's first SOAP attempt without guessing the issuing role. | Bindings §3.6.4.2, Profiles §5.5 | Always |
 | Require `SoapChannel` to attest confidentiality for every artifact, not only for a `<Response>` | The artifact does not say which message it refers to, so the requester learns that only after the message has crossed the channel, and a Web SSO `<Response>` requires confidentiality. | Profiles §4.1.4.4 | Always |
 | Require a signed request when `SoapChannel` does not attest mutual authentication and integrity, so `resolve_artifact` refuses such a channel | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request. The artifact does not say which message it refers to, and a Web SSO `<Response>` requires mutual authentication. | Profiles §5.3.1, §5.4.1, §4.1.4.4 | `resolve_artifact_with_signed_request` |
 
 The [metadata endpoint policies](metadata-and-replay.md#metadata-endpoint-policies)
 record how the service provider looks up the `EndpointIndex`.
+When the index is unpublished,
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/binding/impl/ArtifactResolver.cpp#L154-L184)
+tries each SOAP service in the role until one answers.
+`ArtifactResolution` prepares one request for the caller's HTTP client.
 
 <a id="discarding-a-request"></a>
 
