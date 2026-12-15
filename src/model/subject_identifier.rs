@@ -113,8 +113,9 @@ scoped_identifier!(
     /// identify the same subject. [`Hash`] agrees with that equality.
     ///
     /// An identity provider adds it to an assertion as an [`Attribute`]. The
-    /// response is rejected when the scope has an upper case letter, or the
-    /// unique ID has both upper and lower case letters. A service provider
+    /// unique ID must not mix uppercase and lowercase letters. The scope must
+    /// be lowercase unless you call [`crate::IdpConfigBuilder::allow_uppercase_scopes`].
+    /// A service provider
     /// reads it with [`crate::SsoSession::subject_id`].
     ///
     /// # Examples
@@ -151,8 +152,9 @@ scoped_identifier!(
     /// identify another subject.
     ///
     /// An identity provider adds it to an assertion as an [`Attribute`]. The
-    /// response is rejected when the scope has an upper case letter, or the
-    /// unique ID has both upper and lower case letters. A service provider
+    /// unique ID must not mix uppercase and lowercase letters. The scope must
+    /// be lowercase unless you call [`crate::IdpConfigBuilder::allow_uppercase_scopes`].
+    /// A service provider
     /// reads it with [`crate::SsoSession::pairwise_id`].
     ///
     /// The identity provider gives each subject one value per service
@@ -242,7 +244,10 @@ pub(crate) fn is_subject_identifier(attribute: &Attribute) -> bool {
     attribute.matches_uri_name(SUBJECT_ID) || attribute.matches_uri_name(PAIRWISE_ID)
 }
 
-pub(crate) fn check_issued_subject_identifiers(attributes: &[Attribute]) -> Result<(), SamlError> {
+pub(crate) fn check_issued_subject_identifiers(
+    attributes: &[Attribute],
+    allow_uppercase_scopes: bool,
+) -> Result<(), SamlError> {
     for name in [SUBJECT_ID, PAIRWISE_ID] {
         let mut issued = attributes
             .iter()
@@ -269,7 +274,7 @@ pub(crate) fn check_issued_subject_identifiers(attributes: &[Attribute]) -> Resu
             SamlError::Invalid(format!("`{name}` attribute value must be uniqueID@scope"))
         })?;
         let (unique_id, scope) = (&value[..separator], &value[separator + 1..]);
-        if scope.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        if !allow_uppercase_scopes && scope.bytes().any(|byte| byte.is_ascii_uppercase()) {
             return Err(SamlError::Invalid(format!(
                 "`{name}` attribute scope must be lower case"
             )));

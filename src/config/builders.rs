@@ -592,12 +592,23 @@ impl IdpConfigBuilder {
 
     /// Append scope declarations to the generated IdP role, in iteration order.
     ///
-    /// [`Self::build`] rejects literal scopes with uppercase ASCII letters.
+    /// By default, [`Self::build`] rejects literal scopes with uppercase ASCII
+    /// letters. See [`Self::allow_uppercase_scopes`].
     pub fn scopes(
         mut self,
         scopes: impl IntoIterator<Item = crate::metadata::MetadataScope>,
     ) -> Self {
         self.metadata.scopes.extend(scopes);
+        self
+    }
+
+    /// Allow uppercase ASCII letters in literal metadata scopes and in the
+    /// scopes of issued `subject-id` and `pairwise-id` values.
+    ///
+    /// The IdP preserves the case you supply. Relying parties compare literal
+    /// scopes case-sensitively, so issue values with the same case you publish.
+    pub fn allow_uppercase_scopes(mut self) -> Self {
+        self.metadata.allow_uppercase_scopes = true;
         self
     }
 
