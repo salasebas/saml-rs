@@ -178,12 +178,16 @@ fn insert_after_audience_restriction(
     Ok(altered)
 }
 
-fn duplicate_assertion(xml: &str, new_id: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn first_assertion_range(xml: &str) -> Result<std::ops::Range<usize>, Box<dyn std::error::Error>> {
     let start = xml.find("<saml:Assertion").ok_or("missing assertion")?;
     let end_tag = "</saml:Assertion>";
     let relative_end = xml[start..].find(end_tag).ok_or("unterminated assertion")?;
     let end = start + relative_end + end_tag.len();
-    let mut clone = xml[start..end].to_string();
+    Ok(start..end)
+}
+
+fn duplicate_assertion(xml: &str, new_id: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let mut clone = xml[first_assertion_range(xml)?].to_string();
     let id_at = clone.find("ID=\"").ok_or("missing assertion ID")?;
     let value_start = id_at + "ID=\"".len();
     let value_end = clone[value_start..]
@@ -1214,6 +1218,27 @@ mod encrypted_assertions {
             data_algorithm,
             CERT,
         )
+    }
+
+    #[test]
+    fn response_and_decrypted_assertions_share_the_signature_limit(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let exchange = post_exchange(SpValidationPolicy::default())?;
+        let mixed = sign_and_encrypt_first(&two_assertions(&exchange)?, AES_128_GCM)?;
+        let mut response = sign_first_assertion(&mixed, RSA_SHA256)?;
+        let at = first_assertion_range(&response)?.start;
+        for count in 2..=15 {
+            let next = replace_element_id(&mixed, "<saml:Assertion", &format!("_plain{count}"))?;
+            let signed = sign_first_assertion(&next, RSA_SHA256)?;
+            response.insert_str(at, &signed[first_assertion_range(&signed)?]);
+            if count == 14 {
+                accept(&exchange, &sign_response(&response)?)?;
+            }
+        }
+        expect_error(accept(&exchange, &sign_response(&response)?), |error| {
+            matches!(error, SamlError::Invalid(message)
+                if message == "ERR_XML_LIMIT_EXCEEDED: max signatures exceeded (16)")
+        })
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn protocol_responses_reject_subject_confirmation_wrapping(
         for result in [
             verify_signature(&xml, &[]).map(|_| ()),
             verify_signatures_detailed_with_profile(
+                &mut 0,
                 &xml,
                 &[],
                 None,
@@ -101,6 +102,7 @@ fn substring_and_foreign_namespace_roots_skip_response_wrapping(
         let (verified, content) = verify_signature(&xml, &[])?;
         assert!(!verified && content.is_none(), "{xml}");
         let detailed = verify_signatures_detailed_with_profile(
+            &mut 0,
             &xml,
             &[],
             None,
@@ -148,6 +150,7 @@ fn assert_both_verifiers_agree(
     let (verified, content) = verify_signature(signed, &certificates)?;
     assert!(verified);
     let detailed = verify_signatures_detailed_with_profile(
+        &mut 0,
         signed,
         &certificates,
         None,
@@ -228,6 +231,7 @@ fn detailed_verification_aggregates_rolling_cert_coverage_after_first_signature_
         None,
     )?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed_response_and_assertion,
         &[SP_SIGNING_CERT.to_string(), IDP_CERT.to_string()],
         None,
@@ -276,6 +280,7 @@ fn assertion_signed_through(
 
 fn verify_detailed(xml: &str) -> Result<SignatureVerification, SamlError> {
     verify_signatures_detailed_with_profile(
+        &mut 0,
         xml,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -367,6 +372,7 @@ fn a_signature_beside_the_assertion_it_references_does_not_cover_it(
         XmlSignatureProfile::StrictRsaSha2,
     ] {
         let result = verify_signatures_detailed_with_profile(
+            &mut 0,
             &beside,
             &[SP_SIGNING_CERT.to_string()],
             None,

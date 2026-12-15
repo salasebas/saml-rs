@@ -611,6 +611,7 @@ fn reject_present_signature_that_does_not_verify(
 /// position does not verify, when `profile` rejects one. The coverage of the
 /// accepted content is not checked.
 pub(crate) fn verify_present_signatures(
+    processed: &mut usize,
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
@@ -630,7 +631,7 @@ pub(crate) fn verify_present_signatures(
         return Ok(());
     };
     let document = uppsala::parse(xml).map_err(|error| SamlError::Crypto(error.to_string()))?;
-    preflight_signature_processing(&document, SignatureSelection::All, profile)?;
+    preflight_signature_processing(&document, SignatureSelection::All(processed), profile)?;
     let results = verify_all_document_with_source(&prepared.context, &document, Some(xml))
         .map_err(|error| SamlError::Crypto(error.to_string()))?;
     reject_present_signature_that_does_not_verify(&prepared, profile, &document, &results)
@@ -684,6 +685,7 @@ impl SignatureVerification {
 }
 
 pub(crate) fn verify_signatures_detailed_with_profile(
+    processed: &mut usize,
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
@@ -707,7 +709,7 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     // Signature nodes in the results index this DOM, so evidence is read
     // from the same document the verifier saw.
     let document = uppsala::parse(xml).map_err(|error| SamlError::Crypto(error.to_string()))?;
-    preflight_signature_processing(&document, SignatureSelection::All, profile)?;
+    preflight_signature_processing(&document, SignatureSelection::All(processed), profile)?;
     let results = verify_all_document_with_source(&prepared.context, &document, Some(xml))
         .map_err(|error| SamlError::Crypto(error.to_string()))?;
     reject_present_signature_that_does_not_verify(&prepared, profile, &document, &results)?;

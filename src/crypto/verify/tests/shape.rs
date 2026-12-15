@@ -72,7 +72,7 @@ fn parse(xml: &str) -> Result<BergshamraDocument<'_>, SamlError> {
 
 fn preflight(signature: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
     let xml = response(signature);
-    preflight_signature_processing(&parse(&xml)?, SignatureSelection::All, profile)
+    preflight_signature_processing(&parse(&xml)?, SignatureSelection::All(&mut 0), profile)
 }
 
 fn algorithm_unsupported(result: &Result<(), SamlError>) -> bool {

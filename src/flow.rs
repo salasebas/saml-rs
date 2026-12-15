@@ -377,8 +377,10 @@ fn required_xml_signature_failed(signature_present: bool) -> SamlError {
 fn verify_embedded_signature(
     xml: &str,
     opts: &FlowOptions<'_>,
+    processed: &mut usize,
 ) -> Result<EmbeddedSignatureEvidence, SamlError> {
     let verification = crate::crypto::verify::verify_signatures_detailed_with_profile(
+        processed,
         xml,
         opts.signing_certs,
         opts.hmac_secret,
@@ -405,8 +407,13 @@ fn verify_embedded_signature(
 }
 
 #[cfg(crypto)]
-fn verify_present_signatures(xml: &str, opts: &FlowOptions<'_>) -> Result<(), SamlError> {
+fn verify_present_signatures(
+    xml: &str,
+    opts: &FlowOptions<'_>,
+    processed: &mut usize,
+) -> Result<(), SamlError> {
     crate::crypto::verify::verify_present_signatures(
+        processed,
         xml,
         opts.signing_certs,
         opts.hmac_secret,
@@ -416,7 +423,11 @@ fn verify_present_signatures(xml: &str, opts: &FlowOptions<'_>) -> Result<(), Sa
 }
 
 #[cfg(not(crypto))]
-fn verify_present_signatures(_xml: &str, _opts: &FlowOptions<'_>) -> Result<(), SamlError> {
+fn verify_present_signatures(
+    _xml: &str,
+    _opts: &FlowOptions<'_>,
+    _processed: &mut usize,
+) -> Result<(), SamlError> {
     Err(SamlError::Unsupported(
         "signature verification requires a crypto provider feature".into(),
     ))
@@ -430,13 +441,14 @@ fn verify_decrypted_assertions(
     assertions: &[String],
     consumed_assertion: Option<&str>,
     opts: &FlowOptions<'_>,
+    processed: &mut usize,
 ) -> Result<Vec<VerifiedXmlSignatureEvidence>, SamlError> {
     let consumed = assertions
         .iter()
         .position(|assertion| Some(assertion.as_str()) == consumed_assertion);
     let mut verified_xml_signatures = Vec::new();
     for (index, assertion) in assertions.iter().enumerate() {
-        let evidence = verify_embedded_signature(assertion, opts)?;
+        let evidence = verify_embedded_signature(assertion, opts, processed)?;
         if !evidence.verified {
             return Err(required_xml_signature_failed(evidence.signature_present));
         }
@@ -503,7 +515,8 @@ fn verify_and_prepare(
         keys::load_decryption_keys,
     };
 
-    let evidence = verify_embedded_signature(&xml, opts)?;
+    let mut processed = 0;
+    let evidence = verify_embedded_signature(&xml, opts, &mut processed)?;
     let response_signature_required = response_signature_is_required(response_signature, &xml)?;
     if response_signature_required {
         if !evidence.verified {
@@ -567,10 +580,11 @@ fn verify_and_prepare(
                     &assertions,
                     assertion.as_deref(),
                     opts,
+                    &mut processed,
                 )?);
             } else {
                 for decrypted in &assertions {
-                    verify_present_signatures(decrypted, opts)?;
+                    verify_present_signatures(decrypted, opts, &mut processed)?;
                 }
             }
             return Ok(PreparedMessage {
@@ -587,7 +601,7 @@ fn verify_and_prepare(
             decrypt_assertions_with_limits(&xml, &load_keys()?, decrypt_options, opts.xml_limits)?;
         is_valid_xml_with_limits(&content, opts.xml_limits)?;
         validate_protocol_profile(&content, parser_type, opts.xml_limits)?;
-        let re_evidence = verify_embedded_signature(&content, opts)?;
+        let re_evidence = verify_embedded_signature(&content, opts, &mut processed)?;
         if !re_evidence.verified {
             return Err(required_xml_signature_failed(re_evidence.signature_present));
         }
@@ -837,8 +851,9 @@ fn flow_inner(
                             ResponseSignatureRequirement::Optional,
                         )?
                     } else {
+                        let mut processed = 0;
                         if parser_type == ParserType::SamlResponse {
-                            verify_present_signatures(&xml, opts)?;
+                            verify_present_signatures(&xml, opts, &mut processed)?;
                         }
                         if let Some((saml_content, assertions)) =
                             crate::encrypted_elements::decrypt_detached_signed_assertions(
@@ -849,7 +864,7 @@ fn flow_inner(
                             )?
                         {
                             for decrypted in &assertions {
-                                verify_present_signatures(decrypted, opts)?;
+                                verify_present_signatures(decrypted, opts, &mut processed)?;
                             }
                             PreparedMessage {
                                 assertion: first_login_assertion_xml(

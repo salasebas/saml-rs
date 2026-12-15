@@ -268,9 +268,9 @@ fn refuse_signed_info_comments(
     }
 }
 
-pub(super) enum SignatureSelection {
+pub(super) enum SignatureSelection<'a> {
     First,
-    All,
+    All(&'a mut usize),
 }
 
 pub(super) fn document_signatures<'a>(
@@ -307,22 +307,25 @@ fn repeats_saml_id(document: &BergshamraDocument<'_>) -> bool {
 /// reference, runs a transform, or verifies a value.
 pub(super) fn preflight_signature_processing(
     document: &BergshamraDocument<'_>,
-    selection: SignatureSelection,
+    selection: SignatureSelection<'_>,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
     if repeats_saml_id(document) {
         return Err(SamlError::PotentialWrappingAttack);
     }
-    let count = match selection {
-        SignatureSelection::First => 1,
-        SignatureSelection::All => usize::MAX,
+    let candidates = document_signatures(document);
+    let signatures: Vec<_> = match selection {
+        SignatureSelection::First => candidates.take(1).collect(),
+        SignatureSelection::All(processed) => {
+            let remaining = MAX_SIGNATURES - *processed;
+            let signatures: Vec<_> = candidates.take(remaining + 1).collect();
+            if signatures.len() > remaining {
+                return Err(dom::limit_exceeded("max signatures", MAX_SIGNATURES));
+            }
+            *processed += signatures.len();
+            signatures
+        }
     };
-    let signatures: Vec<_> = document_signatures(document).take(count).collect();
-    // Bergshamra digests every reference of a signature before it checks the
-    // signature value.
-    if signatures.len() > MAX_SIGNATURES {
-        return Err(dom::limit_exceeded("max signatures", MAX_SIGNATURES));
-    }
     let elements = document
         .descendants(document.root())
         .into_iter()

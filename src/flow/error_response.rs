@@ -51,7 +51,7 @@ fn verify_present_signature(
     match binding {
         Binding::Redirect | Binding::SimpleSign => {
             verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
-            verify_present_signatures(xml, opts)?;
+            verify_present_signatures(xml, opts, &mut 0)?;
             Ok(true)
         }
         Binding::Post | Binding::Artifact | Binding::Soap => Ok(verify_and_prepare(
