@@ -56,6 +56,18 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) transformation_algorithms: Option<&'a [String]>,
 }
 
+impl LoginResponseOverrides<'_> {
+    fn requires_encrypted_id(&self) -> bool {
+        self.requested_name_id_policy
+            .is_some_and(NameIdPolicy::requires_encrypted_id)
+    }
+
+    fn transforms<'a>(&'a self, sp: &'a sp::Engine) -> &'a [String] {
+        self.transformation_algorithms
+            .unwrap_or(&sp.setting.transformation_algorithms)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResponseMessageSignature {
     Always,
@@ -301,7 +313,6 @@ impl Engine {
                 name_id_format,
                 qualifiers.sp_name_qualifier,
                 recipient_entity_id,
-                self.setting.assertion_element_encryption.identifiers,
             )?;
         }
         if let Some(requested) = rendering.requested_subject {
@@ -360,14 +371,11 @@ impl Engine {
                 requested_subject: overrides.requested_subject,
             },
         )?;
-        let transforms = overrides
-            .transformation_algorithms
-            .unwrap_or(&sp.setting.transformation_algorithms);
         let error_response = overrides
             .status
             .is_some_and(|status| status.top_level() != TopLevelStatusCode::Success);
         let signed = if error_response {
-            self.finalize_error_response(binding, &rendered.xml, transforms)?
+            self.finalize_error_response(binding, &rendered.xml, overrides.transforms(sp))?
         } else {
             let response_signature = overrides
                 .response_signature
@@ -378,7 +386,7 @@ impl Engine {
                 binding,
                 &rendered.xml,
                 response_signature,
-                transforms,
+                &overrides,
             )?
         };
         let relay = options.relay_state.map(str::to_string);
@@ -484,8 +492,9 @@ impl Engine {
         binding: Binding,
         raw: &str,
         response_signature: ResponseMessageSignature,
-        transforms: &[String],
+        overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
+        use crate::config::IdentifierEncryptionPolicy;
         use crate::crypto::{
             enc::{
                 encrypt_assertion_elements, encrypt_assertion_with_key_transport,
@@ -500,6 +509,7 @@ impl Engine {
 
         let mut xml = raw.to_string();
         let want_assertions_signed = sp.metadata.want_assertions_signed();
+        let transforms = overrides.transforms(sp);
         let sign_message = binding == Binding::Post
             && match response_signature {
                 ResponseMessageSignature::Always => true,
@@ -510,9 +520,22 @@ impl Engine {
             sp.metadata.encryption_key_certificates(acs),
             &self.setting,
         );
-        let element_encryption = self.setting.assertion_element_encryption;
+        let mut element_encryption = self.setting.assertion_element_encryption;
+        let request_requires_encryption = element_encryption.identifiers
+            == IdentifierEncryptionPolicy::PlaintextIdentifiers
+            && overrides.requires_encrypted_id();
+        if request_requires_encryption {
+            element_encryption.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers;
+        }
         if element_encryption.is_selected() {
-            xml = encrypt_assertion_elements(&xml, &recipient, element_encryption)?;
+            xml = match encrypt_assertion_elements(&xml, &recipient, element_encryption) {
+                Err(SamlError::MissingMetadata(_) | SamlError::Crypto { .. })
+                    if request_requires_encryption =>
+                {
+                    return Err(SamlError::NameIdPolicyRequiresEncryptedId)
+                }
+                result => result?,
+            };
         }
         if want_assertions_signed {
             xml = credential.sign_xml(
@@ -550,8 +573,11 @@ impl Engine {
         _binding: Binding,
         _raw: &str,
         _response_signature: ResponseMessageSignature,
-        _transforms: &[String],
+        overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
+        if overrides.requires_encrypted_id() {
+            return Err(SamlError::NameIdPolicyRequiresEncryptedId);
+        }
         Err(SamlError::Unsupported(
             "createLoginResponse requires a crypto provider feature".into(),
         ))

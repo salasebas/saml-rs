@@ -423,7 +423,7 @@ pub enum AssertionEncryptionPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IdentifierEncryptionPolicy {
-    /// Do not encrypt identifiers.
+    /// Leave identifiers in plaintext unless an SSO request asks for `encrypted`.
     #[default]
     PlaintextIdentifiers,
     /// Encrypt identifiers.
@@ -504,7 +504,8 @@ pub enum CbcDecryptionPolicy {
 
 /// XML encryption policy.
 ///
-/// [`Default`](Default::default) encrypts nothing, rejects RSA-v1.5 key
+/// [`Default`](Default::default) encrypts only the subject identifier in
+/// response to a `NameIDPolicy` that requests `encrypted`. It rejects RSA-v1.5 key
 /// transport, decrypts CBC data encryption, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
 /// units of decryption work. Start from it and assign the fields you change.
 ///
@@ -524,7 +525,10 @@ pub enum CbcDecryptionPolicy {
 /// or that the crypto provider cannot encrypt for, such as an EC key or an
 /// RSA key too small for the key transport. It needs a key only when the
 /// response has an element to encrypt, so attribute encryption alone needs
-/// none for an assertion without attributes. Without a usable key it returns
+/// none for an assertion without attributes. If only the request requires
+/// identifier encryption and no key works, the identity provider returns
+/// [`SamlError::NameIdPolicyRequiresEncryptedId`](crate::SamlError::NameIdPolicyRequiresEncryptedId).
+/// Otherwise, without a usable key it returns
 /// [`SamlError::MissingMetadata`](crate::SamlError::MissingMetadata) when
 /// none is published, or the [`SamlError::Crypto`](crate::SamlError::Crypto)
 /// error of the first key.

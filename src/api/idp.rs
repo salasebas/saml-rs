@@ -393,8 +393,9 @@ impl IdentityProvider {
     /// `SPProvidedID`, and the bearer `SubjectConfirmation` this identity
     /// provider writes. A `NameId` without a format is written with the first
     /// configured NameID format; with none configured, `Format` is omitted.
-    /// When `NameIDPolicy` requests `encrypted`, enable identifier encryption
-    /// and use a service provider that publishes an encryption certificate.
+    /// When `NameIDPolicy` requests `encrypted`, this response encrypts the
+    /// subject identifier with the service provider's key even under the
+    /// default policy. Pass the `NameId` in its underlying format.
     /// If you cannot meet the requested policy, answer with
     /// [`SsoOutcome::Failure`] and an error status.
     /// After a service provider sets its alternative identifier through
@@ -421,7 +422,9 @@ impl IdentityProvider {
     /// identifier format differs from a specific standard format in the
     /// request's `NameIDPolicy`. Returns
     /// [`SamlError::NameIdPolicyRequiresEncryptedId`] if the request asks for
-    /// `encrypted` and identifier encryption is disabled.
+    /// `encrypted` and the default identifier policy cannot encrypt for the
+    /// service provider. With [`crate::IdentifierEncryptionPolicy::EncryptIdentifiers`],
+    /// the key errors in [`crate::XmlEncryptionPolicy`] apply instead.
     ///
     /// For an assertion, it also returns [`SamlError`] when an attribute
     /// breaks the rules of

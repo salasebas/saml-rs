@@ -1,9 +1,8 @@
 //! `<EncryptedID>` and `<EncryptedAttribute>` through the typed
 //! identity-provider and service-provider flows.
 //!
-//! SAML Core §2.2.4 and §2.7.3.2. An identity provider generates them only
-//! when `XmlEncryptionPolicy` selects them, like `<EncryptedAssertion>`. A
-//! service provider with a decryption key decrypts each one it receives
+//! SAML Core §2.2.4 and §2.7.3.2. A service provider with a
+//! decryption key decrypts each one it receives
 //! (Conformance §3.4). A service provider that selects one rejects the
 //! plaintext form; that is library policy, not an OASIS receiver rule.
 //!
@@ -294,49 +293,39 @@ fn encrypted_id_data(xml: &str) -> Result<(Option<String>, String), Box<dyn std:
     ))
 }
 
-#[test]
-fn requested_encrypted_name_id_is_encrypted_in_the_assertion_subject(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let sp = ServiceProvider::new(
+pub(super) fn sp_requesting_encrypted_id() -> Result<ServiceProvider, SamlError> {
+    Ok(ServiceProvider::new(
         SpConfig::builder(
             EntityId::try_new(SP_ENTITY_ID)?,
             AcsEndpoint::post(SP_ACS)?.with_default(),
         )
         .credentials(credentials())
         .validation(sp_validation())
+        .xml(xml(XmlEncryptionPolicy {
+            identifiers: IdentifierEncryptionPolicy::EncryptIdentifiers,
+            ..XmlEncryptionPolicy::default()
+        }))
         .name_id_format(NameIdFormat::Custom(
             "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted".into(),
         ))
         .build()?,
-    );
-    let idp_with_assertion_encryption = idp(XmlEncryptionPolicy {
-        assertions: AssertionEncryptionPolicy::EncryptAssertions,
-        identifiers: IdentifierEncryptionPolicy::PlaintextIdentifiers,
-        ..XmlEncryptionPolicy::default()
-    })?;
-    let idp = idp(XmlEncryptionPolicy {
-        identifiers: IdentifierEncryptionPolicy::EncryptIdentifiers,
-        ..XmlEncryptionPolicy::default()
-    })?;
+    ))
+}
+
+#[test]
+fn requested_encrypted_name_id_is_encrypted_in_the_assertion_subject(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_requesting_encrypted_id()?;
+    let idp = idp(XmlEncryptionPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
-    let encoded = started
-        .outbound
-        .post_form()?
-        .value("SAMLRequest")
-        .ok_or("missing SAMLRequest")?;
-    let request_xml = String::from_utf8(STANDARD.decode(encoded)?)?;
     let affiliation = "https://affiliation.example.com";
-    let request_xml = request_xml.replace(
-        "<samlp:NameIDPolicy ",
-        &format!("<samlp:NameIDPolicy SPNameQualifier=\"{affiliation}\" "),
-    );
+    let started = sp.start_sso(
+        &idp_descriptor,
+        StartSso::post().sp_name_qualifier(EntityId::try_new(affiliation)?),
+    )?;
     let received = idp.receive_sso(
         &sp_descriptor,
-        Inbound::post(vec![FormField::new(
-            "SAMLRequest",
-            STANDARD.encode(request_xml.as_bytes()),
-        )]),
+        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
         validation(),
     )?;
     assert_eq!(
@@ -346,17 +335,6 @@ fn requested_encrypted_name_id_is_encrypted_in_the_assertion_subject(
             .and_then(NameIdPolicy::sp_name_qualifier),
         Some(affiliation)
     );
-    let refused = idp_with_assertion_encryption.respond_sso(
-        &sp_descriptor,
-        &received,
-        SsoAssertion::new(alice(), SystemTime::now()),
-        RespondSso::post(),
-    );
-    assert!(matches!(
-        refused,
-        Err(SamlError::NameIdPolicyRequiresEncryptedId)
-    ));
-
     let response = idp.respond_sso(
         &sp_descriptor,
         &received,
@@ -374,6 +352,31 @@ fn requested_encrypted_name_id_is_encrypted_in_the_assertion_subject(
         post_validation(&mut Default::default()),
     )?;
     assert_eq!(session.name_id(), Some(&alice()));
+
+    let ordinary = sp_with_credentials(
+        XmlEncryptionPolicy::default(),
+        sp_validation(),
+        signing_credentials(),
+    )?;
+    let (descriptor, _) = descriptors(&ordinary, &idp)?;
+    let next = exchange_between(&ordinary, &descriptor, &idp, &idp_descriptor)?;
+    assert_eq!(next.session?.name_id(), Some(&alice()));
+    assert!(!next.xml.contains("EncryptedID"));
+    Ok(())
+}
+
+#[test]
+fn requested_encrypted_id_is_required_inside_an_encrypted_assertion(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_requesting_encrypted_id()?;
+    let idp = idp(XmlEncryptionPolicy {
+        assertions: AssertionEncryptionPolicy::EncryptAssertions,
+        ..XmlEncryptionPolicy::default()
+    })?;
+    let (descriptor, issuer) = descriptors(&sp, &idp)?;
+    let exchange = exchange_between(&sp, &descriptor, &idp, &issuer)?;
+    assert!(exchange.xml.contains("EncryptedAssertion"));
+    assert_eq!(exchange.session?.name_id(), Some(&alice()));
     Ok(())
 }
 

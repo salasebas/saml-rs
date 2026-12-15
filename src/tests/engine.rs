@@ -211,7 +211,7 @@ impl IdpMessages for idp::Engine {
             binding,
             &xml,
             ResponseMessageSignature::requested_by(sp),
-            &sp.setting.transformation_algorithms,
+            &LoginResponseOverrides::default(),
         )?;
         let (context, signature, sig_alg) =
             self.bind_response(binding, &signed, &acs.location, None)?;
