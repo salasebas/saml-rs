@@ -16,8 +16,8 @@ use saml_rs::{
     TransformAlgorithm, XmlPolicy, XmlSignatureProfile,
 };
 use saml_rs::{
-    Attribute, AttributeValue, Attributes, CbcDecryptionPolicy, DataEncryptionAlgorithm,
-    DigestAlgorithm, KeyEncryptionAlgorithm, MaskGenerationFunction, XmlEncryptionPolicy,
+    Attribute, AttributeValue, Attributes, DataEncryptionAlgorithm, DigestAlgorithm,
+    KeyEncryptionAlgorithm, MaskGenerationFunction, XmlEncryptionPolicy,
 };
 #[cfg(feature = "crypto-rustcrypto")]
 use saml_rs::{HmacSecret, SignatureAlgorithm};
@@ -827,6 +827,8 @@ fn rsa15_key_transport_is_decrypted_only_when_selected() -> Result<(), Box<dyn s
 #[cfg(any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"))]
 #[test]
 fn cbc_data_encryption_is_refused_only_when_selected() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::CbcDecryptionPolicy;
+
     let gcm = AlgorithmPolicy {
         data_encryption: DataEncryptionAlgorithm::Aes256Gcm,
         ..AlgorithmPolicy::default()

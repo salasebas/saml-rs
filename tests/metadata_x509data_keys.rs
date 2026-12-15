@@ -14,7 +14,7 @@ use saml_rs::{
     IdpDescriptor, LogoutRequest, LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat,
     Outbound, PrivateKeyPem, ReplayPolicy, RespondSso, Saml, SamlError, SamlValidationContext,
     SessionIndex, SloEndpoint, Sp, SpConfig, SpDescriptor, SsoEndpoint, SsoResponse, SsoSession,
-    StartSlo, StartSso, Subject, XmlEncryptionPolicy, XmlPolicy,
+    StartSlo, StartSso, Subject,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -238,6 +238,8 @@ fn identity_provider_does_not_accept_a_logout_request_signed_by_the_ca_in_the_sp
 #[cfg(not(feature = "crypto-fips"))]
 #[test]
 fn identity_provider_encrypts_for_the_entity_key_of_a_chain_in_either_order() -> TestResult {
+    use saml_rs::{XmlEncryptionPolicy, XmlPolicy};
+
     let idp = Saml::idp(
         IdpConfig::builder(EntityId::try_new(IDP_ENTITY_ID)?)
             .sso_endpoint(SsoEndpoint::post(IDP_SSO)?)
