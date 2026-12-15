@@ -98,6 +98,14 @@ Code: `src/xml/dom.rs`, `src/crypto/enc/decrypt.rs`
 the same refusal for a received SOAP envelope, because SOAP 1.1 §3 forbids a
 document type declaration in a SOAP message.
 
+### Stylesheet processing instructions
+
+Code: `src/xml/dom.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Refuse a received document if an `xml-stylesheet` processing instruction appears anywhere in it | The refusal keeps unnecessary stylesheet references out of XML that applications may save and later display. | XML 1.0 §2.6 | Always |
+
 ### Resource limits
 
 Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/crypto/document.rs`
