@@ -1304,7 +1304,7 @@ fn outstanding_logout_from_a_decrypted_name_id_rejects_a_later_assertion(
         &started_sso.pending,
         Inbound::post(sso_response.post_form()?.fields().to_vec()),
         post_validation(&mut Default::default()),
-        &outstanding,
+        &[outstanding],
     ) {
         Err(SamlError::AssertionMatchesOutstandingLogout) => Ok(()),
         other => Err(format!("unexpected {:?}", other.err()).into()),

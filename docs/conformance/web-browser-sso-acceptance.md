@@ -335,7 +335,7 @@ Code: `src/model/outstanding_logout.rs`, `src/api/sp.rs`, `src/validator.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Reject an otherwise valid later assertion that matches a caller-supplied unexpired logout from the assertion issuer | Mandatory | Core §3.7.3.1 | Always |
+| Reject an otherwise valid later assertion that matches any unexpired logout the caller supplies for the assertion issuer | Mandatory | Core §3.7.3.1 | Always |
 | Match the `NameID` value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, and effective `Format`. Collapse XML whitespace in the format URI and read an omitted format as `unspecified`. An assertion without a `NameID` does not match | Mandatory | Core §2.2.2, §3.3.4, §3.7.3.1, E60, `NameIDType` | Always |
 | Require at least one matching `SessionIndex` when the request lists indexes. Apply a request without indexes to all sessions for that issuer and principal | Mandatory | Core §3.7.3.1, Profiles §4.4.4.1, E38, `LogoutRequestType` | Always |
 | Stop applying the logout once its `NotOnOrAfter` is reached | Mandatory | Core §3.7.3.1 | Always |

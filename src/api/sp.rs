@@ -447,19 +447,20 @@ impl ServiceProvider {
         self.finish_validated_session(
             session,
             &mut validation,
-            None,
+            &[],
             pending.required_authn_context(),
         )
     }
 
-    /// Finish SP-initiated SSO and apply an [`OutstandingLogout`].
+    /// Finish SP-initiated SSO and apply all outstanding logouts.
     ///
-    /// Reject the sign-in when an unexpired logout from the assertion issuer
-    /// matches it. The assertion identifier is still recorded for replay.
+    /// Pass all [outstanding logouts](OutstandingLogout) for the IdP. An empty
+    /// slice skips this check. If any unexpired record matches, the SP rejects
+    /// the sign-in and still records the assertion ID in the replay cache.
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::AssertionMatchesOutstandingLogout`] when the logout
+    /// Returns [`SamlError::AssertionMatchesOutstandingLogout`] when any logout
     /// matches. Also returns the errors documented on [`Self::finish_sso`].
     pub fn finish_sso_with_outstanding_logout(
         &self,
@@ -467,13 +468,13 @@ impl ServiceProvider {
         pending: &PendingAuthnRequest,
         input: Inbound<SsoResponse>,
         mut validation: SamlValidationContext<'_>,
-        outstanding_logout: &OutstandingLogout,
+        outstanding_logouts: &[OutstandingLogout],
     ) -> Result<SsoSession, SamlError> {
         let session = self.parsed_sso_session(idp, pending, input, &validation)?;
         self.finish_validated_session(
             session,
             &mut validation,
-            Some(outstanding_logout),
+            outstanding_logouts,
             pending.required_authn_context(),
         )
     }
@@ -533,7 +534,7 @@ impl ServiceProvider {
         mut validation: SamlValidationContext<'_>,
     ) -> Result<SsoSession, SamlError> {
         let session = self.parsed_unsolicited_session(idp, input, &validation)?;
-        self.finish_validated_session(session, &mut validation, None, None)
+        self.finish_validated_session(session, &mut validation, &[], None)
     }
 
     /// Accept an IdP-initiated HTTP-POST response from a configured identity provider.
@@ -618,10 +619,10 @@ impl ServiceProvider {
             relay_state,
             &validation,
         )?;
-        self.finish_validated_session(session, &mut validation, None, None)
+        self.finish_validated_session(session, &mut validation, &[], None)
     }
 
-    /// Accept an IdP-initiated SSO response and apply an [`OutstandingLogout`].
+    /// Accept an IdP-initiated SSO response and apply all outstanding logouts.
     ///
     /// Uses the same matching and replay rules as
     /// [`Self::finish_sso_with_outstanding_logout`].
@@ -635,23 +636,26 @@ impl ServiceProvider {
         idp: &IdpDescriptor,
         input: Inbound<SsoResponse>,
         mut validation: SamlValidationContext<'_>,
-        outstanding_logout: &OutstandingLogout,
+        outstanding_logouts: &[OutstandingLogout],
     ) -> Result<SsoSession, SamlError> {
         let session = self.parsed_unsolicited_session(idp, input, &validation)?;
-        self.finish_validated_session(session, &mut validation, Some(outstanding_logout), None)
+        self.finish_validated_session(session, &mut validation, outstanding_logouts, None)
     }
 
     pub(super) fn finish_validated_session(
         &self,
         session: SsoSession,
         validation: &mut SamlValidationContext<'_>,
-        outstanding_logout: Option<&OutstandingLogout>,
+        outstanding_logouts: &[OutstandingLogout],
         required_authn_context: Option<&[AuthnContextReference]>,
     ) -> Result<SsoSession, SamlError> {
-        let matches_outstanding_logout = match outstanding_logout {
-            Some(logout) => logout.matches_unexpired(&session, validation)?,
-            None => false,
-        };
+        let mut matches_outstanding_logout = false;
+        for logout in outstanding_logouts {
+            if logout.matches_unexpired(&session, validation)? {
+                matches_outstanding_logout = true;
+                break;
+            }
+        }
         if !matches_outstanding_logout {
             ensure_required_authn_context(required_authn_context, &session)?;
         }
