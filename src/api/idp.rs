@@ -358,7 +358,7 @@ impl IdentityProvider {
     /// [`SsoAssertion`](crate::SsoAssertion) or [`SsoOutcome::Success`] writes
     /// a `Success` response with that assertion, and [`SsoOutcome::Failure`]
     /// writes a response with that error status and no assertion. `options`
-    /// selects delivery and response signing. Set
+    /// selects the delivery method. Set
     /// [`RespondSso::status_message`] to include a diagnostic on failure.
     ///
     /// If one SAML 2.0 SP role repeats the requested ACS index, the first
@@ -694,10 +694,6 @@ impl IdentityProvider {
             ensure_entity_id(request.issuer(), sp.entity_id())?;
         }
         let idp_setting = &self.engine().setting;
-        let response_signature = options.response_signature(
-            idp_setting.is_assertion_encrypted,
-            &idp_setting.data_encryption_algorithm,
-        );
         let relay_state = match (received_relay_state, options.relay_state) {
             (Some(_), Some(_)) => {
                 return Err(SamlError::ProtocolProfile(
@@ -737,7 +733,6 @@ impl IdentityProvider {
             authn_context_strengths: self.config.authn_context_strengths.as_ref(),
             requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
             requested_subject: request.and_then(AuthnRequest::requested_subject),
-            response_signature: Some(response_signature),
             transformation_algorithms: None,
         };
         match options.delivery {

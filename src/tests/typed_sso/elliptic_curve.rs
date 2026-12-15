@@ -70,7 +70,7 @@ fn elliptic_curve_signatures_round_trip_in_browser_sso() -> Result<(), Box<dyn s
                 &sp_descriptor,
                 &received,
                 SsoAssertion::new(principal(), SystemTime::now()),
-                respond.sign_response(),
+                respond,
             )?;
             fixture.assert_signature(&response, "SAMLResponse")?;
             let fields = post_fields(&response)?;

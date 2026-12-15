@@ -3,6 +3,8 @@
 mod common;
 #[path = "common/post_validation.rs"]
 mod post_validation;
+#[path = "common/response_signature.rs"]
+mod response_signature;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -220,7 +222,7 @@ fn resolves_two_trusted_idps_and_records_replay_in_the_shared_cache() -> TestRes
     };
 
     let mut cache = Default::default();
-    let first_post = response_fields(&first, &sp, RespondSso::post().sign_response())?;
+    let first_post = response_fields(&first, &sp, RespondSso::post())?;
     let session = sp.accept_unsolicited_sso_with_resolver(
         Inbound::post(first_post.clone()),
         post_validation(&mut cache),
@@ -247,6 +249,7 @@ fn resolves_two_trusted_idps_and_records_replay_in_the_shared_cache() -> TestRes
         .find(|field| field.name() == "SAMLResponse")
         .ok_or("missing SAMLResponse")?;
     let xml = String::from_utf8(STANDARD.decode(encoded.value())?)?;
+    let xml = response_signature::without_response_signature(&xml)?;
     let root_issuer = format!("<saml:Issuer>{SECOND_IDP}</saml:Issuer>");
     assert!(xml.contains(&root_issuer));
     let xml = xml.replacen(&root_issuer, "", 1);
@@ -267,7 +270,7 @@ fn resolves_two_trusted_idps_and_records_replay_in_the_shared_cache() -> TestRes
 fn distinguishes_unknown_idp_from_a_configured_idp_with_the_wrong_key() -> TestResult {
     let sp = service_provider()?;
     let second = identity_provider(SECOND_IDP, second_credentials())?;
-    let fields = response_fields(&second, &sp, RespondSso::post().sign_response())?;
+    let fields = response_fields(&second, &sp, RespondSso::post())?;
     let unknown = sp.accept_unsolicited_sso_with_resolver(
         Inbound::post(fields.clone()),
         post_validation(&mut Default::default()),

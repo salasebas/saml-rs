@@ -31,7 +31,7 @@ fn encrypted_exchange(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().allow_unsigned_encrypted_cbc(),
+        RespondSso::post(),
     )?;
     Ok(SsoExchange {
         sp,
@@ -40,7 +40,7 @@ fn encrypted_exchange(
         idp_descriptor,
         pending: started.pending,
         received,
-        response_fields: post_fields(&response)?,
+        response_fields: assertion_only_fields(post_fields(&response)?)?,
     })
 }
 

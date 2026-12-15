@@ -195,7 +195,7 @@ fn exact_authn_context_opt_in_matches_later_statement_or_declaration_alongside_c
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let multi_statement = resign_response_with_statements(
         &response,
@@ -230,7 +230,7 @@ fn exact_authn_context_opt_in_matches_later_statement_or_declaration_alongside_c
         &sp_descriptor,
         &received_decl,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(decl),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let combined = resign_response_with_statements(
         &response_decl,
@@ -271,7 +271,7 @@ fn exact_authn_context_opt_in_rejects_different_wrong_kind_and_missing_reference
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa.clone()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
 
     let password = AuthnContextReference::class(PASSWORD_PROTECTED_TRANSPORT)?;
@@ -386,7 +386,7 @@ fn matching_outstanding_logout_records_replay_even_when_authn_context_mismatches
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let different = resign_response_with_statements(
         &base_response,
@@ -447,7 +447,7 @@ fn exact_authn_context_opt_in_ignores_unselected_assertion_and_preserves_other_c
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa.clone()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let xml = String::from_utf8(
         STANDARD.decode(
@@ -584,7 +584,7 @@ fn non_opted_in_requests_and_old_snapshots_keep_existing_behavior(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let different = resign_response_with_statements(
         &base_response,
@@ -644,7 +644,7 @@ fn old_json_snapshot_finishes_sso_without_authn_context_opt_in(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()).authn_context(mfa),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let different = resign_response_with_statements(
         &base_response,

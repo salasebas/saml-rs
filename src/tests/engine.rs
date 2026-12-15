@@ -11,7 +11,7 @@ use crate::flow::{
     flow_with_authentication, ExpectedAudience, ExpectedMessage, FlowOptions, FlowResult,
     HttpRequest, LoginResponseCorrelation, Peer, SignatureCheck,
 };
-use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides, ResponseMessageSignature};
+use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::logout::{
     create_logout_response_inner, issuer_of, parse_logout_request_at, parse_logout_response_at,
     reject_soap_relay_state, render_logout_request, LogoutFlowValidation, LogoutReceipt,
@@ -210,7 +210,6 @@ impl IdpMessages for idp::Engine {
             &acs,
             binding,
             &xml,
-            ResponseMessageSignature::requested_by(sp),
             &LoginResponseOverrides::default(),
         )?;
         let (context, signature, sig_alg) =

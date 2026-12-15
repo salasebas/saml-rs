@@ -134,7 +134,7 @@ fn identity_provider_issues_and_service_provider_reads_both_identifiers(
 
     let exchange = exchange(
         SsoAssertion::new(alice(), SystemTime::now()).attributes(attributes),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
 
     for (name, value) in [

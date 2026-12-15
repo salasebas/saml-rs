@@ -1335,7 +1335,7 @@ fn an_artifact_response_returns_the_session_index_of_its_encrypted_assertion(
         &sp_metadata,
         &request,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::artifact(ArtifactDelivery::redirect(0)).sign_response(),
+        RespondSso::artifact(ArtifactDelivery::redirect(0)),
         &mut issued,
     )?;
     let delivered = delivered_by(&response)?;

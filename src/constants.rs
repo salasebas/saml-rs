@@ -291,6 +291,7 @@ pub(crate) fn is_xml_encryption_gcm_algorithm(algorithm: &str) -> bool {
     )
 }
 
+#[cfg(crypto)]
 pub(crate) fn is_xml_encryption_cbc_algorithm(algorithm: &str) -> bool {
     matches!(
         algorithm,

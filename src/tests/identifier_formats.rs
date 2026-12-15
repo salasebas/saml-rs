@@ -280,7 +280,7 @@ fn signed_sso_preserves_xml_characters_in_attribute_names_formats_and_values(
     let exchange = exchange(
         SsoAssertion::new(alice(), SystemTime::now())
             .attributes(Attributes::new([attribute.clone()])),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     assert_eq!(exchange.xml.matches("<saml:AttributeValue ").count(), 1);
     assert_eq!(exchange.session.attributes().as_slice(), [attribute]);

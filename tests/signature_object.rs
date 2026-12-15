@@ -162,21 +162,19 @@ fn post_response_with_object_is_rejected() -> Result<(), Box<dyn std::error::Err
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
         validation(),
     )?;
-    for respond in [RespondSso::post(), RespondSso::post().sign_response()] {
-        let response = parties.idp.respond_sso(
-            &parties.sp_descriptor,
-            &received,
-            SsoAssertion::new(principal(), SystemTime::now()),
-            respond,
-        )?;
-        let form = form_with_object(response.post_form()?.fields(), "SAMLResponse")?;
-        assert_object_rejected(&parties.sp.finish_sso(
-            &parties.idp_descriptor,
-            &started.pending,
-            Inbound::post(form),
-            validation(),
-        ));
-    }
+    let response = parties.idp.respond_sso(
+        &parties.sp_descriptor,
+        &received,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::post(),
+    )?;
+    let form = form_with_object(response.post_form()?.fields(), "SAMLResponse")?;
+    assert_object_rejected(&parties.sp.finish_sso(
+        &parties.idp_descriptor,
+        &started.pending,
+        Inbound::post(form),
+        validation(),
+    ));
     Ok(())
 }
 

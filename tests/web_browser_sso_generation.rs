@@ -1,4 +1,3 @@
-//! `RespondSso::allow_unsigned_encrypted_cbc` relaxes Errata 05 E93 alone.
 #![cfg(crypto)]
 
 #[path = "web_browser_sso_generation/assertion_prefix.rs"]
@@ -6,6 +5,9 @@ mod assertion_prefix;
 mod common;
 #[path = "web_browser_sso_generation/name_id_policy.rs"]
 mod name_id_policy;
+#[cfg(not(feature = "crypto-fips"))]
+#[path = "common/response_signature.rs"]
+mod response_signature;
 #[path = "common/tag_prefixes.rs"]
 mod tag_prefixes;
 #[path = "web_browser_sso_generation/written_values.rs"]
@@ -705,7 +707,7 @@ fn typed_signing_sp_starts_sso_against_an_idp_that_does_not_require_signed_reque
 
 #[cfg(not(feature = "crypto-fips"))]
 #[test]
-fn typed_cbc_response_signature_stays_recommended_and_relaxes_alone(
+fn typed_cbc_response_is_signed_and_only_a_permissive_sp_accepts_it_unsigned(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let encryption = encrypted_assertions();
     let encrypted_credentials = signing_credentials().with_decryption_credential(
@@ -759,16 +761,11 @@ fn typed_cbc_response_signature_stays_recommended_and_relaxes_alone(
         "alice@example.com"
     );
 
-    let unsigned = idp.respond_sso(
-        &sp_descriptor,
-        &received,
-        SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().allow_unsigned_encrypted_cbc(),
-    )?;
-    let unsigned_xml = response_xml(&unsigned)?;
-    assert!(!unsigned_xml.contains("<ds:Signature"));
-    assert!(unsigned_xml.contains("EncryptedAssertion"));
-    let unsigned_fields = unsigned.post_form()?.fields().to_vec();
+    let unsigned_xml = response_signature::without_response_signature(&signed_xml)?;
+    let unsigned_fields = vec![FormField::new(
+        "SAMLResponse",
+        STANDARD.encode(unsigned_xml),
+    )];
     match sp.finish_sso(
         &idp_descriptor,
         &started.pending,
