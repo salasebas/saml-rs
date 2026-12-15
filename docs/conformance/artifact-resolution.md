@@ -190,17 +190,23 @@ operations pass them their SAML message.
 | Write no `DOCTYPE` and no processing instructions | Mandatory | [SOAP 1.1 §3](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383492) | Always |
 | Write a SOAP fault for a SOAP processing failure | Mandatory | Bindings §3.2.3.3, SOAP 1.1 §6.2 | `SoapFault::new` |
 | Write `detail` in a fault that reports a `Body` whose contents could not be processed. `SoapFault::new` writes it in every `Client` and `Server` fault | Mandatory | SOAP 1.1 §4.4 | `SoapFault::new` |
-| Send `http://www.oasis-open.org/committees/security` as the `SOAPAction` value, bare, as Bindings §3.2.3 and its examples write it | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
+| Send a `SOAPAction` header with every SOAP HTTP request | Mandatory | SOAP 1.1 §6.1.1, Bindings §3.2.3 | Always |
+| Use `http://www.oasis-open.org/committees/security` without quotes as the `SOAPAction` value | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
 | Send SOAP entity bodies with the `text/xml` media type | Mandatory | SOAP 1.1 §6 | `SoapRequest::headers`, `SoapResponse::headers`, `SoapFault::headers` |
 | Send `Cache-Control: no-cache, no-store` and `Pragma: no-cache` with a request | Recommended | Bindings §3.2.3.2 | `SoapRequest::headers` |
 | Send `Cache-Control: no-cache, no-store, must-revalidate, private` and `Pragma: no-cache` with a response | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers`, `SoapFault::headers` |
 | Return no validator, such as `Last-Modified` or `ETag`, in the response headers | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers`, `SoapFault::headers` |
 
 [SOAP 1.1 §6.1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383528)
-quotes a URI `SOAPAction` value in its grammar. Bindings §3.2.3 and its
-examples write the OASIS URI bare, and
-[Keycloak 26.6.0](https://github.com/keycloak/keycloak/blob/26.6.0/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L829-L842)
-sends it bare in a back-channel logout request.
+quotes a URI `SOAPAction` value in its grammar, while Bindings §3.2.3
+and its examples write the OASIS URI without quotes.
+[OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/encoding/impl/HttpClientRequestSOAP11Encoder.java#L44-L47)
+returns the bare URI to its
+[SOAP encoder](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-soap-impl/src/main/java/org/opensaml/soap/client/soap11/encoder/http/impl/HttpClientRequestSOAP11Encoder.java#L202-L209),
+which sets the header.
+[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/binding/impl/SOAPClient.cpp#L86-L90)
+and [Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L839)
+also send the bare URI.
 
 ### SOAP receiver: SOAP receive operations
 
