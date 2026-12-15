@@ -6,10 +6,9 @@ use crate::xml::protocol_element::{self, SamlElement};
 use crate::xml::xs_boolean;
 
 use super::validity::ValidUntilBounds;
-use super::KeyCertificates;
 
 #[derive(Clone, Copy)]
-pub(super) enum SsoDescriptorRole {
+pub(crate) enum SsoDescriptorRole {
     Any,
     ServiceProvider,
     IdentityProvider,
@@ -17,7 +16,6 @@ pub(super) enum SsoDescriptorRole {
 
 pub(super) struct SelectedDescriptors {
     pub(super) namespaced: Vec<SamlElement>,
-    pub(super) key_certificates: KeyCertificates,
     pub(super) entity_id: Option<String>,
     pub(super) valid_until_bounds: ValidUntilBounds,
     pub(super) signing_flags: SigningFlags,
@@ -61,10 +59,10 @@ impl SsoDescriptorRole {
         namespaced: &SamlElement,
         mut valid_until_bounds: ValidUntilBounds,
     ) -> Result<SelectedDescriptors, SamlError> {
-        let local_name = match self {
-            Self::Any => return Self::untyped_descriptors(entity, namespaced),
-            Self::ServiceProvider => "SPSSODescriptor",
-            Self::IdentityProvider => "IDPSSODescriptor",
+        let (local_name, indexed_endpoint) = match self {
+            Self::Any => return Ok(Self::untyped_descriptors(entity, namespaced)),
+            Self::ServiceProvider => ("SPSSODescriptor", "AssertionConsumerService"),
+            Self::IdentityProvider => ("IDPSSODescriptor", "ArtifactResolutionService"),
         };
         let is_metadata_entity = namespaced.is(namespace::METADATA, "EntityDescriptor");
         let entity_id = if is_metadata_entity {
@@ -104,8 +102,10 @@ impl SsoDescriptorRole {
         if namespaced_descriptors.is_empty() {
             return Err(SamlError::MissingMetadata(local_name.into()));
         }
+        for descriptor in &namespaced_descriptors {
+            super::endpoints::check_indexed_endpoints(descriptor, indexed_endpoint)?;
+        }
         Ok(SelectedDescriptors {
-            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors)?,
             namespaced: namespaced_descriptors.into_iter().cloned().collect(),
             entity_id,
             valid_until_bounds,
@@ -114,31 +114,26 @@ impl SsoDescriptorRole {
         })
     }
 
-    fn untyped_descriptors(
-        entity: &dom::Node,
-        namespaced: &SamlElement,
-    ) -> Result<SelectedDescriptors, SamlError> {
-        let namespaced_descriptors: Vec<&SamlElement> = entity
+    fn untyped_descriptors(entity: &dom::Node, namespaced: &SamlElement) -> SelectedDescriptors {
+        let namespaced = entity
             .children
             .iter()
             .zip(&namespaced.children)
             .filter(|(child, _)| is_sso_descriptor(child))
-            .map(|(_, descriptor)| descriptor)
+            .map(|(_, descriptor)| descriptor.clone())
             .collect();
-        Ok(SelectedDescriptors {
-            key_certificates: KeyCertificates::from_descriptors(&namespaced_descriptors)?,
-            namespaced: namespaced_descriptors.into_iter().cloned().collect(),
+        SelectedDescriptors {
+            namespaced,
             entity_id: entity.attr("entityID").map(str::to_owned),
             valid_until_bounds: ValidUntilBounds::default(),
             signing_flags: SigningFlags::default(),
             scope_elements: Vec::new(),
-        })
+        }
     }
 
     fn no_descriptors() -> SelectedDescriptors {
         SelectedDescriptors {
             namespaced: Vec::new(),
-            key_certificates: KeyCertificates::default(),
             entity_id: None,
             valid_until_bounds: ValidUntilBounds::default(),
             signing_flags: SigningFlags::default(),

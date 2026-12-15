@@ -5,6 +5,9 @@ mod post_validation;
 
 use std::time::{Duration, SystemTime};
 
+use bergshamra::dsig::sign::{sign_enveloped_document, EnvelopedSignatureOptions};
+use bergshamra::keys::loader::load_rsa_private_pem;
+use bergshamra::{DsigContext, KeysManager};
 use saml_rs::error::SignatureVerificationReason;
 use saml_rs::ResourceLimit;
 use saml_rs::{
@@ -414,6 +417,81 @@ fn certificates_of_one_key_in_one_x509data_give_that_key() -> Result<(), Box<dyn
     assert_eq!(
         sso_with(&signer, &published)??.issuer().as_str(),
         IDP_ENTITY_ID
+    );
+    Ok(())
+}
+
+#[test]
+fn required_metadata_signature_precedes_role_key_selection(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let trusted = [CertificatePem::new(ENTITY_CERT)];
+    let trust = MetadataTrustPolicy::RequireSignature {
+        trusted_certificates: &trusted,
+    };
+    let two_keys = x509_data(&[ENTITY_CERT, OTHER_CERT]);
+    let idp = identity_provider(ENTITY_KEY, ENTITY_CERT)?;
+    let sp = service_provider(ENTITY_KEY, ENTITY_CERT)?;
+    let idp_xml = replacing_x509_data(idp.metadata_xml(), ENTITY_CERT, &two_keys)?;
+    let sp_xml = replacing_x509_data(sp.metadata_xml(), ENTITY_CERT, &two_keys)?;
+
+    let idp = IdpDescriptor::from_metadata_xml(EntityId::try_new(IDP_ENTITY_ID)?, &idp_xml, trust);
+    let sp = SpDescriptor::from_metadata_xml(EntityId::try_new(SP_ENTITY_ID)?, &sp_xml, trust);
+    assert!(matches!(idp, Err(SamlError::SignatureMissing)), "{idp:?}");
+    assert!(matches!(sp, Err(SamlError::SignatureMissing)), "{sp:?}");
+    Ok(())
+}
+
+#[test]
+fn signed_group_import_checks_the_pin_before_the_role_certificate_limit(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = service_provider(ENTITY_KEY, ENTITY_CERT)?;
+    let member = replacing_x509_data(
+        sp.metadata_xml(),
+        ENTITY_CERT,
+        &x509_data(&[ENTITY_CERT; 9]),
+    )?;
+    let xml = format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group">{member}</EntitiesDescriptor>"#
+    );
+    let mut document = uppsala::parse(&xml)?;
+    let mut keys = KeysManager::new();
+    keys.add_key(load_rsa_private_pem(OTHER_KEY.as_bytes())?);
+    let mut options = EnvelopedSignatureOptions::default();
+    options.reference_id = Some("_group");
+    sign_enveloped_document(&DsigContext::new(keys), &mut document, options)?;
+    let signed = document.to_xml();
+    let import = |pin: &str| {
+        SpDescriptor::from_metadata_xml(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            &signed,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates: &[CertificatePem::new(pin)],
+            },
+        )
+    };
+
+    let untrusted = import(ENTITY_CERT);
+    assert!(
+        matches!(
+            untrusted,
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::XmlSignature,
+                ..
+            })
+        ),
+        "{untrusted:?}"
+    );
+    let trusted = import(OTHER_CERT);
+    assert!(
+        matches!(
+            trusted,
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::X509DataCertificates,
+                maximum: 8,
+                ..
+            })
+        ),
+        "{trusted:?}"
     );
     Ok(())
 }

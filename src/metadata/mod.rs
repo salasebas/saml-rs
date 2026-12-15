@@ -24,13 +24,15 @@ pub use generate::{
 };
 pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata};
 pub use lifetime::MetadataLifetime;
+pub(crate) use read::ParsedMetadata;
+pub(crate) use role::SsoDescriptorRole;
 pub use scope::MetadataScope;
 pub use sp::SpMetadata;
 pub(crate) use sp::{AcsMetadataEndpoint, DefaultMarking};
 pub(crate) use validity::{MetadataValidity, RootValidUntil};
 
 use key_certificates::KeyCertificates;
-use role::{SigningFlags, SsoDescriptorRole};
+use role::SigningFlags;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -175,7 +177,8 @@ impl Metadata {
     /// Returns [`SamlError`] when XML parsing, parser resource limits, schema
     /// validation, extraction, or the single-`EntityDescriptor` check fails.
     pub fn parse_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
-        Self::parse_role_with_policy(xml, SsoDescriptorRole::Any, policy)
+        ParsedMetadata::parse(xml, SsoDescriptorRole::Any, policy)?
+            .into_metadata()
             .map(|(metadata, _)| metadata)
     }
 

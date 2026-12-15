@@ -1,13 +1,13 @@
 # Import peer metadata that publishes one key in each `X509Data`
 
-Each `ds:X509Data` of a peer's `KeyDescriptor` now gives one key, for
-verifying the peer's signatures and for encrypting to it:
+Since 0.8.1, each `ds:X509Data` of a peer's `KeyDescriptor` gives one key
+for verifying the peer's signatures and for encrypting to it.
 
 - A `ds:X509Data` with one certificate gives that certificate's key, as
   before.
 - A `ds:X509Data` with a certificate chain gives the key of the certificate
   in which the chain ends, in any order. The certificates of its issuers
-  verify no signature and receive no encrypted content. Before, in 0.8,
+  verify no signature and receive no encrypted content. In 0.8.0,
   every certificate verified the peer's signatures, so the key of a
   certificate authority in the chain also signed for the peer. Encryption
   used the first certificate, which is the issuer when the chain lists it
@@ -31,13 +31,20 @@ and `SpMetadata::from_xml` return:
 - `SamlError::Crypto` when one of the certificates does not load.
 - `SamlError::LimitExceeded` with the new
   `ResourceLimit::X509DataCertificates` when the `ds:X509Data` holds more
-  than 8 certificates.
+  than 8 certificates. If you matched `SamlError::Invalid` for this limit
+  in 0.8.1, match `SamlError::LimitExceeded` and its `limit` field instead.
+
+As in 0.8.1, `IdpDescriptor` and `SpDescriptor` verify a required signature
+before they process the role's `ds:X509Data`. If both checks would fail,
+the import returns the signature error. For unsigned metadata,
+[match `SamlError::SignatureMissing`](errors.md#match-signaturemissing-for-unsigned-metadata)
+even if the role publishes two unrelated keys in one `ds:X509Data`.
 
 Import checks a link only between certificates of two public keys, and a
 link counts only when bergshamra verifies it. On a build without
 `crypto-legacy-algorithms`, such a link signed with SHA-1 fails, so import
 refuses a chain that needs it. The refusals apply to a `KeyDescriptor` whose `use` is
-`signing`, `encryption`, or absent. Before, import accepted these shapes.
+`signing`, `encryption`, or absent. In 0.8.0, import accepted these shapes.
 
 `Metadata::x509_certificates` still lists every certificate, issuer
 certificates included.
@@ -46,8 +53,8 @@ If a peer's import now fails, ask the peer to publish each key in its own
 `KeyDescriptor`, with one certificate in its `ds:X509Data`, as the SAML V2.0
 Metadata Interoperability Profile §2.5.1 requires.
 
-A message signed with the key of a certificate authority in the peer's chain
-now fails signature verification:
+Since 0.8.1, a message signed with the key of a certificate authority in
+the peer's chain fails signature verification.
 
 - The receive and finish operations, such as `finish_sso` and `receive_slo`,
   return `SamlError::SignatureVerification`.

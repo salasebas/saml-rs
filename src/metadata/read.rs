@@ -10,7 +10,7 @@ use crate::xml::{dom, XmlLimits};
 use super::description_read::EntityDescription;
 use super::role::{self, SelectedDescriptors, SsoDescriptorRole};
 use super::validity::ValidUntilBounds;
-use super::{bound_extensions, endpoints, Metadata};
+use super::{bound_extensions, endpoints, KeyCertificates, Metadata};
 
 const MULTIPLE_ENTITY_DESCRIPTORS: &str = "metadata has more than one EntityDescriptor";
 
@@ -53,12 +53,19 @@ fn collect_entity_descriptors<'a>(
     }
 }
 
-impl Metadata {
-    pub(super) fn parse_role_with_policy(
+pub(crate) struct ParsedMetadata {
+    xml: Arc<str>,
+    descriptors: SelectedDescriptors,
+    description: EntityDescription,
+    bound_extensions: Vec<SamlElement>,
+}
+
+impl ParsedMetadata {
+    pub(crate) fn parse(
         xml: &str,
         role: SsoDescriptorRole,
         policy: &crate::XmlPolicy,
-    ) -> Result<(Self, Vec<SamlElement>), SamlError> {
+    ) -> Result<Self, SamlError> {
         let limits = policy.limits;
         let mut descriptor_starts = HashSet::new();
         let roots = dom::parse_roots_with_element_names(xml, limits, |start, ns, name| {
@@ -80,12 +87,12 @@ impl Metadata {
 
         let entity = entity_descriptor(&roots, &descriptor_starts)?;
         let descriptors = role.descriptors(xml, entity, limits)?;
-        Ok(Self::from_descriptors(
-            Arc::from(xml),
+        Ok(Self {
+            xml: Arc::from(xml),
             descriptors,
-            EntityDescription::read(xml, entity, limits)?,
-            bound_extensions::read(xml, &roots, entity, limits)?,
-        ))
+            description: EntityDescription::read(xml, entity, limits)?,
+            bound_extensions: bound_extensions::read(xml, &roots, entity, limits)?,
+        })
     }
 
     pub(super) fn from_aggregate_entity(
@@ -93,26 +100,30 @@ impl Metadata {
         path: &[&SamlElement],
         role: SsoDescriptorRole,
         limits: XmlLimits,
-    ) -> Result<(Self, Vec<SamlElement>), SamlError> {
+    ) -> Result<Self, SamlError> {
         let member = path.last().ok_or_else(role::missing_entity)?;
         let entity_xml = &xml[member.start..member.end];
         let entity = dom::parse_fragment_with_limits(entity_xml, limits)?.root;
         let descriptors =
             role.typed_descriptors(&entity, member, ValidUntilBounds::from_path(path))?;
-        Ok(Self::from_descriptors(
-            Arc::clone(xml),
+        Ok(Self {
+            xml: Arc::clone(xml),
             descriptors,
-            EntityDescription::from_entity(member),
-            bound_extensions::from_path(path),
-        ))
+            description: EntityDescription::from_entity(member),
+            bound_extensions: bound_extensions::from_path(path),
+        })
     }
 
-    fn from_descriptors(
-        xml: Arc<str>,
-        descriptors: SelectedDescriptors,
-        description: EntityDescription,
-        bound_extensions: Vec<SamlElement>,
-    ) -> (Self, Vec<SamlElement>) {
+    pub(crate) fn entity_id(&self) -> Result<&str, SamlError> {
+        self.descriptors
+            .entity_id
+            .as_deref()
+            .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))
+    }
+
+    pub(super) fn into_metadata(self) -> Result<(Metadata, Vec<SamlElement>), SamlError> {
+        let descriptors = self.descriptors;
+        let key_certificates = KeyCertificates::from_descriptors(&descriptors.namespaced)?;
         let mut meta = Value::Object(Vec::new());
         meta.insert(
             "nameIDFormat",
@@ -139,19 +150,19 @@ impl Metadata {
                 })
                 .collect()
         };
-        let metadata = Self {
-            xml,
+        let metadata = Metadata {
+            xml: self.xml,
             meta,
             entity_id: descriptors.entity_id,
-            key_certificates: descriptors.key_certificates,
+            key_certificates,
             single_logout_service_roles: role_services("SingleLogoutService"),
             manage_name_id_service_roles: role_services("ManageNameIDService"),
             valid_until_bounds: descriptors.valid_until_bounds,
             signing_flags: descriptors.signing_flags,
             scope_elements: descriptors.scope_elements,
-            description,
-            bound_extensions,
+            description: self.description,
+            bound_extensions: self.bound_extensions,
         };
-        (metadata, descriptors.namespaced)
+        Ok((metadata, descriptors.namespaced))
     }
 }

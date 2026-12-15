@@ -15,7 +15,7 @@ pub(super) struct KeyCertificates {
 }
 
 impl KeyCertificates {
-    pub(super) fn from_descriptors(descriptors: &[&SamlElement]) -> Result<Self, SamlError> {
+    pub(super) fn from_descriptors(descriptors: &[SamlElement]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
         for role in descriptors {
             #[cfg(crypto)]

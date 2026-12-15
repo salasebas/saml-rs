@@ -9,7 +9,9 @@ use crate::constants::Binding;
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::idp;
-use crate::metadata::{IdpMetadata, Metadata, MetadataLifetime, MetadataValidity, SpMetadata};
+use crate::metadata::{
+    IdpMetadata, Metadata, MetadataLifetime, MetadataValidity, SpMetadata, SsoDescriptorRole,
+};
 use crate::model::EndpointUrl;
 use crate::sp;
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
@@ -96,8 +98,7 @@ impl ManageNameIdService {
 use super::algorithms::NameIdFormat;
 use super::credentials::HmacSecret;
 use super::metadata_trust::{
-    ensure_expected_entity_id, ensure_metadata_trust, metadata_entity_id, AppliedMetadataTrust,
-    MetadataTrustPolicy,
+    ensure_metadata_trust, parse_peer_metadata, AppliedMetadataTrust, MetadataTrustPolicy,
 };
 
 /// SAML entity ID.
@@ -345,17 +346,6 @@ struct ImportedMetadata {
 }
 
 impl ImportedMetadata {
-    fn check(
-        expected_entity_id: EntityId,
-        metadata: &Metadata,
-        trust: MetadataTrustPolicy<'_>,
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
-        ensure_expected_entity_id(&expected_entity_id, metadata_entity_id(metadata)?)?;
-        let trust = ensure_metadata_trust(metadata.metadata_xml(), trust, limits)?;
-        Self::new(expected_entity_id, metadata, trust)
-    }
-
     fn new(
         entity_id: EntityId,
         metadata: &Metadata,
@@ -443,13 +433,15 @@ impl IdpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let metadata = IdpMetadata::from_xml_with_policy(xml, xml_policy)?;
-        let imported = ImportedMetadata::check(
-            expected_entity_id,
-            metadata.as_metadata(),
+        let (parsed, trust) = parse_peer_metadata(
+            &expected_entity_id,
+            xml,
+            SsoDescriptorRole::IdentityProvider,
             trust,
-            xml_policy.limits,
+            xml_policy,
         )?;
+        let metadata = IdpMetadata::from_parsed(parsed)?;
+        let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
         Ok(Self::from_import(metadata, imported))
     }
 
@@ -728,13 +720,15 @@ impl SpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let metadata = SpMetadata::from_xml_with_policy(xml, xml_policy)?;
-        let imported = ImportedMetadata::check(
-            expected_entity_id,
-            metadata.as_metadata(),
+        let (parsed, trust) = parse_peer_metadata(
+            &expected_entity_id,
+            xml,
+            SsoDescriptorRole::ServiceProvider,
             trust,
-            xml_policy.limits,
+            xml_policy,
         )?;
+        let metadata = SpMetadata::from_parsed(parsed)?;
+        let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
         Ok(Self::from_import(metadata, imported))
     }
 
