@@ -240,7 +240,7 @@ These rows also cover the refusal that `receive_name_id_management` and
 | Answer every processed request with a `ManageNameIDResponse` | Mandatory | Core §3.6.2, Profiles §4.5.3.2 | `respond_name_id_management`, `respond_name_id_management_redirect` |
 | Answer an HTTP-Redirect request over HTTP-Redirect, through the user agent to the requester's response endpoint | Optional | Profiles §4.5.3.2 | Always |
 | For a `2.0` request, write `ID`, `Version` `2.0`, a UTC `IssueInstant`, and `InResponseTo` equal to the request `ID` | Mandatory | `StatusResponseType`, Core §3.2.2, §4.1.3.2 | Always |
-| Write `InResponseTo` only as an `xs:NCName` | Mandatory | `StatusResponseType` | Always |
+| Write `InResponseTo` only as an `xs:NCName` | Mandatory | Core §1.1, §1.3.4, `StatusResponseType` | Always |
 | Write the responding entity's ID as `Issuer`, with `Format` omitted or `entity`. The writer omits `Format` | Mandatory | Profiles §4.5.4.2 | Always |
 | Refuse to write a subordinate status code that is not an absolute URI, including one read from a peer's response | Mandatory | Core §1.3.2, `StatusCodeType` | Always |
 

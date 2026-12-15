@@ -108,10 +108,20 @@ The levels follow the RFC 2119 keywords, as Conformance §1.2 applies them:
   the standard, or a resource limit. It is never presented as an OASIS
   requirement.
 
-A schema constraint or a `[Required]` listing makes input invalid but sets no
-level. The level of a rejection comes from the clause that names the check or
-tells the receiver what to do with invalid input, and without such a clause the
-rejection is library policy. The sentence of Core §3.2.1 on a request that a
+Core §1.1 uses the schema documents and normative text to define the syntax
+of assertions and protocol messages. The documents take precedence over
+conflicting schema listings. The text can add constraints. We classify
+the schema's required output syntax as Mandatory because the producer
+controls the XML it writes. This classification does not prescribe how
+the producer constructs that XML.
+
+On receipt, a schema constraint or a `[Required]` listing can make input
+invalid. A datatype facet defines how to interpret a value. Neither alone
+sets the level of a read or rejection. Use the clause that names the check
+or tells the receiver how to process the input. Without one, the choice is
+library policy, as in [typed receive operations](conformance/xml-schema-validation.md#receiver-typed-receive-operations).
+
+The sentence of Core §3.2.1 on a request that a
 responder deems invalid is not such a clause. It sets the `Requester` status of
 the answer, and leaves that judgement to the responder. When it is unclear
 whether a clause sets the level, report the level as an open question.
