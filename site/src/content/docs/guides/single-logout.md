@@ -112,7 +112,12 @@ With no `SessionIndex`, the request can match every session with the same
 assertion issuer and `NameID`. Use the same check for each candidate. A `BaseID`
 or an identifier that could not be decrypted gives no match. Use
 `ServiceProvider::respond_slo` to report the outcome after processing every
-candidate.
+candidate. Answer a request without a `NameID` with the status you give one
+whose `NameID` names no session, on both roles. The signer of a request need
+not be the party that encrypted its `EncryptedID`, so a different answer would
+tell it whether a plaintext it cannot read is well-formed. When every peer
+encrypts with AES-GCM, set `XmlEncryptionPolicy::cbc_decryption` to
+`CbcDecryptionPolicy::Reject` to refuse CBC ciphertext before it is decrypted.
 
 Use `OutstandingLogout` during SSO to check an assertion that arrives after a
 logout request. Build the record from the issuer, full `NameID`, session
@@ -252,7 +257,7 @@ let completed = sp.finish_slo(
 
 A responder that cannot process the request answers with HTTP 500 and a SOAP fault. Check the HTTP status before you call `finish_slo`, which reads only a `LogoutResponse`.
 
-The receiving side reads the posted body and returns the response envelope as the HTTP 200 body. A `LogoutResponse` with an error status, including the refusal of an authenticated request with a newer SAML version, a missing or malformed `Version`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not UTC or has passed, not exactly one principal identifier, a `SessionIndex` that is empty or has only XML whitespace, a malformed `EncryptedID` or decrypted identifier when the receiver has a decryption key, or no `ID` that is an `xs:NCName`, also goes back as HTTP 200. So does the refusal of a request whose signature does not verify, when the `SoapChannel` attests mutual authentication and integrity. Any other error leaves no SAML response to send, whether `receive_slo` or `respond_slo` returned it. Answer it with HTTP 500 and a `SoapFault`. Use the `fault` code of a `SamlError::SoapEnvelope`. For another error, use `SoapFaultCode::Client` only when you know the request must change, such as a missing signature, and `SoapFaultCode::Server` otherwise:
+The receiving side reads the posted body and returns the response envelope as the HTTP 200 body. A `LogoutResponse` with an error status, including the refusal of an authenticated request with a newer SAML version, a missing or malformed `Version`, no UTC `IssueInstant`, a `NotOnOrAfter` that is not UTC or has passed, not exactly one principal identifier, a `SessionIndex` that is empty or has only XML whitespace, an `EncryptedID` that does not hold one `EncryptedData` followed only by `EncryptedKey` when the receiver has a decryption key, or no `ID` that is an `xs:NCName`, also goes back as HTTP 200. So does the refusal of a request whose signature does not verify, when the `SoapChannel` attests mutual authentication and integrity. Any other error leaves no SAML response to send, whether `receive_slo` or `respond_slo` returned it. Answer it with HTTP 500 and a `SoapFault`. Use the `fault` code of a `SamlError::SoapEnvelope`. For another error, use `SoapFaultCode::Client` only when you know the request must change, such as a missing signature, and `SoapFaultCode::Server` otherwise:
 
 ```rust
 # use saml_rs::{

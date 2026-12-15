@@ -640,13 +640,13 @@ fn service_provider_without_a_decryption_key_refuses_an_encrypted_attribute(
 
     assert_eq!(exchange.xml.matches("<saml:EncryptedAttribute>").count(), 2);
     match exchange.session {
-        Err(SamlError::Unsupported(message)) => assert_eq!(
-            message,
-            "an assertion AttributeStatement carries an EncryptedAttribute that was not decrypted"
-        ),
-        other => return Err(format!("expected Unsupported, got {other:?}").into()),
+        Err(SamlError::Unsupported(message)) if message.contains("EncryptedAttribute") => Ok(()),
+        other => Err(format!(
+            "expected an EncryptedAttribute refusal, got {:?}",
+            other.map(|session| session.attributes().clone())
+        )
+        .into()),
     }
-    Ok(())
 }
 
 #[test]

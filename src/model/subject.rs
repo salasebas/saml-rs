@@ -521,8 +521,12 @@ pub enum RequestedSubjectIdentifier {
     BaseId,
     /// `<EncryptedID>` this identity provider did not decrypt: it has no
     /// decryption key, the request is unsigned and its data encryption is not
-    /// AES-GCM, or the ciphertext does not decrypt to one `<NameID>`, for
-    /// example under an RSA-v1.5 key transport that is not selected. A
+    /// AES-GCM, or the ciphertext does not decrypt to one `<NameID>` whose
+    /// value has a character other than XML whitespace and that passes the
+    /// protocol profile, the XML limits, and the `XmlPolicy`
+    /// schema check, for example under an RSA-v1.5 key transport that is
+    /// not selected or a CBC data encryption that
+    /// [`crate::CbcDecryptionPolicy::Reject`] refuses. A
     /// decrypted one is [`Self::NameId`]. A decryption key that does not
     /// load is an error of `receive_sso` instead.
     EncryptedId,

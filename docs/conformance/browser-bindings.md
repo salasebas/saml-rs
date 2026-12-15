@@ -56,6 +56,12 @@ signed message.
 - **Not supported:** RSAwithSHA1 and DSAwithSHA1, which both bindings
   require, depend on the crypto provider and its feature flags, as
   [XML Signature](xml-security-algorithms.md#xml-signature) states.
+- **Not supported:** a SimpleSign signature on a message whose bytes are not
+  the UTF-8 form of its characters: a message in UTF-16, or in ISO-8859-1
+  with a byte above `7F`. CS-01 §2.5 builds the signature input as a string
+  of the raw XML and names no encoding for it, so the receiver returns
+  `SamlError::Unsupported` for such a message with `SigAlg` and `Signature`
+  and does not verify it.
 
 ## Rules
 

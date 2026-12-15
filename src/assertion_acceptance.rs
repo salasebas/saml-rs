@@ -5,12 +5,11 @@ use crate::model::{authn_statement_not_on_or_after_values, earliest_authn_sessio
 use crate::util::Value;
 use crate::validator::{conditions_time_window, TimeWindow};
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::dom::{self, reader_err, Node};
+use crate::xml::dom::{self, push_normalized_namespaces, reader_err, Node};
 use crate::xml::{extract_with_limits, fields, parse_saml_utc_instant, utf8_bom_len, XmlLimits};
-use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{NamespaceResolver, ResolveResult};
-use quick_xml::reader::NsReader;
+use quick_xml::Reader;
 use std::collections::HashSet;
 use time::{Duration, OffsetDateTime};
 
@@ -35,7 +34,7 @@ pub(crate) fn accept_response_assertions(
 ) -> Result<(), SamlError> {
     let document = dom::parse_document(response_xml, opts.xml_limits)?;
     if opts.message.request_id().is_none() {
-        if let Some(actual) = document.root.unqualified_attr("InResponseTo") {
+        if let Some(actual) = document.root.attr("InResponseTo") {
             return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
         }
     }
@@ -49,7 +48,7 @@ pub(crate) fn accept_response_assertions(
         let mut ids = HashSet::new();
         if assertions
             .iter()
-            .filter_map(|assertion| assertion.unqualified_attr("ID"))
+            .filter_map(|assertion| assertion.attr("ID"))
             .any(|id| !ids.insert(collapse_whitespace(id)))
         {
             return Err(SamlError::PotentialWrappingAttack);
@@ -137,7 +136,7 @@ pub(crate) fn assertion_replays(
         .into_iter()
         .filter_map(|assertion| {
             Some(AssertionReplayId {
-                id: assertion.unqualified_attr("ID")?.to_string(),
+                id: assertion.attr("ID")?.to_string(),
                 bearer_not_on_or_after: latest_bearer_not_on_or_after(subject_confirmations(
                     assertion,
                 )),
@@ -161,7 +160,7 @@ fn node_has_bearer(assertion: &Node) -> bool {
 
 pub(crate) fn is_bearer_confirmation(confirmation: &Node) -> bool {
     confirmation
-        .unqualified_attr("Method")
+        .attr("Method")
         .is_some_and(|method| collapse_whitespace(method) == BEARER_SUBJECT_CONFIRMATION_METHOD)
 }
 
@@ -178,7 +177,7 @@ pub(crate) fn latest_bearer_not_on_or_after<'a>(
             .children
             .iter()
             .find(|child| child.local_name == "SubjectConfirmationData")
-            .and_then(|data| data.unqualified_attr("NotOnOrAfter"))
+            .and_then(|data| data.attr("NotOnOrAfter"))
         else {
             continue;
         };
@@ -217,46 +216,29 @@ fn require_understood_conditions(
     limits: XmlLimits,
 ) -> Result<(), SamlError> {
     limits.check_input_bytes(response_xml.len())?;
-    let mut reader = NsReader::from_str(response_xml);
-    reader
-        .resolver_mut()
-        .set_max_namespace_bindings(limits.max_attributes_per_element);
+    let mut reader = Reader::from_str(response_xml);
+    let mut resolver = NamespaceResolver::default();
+    resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
     let bom_len = utf8_bom_len(response_xml);
     let mut stack = Vec::new();
     loop {
         let start = bom_len + reader.buffer_position() as usize;
-        let (resolved, event) = reader.read_resolved_event().map_err(reader_err)?;
-        let namespace = element_namespace(&resolved);
-        match event {
+        match reader.read_event().map_err(reader_err)? {
             Event::Start(element) => {
-                let local = element_local_name(&element);
-                require_understood_element(
-                    &stack,
-                    assertion,
-                    namespace,
-                    &local,
-                    &element,
-                    reader.resolver(),
-                )?;
-                stack.push(OpenElement {
-                    namespace,
-                    local,
-                    start,
-                });
+                push_normalized_namespaces(&mut resolver, &element)?;
+                let open = open_element(&resolver, &element, start);
+                require_understood_element(&stack, assertion, &open, &element, &resolver)?;
+                stack.push(open);
             }
             Event::Empty(element) => {
-                let local = element_local_name(&element);
-                require_understood_element(
-                    &stack,
-                    assertion,
-                    namespace,
-                    &local,
-                    &element,
-                    reader.resolver(),
-                )?;
+                push_normalized_namespaces(&mut resolver, &element)?;
+                let open = open_element(&resolver, &element, start);
+                require_understood_element(&stack, assertion, &open, &element, &resolver)?;
+                resolver.pop();
             }
             Event::End(_) => {
                 stack.pop();
+                resolver.pop();
             }
             Event::Eof => break,
             Event::Decl(_)
@@ -269,6 +251,19 @@ fn require_understood_conditions(
         }
     }
     Ok(())
+}
+
+fn open_element(
+    resolver: &NamespaceResolver,
+    element: &BytesStart<'_>,
+    start: usize,
+) -> OpenElement {
+    let (resolved, _) = resolver.resolve_element(element.name());
+    OpenElement {
+        namespace: element_namespace(&resolved),
+        local: String::from_utf8_lossy(element.local_name().into_inner().as_bytes()).into_owned(),
+        start,
+    }
 }
 
 fn element_namespace(resolved: &quick_xml::name::ResolveResult<'_>) -> ElementNamespace {
@@ -289,10 +284,6 @@ fn element_namespace(resolved: &quick_xml::name::ResolveResult<'_>) -> ElementNa
     }
 }
 
-fn element_local_name(element: &BytesStart<'_>) -> String {
-    String::from_utf8_lossy(element.local_name().into_inner().as_bytes()).into_owned()
-}
-
 fn is_selected_assertion(response: &OpenElement, open: &OpenElement, assertion: &Node) -> bool {
     response.namespace == ElementNamespace::Protocol
         && response.local == "Response"
@@ -304,11 +295,11 @@ fn is_selected_assertion(response: &OpenElement, open: &OpenElement, assertion: 
 fn require_understood_element(
     stack: &[OpenElement],
     assertion: &Node,
-    namespace: ElementNamespace,
-    local: &str,
+    open: &OpenElement,
     element: &BytesStart<'_>,
     resolver: &NamespaceResolver,
 ) -> Result<(), SamlError> {
+    let (namespace, local) = (open.namespace, open.local.as_str());
     let declared: &[&str] = match stack {
         [.., response, open_assertion]
             if is_selected_assertion(response, open_assertion, assertion)
@@ -362,7 +353,7 @@ fn undeclared_attribute(
         let understood = match resolver.resolve_attribute(key) {
             (ResolveResult::Unbound, local) => declared.contains(&local.into_inner()),
             (ResolveResult::Bound(namespace), _) => {
-                unescape(namespace.into_inner()).map_err(xml_err)? == XML_SCHEMA_INSTANCE_NAMESPACE
+                namespace.into_inner() == XML_SCHEMA_INSTANCE_NAMESPACE
             }
             (ResolveResult::Unknown(_), _) => false,
         };
@@ -455,13 +446,13 @@ fn check_bearer_subject_confirmation(
             SubjectConfirmationReason::MissingNotOnOrAfter,
         ));
     };
-    let Some(not_on_or_after) = data.unqualified_attr("NotOnOrAfter") else {
+    let Some(not_on_or_after) = data.attr("NotOnOrAfter") else {
         return Ok(SubjectConfirmationCheck::Invalid(
             SubjectConfirmationReason::MissingNotOnOrAfter,
         ));
     };
     let window = TimeWindow {
-        not_before: data.unqualified_attr("NotBefore"),
+        not_before: data.attr("NotBefore"),
         not_on_or_after: Some(not_on_or_after),
     };
     if !window.contains(opts.validation_now()?, opts.clock_skew) {
@@ -471,12 +462,7 @@ fn check_bearer_subject_confirmation(
     }
 
     if let Some(expected) = expected_recipient {
-        if data
-            .unqualified_attr("Recipient")
-            .map(collapse_whitespace)
-            .as_deref()
-            != Some(expected)
-        {
+        if data.attr("Recipient").map(collapse_whitespace).as_deref() != Some(expected) {
             return Ok(SubjectConfirmationCheck::Invalid(
                 SubjectConfirmationReason::RecipientMismatch,
             ));
@@ -484,7 +470,7 @@ fn check_bearer_subject_confirmation(
     }
 
     if data
-        .unqualified_attr("InResponseTo")
+        .attr("InResponseTo")
         .map(collapse_whitespace)
         .as_deref()
         != opts.message.request_id()

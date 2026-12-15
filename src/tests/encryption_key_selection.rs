@@ -140,7 +140,6 @@ fn identity_provider_encrypts_for_a_later_certificate_its_key_transport_can_use(
     let first_keys = [
         vec![x509_data(&[EC_CERT])],
         vec![x509_data(&[UNREADABLE_CERT])],
-        vec![x509_data(&[EC_CERT, UNKNOWN_CERT])],
     ];
     for encryption in each_encrypted_element() {
         for key_infos in &first_keys {
@@ -193,7 +192,6 @@ fn identity_provider_encrypts_for_the_entity_certificate_of_a_chain_in_either_or
             &[CHAIN_CA_CERT, CHAIN_LEAF_CERT][..],
             &[CHAIN_LEAF_CERT, CHAIN_CA_CERT],
             &[CHAIN_CA_CERT, CHAIN_LEAF_CERT, CHAIN_LEAF_CERT],
-            &[CHAIN_CA_CERT, CHAIN_LEAF_CERT, UNREADABLE_CERT],
         ] {
             exchange_with_encryption_keys_first(
                 &idp(encryption)?,

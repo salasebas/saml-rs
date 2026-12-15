@@ -184,7 +184,7 @@ fn index_members(root: &SamlElement) -> HashMap<String, EntityMatch> {
             path.pop();
             continue;
         };
-        if member.namespace != namespace::METADATA {
+        if *member.namespace != *namespace::METADATA {
             continue;
         }
         match member.local_name.as_str() {

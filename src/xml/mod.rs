@@ -1,6 +1,7 @@
 pub(crate) mod any_uri;
 mod date_time;
 pub(crate) mod dom;
+mod encoding;
 pub(crate) mod extract;
 pub(crate) mod fields;
 pub(crate) mod fragment;
@@ -17,6 +18,7 @@ pub(crate) use date_time::{
     parse_timezoned_date_time,
 };
 pub use dom::XmlLimits;
+pub(crate) use encoding::decode_received_bytes;
 #[cfg(test)]
 pub(crate) use extract::extract;
 pub(crate) use extract::{extract_with_limits, ExtractorField};

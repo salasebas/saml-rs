@@ -8,7 +8,7 @@ use crate::binding::xml_escape;
 use crate::config::AssertionElementEncryption;
 use crate::constants::{digest_algorithm, key_encryption_algorithm, namespace};
 use crate::crypto::document::parse_document;
-use crate::crypto::keys::load_entity_certificate;
+use crate::crypto::keys::load_certificate;
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, SamlError};
 use crate::xml::dom;
@@ -47,7 +47,7 @@ impl<'a> From<&'a str> for KeyTransport<'a> {
 }
 
 pub(crate) struct EncryptionRecipient<'a> {
-    x509_data: Vec<Vec<&'a str>>,
+    certificates: Vec<&'a str>,
     data_algorithm: &'a str,
     key_transport: KeyTransport<'a>,
 }
@@ -60,21 +60,15 @@ impl<'a> EncryptionRecipient<'a> {
         key_transport: KeyTransport<'a>,
     ) -> Self {
         Self {
-            x509_data: certificates
-                .into_iter()
-                .map(|certificate| vec![certificate])
-                .collect(),
+            certificates: certificates.into_iter().collect(),
             data_algorithm,
             key_transport,
         }
     }
 
-    pub(crate) fn from_setting(x509_data: &'a [Vec<String>], setting: &'a EntitySetting) -> Self {
+    pub(crate) fn from_setting(certificates: &'a [String], setting: &'a EntitySetting) -> Self {
         Self {
-            x509_data: x509_data
-                .iter()
-                .map(|certificates| certificates.iter().map(String::as_str).collect())
-                .collect(),
+            certificates: certificates.iter().map(String::as_str).collect(),
             data_algorithm: &setting.data_encryption_algorithm,
             key_transport: KeyTransport::from_setting(setting),
         }
@@ -85,8 +79,8 @@ impl<'a> EncryptionRecipient<'a> {
         plaintext: &[u8],
     ) -> Result<(EncryptionKey<'a>, String), SamlError> {
         let mut first_error = None;
-        for certificates in &self.x509_data {
-            let attempt = load_entity_certificate(certificates).and_then(|key| {
+        for certificate in &self.certificates {
+            let attempt = load_certificate(certificate).and_then(|key| {
                 let [certificate] = &key.x509_chain[..] else {
                     return Err(SamlError::crypto(
                         "encryption certificate did not load as one X.509 certificate",

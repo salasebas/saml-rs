@@ -10,8 +10,9 @@ use saml_rs::constants::Binding;
 use saml_rs::metadata::{generate_sp_metadata, Endpoint, Metadata, SpMetadataInput};
 use saml_rs::{
     AcsEndpoint, Attribute, AttributeNameFormat, AttributeValue, EntityAttributes, EntityId,
-    IdentityProvider, IdpConfig, IdpDescriptor, MetadataTrustPolicy, NameId, SamlError,
-    ServiceProvider, SpConfig, SpDescriptor, SsoEndpoint, SubjectIdRequirement,
+    IdentityProvider, IdpConfig, IdpDescriptor, MetadataAggregate, MetadataTrustPolicy, NameId,
+    SamlError, ServiceProvider, SpConfig, SpDescriptor, SsoEndpoint, SubjectIdRequirement,
+    XmlLimits,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -257,6 +258,13 @@ fn subject_id_requirement_rejects_what_the_profile_rules_out() -> TestResult {
             uri_attribute_xml(SUBJECT_ID_REQUIREMENT, &["pairwise"]),
         ),
         (
+            "value with a child element",
+            uri_attribute_xml(
+                SUBJECT_ID_REQUIREMENT,
+                &[r#"pairwise<x:Part xmlns:x="urn:example"/>-id"#],
+            ),
+        ),
+        (
             "different requirements",
             [
                 uri_attribute_xml(SUBJECT_ID_REQUIREMENT, &["subject-id"]),
@@ -274,6 +282,83 @@ fn subject_id_requirement_rejects_what_the_profile_rules_out() -> TestResult {
             "{case}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn entity_attribute_values_keep_null_values_and_element_content_apart_from_text() -> TestResult {
+    const MEMBER: &str = "https://federation.example.org/member";
+    let mixed =
+        r#"http://refeds.org/category/<x:Part xmlns:x="urn:example"/>research-and-scholarship"#;
+    let values = [
+        format!("<saml:AttributeValue>{mixed}</saml:AttributeValue>"),
+        r#"<saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>"#
+            .to_string(),
+        format!("<saml:AttributeValue>{MEMBER}</saml:AttributeValue>"),
+    ]
+    .concat();
+    let attribute = format!(
+        r#"<saml:Attribute Name="{ENTITY_CATEGORY}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">{values}</saml:Attribute>"#
+    );
+    let in_entity = sp_entity_attributes(&sp_document(&extensions(&attribute)))?;
+    let group = format!(
+        r#"<EntitiesDescriptor {NAMESPACES} Name="https://federation.example.org">{}{}</EntitiesDescriptor>"#,
+        extensions(&attribute),
+        sp_entity(SP, ""),
+    );
+    let in_aggregate_group = MetadataAggregate::from_xml(
+        &group,
+        MetadataTrustPolicy::Unverified,
+        XmlLimits::default(),
+    )?
+    .sp_descriptor(&EntityId::try_new(SP)?)?
+    .entity_attributes()?;
+
+    for (case, attributes) in [
+        ("entity", in_entity),
+        ("aggregate group", in_aggregate_group),
+    ] {
+        assert_eq!(attributes.entity_categories(), [MEMBER], "{case}");
+        let [attribute] = attributes.as_slice() else {
+            return Err(format!("{case}: expected one attribute, got {attributes:?}").into());
+        };
+        let [AttributeValue::Structured(structured), AttributeValue::Null, AttributeValue::Text(text)] =
+            attribute.values()
+        else {
+            return Err(format!("{case}: unexpected values {:?}", attribute.values()).into());
+        };
+        assert_eq!(text, MEMBER, "{case}");
+        let structured = structured.xml();
+        assert!(
+            structured.starts_with("<saml:AttributeValue "),
+            "{case}: {structured}"
+        );
+        assert!(
+            structured.ends_with(&format!(">{mixed}</saml:AttributeValue>")),
+            "{case}: {structured}"
+        );
+        assert!(
+            structured.contains(r#"xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion""#),
+            "{case}: {structured}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_null_value_with_content_fails_the_read_but_not_the_import() -> TestResult {
+    let xml = sp_document(&extensions(&format!(
+        r#"<saml:Attribute Name="{ENTITY_CATEGORY}"><saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">{RESEARCH_AND_SCHOLARSHIP}</saml:AttributeValue></saml:Attribute>"#
+    )));
+    let metadata = Metadata::parse(&xml)?;
+    assert!(
+        matches!(
+            metadata.entity_attributes(),
+            Err(SamlError::ProtocolProfile(ref message)) if message.contains("xsi:nil")
+        ),
+        "{:?}",
+        metadata.entity_attributes()
+    );
     Ok(())
 }
 

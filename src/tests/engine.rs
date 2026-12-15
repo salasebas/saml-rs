@@ -398,7 +398,7 @@ pub(crate) fn parse_logout_request(
         parse_logout_request_at(
             self_setting,
             peer,
-            LogoutReceipt::browser(binding),
+            &LogoutReceipt::Browser(binding),
             request,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
@@ -416,7 +416,7 @@ pub(crate) fn parse_logout_response(
         parse_logout_response_at(
             self_setting,
             peer,
-            LogoutReceipt::browser(binding),
+            &LogoutReceipt::Browser(binding),
             request,
             request_id,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
@@ -468,6 +468,7 @@ pub(crate) fn test_flow_options(
         require_encrypted_assertions: false,
         assertion_elements: AssertionElementEncryption::default(),
         allow_rsa15_key_transport_decryption: false,
+        allow_cbc_decryption: true,
         max_decryption_work: DEFAULT_MAX_DECRYPTION_WORK,
         clock_skew: ClockSkew::strict(),
         now: SystemTime::now(),

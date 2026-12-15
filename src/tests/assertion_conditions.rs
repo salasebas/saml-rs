@@ -1106,13 +1106,9 @@ mod encrypted_assertions {
     use saml_rs::{AssertionEncryptionPolicy, XmlPolicy};
 
     mod decrypted_context;
+    mod unsigned_responses;
 
     const OTHER_RECIPIENT_CERT: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
-    const ENCRYPTED_ID: &str = concat!(
-        "<saml:EncryptedID><xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\">",
-        "<xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData>",
-        "</xenc:EncryptedData></saml:EncryptedID>",
-    );
 
     fn decrypting_sp(
         acs: AcsEndpoint,
@@ -1311,6 +1307,42 @@ mod encrypted_assertions {
         )
     }
 
+    fn first_assertion_range(
+        xml: &str,
+    ) -> Result<std::ops::Range<usize>, Box<dyn std::error::Error>> {
+        let start = xml.find("<saml:Assertion").ok_or("missing assertion")?;
+        let end_tag = "</saml:Assertion>";
+        let end =
+            xml[start..].find(end_tag).ok_or("unterminated assertion")? + start + end_tag.len();
+        Ok(start..end)
+    }
+
+    #[test]
+    fn response_and_decrypted_assertions_share_the_signature_limit(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let exchange = post_exchange(SpValidationPolicy::default())?;
+        let mixed = sign_and_encrypt_first(&two_assertions(&exchange)?, AES_128_GCM)?;
+        let mut response = sign_first_assertion(&mixed, RSA_SHA256)?;
+        let at = first_assertion_range(&response)?.start;
+        for count in 2..=15 {
+            let next = replace_element_id(&mixed, "<saml:Assertion", &format!("_plain{count}"))?;
+            let signed = sign_first_assertion(&next, RSA_SHA256)?;
+            response.insert_str(at, &signed[first_assertion_range(&signed)?]);
+            if count == 14 {
+                accept(&exchange, &sign_response(&response)?)?;
+            }
+        }
+        expect_error(accept(&exchange, &sign_response(&response)?), |error| {
+            matches!(
+                error,
+                SamlError::LimitExceeded {
+                    limit: saml_rs::ResourceLimit::XmlSignatures,
+                    maximum: 16,
+                }
+            )
+        })
+    }
+
     #[test]
     fn each_assertion_signed_inside_its_encryption_must_be_signed_when_assertions_must_be_signed(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1362,35 +1394,48 @@ mod encrypted_assertions {
         })
     }
 
+    /// Core §1.3.1: a `NameID` needs a character other than XML whitespace.
+    /// The sender of a signed response need not be the party that encrypted
+    /// its CBC ciphertext, so a blank `NameID` fails as any `EncryptedID`
+    /// plaintext that is not one `NameID` does (E93).
     #[test]
-    fn an_encrypted_id_in_several_assertions_of_an_unsigned_response_is_not_decrypted(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn an_encrypted_id_of_a_blank_name_id_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
         let exchange = post_exchange(SpValidationPolicy::default())?;
-        let plaintext = two_assertions(&exchange)?;
-        let last = plaintext
-            .rfind("<saml:Assertion")
-            .ok_or("missing assertion")?;
-        let name_id_start = plaintext[last..]
-            .find("<saml:NameID")
-            .ok_or("missing NameID")?
-            + last;
-        let end_tag = "</saml:NameID>";
-        let name_id_end = plaintext[name_id_start..]
-            .find(end_tag)
-            .ok_or("unterminated NameID")?
-            + name_id_start
-            + end_tag.len();
-        let with_encrypted_id = format!(
-            "{}{ENCRYPTED_ID}{}",
-            &plaintext[..name_id_start],
-            &plaintext[name_id_end..]
-        );
-        let first_signed = sign_first_assertion(&with_encrypted_id, RSA_SHA256)?;
-        let xml = sign_first_assertion(&move_last_assertion_first(&first_signed)?, RSA_SHA256)?;
-        assert_eq!(xml.matches("</ds:Signature>").count(), 2);
+        let original = response_xml(&exchange.response_fields)?;
+        let with_encrypted_name_id = |name_id: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let template = format!(
+                "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\" Type=\"http://www.w3.org/2001/04/xmlenc#Element\"><xenc:EncryptionMethod Algorithm=\"{AES_256}\"/><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm=\"{RSA_OAEP_MGF1P}\"/><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedData>"
+            );
+            let mut keys = bergshamra::KeysManager::new();
+            keys.add_key(saml_rs::crypto::keys::load_certificate(CERT)?);
+            let plaintext = format!(
+                "<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">{name_id}</saml:NameID>"
+            );
+            let data = bergshamra::encrypt(
+                &bergshamra::EncContext::new(keys),
+                &template,
+                plaintext.as_bytes(),
+            )?;
+            let start = original.find("<saml:NameID").ok_or("missing NameID")?;
+            let end_tag = "</saml:NameID>";
+            let end = original[start..]
+                .find(end_tag)
+                .ok_or("unterminated NameID")?
+                + start
+                + end_tag.len();
+            let mut xml = original.clone();
+            xml.replace_range(
+                start..end,
+                &format!("<saml:EncryptedID>{data}</saml:EncryptedID>"),
+            );
+            resigned(&xml)
+        };
+
+        let session = accept(&exchange, &with_encrypted_name_id("alice")?)?;
+        assert_eq!(session.name_id().map(NameId::value), Some("alice"));
         expect_error(
-            accept(&exchange, &xml),
-            |error| matches!(error, SamlError::Unsupported(message) if message.contains("several assertions")),
+            accept(&exchange, &with_encrypted_name_id(" \t")?),
+            |error| matches!(error, SamlError::ProtocolProfile(message) if message == "EncryptedID must carry one NameID"),
         )
     }
 
@@ -1488,13 +1533,7 @@ mod encrypted_assertions {
         for unsigned_response in both_orders(&plaintext_signed)? {
             assert_eq!(unsigned_response.matches("</ds:Signature>").count(), 1);
             expect_error(accept(&exchange, &unsigned_response), |error| {
-                matches!(
-                    error,
-                    SamlError::EncryptionRequired {
-                        element: "Assertion",
-                        ..
-                    }
-                )
+                matches!(error, SamlError::PotentialWrappingAttack)
             })?;
         }
         Ok(())

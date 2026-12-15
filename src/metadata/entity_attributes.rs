@@ -3,7 +3,9 @@ use crate::constants::entity_attribute::{
 };
 use crate::constants::namespace;
 use crate::error::SamlError;
-use crate::model::{Attribute, AttributeNameFormat, AttributeValue};
+use crate::model::{
+    attribute_values, Attribute, AttributeNameFormat, AttributeValue, StructuredValues,
+};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::is_xml_char;
 use crate::xml::protocol_element::SamlElement;
@@ -19,8 +21,9 @@ pub(super) const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 /// document order: the outermost group first and the entity last. A
 /// `saml:Assertion` inside `mdattr:EntityAttributes` is not read.
 ///
-/// Each [`AttributeValue`] is the direct text of its `saml:AttributeValue`.
-/// Child elements of a value, a `saml:NameID` included, are not read.
+/// Each `saml:AttributeValue` is read as one [`AttributeValue`], as for the
+/// attributes of an assertion: text, a null value, a `NameID`, or another
+/// structured value.
 ///
 /// # Examples
 ///
@@ -76,12 +79,13 @@ impl EntityAttributes {
         self.0.iter()
     }
 
-    /// Values of every `http://macedir.org/entity-category` attribute, in
-    /// order: the categories the entity belongs to.
+    /// Text values of every `http://macedir.org/entity-category` attribute,
+    /// in order: the categories the entity belongs to.
     ///
     /// Like [`Self::subject_id_requirement`], this reads an attribute with the
     /// URI `NameFormat`, the unspecified one, or none. Values compare as exact
-    /// strings.
+    /// strings. A value that is not [`AttributeValue::Text`] names no
+    /// category and is left out, here and in the other value lists.
     ///
     /// A category is a claim in the metadata, and the values are returned
     /// under every [`crate::MetadataTrustPolicy`]. Act on a category, for
@@ -95,13 +99,13 @@ impl EntityAttributes {
         self.values(ENTITY_CATEGORY)
     }
 
-    /// Values of every `http://macedir.org/entity-category-support` attribute,
-    /// in order: the categories whose peers the entity supports.
+    /// Text values of every `http://macedir.org/entity-category-support`
+    /// attribute, in order: the categories whose peers the entity supports.
     pub fn entity_category_support(&self) -> Vec<&str> {
         self.values(ENTITY_CATEGORY_SUPPORT)
     }
 
-    /// Values of every
+    /// Text values of every
     /// `urn:oasis:names:tc:SAML:attribute:assurance-certification` attribute,
     /// in order: the assurance frameworks the entity is certified under.
     pub fn assurance_certifications(&self) -> Vec<&str> {
@@ -116,8 +120,8 @@ impl EntityAttributes {
     /// # Errors
     ///
     /// Returns [`SamlError::Invalid`] when one of those attributes does not
-    /// have exactly one value, a value is not one of the four the profile
-    /// defines, or two attributes require different identifiers.
+    /// have exactly one value, a value is not the text of one of the four the
+    /// profile defines, or two attributes require different identifiers.
     pub fn subject_id_requirement(&self) -> Result<Option<SubjectIdRequirement>, SamlError> {
         let mut requirement = None;
         for attribute in self.named(SUBJECT_ID_REQUIREMENT) {
@@ -126,7 +130,10 @@ impl EntityAttributes {
                     "{SUBJECT_ID_REQUIREMENT} must have exactly one value"
                 )));
             };
-            let value = SubjectIdRequirement::from_value(value.as_str())?;
+            let value = value.as_str().ok_or_else(|| {
+                SamlError::Invalid(format!("{SUBJECT_ID_REQUIREMENT} value is not text"))
+            })?;
+            let value = SubjectIdRequirement::from_value(value)?;
             if requirement.is_some_and(|required| required != value) {
                 return Err(SamlError::Invalid(format!(
                     "{SUBJECT_ID_REQUIREMENT} requires different subject identifiers"
@@ -146,7 +153,7 @@ impl EntityAttributes {
     fn values(&self, name: &'static str) -> Vec<&str> {
         self.named(name)
             .flat_map(Attribute::values)
-            .map(AttributeValue::as_str)
+            .filter_map(AttributeValue::as_str)
             .collect()
     }
 }
@@ -182,7 +189,7 @@ impl<'a> IntoIterator for &'a EntityAttributes {
 /// let attribute = Attribute::from(SubjectIdRequirement::PairwiseId);
 /// assert_eq!(attribute.name(), "urn:oasis:names:tc:SAML:profiles:subject-id:req");
 /// assert_eq!(attribute.name_format(), Some(&AttributeNameFormat::Uri));
-/// assert_eq!(attribute.values()[0].as_str(), "pairwise-id");
+/// assert_eq!(attribute.values()[0].as_str(), Some("pairwise-id"));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[expect(
@@ -233,23 +240,28 @@ impl From<SubjectIdRequirement> for Attribute {
     }
 }
 
-pub(super) fn entity_attributes(bound: &[SamlElement]) -> Result<EntityAttributes, SamlError> {
-    bound
+pub(super) fn entity_attributes(
+    bound: &[SamlElement],
+    xml: &str,
+) -> Result<EntityAttributes, SamlError> {
+    let elements: Vec<&SamlElement> = bound
         .iter()
         .filter(|extension| extension.is(NAMESPACE, "EntityAttributes"))
         .flat_map(|entity_attributes| &entity_attributes.children)
         .filter(|attribute| attribute.is(namespace::ASSERTION, "Attribute"))
+        .collect();
+    let mut structured =
+        StructuredValues::read(xml, elements.iter().copied().flat_map(attribute_values))?;
+    elements
+        .into_iter()
         .map(|element| {
             let name = element
                 .attr("Name")
                 .ok_or_else(|| SamlError::Invalid("entity attribute is missing Name".into()))?;
             let name_format = element.attr("NameFormat").map(collapse_whitespace);
-            let values = element
-                .children
-                .iter()
-                .filter(|child| child.is(namespace::ASSERTION, "AttributeValue"))
-                .map(|value| AttributeValue::new(value.text.as_str()))
-                .collect();
+            let values = attribute_values(element)
+                .map(|value| AttributeValue::received(value, &mut structured))
+                .collect::<Result<Vec<_>, _>>()?;
             Ok(Attribute::received(
                 name,
                 name_format.as_deref(),
@@ -264,20 +276,9 @@ pub(super) fn entity_attributes(bound: &[SamlElement]) -> Result<EntityAttribute
 pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(), SamlError> {
     for attribute in attributes {
         attribute.check_writable()?;
-        if attribute
-            .values()
-            .iter()
-            .any(|value| value.name_id().is_some())
-        {
-            return Err(SamlError::Invalid(format!(
-                "entity attribute `{}` value must be text, not a NameID",
-                attribute.name()
-            )));
-        }
         let text = attribute
-            .values()
-            .iter()
-            .map(AttributeValue::as_str)
+            .text_values()?
+            .into_iter()
             .chain([attribute.name()])
             .chain(attribute.friendly_name());
         if !text.flat_map(str::chars).all(is_xml_char) {
@@ -290,9 +291,12 @@ pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(),
     Ok(())
 }
 
-pub(super) fn write_entity_attributes(writer: &mut MetadataWriter, attributes: &[Attribute]) {
+pub(super) fn write_entity_attributes(
+    writer: &mut MetadataWriter,
+    attributes: &[Attribute],
+) -> Result<(), SamlError> {
     if attributes.is_empty() {
-        return;
+        return Ok(());
     }
     writer.start("Extensions", &[]);
     writer.start(
@@ -315,11 +319,12 @@ pub(super) fn write_entity_attributes(writer: &mut MetadataWriter, attributes: &
             continue;
         }
         writer.start("saml:Attribute", &attrs);
-        for value in attribute.values() {
-            writer.text_element("saml:AttributeValue", value.as_str());
+        for value in attribute.text_values()? {
+            writer.text_element("saml:AttributeValue", value);
         }
         writer.end("saml:Attribute");
     }
     writer.end("mdattr:EntityAttributes");
     writer.end("Extensions");
+    Ok(())
 }

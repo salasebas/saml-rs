@@ -1,5 +1,5 @@
 use crate::config::{EntityId, HmacSecret};
-use crate::constants::{namespace, CertUse, ParserType};
+use crate::constants::{namespace, ParserType};
 use crate::entity::EntitySetting;
 use crate::metadata::Metadata;
 use crate::model::{answerable_statuses, AnswerableStatuses, RefusedLogoutRequest};
@@ -27,7 +27,7 @@ pub(crate) fn refuse_failed_signature(
     let RequestSignature::Rejected(error) = body.check_request_signature(
         envelope,
         &request,
-        peer_metadata.x509_certificates(CertUse::Signing),
+        peer_metadata.signing_key_certificates(),
         peer_hmac_secret,
         local_setting.xml_signatures,
     ) else {

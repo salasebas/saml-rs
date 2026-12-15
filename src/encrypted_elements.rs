@@ -1,28 +1,9 @@
 #[cfg(crypto)]
 use crate::constants::ParserType;
 use crate::error::SamlError;
-use crate::flow::{FlowOptions, MessageAuthentication};
+use crate::flow::FlowOptions;
+#[cfg(crypto)]
 use crate::xml::XmlLimits;
-
-pub(crate) fn require_one_assertion_unless_message_authenticated(
-    saml_content: &str,
-    authentication: MessageAuthentication,
-    limits: XmlLimits,
-) -> Result<(), SamlError> {
-    match authentication {
-        MessageAuthentication::Authenticated => return Ok(()),
-        MessageAuthentication::Unauthenticated => {}
-    }
-    let document = crate::xml::dom::parse_document(saml_content, limits)?;
-    let assertions = document.root.children_named("Assertion").count();
-    if assertions > 1 {
-        return Err(SamlError::Unsupported(
-            "EncryptedID or EncryptedAttribute in several assertions requires a signed Response"
-                .into(),
-        ));
-    }
-    Ok(())
-}
 
 #[cfg(crypto)]
 pub(crate) fn carries_encrypted_elements(saml_content: &str) -> Result<bool, SamlError> {

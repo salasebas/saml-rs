@@ -1,80 +1,16 @@
+use std::collections::HashMap;
+
+use super::attribute_value::{attribute_values, AttributeValue, StructuredValues};
 use crate::config::NameIdFormat;
-use crate::constants::attribute_name_format;
+use crate::constants::{attribute_name_format, namespace};
 use crate::error::SamlError;
-use crate::model::{validate_issued_name_id, validate_name_id_format, NameId};
+use crate::model::{validate_issued_name_id, validate_name_id_format};
 use crate::xml::any_uri::{
     collapse_whitespace, is_absolute_uri_reference, is_absolute_uri_reference_ascii,
 };
 use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::is_name;
-
-/// A single SAML attribute value: its text, and the `<saml:NameID>` it holds,
-/// if any.
-///
-/// [`Self::new`] makes a text value. `AttributeValue::from` with a [`NameId`]
-/// makes a value whose content is a `<saml:NameID>`, the form that
-/// `eduPersonTargetedID` takes in SAML 2.0. Such a value has no text of its
-/// own: [`Self::as_str`] is empty and [`Self::name_id`] returns the `NameID`.
-///
-/// # Examples
-///
-/// ```
-/// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, NameId};
-///
-/// let stored = "https://idp.example.com!https://sp.example.com!6f1ed002ab5595859014ebf0951522d9";
-/// let targeted_id = NameId::persistent(stored)?;
-/// let eptid = Attribute::new(
-///     "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
-///     [AttributeValue::from(targeted_id.clone())],
-/// )
-/// .with_name_format(AttributeNameFormat::Uri);
-///
-/// assert_eq!(eptid.values()[0].name_id(), Some(&targeted_id));
-/// assert_eq!(eptid.values()[0].as_str(), "");
-/// # Ok::<(), saml_rs::SamlError>(())
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttributeValue {
-    text: String,
-    name_id: Option<NameId>,
-}
-
-impl AttributeValue {
-    /// Wrap a text attribute value.
-    pub fn new(value: impl Into<String>) -> Self {
-        Self {
-            text: value.into(),
-            name_id: None,
-        }
-    }
-
-    pub(crate) fn received(text: String, name_id: Option<NameId>) -> Self {
-        Self { text, name_id }
-    }
-
-    /// Borrow the direct text of the value. A value that holds a
-    /// `<saml:NameID>` has only XML whitespace or nothing here; read it with
-    /// [`Self::name_id`].
-    pub fn as_str(&self) -> &str {
-        &self.text
-    }
-
-    /// The `<saml:NameID>` that is the value's content, or `None` for a text
-    /// value. Compare the whole [`NameId`], `Format` and qualifiers included,
-    /// to identify the principal.
-    pub fn name_id(&self) -> Option<&NameId> {
-        self.name_id.as_ref()
-    }
-}
-
-impl From<NameId> for AttributeValue {
-    fn from(name_id: NameId) -> Self {
-        Self {
-            text: String::new(),
-            name_id: Some(name_id),
-        }
-    }
-}
+use crate::xml::protocol_element::SamlElement;
 
 /// Classification of a SAML attribute name: the `NameFormat` of an
 /// `<Attribute>`.
@@ -147,7 +83,9 @@ impl Attribute {
     /// its name as [`AttributeNameFormat::Unspecified`].
     ///
     /// The values are kept in order. An attribute without values writes no
-    /// `AttributeValue`.
+    /// `AttributeValue`. The identity provider writes [`AttributeValue::Text`]
+    /// and [`AttributeValue::NameId`] values, and the metadata generators
+    /// write only [`AttributeValue::Text`] values.
     pub fn new(name: impl Into<String>, values: impl IntoIterator<Item = AttributeValue>) -> Self {
         Self {
             name: name.into(),
@@ -208,10 +146,6 @@ impl Attribute {
         }
     }
 
-    pub(super) fn extend_values(&mut self, values: impl IntoIterator<Item = AttributeValue>) {
-        self.values.extend(values);
-    }
-
     /// Attribute name.
     pub fn name(&self) -> &str {
         &self.name
@@ -257,18 +191,24 @@ impl Attribute {
             )));
         }
         for value in &self.values {
-            match &value.name_id {
-                None if !value.text.is_empty() && is_blank(&value.text) => {
+            match value {
+                AttributeValue::Text(text) if !text.is_empty() && is_blank(text) => {
                     return Err(SamlError::Invalid(format!(
                         "attribute `{}` value must be empty or contain a non-whitespace character",
                         self.name
                     )));
                 }
-                None => {}
-                Some(name_id) => {
+                AttributeValue::Text(_) => {}
+                AttributeValue::NameId(name_id) => {
                     let format = name_id.format().map(NameIdFormat::as_uri);
                     validate_name_id_format(format)?;
                     validate_issued_name_id(format, name_id.value(), name_id.into())?;
+                }
+                AttributeValue::Null | AttributeValue::Structured(_) => {
+                    return Err(SamlError::Invalid(format!(
+                        "attribute `{}` has a value that is not text or a NameID, and only those values are written",
+                        self.name
+                    )));
                 }
             }
         }
@@ -299,6 +239,20 @@ impl Attribute {
             | None => Ok(()),
         }
     }
+
+    pub(crate) fn text_values(&self) -> Result<Vec<&str>, SamlError> {
+        self.values
+            .iter()
+            .map(|value| {
+                value.as_str().ok_or_else(|| {
+                    SamlError::Invalid(format!(
+                        "attribute `{}` has a value that is not text, and only text values are written",
+                        self.name
+                    ))
+                })
+            })
+            .collect()
+    }
 }
 
 fn is_blank(value: &str) -> bool {
@@ -317,8 +271,9 @@ fn is_blank(value: &str) -> bool {
 ///     Attribute::new("groups", [AttributeValue::new("staff"), AttributeValue::new("admins")]),
 /// ]);
 ///
-/// assert_eq!(attributes.first_value("mail"), Some("alice@example.com"));
-/// assert_eq!(attributes.first_value("groups"), Some("staff"));
+/// let text = |name| attributes.first_value(name).and_then(AttributeValue::as_str);
+/// assert_eq!(text("mail"), Some("alice@example.com"));
+/// assert_eq!(text("groups"), Some("staff"));
 ///
 /// let mut names = Vec::new();
 /// for attribute in &attributes {
@@ -422,7 +377,10 @@ impl Attributes {
     ///
     /// let labelled = attributes.get_by_friendly_name("mail");
     /// assert_eq!(labelled.map(Attribute::name), Some("urn:oid:0.9.2342.19200300.100.1.3"));
-    /// assert_eq!(attributes.first_value("mail"), Some("shared@example.com"));
+    /// assert_eq!(
+    ///     attributes.first_value("mail"),
+    ///     Some(&AttributeValue::new("shared@example.com"))
+    /// );
     /// ```
     pub fn get_by_friendly_name(&self, friendly_name: &str) -> Option<&Attribute> {
         self.0
@@ -434,9 +392,66 @@ impl Attributes {
     ///
     /// `None` when no attribute has `name` or that attribute has no value.
     /// The other values are ignored; read [`Attribute::values`] for an
-    /// attribute that can have several.
-    pub fn first_value(&self, name: &str) -> Option<&str> {
-        self.get(name)?.values().first().map(AttributeValue::as_str)
+    /// attribute that can have several. [`AttributeValue::as_str`] gives the
+    /// text of a text value.
+    pub fn first_value(&self, name: &str) -> Option<&AttributeValue> {
+        self.get(name)?.values().first()
+    }
+
+    pub(crate) fn received(assertion: &SamlElement, xml: &str) -> Result<Self, SamlError> {
+        let mut attributes: Vec<Attribute> = Vec::new();
+        let mut positions: HashMap<(&str, String), usize> = HashMap::new();
+        let elements: Vec<&SamlElement> = assertion
+            .children
+            .iter()
+            .filter(|child| child.is(namespace::ASSERTION, "AttributeStatement"))
+            .flat_map(|statement| &statement.children)
+            .collect();
+        let mut structured = StructuredValues::read(
+            xml,
+            elements
+                .iter()
+                .filter(|element| element.is(namespace::ASSERTION, "Attribute"))
+                .flat_map(|attribute| attribute_values(attribute)),
+        )?;
+        for element in elements {
+            if element.is(namespace::ASSERTION, "EncryptedAttribute") {
+                return Err(SamlError::Unsupported(
+                    "the assertion carries an EncryptedAttribute that was not decrypted".into(),
+                ));
+            }
+            if !element.is(namespace::ASSERTION, "Attribute") {
+                continue;
+            }
+            let name = element.attr("Name").ok_or_else(|| {
+                SamlError::ProtocolProfile(
+                    "Attribute is missing required unqualified attribute Name".into(),
+                )
+            })?;
+            let name_format = element.attr("NameFormat").map(collapse_whitespace);
+            let values = attribute_values(element)
+                .map(|value| AttributeValue::received(value, &mut structured))
+                .collect::<Result<Vec<_>, _>>()?;
+            let identity = (
+                name,
+                name_format
+                    .clone()
+                    .unwrap_or_else(|| attribute_name_format::UNSPECIFIED.to_string()),
+            );
+            match positions.get(&identity) {
+                Some(&position) => attributes[position].values.extend(values),
+                None => {
+                    positions.insert(identity, attributes.len());
+                    attributes.push(Attribute::received(
+                        name,
+                        name_format.as_deref(),
+                        element.attr("FriendlyName"),
+                        values,
+                    ));
+                }
+            }
+        }
+        Ok(Self::new(attributes))
     }
 }
 

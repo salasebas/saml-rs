@@ -35,7 +35,7 @@ impl SamlElement {
     }
 
     pub(crate) fn is(&self, namespace: &str, local_name: &str) -> bool {
-        self.namespace == namespace && self.local_name == local_name
+        *self.namespace == *namespace && self.local_name == local_name
     }
 
     pub(crate) fn required_issue_instant(&self) -> Result<SamlInstant, SamlError> {

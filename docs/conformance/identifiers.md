@@ -49,17 +49,22 @@ Metadata carries the `subject-id:req` requirement and the scope declarations
 of Subject Identifier §3.5, as the
 [metadata extensions](metadata-and-replay.md#metadata-extensions) show.
 
-### Attribute values that the identity provider writes
+<a id="attribute-values-that-the-identity-provider-writes"></a>
 
-`AttributeValue::new` takes a string, which the identity provider writes as
-escaped text. `AttributeValue::from` takes a `NameId`, which it writes as a
-`NameID` element.
+### Attribute values
 
-| Feature | Section | Identity provider |
-| --- | --- | --- |
-| A value of another simple datatype, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported |
-| Structured content defined in an extension schema | Core §2.7.3.1.1 | Not supported |
-| A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Not supported |
+The identity provider writes an `AttributeValue::Text` value as escaped text
+with the `xs:string` type, and an `AttributeValue::NameId` value, which
+`AttributeValue::from` makes from a `NameId`, as a `NameID` element. The
+service provider reads each received `AttributeValue` as one
+`AttributeValue` variant: text, a null value, a `NameID`, or other structured
+content with its XML.
+
+| Feature | Section | Identity provider | Service provider |
+| --- | --- | --- | --- |
+| A value of another simple datatype, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported | [Partial](#received-simple-datatypes) |
+| Structured content defined in an extension schema | Core §2.7.3.1.1 | Not supported | Supported |
+| A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Not supported | Supported |
 
 ### Name identifiers
 
@@ -98,6 +103,15 @@ states.
 
 ## Partial support
 
+### Received simple datatypes
+
+- **Supported:** the service provider reads a value of any declared simple
+  type as `AttributeValue::Text`, with its text as received.
+- **Not supported:** it reports no declared `xsi:type` and reads no value by
+  its type. A type whose values depend on namespace bindings, such as
+  `xs:QName`, reads without them, so `p:member` reads alike whatever `p` is
+  bound to.
+
 ### Service provider requests
 
 - **Supported:** a service provider `LogoutRequest` or `ManageNameIDRequest`
@@ -133,18 +147,23 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
 | Write no `AttributeStatement` in an error `Response` | Mandatory | Profiles §4.1.4.2 | Always |
 
+<a id="service-provider-attribute-values"></a>
+
 ### Service provider: `SsoSession::attributes`
 
-Code: `src/model/extract.rs`, `src/model/attributes.rs`
+Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Reject an accepted `<Attribute>` without an unqualified `Name` | Recommended | `AttributeType`, Profiles §4.1.4.3, E26 | Always |
+| Reject an `AttributeValue` whose `xsi:nil` is not an `xs:boolean`, or is true on an element with text or child elements | Recommended | Core §2.7.3.1.1, XML Schema Part 1 §3.3.4, Profiles §4.1.4.3, E26 | Always |
+| Read an `AttributeValue` whose `xsi:nil` is `true` or `1` as `AttributeValue::Null`, and an empty one without it as the empty string | Mandatory | Core §2.7.3.1.1, XML Schema Part 1 §2.6.2 | Always |
+| Read an `AttributeValue` that has child elements as element content, never as its text | Mandatory | Core §2.7.3.1.1, `AttributeValue` of type `anyType` | Always |
 | Read a received `NameFormat` with XML Schema whitespace collapse, and the `Name` as sent | Mandatory | `AttributeType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
 | Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
 | Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
-| Read an `AttributeValue` whose content is a `NameID` as that `NameID` in `AttributeValue::name_id`. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
+| Read an `AttributeValue` whose content is a `NameID` as `AttributeValue::NameId`, which `AttributeValue::name_id` also returns. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
 
 <a id="subject-identifier-attributes"></a>
 <a id="identity-provider"></a>
@@ -294,16 +313,35 @@ Single Logout.
 
 ## Library policies
 
+### Identity provider: `SsoAssertion::attributes`
+
+Code: `src/model/attributes.rs`, `src/idp/login_response.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject an attribute with a value that is not `AttributeValue::Text` or `AttributeValue::NameId`, such as a null or structured value taken from an accepted `SsoSession` | The writer has only the `xs:string` text form and the `NameID` element, so such a value fails the response instead of reaching the service provider as an empty string. | Core §2.7.3.1.1 | Always |
+
+<a id="service-provider-attribute-value-policies"></a>
+
 ### Service provider: `SsoSession::attributes`
 
-Code: `src/model/extract.rs`, `src/model/attributes.rs`
+Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
+| Read a SAML `NameID` that is the only child of its `AttributeValue`, apart from XML whitespace, as `AttributeValue::NameId`, like the `NameID` of an assertion `Subject`. Report other element content as `AttributeValue::Structured` with its standalone XML | An `eduPersonTargetedID` value, and a structured value that the application never reads, keep the login working, and element content never reads like a text or null value. | Core §2.7.3.1.1 | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
-| Read a value as a `NameID` in `AttributeValue::name_id` only when the `NameID` is in the SAML assertion namespace, is the value's only element, and has no child element, and the value has no other text. Keep the value's direct text in `AttributeValue::as_str` either way | A `NameID` in another namespace is a different element. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp) reads the `NameID` child of a value, and its [string decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/StringAttributeDecoder.cpp) does not read the text of a value with child elements. Shibboleth SP also reads each `NameID` beside other elements or text. Here an `AttributeValue` holds one `NameID`, and the response is parsed again only when a value has no text of its own, so such a value keeps only its text. | Core §2.7.3.1.1, §2.2.3 | Always |
+
+[ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/onelogin/ruby-saml/response.rb#L170-L185),
+[simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/saml/AttributeValue.php#L97-L128),
+and [crewjam/saml 0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/schema.go#L1875-L1891)
+also read a null value apart from the empty string and read a `NameID` child
+of a value. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/StringAttributeDecoder.cpp#L100-L110)
+skips a string value with child elements, and its
+[`NameID` decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp#L120-L148)
+reads the `NameID` child.
 
 ### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
 
@@ -312,8 +350,8 @@ Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
-| Require exactly one value across matching attributes, in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
-| Read a received identifier by its text regardless of `xsi:type` | Subject Identifier §3.3.1 sets the `xsi:type` rule for the identity provider, and the identifier grammar is checked on the text. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L12-L18) reads both identifiers with its [scoped decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/ScopedAttributeDecoder.cpp#L115-L117), which also reads the text whatever its type. | Subject Identifier §3.3.1 | Always |
+| Require exactly one value across matching attributes, a text value in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
+| Read a received identifier by its text regardless of `xsi:type` | Subject Identifier §3.3.1 sets the `xsi:type` rule for the identity provider. The profile grammar, checked on the text, admits no character that a declared type such as `xs:token` reads differently, so a value labelled with that type still identifies the subject. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L12-L18) reads both identifiers with its [scoped decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/ScopedAttributeDecoder.cpp#L115-L117), which also reads the text whatever its type. | Subject Identifier §3.3.1 | Always |
 
 [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
 maps an attribute with an omitted or `unspecified` `NameFormat` that has no

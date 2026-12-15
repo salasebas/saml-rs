@@ -18,160 +18,6 @@ fn external_reference_detection() {
 }
 
 #[test]
-fn same_document_reference_target_parsing() -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(verified_target_from_uri("")?, VerifiedTarget::WholeDocument);
-    assert_eq!(
-        verified_target_from_uri("#_assertion123")?,
-        VerifiedTarget::Id("_assertion123".to_string())
-    );
-    assert_eq!(
-        verified_target_from_uri("#xpointer(/)")?,
-        VerifiedTarget::WholeDocument
-    );
-    assert_eq!(
-        verified_target_from_uri("#xpointer(id('_assertion123'))")?,
-        VerifiedTarget::Id("_assertion123".to_string())
-    );
-    Ok(())
-}
-
-#[test]
-fn unsupported_reference_target_parsing_fails() {
-    assert!(matches!(
-        verified_target_from_uri("#"),
-        Err(SamlError::ReferenceResolution {
-            reason: ReferenceResolutionReason::UnsupportedReferenceUri
-        })
-    ));
-    assert!(matches!(
-        verified_target_from_uri("#xpointer(//saml:Assertion)"),
-        Err(SamlError::ReferenceResolution {
-            reason: ReferenceResolutionReason::UnsupportedReferenceUri
-        })
-    ));
-}
-
-fn preflight_signature(
-    canonicalization: &str,
-    signature: &str,
-    digest: &str,
-    transform: &str,
-    references: usize,
-    uri: &str,
-) -> Result<(), SamlError> {
-    let reference = format!(
-        "<ds:Reference URI=\"{uri}\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{transform}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>",
-        enveloped = transform_algorithm::ENVELOPED_SIGNATURE,
-    );
-    let xml = format!(
-        "<samlp:Response xmlns:samlp=\"{protocol}\" xmlns:ds=\"{dsig}\" ID=\"_response\"><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{canonicalization}\"/><ds:SignatureMethod Algorithm=\"{signature}\"/>{references}</ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature></samlp:Response>",
-        protocol = namespace::PROTOCOL,
-        dsig = namespace::DSIG,
-        references = reference.repeat(references),
-    );
-    let document = parse_document(&xml)?;
-    let root = document
-        .document_element()
-        .ok_or_else(|| SamlError::xml("profile fixture is missing a document element"))?;
-    let signature = document
-        .first_child_element_by_name_ns(root, bergshamra_ns::DSIG, bergshamra_ns::node::SIGNATURE)
-        .ok_or(SamlError::SignedReferenceMismatch)?;
-    enforce_strict_profile_on_verified_signature(&document, signature)
-}
-
-#[test]
-fn strict_saml_signature_preflight_accepts_only_the_initial_profile() {
-    for (signature, digest) in [
-        (RSA_SHA256, crate::constants::digest_algorithm::SHA256),
-        (RSA_SHA384, crate::constants::digest_algorithm::SHA384),
-        (RSA_SHA512, crate::constants::digest_algorithm::SHA512),
-    ] {
-        assert!(preflight_signature(
-            transform_algorithm::EXC_C14N,
-            signature,
-            digest,
-            transform_algorithm::EXC_C14N,
-            1,
-            "#_response",
-        )
-        .is_ok());
-    }
-}
-
-#[test]
-fn strict_saml_signature_preflight_rejects_ambiguous_references_and_algorithms() {
-    let accepted = (
-        transform_algorithm::EXC_C14N,
-        RSA_SHA256,
-        crate::constants::digest_algorithm::SHA256,
-        transform_algorithm::EXC_C14N,
-    );
-    for references in [0, 2] {
-        assert!(
-            matches!(
-                preflight_signature(
-                    accepted.0,
-                    accepted.1,
-                    accepted.2,
-                    accepted.3,
-                    references,
-                    "#_response",
-                ),
-                Err(SamlError::SignedReferenceMismatch)
-            ),
-            "{references} references"
-        );
-    }
-    for uri in ["", "#xpointer(id('_response'))"] {
-        assert!(
-            matches!(
-                preflight_signature(accepted.0, accepted.1, accepted.2, accepted.3, 1, uri),
-                Err(SamlError::ReferenceResolution {
-                    reason: ReferenceResolutionReason::UnsupportedReferenceUri
-                })
-            ),
-            "{uri:?}"
-        );
-    }
-    for rejected in [
-        preflight_signature(
-            "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
-            accepted.1,
-            accepted.2,
-            accepted.3,
-            1,
-            "#_response",
-        ),
-        preflight_signature(
-            accepted.0,
-            "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
-            accepted.2,
-            accepted.3,
-            1,
-            "#_response",
-        ),
-        preflight_signature(
-            accepted.0,
-            accepted.1,
-            "http://www.w3.org/2000/09/xmldsig#sha1",
-            accepted.3,
-            1,
-            "#_response",
-        ),
-        preflight_signature(
-            accepted.0,
-            accepted.1,
-            accepted.2,
-            "http://www.w3.org/TR/1999/REC-xslt-19991116",
-            1,
-            "#_response",
-        ),
-    ] {
-        assert!(matches!(rejected, Err(SamlError::AlgorithmUnsupported)));
-    }
-}
-
-#[test]
 fn advice_assertion_is_not_a_wrapping_shape() -> Result<(), Box<dyn std::error::Error>> {
     let document = dom::parse_document(&format!(
         "<samlp:Response xmlns:samlp=\"{protocol}\" xmlns:saml=\"{assertion}\"><saml:Assertion ID=\"_outer\"><saml:Advice><saml:Assertion ID=\"_advice\"/></saml:Advice></saml:Assertion></samlp:Response>",
@@ -231,11 +77,9 @@ fn duplicate_saml_id_ignores_empty_values() -> Result<(), Box<dyn std::error::Er
 }
 
 const RESPONSE_SIGNED: &str = include_str!("../../../tests/fixtures/misc/response_signed.xml");
-const SIGNED_REQUEST: &str = include_str!("../../../tests/fixtures/misc/signed_request_sha256.xml");
 const ATTACK: &str = include_str!("../../../tests/fixtures/misc/attack_response_signed.xml");
-const FALSE_SIGNED: &str =
-    include_str!("../../../tests/fixtures/misc/false_signed_request_sha256.xml");
 const RESPONSE: &str = include_str!("../../../tests/fixtures/misc/response.xml");
+const REQUEST: &str = include_str!("../../../tests/fixtures/misc/request.xml");
 const SP_PRIVKEY: &str =
     include_str!("../../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
 const IDP_CERT: &str = include_str!("../../../tests/fixtures/key/idp/cert.cer");
@@ -266,19 +110,44 @@ fn signed_response_with_foreign_extension_certificate() -> Result<String, Box<dy
 }
 
 fn response_with_first_invalid_signature() -> Result<String, Box<dyn std::error::Error>> {
-    let cert = normalize_cert_string(IDP_CERT);
+    let cert = normalize_cert_string(SP_SIGNING_CERT);
     let invalid_signature = format!(
-        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc_c14n}\"/><ds:SignatureMethod Algorithm=\"{sig_alg}\"/><ds:Reference URI=\"#_d71a3a8e9fcc45c9e9d248ef7049393fc8f04e5f75\"><ds:Transforms><ds:Transform Algorithm=\"{exc_c14n}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>invalid</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc_c14n}\"/><ds:SignatureMethod Algorithm=\"{sig_alg}\"/><ds:Reference URI=\"#_8e8dc5f69a98cc4c1ff3427e5ce34606fd672f91e6\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{exc_c14n}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>invalid</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
         dsig = namespace::DSIG,
         exc_c14n = transform_algorithm::EXC_C14N,
+        enveloped = transform_algorithm::ENVELOPED_SIGNATURE,
         sig_alg = RSA_SHA256,
         digest = digest_algorithm::SHA256,
     );
-    Ok(RESPONSE_SIGNED.replacen(
+    let key = read_private_key(SP_PRIVKEY, None)?;
+    let assertion_signed = sign_saml_xml(
+        RESPONSE,
+        false,
+        &key,
+        SP_SIGNING_CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )?;
+    Ok(assertion_signed.replacen(
         "<samlp:Status>",
         &format!("{invalid_signature}<samlp:Status>"),
         1,
     ))
+}
+
+fn tampered_signed_request() -> Result<String, Box<dyn std::error::Error>> {
+    let key = read_private_key(SP_PRIVKEY, None)?;
+    let signed = sign_saml_xml(REQUEST, true, &key, SP_SIGNING_CERT, RSA_SHA256, &[], None)?;
+    let tampered = signed.replacen(
+        "https://sp.example.org/sp/sso",
+        "https://evil.example.com/sso",
+        1,
+    );
+    if tampered == signed {
+        return Err("the signed request has no AssertionConsumerServiceURL".into());
+    }
+    Ok(tampered)
 }
 
 fn signature_over_top_level_issuer(
@@ -424,8 +293,8 @@ fn response_signed_over_assertion_with_foreign_xpath() -> Result<String, Box<dyn
         cert = normalize_cert_string(SP_SIGNING_CERT),
     );
     let template = RESPONSE.replacen(
-        "</saml:Issuer><samlp:Status>",
-        &format!("</saml:Issuer>{signature}<samlp:Status>"),
+        "</saml:Issuer><saml:Subject>",
+        &format!("</saml:Issuer>{signature}<saml:Subject>"),
         1,
     );
     sign_template(&template)
@@ -450,17 +319,18 @@ fn response_signed_over_assertion_with(
         cert = normalize_cert_string(SP_SIGNING_CERT),
     );
     let template = RESPONSE.replacen(
-        "</saml:Issuer><samlp:Status>",
-        &format!("</saml:Issuer>{signature}<samlp:Status>"),
+        "</saml:Issuer><saml:Subject>",
+        &format!("</saml:Issuer>{signature}<saml:Subject>"),
         1,
     );
     sign_template(&template)
 }
 
-fn response_with_issuer_only_signature(
+fn with_issuer_only_signature(
+    message: &str,
     canonicalization: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let response = RESPONSE.replacen(
+    let response = message.replacen(
         "<saml:Issuer>",
         "<saml:Issuer ID=\"_signed_response_issuer\">",
         1,
@@ -539,6 +409,7 @@ fn detailed_verification_ignores_foreign_extension_certificate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = signed_response_with_foreign_extension_certificate()?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -562,7 +433,7 @@ fn first_invalid_signature_prevents_later_valid_signature_from_authorizing_respo
 ) -> Result<(), Box<dyn std::error::Error>> {
     let result = verify_signature(
         &response_with_first_invalid_signature()?,
-        &[IDP_CERT.to_string()],
+        &[SP_SIGNING_CERT.to_string()],
     );
     assert_signature_failure(&result, SignatureVerificationReason::ReferenceDigest);
     Ok(())
@@ -600,8 +471,9 @@ fn assert_xml_signature_failure(result: &Result<SignatureVerification, SamlError
 fn detailed_verification_rejects_invalid_first_signature_before_later_assertion_coverage(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &response_with_first_invalid_signature()?,
-        &[IDP_CERT.to_string()],
+        &[SP_SIGNING_CERT.to_string()],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -622,6 +494,7 @@ fn detailed_verification_rejects_an_untrusted_response_signature(
     let untrusted = remove_signature_key_info(&untrusted)?;
     let signed = assertion_signed_response_with_extra_signature(&untrusted)?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -643,6 +516,7 @@ fn detailed_verification_excludes_valid_unrelated_signature_evidence(
     )?)?;
     let signed = assertion_signed_response_with_extra_signature(&unrelated)?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -663,13 +537,14 @@ fn detailed_verification_excludes_valid_unrelated_signature_evidence(
 fn invalid_extra_response_signature_is_rejected_under_every_profile(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let extra = format!(
-        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-c14n-20010315\"/><ds:SignatureMethod Algorithm=\"{RSA_SHA256}\"/><ds:Reference URI=\"#_response\"><ds:DigestMethod Algorithm=\"{sha256}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature>",
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-c14n-20010315\"/><ds:SignatureMethod Algorithm=\"{RSA_SHA256}\"/><ds:Reference URI=\"#_response\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{sha256}\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature>",
         dsig = namespace::DSIG,
         sha256 = digest_algorithm::SHA256,
     );
     let signed = assertion_signed_response_with_extra_signature(&extra)?;
     let verify_under = |profile| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             &signed,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -693,6 +568,7 @@ fn strict_profile_rejects_verified_covering_signature_with_two_references(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = signature_over_response_and_assertion()?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -705,30 +581,27 @@ fn strict_profile_rejects_verified_covering_signature_with_two_references(
 }
 
 #[test]
-fn strict_profile_rejects_foreign_xpath_transform_on_verified_assertion_signature(
+fn every_profile_rejects_a_foreign_xpath_transform_on_a_verified_assertion_signature(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed = response_signed_over_assertion_with_foreign_xpath()?;
-    let compatible = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
+    for profile in [
         XmlSignatureProfile::AllowWeakAlgorithms,
-    )?;
-    let [signature] = verified(&compatible)?.signatures() else {
-        return Err("expected the assertion-covering signature".into());
-    };
-    assert!(verified(&compatible)?.assertion_directly_covered());
-    assert!(signature.assertion_directly_covered());
-
-    let strict = verify_signatures_detailed_with_profile(
-        &signed,
-        &[SP_SIGNING_CERT.to_string()],
-        None,
-        XmlLimits::default(),
+        XmlSignatureProfile::ExcludeWeakAlgorithms,
         XmlSignatureProfile::StrictRsaSha2,
-    );
-    assert!(matches!(strict, Err(SamlError::AlgorithmUnsupported)));
+    ] {
+        let result = verify_signatures_detailed_with_profile(
+            &mut 0,
+            &signed,
+            &[SP_SIGNING_CERT.to_string()],
+            None,
+            XmlLimits::default(),
+            profile,
+        );
+        assert!(
+            matches!(result, Err(SamlError::AlgorithmUnsupported)),
+            "{profile:?}: {result:?}"
+        );
+    }
     Ok(())
 }
 
@@ -745,6 +618,7 @@ fn excluding_weak_algorithms_rejects_md5_and_ripemd160_but_keeps_sha1(
 
     let verify_under = |signed: &str, profile| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             signed,
             &[SP_SIGNING_CERT.to_string()],
             None,
@@ -783,8 +657,9 @@ fn excluding_weak_algorithms_rejects_md5_and_ripemd160_but_keeps_sha1(
 fn strict_profile_ignores_verified_signature_that_does_not_authenticate_the_response(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let signed =
-        response_with_issuer_only_signature("http://www.w3.org/TR/2001/REC-xml-c14n-20010315")?;
+        with_issuer_only_signature(RESPONSE, "http://www.w3.org/TR/2001/REC-xml-c14n-20010315")?;
     let result = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &[SP_SIGNING_CERT.to_string()],
         None,
@@ -806,7 +681,8 @@ fn signed_cid_reference_is_rejected_before_content_extraction(
 
 #[test]
 fn rejects_signed_request_without_root_coverage() -> Result<(), Box<dyn std::error::Error>> {
-    match verify_signature(SIGNED_REQUEST, &[SP_CERT.to_string()]) {
+    let signed = with_issuer_only_signature(REQUEST, transform_algorithm::EXC_C14N)?;
+    match verify_signature(&signed, &[SP_SIGNING_CERT.to_string()]) {
         Err(SamlError::SignedReferenceMismatch) => Ok(()),
         other => Err(format!("expected uncovered AuthnRequest rejection, got {other:?}").into()),
     }
@@ -814,7 +690,7 @@ fn rejects_signed_request_without_root_coverage() -> Result<(), Box<dyn std::err
 
 #[test]
 fn rejects_tampered_signature() -> Result<(), Box<dyn std::error::Error>> {
-    let result = verify_signature(FALSE_SIGNED, &[SP_CERT.to_string()]);
+    let result = verify_signature(&tampered_signed_request()?, &[SP_SIGNING_CERT.to_string()]);
     assert_signature_failure(&result, SignatureVerificationReason::ReferenceDigest);
     Ok(())
 }
@@ -822,10 +698,11 @@ fn rejects_tampered_signature() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn rolling_cert_unloadable_peer_keeps_invalid_verdict() -> Result<(), Box<dyn std::error::Error>> {
     let garbage = "not a certificate".to_string();
-    let signer = SP_CERT.to_string();
+    let signer = SP_SIGNING_CERT.to_string();
+    let tampered = tampered_signed_request()?;
     for certs in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
         assert_signature_failure(
-            &verify_signature(FALSE_SIGNED, &certs),
+            &verify_signature(&tampered, &certs),
             SignatureVerificationReason::ReferenceDigest,
         );
     }
@@ -836,10 +713,12 @@ fn rolling_cert_unloadable_peer_keeps_invalid_verdict() -> Result<(), Box<dyn st
 fn detailed_rolling_cert_unloadable_peer_keeps_invalid_verdict(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let garbage = "not a certificate".to_string();
-    let signer = SP_CERT.to_string();
+    let signer = SP_SIGNING_CERT.to_string();
+    let tampered = tampered_signed_request()?;
     for certs in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {
         let result = verify_signatures_detailed_with_profile(
-            FALSE_SIGNED,
+            &mut 0,
+            &tampered,
             &certs,
             None,
             XmlLimits::default(),
@@ -891,6 +770,7 @@ fn rolling_cert_key_info_naming_another_trusted_cert_still_verifies(
     for certs in [vec![signer.clone(), named.clone()], vec![named, signer]] {
         assert!(verify_signature(&signed, &certs)?.0);
         let detailed = verify_signatures_detailed_with_profile(
+            &mut 0,
             &signed,
             &certs,
             None,
@@ -913,6 +793,7 @@ fn rolling_cert_rejects_signer_outside_the_trusted_keys() -> Result<(), Box<dyn 
         SignatureVerificationReason::XmlSignature,
     );
     let detailed = verify_signatures_detailed_with_profile(
+        &mut 0,
         &signed,
         &certs,
         None,
@@ -935,6 +816,7 @@ fn rolling_certs_and_hmac_secret_verify_only_with_their_own_key(
     let certs = [SP_SIGNING_CERT.to_string(), IDP_CERT.to_string()];
     let verify = |signed: &str| {
         verify_signatures_detailed_with_profile(
+            &mut 0,
             signed,
             &certs,
             Some(&secret),
@@ -989,4 +871,156 @@ fn no_signature_returns_false() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 mod coverage;
+
+const RESPONSE_ASSERTION_ID: &str = "_d71a3a8e9fcc45c9e9d248ef7049393fc8f04e5f75";
+
+const RESPONSE_ID: &str = "_8e8dc5f69a98cc4c1ff3427e5ce34606fd672f91e6";
+
+#[derive(Debug, Clone, Copy)]
+enum IdSigned {
+    Response,
+    Assertion,
+}
+
+impl IdSigned {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Response => RESPONSE_ID,
+            Self::Assertion => RESPONSE_ASSERTION_ID,
+        }
+    }
+
+    /// The end of the `Issuer` that the signature follows in this element.
+    fn issuer_end(self) -> &'static str {
+        match self {
+            Self::Response => "https://idp.example.com/metadata</saml:Issuer><samlp:Status>",
+            Self::Assertion => "https://idp.example.com/metadata</saml:Issuer><saml:Subject>",
+        }
+    }
+}
+
+fn signed_by_reference(
+    signed: IdSigned,
+    id_attributes: &str,
+    reference_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let response = RESPONSE.replacen(&format!(r#"ID="{}""#, signed.id()), id_attributes, 1);
+    let signature = format!(
+        "<ds:Signature xmlns:ds=\"{dsig}\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"{exc}\"/><ds:SignatureMethod Algorithm=\"{algorithm}\"/><ds:Reference URI=\"#{reference_id}\"><ds:Transforms><ds:Transform Algorithm=\"{enveloped}\"/><ds:Transform Algorithm=\"{exc}\"/></ds:Transforms><ds:DigestMethod Algorithm=\"{digest}\"/><ds:DigestValue></ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue></ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
+        dsig = namespace::DSIG,
+        exc = transform_algorithm::EXC_C14N,
+        algorithm = RSA_SHA256,
+        enveloped = transform_algorithm::ENVELOPED_SIGNATURE,
+        digest = digest_algorithm::SHA256,
+        cert = normalize_cert_string(SP_SIGNING_CERT),
+    );
+    let issuer_end = signed.issuer_end();
+    if response.matches(issuer_end).count() != 1 {
+        return Err(format!("expected one {signed:?} Issuer").into());
+    }
+    let (issuer, next) = issuer_end
+        .split_once("</saml:Issuer>")
+        .ok_or("issuer end without Issuer")?;
+    sign_template(&response.replacen(
+        issuer_end,
+        &format!("{issuer}</saml:Issuer>{signature}{next}"),
+        1,
+    ))
+}
+
+#[test]
+fn a_qualified_id_attribute_does_not_identify_the_signed_element(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let verify = |xml: &str| {
+        verify_signatures_detailed_with_profile(
+            &mut 0,
+            xml,
+            &[SP_SIGNING_CERT.to_string()],
+            None,
+            XmlLimits::default(),
+            XmlSignatureProfile::AllowWeakAlgorithms,
+        )
+    };
+    let evidence = |xml: &str| {
+        verify_present_signatures(
+            &mut 0,
+            xml,
+            &[SP_SIGNING_CERT.to_string()],
+            None,
+            XmlLimits::default(),
+            XmlSignatureProfile::AllowWeakAlgorithms,
+        )
+    };
+
+    for signed in [IdSigned::Response, IdSigned::Assertion] {
+        let id = signed.id();
+        let qualified_first = format!(r#"xmlns:x="urn:example:x" x:ID="_q" ID="{id}""#);
+        let unqualified_first = format!(r#"ID="{id}" xmlns:x="urn:example:x" x:ID="_q""#);
+
+        let signed_through_qualified_id = signed_by_reference(signed, &qualified_first, "_q")?;
+        assert!(
+            matches!(
+                verify(&signed_through_qualified_id),
+                Err(SamlError::SignedReferenceMismatch)
+            ),
+            "{signed:?}: {:?}",
+            verify(&signed_through_qualified_id)
+        );
+        let reported = evidence(&signed_through_qualified_id)?;
+        assert!(reported.is_empty(), "{signed:?}: {reported:?}");
+
+        let signed_through_id = signed_by_reference(signed, &unqualified_first, id)?;
+        for xml in [
+            signed_through_id.clone(),
+            format!("\u{feff}{signed_through_id}"),
+        ] {
+            let verification = verify(&xml)?;
+            let covered = verified(&verification)?;
+            match signed {
+                IdSigned::Response => assert!(covered.response_covered()),
+                IdSigned::Assertion => assert!(covered.assertion_directly_covered()),
+            }
+        }
+
+        for (case, xml) in [
+            (
+                "signed through x:ID, then ID written first",
+                signed_through_qualified_id.replacen(&qualified_first, &unqualified_first, 1),
+            ),
+            (
+                "signed through ID, then x:ID written first",
+                signed_through_id.replacen(&unqualified_first, &qualified_first, 1),
+            ),
+        ] {
+            let result = verify(&xml);
+            assert!(
+                matches!(
+                    result,
+                    Err(SamlError::SignatureVerification {
+                        reason: SignatureVerificationReason::XmlSignature
+                    })
+                ),
+                "{signed:?} {case}: {result:?}"
+            );
+            let reported = evidence(&xml);
+            assert!(
+                !matches!(&reported, Ok(reported) if !reported.is_empty()),
+                "{signed:?} {case}: {reported:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_saml_id_reads_qualified_id_attributes() -> Result<(), Box<dyn std::error::Error>> {
+    let doc = dom::parse_document(
+        r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:x="urn:example:x"><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" x:ID="_same" ID="_unsigned"/><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_same"/></samlp:Response>"#,
+        crate::XmlLimits::default(),
+    )?;
+    assert_eq!(duplicate_saml_id(saml_ids(&doc.root)), Some("_same"));
+    Ok(())
+}
+
+mod shape;
 mod unverifiable;

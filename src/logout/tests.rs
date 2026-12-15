@@ -1,7 +1,5 @@
 use super::*;
-use crate::binding::{
-    decode_base64, deflate_raw_decode, encode_base64, MAX_DEFLATE_RAW_DECODE_BYTES,
-};
+use crate::binding::{decode_base64, deflate_raw_decode, MAX_DEFLATE_RAW_DECODE_BYTES};
 
 use crate::constants::Binding;
 use crate::entity::{BindingContext, EntitySetting};
@@ -10,10 +8,13 @@ use crate::flow::HttpRequest;
 use crate::idp;
 use crate::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use crate::model::ClockSkew;
+use crate::model::{LogoutRequest, LogoutResponse};
 use crate::sp;
 use crate::tests::engine::{
     create_logout_request, create_logout_response, parse_logout_response, with_peer, LogoutUser,
 };
+use crate::xml::XmlLimits;
+use crate::Inbound;
 use std::time::{Duration, SystemTime};
 use url::Url;
 
@@ -63,7 +64,9 @@ fn assert_protocol_profile_error(
     }
 }
 
-fn logout_response_request(issue_instant_attribute: &str) -> HttpRequest {
+fn attested_soap_logout_response(
+    issue_instant_attribute: &str,
+) -> Result<(LogoutReceipt, HttpRequest), SamlError> {
     let xml = format!(
         r#"<samlp:LogoutResponse
     xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
@@ -76,20 +79,25 @@ fn logout_response_request(issue_instant_attribute: &str) -> HttpRequest {
   </samlp:Status>
 </samlp:LogoutResponse>"#
     );
-    HttpRequest::post(vec![("SAMLResponse".into(), encode_base64(xml.as_bytes()))])
+    Inbound::<LogoutResponse>::soap(
+        crate::SoapResponse::try_new(&xml)?.envelope(),
+        crate::SoapChannel::mutually_authenticated_confidential(),
+    )
+    .into_logout_receipt(XmlLimits::default(), None)
 }
 
 fn parse_attested_soap_logout_response(
     issue_instant_attribute: &str,
 ) -> Result<crate::flow::FlowResult, SamlError> {
+    let (receipt, request) = attested_soap_logout_response(issue_instant_attribute)?;
     let receiver = sp()?;
     let sender = idp()?;
     with_peer(sender.metadata.as_metadata(), None, |peer| {
         parse_logout_response_at(
             &receiver.setting,
             peer,
-            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
-            &logout_response_request(issue_instant_attribute),
+            &receipt,
+            &request,
             "_req1",
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
@@ -97,11 +105,19 @@ fn parse_attested_soap_logout_response(
     .map(|parsed| parsed.flow)
 }
 
-fn logout_request_request(issue_instant: &str, not_on_or_after: Option<&str>) -> HttpRequest {
+fn attested_soap_logout_request(xml: &str) -> Result<(LogoutReceipt, HttpRequest), SamlError> {
+    Inbound::<LogoutRequest>::soap(
+        crate::SoapResponse::try_new(xml)?.envelope(),
+        crate::SoapChannel::mutually_authenticated_confidential(),
+    )
+    .into_logout_receipt(XmlLimits::default(), None)
+}
+
+fn logout_request_xml(issue_instant: &str, not_on_or_after: Option<&str>) -> String {
     let not_on_or_after = not_on_or_after
         .map(|value| format!(r#" NotOnOrAfter="{value}""#))
         .unwrap_or_default();
-    let xml = format!(
+    format!(
         r#"<samlp:LogoutRequest
     xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
     xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
@@ -110,8 +126,7 @@ fn logout_request_request(issue_instant: &str, not_on_or_after: Option<&str>) ->
   <saml:Issuer>https://sp.example.com/metadata</saml:Issuer>
   <saml:NameID>alice@example.com</saml:NameID>
 </samlp:LogoutRequest>"#
-    );
-    HttpRequest::post(vec![("SAMLRequest".into(), encode_base64(xml.as_bytes()))])
+    )
 }
 
 fn parse_attested_soap_logout_request_at(
@@ -122,12 +137,14 @@ fn parse_attested_soap_logout_request_at(
 ) -> Result<crate::flow::FlowResult, SamlError> {
     let receiver = idp()?;
     let sender = sp()?;
+    let (receipt, request) =
+        attested_soap_logout_request(&logout_request_xml(issue_instant, not_on_or_after))?;
     with_peer(sender.metadata.as_metadata(), None, |peer| {
         parse_logout_request_at(
             &receiver.setting,
             peer,
-            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
-            &logout_request_request(issue_instant, not_on_or_after),
+            &receipt,
+            &request,
             LogoutFlowValidation::typed(Some("https://idp/slo"), now, clock_skew),
         )
     })
@@ -219,13 +236,13 @@ fn raw_logout_request_parser_does_not_infer_actual_recipient(
         r#"Destination="https://idp/slo""#,
         r#"Destination="https://different.example/slo""#,
     );
-    let request = HttpRequest::post(vec![("SAMLRequest".into(), encode_base64(xml.as_bytes()))]);
+    let (receipt, request) = attested_soap_logout_request(&xml)?;
 
     let result = with_peer(sender.metadata.as_metadata(), None, |peer| {
         parse_logout_request_at(
             &receiver.setting,
             peer,
-            LogoutReceipt::soap(crate::SoapChannel::mutually_authenticated_confidential()),
+            &receipt,
             &request,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )

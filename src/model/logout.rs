@@ -207,9 +207,8 @@ pub enum LogoutRequestRefusalReason {
     /// `NotOnOrAfter` that is not a UTC `xs:dateTime`, not exactly one
     /// `BaseID`, `NameID`, or `EncryptedID`, a `SessionIndex` that is empty
     /// or has only XML whitespace, or, when this provider has a decryption
-    /// key, an `EncryptedID` that is malformed or that a configured key
-    /// decrypts to something other than one `NameID`, `BaseID`, or
-    /// `Assertion`. The status is `Requester`, and a response to a request
+    /// key, an `EncryptedID` that does not hold one `EncryptedData` followed
+    /// only by `EncryptedKey`. The status is `Requester`, and a response to a request
     /// without such an `ID` has no `InResponseTo`. Only a SOAP request without such an `ID` is refused
     /// this way: on a browser binding, `receive_slo` returns an error instead.
     /// A request that `receive_slo` rejects, as received, for a child or
@@ -357,8 +356,8 @@ impl LogoutRequest {
     /// The plaintext or decrypted `NameID`.
     ///
     /// Returns `None` for a `BaseID`, including a decrypted `BaseID`, when
-    /// the request's `EncryptedID` could not be decrypted, or when it carries
-    /// an `Assertion`. See
+    /// the request's `EncryptedID` could not be decrypted to a readable
+    /// `NameID`, or when it carries an `Assertion`. See
     /// [`crate::ServiceProvider::receive_slo`] for the receive contract.
     pub fn name_id(&self) -> Option<&NameId> {
         self.name_id.as_ref()
@@ -439,8 +438,8 @@ impl Received<LogoutRequest> {
     /// An omitted format is equivalent to `unspecified`. If the request
     /// carries indexes, at least one must match an index in the stored subject.
     /// A request with no indexes can match each session with the same issuer
-    /// and `NameID`. A `BaseID`, an undecryptable `EncryptedID`, or one that
-    /// carries an `Assertion` returns `false`.
+    /// and `NameID`. A `BaseID`, an `EncryptedID` that did not decrypt to a
+    /// readable `NameID`, or one that carries an `Assertion` returns `false`.
     /// The application owns session lookup and invalidation.
     ///
     /// # Examples

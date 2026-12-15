@@ -8,7 +8,7 @@ pub use store::{ArtifactChannelRequirement, ArtifactStore, IssuedArtifact, Issue
 
 use crate::binding::sign_soap_message;
 use crate::config::{HmacSecret, IdpDescriptor, SpDescriptor, XmlSignatureProfile};
-use crate::constants::{namespace, CertUse};
+use crate::constants::namespace;
 use crate::entity::{generate_id, issue_instant_at, EntitySetting};
 use crate::error::SamlError;
 use crate::idp;
@@ -289,7 +289,7 @@ impl ArtifactResolution {
         let Some(message) = protocol_payload(&response)? else {
             return Err(SamlError::ArtifactNotReturned);
         };
-        if message.namespace != namespace::PROTOCOL {
+        if *message.namespace != *namespace::PROTOCOL {
             return Err(SamlError::ProtocolProfile(
                 "ArtifactResponse payload must be a SAML protocol element".into(),
             ));
@@ -434,7 +434,7 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
 
 fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
     let mut element = parse_saml(xml)?;
-    if element.namespace != namespace::PROTOCOL {
+    if *element.namespace != *namespace::PROTOCOL {
         return Err(SamlError::ProtocolProfile(
             "stored artifact message must be a SAML protocol element".into(),
         ));
@@ -510,7 +510,7 @@ pub(crate) fn resolve(
         signing_certificates: identity_provider
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing)
+            .signing_key_certificates()
             .to_vec(),
         hmac_secret: identity_provider.provider().setting.hmac_secret.clone(),
         signature_profile: setting.xml_signatures,
@@ -575,7 +575,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         presenter
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing),
+            .signing_key_certificates(),
         presenter.provider().setting.hmac_secret.as_ref(),
         setting.xml_signatures,
     );
@@ -843,7 +843,7 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
     let artifact = element
         .children
         .iter()
-        .find(|child| child.local_name == "Artifact" && child.namespace == namespace::PROTOCOL)
+        .find(|child| child.is(namespace::PROTOCOL, "Artifact"))
         .map(|child| child.text.clone())
         .ok_or_else(|| {
             SamlError::ProtocolProfile("ArtifactResolve requires one Artifact element".into())
@@ -869,7 +869,7 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
 fn protocol_payload(response: &SamlElement) -> Result<Option<&SamlElement>, SamlError> {
     let mut payloads = response.children.iter().filter(|child| {
         !matches!(
-            (child.namespace.as_str(), child.local_name.as_str()),
+            (&*child.namespace, child.local_name.as_str()),
             (namespace::ASSERTION, "Issuer")
                 | (namespace::PROTOCOL, "Status" | "Extensions")
                 | (namespace::DSIG, "Signature")

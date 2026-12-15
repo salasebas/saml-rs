@@ -17,9 +17,6 @@ but that it cannot read or answer as asked:
   `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL. The
   reason is `AuthnRequestRefusalReason::MalformedRequest`. In 0.8,
   `receive_sso` returned `SamlError::Invalid`.
-- A requested `EncryptedID` whose decrypted `NameID` breaks the protocol
-  profile, such as a qualified `NameQualifier`. The reason is
-  `MalformedRequest`. In 0.8, `receive_sso` returned the profile or XML error.
 - A `Version` later than `2.0`, such as `2.1` or `3.0`. The reason is
   `AuthnRequestRefusalReason::VersionMismatch`, and the identity provider
   reads none of the request's other content. In 0.8, `receive_sso` returned
@@ -75,3 +72,20 @@ These requests still return an error and no refusal:
   requests.
 - A request whose `ID`, `IssueInstant`, `Issuer`, or `Destination` cannot be
   read.
+
+## A requested EncryptedID that decrypts to an unreadable NameID
+
+A signed request whose requested `EncryptedID` decrypts to a `NameID` that
+breaks the protocol profile, such as a qualified `NameQualifier`, an XML
+limit, or your `XmlPolicy` schema validator no longer returns an error from
+`receive_sso`. The request is received, and its requested subject identifier
+is `RequestedSubjectIdentifier::EncryptedId`, as for an `EncryptedID` that
+does not decrypt. This also applies in 0.8.1. In 0.8.0, `receive_sso`
+returned the profile, XML, or validator error. A decrypted `NameID` with
+only XML whitespace, which 0.8.0
+returned as `RequestedSubjectIdentifier::NameId` with that value, is now
+`RequestedSubjectIdentifier::EncryptedId` too. The signer need not be the party that encrypted the
+ciphertext, so the identity provider no longer tells it whether the
+plaintext is well-formed. `respond_sso` still refuses a success response to
+such a request: answer it with an error status, as for any `EncryptedID`
+that was not decrypted.

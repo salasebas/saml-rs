@@ -39,6 +39,10 @@ pub(crate) struct EncryptedElementKind {
     plaintext: &'static str,
     encrypted: &'static str,
     unsupported_plaintext: &'static [&'static str],
+    /// A decrypted identifier without a non-whitespace value (Core §1.3.1) is
+    /// read as one that does not decrypt, so a peer that changes CBC
+    /// ciphertext into an empty identifier learns nothing (E93).
+    requires_plaintext_value: bool,
 }
 
 /// SAML Core §2.3.4.
@@ -48,6 +52,7 @@ const ENCRYPTED_ASSERTION: EncryptedElementKind = EncryptedElementKind {
     plaintext: "Assertion",
     encrypted: "EncryptedAssertion",
     unsupported_plaintext: &[],
+    requires_plaintext_value: false,
 };
 
 /// SAML Core §2.2.4.
@@ -57,6 +62,7 @@ const ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     plaintext: "NameID",
     encrypted: "EncryptedID",
     unsupported_plaintext: &["BaseID", "Assertion"],
+    requires_plaintext_value: true,
 };
 
 /// SAML Core §2.7.3.2.
@@ -66,6 +72,7 @@ const ENCRYPTED_ATTRIBUTE: EncryptedElementKind = EncryptedElementKind {
     plaintext: "Attribute",
     encrypted: "EncryptedAttribute",
     unsupported_plaintext: &[],
+    requires_plaintext_value: false,
 };
 
 /// SAML Core §3.7.1: the principal of a `<LogoutRequest>`.
@@ -75,6 +82,7 @@ const LOGOUT_REQUEST_ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     plaintext: "NameID",
     encrypted: "EncryptedID",
     unsupported_plaintext: &[],
+    requires_plaintext_value: true,
 };
 
 /// SAML Core §3.6.1: the identifier a `<ManageNameIDRequest>` names.
@@ -84,6 +92,7 @@ pub(crate) const MANAGED_NAME_ID: EncryptedElementKind = EncryptedElementKind {
     plaintext: "NameID",
     encrypted: "EncryptedID",
     unsupported_plaintext: &[],
+    requires_plaintext_value: true,
 };
 
 /// SAML Core §3.6.1, as amended by Errata 05 E12: the new value a
@@ -94,6 +103,7 @@ pub(crate) const NEW_ID: EncryptedElementKind = EncryptedElementKind {
     plaintext: "NewID",
     encrypted: "NewEncryptedID",
     unsupported_plaintext: &[],
+    requires_plaintext_value: true,
 };
 
 fn selected_kinds(selection: AssertionElementEncryption) -> Vec<EncryptedElementKind> {
@@ -166,14 +176,11 @@ fn node_range(document: &XmlDocument<'_>, node: NodeId) -> Result<Range<usize>, 
 }
 
 fn namespace_complete(document: &XmlDocument<'_>, element: NodeId) -> Result<Vec<u8>, SamlError> {
-    let node_set = NodeSet::tree_without_comments(element, document);
-    canonicalize_doc(
-        document,
-        C14nMode::Inclusive,
-        Some(&node_set),
-        &[] as &[&str],
-    )
-    .map_err(crypto_err)
+    canonical_nodes(document, &NodeSet::tree_without_comments(element, document))
+}
+
+fn canonical_nodes(document: &XmlDocument<'_>, nodes: &NodeSet) -> Result<Vec<u8>, SamlError> {
+    canonicalize_doc(document, C14nMode::Inclusive, Some(nodes), &[] as &[&str]).map_err(crypto_err)
 }
 
 struct Spliced {
@@ -299,6 +306,76 @@ mod tests {
         );
         assert_eq!(response.matches(&standalone).count(), 2);
         assert_eq!(decrypted, standalone);
+        Ok(())
+    }
+
+    #[test]
+    fn a_blank_decrypted_identifier_does_not_decrypt() -> Result<(), Box<dyn std::error::Error>> {
+        let keys = [read_private_key(SP_PRIVKEY, None)?];
+        let options = AssertionDecryptionOptions::default();
+        let limits = XmlLimits::default();
+        let encrypted = |prefix: &str, name: &str, value: &str| {
+            let namespace = if prefix == "samlp" {
+                namespace::PROTOCOL
+            } else {
+                namespace::ASSERTION
+            };
+            let plaintext = format!(
+                "<{prefix}:{name} xmlns:{prefix}=\"{namespace}\">{value}</{prefix}:{name}>"
+            );
+            encrypt::EncryptionRecipient::new([SP_CERT], AES_256, RSA_OAEP_MGF1P.into())
+                .encrypt_first(plaintext.as_bytes())
+                .map(|(_, data)| data)
+        };
+        let wrap = |root: &str, body: &str| {
+            format!(
+                "<{root} xmlns:saml=\"{}\" xmlns:samlp=\"{}\">{body}</{root}>",
+                namespace::ASSERTION,
+                namespace::PROTOCOL
+            )
+        };
+        for (value, readable) in [("", false), (" \t\r\n", false), ("alice", true)] {
+            let name_id = format!(
+                "<saml:EncryptedID>{}</saml:EncryptedID>",
+                encrypted("saml", "NameID", value)?
+            );
+            let new_id = format!(
+                "<samlp:NewEncryptedID>{}</samlp:NewEncryptedID>",
+                encrypted("samlp", "NewID", value)?
+            );
+            let authn = decrypt_authn_request_encrypted_id(
+                &wrap(
+                    "samlp:AuthnRequest",
+                    &format!("<saml:Subject>{name_id}</saml:Subject>"),
+                ),
+                SP_PRIVKEY,
+                None,
+                &[],
+                options,
+                limits,
+                crate::flow::MessageAuthentication::Authenticated,
+            )?;
+            let logout = decrypt_logout_request_encrypted_id(
+                &wrap("samlp:LogoutRequest", &name_id),
+                &keys,
+                options,
+                limits,
+            )?;
+            let manage = wrap("samlp:ManageNameIDRequest", &format!("{name_id}{new_id}"));
+            let assertion = wrap(
+                "saml:Assertion",
+                &format!("<saml:Subject>{name_id}</saml:Subject>"),
+            );
+            let results = [
+                authn.is_some(),
+                matches!(logout, LogoutRequestEncryptedId::Decrypted(_)),
+                decrypt_root_child(&manage, MANAGED_NAME_ID, &keys, options, limits).is_ok(),
+                decrypt_root_child(&manage, NEW_ID, &keys, options, limits).is_ok(),
+                decrypt_assertion_elements(&assertion, &keys, options, limits, encrypted_ids())
+                    .is_ok(),
+            ];
+            assert_eq!(results, [readable; 5], "value {value:?}");
+        }
         Ok(())
     }
 
@@ -723,6 +800,24 @@ mod tests {
                 Ok(LogoutRequestEncryptedId::Decrypted(xml)) if xml.contains(">alice</n:NameID>")
             ),
             "{decrypted:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_encrypted_element_carries_only_the_bindings_it_changes_from_its_parent(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = concat!(
+            r#"<r:Root xmlns:r="urn:r" xmlns:a="urn:a" xmlns:b="urn:outer" xmlns="urn:default">"#,
+            r#"<r:Wrapper xmlns:a="urn:&#97;" xmlns:b="urn:inner" xmlns:c="urn:c" "#,
+            r#"xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns=""/></r:Root>"#,
+        );
+        let document = bergshamra::xml::uppsala::parse(xml)?;
+        let root = document.document_element().ok_or("missing root")?;
+        let wrapper = document.first_child(root).ok_or("missing wrapper")?;
+        assert_eq!(
+            decrypt::changed_bindings(&document, wrapper)?,
+            [("b", "urn:inner"), ("c", "urn:c"), ("", "")]
         );
         Ok(())
     }

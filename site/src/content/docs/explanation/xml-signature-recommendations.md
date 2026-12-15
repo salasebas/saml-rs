@@ -26,10 +26,12 @@ Bergshamra rejects duplicate identifiers. Strict verification requires every sam
 The typed verification path does not take a `DsigContext` from the application. It builds one with:
 
 - `trusted_keys_only`, so the signature is checked against the certificate you pass in. For SSO that is the certificate declared in metadata, not an inline `KeyInfo` key.
-- `strict_verification`, so a reference has to land on the document element, an ancestor of the signature, or a sibling of the signature.
+- `strict_verification` for Bergshamra's reference placement checks.
 - `require_reference_digests`, so a signature without local digest coverage does not count.
 - rejection of an `Assertion` or `Signature` nested under `SubjectConfirmationData`.
 - extraction limited to content a verified reference covered.
+
+The SAML verifier also requires a signature that authenticates an element to reference its parent by its unqualified `ID`. A reference to a sibling cannot authenticate that element. The only allowed transforms are the enveloped-signature transform followed by at most one supported canonicalization.
 
 The verifier requires at least 160 bits for explicit XML HMAC truncation,
 192 bits for HMAC-SHA384, and 256 bits for HMAC-SHA512.

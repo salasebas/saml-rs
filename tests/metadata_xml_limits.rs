@@ -124,3 +124,21 @@ fn metadata_constructors_reject_a_malformed_xml_declaration() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn metadata_constructors_reject_a_processing_instruction_target_that_is_not_an_ncname() -> TestResult
+{
+    let metadata = dual_role_metadata(0);
+    for (constructor, result) in default_constructors(&format!("<?publisher note?>{metadata}")) {
+        result.map_err(|error| format!("{constructor}: {error}"))?;
+    }
+    for target in ["publisher:note", "1note"] {
+        for (constructor, result) in default_constructors(&format!("<?{target} data?>{metadata}")) {
+            assert!(
+                matches!(result, Err(SamlError::Xml { .. })),
+                "{constructor} {target}: {result:?}"
+            );
+        }
+    }
+    Ok(())
+}

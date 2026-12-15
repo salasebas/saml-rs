@@ -5,7 +5,7 @@ use crate::config::{
     EntityId, HmacSecret, IdentifierEncryptionPolicy, NameIdFormat, SpDescriptor,
     XmlSignatureProfile,
 };
-use crate::constants::{namespace, Binding, CertUse};
+use crate::constants::{namespace, Binding};
 use crate::entity::{generate_id, EntitySetting};
 use crate::error::SamlError;
 use crate::flow::MessageAuthentication;
@@ -131,11 +131,12 @@ pub enum NameIdManagementRefusal {
     /// The status is `Requester` with `RequestDenied`.
     RequestAgeOutsideWindow,
     /// The request's `EncryptedID` does not decrypt, with this provider's
-    /// decryption key, to one `NameID`. The status is `Requester` with
-    /// `UnknownPrincipal`.
+    /// decryption key, to one `NameID` whose value has a character other
+    /// than XML whitespace. The status is `Requester` with `UnknownPrincipal`.
     UndecryptableIdentifier,
     /// The request's `NewEncryptedID` does not decrypt, with this provider's
-    /// decryption key, to one `NewID`. The status is `Requester`.
+    /// decryption key, to one `NewID` whose value has a character other than
+    /// XML whitespace. The status is `Requester`.
     UndecryptableNewIdentifier,
     /// The request carries an `EncryptedID` or `NewEncryptedID`, and this
     /// provider has a decryption credential it cannot use: the build has no
@@ -436,7 +437,7 @@ pub(crate) fn start(
         signing_certificates: service_provider
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing)
+            .signing_key_certificates()
             .to_vec(),
         hmac_secret: service_provider.provider().setting.hmac_secret.clone(),
         signature_profile: idp.setting.xml_signatures,
@@ -486,7 +487,7 @@ pub(crate) fn receive(
         service_provider
             .metadata()
             .as_metadata()
-            .x509_certificates(CertUse::Signing),
+            .signing_key_certificates(),
         service_provider.provider().setting.hmac_secret.as_ref(),
         idp.setting.xml_signatures,
     );

@@ -23,6 +23,7 @@ pub struct EntitySetting {
     pub is_assertion_encrypted: bool,
     pub(crate) assertion_element_encryption: AssertionElementEncryption,
     pub allow_rsa15_key_transport_decryption: bool,
+    pub allow_cbc_decryption: bool,
     pub max_decryption_work: usize,
     pub want_assertions_signed: bool,
     pub(crate) require_audience_restriction: bool,
@@ -73,6 +74,7 @@ impl fmt::Debug for EntitySetting {
                 "allow_rsa15_key_transport_decryption",
                 &self.allow_rsa15_key_transport_decryption,
             )
+            .field("allow_cbc_decryption", &self.allow_cbc_decryption)
             .field("max_decryption_work", &self.max_decryption_work)
             .field("want_assertions_signed", &self.want_assertions_signed)
             .field(
@@ -142,6 +144,7 @@ impl Default for EntitySetting {
             is_assertion_encrypted: false,
             assertion_element_encryption: AssertionElementEncryption::default(),
             allow_rsa15_key_transport_decryption: false,
+            allow_cbc_decryption: true,
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
             want_assertions_signed: false,
             require_audience_restriction: true,

@@ -16,7 +16,7 @@ See [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/
 | [Name identifier management](name-id-management.md) | `IdentityProvider::start_name_id_management`, `receive_name_id_management`, and `respond_name_id_management`, and `StartedNameIdManagement::finish`, over SOAP. `start_name_id_management_redirect`, `receive_name_id_management_redirect`, `respond_name_id_management_redirect`, and `finish_name_id_management_redirect` on both roles |
 | [Browser bindings](browser-bindings.md) | `Outbound`, `PostForm::to_html_document`, `Inbound::redirect`, `Inbound::post`, `Inbound::simple_sign`, `DeliveredArtifact`, `RelayState`, and `Artifact` encoding, shared by every browser flow |
 | [Identity Provider Discovery](identity-provider-discovery.md) | `IdentityProvider::common_domain_cookie` and unsupported discovery exchanges |
-| [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, subject identifier attributes, and generated IDs |
+| [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, `AttributeValue`, subject identifier attributes, and generated IDs |
 | [Metadata and replay](metadata-and-replay.md) | Peer descriptor and aggregate imports, `MetadataTrustPolicy`, and `ReplayPolicy` |
 | [XML security algorithms](xml-security-algorithms.md) | `AlgorithmPolicy`, `XmlSignatureProfile`, and signature coverage |
 | [XML schema validation](xml-schema-validation.md) | `SchemaValidator` on typed flows and explicit metadata imports |

@@ -211,13 +211,13 @@ impl IdentityProvider {
         let (authn, content_refusal) = match later_version {
             Some(_) => (AuthnRequest::from_flow_without_content(&flow)?, None),
             None => {
-                let (flow, subject_fault) = if unsigned_refusal {
-                    (flow, None)
+                let flow = if unsigned_refusal {
+                    flow
                 } else {
                     decrypt_requested_subject(flow, &self.engine().setting, authentication)?
                 };
                 let ReadAuthnRequest { request, fault } = AuthnRequest::from_flow(&flow)?;
-                let refusal = match fault.or(subject_fault) {
+                let refusal = match fault {
                     Some(fault) => Some(Refusal::Content(fault)),
                     None => repeats_name_id_policy(&flow).then_some(Refusal::RepeatedNameIdPolicy),
                 };

@@ -68,10 +68,13 @@ to publish its encryption certificate in the role that receives the response.
 Each `ds:X509Data` of a `KeyDescriptor` whose `use` is `encryption` or absent
 gives one key, in document order. A sole certificate is that key, whatever
 else the `KeyInfo` declares, such as `KeyName`, `KeyValue`, or
-`X509SubjectName`. In a certificate chain, the key is the first certificate
-that issued none of the others, in any order. Before, the identity provider used the first
-certificate of the first `KeyDescriptor`, which in a chain that lists its
-issuer first is the issuer certificate.
+`X509SubjectName`. In a certificate chain, the key is that of the certificate
+in which the chain ends, in any order, and import refuses a
+`ds:X509Data` that does not identify one key, as
+[Import peer metadata that publishes one key in each `X509Data`](metadata-x509data-keys.md)
+describes. Before, the identity provider used the first certificate of the
+first `KeyDescriptor`, which in a chain that lists its issuer first is the
+issuer certificate.
 
 With attribute encryption alone, an assertion without attributes no longer
 needs an encryption certificate in the service provider metadata. Before,

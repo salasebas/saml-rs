@@ -33,7 +33,8 @@ pub struct ScopedAttributeViolation<'a> {
     pub attribute: &'a Attribute,
     /// The assertion value as exposed in the session.
     pub value: &'a AttributeValue,
-    /// The unauthorized scope, or `None` when the value is not `value@scope`.
+    /// The unauthorized scope, or `None` when the value is not text of the
+    /// form `value@scope`.
     pub scope: Option<&'a str>,
 }
 
@@ -41,8 +42,9 @@ impl SsoSession {
     /// Report values of the named attributes whose scopes the issuer cannot assert.
     ///
     /// Selects attributes by exact SAML `Name`, across all `NameFormat` values.
-    /// A value must contain exactly one `@` with a nonempty part on each side,
-    /// after removing leading and trailing XML whitespace. Literal scopes
+    /// A value must be [`AttributeValue::Text`] with exactly one `@` and a
+    /// nonempty part on each side, after removing leading and trailing XML
+    /// whitespace. Literal scopes
     /// compare case-sensitively. Regular expression declarations are ignored.
     ///
     /// The returned violations follow session attribute and value order. Missing
@@ -91,8 +93,8 @@ impl SsoSession {
             for value in attribute.values() {
                 let scope = value
                     .as_str()
-                    .trim_matches(is_xml_whitespace_char)
-                    .split_once('@')
+                    .map(|text| text.trim_matches(is_xml_whitespace_char))
+                    .and_then(|text| text.split_once('@'))
                     .filter(|(local, scope)| {
                         !local.is_empty() && !scope.is_empty() && !scope.contains('@')
                     })

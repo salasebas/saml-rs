@@ -694,3 +694,65 @@ fn a_dual_role_entity_reads_and_issues_the_name_id_formats_of_the_parsed_role(
     }
     Ok(())
 }
+
+#[test]
+fn a_foreign_use_attribute_does_not_decide_what_a_metadata_key_verifies(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = ServiceProvider::new(
+        SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, AcsEndpoint::post(SP_ACS)?)
+            .credentials(credentials(SP_ROLE_KEY, SP_ROLE_CERT))
+            .validation(SpValidationPolicy::default())
+            .build()?,
+    );
+    let sp_descriptor = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(SP_ENTITY_ID)?,
+        sp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let identity_provider = idp_signing_with(IDP_ROLE_KEY, IDP_ROLE_CERT)?;
+    let published = identity_provider.metadata_xml();
+    if published
+        .matches(r#"<KeyDescriptor use="signing">"#)
+        .count()
+        != 1
+    {
+        return Err("expected one signing KeyDescriptor".into());
+    }
+    let outcome = |key_descriptor_attributes: &str| -> Result<Result<(), SamlError>, Box<dyn std::error::Error>> {
+        let metadata = published.replace(
+            r#"<KeyDescriptor use="signing">"#,
+            &format!(r#"<KeyDescriptor xmlns:x="urn:example:x"{key_descriptor_attributes}>"#),
+        );
+        let idp_descriptor = IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            &metadata,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        Ok(
+            sso_response_from(&sp, &sp_descriptor, &idp_descriptor, &identity_provider)?
+                .map(|session| assert_eq!(session.issuer().as_str(), IDP_ENTITY_ID)),
+        )
+    };
+    let verifies = [
+        r#" use="signing""#,
+        "",
+        r#" x:use="encryption" use="signing""#,
+        r#" x:use="encryption""#,
+    ];
+    let encryption_only = [
+        r#" use="encryption""#,
+        r#" x:use="signing" use="encryption""#,
+        r#" use="encryption" x:use="signing""#,
+    ];
+    for attributes in verifies {
+        assert!(matches!(outcome(attributes)?, Ok(())), "{attributes}");
+    }
+    for attributes in encryption_only {
+        let result = outcome(attributes)?;
+        assert!(
+            matches!(result, Err(SamlError::NoTrustedCertificate)),
+            "{attributes}: {result:?}"
+        );
+    }
+    Ok(())
+}

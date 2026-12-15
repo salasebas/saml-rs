@@ -1,4 +1,7 @@
 use crate::constants::{namespace, CertUse};
+#[cfg(crypto)]
+use crate::crypto::keys::x509_data_key_certificate;
+use crate::error::SamlError;
 use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, Default)]
@@ -6,46 +9,69 @@ pub(super) struct KeyCertificates {
     signing: Vec<String>,
     encryption: Vec<String>,
     #[cfg(crypto)]
-    role_encryption_keys: Vec<Vec<Vec<String>>>,
+    signing_keys: Vec<String>,
+    #[cfg(crypto)]
+    role_encryption_keys: Vec<Vec<String>>,
 }
 
 impl KeyCertificates {
-    pub(super) fn from_descriptors(descriptors: &[&SamlElement]) -> Self {
+    pub(super) fn from_descriptors(descriptors: &[SamlElement]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
-        for key_descriptor in descriptors.iter().flat_map(|role| key_descriptors(role)) {
-            let x509_certificates: Vec<String> = key_infos(key_descriptor)
-                .flat_map(x509_data)
-                .flat_map(x509_certificates)
-                .map(|certificate| certificate.text.clone())
-                .collect();
-            match key_use(key_descriptor) {
-                None => {
-                    certificates
-                        .signing
-                        .extend(x509_certificates.iter().cloned());
-                    certificates.encryption.extend(x509_certificates);
+        for role in descriptors {
+            #[cfg(crypto)]
+            let mut role_encryption_keys = Vec::new();
+            for key_descriptor in key_descriptors(role) {
+                let uses: &[CertUse] = match key_descriptor.attr("use") {
+                    None => &[CertUse::Signing, CertUse::Encryption],
+                    Some(use_) if use_ == CertUse::Signing.as_str() => &[CertUse::Signing],
+                    Some(use_) if use_ == CertUse::Encryption.as_str() => &[CertUse::Encryption],
+                    Some(_) => continue,
+                };
+                for x509_data in key_infos(key_descriptor).flat_map(x509_data) {
+                    let x509_certificates: Vec<&str> = x509_certificates(x509_data)
+                        .map(|certificate| certificate.text.as_str())
+                        .collect();
+                    if x509_certificates.is_empty() {
+                        continue;
+                    }
+                    #[cfg(crypto)]
+                    let key = x509_data_key_certificate(&x509_certificates)?;
+                    for use_ in uses {
+                        let all = x509_certificates.iter().map(ToString::to_string);
+                        match use_ {
+                            CertUse::Signing => {
+                                certificates.signing.extend(all);
+                                #[cfg(crypto)]
+                                certificates.signing_keys.push(key.to_owned());
+                            }
+                            CertUse::Encryption => {
+                                certificates.encryption.extend(all);
+                                #[cfg(crypto)]
+                                role_encryption_keys.push(key.to_owned());
+                            }
+                        }
+                    }
                 }
-                Some(use_) if use_ == CertUse::Signing.as_str() => {
-                    certificates.signing.extend(x509_certificates);
-                }
-                Some(use_) if use_ == CertUse::Encryption.as_str() => {
-                    certificates.encryption.extend(x509_certificates);
-                }
-                Some(_) => {}
             }
+            #[cfg(crypto)]
+            certificates.role_encryption_keys.push(role_encryption_keys);
         }
+        Ok(certificates)
+    }
+
+    pub(super) fn signing_keys(&self) -> &[String] {
         #[cfg(crypto)]
         {
-            certificates.role_encryption_keys = descriptors
-                .iter()
-                .map(|role| encryption_x509_data(role))
-                .collect();
+            &self.signing_keys
         }
-        certificates
+        #[cfg(not(crypto))]
+        {
+            &[]
+        }
     }
 
     #[cfg(crypto)]
-    pub(super) fn role_encryption_keys(&self, role: usize) -> &[Vec<String>] {
+    pub(super) fn role_encryption_keys(&self, role: usize) -> &[String] {
         self.role_encryption_keys
             .get(role)
             .map_or(&[], Vec::as_slice)
@@ -63,14 +89,6 @@ fn key_descriptors(role: &SamlElement) -> impl Iterator<Item = &SamlElement> {
     role.children
         .iter()
         .filter(|child| child.is(namespace::METADATA, "KeyDescriptor"))
-}
-
-fn key_use(key_descriptor: &SamlElement) -> Option<&str> {
-    key_descriptor
-        .attrs
-        .iter()
-        .find(|(_, name, _)| name == "use")
-        .map(|(_, _, value)| value.as_str())
 }
 
 fn key_infos(key_descriptor: &SamlElement) -> impl Iterator<Item = &SamlElement> {
@@ -92,23 +110,6 @@ fn x509_certificates(x509_data: &SamlElement) -> impl Iterator<Item = &SamlEleme
         .children
         .iter()
         .filter(|child| child.is(namespace::DSIG, "X509Certificate"))
-}
-
-#[cfg(crypto)]
-fn encryption_x509_data(role: &SamlElement) -> Vec<Vec<String>> {
-    key_descriptors(role)
-        .filter(|key_descriptor| {
-            key_use(key_descriptor).is_none_or(|use_| use_ == CertUse::Encryption.as_str())
-        })
-        .flat_map(key_infos)
-        .flat_map(x509_data)
-        .map(|x509_data| {
-            x509_certificates(x509_data)
-                .map(|certificate| certificate.text.clone())
-                .collect::<Vec<_>>()
-        })
-        .filter(|certificates| !certificates.is_empty())
-        .collect()
 }
 
 #[cfg(test)]
@@ -175,7 +176,7 @@ mod tests {
                         metadata.x509_certificates(CertUse::Signing).to_vec(),
                         metadata.x509_certificates(CertUse::Encryption).to_vec(),
                         #[cfg(crypto)]
-                        metadata.role_encryption_key_certificates(0).concat(),
+                        metadata.role_encryption_key_certificates(0).to_vec(),
                     ]
                 })
                 .collect())
@@ -186,15 +187,9 @@ mod tests {
         let qualified_use = format!(
             r#"<KeyDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" md:use="encryption"><ds:KeyInfo xmlns:ds="{DS}"><ds:X509Data><ds:X509Certificate>{certificate}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>"#
         );
-        let typed = SpMetadata::from_xml(&metadata(&qualified_use))?;
-        assert!(typed
-            .as_metadata()
-            .x509_certificates(CertUse::Signing)
-            .is_empty());
-        assert_eq!(
-            typed.as_metadata().x509_certificates(CertUse::Encryption),
-            [certificate]
-        );
+        for certificates in certificates(&metadata(&qualified_use))? {
+            assert_eq!(certificates, [certificate]);
+        }
         for key_descriptor in ignored {
             for certificates in certificates(&metadata(&key_descriptor))? {
                 assert!(certificates.is_empty(), "{key_descriptor}");

@@ -1,10 +1,8 @@
 use super::authn_context::{AuthnContextReference, AuthnContextReferenceKind};
 use crate::constants::namespace;
 use crate::error::SamlError;
-use crate::util::Value;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::dom::XmlLimits;
-use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
+use crate::xml::protocol_element::SamlElement;
 
 /// The authentication context reported by one accepted `AuthnStatement`.
 ///
@@ -153,29 +151,12 @@ fn at_most_one_child<'a>(
 }
 
 pub(super) fn statement_children(
-    extract: &Value,
-    xml: &str,
+    assertion: &SamlElement,
 ) -> Result<Vec<StatementChildren>, SamlError> {
-    let document = parse_saml_with_limits(xml, XmlLimits::unbounded())?;
-    let assertion = selected_assertion(&document, extract).ok_or_else(|| {
-        SamlError::Invalid("extracted AuthnStatement has no matching assertion".into())
-    })?;
     assertion
         .children
         .iter()
         .filter(|child| child.is(namespace::ASSERTION, "AuthnStatement"))
         .map(StatementChildren::from_element)
         .collect()
-}
-
-pub(super) fn selected_assertion<'d>(
-    document: &'d SamlElement,
-    extract: &Value,
-) -> Option<&'d SamlElement> {
-    let assertion_id = extract.get_str(crate::xml::fields::login_response::ASSERTION_ID);
-    std::iter::once(document)
-        .chain(document.children.iter())
-        .find(|element| {
-            element.is(namespace::ASSERTION, "Assertion") && element.attr("ID") == assertion_id
-        })
 }

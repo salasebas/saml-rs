@@ -18,7 +18,8 @@ const PRIVATE_KEY: &str =
     include_str!("../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem");
 const CERTIFICATE: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
 const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
-const RESPONSE_SIGNED_SHA1: &str = include_str!("../../tests/fixtures/misc/response_signed.xml");
+const RESPONSE_SIGNED_SHA1: &str =
+    include_str!("../../tests/fixtures/misc/response_assertion_signed_rsa_sha1.xml");
 const RSA_SHA1_OCTETS: &str = "SAMLRequest=provider-matrix";
 const RSA_SHA1_SIGNATURE: &str = "C6V+Aylkp2rFZJEZrpZrYFZDl2xn8kLuuSZcsxZ6ClDkYUBADwl3cVdDstU0i1Kx9CV56m3La/iT463DoKASWY+Jg31NU2741dgH6q3vuWLnUOlKTWHCHrbGOBdpU1DzZw2Ab9CA2KOg7KPlOFvJZMfY2IfdznPyQk4GNr54ij/HZWTZbASdBca6yGONqbsyU2f+IdKAYd+qDOgXn7WZQ3LkCNY1tOTGSoGmRv1FRCfJ4MP2FW2MMSueuS8NLPeW4tsgZ7pIK5Vx2HGeKNz4QtEOlMkOnWNJb6o9MgdywQ0sxbN+vI/m2O1qZz4G/JuoX1NXj+hoQ7UJ2UejcdiscA==";
 
@@ -193,6 +194,7 @@ fn providers_reject_a_512_bit_rsa_certificate_for_signature_verification(
     ));
     assert!(matches!(
         verify_signatures_detailed_with_profile(
+            &mut 0,
             RSA_512_RESPONSE_SIGNED,
             &[RSA_512_CERTIFICATE.to_string()],
             None,

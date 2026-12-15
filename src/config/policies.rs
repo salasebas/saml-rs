@@ -93,6 +93,38 @@ pub enum ResponseSignaturePolicy {
 /// profile. An HTTP-POST-SimpleSign detached signature, when present, must
 /// also verify.
 ///
+/// Under every profile, the verifier checks each signature it verifies
+/// before it resolves a reference or verifies a signature value: every
+/// `ds:Signature` in a received SAML message, wherever it sits, the body
+/// message's own signature over SOAP, and the root signature of signed
+/// metadata. The signature must have one `Reference` whose `URI` is `#`
+/// followed by an ID, the enveloped-signature transform followed by at most one
+/// canonicalization transform that the profile allows, no `ds:Object`, no
+/// second `SignedInfo`, `SignatureValue`, `KeyInfo`, method, `Transforms`, or
+/// `DigestValue`, and no comment in a `SignedInfo` canonicalized with
+/// comments. A signature that authenticates the message must also reference
+/// the element that contains it.
+///
+/// All profiles process at most 16 signatures per message across verification
+/// passes before and after decryption. Checking a signature twice counts twice.
+/// Each `SignedInfo` may contain at most 64 elements, including itself.
+/// Combined canonicalization work is
+/// limited to 32 units per document element. Exceeding a limit returns
+/// [`crate::SamlError::LimitExceeded`] with [`crate::ResourceLimit::XmlSignatures`],
+/// [`crate::ResourceLimit::SignedInfoElements`], or
+/// [`crate::ResourceLimit::CanonicalizationWorkPerElement`].
+///
+/// In the service provider and identity provider receive operations, another
+/// transform is rejected with
+/// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported),
+/// an empty, bare `#`, or XPointer `URI`, and a `URI` outside the document,
+/// with [`SamlError::ReferenceResolution`](crate::SamlError::ReferenceResolution),
+/// and any other shape with
+/// [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+/// SOAP body signatures and signed metadata compare the reference `URI` with
+/// the message or metadata `ID` first, and reject a mismatch with
+/// [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+///
 /// [`SpValidationPolicy::default`] and [`IdpValidationPolicy::default`]
 /// select [`Self::ExcludeWeakAlgorithms`]. [`Self::StrictRsaSha2`] is
 /// library hardening. Selecting it does not require a signature directly on the
@@ -110,29 +142,28 @@ pub enum ResponseSignaturePolicy {
 pub enum XmlSignatureProfile {
     /// Require RSA-SHA256/384/512.
     ///
-    /// An embedded signature must also have one local `#id` reference, a
-    /// SHA-256/384/512 digest, and exclusive canonicalization with or without
-    /// comments. Each transform element, when present, must belong to the
-    /// XML-DSig namespace and use enveloped-signature or exclusive
-    /// canonicalization with or without comments.
+    /// An embedded signature must also have a SHA-256/384/512 digest and
+    /// exclusive canonicalization, with or without comments, in `SignedInfo`
+    /// and as its canonicalization transform.
     ///
-    /// The verifier rejects RSA keys shorter than 2048 bits and a
-    /// `ds:Object` in a signature that authenticates the message.
+    /// The verifier rejects RSA keys shorter than 2048 bits.
     StrictRsaSha2,
     /// Accept every algorithm the selected cryptographic provider supports,
     /// except MD5 and RIPEMD-160 signatures and digests and RSA keys shorter
     /// than 2048 bits.
     ///
-    /// A signature method or digest outside the profile is rejected with
-    /// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported). A shorter RSA certificate is not
-    /// used to verify, and a message only it could verify is rejected.
-    ///
-    /// A signature that authenticates the accepted message and contains a
-    /// `ds:Object` is rejected with [`SamlError::SignedReferenceMismatch`](crate::SamlError::SignedReferenceMismatch).
+    /// The canonicalization transform may be exclusive or inclusive Canonical
+    /// XML 1.0 or 1.1, with or without comments. A signature method or digest
+    /// outside the profile is rejected with
+    /// [`SamlError::AlgorithmUnsupported`](crate::SamlError::AlgorithmUnsupported).
+    /// A shorter RSA certificate is not used to verify, and a message only it
+    /// could verify is rejected.
     ExcludeWeakAlgorithms,
-    /// Accept every algorithm, RSA key size, and same-document reference shape
-    /// supported by the selected cryptographic provider, and a `ds:Object` in
-    /// the signature. A `ds:Object` can carry unsigned data.
+    /// Accept every algorithm and RSA key size supported by the selected
+    /// cryptographic provider.
+    ///
+    /// The canonicalization transforms and the signature shape are those of
+    /// [`Self::ExcludeWeakAlgorithms`].
     ///
     /// Only RustCrypto with `crypto-legacy-algorithms` verifies with an RSA
     /// key shorter than 2048 bits, down to 1024 bits. On other builds, such a
@@ -441,10 +472,40 @@ pub enum Rsa15KeyTransportPolicy {
     AllowDecryption,
 }
 
+/// Whether an entity decrypts an `<EncryptedData>` that uses a CBC data
+/// encryption algorithm: `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, or
+/// `tripledes-cbc`.
+///
+/// It applies to every encrypted element the entity receives, such as an
+/// `<EncryptedAssertion>`, `<EncryptedID>`, or `<EncryptedAttribute>`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CbcDecryptionPolicy {
+    /// Decrypt CBC `<EncryptedData>`.
+    #[default]
+    AllowDecryption,
+    /// Reject an encrypted element whose `<EncryptedData>` names a CBC
+    /// algorithm with [`SamlError::Unsupported`](crate::SamlError::Unsupported)
+    /// before any key is decrypted.
+    ///
+    /// A message signature does not show that its signer encrypted the
+    /// ciphertext it carries, so a trusted peer can send changed CBC
+    /// ciphertext that was encrypted for this entity's key and read the
+    /// answers as a decryption oracle (XML Encryption 1.1 §6.1.1). Decrypting
+    /// CBC with a key also weakens AES-GCM ciphertext for the same key
+    /// (XML Encryption 1.1 §6.1.3). Select it when every peer encrypts with
+    /// AES-GCM.
+    ///
+    /// A `<LogoutRequest>` or `<AuthnRequest>` whose `<EncryptedID>` is
+    /// refused is answered as one that no key decrypts, and a
+    /// `<ManageNameIDRequest>` gets its undecryptable-identifier refusal.
+    Reject,
+}
+
 /// XML encryption policy.
 ///
 /// [`Default`](Default::default) encrypts nothing, rejects RSA-v1.5 key
-/// transport, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
+/// transport, decrypts CBC data encryption, and allows [`DEFAULT_MAX_DECRYPTION_WORK`](crate::constants::DEFAULT_MAX_DECRYPTION_WORK)
 /// units of decryption work. Start from it and assign the fields you change.
 ///
 /// A received `<EncryptedData>` or `<EncryptedKey>` that names its ciphertext
@@ -494,6 +555,8 @@ pub struct XmlEncryptionPolicy {
     /// Whether a received `<EncryptedKey>` that uses RSA-v1.5 key transport
     /// is decrypted.
     pub rsa15_key_transport: Rsa15KeyTransportPolicy,
+    /// Whether a received `<EncryptedData>` that uses CBC is decrypted.
+    pub cbc_decryption: CbcDecryptionPolicy,
     /// Maximum estimated decryption work per inbound message.
     ///
     /// Each XML Encryption `EncryptedData`, `EncryptedKey`, and `DerivedKey`
@@ -515,6 +578,7 @@ impl Default for XmlEncryptionPolicy {
             identifiers: IdentifierEncryptionPolicy::default(),
             attributes: AttributeEncryptionPolicy::default(),
             rsa15_key_transport: Rsa15KeyTransportPolicy::default(),
+            cbc_decryption: CbcDecryptionPolicy::default(),
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
         }
     }
@@ -525,6 +589,13 @@ impl XmlEncryptionPolicy {
         match self.rsa15_key_transport {
             Rsa15KeyTransportPolicy::Reject => false,
             Rsa15KeyTransportPolicy::AllowDecryption => true,
+        }
+    }
+
+    pub(super) fn allows_cbc_decryption(self) -> bool {
+        match self.cbc_decryption {
+            CbcDecryptionPolicy::AllowDecryption => true,
+            CbcDecryptionPolicy::Reject => false,
         }
     }
 
@@ -655,14 +726,21 @@ pub struct AlgorithmPolicy {
     /// exclusive canonicalization, and an empty list selects it. A peer may
     /// reject a signature with any other transform, and Canonical XML puts
     /// the namespace declarations of the signed element's ancestors into the
-    /// digest.
+    /// digest. A saml-rs verifier accepts only the enveloped-signature
+    /// transform followed by at most one canonicalization transform.
     ///
     /// A list that is not empty must start with the enveloped-signature
     /// transform, as [`TransformAlgorithm::EnvelopedSignature`] or a
     /// [`TransformAlgorithm::Custom`] with its URI, and the config builders
-    /// reject another list. The signer writes no transform parameters, so
-    /// without that transform the signature digests its own value and no
-    /// peer can verify it.
+    /// reject another list. Without that transform the signature digests its
+    /// own value and no peer can verify it.
+    ///
+    /// When the signed element has `xsi:type` values, each exclusive
+    /// canonicalization transform carries an `ec:InclusiveNamespaces`
+    /// `PrefixList` that names their prefixes, and `#default` for an
+    /// unprefixed value, so the signature covers the namespace declarations
+    /// those types resolve with. That list is the only transform parameter
+    /// the signer writes.
     ///
     /// They apply to responses from `respond_sso` and `initiate_sso`, to an
     /// `AuthnRequest` with an XML signature, and to logout messages signed on

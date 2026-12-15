@@ -15,6 +15,7 @@ use crate::binding::{
 use crate::constants::{url_params, Binding};
 use crate::error::SamlError;
 use crate::flow::HttpRequest;
+use crate::logout::LogoutReceipt;
 use crate::model::{AuthnRequest, LogoutRequest, LogoutResponse, SsoResponse};
 use crate::name_id_management::{ManageNameIdRequest, ManageNameIdResponse};
 use crate::soap::{read_soap_body, SoapChannel};
@@ -87,6 +88,17 @@ impl SoapMessage for LogoutResponse {}
 /// only for the bindings saml-rs receives `Message` over: see
 /// [`RedirectMessage`], [`PostMessage`], and [`SoapMessage`]. Only an
 /// [`SsoResponse`] arrives as a resolved artifact.
+///
+/// The operation reads the message that HTTP-Redirect, HTTP-POST, or
+/// HTTP-POST-SimpleSign carries, after base64 and DEFLATE decoding, as XML
+/// 1.0 §4.3.3 reads bytes without transport information about their encoding.
+/// Bytes that start with a UTF-16 byte order mark are UTF-16, and bytes that
+/// start with a UTF-8 byte order mark are UTF-8. Other bytes are in the
+/// encoding that the message's XML declaration names, `UTF-8`, `ISO-8859-1`,
+/// or `US-ASCII`, and in UTF-8 when the declaration names none. The operation
+/// returns [`SamlError::Xml`] when the declaration names an encoding that
+/// differs from the byte order mark or that saml-rs does not read, or when the
+/// bytes are not valid in the encoding read.
 ///
 /// # Examples
 ///
@@ -211,6 +223,10 @@ impl<Message> Inbound<Message> {
     /// `Signature` is processed as [`Self::post`] input, with or without
     /// `SigAlg`: the operation applies its HTTP-POST signature rules, and
     /// still compares `Destination` with its HTTP-POST-SimpleSign endpoint.
+    /// It returns [`SamlError::Unsupported`] for a signed message, one with
+    /// `SigAlg` and `Signature`, whose bytes are not the UTF-8 form of the
+    /// characters read from them: a message in UTF-16, or in ISO-8859-1 with
+    /// a byte outside US-ASCII.
     ///
     /// `Inbound::simple_sign` requires a message type that implements
     /// [`PostMessage`]:
@@ -231,9 +247,20 @@ impl<Message> Inbound<Message> {
     ///
     /// `channel` records the protection the deployment established for the
     /// exchange. With [`SoapChannel::unattested`], the message must carry an
-    /// XML signature. When `channel` attests mutual authentication and
-    /// integrity, an unsigned message is accepted, and a present signature is
-    /// still verified. Attest that only when the credential that
+    /// XML signature, and an unsigned one returns
+    /// [`SamlError::SignatureMissing`]. When `channel` attests mutual
+    /// authentication and integrity, an unsigned message is accepted, and a
+    /// present signature is still verified.
+    ///
+    /// The signature is verified where the message sits in `envelope`, with the
+    /// namespaces and `xml` attributes the envelope puts in scope. Its one
+    /// reference must name the message `ID` and use the enveloped-signature
+    /// transform, optionally followed by one canonicalization transform.
+    /// Another reference, or another order or number of those transforms,
+    /// returns [`SamlError::SignedReferenceMismatch`], and another transform
+    /// returns [`SamlError::AlgorithmUnsupported`].
+    ///
+    /// Attest mutual authentication only when the credential that
     /// authenticated the peer belongs to the peer descriptor of the receiving
     /// operation: the TLS or HTTP client credential for a `LogoutRequest`
     /// passed to `receive_slo`, or the TLS server certificate for a
@@ -346,12 +373,12 @@ impl Inbound<AuthnRequest> {
 }
 
 impl Inbound<LogoutRequest> {
-    pub(crate) fn into_http_request(
+    pub(crate) fn into_logout_receipt(
         self,
         limits: XmlLimits,
         schema_validator: Option<crate::SchemaValidator>,
-    ) -> Result<HttpRequest, SamlError> {
-        logout_http_request(
+    ) -> Result<(LogoutReceipt, HttpRequest), SamlError> {
+        received_logout(
             self.transport,
             MessageField::Request,
             limits,
@@ -361,12 +388,12 @@ impl Inbound<LogoutRequest> {
 }
 
 impl Inbound<LogoutResponse> {
-    pub(crate) fn into_http_request(
+    pub(crate) fn into_logout_receipt(
         self,
         limits: XmlLimits,
         schema_validator: Option<crate::SchemaValidator>,
-    ) -> Result<HttpRequest, SamlError> {
-        logout_http_request(
+    ) -> Result<(LogoutReceipt, HttpRequest), SamlError> {
+        received_logout(
             self.transport,
             MessageField::Response,
             limits,
@@ -387,37 +414,35 @@ impl Inbound<ManageNameIdResponse> {
     }
 }
 
-fn logout_http_request(
+fn received_logout(
     transport: Transport,
     expected_message: MessageField,
     limits: XmlLimits,
     schema_validator: Option<crate::SchemaValidator>,
-) -> Result<HttpRequest, SamlError> {
-    match transport {
-        Transport::Soap { envelope, .. } => {
-            soap_request(&envelope, expected_message, limits, schema_validator)
+) -> Result<(LogoutReceipt, HttpRequest), SamlError> {
+    let binding = match transport {
+        Transport::Soap { envelope, channel } => {
+            let body = read_soap_body(&envelope, limits)?;
+            crate::schema::validate(&envelope, schema_validator)?;
+            let request = HttpRequest::post(vec![(
+                expected_message.param_name().to_string(),
+                encode_base64(body.xml.as_bytes()),
+            )]);
+            return Ok((LogoutReceipt::soap(channel, envelope, body), request));
         }
-        transport @ (Transport::Redirect { .. }
-        | Transport::Post { .. }
-        | Transport::SimpleSign { .. }
-        | Transport::Artifact { .. }) => {
-            http_request_from_transport(transport, expected_message, limits)
+        Transport::Redirect { .. } => Binding::Redirect,
+        Transport::Post { .. } => Binding::Post,
+        Transport::SimpleSign { .. } => Binding::SimpleSign,
+        Transport::Artifact { .. } => {
+            return Err(SamlError::UnsupportedBinding {
+                binding: Binding::Artifact,
+            })
         }
-    }
-}
-
-fn soap_request(
-    envelope: &str,
-    expected_message: MessageField,
-    limits: XmlLimits,
-    schema_validator: Option<crate::SchemaValidator>,
-) -> Result<HttpRequest, SamlError> {
-    let body = read_soap_body(envelope, limits)?;
-    crate::schema::validate(envelope, schema_validator)?;
-    Ok(HttpRequest::post(vec![(
-        expected_message.param_name().to_string(),
-        encode_base64(body.xml.as_bytes()),
-    )]))
+    };
+    Ok((
+        LogoutReceipt::Browser(binding),
+        http_request_from_transport(transport, expected_message, limits)?,
+    ))
 }
 
 fn http_request_from_transport(
@@ -571,18 +596,28 @@ fn simplesign_octet_from_fields(
 ) -> Result<Option<String>, SamlError> {
     let message_name = expected_message.param_name();
     let encoded = validate_form_message_kind(fields, expected_message)?;
+    let signed = fields
+        .iter()
+        .any(|field| field.name() == url_params::SIGNATURE);
     let Some(sig_alg) = field_value(fields, url_params::SIG_ALG)? else {
-        if fields
-            .iter()
-            .any(|field| field.name() == url_params::SIGNATURE)
-        {
+        if signed {
             return Err(SamlError::MissingBindingParameter {
                 name: url_params::SIG_ALG,
             });
         }
         return Ok(None);
     };
-    let raw_xml = crate::xml::decode_utf8(decode_base64_with_limit(encoded, limits.max_bytes)?)?;
+    if !signed {
+        return Ok(None);
+    }
+    let message = decode_base64_with_limit(encoded, limits.max_bytes)?;
+    let raw_xml = crate::xml::decode_received_bytes(message.clone())?;
+    if raw_xml.as_bytes() != message {
+        return Err(SamlError::Unsupported(
+            "an HTTP-POST-SimpleSign signature on a message that is not UTF-8 text is not supported"
+                .into(),
+        ));
+    }
     let relay_state = field_value(fields, url_params::RELAY_STATE)?;
     Ok(Some(build_simplesign_octet(
         message_name,

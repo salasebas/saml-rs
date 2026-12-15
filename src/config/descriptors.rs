@@ -9,7 +9,9 @@ use crate::constants::Binding;
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::idp;
-use crate::metadata::{IdpMetadata, Metadata, MetadataLifetime, MetadataValidity, SpMetadata};
+use crate::metadata::{
+    IdpMetadata, Metadata, MetadataLifetime, MetadataValidity, SpMetadata, SsoDescriptorRole,
+};
 use crate::model::EndpointUrl;
 use crate::sp;
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
@@ -96,8 +98,7 @@ impl ManageNameIdService {
 use super::algorithms::NameIdFormat;
 use super::credentials::HmacSecret;
 use super::metadata_trust::{
-    ensure_expected_entity_id, ensure_metadata_trust, metadata_entity_id, AppliedMetadataTrust,
-    MetadataTrustPolicy,
+    ensure_metadata_trust, parse_peer_metadata, AppliedMetadataTrust, MetadataTrustPolicy,
 };
 
 /// SAML entity ID.
@@ -345,17 +346,6 @@ struct ImportedMetadata {
 }
 
 impl ImportedMetadata {
-    fn check(
-        expected_entity_id: EntityId,
-        metadata: &Metadata,
-        trust: MetadataTrustPolicy<'_>,
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
-        ensure_expected_entity_id(&expected_entity_id, metadata_entity_id(metadata)?)?;
-        let trust = ensure_metadata_trust(metadata.metadata_xml(), trust, limits)?;
-        Self::new(expected_entity_id, metadata, trust)
-    }
-
     fn new(
         entity_id: EntityId,
         metadata: &Metadata,
@@ -408,6 +398,12 @@ impl IdpDescriptor {
     /// selected descriptor has no `Binding`, no `Location` or an empty one, no
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -437,13 +433,15 @@ impl IdpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let metadata = IdpMetadata::from_xml_with_policy(xml, xml_policy)?;
-        let imported = ImportedMetadata::check(
-            expected_entity_id,
-            metadata.as_metadata(),
+        let (parsed, trust) = parse_peer_metadata(
+            &expected_entity_id,
+            xml,
+            SsoDescriptorRole::IdentityProvider,
             trust,
-            xml_policy.limits,
+            xml_policy,
         )?;
+        let metadata = IdpMetadata::from_parsed(parsed)?;
+        let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
         Ok(Self::from_import(metadata, imported))
     }
 
@@ -493,7 +491,9 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] for an attribute without `Name`.
+    /// Returns [`SamlError::Invalid`] for an attribute without `Name`, and
+    /// [`SamlError::ProtocolProfile`] for an `AttributeValue` whose `xsi:nil`
+    /// is not an `xs:boolean`, or is true on an element with content.
     pub fn entity_attributes(&self) -> Result<crate::metadata::EntityAttributes, SamlError> {
         self.raw_metadata().entity_attributes()
     }
@@ -685,6 +685,12 @@ impl SpDescriptor {
     /// `AssertionConsumerService` of a selected descriptor has no `Binding`, no
     /// `Location` or an empty one, no `index` or one that is not an integer, or
     /// an `isDefault` that is not an `xs:boolean`.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -714,13 +720,15 @@ impl SpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let metadata = SpMetadata::from_xml_with_policy(xml, xml_policy)?;
-        let imported = ImportedMetadata::check(
-            expected_entity_id,
-            metadata.as_metadata(),
+        let (parsed, trust) = parse_peer_metadata(
+            &expected_entity_id,
+            xml,
+            SsoDescriptorRole::ServiceProvider,
             trust,
-            xml_policy.limits,
+            xml_policy,
         )?;
+        let metadata = SpMetadata::from_parsed(parsed)?;
+        let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
         Ok(Self::from_import(metadata, imported))
     }
 
@@ -770,7 +778,9 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] for an attribute without `Name`.
+    /// Returns [`SamlError::Invalid`] for an attribute without `Name`, and
+    /// [`SamlError::ProtocolProfile`] for an `AttributeValue` whose `xsi:nil`
+    /// is not an `xs:boolean`, or is true on an element with content.
     pub fn entity_attributes(&self) -> Result<crate::metadata::EntityAttributes, SamlError> {
         self.raw_metadata().entity_attributes()
     }

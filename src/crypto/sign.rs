@@ -6,12 +6,16 @@ use crate::constants::{digest_algorithm, namespace, signature_algorithm, transfo
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, xml_err, SamlError};
 use crate::util::normalize_cert_string;
-use crate::xml::dom::{self, Node};
-use crate::xml::name::validate_namespace_prefix;
+use crate::xml::dom::{self, is_xml_whitespace_char, Node, QualifiedElement, XmlLimits};
+use crate::xml::name::{is_ncname, validate_namespace_prefix};
 use bergshamra::keys::Key;
 use bergshamra::{sign, DsigContext, KeysManager};
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use std::collections::BTreeSet;
+
+const XML_SCHEMA_INSTANCE_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
+const DEFAULT_NAMESPACE_TOKEN: &str = "#default";
 
 fn reference_digest_for_signature(sig_alg: &str) -> &'static str {
     match sig_alg {
@@ -74,6 +78,81 @@ fn signature_slot(xml: &str, target: &Node) -> Result<SignatureSlot, SamlError> 
             "signing target does not start with an element tag: {other:?}"
         ))),
     }
+}
+
+/// Prefixes of the `xsi:type` values in the signed element and its
+/// descendants, with `#default` for an unprefixed value.
+///
+/// Exclusive canonicalization renders a namespace declaration only where an
+/// element or attribute name uses its prefix, so a declaration that only a
+/// QName value uses is in the digest only when the `PrefixList` names it.
+fn xsi_type_prefixes(xml: &str, target: &Node) -> Result<BTreeSet<String>, SamlError> {
+    let root = dom::parse_qualified_document(xml, XmlLimits::default())?;
+    let mut signed = &root;
+    while signed.start != target.start {
+        signed = signed
+            .children
+            .iter()
+            .find(|child| child.start <= target.start && target.start < child.end)
+            .ok_or_else(|| SamlError::xml("signing target is not an element of the document"))?;
+    }
+    let mut prefixes = BTreeSet::new();
+    let mut pending: Vec<&QualifiedElement> = vec![signed];
+    while let Some(element) = pending.pop() {
+        let xsi_types = element.attrs.iter().filter(|(namespace, name, _)| {
+            namespace.as_deref() == Some(XML_SCHEMA_INSTANCE_NAMESPACE) && name == "type"
+        });
+        for prefix in xsi_types.filter_map(|(_, _, value)| qname_prefix(value)) {
+            // Bergshamra splits a `PrefixList` at every Unicode whitespace
+            // character, and U+1680 is also an XML name character.
+            if prefix.chars().any(char::is_whitespace) {
+                return Err(SamlError::Invalid(format!(
+                    "the xsi:type prefix `{prefix}` holds a character that the signature provider reads as a PrefixList separator"
+                )));
+            }
+            prefixes.insert(prefix.to_owned());
+        }
+        pending.extend(&element.children);
+    }
+    Ok(prefixes)
+}
+
+/// The `PrefixList` entry for the namespace a QName value resolves its prefix
+/// with: `#default` without a prefix. A value that is not a QName resolves
+/// through no declaration, and the reserved `xml` and `xmlns` prefixes
+/// cannot be redeclared.
+fn qname_prefix(value: &str) -> Option<&str> {
+    let value = value.trim_matches(is_xml_whitespace_char);
+    match value.split_once(':') {
+        None => is_ncname(value).then_some(DEFAULT_NAMESPACE_TOKEN),
+        Some((prefix, local_name)) => {
+            (is_ncname(prefix) && is_ncname(local_name) && !matches!(prefix, "xml" | "xmlns"))
+                .then_some(prefix)
+        }
+    }
+}
+
+fn is_exclusive_canonicalization(algorithm: &str) -> bool {
+    matches!(
+        algorithm,
+        transform_algorithm::EXC_C14N | transform_algorithm::EXC_C14N_WITH_COMMENTS
+    )
+}
+
+fn transform_xml(prefix: &str, algorithm: &str, inclusive_prefixes: &BTreeSet<String>) -> String {
+    let algorithm_attribute = xml_escape(algorithm);
+    if !is_exclusive_canonicalization(algorithm) || inclusive_prefixes.is_empty() {
+        return format!("<{prefix}:Transform Algorithm=\"{algorithm_attribute}\"/>");
+    }
+    let prefix_list = inclusive_prefixes
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "<{prefix}:Transform Algorithm=\"{algorithm_attribute}\"><ec:InclusiveNamespaces xmlns:ec=\"{exc}\" PrefixList=\"{prefix_list}\"/></{prefix}:Transform>",
+        exc = transform_algorithm::EXC_C14N,
+    )
 }
 
 fn insert_signature(xml: &str, slot: SignatureSlot, signature: &str) -> Result<String, SamlError> {
@@ -158,12 +237,17 @@ fn embed_signature(
     } else {
         transforms
     };
+    let inclusive_prefixes = if effective
+        .iter()
+        .any(|algorithm| is_exclusive_canonicalization(algorithm))
+    {
+        xsi_type_prefixes(xml, target)?
+    } else {
+        BTreeSet::new()
+    };
     let transforms_xml: String = effective
         .iter()
-        .map(|t| {
-            let transform = xml_escape(t);
-            format!("<{prefix}:Transform Algorithm=\"{transform}\"/>")
-        })
+        .map(|algorithm| transform_xml(prefix, algorithm, &inclusive_prefixes))
         .collect();
     let signature = format!(
         "<{p}:Signature xmlns:{p}=\"{dsig}\"><{p}:SignedInfo><{p}:CanonicalizationMethod Algorithm=\"{exc}\"/><{p}:SignatureMethod Algorithm=\"{sig_alg}\"/><{p}:Reference URI=\"#{id}\"><{p}:Transforms>{transforms_xml}</{p}:Transforms><{p}:DigestMethod Algorithm=\"{digest}\"/><{p}:DigestValue></{p}:DigestValue></{p}:Reference></{p}:SignedInfo><{p}:SignatureValue></{p}:SignatureValue>{key_info}</{p}:Signature>",
@@ -511,6 +595,74 @@ mod tests {
         let (verified, _) = verify_signature(&signed, &[SP_CERT.to_string()])?;
         assert!(verified, "explicit transforms should verify");
         Ok(())
+    }
+
+    #[test]
+    fn inclusive_namespaces_name_the_xsi_type_prefixes_on_exclusive_transforms(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::constants::transform_algorithm::{C14N, ENVELOPED_SIGNATURE, EXC_C14N};
+        let key = read_private_key(SP_PRIVKEY, None)?;
+        let typed = "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ID=\"_req1\" Version=\"2.0\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:Issuer>https://sp.example.com/metadata</saml:Issuer><samlp:Extensions><t:A xmlns:t=\"urn:t\" xsi:type=\" t:Kind \"/><B xmlns=\"urn:b\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xsi:type=\"Kind\"><C xsi:type=\"xs:string\"/></B></samlp:Extensions></samlp:AuthnRequest>";
+        let exclusive = [ENVELOPED_SIGNATURE.to_string(), EXC_C14N.to_string()];
+        let inclusive = [ENVELOPED_SIGNATURE.to_string(), C14N.to_string()];
+        let written = "<ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"><ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"#default t xs\"/></ds:Transform>";
+        let cases: [(&str, &[String], bool); 3] = [
+            (typed, &exclusive, true),
+            (typed, &inclusive, false),
+            (AUTHN_REQUEST, &exclusive, false),
+        ];
+        for (request, transforms, listed) in cases {
+            let signed = sign_saml_xml(request, true, &key, SP_CERT, RSA_SHA256, transforms, None)?;
+            assert_eq!(signed.contains(written), listed, "{signed}");
+            assert_eq!(
+                signed.matches("InclusiveNamespaces").count(),
+                usize::from(listed)
+            );
+            let (verified, _) = verify_signature(&signed, &[SP_CERT.to_string()])?;
+            assert!(verified, "{signed}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_xsi_type_prefix_the_provider_would_split_is_not_signed(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let key = read_private_key(SP_PRIVKEY, None)?;
+        let request = "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ID=\"_req1\" Version=\"2.0\" IssueInstant=\"2024-01-01T00:00:00Z\"><saml:Issuer>https://sp.example.com/metadata</saml:Issuer><samlp:Extensions><t:A xmlns:t=\"urn:t\" xmlns:a\u{1680}b=\"urn:x\" xsi:type=\"a\u{1680}b:Kind\"/></samlp:Extensions></samlp:AuthnRequest>";
+        let signed = sign_saml_xml(request, true, &key, SP_CERT, RSA_SHA256, &[], None);
+        assert!(matches!(signed, Err(SamlError::Invalid(_))), "{signed:?}");
+
+        let canonical_xml = [
+            transform_algorithm::ENVELOPED_SIGNATURE.to_string(),
+            transform_algorithm::C14N.to_string(),
+        ];
+        let signed = sign_saml_xml(
+            request,
+            true,
+            &key,
+            SP_CERT,
+            RSA_SHA256,
+            &canonical_xml,
+            None,
+        )?;
+        let (verified, _) = verify_signature(&signed, &[SP_CERT.to_string()])?;
+        assert!(verified, "{signed}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_prefix_list_entry_is_the_prefix_a_qname_value_resolves() {
+        for (value, entry) in [
+            (" xs:string\n", Some("xs")),
+            ("string", Some("#default")),
+            ("xml:lang", None),
+            ("xmlns:p", None),
+            ("a:b:c", None),
+            ("1a:b", None),
+            ("", None),
+        ] {
+            assert_eq!(qname_prefix(value), entry, "{value:?}");
+        }
     }
 
     #[test]

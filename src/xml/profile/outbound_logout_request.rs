@@ -10,7 +10,7 @@ use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::{parse_document, Document, XmlLimits};
 use crate::xml::parse_generated_saml_utc_date_time;
 use quick_xml::events::BytesStart;
-use quick_xml::NsReader;
+use quick_xml::name::NamespaceResolver;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum OutboundLogoutRequestValidation {
@@ -86,7 +86,7 @@ struct State {
 }
 
 fn validate_root(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expectation: &OutboundLogoutRequestExpectation<'_>,
@@ -101,7 +101,7 @@ fn validate_root(
         )));
     }
     let attributes = validate_closed_unqualified_attributes(
-        reader,
+        resolver,
         element,
         &[
             b"ID",
@@ -171,7 +171,7 @@ fn validate_root(
 }
 
 fn validate_name_id(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expected_format: Option<&str>,
@@ -183,7 +183,7 @@ fn validate_name_id(
         ));
     }
     let attributes = validate_closed_unqualified_attributes(
-        reader,
+        resolver,
         element,
         &[
             b"Format",
@@ -224,7 +224,7 @@ fn validate_name_id(
 }
 
 fn validate_root_child(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     expectation: &OutboundLogoutRequestExpectation<'_>,
@@ -237,7 +237,7 @@ fn validate_root_child(
         &state.root_stage,
     ) {
         (b"Issuer", NamespaceKind::Assertion, RootStage::ExpectIssuer) => {
-            validate_outbound_entity_issuer(reader, element, "LogoutRequest")?;
+            validate_outbound_entity_issuer(resolver, element, "LogoutRequest")?;
             state.root_stage = RootStage::AfterIssuer;
             Ok(Element::Issuer)
         }
@@ -259,7 +259,7 @@ fn validate_root_child(
             NamespaceKind::Protocol,
             RootStage::AfterIssuer | RootStage::AfterSignature,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.root_stage = RootStage::AfterExtensions;
             Ok(Element::Extensions { child_seen: false })
         }
@@ -268,7 +268,7 @@ fn validate_root_child(
             NamespaceKind::Assertion,
             RootStage::AfterIssuer | RootStage::AfterSignature | RootStage::AfterExtensions,
         ) if validation.expects_encrypted_id() => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.root_stage = RootStage::AfterNameId;
             Ok(Element::EncryptedId)
         }
@@ -278,7 +278,7 @@ fn validate_root_child(
             RootStage::AfterIssuer | RootStage::AfterSignature | RootStage::AfterExtensions,
         ) if !validation.expects_encrypted_id() => {
             validate_name_id(
-                reader,
+                resolver,
                 element,
                 element_namespace,
                 expectation.name_id_format,
@@ -292,7 +292,7 @@ fn validate_root_child(
             NamespaceKind::Protocol,
             RootStage::AfterNameId | RootStage::AfterSessionIndex,
         ) => {
-            validate_closed_unqualified_attributes(reader, element, &[], &[])?;
+            validate_closed_unqualified_attributes(resolver, element, &[], &[])?;
             state.root_stage = RootStage::AfterSessionIndex;
             Ok(Element::SessionIndex)
         }
@@ -303,7 +303,7 @@ fn validate_root_child(
 }
 
 fn validate_start(
-    reader: &NsReader<&[u8]>,
+    resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     element_namespace: NamespaceKind,
     stack: &mut [Element],
@@ -312,12 +312,12 @@ fn validate_start(
     state: &mut State,
 ) -> Result<Element, SamlError> {
     let Some(parent) = stack.last_mut() else {
-        validate_root(reader, element, element_namespace, expectation)?;
+        validate_root(resolver, element, element_namespace, expectation)?;
         return Ok(Element::Root);
     };
     match parent {
         Element::Root => validate_root_child(
-            reader,
+            resolver,
             element,
             element_namespace,
             expectation,
@@ -378,9 +378,9 @@ pub(crate) fn validate_logout_request_outbound(
     let state = validate_outbound_stream(
         xml,
         "LogoutRequest",
-        |reader, element, element_namespace, stack, state| {
+        |resolver, element, element_namespace, stack, state| {
             validate_start(
-                reader,
+                resolver,
                 element,
                 element_namespace,
                 stack,

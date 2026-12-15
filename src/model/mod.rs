@@ -3,6 +3,7 @@
 //! References: SAML Core 2.0 <https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf> and SAML Profiles 2.0 <https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf>.
 
 mod attribute_scope;
+mod attribute_value;
 mod attributes;
 mod audience_restriction;
 mod authn;
@@ -24,9 +25,9 @@ mod subject;
 mod subject_identifier;
 mod validation;
 
-pub(crate) use authn::{
-    later_request_version, repeats_name_id_policy, ContentFault, ReadAuthnRequest, Refusal,
-};
+#[cfg(test)]
+pub(crate) use authn::ContentFault;
+pub(crate) use authn::{later_request_version, repeats_name_id_policy, ReadAuthnRequest, Refusal};
 pub(crate) use authn_statement::earliest_authn_session_expiration;
 pub(crate) use extract::authn_statement_not_on_or_after_values;
 pub(crate) use subject::{
@@ -35,7 +36,9 @@ pub(crate) use subject::{
 pub(crate) use subject_identifier::{check_issued_subject_identifiers, is_subject_identifier};
 
 pub use attribute_scope::{AttributeScopePolicy, ScopedAttributeViolation};
-pub use attributes::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
+pub(crate) use attribute_value::{attribute_values, StructuredValues};
+pub use attribute_value::{AttributeValue, StructuredValue};
+pub use attributes::{Attribute, AttributeNameFormat, Attributes};
 pub use audience_restriction::AudienceRestriction;
 pub use authn::{
     AuthnRequest, AuthnRequestRefusalReason, ForceAuthn, IsPassive, RefusedAuthnRequest,

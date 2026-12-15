@@ -39,8 +39,8 @@ Table 4 gives those of the SAML authorities and the requester.
 | --- | --- | --- | --- |
 | IdP | 2 | `IdentityProvider` | [1 of 14](#idp), and the [algorithms](#all-four-modes) on some builds |
 | IdP Lite | 2 | `IdentityProvider` | [1 of 8](#idp-lite), and the algorithms on some builds. 4 `MUST NOT` features to leave off |
-| SP | 2 | `ServiceProvider` | [6 of 11](#sp), §3.3 and §3.4, and the algorithms on some builds |
-| SP Lite | 2 | `ServiceProvider` | [4 of 7](#sp-lite), §3.3 and §3.4, and the algorithms on some builds. 2 `MUST NOT` features to leave off |
+| SP | 2 | `ServiceProvider` | [4 of 11](#sp), §3.3 and §3.4, and the algorithms on some builds |
+| SP Lite | 2 | `ServiceProvider` | [2 of 7](#sp-lite), §3.3 and §3.4, and the algorithms on some builds. 2 `MUST NOT` features to leave off |
 | IdP Extended | 3 | Not implemented | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
 | SP Extended | 3 | Not implemented | 2 of 2 in Table 3, with each gap of SP |
 | ECP | 2 | Not implemented | [1 of 1](#exchanges-not-implemented): Enhanced Client/Proxy SSO |
@@ -60,8 +60,8 @@ requires only Enhanced Client/Proxy SSO.
 | Feature | IdP | IdP Lite | SP | SP Lite | Identity provider | Service provider | Record |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Web SSO, `<AuthnRequest>`, HTTP redirect | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [SSO generation](web-browser-sso-generation.md#authnrequest), [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest) |
-| Web SSO, `<Response>`, HTTP POST | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Partial | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
-| Web SSO, `<Response>`, HTTP artifact | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Partial | [HTTP-Artifact response](web-browser-sso-artifact.md#support), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
+| Web SSO, `<Response>`, HTTP POST | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
+| Web SSO, `<Response>`, HTTP artifact | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [HTTP-Artifact response](web-browser-sso-artifact.md#support), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
 | Artifact Resolution, SOAP | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Artifact resolution](artifact-resolution.md#artifact-exchange) |
 | Enhanced Client/Proxy SSO, PAOS | `MUST` | `MUST` | `MUST` | `MUST` | Not supported | Not supported | [Exchanges not implemented](#exchanges-not-implemented) |
 | Name Identifier Management (IdP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
@@ -117,13 +117,6 @@ that the four modes share.
 
 ### SP
 
-- Web SSO, `<Response>`, HTTP POST, and Web SSO, `<Response>`, HTTP
-  artifact: Partial. A `Response` whose namespace declaration spells the
-  protocol or assertion namespace with an XML character reference can fail,
-  as [SSO acceptance](web-browser-sso-acceptance.md#namespace-declarations-with-character-references)
-  records for every binding, and
-  [HTTP-Artifact response](web-browser-sso-artifact.md#support) applies that
-  gap to the resolved `Response`.
 - Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
 - Name Identifier Management (SP-Initiated), HTTP Redirect: Partial. The
   service provider writes an `entity` `NameID` that breaks Core §8.3.6 into
@@ -142,8 +135,6 @@ that the four modes share.
 
 ### SP Lite
 
-- Web SSO, `<Response>`, HTTP POST, and Web SSO, `<Response>`, HTTP
-  artifact: Partial, as for SP.
 - Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
 - Single Logout (SP-initiated), HTTP redirect: Partial, as for SP.
 - Every name identifier format, §3.3, and `EncryptedID` in a
@@ -171,7 +162,9 @@ for each of the four modes and are not supported in full at either role:
 
 On RustCrypto with `crypto-legacy-algorithms`, as in the default build,
 every algorithm requirement holds. RSA-v1.5 decryption also needs
-`Rsa15KeyTransportPolicy::AllowDecryption`.
+`Rsa15KeyTransportPolicy::AllowDecryption`, and `CbcDecryptionPolicy::Reject`
+gives up the Triple DES and AES CBC decryption that Conformance §4.2
+requires.
 
 <a id="saml-defined-identifiers"></a>
 <a id="encrypted-elements"></a>

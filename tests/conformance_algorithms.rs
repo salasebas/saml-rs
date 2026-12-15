@@ -925,6 +925,43 @@ fn rsa15_key_transport_is_decrypted_only_when_selected() -> Result<(), Box<dyn s
     Ok(())
 }
 
+#[cfg(any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"))]
+#[test]
+fn cbc_data_encryption_is_refused_only_when_selected() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::CbcDecryptionPolicy;
+
+    let mut gcm = AlgorithmPolicy::default();
+    gcm.data_encryption = DataEncryptionAlgorithm::Aes256Gcm;
+    let mut encrypted_assertion = XmlEncryptionPolicy::default();
+    encrypted_assertion.assertions = AssertionEncryptionPolicy::EncryptAssertions;
+    let mut encrypted_id = XmlEncryptionPolicy::default();
+    encrypted_id.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers;
+    for encryption in [encrypted_assertion, encrypted_id] {
+        let mut xml = XmlPolicy::default();
+        xml.encryption = encryption;
+        xml.encryption.cbc_decryption = CbcDecryptionPolicy::Reject;
+        let cbc = peers(
+            rsa(AlgorithmPolicy::default()),
+            rsa(AlgorithmPolicy::default()),
+            xml,
+        )?;
+        let refused = signed_redirect_request_then_post_response(&cbc, alice())
+            .err()
+            .ok_or("CBC accepted with CbcDecryptionPolicy::Reject")?;
+        assert!(
+            matches!(
+                refused.downcast_ref::<SamlError>(),
+                Some(SamlError::Unsupported(message)) if message.contains("CBC")
+            ),
+            "{refused:?}"
+        );
+
+        let gcm = peers(rsa(AlgorithmPolicy::default()), rsa(gcm.clone()), xml)?;
+        signed_redirect_request_then_post_response(&gcm, alice())?;
+    }
+    Ok(())
+}
+
 #[cfg(not(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms")))]
 #[test]
 fn builds_accept_an_algorithm_the_provider_cannot_encrypt_with_and_fail_when_encrypting(

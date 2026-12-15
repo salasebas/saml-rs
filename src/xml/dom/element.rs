@@ -3,16 +3,16 @@ use std::ops::Range;
 
 use quick_xml::events::{BytesDecl, BytesStart};
 use quick_xml::name::{
-    Namespace, NamespaceError, NamespaceResolver, PrefixDeclaration, QName, ResolveResult,
+    Namespace, NamespaceError, NamespaceResolver, Prefix, PrefixDeclaration, QName,
 };
 use quick_xml::XmlVersion;
 
+use super::namespaces::{
+    check_declaration, same_namespace, NamespaceName, Resolved, Scopes, XMLNS_NAMESPACE,
+};
 use super::{check_xml_chars, is_xml_whitespace_char, namespace_error, ParseMode, XmlLimits};
 use crate::error::{xml_err, ResourceLimit, SamlError};
 use crate::xml::name::is_ncname;
-
-const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
-pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 pub(crate) struct Element<N, A> {
     pub(crate) namespace: N,
@@ -25,7 +25,7 @@ pub(crate) struct Element<N, A> {
 }
 
 pub(crate) type Node = Element<(), LocalAttribute>;
-pub(crate) type QualifiedElement = Element<String, (Option<String>, String, String)>;
+pub(crate) type QualifiedElement = Element<NamespaceName, (Option<NamespaceName>, String, String)>;
 
 #[derive(Debug, Clone)]
 pub(crate) struct LocalAttribute {
@@ -117,14 +117,8 @@ impl Node {
         self.children.iter().find(|child| child.local_name == name)
     }
 
+    /// The value of the attribute named `name` that is in no namespace.
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs
-            .iter()
-            .find(|attribute| attribute.name == name)
-            .map(|attribute| attribute.value.as_str())
-    }
-
-    pub(crate) fn unqualified_attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|attribute| !attribute.qualified && attribute.name == name)
@@ -134,43 +128,44 @@ impl Node {
 
 pub(super) fn read_element<N, A>(
     e: &BytesStart,
-    resolver: &mut NamespaceResolver,
+    scopes: &mut Scopes,
     limits: XmlLimits,
     mode: ParseMode,
     span: Range<usize>,
-    element_namespace: impl FnOnce(Option<&str>, &str) -> N,
-    attribute: impl Fn(QName<'_>, Option<&str>, String) -> Option<A>,
+    element_namespace: impl FnOnce(Option<NamespaceName>, &str) -> N,
+    attribute: impl Fn(QName<'_>, Option<NamespaceName>, String) -> A,
 ) -> Result<Element<N, A>, SamlError> {
-    begin_scope(resolver)?;
+    scopes.begin()?;
     check_qname(e.name().into_inner())?;
     check_attribute_separation(e.attributes_raw())?;
-    let attrs = read_attrs(e, resolver, limits)?;
+    let attrs = read_attrs(e, scopes, limits)?;
 
-    let (namespace, local_name) = resolver.resolve_element(e.name());
-    check_prefix_declared(&namespace, mode)?;
-    let namespace = namespace_uri(&namespace);
-    if matches!(mode, ParseMode::StandaloneElement) && namespace == Some(XMLNS_NAMESPACE) {
+    let (local_name, prefix) = e.name().decompose();
+    let namespace = bound_namespace(&scopes.element(prefix.map(Prefix::into_inner))?, mode)?;
+    if matches!(mode, ParseMode::StandaloneElement) && namespace.as_deref() == Some(XMLNS_NAMESPACE)
+    {
         return Err(SamlError::xml("element names cannot use the xmlns prefix"));
     }
     let namespace = element_namespace(namespace, local_name.into_inner());
-    let mut expanded_names = Vec::with_capacity(attrs.len());
+    let mut expanded_names: Vec<(&str, Resolved<'_>)> = Vec::with_capacity(attrs.len());
     let mut attributes = Vec::with_capacity(attrs.len());
     for (name, value) in attrs {
         if name.as_namespace_binding().is_some() {
-            attributes.extend(attribute(name, Some(XMLNS_NAMESPACE), value));
             continue;
         }
-        let (namespace, local_name) = resolver.resolve_attribute(name);
-        check_prefix_declared(&namespace, mode)?;
-        let expanded_name = (local_name, namespace);
-        if expanded_names.contains(&expanded_name) {
+        let (local_name, prefix) = name.decompose();
+        let local_name = local_name.into_inner();
+        let resolved = scopes.attribute(prefix.map(Prefix::into_inner))?;
+        if expanded_names.iter().any(|(known, known_namespace)| {
+            *known == local_name && same_namespace(known_namespace, &resolved)
+        }) {
             return Err(SamlError::xml(format!(
                 "duplicate attribute `{}`",
                 name.into_inner()
             )));
         }
-        attributes.extend(attribute(name, namespace_uri(&expanded_name.1), value));
-        expanded_names.push(expanded_name);
+        attributes.push(attribute(name, bound_namespace(&resolved, mode)?, value));
+        expanded_names.push((local_name, resolved));
     }
 
     Ok(Element {
@@ -212,7 +207,7 @@ pub(crate) fn push_normalized_namespaces(
 
 fn read_attrs<'a>(
     e: &'a BytesStart,
-    resolver: &mut NamespaceResolver,
+    scopes: &mut Scopes,
     limits: XmlLimits,
 ) -> Result<Vec<(QName<'a>, String)>, SamlError> {
     let mut out = Vec::new();
@@ -240,18 +235,11 @@ fn read_attrs<'a>(
         }
         check_xml_chars(&value)?;
         if let Some(declaration) = attr.key.as_namespace_binding() {
-            bind_namespace(resolver, declaration, &value)?;
+            scopes.declare(declaration, &value, &attr.value)?;
         }
         out.push((attr.key, value));
     }
     Ok(out)
-}
-
-fn namespace_uri<'a>(namespace: &ResolveResult<'a>) -> Option<&'a str> {
-    match namespace {
-        ResolveResult::Bound(Namespace(uri)) => Some(uri),
-        ResolveResult::Unbound | ResolveResult::Unknown(_) => None,
-    }
 }
 
 fn check_qname(name: &str) -> Result<(), SamlError> {
@@ -325,16 +313,19 @@ fn check_attribute_separation(attributes: &str) -> Result<(), SamlError> {
     Ok(())
 }
 
-fn check_prefix_declared(resolved: &ResolveResult<'_>, mode: ParseMode) -> Result<(), SamlError> {
+fn bound_namespace(
+    resolved: &Resolved<'_>,
+    mode: ParseMode,
+) -> Result<Option<NamespaceName>, SamlError> {
     match (resolved, mode) {
+        (Resolved::Bound(namespace), _) => Ok(Some(NamespaceName::clone(namespace))),
+        (Resolved::Unbound, _) | (Resolved::Unknown(_), ParseMode::Fragment) => Ok(None),
         (
-            ResolveResult::Unknown(prefix),
+            Resolved::Unknown(prefix),
             ParseMode::Document | ParseMode::StandaloneElement | ParseMode::Roots,
         ) => Err(SamlError::xml(format!(
             "namespace prefix `{prefix}` is not declared"
         ))),
-        (ResolveResult::Unknown(_), ParseMode::Fragment)
-        | (ResolveResult::Unbound | ResolveResult::Bound(_), _) => Ok(()),
     }
 }
 
@@ -343,18 +334,7 @@ fn bind_namespace(
     declaration: PrefixDeclaration,
     namespace: &str,
 ) -> Result<(), SamlError> {
-    if declaration == PrefixDeclaration::Default
-        && matches!(namespace, XML_NAMESPACE | XMLNS_NAMESPACE)
-    {
-        return Err(SamlError::xml(format!(
-            "namespace `{namespace}` cannot be the default namespace"
-        )));
-    }
-    if let (PrefixDeclaration::Named(prefix), "") = (declaration, namespace) {
-        return Err(SamlError::xml(format!(
-            "namespace prefix `{prefix}` cannot be undeclared"
-        )));
-    }
+    check_declaration(declaration, namespace)?;
     resolver
         .add(declaration, Namespace(namespace))
         .map_err(namespace_error)

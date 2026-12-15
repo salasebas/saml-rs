@@ -31,7 +31,7 @@ pub(crate) use policies::AssertionElementEncryption;
 pub use policies::{
     AlgorithmPolicy, AssertionEncryptionPolicy, AssertionSignaturePolicy,
     AttributeEncryptionPolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
-    AuthnRequestValidationPolicy, IdentifierEncryptionPolicy, IdpValidationPolicy,
-    NameIdCreationPolicy, ResponseSignaturePolicy, Rsa15KeyTransportPolicy, SpValidationPolicy,
-    TemplatePolicy, XmlEncryptionPolicy, XmlPolicy, XmlSignatureProfile,
+    AuthnRequestValidationPolicy, CbcDecryptionPolicy, IdentifierEncryptionPolicy,
+    IdpValidationPolicy, NameIdCreationPolicy, ResponseSignaturePolicy, Rsa15KeyTransportPolicy,
+    SpValidationPolicy, TemplatePolicy, XmlEncryptionPolicy, XmlPolicy, XmlSignatureProfile,
 };

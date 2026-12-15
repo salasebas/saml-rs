@@ -46,6 +46,20 @@ struct SignedExchange {
 
 impl SignedExchange {
     fn new() -> TestResult<Self> {
+        let role =
+            Attribute::new("role", vec![AttributeValue::new(ROLE)]).with_friendly_name(ROLE_LABEL);
+        let exchange = Self::issue(NAME_ID, role)?;
+        let xml = &exchange.xml;
+        if xml.matches('\n').count() != 2 || xml.contains('\r') {
+            return Err("expected the two signed line feeds and no carriage return".into());
+        }
+        if xml.matches(NAME_ID).count() != 1 || xml.matches(ROLE_LABEL).count() != 1 {
+            return Err("expected one signed NameID and one signed FriendlyName".into());
+        }
+        Ok(exchange)
+    }
+
+    fn issue(name_id: &str, attribute: Attribute) -> TestResult<Self> {
         let sp = ServiceProvider::new(
             SpConfig::builder(
                 EntityId::try_new(SP_ENTITY_ID)?,
@@ -86,13 +100,11 @@ impl SignedExchange {
             Inbound::post(started.outbound.post_form()?.fields().to_vec()),
             validation(),
         )?;
-        let role =
-            Attribute::new("role", vec![AttributeValue::new(ROLE)]).with_friendly_name(ROLE_LABEL);
         let response = idp.respond_sso(
             &sp_descriptor,
             &received,
-            SsoAssertion::new(NameId::new(NAME_ID), SystemTime::now())
-                .attributes(Attributes::new(vec![role])),
+            SsoAssertion::new(NameId::new(name_id), SystemTime::now())
+                .attributes(Attributes::new(vec![attribute])),
             RespondSso::post(),
         )?;
         let fields = response.post_form()?.fields().to_vec();
@@ -102,12 +114,6 @@ impl SignedExchange {
             .map(FormField::value)
             .ok_or("missing SAMLResponse")?;
         let xml = String::from_utf8(STANDARD.decode(encoded)?)?;
-        if xml.matches('\n').count() != 2 || xml.contains('\r') {
-            return Err("expected the two signed line feeds and no carriage return".into());
-        }
-        if xml.matches(NAME_ID).count() != 1 || xml.matches(ROLE_LABEL).count() != 1 {
-            return Err("expected one signed NameID and one signed FriendlyName".into());
-        }
 
         Ok(Self {
             sp,
@@ -167,15 +173,12 @@ fn respell_once(xml: &str, signed: &str, respelling: &str) -> TestResult<String>
     Ok(xml.replace(signed, respelling))
 }
 
-fn role_values(session: &SsoSession) -> TestResult<Vec<&str>> {
+fn role_values(session: &SsoSession) -> TestResult<&[AttributeValue]> {
     Ok(session
         .attributes()
         .get("role")
         .ok_or("missing role attribute")?
-        .values()
-        .iter()
-        .map(AttributeValue::as_str)
-        .collect())
+        .values())
 }
 
 #[test]
@@ -190,7 +193,11 @@ fn signed_text_line_endings_reach_the_model_as_line_feeds() -> TestResult {
             NAME_ID,
             "{line_ending:?}"
         );
-        assert_eq!(role_values(&session)?, [ROLE], "{line_ending:?}");
+        assert_eq!(
+            role_values(&session)?,
+            [AttributeValue::new(ROLE)],
+            "{line_ending:?}"
+        );
     }
     Ok(())
 }
@@ -224,7 +231,7 @@ fn signed_carriage_return_reference_reaches_the_model_as_a_carriage_return() -> 
         );
         assert_eq!(
             role_values(&session)?,
-            [ROLE.replace('\n', value)],
+            [AttributeValue::new(ROLE.replace('\n', value))],
             "{line_ending:?}"
         );
     }
@@ -320,6 +327,40 @@ fn signed_carriage_return_reference_respelled_in_cdata_fails_verification() -> T
         assert!(
             matches!(result, Err(SamlError::SignatureVerification { .. })),
             "{reference:?}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+fn attribute_names(session: &SsoSession) -> Vec<&str> {
+    session.attributes().iter().map(Attribute::name).collect()
+}
+
+#[test]
+fn a_signed_whitespace_reference_in_an_attribute_name_is_not_read_as_a_space() -> TestResult {
+    for (reference, character) in [
+        ("&#9;", "\t"),
+        ("&#10;", "\n"),
+        ("&#13;", "\r"),
+        ("&#13;&#10;", "\r\n"),
+    ] {
+        let name = format!("role{character}admin");
+        let exchange = SignedExchange::issue(
+            "alice",
+            Attribute::new(&name, vec![AttributeValue::new("1")]),
+        )?;
+        let signed = format!("role{reference}admin");
+
+        assert_eq!(
+            attribute_names(&exchange.finish(&exchange.xml)?),
+            [name.as_str()],
+            "{reference}"
+        );
+        let respelled = exchange.finish(&respell_once(&exchange.xml, &signed, &name)?);
+        assert!(
+            matches!(respelled, Err(SamlError::SignatureVerification { .. })),
+            "{reference}: {:?}",
+            respelled.as_ref().map(attribute_names)
         );
     }
     Ok(())

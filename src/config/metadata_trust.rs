@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::error::SamlError;
-use crate::metadata::Metadata;
+use crate::metadata::{ParsedMetadata, SsoDescriptorRole};
 use crate::xml::XmlLimits;
 use crate::xml::{dom, protocol_element};
 
@@ -20,6 +20,8 @@ use super::policies::XmlSignatureProfile;
 /// of the document and pin it as shown below. When the application authenticates
 /// the metadata through another trusted channel, such as a file provisioned by
 /// the operator, it can explicitly select [`Self::Unverified`].
+/// When the policy requires a signature, import verifies it before
+/// processing the `ds:X509Data` of any role's `KeyDescriptor`.
 ///
 /// # Examples
 ///
@@ -51,7 +53,9 @@ pub enum MetadataTrustPolicy<'a> {
     /// Require a valid metadata signature from one of the pinned certificates.
     ///
     /// The signature must be an enveloped `#id` signature over the metadata
-    /// root, and the only `ds:Signature` in the document. An element named
+    /// root, and the only `ds:Signature` in the document. Its reference takes
+    /// the enveloped-signature transform followed by at most one exclusive
+    /// canonicalization transform, with or without comments. An element named
     /// `Signature` or `Object` in another namespace, such as extension
     /// content, is not an XML signature element. Metadata without a signature
     /// is rejected with [`SamlError::SignatureMissing`], and a signature that
@@ -73,14 +77,15 @@ pub enum MetadataTrustPolicy<'a> {
     /// Pin only certificates of authorities the SP trusts to authorize scope
     /// claims for this entity. A peer's own certificate cannot serve this role.
     /// The policy does not read `mdrpi:RegistrationInfo`.
-    /// [`Metadata::registration_authority`] returns the registrar that element
-    /// names.
+    /// [`crate::metadata::Metadata::registration_authority`] returns the
+    /// registrar that element names.
     RequireRegistrationAuthoritySignature {
         /// Independently obtained certificates of the registration authority.
         trusted_certificates: &'a [CertificatePem],
     },
     /// Require a pinned metadata signature and also accept inclusive
-    /// Canonical XML 1.0 and 1.1 reference transforms, with or without comments.
+    /// Canonical XML 1.0 or 1.1, with or without comments, as the
+    /// canonicalization transform.
     ///
     /// The identifier, single `#id` reference, algorithm, and key-size checks
     /// of [`Self::RequireSignature`] stay on. See
@@ -110,23 +115,24 @@ pub(super) enum AppliedMetadataTrust {
         registration_authority: bool,
     },
 }
-pub(super) fn metadata_entity_id(metadata: &Metadata) -> Result<&str, SamlError> {
-    metadata
-        .entity_id()
-        .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))
-}
 
-pub(super) fn ensure_expected_entity_id(
+pub(super) fn parse_peer_metadata(
     expected: &EntityId,
-    actual: &str,
-) -> Result<(), SamlError> {
-    if expected.as_str() == actual {
-        return Ok(());
+    xml: &str,
+    role: SsoDescriptorRole,
+    trust: MetadataTrustPolicy<'_>,
+    policy: &crate::XmlPolicy,
+) -> Result<(ParsedMetadata, AppliedMetadataTrust), SamlError> {
+    let parsed = ParsedMetadata::parse(xml, role, policy)?;
+    let actual = parsed.entity_id()?;
+    if expected.as_str() != actual {
+        return Err(SamlError::Invalid(format!(
+            "metadata entityID `{actual}` did not match expected `{}`",
+            expected.as_str()
+        )));
     }
-    Err(SamlError::Invalid(format!(
-        "metadata entityID `{actual}` did not match expected `{}`",
-        expected.as_str()
-    )))
+    let trust = ensure_metadata_trust(xml, trust, policy.limits)?;
+    Ok((parsed, trust))
 }
 
 pub(super) fn ensure_metadata_trust(

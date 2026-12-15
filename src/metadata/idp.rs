@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{as_object_list, Metadata};
+use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
 use crate::constants::Binding;
 use crate::error::SamlError;
 use crate::util::Value;
@@ -83,6 +83,12 @@ impl IdpMetadata {
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`. XML parsing, resource limits, and IdP-specific metadata
     /// extraction can also fail.
+    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
+    /// certificates of a `ds:X509Data` that gives a signing or encryption key
+    /// do not identify one key, [`SamlError::Crypto`] when one of several
+    /// certificates there does not load, and [`SamlError::LimitExceeded`]
+    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
+    /// when it holds more than 8 certificates.
     pub fn from_xml(xml: &str) -> Result<Self, SamlError> {
         Self::from_xml_with_policy(xml, &crate::XmlPolicy::default())
     }
@@ -95,12 +101,11 @@ impl IdpMetadata {
     /// Returns the errors from [`Self::from_xml`] and any schema validation
     /// error from `policy`.
     pub fn from_xml_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
-        let (inner, roles) = Metadata::parse_role_with_policy(
+        Self::from_parsed(ParsedMetadata::parse(
             xml,
-            super::SsoDescriptorRole::IdentityProvider,
+            SsoDescriptorRole::IdentityProvider,
             policy,
-        )?;
-        Self::from_roles(inner, &roles)
+        )?)
     }
 
     pub(crate) fn from_aggregate_entity(
@@ -108,19 +113,16 @@ impl IdpMetadata {
         path: &[&SamlElement],
         limits: XmlLimits,
     ) -> Result<Self, SamlError> {
-        let (inner, roles) = Metadata::from_aggregate_entity(
+        Self::from_parsed(ParsedMetadata::from_aggregate_entity(
             xml,
             path,
-            super::SsoDescriptorRole::IdentityProvider,
+            SsoDescriptorRole::IdentityProvider,
             limits,
-        )?;
-        Self::from_roles(inner, &roles)
+        )?)
     }
 
-    fn from_roles(mut inner: Metadata, roles: &[SamlElement]) -> Result<Self, SamlError> {
-        for role in roles {
-            super::endpoints::check_indexed_endpoints(role, "ArtifactResolutionService")?;
-        }
+    pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
+        let (mut inner, roles) = parsed.into_metadata()?;
         let artifact_resolution_roles = roles
             .iter()
             .map(|role| {
@@ -134,7 +136,7 @@ impl IdpMetadata {
         inner.meta.insert(
             "singleSignOnService",
             super::endpoints::roles_endpoints(
-                roles,
+                &roles,
                 "SingleSignOnService",
                 &["Binding", "Location"],
             ),

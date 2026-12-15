@@ -13,9 +13,13 @@ cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
 
 `crypto-bergshamra` selects RustCrypto together with bergshamra's legacy-algorithm, post-quantum, and PKCS#11 capabilities. `saml-rs` initialises that provider before the first crypto operation.
 
+If your application uses RustCrypto and commits `Cargo.lock`, check that it resolves [`ecdsa`](https://rustsec.org/advisories/RUSTSEC-2026-0675.html) to at least 0.17.1 and [`p521`](https://rustsec.org/advisories/RUSTSEC-2026-0662.html) to at least 0.14.1. Updating the library's lockfile does not update yours.
+
 ## Check at startup
 
 Call `initialize_crypto_provider` when a bad provider should fail before the first SAML operation.
+
+With `crypto-fips`, this also initialises the provider that `tsp-ltv` uses to verify certificate chains. It can use a different version of Kryptering from Bergshamra, with its own FIPS state.
 
 ```rust
 fn startup() -> Result<(), saml_rs::SamlError> {
