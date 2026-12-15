@@ -361,7 +361,8 @@ apply.
 | Compare a present `LogoutRequest` `Destination` with the local SOAP `SingleLogoutService` after collapsing XML whitespace. Accept a signed SOAP request without it | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
 | Omit `Destination` from the `LogoutResponse` | Optional | Core §3.2.2 | Always |
 | Publish a SOAP `SingleLogoutService` as the endpoint that accepts SOAP logout requests. A SOAP reply reads no peer endpoint; see the [response rules](#logoutresponse) | Recommended | Bindings §3.2.3.4 | `SloEndpoint::soap` |
-| Send `http://www.oasis-open.org/committees/security` as the `SOAPAction` value, bare, as Bindings §3.2.3 and its examples write it | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
+| Send a `SOAPAction` header with every SOAP HTTP request | Mandatory | SOAP 1.1 §6.1.1, Bindings §3.2.3 | Always |
+| Use `http://www.oasis-open.org/committees/security` without quotes as the `SOAPAction` value | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
 | Use the `text/xml` media type for a SOAP entity body. The crate sends `charset=utf-8` | Mandatory | SOAP 1.1 §6 | `SoapRequest::headers`, `SoapResponse::headers` |
 | Send `Cache-Control: no-cache, no-store` and `Pragma: no-cache` on the request | Recommended | Bindings §3.2.3.2 | `SoapRequest::headers` |
 | Send `Cache-Control: no-cache, no-store, must-revalidate, private` and `Pragma: no-cache` on the response | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers` |
