@@ -17,6 +17,10 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             &["Issuer", "Extensions", "NameID", "SessionIndex"][..],
         ),
         (
+            LogoutBinding::SimpleSign,
+            &["Issuer", "Extensions", "NameID", "SessionIndex"][..],
+        ),
+        (
             LogoutBinding::Post,
             &[
                 "Issuer",
@@ -267,7 +271,7 @@ fn an_expired_asynchronous_request_returns_a_local_error() -> Result<(), Box<dyn
 {
     let (sp, idp) = facades()?;
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
-    for binding in UNSIGNED_BINDINGS {
+    for binding in ALL_LOGOUT_BINDINGS {
         let ordinary = logout_request_with_expiration(
             LocalSloRole::Idp.endpoint(binding),
             "2000-01-01T00:00:00Z",
@@ -307,37 +311,34 @@ fn an_expired_asynchronous_request_returns_a_local_error() -> Result<(), Box<dyn
 }
 
 #[test]
-fn async_slo_keeps_soap_and_simple_sign_on_the_ordinary_path(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn async_slo_keeps_soap_on_the_ordinary_path() -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    for binding in [LogoutBinding::Soap, LogoutBinding::SimpleSign] {
-        let result =
-            sp.start_async_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding));
-        assert!(matches!(
-            result,
-            Err(SamlError::UnsupportedBinding { binding: actual, .. }) if actual == binding.into()
-        ));
+    let binding = LogoutBinding::Soap;
+    let result = sp.start_async_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding));
+    assert!(matches!(
+        result,
+        Err(SamlError::UnsupportedBinding { binding: actual, .. }) if actual == binding.into()
+    ));
 
-        let xml = logout_request_xml(
-            "_ordinary_binding",
-            SP_ENTITY_ID,
-            Some(LocalSloRole::Idp.endpoint(binding)),
-        )
-        .replacen(
-            "<saml:NameID>",
-            &format!(
-                r#"<samlp:Extensions><Asynchronous xmlns="{ASYNC_NAMESPACE}"/></samlp:Extensions><saml:NameID>"#
-            ),
-            1,
-        );
-        let action = idp.receive_slo_with_async(
-            &sp_descriptor,
-            signed_logout_request_input(&xml, binding)?,
-            validation(),
-        )?;
-        assert!(matches!(action, IdpLogoutAction::Respond(_)), "{binding:?}");
-    }
+    let xml = logout_request_xml(
+        "_ordinary_binding",
+        SP_ENTITY_ID,
+        Some(LocalSloRole::Idp.endpoint(binding)),
+    )
+    .replacen(
+        "<saml:NameID>",
+        &format!(
+            r#"<samlp:Extensions><Asynchronous xmlns="{ASYNC_NAMESPACE}"/></samlp:Extensions><saml:NameID>"#
+        ),
+        1,
+    );
+    let action = idp.receive_slo_with_async(
+        &sp_descriptor,
+        signed_logout_request_input(&xml, binding)?,
+        validation(),
+    )?;
+    assert!(matches!(action, IdpLogoutAction::Respond(_)), "{binding:?}");
     Ok(())
 }
 
@@ -356,7 +357,7 @@ fn async_slo_refuses_a_malformed_encrypted_id_locally() -> Result<(), Box<dyn st
     );
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
     let encrypted_data = r#"<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"><xenc:CipherData><xenc:CipherValue>AA==</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"#;
-    for binding in UNSIGNED_BINDINGS {
+    for binding in ALL_LOGOUT_BINDINGS {
         let ordinary = logout_request_xml(
             "_asynchronous",
             SP_ENTITY_ID,

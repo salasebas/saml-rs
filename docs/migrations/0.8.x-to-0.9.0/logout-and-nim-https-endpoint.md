@@ -12,7 +12,8 @@ to the first one, even an `http` one:
 
 - `start_slo`, `respond_slo`, and `respond_slo_refusal` on both roles, on
   HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign.
-- `ServiceProvider::start_async_slo` on HTTP-Redirect and HTTP-POST.
+- `ServiceProvider::start_async_slo` on HTTP-Redirect, HTTP-POST, and
+  HTTP-POST-SimpleSign.
 - `start_name_id_management_redirect` and
   `respond_name_id_management_redirect` on both roles.
 - `receive_name_id_management_redirect` on both roles, for the response to a

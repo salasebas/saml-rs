@@ -70,9 +70,10 @@ let url = outbound.redirect_url()?;
 # Ok(()) }
 ```
 
-For HTTP-POST, use `StartSlo::post()` and get the form with
-`outbound.post_form()?`. After building the request, end the local
-application session. Then redirect the browser to `url` or return the page of
+For HTTP-POST, use `StartSlo::post()`. For HTTP-POST-SimpleSign, use
+`StartSlo::simple_sign()`. Both return a form through `outbound.post_form()?`.
+After building the request, end the local application session.
+Then redirect the browser to `url` or return the page of
 `post_form()?.to_html_document()`.
 This flow ends at dispatch for the SP. It returns no pending state for
 `finish_slo`.
@@ -172,8 +173,8 @@ inside its `NotOnOrAfter`.
 ### Receive asynchronous logout
 
 Use `IdentityProvider::receive_slo_with_async` on an IdP endpoint that supports
-asynchronous logout over HTTP-Redirect or HTTP-POST. The method verifies the
-request before it looks for the extension.
+asynchronous logout over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
+The method verifies the request before it looks for the extension.
 
 ```rust
 # use saml_rs::{
