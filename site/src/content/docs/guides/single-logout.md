@@ -122,7 +122,10 @@ encrypts with AES-GCM, set `XmlEncryptionPolicy::cbc_decryption` to
 
 Use `OutstandingLogout` during SSO to check an assertion that arrives after a
 logout request. Build the record from the issuer, full `NameID`, session
-indexes, and `NotOnOrAfter` of the same authenticated request.
+indexes, and `NotOnOrAfter` of the same authenticated request. Pass all records
+for the IdP in one slice to `finish_sso_with_outstanding_logout` or
+`accept_unsolicited_sso_with_outstanding_logout`. Any unexpired match rejects
+the sign-in. With a replay cache, the SP records the assertion ID even then.
 
 ## Identity provider
 

@@ -75,7 +75,7 @@ fn an_outstanding_logout_does_not_apply_to_a_confirmation_only_subject(
         pending,
         Inbound::post(fields_with_xml(exchange.response_fields.clone(), &xml)?),
         post_validation(&mut Default::default()),
-        &logout_everywhere,
+        &[logout_everywhere],
     )?;
 
     assert_eq!(session.name_id(), None);
@@ -149,7 +149,7 @@ fn an_outstanding_logout_applies_to_an_empty_or_whitespace_name_id(
             pending,
             Inbound::post(fields_with_xml(exchange.response_fields.clone(), &xml)?),
             post_validation(&mut Default::default()),
-            &logout,
+            &[logout],
         ) {
             Err(SamlError::AssertionMatchesOutstandingLogout) => {}
             other => {

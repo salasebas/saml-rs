@@ -182,7 +182,7 @@ fn finish(
             &issued.pending,
             input,
             validation,
-            outstanding,
+            std::slice::from_ref(outstanding),
         ),
         None => issued
             .sp
@@ -204,7 +204,7 @@ fn accept_unsolicited(
             &issued.idp_descriptor,
             input,
             validation,
-            outstanding,
+            std::slice::from_ref(outstanding),
         ),
         None => issued
             .sp
@@ -486,7 +486,7 @@ fn rejected_outstanding_logout_still_records_the_bearer_assertion(
         &issued.pending,
         Inbound::post(issued.fields.clone()),
         validation,
-        &outstanding,
+        &[outstanding],
     ) {
         Err(SamlError::AssertionMatchesOutstandingLogout) => {}
         other => {
@@ -545,4 +545,57 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
         )
         .into()),
     }
+}
+
+#[test]
+fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let issued = issued_sso()?;
+    let now = unix_seconds()? + 2;
+    let carol = logout(
+        NameId::new("carol@example.com").with_format(NameIdFormat::EmailAddress),
+        vec![],
+        now + 120,
+    )?;
+    let expired = logout(principal(), vec![], now)?;
+    let alice = logout(principal(), vec![], now + 120)?;
+    let nonmatching = [carol.clone(), expired.clone()];
+    let logouts = [carol, alice, expired];
+
+    for unsolicited in [false, true] {
+        let accept = |records: &[OutstandingLogout], cache: &mut InMemoryReplayCache| {
+            let validation = validation_at(now, ClockSkew::strict(), cache)?;
+            if unsolicited {
+                issued.sp.accept_unsolicited_sso_with_outstanding_logout(
+                    &issued.idp_descriptor,
+                    Inbound::post(issued.unsolicited_fields.clone()),
+                    validation,
+                    records,
+                )
+            } else {
+                issued.sp.finish_sso_with_outstanding_logout(
+                    &issued.idp_descriptor,
+                    &issued.pending,
+                    Inbound::post(issued.fields.clone()),
+                    validation,
+                    records,
+                )
+            }
+        };
+        let mut cache = InMemoryReplayCache::new();
+        assert_eq!(
+            accept(&nonmatching, &mut cache)?.name_id(),
+            Some(&principal())
+        );
+        let mut cache = InMemoryReplayCache::new();
+        assert!(matches!(
+            accept(&logouts, &mut cache),
+            Err(SamlError::AssertionMatchesOutstandingLogout)
+        ));
+        assert!(matches!(
+            accept(&[], &mut cache),
+            Err(SamlError::ReplayDetected { .. })
+        ));
+    }
+    Ok(())
 }

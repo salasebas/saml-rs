@@ -20,3 +20,24 @@ issuer and the full `NameID`, including `NameQualifier`, `SPNameQualifier`,
 and `SPProvidedID`. An omitted `Format` matches `unspecified`. Preserve the
 complete `NameId` from the accepted request when writing and restoring the
 record.
+
+## Pass all outstanding logouts in one call
+
+The last argument of `ServiceProvider::finish_sso_with_outstanding_logout`
+and `ServiceProvider::accept_unsolicited_sso_with_outstanding_logout` changes
+from `&OutstandingLogout` to `&[OutstandingLogout]`.
+
+For one record, borrow it as a slice.
+
+```diff
+-sp.finish_sso_with_outstanding_logout(idp, pending, input, validation, &logout)?;
++sp.finish_sso_with_outstanding_logout(idp, pending, input, validation, std::slice::from_ref(&logout))?;
+```
+
+For several records, pass the whole slice in one call. For example, if
+`logouts` is a `Vec<OutstandingLogout>`, pass `&logouts` as the last argument.
+An empty slice skips the logout check.
+
+A single unexpired match rejects the sign-in. With a replay cache, the SP
+records the assertion ID even on that rejection. Retrying the same response
+with another record can therefore return `SamlError::ReplayDetected`.

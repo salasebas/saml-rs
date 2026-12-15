@@ -10,7 +10,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 /// A caller-stored record of an authenticated IdP `LogoutRequest`.
 ///
-/// Pass it to [`ServiceProvider::finish_sso_with_outstanding_logout`] or
+/// Pass all outstanding records to [`ServiceProvider::finish_sso_with_outstanding_logout`] or
 /// [`ServiceProvider::accept_unsolicited_sso_with_outstanding_logout`]. While
 /// the record is unexpired, it applies to assertions from the same issuer
 /// whose full `NameID` matches, including its qualifiers. An omitted `Format`

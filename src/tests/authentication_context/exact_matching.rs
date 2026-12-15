@@ -349,7 +349,7 @@ fn exact_authn_context_opt_in_rejects_different_wrong_kind_and_missing_reference
             &restored,
             different,
             post_validation(&mut replay_cache),
-            &other_logout,
+            &[other_logout],
         ),
         Err(SamlError::AuthnContextMismatch { .. })
     ));
@@ -407,7 +407,7 @@ fn matching_outstanding_logout_records_replay_even_when_authn_context_mismatches
             &started.pending,
             different,
             post_validation(&mut replay_cache),
-            &matching_logout,
+            &[matching_logout],
         ),
         Err(SamlError::AssertionMatchesOutstandingLogout)
     ));
