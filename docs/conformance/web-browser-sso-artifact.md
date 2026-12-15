@@ -64,7 +64,7 @@ Code: `src/api/idp.rs`, `src/api/response_acs.rs`, `src/artifact.rs`, `src/brows
 | Honor a requested binding and assertion consumer when possible, and verify that the consumer belongs to the service provider | Mandatory | Profiles §4.1.3.5, §4.1.4.1 | Always |
 | Deliver an unsolicited artifact to the default HTTP-Artifact assertion consumer | Recommended | Profiles §4.1.5 | Always |
 | Sign the assertions or the `Response` | Optional | Profiles §4.1.3.5, E93 | Always |
-| Sign the `Response` when an `EncryptedAssertion` uses a CBC algorithm | Recommended | Profiles §4.1.3.5, E93 | `RespondSso::allow_unsigned_encrypted_cbc` |
+| Sign the `Response` when an `EncryptedAssertion` uses a CBC algorithm | Recommended | Profiles §4.1.3.5, E93 | Always |
 | Support error delivery by artifact when the user agent remains available and an acceptable response location exists | Recommended | Profiles §4.1.3.5, E85 | `SsoOutcome::Failure`, `respond_sso_refusal_artifact` |
 
 [Browser bindings](browser-bindings.md#sending-a-relaystate) keeps the rules
@@ -120,7 +120,7 @@ Code: `src/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/idp.r
 | Reject a delivery whose index does not name a SOAP `ArtifactResolutionService` in the local metadata, and store nothing | SOAP is the only synchronous resolution binding the crate implements, so an artifact for another endpoint could not be resolved. | Bindings §3.6.4 | Always |
 | Reject an explicit `RespondSso::relay_state` whenever the request supplied a `RelayState` | The response must carry the received value exactly, so the crate copies it, and refusing every explicit value reports the misuse even when a test request carries the same value. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
 | Require the selected consumer to appear in the service provider metadata | The identity provider uses the service provider metadata to establish endpoint ownership. | Profiles §4.1.3.5, §4.1.4.1 | Always |
-| For `Success`, sign the assertion when the SP metadata sets `WantAssertionsSigned`, and sign the `Response` otherwise. For an error, sign the `Response` | A service provider that requires an XML signature, as this crate's does, rejects an unsigned response, and an error has no assertion to sign. | Profiles §4.1.3.5 | `RespondSso::sign_response` also signs a `Success` `Response` |
+| Sign the `Response`. For `Success`, also sign each assertion when the SP metadata sets `WantAssertionsSigned` | The response signature authenticates the status, `InResponseTo`, and `Destination`. The SP gets the assertion signatures it requests. | Profiles §4.1.3.5, §4.1.6, E93 | Always |
 | Write the assertion consumer URL in `Destination` | E59 leaves the value unspecified for the dereferenced message, and the URL the artifact was delivered to is the one a receiver that compares a present `Destination` can match. | Core §3.2.2, Bindings §3.6.5.2, E59 | Always |
 
 [Browser bindings](browser-bindings.md) keeps the policies that
@@ -178,5 +178,5 @@ check, and the integrity of a `RelayState` the application sets.
   also lists.
 - A successful `Response` without an XML signature, protected only by the
   artifact resolution channel. Optional, Profiles §4.1.3.5, §4.1.4.4, E93.
-  The identity provider always signs the `Response` or its assertions, and
-  the service provider requires that signature to establish a session.
+  The identity provider always signs the `Response`. The service provider
+  requires a signature on the response or on each assertion to establish a session.

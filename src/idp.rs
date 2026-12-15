@@ -52,7 +52,6 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) authn_context_strengths: Option<&'a AuthnContextStrengths>,
     pub(crate) requested_name_id_policy: Option<&'a NameIdPolicy>,
     pub(crate) requested_subject: Option<&'a RequestedSubject>,
-    pub(crate) response_signature: Option<ResponseMessageSignature>,
     pub(crate) transformation_algorithms: Option<&'a [String]>,
 }
 
@@ -65,22 +64,6 @@ impl LoginResponseOverrides<'_> {
     fn transforms<'a>(&'a self, sp: &'a sp::Engine) -> &'a [String] {
         self.transformation_algorithms
             .unwrap_or(&sp.setting.transformation_algorithms)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ResponseMessageSignature {
-    Always,
-    UnlessAssertionsSigned,
-}
-
-impl ResponseMessageSignature {
-    pub(crate) fn requested_by(sp: &sp::Engine) -> Self {
-        if sp.setting.want_message_signed {
-            Self::Always
-        } else {
-            Self::UnlessAssertionsSigned
-        }
     }
 }
 
@@ -377,17 +360,7 @@ impl Engine {
         let signed = if error_response {
             self.finalize_error_response(binding, &rendered.xml, overrides.transforms(sp))?
         } else {
-            let response_signature = overrides
-                .response_signature
-                .unwrap_or_else(|| ResponseMessageSignature::requested_by(sp));
-            self.finalize_login_response(
-                sp,
-                &acs,
-                binding,
-                &rendered.xml,
-                response_signature,
-                &overrides,
-            )?
+            self.finalize_login_response(sp, &acs, binding, &rendered.xml, &overrides)?
         };
         let relay = options.relay_state.map(str::to_string);
         let (context, signature, sig_alg) =
@@ -491,7 +464,6 @@ impl Engine {
         acs: &AcsMetadataEndpoint,
         binding: Binding,
         raw: &str,
-        response_signature: ResponseMessageSignature,
         overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
         use crate::config::IdentifierEncryptionPolicy;
@@ -508,13 +480,7 @@ impl Engine {
         let sig_alg = &self.setting.request_signature_algorithm;
 
         let mut xml = raw.to_string();
-        let want_assertions_signed = sp.metadata.want_assertions_signed();
         let transforms = overrides.transforms(sp);
-        let sign_message = binding == Binding::Post
-            && match response_signature {
-                ResponseMessageSignature::Always => true,
-                ResponseMessageSignature::UnlessAssertionsSigned => !want_assertions_signed,
-            };
 
         let recipient = EncryptionRecipient::from_setting(
             sp.metadata.encryption_key_certificates(acs),
@@ -537,7 +503,7 @@ impl Engine {
                 result => result?,
             };
         }
-        if want_assertions_signed {
+        if sp.metadata.want_assertions_signed() {
             xml = credential.sign_xml(
                 &xml,
                 false,
@@ -553,7 +519,7 @@ impl Engine {
                 &self.setting.tag_prefix_assertion,
             )?;
         }
-        if sign_message {
+        if binding == Binding::Post {
             xml = credential.sign_xml(
                 &xml,
                 true,
@@ -572,7 +538,6 @@ impl Engine {
         _acs: &AcsMetadataEndpoint,
         _binding: Binding,
         _raw: &str,
-        _response_signature: ResponseMessageSignature,
         overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
         if overrides.requires_encrypted_id() {

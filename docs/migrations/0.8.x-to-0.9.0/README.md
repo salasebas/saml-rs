@@ -38,7 +38,7 @@ Check the topics that affect your integration.
 - [Update metadata imports and accessors](metadata-api.md)
 - [Supply the collapsed metadata entity ID](metadata-entity-id.md)
 - [Correct metadata signing flags](metadata-signing-flags.md)
-- [Keep response signatures for SPs with several SAML 2.0 roles](sso-response-signatures.md)
+- [Update SSO response signing](sso-response-signatures.md)
 - [Move schema validation into XML policy](xml-policy.md)
 - [Update XML resource limit names](xml-resource-limits.md)
 - [Rename the signature and replay policies](signature-and-replay-policies.md)

@@ -1,6 +1,5 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
-use crate::idp::ResponseMessageSignature;
 use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
 
 pub use crate::model::{ForceAuthn, IsPassive};
@@ -243,8 +242,11 @@ pub struct MessageDelivery;
 
 /// Options for issuing SAML Responses from an IdP.
 ///
-/// These options select delivery and response signing. The
-/// [`SsoOutcome`](crate::SsoOutcome) passed with them says what it reports.
+/// The IdP signs the response with an embedded XML signature for HTTP-POST
+/// and HTTP-Artifact, or a detached signature for HTTP-POST-SimpleSign.
+/// It also signs each assertion when the SP sets `WantAssertionsSigned`
+/// to `true` or `1` in its metadata.
+/// [`SsoOutcome`](crate::SsoOutcome) specifies the outcome of the login.
 /// A successful response carries an authentication statement. An IdP that
 /// advertises Single Logout includes the assertion ID as its session index.
 /// `Delivery` is [`MessageDelivery`] when the browser carries the response,
@@ -255,14 +257,6 @@ pub struct RespondSso<Delivery = MessageDelivery> {
     pub(super) delivery: Delivery,
     pub(super) relay_state: Option<RelayState>,
     pub(super) status_message: Option<String>,
-    response_signing: ResponseSigning,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResponseSigning {
-    FollowEncryptedCbcRecommendation,
-    Always,
-    AllowUnsignedEncryptedCbc,
 }
 
 impl RespondSso {
@@ -282,7 +276,6 @@ impl RespondSso {
             delivery: MessageDelivery,
             relay_state: None,
             status_message: None,
-            response_signing: ResponseSigning::FollowEncryptedCbcRecommendation,
         }
     }
 }
@@ -350,29 +343,7 @@ impl<Delivery> RespondSso<Delivery> {
             delivery,
             relay_state: self.relay_state,
             status_message: self.status_message,
-            response_signing: self.response_signing,
         }
-    }
-
-    /// Always authenticate the top-level SAML Response.
-    ///
-    /// HTTP-POST embeds an XML signature covering the Response. HTTP-POST-
-    /// SimpleSign continues to use its binding-defined detached signature.
-    /// A response stored for an HTTP-Artifact embeds an XML signature, as
-    /// HTTP-POST does.
-    pub fn sign_response(mut self) -> Self {
-        self.response_signing = ResponseSigning::Always;
-        self
-    }
-
-    /// Allow an unsigned Response around a CBC-encrypted Assertion.
-    ///
-    /// This relaxes SAML V2.0 Approved Errata 05 E93, which recommends signing
-    /// the Response so the ciphertext is integrity protected. Typed identity
-    /// providers sign such Responses unless this is selected.
-    pub fn allow_unsigned_encrypted_cbc(mut self) -> Self {
-        self.response_signing = ResponseSigning::AllowUnsignedEncryptedCbc;
-        self
     }
 
     /// Set the RelayState of a response whose request carried none, or of an
@@ -388,25 +359,6 @@ impl<Delivery> RespondSso<Delivery> {
     pub fn relay_state(mut self, relay_state: RelayState) -> Self {
         self.relay_state = Some(relay_state);
         self
-    }
-
-    pub(super) fn response_signature(
-        &self,
-        assertion_encrypted: bool,
-        data_encryption_algorithm: &str,
-    ) -> ResponseMessageSignature {
-        let encrypted_cbc = assertion_encrypted
-            && crate::constants::is_xml_encryption_cbc_algorithm(data_encryption_algorithm);
-        match self.response_signing {
-            ResponseSigning::Always => ResponseMessageSignature::Always,
-            ResponseSigning::FollowEncryptedCbcRecommendation if encrypted_cbc => {
-                ResponseMessageSignature::Always
-            }
-            ResponseSigning::FollowEncryptedCbcRecommendation
-            | ResponseSigning::AllowUnsignedEncryptedCbc => {
-                ResponseMessageSignature::UnlessAssertionsSigned
-            }
-        }
     }
 }
 

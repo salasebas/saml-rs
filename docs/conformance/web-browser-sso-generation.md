@@ -255,10 +255,10 @@ provider metadata.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Protect each assertion over HTTP-POST by a signature on the assertion or on the `Response` | Mandatory | Profiles §4.1.4.5, §4.1.3.5, E26, E93 | Always |
-| Sign the `Response` that contains a CBC-encrypted assertion | Recommended | Profiles §4.1.3.5, E93 | `RespondSso::allow_unsigned_encrypted_cbc` |
+| Sign the `Response` that contains a CBC-encrypted assertion | Recommended | Profiles §4.1.3.5, E93 | Always |
 
 [HTTP-Artifact response](web-browser-sso-artifact.md#identity-provider-delivery)
-keeps the rule that signs the assertions or the `Response` that an artifact
+records how the identity provider signs the `Response` that an artifact
 delivers.
 
 ### Identity provider: `SsoAssertion`
@@ -397,15 +397,14 @@ provider roles.
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Sign an error `Response` over HTTP-POST | An error carries no assertion to sign, and the signature lets the service provider authenticate its status, `InResponseTo`, and `Destination`. | Profiles §4.1.3.5, §4.1.4.5, E26, E93, Bindings §3.5.5.2 | Always |
-| Over HTTP-POST, sign each assertion when the service provider metadata sets `WantAssertionsSigned`, and sign the `Response` otherwise | A `Response` signature also authenticates the status, `InResponseTo`, and `Destination`, and a service provider that asks for assertion signatures gets them. | Profiles §4.1.3.5, §4.1.6, E93 | `RespondSso::sign_response` |
+| Over HTTP-POST, sign the `Success` `Response`. Also sign each assertion when the service provider metadata sets `WantAssertionsSigned` | A `Response` signature also authenticates the status, `InResponseTo`, and `Destination`, and a service provider that asks for assertion signatures gets them. | Profiles §4.1.3.5, §4.1.6, E93 | Always |
 | Require `SigAlg` and `Signature` to send any `Response` over SimpleSign, including an error response | The detached signature authenticates the response and binds any `RelayState` to it. | CS-01 §2.4, §2.7.2 | Always |
 
 #### Response content
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Write `Issuer` on every `Response`, also on an error `Response` and on an unsigned one without an encrypted assertion | [OpenSAML C++ 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2MessageDecoder.cpp#L141-L160) and [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/Controller/ServiceProvider.php#L288-L300) find the identity provider by the `Response` `Issuer`, or else by a plaintext assertion's, so neither can attribute an error `Response` without one. | Core §3.2.2, Profiles §4.1.4.2, E17 | Always |
-| Write `Destination` as the assertion consumer service URL also on an HTTP-POST `Response` whose only signatures are on its assertions | Core §3.2.2 makes a recipient discard a response whose present `Destination` names another location, which keeps a forwarded response from reaching an unintended recipient. | Core §3.2.2, Bindings §3.5.5.2 | Always |
+| Write `Issuer` on every `Response`, including errors | [OpenSAML C++ 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2MessageDecoder.cpp#L141-L160) and [SimpleSAMLphp 2.5.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/Controller/ServiceProvider.php#L288-L300) find the identity provider by the `Response` `Issuer`, or else by a plaintext assertion's, so neither can attribute an error `Response` without one. | Core §3.2.2, Profiles §4.1.4.2, E17 | Always |
 | Omit `InResponseTo` from the bearer `SubjectConfirmationData` of an unsolicited response | Profiles §4.1.4.3 has the service provider verify that an unsolicited response carries none, so a value would make it refuse the response. | Profiles §4.1.5 | Always |
 | Write the assertion `IssueInstant` as `Conditions` `NotBefore`, and end `Conditions` and the bearer `SubjectConfirmationData` at `IssueInstant` plus the issuance lifetime, 300 seconds by default | The window starts when the assertion exists and bounds how long a bearer assertion can be delivered and replayed, and five minutes leaves time for the browser to deliver it. | Core §2.5.1.2, Profiles §4.1.4.2, E26 | `IdpConfigBuilder::issuance_lifetime` |
 

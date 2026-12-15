@@ -64,7 +64,7 @@ Send `response` back through the browser to the service provider's assertion con
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
-The third argument says what the response reports. `RespondSso` says how it is delivered and signed. When the user cannot be authenticated, answer with an error status and no assertion:
+The third argument says what the response reports. `RespondSso` says how the IdP delivers it. When the user cannot be authenticated, answer with an error status and no assertion:
 
 ```rust
 # use saml_rs::{
@@ -204,31 +204,7 @@ The first call stored the `ID` of a signed request in the cache, so a second cal
 
 ## Encrypted assertions
 
-A typed identity provider signs the Response when it generates an `EncryptedAssertion` with a known CBC-mode algorithm. That follows Approved Errata 05 E93. To keep an unsigned CBC response for a legacy peer:
-
-```rust
-# use std::time::SystemTime;
-# use saml_rs::{
-#     Attribute, AttributeNameFormat, AttributeValue, Attributes, AuthnRequest, IdentityProvider, NameId,
-#     Received, RespondSso, SamlError, SpDescriptor, SsoAssertion,
-# };
-# fn respond(
-#     idp: IdentityProvider,
-#     sp: SpDescriptor,
-#     request: Received<AuthnRequest>,
-#     name_id: NameId,
-#     authenticated_at: SystemTime,
-# ) -> Result<(), SamlError> {
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoAssertion::new(name_id, authenticated_at),
-    RespondSso::post().allow_unsigned_encrypted_cbc(),
-)?;
-# Ok(()) }
-```
-
-`allow_unsigned_encrypted_cbc()` relaxes that recommendation only. A service provider that already requires the signature still rejects the relaxed response.
+The identity provider signs each SSO response it generates with `RespondSso::post()` or `RespondSso::artifact(delivery)`. `IdentityProvider::issue_artifact` stores the XML you supply without adding a signature. HTTP-POST-SimpleSign uses a detached signature. If the service provider sets `WantAssertionsSigned` to `true` or `1` in its metadata, the identity provider also signs each assertion before it encrypts the assertion. The response signature covers the ciphertext, as Approved Errata 05 E93 recommends for CBC.
 
 Assertion encryption stays off until you set `XmlEncryptionPolicy::assertions` to `AssertionEncryptionPolicy::EncryptAssertions`.
 

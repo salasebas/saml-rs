@@ -6,6 +6,9 @@ mod common;
 mod post_validation;
 #[path = "../../tests/common/replay_cache.rs"]
 mod replay_cache;
+#[cfg(crypto)]
+#[path = "../../tests/common/response_signature.rs"]
+mod response_signature;
 
 mod artifact_sso;
 mod assertion_conditions;

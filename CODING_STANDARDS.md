@@ -152,7 +152,7 @@ These rules apply when an API is added or redesigned.
   `LogoutSubject::with_session_index` appends to the values that
   `session_indexes()` returns.
 - Name other fluent methods on builders and operation inputs after the option
-  or action, such as `StartSlo::reason` or `RespondSso::sign_response`. An
+  or action, such as `StartSlo::reason` or `RespondSso::status_message`. An
   option that writes a SAML attribute or element takes its name in snake case,
   such as `StartSso::force_authn`. Shorten the name only when the short form
   means one thing in the crate, as `acs_index` means

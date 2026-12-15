@@ -39,8 +39,8 @@ it says what the response reports:
   error response. It needs no `NameId`, and it cannot carry the assertion
   options. Put the authentication context, instant, attributes and NameID
   qualifiers on the successful assertion.
-- `RespondSso` keeps `post`, `simple_sign`, `artifact`, `relay_state`,
-  `sign_response`, and `allow_unsigned_encrypted_cbc`.
+- `RespondSso` keeps `post`, `simple_sign`, `artifact`, and `relay_state`.
+  [Remove the response signing options](sso-response-signatures.md).
 
 Before the upgrade:
 

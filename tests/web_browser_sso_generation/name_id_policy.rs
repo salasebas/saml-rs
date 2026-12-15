@@ -49,7 +49,7 @@ fn signed_browser_sso_issues_an_affiliation_qualified_persistent_name_id(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal.clone(), SystemTime::now()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let session = sp.finish_sso(
         &idp_descriptor,

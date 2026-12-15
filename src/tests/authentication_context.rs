@@ -519,7 +519,7 @@ fn repeated_statements_keep_their_context_locality_and_session_values(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let xml = String::from_utf8(
         STANDARD.decode(

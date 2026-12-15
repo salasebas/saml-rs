@@ -547,6 +547,8 @@ fn hardening_missing_destination_accepts_matching_recipient(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with("https://sp.example.com/metadata", signing())?;
     let response = response_for_destination(&sp, None)?;
+    let xml = String::from_utf8(STANDARD.decode(response)?)?;
+    let response = STANDARD.encode(super::response_signature::without_response_signature(&xml)?);
     let req = HttpRequest::post(vec![("SAMLResponse".into(), response)]);
     let parsed = sp.parse_login_response_with_request_id(&idp()?, Binding::Post, &req, "_req1")?;
     assert_eq!(parsed.extract.get_str("nameID"), Some("a@example.com"));
@@ -599,6 +601,7 @@ fn hardening_duplicate_confirmation_data_keeps_the_missing_expiry_error(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with("https://sp.example.com/metadata", signing())?;
     let xml = String::from_utf8(STANDARD.decode(response_for(&sp)?)?)?;
+    let xml = super::response_signature::without_response_signature(&xml)?;
     let xml = xml
         .replacen(
             "</saml:SubjectConfirmation>",

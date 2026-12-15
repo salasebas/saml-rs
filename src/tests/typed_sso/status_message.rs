@@ -164,7 +164,7 @@ fn assertion_signature_does_not_authenticate_error_diagnostic(
         SsoAssertion::new(principal(), SystemTime::now()),
         RespondSso::post(),
     )?;
-    let base = response_xml_from_fields(&exchange.response_fields)?;
+    let base = without_response_signature(&response_xml_from_fields(&exchange.response_fields)?)?;
     let status = format!(
         "<samlp:StatusCode Value=\"{}\"><samlp:StatusCode Value=\"{}\"/></samlp:StatusCode>",
         status_code::RESPONDER,

@@ -1,8 +1,8 @@
-//! `RespondSso::allow_unsigned_encrypted_cbc` relaxes Errata 05 E93 alone.
 #![cfg(crypto)]
 
 use super::common;
 use super::post_validation::post_validation;
+use super::response_signature::without_response_signature;
 #[path = "typed_sso/authn_request_signatures.rs"]
 mod authn_request_signatures;
 mod elliptic_curve;
@@ -425,6 +425,13 @@ fn response_xml_from_fields(fields: &[FormField]) -> Result<String, Box<dyn std:
         .map(FormField::value)
         .ok_or("missing SAMLResponse")?;
     Ok(String::from_utf8(STANDARD.decode(encoded)?)?)
+}
+
+fn assertion_only_fields(
+    fields: Vec<FormField>,
+) -> Result<Vec<FormField>, Box<dyn std::error::Error>> {
+    let xml = without_response_signature(&response_xml_from_fields(&fields)?)?;
+    response_fields_with_xml(fields, &xml)
 }
 
 fn response_fields_with_xml(
@@ -1353,7 +1360,7 @@ fn typed_http_post_exposes_verified_assertion_signature_evidence(
     let session = exchange.sp.finish_sso(
         &exchange.idp_descriptor,
         &exchange.pending,
-        Inbound::post(exchange.response_fields),
+        Inbound::post(assertion_only_fields(exchange.response_fields)?),
         post_validation(&mut Default::default()),
     )?;
 
@@ -1385,7 +1392,7 @@ fn typed_http_post_exposes_verified_response_root_signature_evidence(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let session = sp.finish_sso(
         &idp_descriptor,
@@ -1410,7 +1417,8 @@ fn typed_http_post_exposes_verified_response_root_signature_evidence(
 fn typed_http_post_preserves_distinct_response_and_assertion_signature_evidence(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = start_receive_respond()?;
-    let response_xml = response_xml_from_fields(&exchange.response_fields)?;
+    let response_xml =
+        without_response_signature(&response_xml_from_fields(&exchange.response_fields)?)?;
     let key = read_private_key(PRIVKEY, None)?;
     let response_and_assertion_signed =
         sign_saml_xml(&response_xml, true, &key, CERT, RSA_SHA512, &[], None)?;
@@ -1470,7 +1478,7 @@ fn typed_required_response_signature_rejects_assertion_only_post_and_simplesign(
         let input = if binding == SsoResponseBinding::SimpleSign {
             Inbound::simple_sign(without_detached_signature)
         } else {
-            Inbound::post(without_detached_signature)
+            Inbound::post(assertion_only_fields(without_detached_signature)?)
         };
 
         match sp.finish_sso(&idp_descriptor, &started.pending, input, validation()) {
@@ -1487,7 +1495,7 @@ fn typed_required_response_signature_rejects_assertion_only_post_and_simplesign(
 }
 
 #[test]
-fn typed_sign_response_satisfies_required_response_signature(
+fn typed_default_post_satisfies_required_response_signature(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(response_signature_required_sp_config()?);
     let idp = IdentityProvider::new(idp_config()?);
@@ -1502,7 +1510,7 @@ fn typed_sign_response_satisfies_required_response_signature(
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     let session = sp.finish_sso(
         &idp_descriptor,
@@ -1599,13 +1607,13 @@ fn typed_sp_rejects_explicit_unsigned_encrypted_cbc() -> Result<(), Box<dyn std:
         &sp_descriptor,
         &received,
         SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post().allow_unsigned_encrypted_cbc(),
+        RespondSso::post(),
     )?;
 
     match sp.finish_sso(
         &idp_descriptor,
         &started.pending,
-        Inbound::post(post_fields(&response)?),
+        Inbound::post(assertion_only_fields(post_fields(&response)?)?),
         validation(),
     ) {
         Err(SamlError::SignatureMissing) => Ok(()),
@@ -2048,7 +2056,7 @@ fn typed_finish_sso_reports_a_signed_refusal_when_relay_state_is_missing(
     let mut exchange = start_receive_respond_with(
         StartSso::post().relay_state(RelayState::try_new("pending-login")?),
         SsoOutcome::Failure(status.clone()),
-        RespondSso::post().sign_response(),
+        RespondSso::post(),
     )?;
     exchange
         .response_fields
@@ -2816,7 +2824,7 @@ fn typed_facade_rejects_an_empty_in_response_to_as_unsolicited(
         RespondSso::post(),
     )?;
     let ruled_fields = post_fields(&ruled)?;
-    let ruled_xml = response_xml_from_fields(&ruled_fields)?;
+    let ruled_xml = without_response_signature(&response_xml_from_fields(&ruled_fields)?)?;
     let empty_on_response =
         ruled_xml.replacen("<samlp:Response ", "<samlp:Response InResponseTo=\"\" ", 1);
     let empty_on_bearer = sign_saml_xml(

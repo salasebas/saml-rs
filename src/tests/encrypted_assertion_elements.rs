@@ -904,9 +904,9 @@ fn encrypted_id_outside_the_signed_assertion_is_not_decrypted(
         &sp_descriptor,
         &received,
         SsoAssertion::new(alice(), SystemTime::now()),
-        RespondSso::post().allow_unsigned_encrypted_cbc(),
+        RespondSso::post(),
     )?;
-    let xml = response_xml(&response)?;
+    let xml = super::response_signature::without_response_signature(&response_xml(&response)?)?;
     assert!(!xml.contains("<ds:Signature"), "{xml}");
     let end_tag = "</saml:EncryptedAssertion>";
     let end = xml.find(end_tag).ok_or("missing EncryptedAssertion")? + end_tag.len();

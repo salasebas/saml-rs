@@ -27,7 +27,7 @@ fn elliptic_curve_signatures_round_trip_in_artifact_sso() -> Result<(), Box<dyn 
             &parties.sp_metadata,
             &request,
             SsoAssertion::new(principal(), SystemTime::now()),
-            RespondSso::artifact(ArtifactDelivery::redirect(0)).sign_response(),
+            RespondSso::artifact(ArtifactDelivery::redirect(0)),
             &mut issued,
         )?;
         let session = follow_redirect_and_finish(&parties, &pending, &response, &mut issued)?;

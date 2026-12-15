@@ -114,6 +114,7 @@ impl SignedExchange {
             .map(FormField::value)
             .ok_or("missing SAMLResponse")?;
         let xml = String::from_utf8(STANDARD.decode(encoded)?)?;
+        let xml = super::response_signature::without_response_signature(&xml)?;
 
         Ok(Self {
             sp,

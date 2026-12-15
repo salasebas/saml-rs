@@ -629,6 +629,12 @@ fn flow_conformance_send_signed_assertion_post() -> Result<(), Box<dyn std::erro
     send_signed_assertion(Binding::Post)
 }
 
+fn remove_response_signature(ctx: &mut BindingContext) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = String::from_utf8(STANDARD.decode(&ctx.context)?)?;
+    ctx.context = STANDARD.encode(super::response_signature::without_response_signature(&xml)?);
+    Ok(())
+}
+
 #[test]
 fn flow_conformance_required_response_signature_rejects_assertion_only_post(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -637,13 +643,14 @@ fn flow_conformance_required_response_signature_rejects_assertion_only_post(
     let mut required_setting = signing();
     required_setting.want_message_signed = true;
     let required_sp = sp::Engine::from_config(&sp_config(false, true, false), required_setting)?;
-    let ctx = idp.create_login_response(
+    let mut ctx = idp.create_login_response(
         &assertion_only_sp,
         Binding::Post,
         &User::new("assertion-only@example.com"),
         &opts("_r"),
     )?;
 
+    remove_response_signature(&mut ctx)?;
     match parse_response_with_request_id(&required_sp, &idp, Binding::Post, &ctx, "_r") {
         Err(SamlError::SignedReferenceMismatch) => Ok(()),
         other => Err(format!("expected SignedReferenceMismatch, got {other:?}").into()),
@@ -841,7 +848,8 @@ fn flow_conformance_assertion_only_signed_post_allows_omitted_response_destinati
             "assertion-only@example.com",
         ))
     };
-    let context = idp.create_rendered_login_response(&sp, Binding::Post, &callback)?;
+    let mut context = idp.create_rendered_login_response(&sp, Binding::Post, &callback)?;
+    remove_response_signature(&mut context)?;
     let parsed = parse_response_with_request_id(&sp, &idp, Binding::Post, &context, "_req")?;
 
     assert_eq!(
@@ -995,11 +1003,14 @@ fn encrypted_signed(custom: bool, with_message: bool) -> Result<(), Box<dyn std:
         ..Default::default()
     };
     let user = User::new("es@example.com");
-    let ctx = if custom {
+    let mut ctx = if custom {
         idp.create_rendered_login_response(&sp, Binding::Post, &cb)?
     } else {
         idp.create_login_response(&sp, Binding::Post, &user, &options)?
     };
+    if !with_message {
+        remove_response_signature(&mut ctx)?;
+    }
     let request_id = if custom { "_req" } else { "_r" };
     let parsed = parse_response_with_request_id(&sp, &idp, Binding::Post, &ctx, request_id)?;
     assert_eq!(parsed.extract.get_str("nameID"), Some("es@example.com"));
@@ -1030,13 +1041,14 @@ fn flow_conformance_required_response_signature_rejects_encrypted_assertion_only
     required_setting.enc_private_key = Some(PRIVKEY.into());
     required_setting.want_message_signed = true;
     let required_sp = sp::Engine::from_config(&sp_config(false, true, true), required_setting)?;
-    let ctx = idp.create_login_response(
+    let mut ctx = idp.create_login_response(
         &assertion_only_sp,
         Binding::Post,
         &User::new("encrypted-assertion-only@example.com"),
         &opts("_r"),
     )?;
 
+    remove_response_signature(&mut ctx)?;
     match parse_response_with_request_id(&required_sp, &idp, Binding::Post, &ctx, "_r") {
         Err(SamlError::SignatureMissing) => Ok(()),
         other => Err(format!("expected SignatureMissing, got {other:?}").into()),

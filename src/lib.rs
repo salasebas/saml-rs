@@ -127,7 +127,7 @@
 //! [`IdentityProvider::receive_sso`] parses an SP `AuthnRequest`; [`IdentityProvider::respond_sso`]
 //! returns the typed browser response. An [`SsoAssertion`] answers with a
 //! successful response, and [`SsoOutcome::Failure`] with an error status and no
-//! assertion. [`RespondSso`] says how the response is delivered and signed.
+//! assertion. [`RespondSso`] says how the IdP delivers the response.
 //!
 //! ```no_run
 //! use saml_rs::{
