@@ -16,6 +16,8 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   away.
 - [Resolve](.agents/skills/resolve/SKILL.md): when you are asked to resolve
   an issue, or to decide whether to build a feature or change a behaviour.
+  During this workflow, follow the skill's limits on GitHub actions even
+  when the rules below call for filing an issue.
 
 ## Working rules
 
