@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:assertion="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="http://localhost:3047/saml/metadata" cacheDuration="PT86400S">
+  <SPSSODescriptor AuthnRequestsSigned="true" WantAssertionsSigned="false" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <KeyDescriptor use="signing">
+      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+        <ds:X509Data>
+          <ds:X509Certificate>MIIDCDCCAfCgAwIBAgIUeJELwR4zZ9caTpxeA5xpmKwjvAcwDQYJKoZIhvcNAQELBQAwJDEiMCAGA1UEAwwZc2FtbC1ycyBheHVtLXNwIHRlc3Qgb25seTAeFw0yNjExMjUwODA3NTFaFw0zNjExMjIwODA3NTFaMCQxIjAgBgNVBAMMGXNhbWwtcnMgYXh1bS1zcCB0ZXN0IG9ubHkwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCyMWG6WcJv9RGRZ09cBDFka8lJ3kcHjt2P2EBZDX+dp2x6OmCStLJ54s8LNU8A91OcomZ1Y5xe/WwEFD1JnbhRXEK+InNSH/CumpWym0CqxUkrnh7Fvg5mPIzmlww54klDLA65dN9MMsWgFKzs8BxvSDoW5L/rYLxhf0tI7+RLX1iRNAAv8N9nqDrjKNBqUH1AIJH13W1QKAGsJXkME5xbj52lkeIYKtWLVaa+pN6nk0OMmbKsPCMkjWAypWzJFPx8f0T4lEX9hZmYtQAV1ztuE+aHKxBEBiw1AbjQkNf4vfDTG3yjzqHWkx6WIOAQv38f6XYxnfcf92oFank/7W6NAgMBAAGjMjAwMB0GA1UdDgQWBBRmySo23vVFkvKe87OJQYoMSlbO/jAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQAXijnjGdPxfREuIb7YvJh6vUS5CBAeYRRP/XF1lQVY8kYFBlAkdm5LIhgmXjmGBC4ute1LhKpmbpcDxlOGJdAlgerGhrRHGj8JBsIIkhbEz/M/gykD4grDad4Ylx+xaoWaykkcqoNGi9Qvs+B1vmbVAXkixniPFt27i6spiZnfas8R66PNYirHydel4ldEWxU6Dm+D5EBhi09NxzqqQtyi9+oHvUZ7/BK6kt0yOT6U7a2BNhYvlwdrVH7u6R0WpQqaM1sroN/Q7cI9rkEm/zyfrNDCTHQ/W1iIYmPQ9LBCXPQ+Oic25QfCqDIA22/6W8SVNzHPqbdW4T0k3j5rnePo</ds:X509Certificate>
+        </ds:X509Data>
+      </ds:KeyInfo>
+    </KeyDescriptor>
+    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://localhost:3047/saml/slo"/>
+    <AssertionConsumerService index="0" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://localhost:3047/saml/acs"/>
+  </SPSSODescriptor>
+</EntityDescriptor>

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../e2e"
+
+unset SP_CERTIFICATE_FILE SP_PRIVATE_KEY_FILE SESSION_MAX_LIFETIME_SECONDS
+./prepare "$@"
+cargo build --locked -p axum-sp
+
+image=$(docker build -q ../axum-sp/shibboleth)
+tmp=$(mktemp -d)
+cleanup() {
+    if [[ -n "$container" ]]; then
+        docker cp "$container:/opt/shibboleth-idp/logs/idp-process.log" "$tmp/" &&
+            tail -40 "$tmp/idp-process.log"
+        docker rm -f "$container"
+    fi
+    rm -rf "$tmp"
+}
+container=
+trap cleanup EXIT
+container=$(docker create -p 127.0.0.1:8447:8447 "$image")
+export SHIB_CONTAINER="$container" IDP_METADATA_FILE="$tmp/idp-metadata.xml"
+docker cp "$container:/opt/shibboleth-idp/metadata/idp-metadata.xml" "$IDP_METADATA_FILE"
+node_modules/.bin/playwright test --config shibboleth.config.ts
