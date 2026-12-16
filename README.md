@@ -9,6 +9,11 @@ identity providers (IdPs). It builds and validates messages for browser SSO,
 Single Logout, and metadata exchange. Your application handles HTTP,
 authentication, sessions, and storage.
 
+saml-rs supports a subset of SAML 2.0. Check [SAML coverage](https://samlrs.vercel.app/next/reference/coverage/)
+to see which flows and bindings it supports. If a missing feature prevents you
+from adopting saml-rs or integrating with an IdP or SP, [open an issue](https://github.com/salasebas/saml-rs/issues).
+Describe the flow you need and name the product you want to integrate with.
+
 ## Get started
 
 Use Rust 1.88 or newer. Install the published crate and import it as `saml_rs`.
