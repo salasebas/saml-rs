@@ -1,103 +1,81 @@
-# Update SSO attributes
+# Read and issue SSO attributes
 
-[How to upgrade from 0.8 to 0.9](README.md)
+[Upgrade guide](README.md)
 
-## 4. Give each login response template attribute a value
+## Read values by kind
 
-**Affects:** identity providers that set `LoginResponseTemplate::attributes`
-together with a custom `LoginResponseTemplate::context`.
+`AttributeValue` is now a non-exhaustive enum. `as_str()` returns
+`Option<&str>` and yields `Some` only for `Text`. Replace `map` with
+`and_then` when you read an optional value.
 
-**Before:** an attribute with no value kept its `{attr<Tag>}` placeholder,
-such as `{attrEmail}`, and the identity provider signed the response with that
-text as the attribute value. Without a custom `context`, the built-in renderer
-already returned an error for the same configuration.
+```rust,ignore
+let mail = session.attributes().first_value("mail").and_then(AttributeValue::as_str);
+```
 
-**Now:** the raw API that read `LoginResponseTemplate::attributes` is removed.
-A typed identity provider has no template attributes.
-Use the [typed SSO inputs](config.md#replace-sso-templates-with-typed-options).
+| Received value | How to read it |
+| --- | --- |
+| Text, including an empty string | Use `as_str()`. |
+| Empty with `xsi:nil="true"` or `"1"` | Replace `is_null()` with `matches!(value, AttributeValue::Null)`. |
+| A single SAML `NameID` surrounded only by XML whitespace | Use `name_id()`. Include the issuer and the entire `NameId`, including qualifiers, in account keys. |
+| Other content with child elements | Replace `structured_xml()` with a match on `AttributeValue::Structured(content)` and call `content.xml()`. |
 
-**Upgrade:** pass the attributes with `SsoAssertion::attributes`, as
-[2.2](public-imports.md#22-pass-attributes-to-the-response) shows.
+Invalid boolean syntax or content in a nil value causes
+`SamlError::ProtocolProfile`. Ask the IdP to omit `xsi:nil` when it sends content.
 
-## 5. Send a `Name` on every attribute
+Match normalized `NameFormat` values. The SP trims XML whitespace and
+collapses internal runs to one space. Standard URIs now match named variants.
+Attributes with identical `Name` and normalized format merge. Equality now
+includes the first element's `FriendlyName`. Set it with `with_friendly_name`
+in expected values.
 
-**Affects:** service providers whose identity provider sends an `<Attribute>`
-without a `Name`. This applies to `finish_sso`,
-`finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and
-`accept_unsolicited_sso_with_outstanding_logout`, with every validation preset.
+## Check XML attributes on incoming messages
 
-**Before:** the session accepted the attribute under the name `""`. Every
-`<Attribute>` without a `Name` and with the same `NameFormat` merged into that
-one attribute.
+Both roles now read only unprefixed SAML attributes across all bindings,
+including decrypted content. Namespace declarations and prefixed attributes
+supply no value. Ask peers to send unprefixed required attributes.
+A missing `Attribute` name causes `SamlError::ProtocolProfile` even though
+`Name=""` still parses.
 
-**Now:** the operation returns `SamlError::ProtocolProfile` with
-`Attribute is missing required unqualified attribute Name`. The assertion
-schema requires `Name` on `<Attribute>`. An `<Attribute Name="">` is still
-accepted as the attribute `""`.
+A prefixed `ID` can trigger `ProtocolProfile` and cannot establish signature
+coverage. Missing coverage can cause `SignedReferenceMismatch` or
+`PotentialWrappingAttack` for multiple assertions.
 
-**Upgrade:** configure the identity provider to write a `Name` on each
-attribute it releases.
+## Issue attributes at the IdP
 
-## 6. Send `subject-id` and `pairwise-id` in the profile's form
+Replace `LoginResponseTemplate::attributes` with `SsoAssertion::attributes`.
+These checks prevent `SamlError::Invalid` in SSO and artifact responses.
 
-**Affects:** identity providers that pass an attribute named
-`urn:oasis:names:tc:SAML:attribute:subject-id` or
-`urn:oasis:names:tc:SAML:attribute:pairwise-id`, with the `uri` name format,
-the unspecified one, or none, to `SsoAssertion::attributes`.
+- Supply a nonblank `Name`. Omit blank `FriendlyName` labels. Use an empty
+  string for an empty value. Whitespace alone fails.
+- For `AttributeNameFormat::Uri`, supply an absolute URI reference without
+  padding. Use `Basic` or `Unspecified` for short names like `mail`.
+  `with_name_format` recognizes standard URIs even in padded `Custom` values.
+- Use `AttributeValue::new` for text or `AttributeValue::from` for a
+  `NameId`. The IdP rejects null and structured values. Both metadata
+  generators accept only text.
 
-**Before:** the identity provider wrote the attribute as given, with
-`xsi:type="xs:string"` on each value.
+## Check subject and pairwise identifiers
 
-**Now:** `respond_sso`, `initiate_sso`, `respond_sso_artifact`, and
-`initiate_sso_artifact` return `SamlError::Invalid`
-when the attribute has the unspecified name format or none, when it has no
-value or several values, when the assertion has it twice in any of those name
-formats, when the value is not `uniqueID@scope`, when the scope has an upper
-case letter, or when the unique ID has both upper and lower case letters. The
-value is written without `xsi:type`. An attribute with one of these names and
-another name format is written as before.
+For `subject-id` and `pairwise-id`, use `SubjectId::try_new` or
+`PairwiseId::try_new`, then `Attribute::from`. Send each identifier once
+with the URI name format and one `uniqueID@scope` value. Keep the unique ID
+in one case and the scope lowercase. The IdP omits `xsi:type`.
 
-**Upgrade:** create the value with `SubjectId::try_new` or
-`PairwiseId::try_new` and add it with `Attribute::from`. Write the scope in
-lower case, and the unique ID in one case.
+At the SP, `SsoSession::subject_id()` and `pairwise_id()` now recognize
+padded URI and unspecified formats. Handle `Ok(None)` for absence and
+`SamlError::ProtocolProfile` for malformed identifiers. Verify that the
+issuer can assert the scope before selecting an account.
 
-If the service provider reads these attributes as identifiers, call
-`SsoSession::subject_id()` or `SsoSession::pairwise_id()`. Each returns
-`Ok(None)` when the attribute is absent and `SamlError::ProtocolProfile`
-when the corresponding identifier is malformed. Check which scopes the
-issuer is authorized to assert before using the identifier to select an
-account.
+## Configure encryption
 
-## 7. Configure a decryption key for encrypted attributes
+An SP without a decryption credential now returns `SamlError::Unsupported`
+for encrypted attributes or subject identifiers. Load the private key and
+certificate with `Credentials::with_decryption_credential` and republish
+metadata, or ask the IdP to stop encrypting those values.
 
-**Affects:** service providers without a decryption credential whose identity
-provider sends an `<EncryptedAttribute>`. This applies to `finish_sso`,
-`finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`,
-`accept_unsolicited_sso_with_resolver`, and
-`accept_unsolicited_sso_with_outstanding_logout`, on every binding.
-
-**Before:** the session started without the encrypted attributes.
-`SsoSession::attributes` returned only the plaintext ones, and nothing showed
-that the identity provider had sent more.
-
-**Now:** the operation returns `SamlError::Unsupported` when the assertion the
-session reads carries an `<EncryptedAttribute>` and no decryption credential
-is configured. An `<EncryptedID>` in its `Subject` returns the same error, as
-[Handle SSO sessions without a NameID](sso-without-name-id.md) describes.
-
-**Upgrade:** load the private key and certificate that the identity provider
-encrypts for with `Credentials::with_decryption_credential`, and give the
-identity provider the regenerated metadata. If the service provider must not
-decrypt, configure the identity provider to stop encrypting attributes for
-it.
-
-## Compare attributes that carry a `FriendlyName`
-
-The SP now preserves `FriendlyName` on received attributes. If you compare
-an entire received `Attribute` with one your application constructs, the
-comparison includes that field. Set the expected label with
-`Attribute::with_friendly_name` or compare the name, format, and values
-your application uses.
-
-When several elements share the same name and format, their values still
-merge. The merged attribute keeps the first element's `FriendlyName`.
+Publish encryption certificates on the first SP role that lists the
+receiving assertion consumer service. The IdP tries eligible keys in
+metadata order and uses the first usable key. No certificate on that role
+causes `SamlError::MissingMetadata`. If all keys fail, the IdP returns the first
+`SamlError::Crypto`. Attribute encryption alone needs no key when
+the assertion has no attributes.
