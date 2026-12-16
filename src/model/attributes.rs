@@ -1,5 +1,7 @@
 use super::subject::NameId;
 use crate::constants::attribute_name_format;
+use crate::xml::fragment::Fragment;
+use std::sync::Arc;
 
 /// A single SAML attribute value: its text, and what else a received
 /// `<AttributeValue>` holds.
@@ -20,7 +22,7 @@ pub(crate) enum ReceivedContent {
     /// beside it.
     NameId(NameId),
     /// Other child elements: the `<AttributeValue>` as standalone XML.
-    Structured(String),
+    Structured(Arc<Fragment>),
 }
 
 impl AttributeValue {
@@ -70,9 +72,13 @@ impl AttributeValue {
     /// The XML is the element as received, with the namespace declarations
     /// it inherits added to its start tag. Two such values are equal when
     /// this XML and their direct text are identical.
+    ///
+    /// The first call stores the standalone XML for this value. Clones share
+    /// that copy. Reading every value can retain many copies of inherited
+    /// namespace declarations.
     pub fn structured_xml(&self) -> Option<&str> {
         match &self.content {
-            ReceivedContent::Structured(xml) => Some(xml),
+            ReceivedContent::Structured(xml) => Some(xml.xml()),
             ReceivedContent::Text | ReceivedContent::Null | ReceivedContent::NameId(_) => None,
         }
     }

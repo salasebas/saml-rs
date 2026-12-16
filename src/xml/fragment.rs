@@ -1,6 +1,8 @@
 //! Cut one element out of a document as standalone XML.
 
+use std::fmt;
 use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::PrefixDeclaration;
@@ -8,7 +10,6 @@ use quick_xml::Reader;
 
 use crate::error::SamlError;
 
-#[derive(Clone)]
 struct Declaration {
     /// Declared prefix. Empty for the default namespace.
     prefix: String,
@@ -30,44 +31,39 @@ struct Declaration {
 /// Returns [`SamlError::Xml`] when `xml` is malformed or `start..end` is not
 /// one element of it.
 pub(crate) fn standalone_element(xml: &str, start: usize, end: usize) -> Result<String, SamlError> {
-    standalone_elements(xml, std::slice::from_ref(&(start..end)))?
+    let context = contexts(xml, &[start])?
         .pop()
-        .ok_or_else(|| SamlError::Xml("element is outside the document".into()))
+        .ok_or_else(|| SamlError::Xml("element is outside the document".into()))?;
+    let (element, name_end) = element_at(xml, start..end)?;
+    Ok(declared_on(element, name_end, &context))
 }
 
-/// Return the element at each span of `xml` as standalone XML, as
-/// [`standalone_element`] does, in the order of `spans`, reading `xml` once.
-///
-/// Each span is the span of one element, as the DOM parser reports it.
-///
-/// # Errors
-///
-/// Returns [`SamlError::Xml`] when `xml` is malformed or a span is not one
-/// element of it.
-pub(crate) fn standalone_elements(
-    xml: &str,
-    spans: &[Range<usize>],
-) -> Result<Vec<String>, SamlError> {
-    let mut order: Vec<usize> = (0..spans.len()).collect();
-    order.sort_by_key(|&index| spans[index].start);
-    let starts: Vec<usize> = order.iter().map(|&index| spans[index].start).collect();
-    let mut standalone = vec![String::new(); spans.len()];
-    for (index, inherited) in order.into_iter().zip(inherited_declarations(xml, &starts)?) {
-        let element = xml
-            .get(spans[index].clone())
-            .ok_or_else(|| SamlError::Xml("element is outside the document".into()))?;
-        standalone[index] = declared_on(element, &inherited)?;
-    }
-    Ok(standalone)
+type Declarations = Arc<[Declaration]>;
+
+struct Context {
+    ancestors: Vec<Declarations>,
+    own: Declarations,
 }
 
-fn declared_on(element: &str, inherited: &[Declaration]) -> Result<String, SamlError> {
-    if inherited.is_empty() {
-        return Ok(element.to_string());
+pub(crate) struct Fragment {
+    element: String,
+    name_end: usize,
+    context: Context,
+    xml: OnceLock<String>,
+}
+
+impl Fragment {
+    pub(crate) fn xml(&self) -> &str {
+        self.xml.get_or_init(|| self.render())
     }
-    let name_end = element
-        .find(|ch: char| ch.is_ascii_whitespace() || ch == '/' || ch == '>')
-        .ok_or_else(|| SamlError::Xml("element start tag is incomplete".into()))?;
+
+    fn render(&self) -> String {
+        declared_on(&self.element, self.name_end, &self.context)
+    }
+}
+
+fn declared_on(element: &str, name_end: usize, context: &Context) -> String {
+    let inherited = in_scope(context);
     let mut standalone = String::with_capacity(element.len());
     standalone.push_str(&element[..name_end]);
     for declaration in inherited {
@@ -81,15 +77,54 @@ fn declared_on(element: &str, inherited: &[Declaration]) -> Result<String, SamlE
         standalone.push('"');
     }
     standalone.push_str(&element[name_end..]);
-    Ok(standalone)
+    standalone
 }
 
-/// For each of the ascending `starts`, the ancestor declarations in scope at
-/// the element starting there that the element does not declare itself,
-/// outermost first.
-fn inherited_declarations(xml: &str, starts: &[usize]) -> Result<Vec<Vec<Declaration>>, SamlError> {
+impl PartialEq for Fragment {
+    fn eq(&self, other: &Self) -> bool {
+        self.render() == other.render()
+    }
+}
+
+impl Eq for Fragment {}
+
+impl fmt::Debug for Fragment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.render().fmt(f)
+    }
+}
+
+/// Capture elements in document order, sharing their ancestors' declarations.
+pub(crate) fn fragments(xml: &str, spans: &[Range<usize>]) -> Result<Vec<Fragment>, SamlError> {
+    let starts: Vec<_> = spans.iter().map(|span| span.start).collect();
+    spans
+        .iter()
+        .zip(contexts(xml, &starts)?)
+        .map(|(span, context)| {
+            let (element, name_end) = element_at(xml, span.clone())?;
+            Ok(Fragment {
+                element: element.to_owned(),
+                name_end,
+                context,
+                xml: OnceLock::new(),
+            })
+        })
+        .collect()
+}
+
+fn element_at(xml: &str, span: Range<usize>) -> Result<(&str, usize), SamlError> {
+    let element = xml
+        .get(span)
+        .ok_or_else(|| SamlError::Xml("element is outside the document".into()))?;
+    let name_end = element
+        .find(|ch: char| ch.is_ascii_whitespace() || ch == '/' || ch == '>')
+        .ok_or_else(|| SamlError::Xml("element start tag is incomplete".into()))?;
+    Ok((element, name_end))
+}
+
+fn contexts(xml: &str, starts: &[usize]) -> Result<Vec<Context>, SamlError> {
     let mut reader = Reader::from_str(xml);
-    let mut ancestors: Vec<Vec<Declaration>> = Vec::new();
+    let mut ancestors: Vec<Declarations> = Vec::new();
     let mut found = Vec::with_capacity(starts.len());
     while let Some(&start) = starts.get(found.len()) {
         let before = reader.buffer_position() as usize;
@@ -102,14 +137,20 @@ fn inherited_declarations(xml: &str, starts: &[usize]) -> Result<Vec<Vec<Declara
             Event::Start(element) => {
                 let own = declarations(&element)?;
                 while starts.get(found.len()).is_some_and(here) {
-                    found.push(in_scope(&ancestors, &own));
+                    found.push(Context {
+                        ancestors: ancestors.clone(),
+                        own: Arc::clone(&own),
+                    });
                 }
                 ancestors.push(own);
             }
             Event::Empty(element) if here(&start) => {
                 let own = declarations(&element)?;
                 while starts.get(found.len()).is_some_and(here) {
-                    found.push(in_scope(&ancestors, &own));
+                    found.push(Context {
+                        ancestors: ancestors.clone(),
+                        own: Arc::clone(&own),
+                    });
                 }
             }
             Event::End(_) => {
@@ -133,7 +174,7 @@ fn inherited_declarations(xml: &str, starts: &[usize]) -> Result<Vec<Vec<Declara
     Ok(found)
 }
 
-fn declarations(element: &BytesStart<'_>) -> Result<Vec<Declaration>, SamlError> {
+fn declarations(element: &BytesStart<'_>) -> Result<Declarations, SamlError> {
     let mut declared = Vec::new();
     for attribute in element.attributes() {
         let attribute = attribute.map_err(|err| SamlError::Xml(err.to_string()))?;
@@ -147,19 +188,23 @@ fn declarations(element: &BytesStart<'_>) -> Result<Vec<Declaration>, SamlError>
             value: attribute.value.replace('"', "&quot;"),
         });
     }
-    Ok(declared)
+    Ok(declared.into())
 }
 
 /// The innermost declaration of each prefix in `ancestors` that `own` does
 /// not redeclare, without undeclarations.
-fn in_scope(ancestors: &[Vec<Declaration>], own: &[Declaration]) -> Vec<Declaration> {
-    let mut scope: Vec<Declaration> = Vec::new();
-    for declaration in ancestors.iter().flatten() {
+fn in_scope(context: &Context) -> Vec<&Declaration> {
+    let mut scope: Vec<&Declaration> = Vec::new();
+    for declaration in context.ancestors.iter().flat_map(|level| level.iter()) {
         scope.retain(|known| known.prefix != declaration.prefix);
-        scope.push(declaration.clone());
+        scope.push(declaration);
     }
     scope.retain(|declaration| {
-        !declaration.value.is_empty() && !own.iter().any(|known| known.prefix == declaration.prefix)
+        !declaration.value.is_empty()
+            && !context
+                .own
+                .iter()
+                .any(|known| known.prefix == declaration.prefix)
     });
     scope
 }
@@ -245,5 +290,34 @@ mod tests {
             standalone_element(xml, xml.len(), xml.len()),
             Err(SamlError::Xml(_))
         ));
+    }
+
+    #[test]
+    fn siblings_share_declarations_until_xml_is_requested() -> Result<(), SamlError> {
+        let xml = r#"<r xmlns:p="urn:example"><v><p:a/></v><v><p:b/></v><v xmlns:p="urn:example"><p:a/></v></r>"#;
+        let document = dom::parse(xml)?;
+        let spans: Vec<_> = document
+            .root
+            .children
+            .iter()
+            .map(|node| node.start..node.end)
+            .collect();
+        let batch = fragments(xml, &spans)?;
+        let [first, second, local] = batch.as_slice() else {
+            return Err(SamlError::Xml("expected three fragments".into()));
+        };
+        assert_eq!(first.element, "<v><p:a/></v>");
+        assert_eq!(second.element, "<v><p:b/></v>");
+        assert!(Arc::ptr_eq(
+            &first.context.ancestors[0],
+            &second.context.ancestors[0]
+        ));
+        assert_ne!(first, second);
+        assert!(first.xml.get().is_none());
+        assert_eq!(first.xml(), r#"<v xmlns:p="urn:example"><p:a/></v>"#);
+        assert!(second.xml.get().is_none());
+        assert_eq!(first, local);
+        assert!(local.xml.get().is_none());
+        Ok(())
     }
 }

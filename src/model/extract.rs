@@ -12,7 +12,7 @@ use crate::error::SamlError;
 use crate::util::Value;
 use crate::validator::conditions_time_bounds;
 use crate::xml::dom::{is_xml_whitespace, XmlLimits};
-use crate::xml::fragment::standalone_elements;
+use crate::xml::fragment::{fragments, Fragment};
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::xml::{xs_boolean, xs_unsigned_short};
 
@@ -222,7 +222,7 @@ fn attribute_value_contents(
         .filter(|value| is_structured(value))
         .map(|value| value.span.clone())
         .collect();
-    let mut structured = standalone_elements(saml_content, &structured_spans)?.into_iter();
+    let mut structured = fragments(saml_content, &structured_spans)?.into_iter();
     values
         .into_iter()
         .map(|values| {
@@ -244,7 +244,7 @@ fn is_structured(value: &SamlElement) -> bool {
 
 fn received_content(
     value: &SamlElement,
-    structured: &mut impl Iterator<Item = String>,
+    structured: &mut impl Iterator<Item = Fragment>,
 ) -> Option<ReceivedContent> {
     if is_null(value) {
         return Some(ReceivedContent::Null);
@@ -262,7 +262,10 @@ fn received_content(
             attribute("SPProvidedID"),
         )));
     }
-    structured.next().map(ReceivedContent::Structured)
+    structured
+        .next()
+        .map(std::sync::Arc::new)
+        .map(ReceivedContent::Structured)
 }
 
 fn lone_name_id(value: &SamlElement) -> Option<&SamlElement> {
