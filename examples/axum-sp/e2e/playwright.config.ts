@@ -1,0 +1,19 @@
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  use: { baseURL: "http://localhost:3000" },
+  webServer: [
+    {
+      command: "cargo run --locked -p axum-sp",
+      url: "http://127.0.0.1:3000/saml/metadata",
+      stdout: "pipe",
+    },
+    {
+      command: "docker compose -f ../compose.yaml up",
+      url: "http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor",
+      timeout: 180_000,
+      stdout: "pipe",
+      gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
+    },
+  ],
+});
