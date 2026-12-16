@@ -3,9 +3,10 @@ use base64::Engine;
 use saml_rs::binding::deflate_raw_encode;
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::flow::{FlowOptions, FlowResult, HttpRequest, SignatureCheck};
+use saml_rs::model::ParsedSsoSession;
 use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::{flow, test_flow_options, FLOW_TEST_REQUEST_ID};
-use saml_rs::{EntityId, SamlError, SsoSession};
+use saml_rs::{EntityId, SamlError};
 
 #[cfg(all(
     not(feature = "crypto-fips"),
@@ -613,7 +614,7 @@ fn sso_issue_instant_normalizes_real_flow_values_in_typed_session(
         Binding::Post,
         SignatureCheck::Skip,
     )?;
-    let session = SsoSession::try_from_with_verified_xml_signatures(raw_flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(raw_flow, Vec::new(), None)?.session;
 
     assert_eq!(
         (

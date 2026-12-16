@@ -61,6 +61,7 @@ pub use outstanding_logout::OutstandingLogout;
 pub use received::Received;
 pub use relay::{RelayState, MAX_RECEIVED_RELAY_STATE_BYTES, MAX_RELAY_STATE_BYTES};
 pub use replay_cache::InMemoryReplayCache;
+pub(crate) use sso::ParsedSsoSession;
 pub use sso::{SsoResponse, SsoSession, VerifiedXmlSignature, VerifiedXmlSignatureCoverage};
 pub(crate) use status::{answerable_statuses, AnswerableStatuses, RequestVersionMismatch};
 pub use status::{Status, StatusMessage, SubordinateStatusCode, TopLevelStatusCode};

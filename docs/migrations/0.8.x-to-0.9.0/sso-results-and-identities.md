@@ -244,6 +244,31 @@ the message. The configured `XmlSignatureProfile` applies to those embedded
 signatures. If a peer's embedded signature fails that profile, have the peer
 send an embedded signature that satisfies the profile.
 
+## Update SSO session debug snapshots
+
+`SsoSession` and its clones no longer retain the full response XML or the
+extraction tree. You can keep the same SSO calls and accessors. If a test
+compares the full `Debug` output, update its snapshot to omit `raw_flow`.
+The output still includes personal data.
+
+For a test that checks the response ID, compare the ID directly.
+
+**Before**
+
+```rust
+fn check(session: &saml_rs::SsoSession, expected_debug: &str) {
+    assert_eq!(format!("{session:?}"), expected_debug);
+}
+```
+
+**After**
+
+```rust
+fn check(session: &saml_rs::SsoSession, expected_id: &str) {
+    assert_eq!(session.response_id().as_str(), expected_id);
+}
+```
+
 ## Read audiences per restriction and call the renamed accessors
 
 **Affects:** service providers that call `SsoSession::audience()` or

@@ -8,17 +8,18 @@ use saml_rs::flow::FlowResult;
 use saml_rs::idp;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use saml_rs::model::ContentFault;
+#[cfg(crypto)]
+use saml_rs::model::ParsedSsoSession;
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::util::Value;
 use saml_rs::XmlLimits;
-#[cfg(crypto)]
 use saml_rs::{entity::User, idp::LoginResponseOptions};
 use saml_rs::{
     AuthnRequest, EndpointUrl, EntityId, FormField, Inbound, LogoutRequest, LogoutResponse,
     MessageId, NameIdCreationRequest, NameIdFormat, NameIdPolicy, Outbound, RelayState, SamlError,
-    SamlInstant, SessionIndex, SsoResponse, SsoResponseBinding, SsoSession, Status,
+    SamlInstant, SessionIndex, SsoResponse, SsoResponseBinding, Status,
 };
 
 #[cfg(crypto)]
@@ -1137,7 +1138,7 @@ fn typed_models_authn_request_without_name_id_policy_stays_absent(
 
 #[test]
 fn typed_models_sso_session_rejects_missing_response_issue_instant_with_profile_context() {
-    let result = SsoSession::try_from_with_verified_xml_signatures(
+    let result = ParsedSsoSession::from_flow(
         minimal_sso_flow_with_issue_instants(None, Some("2024-01-01T00:00:01Z"), None),
         Vec::new(),
         None,
@@ -1152,7 +1153,7 @@ fn typed_models_sso_session_rejects_missing_response_issue_instant_with_profile_
 
 #[test]
 fn typed_models_sso_session_rejects_malformed_response_issue_instant_with_profile_context() {
-    let result = SsoSession::try_from_with_verified_xml_signatures(
+    let result = ParsedSsoSession::from_flow(
         minimal_sso_flow_with_issue_instants(
             Some("2024-01-01T00:00:00+00:00"),
             Some("2024-01-01T00:00:01Z"),
@@ -1173,7 +1174,7 @@ fn typed_models_sso_session_rejects_malformed_response_issue_instant_with_profil
 
 #[test]
 fn typed_models_sso_session_rejects_missing_assertion_issue_instant_with_profile_context() {
-    let result = SsoSession::try_from_with_verified_xml_signatures(
+    let result = ParsedSsoSession::from_flow(
         minimal_sso_flow_with_issue_instants(Some("2024-01-01T00:00:00Z"), None, None),
         Vec::new(),
         None,
@@ -1188,7 +1189,7 @@ fn typed_models_sso_session_rejects_missing_assertion_issue_instant_with_profile
 
 #[test]
 fn typed_models_sso_session_rejects_malformed_assertion_issue_instant_with_profile_context() {
-    let result = SsoSession::try_from_with_verified_xml_signatures(
+    let result = ParsedSsoSession::from_flow(
         minimal_sso_flow_with_issue_instants(
             Some("2024-01-01T00:00:00Z"),
             Some("not-an-instant"),
@@ -1265,7 +1266,7 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
          </saml:Attribute></saml:AttributeStatement></saml:Assertion>",
     );
 
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?.session;
     let affiliation = session
         .attributes()
         .get("eduPersonAffiliation")
@@ -1325,7 +1326,7 @@ fn typed_models_sso_session_preserves_repeated_authn_statements_in_order(
         ]),
     ])));
 
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?.session;
     let tuples = session
         .authn_statements()
         .iter()
@@ -1359,16 +1360,13 @@ fn typed_models_sso_session_preserves_repeated_authn_statements_in_order(
 #[test]
 fn typed_models_sso_session_without_authn_statements_lists_none(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let missing = SsoSession::try_from_with_verified_xml_signatures(
-        minimal_sso_flow(None),
-        Vec::new(),
-        None,
-    )?;
-    let empty_array = SsoSession::try_from_with_verified_xml_signatures(
+    let missing = ParsedSsoSession::from_flow(minimal_sso_flow(None), Vec::new(), None)?.session;
+    let empty_array = ParsedSsoSession::from_flow(
         minimal_sso_flow(Some(Value::Array(Vec::new()))),
         Vec::new(),
         None,
-    )?;
+    )?
+    .session;
 
     assert!(missing.authn_statements().is_empty());
     assert!(empty_array.authn_statements().is_empty());
@@ -1383,7 +1381,7 @@ fn typed_models_sso_session_rejects_non_object_authn_statement_member() {
     ])));
 
     assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
+        ParsedSsoSession::from_flow(flow, Vec::new(), None),
         Err(SamlError::Invalid(_))
     ));
 }
@@ -1393,7 +1391,7 @@ fn typed_models_sso_session_rejects_scalar_authn_statement_shape() {
     let flow = minimal_sso_flow(Some(value_str("not-an-object")));
 
     assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
+        ParsedSsoSession::from_flow(flow, Vec::new(), None),
         Err(SamlError::Invalid(_))
     ));
 }
@@ -1417,7 +1415,7 @@ fn typed_models_sso_session_without_assertion_id_fails_closed() {
     };
 
     assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
+        ParsedSsoSession::from_flow(flow, Vec::new(), None),
         Err(SamlError::Invalid(_))
     ));
 }
@@ -1450,7 +1448,7 @@ fn typed_models_sso_session_rejects_repeated_conditions_shape() {
     };
 
     assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
+        ParsedSsoSession::from_flow(flow, Vec::new(), None),
         Err(SamlError::Invalid(message)) if message.contains("Conditions")
     ));
 }
@@ -1481,7 +1479,7 @@ fn typed_models_sso_session_rejects_malformed_assertion_id() {
     };
 
     assert!(matches!(
-        SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None),
+        ParsedSsoSession::from_flow(flow, Vec::new(), None),
         Err(SamlError::Invalid(_))
     ));
 }
@@ -1684,7 +1682,7 @@ fn typed_models_existing_login_response_flow_converts_to_typed_session(
         .get_str("assertion.id")
         .ok_or("missing assertion ID")?
         .to_string();
-    let session = SsoSession::try_from_with_verified_xml_signatures(parsed, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(parsed, Vec::new(), None)?.session;
 
     assert_eq!(
         session.name_id().ok_or("missing NameID")?.value(),
@@ -1738,7 +1736,7 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
 
     let parsed =
         sp.parse_login_response_with_request_id(&idp, Binding::Post, &request, "_request123")?;
-    let session = SsoSession::try_from_with_verified_xml_signatures(parsed, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(parsed, Vec::new(), None)?.session;
     let affiliation = session
         .attributes()
         .get("eduPersonAffiliation")
