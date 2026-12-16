@@ -10,6 +10,7 @@ repository has the signing keys. The account buttons perform no authentication.
 
 For Python, test the IdP with [PySAML2](pysaml2.md) or
 [Django and python3-saml](django-sp/README.md).
+[Check account links and permissions](migration/README.md) before you replace PySAML2 with Axum.
 
 ## Install the Ruby dependencies
 

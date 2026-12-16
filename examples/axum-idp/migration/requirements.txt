@@ -1,0 +1,16 @@
+-r ../django-sp/requirements.txt
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==43.0.3
+defusedxml==0.7.1
+elementpath==4.8.0
+idna==3.22
+pyopenssl==24.2.1
+pycparser==3.12
+pysaml2==7.5.4
+python-dateutil==4.0.0
+requests==2.34.2
+tzdata==2026.6
+urllib3==2.8.1
+xmlschema==2.5.1
