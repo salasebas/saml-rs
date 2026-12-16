@@ -9,6 +9,17 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.8.4](https://github.com/salasebas/saml-rs/compare/v0.8.3...v0.8.4) - 2026-12-16
+
+### Fixed
+
+- preserve the numeric values of existing time window fields
+- share inherited namespaces across structured SSO attribute values
+- *(metadata)* bound certificate chain checks per import
+- *(slo)* support an optional age limit for logout requests without expiry
+- store SSO replay keys together in the in-memory cache
+- read encrypted assertion algorithms from the parsed document
+
 ## [0.8.3](https://github.com/salasebas/saml-rs/compare/v0.8.2...v0.8.3) - 2026-12-15
 
 ### Deprecated
