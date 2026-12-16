@@ -1,0 +1,11 @@
+services:
+  idp:
+    build: .
+    image: saml-rs-simplesamlphp:2.5.2
+    init: true
+    ports:
+      - "127.0.0.1:8499:8499"
+    volumes:
+      - ../keys/sp-cert.pem:/app/cert/sp-cert.pem:ro
+      - ../keys/keycloak-realm-cert.pem:/app/cert/keycloak-realm-cert.pem:ro
+      - ../keys/keycloak-realm-key.pem:/app/cert/keycloak-realm-key.pem:ro
