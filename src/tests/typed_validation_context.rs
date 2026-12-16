@@ -759,7 +759,7 @@ fn typed_validation_context_duplicate_response_id_replay_returns_semantic_error(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let session = sso_session()?;
     let now = instant("2026-07-04T12:05:00Z")?;
-    let mut cache = RecordingReplayCache::default();
+    let mut cache = saml_rs::InMemoryReplayCache::with_clock(move || now);
     {
         let mut validation =
             SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache));
@@ -797,6 +797,7 @@ fn typed_validation_context_duplicate_assertion_id_replay_returns_semantic_error
     match second.check_and_store_replay(&mut validation, XmlLimits::default()) {
         Err(SamlError::ReplayDetected { key }) => {
             assert_eq!(key.cache_key(), "assertion_id:_assertion123");
+            assert!(!cache.seen.contains_key("response_id:_response456"));
             Ok(())
         }
         other => Err(format!("expected ReplayDetected, got {other:?}").into()),
@@ -1021,4 +1022,26 @@ fn typed_validation_context_replay_without_expiration_fails_closed(
         }
         other => Err(format!("expected ReplayExpiration failure, got {other:?}").into()),
     }
+}
+
+#[test]
+fn shared_cache_refuses_a_session_without_reserving_either_key(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{InMemoryReplayCache, ReplayCache};
+    use std::sync::{Arc, Mutex};
+    let now = instant("2026-07-04T12:05:00Z")?;
+    let mut cache = Arc::new(Mutex::new(
+        InMemoryReplayCache::with_clock(move || now).with_max_entries(1),
+    ));
+    let session = sso_session()?;
+    let mut validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache));
+    assert!(matches!(
+        session.check_and_store_replay(&mut validation, XmlLimits::default()),
+        Err(SamlError::ReplayCacheUnavailable { .. })
+    ));
+    cache.check_and_store(
+        ReplayKey::SsoResponse(session.response_id().clone()),
+        now + Duration::from_secs(60),
+    )?;
+    Ok(())
 }

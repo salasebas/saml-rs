@@ -184,6 +184,8 @@ pub enum TimeWindowField {
     ManageNameIdRequestIssueInstant,
     /// Metadata `validUntil` is malformed or has been reached.
     MetadataValidUntil,
+    /// LogoutRequest `IssueInstant` age window.
+    LogoutRequestIssueInstant,
 }
 
 impl fmt::Display for TimeWindowField {
@@ -198,6 +200,7 @@ impl fmt::Display for TimeWindowField {
             Self::ManageNameIdRequestIssueInstant => {
                 f.write_str("ManageNameIDRequest@IssueInstant")
             }
+            Self::LogoutRequestIssueInstant => f.write_str("LogoutRequest@IssueInstant"),
             Self::MetadataValidUntil => f.write_str("metadata validUntil"),
         }
     }

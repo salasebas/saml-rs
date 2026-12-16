@@ -107,7 +107,39 @@ impl ReplayCache for InMemoryReplayCache {
     /// prevents storage. Neither error removes a live key or changes its
     /// deadline.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError> {
+        self.store_at(&[(key, expires_at)], (self.clock)())
+    }
+
+    fn check_and_store_sso(
+        &mut self,
+        response: (ReplayKey, SystemTime),
+        mut assertions: Vec<(ReplayKey, SystemTime)>,
+    ) -> Result<(), SamlError> {
+        assertions.insert(0, response);
+        self.store_at(&assertions, (self.clock)())
+    }
+
+    fn check_and_store_live(
+        &mut self,
+        key: ReplayKey,
+        expires_at: SystemTime,
+    ) -> Result<(), SamlError> {
         let now = (self.clock)();
+        if expires_at <= now {
+            return Err(SamlError::TimeWindowInvalid {
+                field: crate::TimeWindowField::ReplayExpiration,
+            });
+        }
+        self.store_at(&[(key, expires_at)], now)
+    }
+}
+
+impl InMemoryReplayCache {
+    fn store_at(
+        &mut self,
+        records: &[(ReplayKey, SystemTime)],
+        now: SystemTime,
+    ) -> Result<(), SamlError> {
         while let Some(entry) = self.expirations.first_entry() {
             if *entry.key() > now {
                 break;
@@ -116,27 +148,35 @@ impl ReplayCache for InMemoryReplayCache {
                 self.entries.remove(&expired);
             }
         }
-        if self.entries.contains(&key) {
-            return Err(SamlError::ReplayDetected { key });
-        }
-        if expires_at <= now {
-            if matches!(key, ReplayKey::Assertion(_)) {
+        let mut pending = HashSet::new();
+        for (key, expires_at) in records {
+            if self.entries.contains(key) || (*expires_at > now && !pending.insert(key)) {
+                return Err(SamlError::ReplayDetected { key: key.clone() });
+            }
+            if *expires_at <= now && matches!(key, ReplayKey::Assertion(_)) {
                 return Err(SamlError::ReplayCacheUnavailable {
                     source: Box::new(InMemoryReplayCacheError::Expired),
                 });
             }
-            return Ok(());
         }
         if let Some(max_entries) = self
             .max_entries
-            .filter(|limit| self.entries.len() >= *limit)
+            .filter(|limit| pending.len() > limit.saturating_sub(self.entries.len()))
         {
             return Err(SamlError::ReplayCacheUnavailable {
                 source: Box::new(InMemoryReplayCacheError::Full { max_entries }),
             });
         }
-        self.entries.insert(key.clone());
-        self.expirations.entry(expires_at).or_default().push(key);
+        for (key, expires_at) in records {
+            if *expires_at > now {
+                self.entries.insert(key.clone());
+                self.expirations
+                    .entry(*expires_at)
+                    .or_default()
+                    .push(key.clone());
+            }
+        }
+
         Ok(())
     }
 }
@@ -150,10 +190,34 @@ impl ReplayCache for &Mutex<InMemoryReplayCache> {
     /// or the error [`InMemoryReplayCache`] returns for the key.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError> {
         self.lock()
-            .map_err(|_| SamlError::ReplayCacheUnavailable {
-                source: Box::new(InMemoryReplayCacheError::Poisoned),
-            })?
+            .map_err(|_| poisoned())?
             .check_and_store(key, expires_at)
+    }
+
+    fn check_and_store_sso(
+        &mut self,
+        response: (ReplayKey, SystemTime),
+        assertions: Vec<(ReplayKey, SystemTime)>,
+    ) -> Result<(), SamlError> {
+        self.lock()
+            .map_err(|_| poisoned())?
+            .check_and_store_sso(response, assertions)
+    }
+
+    fn check_and_store_live(
+        &mut self,
+        key: ReplayKey,
+        expires_at: SystemTime,
+    ) -> Result<(), SamlError> {
+        self.lock()
+            .map_err(|_| poisoned())?
+            .check_and_store_live(key, expires_at)
+    }
+}
+
+fn poisoned() -> SamlError {
+    SamlError::ReplayCacheUnavailable {
+        source: Box::new(InMemoryReplayCacheError::Poisoned),
     }
 }
 
@@ -176,5 +240,21 @@ impl ReplayCache for Arc<Mutex<InMemoryReplayCache>> {
     /// or the error [`InMemoryReplayCache`] returns for the key.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError> {
         self.as_ref().check_and_store(key, expires_at)
+    }
+
+    fn check_and_store_sso(
+        &mut self,
+        response: (ReplayKey, SystemTime),
+        assertions: Vec<(ReplayKey, SystemTime)>,
+    ) -> Result<(), SamlError> {
+        self.as_ref().check_and_store_sso(response, assertions)
+    }
+
+    fn check_and_store_live(
+        &mut self,
+        key: ReplayKey,
+        expires_at: SystemTime,
+    ) -> Result<(), SamlError> {
+        self.as_ref().check_and_store_live(key, expires_at)
     }
 }
