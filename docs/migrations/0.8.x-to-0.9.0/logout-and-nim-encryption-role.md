@@ -5,10 +5,8 @@ identifiers of a `LogoutRequest` or a `ManageNameIDRequest`, for a peer entity
 with more than one role descriptor of the peer's kind. No code fails to
 compile.
 
-`StartSlo::identifier_encryption` and
-`StartNameIdManagement::identifier_encryption` with
-`IdentifierEncryptionPolicy::EncryptIdentifiers` now take the peer encryption
-keys from the role descriptor that publishes the endpoint the request goes to:
+With `IdentifierEncryptionPolicy::EncryptIdentifiers`, these operations now
+read encryption keys from the role that publishes the receiving endpoint.
 
 - `start_slo` and `start_async_slo` read the role that publishes the selected
   `SingleLogoutService`.

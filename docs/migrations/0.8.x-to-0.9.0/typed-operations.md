@@ -90,9 +90,7 @@ that took these options.
 defaults `redirect()` had. The one exception is the response status:
 `RespondNameIdManagement` no longer sets it, as
 [Pass the response status to `respond_slo` and `respond_name_id_management_redirect`](#pass-the-response-status-to-respond_slo-and-respond_name_id_management_redirect)
-shows. `StartNameIdManagement` works on both bindings, and the operation
-chooses the binding: `start_name_id_management` sends over SOAP, and
-`start_name_id_management_redirect` sends over HTTP-Redirect.
+shows. These options apply only to HTTP-Redirect.
 
 **Upgrade:** replace `::redirect()` with `::new()`.
 
@@ -123,59 +121,84 @@ fn run(sp: ServiceProvider, idp: IdpDescriptor, name_id: NameId) -> Result<(), s
 }
 ```
 
-## Pass `StartNameIdManagement` to `start_name_id_management`
+## Pass the encryption policy directly over SOAP
 
-**Affects:** identity providers that call `Saml<Idp>::start_name_id_management`.
+If you use 0.8, keep the fourth argument of `start_name_id_management` and
+the explicit `SoapChannel` that follows it. The signature is unchanged.
 
-**Before:** `start_name_id_management` took an `IdentifierEncryptionPolicy`.
+<details>
+<summary>Upgrading from a development revision that accepted StartNameIdManagement over SOAP</summary>
 
-**Now:** it takes `StartNameIdManagement`, the options of
-`start_name_id_management_redirect`:
+Passing HTTP-Redirect options to SOAP no longer compiles. In
+`idp.start_name_id_management(sp, current, change, options, channel)?`,
+replace `options` with the corresponding `IdentifierEncryptionPolicy` variant.
+The table uses `use IdentifierEncryptionPolicy::{EncryptIdentifiers, PlaintextIdentifiers};`.
 
-- `StartNameIdManagement::new()` sends `NameID` and `NewID` in plaintext, as
-  `IdentifierEncryptionPolicy::PlaintextIdentifiers` did. To encrypt them,
-  call `identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers)`.
-- A SOAP request carries no RelayState. `start_name_id_management` returns
-  `SamlError::ProtocolProfile` when `StartNameIdManagement::relay_state` is
-  set, as `start_slo` does for `StartSlo::soap()`.
-- `StartNameIdManagement::require_https()` has no effect over SOAP. The
-  deployment sends the request itself.
+| Before | After |
+| --- | --- |
+| `StartNameIdManagement::new()` | `PlaintextIdentifiers` |
+| `StartNameIdManagement::default()` | `PlaintextIdentifiers` |
+| `StartNameIdManagement::new().identifier_encryption(PlaintextIdentifiers)` | `PlaintextIdentifiers` |
+| `StartNameIdManagement::new().identifier_encryption(EncryptIdentifiers)` | `EncryptIdentifiers` |
+| `StartNameIdManagement::new().require_https()` | `PlaintextIdentifiers` |
 
-`receive_name_id_management` and `respond_name_id_management` take the same
-arguments as before. [Match `NameIdManagementReceipt`](#match-nameidmanagementreceipt)
-covers the renamed return type of `receive_name_id_management`.
+The same replacements apply to `NameIdChange::NewId` and `NameIdChange::Terminate`.
+If you set a policy, keep it even when you also called `require_https()`.
+That option only controls HTTP-Redirect endpoint selection. Enforce HTTPS
+in your SOAP client.
 
-**Upgrade:**
+If you choose the binding at runtime, share the policy. Build options only
+for HTTP-Redirect. Reject a configured `RelayState` before starting SOAP,
+even when the value is empty. This preserves the previous error.
 
-Before:
+Before (development revision):
 
 ```rust,ignore
-let started = idp.start_name_id_management(
-	&sp,
-	&current,
-	&NameIdChange::Terminate,
-	IdentifierEncryptionPolicy::EncryptIdentifiers,
-	SoapChannel::mutually_authenticated_confidential(),
-)?;
+    let mut options = StartNameIdManagement::new().identifier_encryption(policy).require_https();
+    if let Some(value) = state {
+        options = options.relay_state(value);
+    }
+    if let Some(channel) = soap {
+        let _started = idp.start_name_id_management(sp, current, change, options, channel)?;
+    } else {
+        let _started = idp.start_name_id_management_redirect(sp, current, change, options)?;
+    }
 ```
 
 After:
 
 ```rust
-use saml_rs::{IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange, SoapChannel, SpDescriptor, StartNameIdManagement};
+use saml_rs::{IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange,
+    RelayState, SamlError, SoapChannel, SpDescriptor, StartNameIdManagement};
 
-fn run(idp: IdentityProvider, sp: SpDescriptor, current: NameId) -> Result<(), saml_rs::SamlError> {
-	let started = idp.start_name_id_management(
-		&sp,
-		&current,
-		&NameIdChange::Terminate,
-		StartNameIdManagement::new()
-			.identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
-		SoapChannel::mutually_authenticated_confidential(),
-	)?;
-	Ok(())
+fn start(
+    idp: &IdentityProvider, sp: &SpDescriptor, current: &NameId, change: &NameIdChange,
+    policy: IdentifierEncryptionPolicy, state: Option<RelayState>, soap: Option<SoapChannel>,
+) -> Result<(), SamlError> {
+    if let Some(channel) = soap {
+        if state.is_some() {
+            return Err(SamlError::ProtocolProfile(
+                "the SOAP binding does not carry RelayState".into(),
+            ));
+        }
+        let _started = idp.start_name_id_management(sp, current, change, policy, channel)?;
+    } else {
+        let mut options = StartNameIdManagement::new()
+            .identifier_encryption(policy)
+            .require_https();
+        if let Some(value) = state {
+            options = options.relay_state(value);
+        }
+        let _started = idp.start_name_id_management_redirect(sp, current, change, options)?;
+    }
+    Ok(())
 }
 ```
+
+</details>
+
+See [Match `NameIdManagementReceipt`](#match-nameidmanagementreceipt) for
+the return type of `receive_name_id_management`.
 
 ## Pass the response status to `respond_slo` and `respond_name_id_management_redirect`
 

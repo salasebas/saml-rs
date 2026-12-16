@@ -7,13 +7,12 @@ use common::signing_credentials;
 use std::time::{Duration, SystemTime};
 
 use saml_rs::{
-    AcsEndpoint, ArtifactResolutionService, EndpointUrl, EntityId, IdentityProvider, IdpConfig,
-    IdpDescriptor, InMemoryReplayCache, Inbound, IssuedArtifacts, LogoutSubject,
-    ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat,
+    AcsEndpoint, ArtifactResolutionService, EndpointUrl, EntityId, IdentifierEncryptionPolicy,
+    IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, Inbound, IssuedArtifacts,
+    LogoutSubject, ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat,
     NameIdManagementReceipt, ReplayPolicy, RequestAgePolicy, RespondSlo, RespondSso, SamlError,
     SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapChannel, SoapRequest,
-    SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartNameIdManagement, StartSlo, StartSso,
-    Status,
+    SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo, StartSso, Status,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -192,7 +191,7 @@ fn logout_name_id_management_and_artifact_messages_carry_the_provider_clock(
             &sp_descriptor,
             &NameId::new("current-value").with_format(NameIdFormat::Persistent),
             &NameIdChange::Terminate,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             channel,
         )?
         .request()

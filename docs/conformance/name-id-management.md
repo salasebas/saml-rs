@@ -303,7 +303,7 @@ either provider.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Send `NameID` and `NewID` by default, or both encrypted as `EncryptedID` and `NewEncryptedID`, whose plaintext is a `NewID` with the new value only. No option encrypts only one, and `Terminate` is never encrypted | Optional | Core §3.6.1, §3.6.3, E12 | `StartNameIdManagement::identifier_encryption`, `IdentifierEncryptionPolicy::EncryptIdentifiers` |
+| Send `NameID` and `NewID` with `PlaintextIdentifiers`, or both encrypted as `EncryptedID` and `NewEncryptedID`, whose plaintext is a `NewID` with the new value only. No option encrypts only one, and `Terminate` is never encrypted | Optional | Core §3.6.1, §3.6.3, E12 | `IdentifierEncryptionPolicy` on SOAP, `StartNameIdManagement::identifier_encryption` on HTTP-Redirect |
 | Support `EncryptedID` wherever the operational mode requires `NameID` support | Mandatory | Conformance §3.4 | `IdentifierEncryptionPolicy::EncryptIdentifiers`, `Credentials::with_decryption_credential` |
 | With a crypto provider and decryption credentials, accept `NameID` or `EncryptedID`, whatever `XmlEncryptionPolicy::identifiers` says | Mandatory | Conformance §3.4 | `Credentials::with_decryption_credential` |
 | Accept `NewID` or `NewEncryptedID`, whichever form the identifier has, under the same conditions | Optional | Core §3.6.1, §3.6.3 | `Credentials::with_decryption_credential` |
@@ -340,11 +340,11 @@ Code: `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id
 
 ### Identity provider: `start_name_id_management`
 
-Code: `src/api/name_id_management.rs`, `src/logout/creation.rs`, `src/soap/authentication.rs`
+Code: `src/api/name_id_management.rs`, `src/soap/authentication.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject a `RelayState` | The SOAP binding has no place to carry `RelayState`, so it is rejected rather than dropped. | Bindings §3.2, §3.4.3 | `StartNameIdManagement::relay_state` |
+| Exclude `RelayState` from the SOAP request arguments | SOAP has no field for `RelayState`. The method signature prevents callers from supplying a value that the binding cannot carry. | Bindings §3.2, §3.4.3 | `start_name_id_management` |
 | Sign the request only when `SoapChannel` does not attest mutual authentication and integrity | That channel already authenticates the identity provider, and an unsigned request also works on a build without a crypto provider or an identity provider without a signing key. | Profiles §4.5.3.1, §4.5.4.1 | `SoapChannel` |
 
 <a id="received-request-policies"></a>
@@ -456,7 +456,7 @@ Code: `src/name_id_management/encryption.rs`, `src/name_id_management.rs`, `src/
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Encrypt for a key of the responder role that publishes the receiving `ManageNameIDService`, or of the first such role when several do. Never use a key of another role | E62 declares a key for the entity acting in its own role, so another role's key may not reach the receiving endpoint. | Profiles §4.5.5, Metadata §2.4.1, E62, E68 | `StartNameIdManagement::identifier_encryption` |
+| Encrypt for a key of the responder role that publishes the receiving `ManageNameIDService`, or of the first such role when several do. Never use a key of another role | E62 declares a key for the entity acting in its own role, so another role's key may not reach the receiving endpoint. | Profiles §4.5.5, Metadata §2.4.1, E62, E68 | `IdentifierEncryptionPolicy::EncryptIdentifiers` |
 | Within that role, read the keys as for [SSO responses](web-browser-sso-generation.md#encryption) and use the first one the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses | E68 lets the encrypting party use any key of the role, and OpenSAML 5.2.0 also skips a credential without a usable key transport. | Metadata §2.4.1.1, E68 | `AlgorithmPolicy::data_encryption`, `AlgorithmPolicy::key_encryption` |
 | Accept only a `NameID` as the `EncryptedID` plaintext, not a `BaseID` or an `Assertion` | The plaintext request offers only `NameID` beside `EncryptedID`, so another decrypted type has no plaintext form to manage. | Core §2.2.4, `ManageNameIDRequestType` | Always |
 | Require text-only content with a character other than XML whitespace in a `NameID` that `EncryptedID` carries, and one such `NewID` as the `NewEncryptedID` plaintext | An identifier is the text of one element, and a child or a second element would leave open which text names the principal or the new identifier. Core §1.3.1 makes a blank one invalid, and the requester need not be the party that encrypted the CBC ciphertext, so a blank plaintext gets the answer of one that does not decrypt (E93). | `NameIDType`, E12, Core §1.3.1, §3.2.1, §6.2, E93 | Always |

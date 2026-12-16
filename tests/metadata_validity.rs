@@ -10,14 +10,15 @@ use std::time::{Duration, SystemTime};
 
 use saml_rs::error::TimeWindowField;
 use saml_rs::{
-    AcsEndpoint, ArtifactResolutionService, AuthnRequest, EndpointUrl, EntityId, IdentityProvider,
-    IdpConfig, IdpDescriptor, Inbound, IssuedArtifacts, LogoutSubject, ManageNameIdService,
-    MetadataLifetime, MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat,
-    NameIdManagementReceipt, Outbound, OutboundDelivery, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, PendingManageNameIdRequest, PendingManageNameIdRequestSnapshot,
-    ReceiveNameIdManagement, ReplayPolicy, RespondNameIdManagement, RespondSlo, SamlError,
-    SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapChannel, SoapRequest,
-    SpConfig, SpDescriptor, SsoEndpoint, StartNameIdManagement, StartSlo, StartSso, Status,
+    AcsEndpoint, ArtifactResolutionService, AuthnRequest, EndpointUrl, EntityId,
+    IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, IdpDescriptor, Inbound,
+    IssuedArtifacts, LogoutSubject, ManageNameIdService, MetadataLifetime, MetadataTrustPolicy,
+    NameId, NameIdChange, NameIdFormat, NameIdManagementReceipt, Outbound, OutboundDelivery,
+    PendingLogoutRequest, PendingLogoutRequestSnapshot, PendingManageNameIdRequest,
+    PendingManageNameIdRequestSnapshot, ReceiveNameIdManagement, ReplayPolicy,
+    RespondNameIdManagement, RespondSlo, SamlError, SamlValidationContext, ServiceProvider,
+    SessionIndex, SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoEndpoint,
+    StartNameIdManagement, StartSlo, StartSso, Status,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -265,7 +266,7 @@ fn soap_artifact_and_name_id_flows_refuse_metadata_at_valid_until(
                     &expiring_sp,
                     &NameId::new("current-value"),
                     &NameIdChange::Terminate,
-                    StartNameIdManagement::new(),
+                    IdentifierEncryptionPolicy::PlaintextIdentifiers,
                     channel,
                 )
                 .map(drop),

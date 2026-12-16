@@ -566,13 +566,10 @@ impl RespondSlo {
     }
 }
 
-/// Options for issuing a `<ManageNameIDRequest>`.
+/// Options for issuing a `ManageNameIDRequest` over HTTP-Redirect.
 ///
-/// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)
-/// sends the request over SOAP, and `start_name_id_management_redirect` sends
-/// it over HTTP-Redirect. Over HTTP-Redirect the request is always signed and
-/// goes to the first peer `ManageNameIDService` with an `https` `Location`,
-/// or to the first one when none is `https`.
+/// The request is always signed and goes to the first peer `ManageNameIDService`
+/// with an `https` `Location`, or to the first one when none is `https`.
 #[derive(Debug, Clone, Default)]
 pub struct StartNameIdManagement {
     pub(super) relay_state: Option<RelayState>,
@@ -593,10 +590,7 @@ impl StartNameIdManagement {
     /// The response must return it unchanged, or may return none when it is
     /// empty. A value longer than
     /// [`MAX_RELAY_STATE_BYTES`](crate::MAX_RELAY_STATE_BYTES) fails the start
-    /// operation. A SOAP request carries no RelayState:
-    /// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)
-    /// returns [`SamlError::ProtocolProfile`](crate::SamlError::ProtocolProfile)
-    /// when one is set.
+    /// operation.
     pub fn relay_state(mut self, relay_state: RelayState) -> Self {
         self.relay_state = Some(relay_state);
         self
@@ -611,8 +605,8 @@ impl StartNameIdManagement {
     /// encryption key those algorithms can use in the peer role that
     /// publishes the receiving `ManageNameIDService`. Keys of the peer's other
     /// roles are not used. A key that does not load or that the crypto
-    /// provider refuses, such as an EC key, is skipped. Over HTTP-Redirect
-    /// that happens before the request is signed. With a crypto provider, a
+    /// provider refuses, such as an EC key, is skipped. Encryption happens
+    /// before the request is signed. With a crypto provider, a
     /// receiving role without an encryption certificate returns
     /// [`crate::SamlError::MissingMetadata`], and one without a usable key
     /// returns [`crate::SamlError::Crypto`] with the first key's error. Without one, encryption returns
@@ -626,8 +620,7 @@ impl StartNameIdManagement {
     /// `ManageNameIDService`.
     ///
     /// The start operation then returns an error when no peer endpoint for
-    /// the binding is `https`. It has no effect over SOAP, where the
-    /// deployment sends the request itself.
+    /// the binding is `https`.
     pub fn require_https(mut self) -> Self {
         self.transport = PeerEndpointTransport::RequireHttps;
         self

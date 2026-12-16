@@ -81,7 +81,7 @@
 //!
 //! ```compile_fail
 //! use saml_rs::{
-//!     NameId, NameIdChange, ServiceProvider, SoapChannel, SpDescriptor, StartNameIdManagement,
+//!     NameId, NameIdChange, ServiceProvider, SoapChannel, SpDescriptor, IdentifierEncryptionPolicy,
 //! };
 //!
 //! let sp: ServiceProvider = unreachable!();
@@ -93,7 +93,7 @@
 //!     &peer,
 //!     &name_id,
 //!     &NameIdChange::Terminate,
-//!     StartNameIdManagement::new(),
+//!     IdentifierEncryptionPolicy::PlaintextIdentifiers,
 //!     channel,
 //! );
 //! ```

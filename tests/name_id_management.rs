@@ -17,12 +17,12 @@ use replay_cache::RecordingReplayCache;
 use std::time::{Duration, SystemTime};
 
 use saml_rs::{
-    AcsEndpoint, EndpointUrl, EntityId, IdentityProvider, IdpConfig, ManageNameIdService,
-    MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, NameIdChange,
-    NameIdFormat, NameIdManagementReceipt, NameIdManagementRefusal, PartyAuthentication,
-    RelayState, ReplayPolicy, RequestAgePolicy, SamlError, SamlValidationContext, ServiceProvider,
-    SoapBodyElement, SoapChannel, SoapRequest, SoapResponse, SpConfig, SpDescriptor, SsoEndpoint,
-    StartNameIdManagement, Status, SubordinateStatusCode,
+    AcsEndpoint, EndpointUrl, EntityId, IdentifierEncryptionPolicy, IdentityProvider, IdpConfig,
+    ManageNameIdService, MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId,
+    NameIdChange, NameIdFormat, NameIdManagementReceipt, NameIdManagementRefusal,
+    PartyAuthentication, ReplayPolicy, RequestAgePolicy, SamlError, SamlValidationContext,
+    ServiceProvider, SoapBodyElement, SoapChannel, SoapRequest, SoapResponse, SpConfig,
+    SpDescriptor, SsoEndpoint, Status, SubordinateStatusCode,
 };
 
 const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
@@ -195,7 +195,7 @@ fn idp_initiated_new_id_reaches_the_service_provider_and_completes() -> TestResu
         &sp,
         &current,
         &NameIdChange::NewId("new-value".into()),
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
 
@@ -228,7 +228,7 @@ fn idp_initiated_termination_reaches_the_service_provider_and_completes() -> Tes
         &sp,
         &current,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
 
@@ -245,24 +245,6 @@ fn idp_initiated_termination_reaches_the_service_provider_and_completes() -> Tes
 }
 
 #[test]
-fn a_relay_state_is_not_sent_over_soap() -> TestResult {
-    let idp = identity_provider(Some(IDP_NIM_URL))?;
-    let sp = soap_service_provider()?;
-    let result = idp.start_name_id_management(
-        &sp,
-        &NameId::persistent("current-value")?,
-        &NameIdChange::Terminate,
-        StartNameIdManagement::new().relay_state(RelayState::try_new("state")?),
-        authenticated(),
-    );
-    assert!(
-        matches!(result, Err(SamlError::ProtocolProfile(_))),
-        "{result:?}"
-    );
-    Ok(())
-}
-
-#[test]
 fn idp_initiated_request_qualifies_a_persistent_format_written_with_whitespace() -> TestResult {
     let idp = identity_provider(Some(IDP_NIM_URL))?;
     let sp = soap_service_provider()?;
@@ -272,7 +254,7 @@ fn idp_initiated_request_qualifies_a_persistent_format_written_with_whitespace()
         &sp,
         &current,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
 
@@ -295,7 +277,7 @@ fn idp_initiated_request_keeps_the_established_qualifiers() -> TestResult {
         &sp,
         &current,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
 
@@ -314,7 +296,7 @@ fn a_service_provider_error_status_is_returned_to_the_caller() -> TestResult {
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let request_id = attribute(&body(started.request().envelope())?, "ID")
@@ -350,7 +332,7 @@ fn a_received_relative_subordinate_status_is_not_written_into_a_response() -> Te
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let request_id = attribute(&body(started.request().envelope())?, "ID")
@@ -388,7 +370,7 @@ fn a_response_for_another_request_or_from_another_issuer_is_rejected() -> TestRe
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let request_id = attribute(&body(started.request().envelope())?, "ID")
@@ -418,7 +400,7 @@ fn a_present_response_destination_is_not_compared() -> TestResult {
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let request_id = attribute(&body(started.request().envelope())?, "ID")
@@ -467,7 +449,7 @@ fn a_transient_identifier_is_not_managed() -> TestResult {
             &sp,
             &current,
             &NameIdChange::Terminate,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             authenticated(),
         );
         assert!(matches!(started, Err(SamlError::ProtocolProfile(_))));
@@ -499,7 +481,7 @@ fn a_persistent_value_longer_than_256_characters_is_not_sent() -> TestResult {
             &sp,
             &current,
             &change,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             authenticated(),
         );
         assert!(matches!(result, Err(SamlError::Invalid(_))));
@@ -516,7 +498,7 @@ fn a_value_or_qualifier_of_only_xml_whitespace_is_not_sent() -> TestResult {
             &sp,
             current,
             change,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             authenticated(),
         )
     };
@@ -555,7 +537,7 @@ fn an_entity_identifier_is_sent_only_as_core_8_3_6_allows() -> TestResult {
             &sp,
             current,
             change,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             authenticated(),
         )
     };
@@ -603,7 +585,7 @@ fn a_name_id_format_that_is_not_an_absolute_uri_is_not_sent() -> TestResult {
             &sp,
             &current,
             &NameIdChange::Terminate,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             authenticated(),
         );
         assert!(
@@ -847,7 +829,7 @@ fn an_identity_provider_without_the_service_neither_sends_nor_accepts() -> TestR
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     );
     assert!(
@@ -877,7 +859,7 @@ fn a_service_provider_without_a_soap_service_is_not_sent_a_request() -> TestResu
         &redirect_only,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     );
     assert!(
@@ -898,7 +880,7 @@ fn a_service_provider_without_a_soap_service_is_not_sent_a_request() -> TestResu
         &dual_role,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     );
     assert!(
@@ -930,7 +912,7 @@ fn no_unsigned_message_crosses_a_channel_that_does_not_authenticate_both_parties
             &sp,
             &NameId::persistent("current-value")?,
             &NameIdChange::Terminate,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             channel,
         );
         #[cfg(crypto)]
@@ -1003,7 +985,7 @@ fn an_issuer_is_compared_by_its_value_whatever_its_format() -> TestResult {
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let request_id = attribute(&body(started.request().envelope())?, "ID")
@@ -1548,7 +1530,7 @@ fn soap_envelopes_are_read_under_the_configured_xml_limits() -> TestResult {
         &sp,
         &NameId::new("current-value"),
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         authenticated(),
     )?;
     let xml = body(started.request().envelope())?;
