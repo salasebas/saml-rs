@@ -77,6 +77,19 @@ If you use RelayState to find the pending login, build `let input = Inbound::pos
 
 `session.name_id()` is `None` when the assertion `Subject` has only confirmations. Identify the principal from its attributes then. Such a session has no `logout_subject()`, so it cannot start Single Logout, and an `OutstandingLogout` does not apply to it.
 
+If your identity provider assigns a stable `NameID` to each account, store the full identifier and the assertion issuer. Within the same service provider, compare both on later logins:
+
+```rust
+use saml_rs::{EntityId, NameId, SsoSession};
+
+fn matches_account(session: &SsoSession, issuer: &EntityId, stored: &NameId) -> bool {
+    session.issuer() == issuer
+        && session.name_id().is_some_and(|id| id.strongly_matches(stored))
+}
+```
+
+`NameId::strongly_matches` treats an omitted `Format` as `unspecified`. Unlike OpenSAML Java's two-argument `areNameIDsEquivalent`, it also compares `SPProvidedID`. If you migrate stored account keys, check that they preserve all three qualifiers. For [Single Logout](single-logout.md), use `matches_sp_session` to include the session indexes.
+
 Without a configured NameID format, `start_sso` requests none, and the identity provider chooses the format of `session.name_id()`. When your account mapping needs one format, set it with `SpConfigBuilder::name_id_format`, such as `NameIdFormat::Persistent`. The identity provider must then issue that format or refuse the login.
 
 For saml2int, leave the NameID format unset and keep the default `SpValidationPolicy::name_id_creation` value, `NameIdCreationPolicy::AllowCreate`. SDP-SP04 recommends omitting `NameIDPolicy`. Since `start_sso` always writes it, the element must carry `AllowCreate="true"` and no `Format`. Any configured format adds `Format` to the request. See the [SSO generation duties](../reference/conformance/web-browser-sso-generation.md#application-duties).
