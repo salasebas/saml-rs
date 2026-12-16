@@ -2,37 +2,42 @@ export const pages = {
 	'artifact-resolution.md': {
 		title: 'Artifact resolution',
 		description:
-			'Rules for typed artifact resolution over SOAP: issue_artifact, answer_artifact_resolve, and resolve_artifact.',
+			'Rules for issuing, resolving, and answering artifacts over SOAP, including how the SP can sign an artifact resolution request.',
 	},
-	'enhanced-client-proxy.md': {
-		title: 'Enhanced Client/Proxy',
+	'browser-bindings.md': {
+		title: 'Browser bindings',
 		description:
-			'Typed service-provider and identity-provider ends of one Enhanced Client/Proxy login over PAOS.',
+			'Rules that every HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign exchange shares: `RelayState`, base64, DEFLATE, the detached signature input, and cache headers, with the HTTP duties of the application.',
 	},
-	'extended-and-authority-modes.md': {
-		title: 'Extended, authority, and requester modes',
+	'common-message-fields.md': {
+		title: 'Common message fields',
 		description:
-			'The inventory of Conformance Requirements Tables 3 and 4 and of the attribute profiles that no table names, with one disposition for each row.',
+			'Which optional fields shared by every SAML request and response the typed messages write and read: `Consent`, `StatusDetail`, status code depth, and `Extensions`.',
 	},
 	'identifiers.md': {
 		title: 'SAML-defined identifiers',
 		description:
-			'Attribute name formats and name identifier formats in typed Web Browser SSO: `RespondSso::attributes`, `AttributeNameFormat`, the persistent and transient `NameId` constructors, and `entity::generate_id` for message and assertion IDs.',
+			'Attribute name formats on `SsoAssertion::attributes`, persistent and transient `NameId` constructors, and IDs for generated messages and assertions.',
+	},
+	'request-initiation.md': {
+		title: 'Service Provider Request Initiation',
+		description:
+			'Publish a sign-in endpoint and start SSO with the identity provider selected in a GET request.',
 	},
 	'identity-provider-discovery.md': {
 		title: 'Identity Provider Discovery',
 		description:
-			'The identity provider returns the common domain cookie for the caller to write. `remember_identity_provider` is that operation. `respond_sso` does not write the cookie.',
+			'The identity provider returns the common domain cookie for the caller to write. `common_domain_cookie` is that operation. `respond_sso` does not write the cookie.',
 	},
 	'idp-sp-operational-modes.md': {
 		title: 'IdP and SP operational modes',
 		description:
-			'The inventory of the IdP, IdP Lite, SP, and SP Lite columns of Conformance Requirements Table 2, and of Conformance §§3.3 to 3.7, 4, and 5, with one disposition for each obligation.',
+			'Each Conformance operational mode, the Table 2 feature matrix with the status of each feature at the identity provider and the service provider, what blocks each mode, and the exchanges not implemented.',
 	},
 	'metadata-and-replay.md': {
 		title: 'Metadata and replay',
 		description:
-			'Facts for metadata trust and replay on the typed browser flows. `recommended()` does not select signed metadata, invent trust anchors, or store replay. `Default`, `new`, and...',
+			'How callers select metadata trust and replay storage for the typed browser flows.',
 	},
 	'name-id-management.md': {
 		title: 'Name identifier management',
@@ -42,36 +47,36 @@ export const pages = {
 	'single-logout.md': {
 		title: 'Logout',
 		description:
-			'Rules for typed Single Logout: `start_slo`, `respond_slo`, and `finish_slo` on both roles. `receive_slo` reads the same request-signature field as the accept combination below....',
+			'How the service provider and identity provider send and authenticate logout requests and responses over browser bindings and SOAP.',
 	},
 	'web-browser-sso-acceptance.md': {
 		title: 'SSO acceptance',
 		description:
-			'Inbound rules for typed Web Browser SSO: service-provider `finish_sso` and `accept_unsolicited_sso`, and identity-provider `receive_sso`. `SpValidationPolicy::recommended`...',
+			'Inbound Web Browser SSO rules for the SP and IdP, including how an SP selects a trusted IdP for unsolicited HTTP-POST.',
 	},
 	'web-browser-sso-artifact.md': {
 		title: 'HTTP-Artifact response',
 		description:
-			'Rules for a typed Web Browser SSO response delivered as an HTTP-Artifact: respond_sso_artifact, initiate_sso_artifact, and finish_sso with BrowserInput::artifact.',
+			'Rules for a typed Web Browser SSO response delivered as an HTTP-Artifact: respond_sso_artifact, initiate_sso_artifact, and finish_sso with Inbound::artifact.',
 	},
 	'web-browser-sso-generation.md': {
 		title: 'SSO generation',
 		description:
-			'Producer rules for typed Web Browser SSO generation: service-provider `start_sso`, and identity-provider `respond_sso` and `initiate_sso`. `SpValidationPolicy::recommended`...',
+			'Producer rules for typed Web Browser SSO generation: service-provider `start_sso`, and identity-provider `respond_sso` and `initiate_sso`.',
 	},
-	'xml-signature-processing.md': {
-		title: 'XML signature processing',
+	'xml-input.md': {
+		title: 'XML input limits and encoding',
 		description:
-			'Reference preflight and signed-content coverage in public XML verification functions and embedded-signature flows.',
+			'The default `XmlLimits` for received XML, with the reason for each limit, the XML declaration check, line ends and attribute-value whitespace, and the character encoding the crate reads.',
+	},
+	'xml-schema-validation.md': {
+		title: 'XML schema validation',
+		description:
+			'Scope of optional schema validation for received protocol XML, SOAP envelopes, decrypted documents, and metadata.',
 	},
 	'xml-security-algorithms.md': {
 		title: 'XML Signature and XML Encryption algorithms',
 		description:
 			'The Conformance §4 algorithms a typed identity provider and service provider sign, verify, encrypt, and decrypt with, and the `AlgorithmPolicy` defaults.',
 	},
-};
-
-export const pagesOutsideRecords = {
-	'../adr/0001-session-authority-logout-expiration.md': '../../explanation/logout-expiration.md',
-	'../adr/0002-validation-presets.md': '../../explanation/validation-presets.md',
 };

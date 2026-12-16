@@ -1,84 +1,626 @@
-# Metadata trust and replay
+# Metadata and replay
 
-Facts for metadata trust and replay on the typed browser flows.
-`recommended()` does not select signed metadata, invent trust anchors, or
-store replay. `Default`, `new`, `try_new`, and the config builders are
-Recommended. Raw settings keep their historical defaults. The preset
-distinction is recorded in
-[validation presets](../adr/0002-validation-presets.md).
+`generate_sp_metadata` and `generate_idp_metadata` write the metadata of the
+crate's own role, and `SpConfigBuilder::build` and `IdpConfigBuilder::build`
+call them. `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`,
+and `MetadataAggregate::from_xml` import a peer's metadata under a
+caller-chosen `MetadataTrustPolicy`. With `ReplayPolicy::RequireCache` in the
+`SamlValidationContext`, a typed receive operation refuses a repeat of each
+message, assertion, or artifact key that the replay rows below store, and
+neither policy is part of the
+[role validation defaults](https://samlrs.vercel.app/explanation/validation-presets/).
 
-Metadata trust is `MetadataTrustPolicy`, passed to
-`IdpDescriptor::from_metadata_xml_for` and
-`SpDescriptor::from_metadata_xml_for`. Replay is `ReplayPolicy`, passed to
-`SamlValidationContext::new`. Neither value is a field of
-`SpValidationPolicy` or `IdpValidationPolicy`. The Web Browser SSO and Single
-Logout field combinations do not select signed metadata, invent trust anchors,
-or store replay.
+Normative text is [SAML Metadata 2.0](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf)
+and its [schema](https://docs.oasis-open.org/security/saml/v2.0/saml-schema-metadata-2.0.xsd),
+Core 2.0 §2.5.1.5 for `OneTimeUse`, and Profiles 2.0 §4.1.4.5 for bearer
+assertion replay, as corrected by [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/).
+The extension rows cite the
+[SAML V2.0 Metadata Extension for Entity Attributes](https://docs.oasis-open.org/security/saml/Post2.0/sstc-metadata-attr.html)
+(MDAttr, Committee Specification 01), [RFC 8409](https://www.rfc-editor.org/rfc/rfc8409),
+the [SAML V2.0 Identity Assurance Profiles](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-assurance-profile.html),
+the [SAML V2.0 Subject Identifier Attributes Profile](https://docs.oasis-open.org/security/saml-subject-id-attr/v1.0/cs01/saml-subject-id-attr-v1.0-cs01.html),
+the [REFEDS Security Contact Metadata Extension](https://wiki.refeds.org/spaces/STAN/pages/44957728/Security%2BContact%2BMetadata%2BExtension%2BSchema),
+the [Login and Discovery User Interface](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-ui/v1.0/cs01/sstc-saml-metadata-ui-v1.0-cs01.pdf)
+(MDUI), [Algorithm Support](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-algsupport-v1.0-cs01.pdf),
+and [Registration and Publication Information](https://docs.oasis-open.org/security/saml/Post2.0/saml-metadata-rpi/v1.0/cs01/saml-metadata-rpi-v1.0-cs01.pdf)
+(RPI) specifications. The [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html)
+rows name their requirement. The key rows cite
+[XML Signature](https://www.w3.org/TR/2008/REC-xmldsig-core-20080610/) and the
+[SAML V2.0 Metadata Interoperability Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-metadata-iop-os.html)
+(Metadata IOP).
 
-Normative text is SAML Metadata 2.0 and Profiles 2.0, as corrected by Approved
-Errata 05, plus Core 2.0 where a condition is named. Schema citations are the
-OASIS metadata schema.
+<a id="signature-on-the-document-root"></a>
 
-## Metadata trust
+The statuses hold on builds with a crypto provider. A build without one
+completes no import under a signature-requiring `MetadataTrustPolicy`, so
+only `MetadataTrustPolicy::Unverified` imports metadata. Its service
+provider verifies no XML signature, so it accepts no successful SSO response
+and stores no bearer assertion `ID`.
 
-Typed import accepts a document the caller already holds. It does not publish
-metadata, resolve a well-known location, query DNS, refresh a cache, or follow
-TLS server authentication. Metadata §4 describes those mechanisms and says
-other out-of-band mechanisms are permitted. Rules that obligate only that
-resolution path stay outside this import.
+## Support
 
-| Rule | Actor | Direction | Level |
+The publisher writes the metadata of the crate's own identity provider or
+service provider. The consumer imports a peer's metadata through the
+descriptor imports and `MetadataAggregate`.
+
+### Metadata documents
+
+| Feature | Section | Publisher | Consumer |
 | --- | --- | --- | --- |
-| `ds:Signature` on `EntityDescriptor` or `EntitiesDescriptor` | Metadata publisher | Generate metadata | Optional. The schema marks the element optional. Metadata §3 says a signature is not always required when the relying party obtains the document directly over an authenticated secure channel |
-| Sign at least the root element when that channel is absent | Metadata publisher | Generate metadata | Recommendation. Metadata §3. §4.3.3.2 also says published metadata documents should be signed. This import does not reject unsigned metadata because of that publisher recommendation. `UnsignedForCompatibility` remains the samlify-port import |
-| Employ some document-integrity mechanism, and validate a signature that is present, when metadata is resolved through §4 | Metadata publisher and metadata consumer | Resolve metadata | Mandatory for that resolution path. Metadata §4.3.3 and §4.3.3.2. Typed import does not resolve metadata, so the field combination does not apply this duty and does not turn it into a rejection of every unsigned document |
-| A relying party has some means to establish trust before using metadata | Metadata consumer | Inbound | Recommendation for resolved metadata. Metadata §4. The means here is the caller-supplied `MetadataTrustPolicy`. The field combination does not choose it |
-| `KeyInfo` on a metadata signature may be absent, and a certificate in `KeyDescriptor` is not a trust anchor | Metadata consumer | Inbound | Optional material, with no implied trust. Metadata §3.1.5 lets `KeyInfo` be absent. Errata 05 E69 takes no position on `KeyDescriptor`'s `ds:KeyInfo` and says no trust implication follows from including a certificate. `RequireSignature` verifies only the caller-pinned certificates and rejects the document when none of them verifies it. `UnsignedForCompatibility` may still parse a signed document and does not record that signature as verified. The field combination does not turn an unverified signature into trust |
-| The certificate in a signature's `KeyInfo` neither chooses nor restricts the verification key | Verifier of a message or metadata signature | Inbound | Optional material, with no implied trust. For message signatures, Core §5.4.5, which Errata 05 E91 renumbers §5.4.6, says SAML does not require `<ds:KeyInfo>` and imposes no restriction on its use. Metadata §3.1.5, which E91 renumbers §3.1.6, says the same for metadata signatures. A signature verifies when one of the peer's metadata signing keys verifies it, or, for metadata, one of the caller-pinned certificates. A `KeyInfo` certificate that those keys do not include, such as a re-issued certificate for the same key pair, does not cause a rejection. A signature that none of those keys verifies is not verified, with or without `KeyInfo` |
-| A peer's keys are the `KeyDescriptor` certificates of the role it acts in | Metadata consumer | Inbound | Metadata §2.4.1: `KeyDescriptor` on a role descriptor gives the keys the entity uses when acting in that role. `IdpDescriptor` and `IdpMetadata` read certificates from `IDPSSODescriptor` only, and `SpDescriptor` and `SpMetadata` from `SPSSODescriptor` only. Signatures from a peer are verified, and messages to it encrypted, with its role's certificates. A message signed with a key that only the peer's other role publishes is rejected. No OASIS receiver rule names that case, so the rejection is library policy. `Metadata::parse` has no role and reads every SSO role descriptor |
-| A role's name identifier formats are the `NameIDFormat` elements of that role | Metadata consumer | Inbound | Metadata §2.4.2: `NameIDFormat` is an element of `SSODescriptorType` that enumerates the name identifier formats the entity supports acting in that role. `IdpMetadata::get_name_id_format` returns the formats of the `IDPSSODescriptor` read, and `SpMetadata::get_name_id_format` those of the `SPSSODescriptor`, in document order. `IdentityProvider::from_metadata` and `ServiceProvider::from_metadata` take their configured NameID formats from that list when it is not empty. Which configured format is written is in the [Web Browser SSO generation](web-browser-sso-generation.md) rows. No input is rejected. `Metadata::parse` has no role and reads every SSO role descriptor |
-| An endpoint's `Binding`, `Location`, `ResponseLocation`, `index`, and `isDefault` are read with XML Schema whitespace collapse | Metadata consumer | Inbound | Schema reading. Metadata §2.2.2 types `Binding`, `Location`, and `ResponseLocation` of `EndpointType` as unqualified `anyURI` attributes, and §2.2.3 types `index` of `IndexedEndpointType` as `unsignedShort` and `isDefault` as `boolean`. XML Schema Part 2 §4.3.6 collapses the whitespace of these datatypes (§§3.2.17, 3.3.23, and 3.2.2). `IdpMetadata` and `SpMetadata` collapse space, tab, carriage return, and line feed on every `SingleSignOnService`, `ArtifactResolutionService`, `SingleLogoutService`, `ManageNameIDService`, and `AssertionConsumerService` of the role read, and `Metadata::parse` on every `SingleLogoutService`, before a binding is matched or a location is returned or compared. A namespace-qualified attribute with one of these local names is a foreign attribute and is not read. A value that is only whitespace is read as empty, and the empty-value handling of each endpoint applies. Library policy: `IdpMetadata::artifact_resolution_services` returns `SamlError::Invalid` for an `ArtifactResolutionService` whose `Binding`, `Location`, or `index` is empty or only whitespace, or that has only a namespace-qualified one. Metadata §§2.2.2 and 2.2.3 mark these attributes required, but the schema allows an empty `anyURI`, and Core §1.3.2 binds the writer of a URI reference, not the reader. The rejection of an empty or missing attribute predates the whitespace collapse. A value that is only whitespace is the same `anyURI` as an empty one after the collapse, so it gets the same answer |
-| A peer's role is the role descriptor of that kind that lists SAML 2.0 | Metadata consumer | Inbound | Library policy. Metadata §2.4.1 makes `protocolSupportEnumeration` a required whitespace-delimited set of URIs naming the protocols a role supports, and says that for SAML V2.0 entities it must include `urn:oasis:names:tc:SAML:2.0:protocol`. That rule obligates the metadata publisher. Metadata §2.3.2 recommends that role descriptors of one type not share a `protocolSupportEnumeration` value, and leaves selection among those that do undefined. No clause, and no Approved Errata 05 change, requires a SAML 2.0 relying party to ignore a role that does not list that URI. `IdpDescriptor` and `IdpMetadata` read keys, `WantAuthnRequestsSigned`, `NameIDFormat`, endpoints, and `validUntil` only from the `IDPSSODescriptor` elements in the SAML metadata namespace whose `protocolSupportEnumeration` lists that URI. `SpDescriptor` and `SpMetadata` read `SPSSODescriptor` the same way. A role that lists only another protocol, such as SAML 1.1, is ignored wherever it appears in the entity. An entity with no such role is refused with `SamlError::MissingMetadata` naming the element. Several such roles are read together, except the default `AssertionConsumerService`, which comes from the first, because Errata 05 E37 makes a default the first `isDefault` endpoint within a role. The restriction keeps a role the peer publishes for another protocol from supplying keys, flags, or endpoints for SAML 2.0 messages. `Metadata::parse` has no role and reads every SSO role descriptor |
-| `KeyDescriptor` `use` names the key's purpose | Metadata consumer | Inbound | Mandatory reading of the published purpose. Errata 05 E62 says `signing` covers signing, `encryption` covers wrapping encryption keys, and an omitted `use` covers both. Signature verification uses the certificates of `KeyDescriptor`s with `use="signing"` or no `use`. Encryption uses those with `use="encryption"` or no `use`. A key published for one use is never used for the other. Errata 05 E68 says a relying party should allow any key that several `KeyDescriptor`s publish for the same use, so every such certificate is tried when verifying |
-| Several `KeyDescriptor use="signing"` on this entity's role | SP and IdP metadata publisher | Generate metadata | Optional. Metadata §2.4.1 and the metadata schema's `RoleDescriptorType` allow several `KeyDescriptor` elements. Errata 05 E68 amends §2.4.1.1 so any included key may be used and recommends that relying parties accept any of them. `Credentials::additional_signing_certificates` publishes each certificate in its own signing descriptor after `signing_certificate`, in list order. Signing still uses only `signing_key` and `signing_certificate`. No receiver rule changes |
-| Several `KeyDescriptor use="encryption"` on this entity's role, and decryption with any of them | Metadata publisher, and the relying party that decrypts | Generate metadata, inbound decryption | Optional for the publisher, recommendation for the relying party. Metadata §2.4.1 allows several `KeyDescriptor` elements. Errata 05 E68 amends §2.4.1.1: several `KeyDescriptor`s with the same `use`, or none, mean any of the included keys may be used by the containing role, and a relying party should allow any of them. `Credentials::additional_decryption_keys` publishes each certificate after `encryption_certificate`, in order. Decrypting `EncryptedAssertion`, `EncryptedID`, `EncryptedAttribute`, a `LogoutRequest` `EncryptedID`, a requested `AuthnRequest` subject `EncryptedID`, and a `ManageNameIDRequest` `EncryptedID` or `NewEncryptedID` tries `decryption_key`, then each additional key, and keeps the first that decrypts. The RSA-v1.5 key-transport refusal applies before any key is tried. When no key decrypts, the error is the one `decryption_key` returns. The config builders return `SamlError::MissingKey` for additional keys without a `decryption_key`, as for a passphrase without one. That configuration rule is library policy |
-| `entityID` is unique across every entity that interacts in one deployment | Metadata publisher | A deployment | Mandatory. Metadata §2.2.1. The generator writes the caller-supplied identifier and does not police uniqueness across a deployment |
-| Role descriptor children follow the schema sequence | Metadata publisher | Generate metadata | Mandatory. The metadata schema declares an `xs:sequence` for `RoleDescriptorType`, `SSODescriptorType`, `IDPSSODescriptorType`, and `SPSSODescriptorType` (Metadata §§2.4.1 to 2.4.4). The default `elements_order` writes it: `KeyDescriptor`, `ArtifactResolutionService`, `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService`. `elements_order::SHIBBOLETH` and `elements_order::idp::SHIBBOLETH` also give that sequence. `elements_order::ONELOGIN`, `elements_order::idp::ONELOGIN`, and a caller-supplied list are written as given, so they can produce a document the schema rejects |
-| Entity-level `Organization`, then `ContactPerson`, follow the role descriptors | Metadata publisher | Generate SP and IdP metadata | Optional elements with mandatory ordering when present. Metadata §2.3.2 and `EntityDescriptorType` in the [OASIS metadata schema](https://docs.oasis-open.org/security/saml/v2.0/saml-schema-metadata-2.0.xsd). Typed and raw configs expose `organization` and `contacts`; builders expose `organization` and repeatable `contact`. One shared writer appends them outside the role descriptor, independently of `elements_order`. Unset fields write nothing. Existing role-child ordering profiles retain their behaviour, including the non-schema ONELOGIN order noted above |
-| An organization has one or more names, display names, and URLs, each with `xml:lang` | Metadata publisher | Generate metadata with `Organization` | Mandatory when present. Metadata §§2.2.4, 2.2.5, and 2.3.2.1 and the metadata schema. Generation rejects an empty list, a language tag outside the [XML Schema 1.0 §3.3.3](https://www.w3.org/TR/xmlschema-2/#language) lexical pattern, or XML-forbidden text with `SamlError::Invalid`. Organization URLs and role `errorURL` values must be absolute URI references under Core §1.3.2. This does not validate language tags against a registry |
-| A contact has one enumerated `contactType` and zero or more `mailto:` email URIs | Metadata publisher | Generate metadata with `ContactPerson` | Mandatory when present. Metadata §2.3.2.2 defines the five contact types, optional company and names, and repeatable email and telephone elements. `ContactType` represents the five values plus the security extension. Generation rejects a non-`mailto:` email URI with `SamlError::Invalid`; it does not test mailbox delivery |
-| Publish the REFEDS security contact extension | Metadata publisher | Generate an explicitly configured security contact | Optional extension. `ContactType::Security` writes `contactType="other"` and `{http://refeds.org/metadata}contactType="http://refeds.org/metadata/contactType/security"` per the [REFEDS extension](https://wiki.refeds.org/spaces/STAN/pages/44957728/Security%2BContact%2BMetadata%2BExtension%2BSchema). This supports publishing the extension only. It does not assert Sirtfi compliance or require its additional contact details |
-| Publish `errorURL` on the SSO role descriptor | Metadata publisher | Generate SP and IdP metadata | Optional under Metadata §2.4.1. Typed and raw `error_url` and the builder method write it only when configured. This does not claim the saml2int profile, which requires it for an IdP |
-| Expose entity-level organization and contacts without changing imported XML | Metadata consumer | Read imported metadata | Informative data under Metadata §§2.3.2.1–2.3.2.2. Shared `Metadata::organization` and `contacts` return owned values through both raw metadata and typed descriptors. They read direct entity children and resolved namespaces, including inherited XML and REFEDS namespace bindings. Import adds no rejection for description content. The accessors return `SamlError::Invalid` for multiple organizations, missing `xml:lang`, or missing or unknown `contactType`, as applicable. They do not enforce outbound value validation on imported data |
-| Each written `NameIDFormat` is an absolute URI reference | Metadata publisher | Generate metadata | Mandatory. Metadata §2.4.2 makes `NameIDFormat` an `anyURI` that names a name identifier format, with Core §8.3 values as examples. The metadata schema alone allows any `anyURI`. Core §1.3.2 requires a URI reference value in a SAML-defined element to have a non-whitespace character and to be absolute, as read in [identifiers](identifiers.md#name-identifier-formats). `generate_sp_metadata`, `generate_idp_metadata`, and `try_generate_idp_metadata` return `SamlError::Invalid` for a written value that is not one, and so do `Saml::sp` and `Saml::idp` for a configured `NameIdFormat`. Every value is checked, not only the first. A format the element order leaves out is not written and not checked. Service provider metadata without a configured format advertises `emailAddress` |
-| Each `AssertionConsumerService` `index` is unique within its `SPSSODescriptor` | Metadata publisher | Generate metadata | Mandatory. Metadata §2.2.3 makes `index` a required unique `unsignedShort` among like elements in the same parent. `generate_sp_metadata` and `Saml::sp` return `SamlError::Invalid` when two endpoints set the same index. An endpoint without one is written with its position, or with the smallest unused index when another endpoint already has that position. Metadata import does not reject a duplicate. Looking up an index that several endpoints share returns `SamlError::Invalid` |
-| `isDefault` appears only on an indexed endpoint | Metadata publisher | Generate metadata | Mandatory. The metadata schema declares `isDefault` on `IndexedEndpointType` only. `SingleSignOnService`, `SingleLogoutService`, and `ManageNameIDService` are `EndpointType`, and Metadata §2.2.2 requires any other attribute on them to be namespace-qualified. The generator writes `isDefault` on `AssertionConsumerService` only and ignores `Endpoint::is_default` on other endpoints |
-| An enveloped signature on the signed root | Metadata publisher, when signing | Generate the signed element | Mandatory. Metadata §3.1.1. `RequireSignature` rejects a signature that is not enveloped. The same rule applies to a root `EntitiesDescriptor` and a root `EntityDescriptor` |
-| An identifier on the signed root, and one reference whose URI is `#` plus that identifier | Metadata publisher, when signing | Generate the signed element | Mandatory. Metadata §3.1.2. `RequireSignature` rejects a signed root with no identifier and a signature that does not contain exactly that one reference. The signature must still cover the signed root |
-| No transform other than enveloped signature or exclusive canonicalization, with or without comments | Signer and verifier | Inbound `RequireSignature` | Recommendation. Metadata §3.1.4. `RequireSignature` rejects other transforms. `RequireSignatureAllowingOtherCanonicalization` also accepts inclusive canonicalization, and still rejects a transform that can drop part of the signed element |
-| No `ds:Object` in a metadata signature | Verifier | Inbound `RequireSignature` | Recommendation. Approved Errata 05 E91 says verifiers should reject `ds:Object` because it can carry unsigned data. All require-signature options reject it. There is no relaxation |
-| No `ds:Object` in a message signature | Verifier of a message signature | Inbound | Recommendation. Core §5.4.5, added by Approved Errata 05 E91, says verifiers should reject a signature that contains `ds:Object` because it can carry unsigned data. Under every `XmlSignatureProfile`, a signature that the verifier processes in a received `Response`, `Assertion`, `AuthnRequest`, `LogoutRequest`, or `LogoutResponse` and that has a `ds:Object` child returns `SamlError::SignedReferenceMismatch` before any signature is verified, on HTTP-POST and SOAP alike. There is no relaxation |
-| No MD5 or RIPEMD-160 signature or digest algorithm, and no RSA signing key shorter than 2048 bits, on a metadata signature | Metadata consumer | Inbound `RequireSignature` | Library policy, on. No OASIS rule requires the rejection. Metadata §3.1.1, as replaced by Errata 05 E81, says any algorithm defined for use with XML Signature may be used, and Conformance §4.1 with E50 makes its list a minimal set. XML Signature 1.1 §6.2 says MD5 `SHOULD NOT` be used in `DigestMethod`, a rule on use, and §6.4.2 lets a verifier use an RSA key of 1024 bits or less. The rejection protects the trust root of the peer's keys: the certificates a verified document publishes are then trusted for its messages. `RequireSignature` and `RequireSignatureAllowingOtherCanonicalization` reject such an algorithm with `SamlError::AlgorithmUnsupported` on a build that verifies it, and do not verify with a pinned RSA certificate shorter than 2048 bits. `RequireSignatureAllowingWeakAlgorithmsForCompatibility` relaxes it and keeps the transform rules of `RequireSignature`. The algorithms are listed in [weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys) |
-| When `RequireSignature` is selected, the signature covers the signed root | Metadata consumer | Inbound | Mandatory once that caller option is selected. Metadata §3.1.2 requires the signature to cover the signed element and its children. The import rejects a signature that does not cover the root |
-| A root `EntityDescriptor` or `EntitiesDescriptor` carries `validUntil` or `cacheDuration` | Metadata publisher | Generate a root metadata instance | Mandatory. Metadata §2.3.1 and §2.3.2. `MetadataLifetime` writes `validUntil`, `cacheDuration`, or both on the generated root `EntityDescriptor`. It is the `lifetime` field of the typed and raw `SpMetadataConfig` and `IdpMetadataConfig`, and the `metadata_lifetime` builder method. `validUntil` is written in UTC and truncated to whole seconds. Without a lifetime the generator writes neither attribute, which this rule forbids. That default is existing behaviour, preserved here. The importer does not reject the omission |
-| Do not use metadata at or after `validUntil` | Metadata consumer | Use metadata | Mandatory when the attribute is present. Errata 05 E94 adds §4.3.2: metadata must be treated as invalid at that time, and invalid metadata must not be used. The effective expiration is adjusted downward by parent elements, and a nested value may only shorten the parent (E76). `IdpDescriptor` and `SpDescriptor` import keep the earliest `validUntil` of the enclosing `EntitiesDescriptor` elements, the `EntityDescriptor`, and the role descriptors that descriptor reads: `IDPSSODescriptor` or `SPSSODescriptor`. Every typed flow that uses the descriptor returns `SamlError::TimeWindowInvalid` with `TimeWindowField::MetadataValidUntil` at or after that instant. A flow that takes a `SamlValidationContext` compares with its clock; any other flow compares with the system clock. No clock skew applies. Another role descriptor of the entity does not bound this role. When the entity has several descriptors of this role, the earliest bounds all of them, because the descriptor reads them together; that is library policy. Import returns the same error for a value that is not an `xs:dateTime` with a timezone. Rejecting a schema-valid value without a timezone is library policy: XML Schema 1.0 §3.2.7.4 leaves its order against an instant indeterminate, so the expiry cannot be decided. Import also rejects hour 24, a leap second other than 23:59:60 UTC on the last day of a month, and a year outside 0001 through 9999, which XML Schema allows; that is library policy too. A `validUntil` attribute in another namespace is a foreign attribute and is not read. `Metadata::parse` and the raw API do not evaluate `validUntil` |
-| Base caching on `cacheDuration` | Metadata consumer | Cache resolved metadata | Mandatory for a consumer that caches. Errata 05 E94 replaces §4.3.1: caching follows `cacheDuration`, and a stale copy may still be used. E76 lets a nested value only shorten the parent. Typed import does not cache metadata, so this is not a preset field. An elapsed `cacheDuration` does not make a descriptor unusable, because E94 distinguishes stale metadata from invalid metadata |
+| `EntityDescriptor` as the document root, with its `entityID` | Metadata §2.3, §2.3.2 | Supported | Supported |
+| `EntitiesDescriptor` groups, nested groups included | Metadata §2.3.1 | Not supported | Supported |
+| `Organization` and `ContactPerson` of an entity | Metadata §2.3.2.1, §2.3.2.2 | Supported | Supported |
+| `Organization` and `ContactPerson` of a role | Metadata §2.4.1 | Not supported | Not supported |
+| `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Not supported | Not supported |
+| `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
+| `NameIDMappingService`, `AssertionIDRequestService`, `AttributeProfile`, and `saml:Attribute` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
+| `SPSSODescriptor` with `AssertionConsumerService`, `AuthnRequestsSigned`, and `WantAssertionsSigned` | Metadata §2.4.4 | Supported | Supported |
+| `AttributeConsumingService` and `RequestedAttribute` with no values or text values | Metadata §2.4.4.1, §2.4.4.2 | Supported | Supported |
+| `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Supported |
+| `SingleLogoutService`, `ManageNameIDService`, and `NameIDFormat` in an SSO role | Metadata §2.4.2 | Supported | Supported |
+| `ArtifactResolutionService` in an `IDPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
+| `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Not supported | Not supported |
+| `AuthnAuthorityDescriptor`, `AttributeAuthorityDescriptor`, and `PDPDescriptor` | Metadata §2.4.5 to §2.4.7 | Not supported | Not supported |
+| `AffiliationDescriptor` | Metadata §2.5 | Not supported | Not supported |
+| A role that extends `RoleDescriptorType` | Metadata §2.4.1 | Not supported | Not supported |
+| `errorURL` on an IdP role | Metadata §2.4.1 | Supported | Supported |
+| `errorURL` on an SP role | Metadata §2.4.1 | Supported | Not supported |
+| `ResponseLocation` on a browser `SingleLogoutService` | Metadata §2.2.2, E41 | Supported | Supported |
+| `ResponseLocation` on a `ManageNameIDService` | Metadata §2.2.2, E41 | Not supported | Supported |
+| `index` on an `AssertionConsumerService` and an `ArtifactResolutionService`, and `isDefault="true"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Supported | Supported |
+| `isDefault="false"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Not supported | Supported |
+| `KeyDescriptor` with an X.509 certificate and a `use` of `signing` or `encryption` | Metadata §2.4.1.1, E62, E68 | Supported | Supported |
+| `KeyDescriptor` without `use`, for signing and encryption | Metadata §2.4.1.1, E62 | Not supported | Supported |
+| A certificate chain in the `ds:X509Data` of a `KeyDescriptor` | Metadata §2.4.1.1, XML Signature §4.4.4 | Not supported | [Partial](#certificate-chains-in-one-x509data) |
+| Other `ds:KeyInfo` content, such as `ds:KeyValue` or `ds:KeyName` | Metadata §2.4.1.1, E69 | Not supported | Not supported |
+| `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1 | Not supported | Not supported |
+| `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
+| `cacheDuration` and caching by it | Metadata §2.3.2, §4.3.1, E94 | Supported | Not supported |
+| Signature on the document root | Metadata §3, §4.3.3.2 | Not supported | Supported |
+| Signature on a member `EntityDescriptor` in a signed aggregate | Metadata §2.3.2, §3 | Not supported | Supported |
+| Signature on a nested group, role, or affiliation | Metadata §3 | Not supported | Not supported |
+| Publication and resolution at the well-known location | Metadata §4.1 | Not supported | Not supported |
+| Publication and resolution through DNS | Metadata §4.2 | Not supported | Not supported |
 
-## Replay
+### Metadata extensions
 
-`ReplayPolicy::DisabledForCompatibility` skips storage. It is the samlify-port
-hatch. It is not a named relaxation of a recommendation.
-`ReplayPolicy::RequireCache` stores only in the cache the caller passes.
-`SamlValidationContext` has no hidden cache.
-
-| Rule | Actor | Direction | Level |
+| Feature | Section | Publisher | Consumer |
 | --- | --- | --- | --- |
-| Bearer assertions delivered by HTTP POST are not replayed | Accepting service provider | Inbound `finish_sso` and `accept_unsolicited_sso` | Mandatory for HTTP POST. Profiles §4.1.4.5. Approved Errata 05 E26 replaces only the signing sentence at lines 600–601 and leaves this paragraph in place. The check stays on `ReplayPolicy`. The accept combination does not enable it. `DisabledForCompatibility` is the samlify-port hatch for this mandatory rule |
-| The kept HTTP POST identifier is the bearer assertion `ID`, for the `SubjectConfirmationData@NotOnOrAfter` window | Accepting service provider | Inbound | Mandatory for the HTTP POST rule above. Profiles §4.1.4.5 names that identifier and that window. The stored deadline is that attribute plus the context `NotOnOrAfter` skew. Profiles §4.1.4.3 checks bearer `NotOnOrAfter` subject to allowable clock skew, and Approved Errata 05 E92 is the guidance for that allowance. An earlier `Conditions` or `AuthnStatement` instant does not shorten the assertion identifier. With several bearer confirmations, the window is the latest bearer `NotOnOrAfter` that parses as an instant, for the session assertion and every other direct assertion alike. Profiles §4.1.4.3, as replaced by Approved Errata 05 E26, needs only one bearer confirmation to satisfy the checks, and that one parses, so a value that does not parse is ignored for the deadline and does not fail replay storage. Choosing the latest value is library policy. It keeps the identifier at least as long as the confirmation that satisfied the checks |
-| Also store the Response `ID` | Accepting service provider | Inbound | Library policy. It is stored only when the caller supplies a cache. Its deadline remains the earliest of `Conditions`, bearer `SubjectConfirmationData`, and every `AuthnStatement`, plus the same skew. That deadline can be earlier than the assertion identifier |
-| The same caller cache on HTTP-Redirect or HTTP-POST-SimpleSign responses | Accepting service provider | Inbound | Library policy. Profiles §4.1.4.5 states the replay duty for HTTP POST. Security considerations §7.1.1.4 defers replay countermeasures to the binding and does not add a second receiver requirement. Storage on the other response bindings happens only when the caller supplies a cache |
-| `AuthnRequest` `ID` | Identity provider | Inbound `receive_sso` | Library policy. Web Browser SSO does not require the identity provider to remember request identifiers. `receive_sso` stores the ID only when the caller supplies a cache, and that path always requires `SamlValidationContext::with_replay_retention`. It does not read `NotOnOrAfter` |
-| `LogoutRequest` `ID` | Logout recipient | Inbound `receive_slo` | Library policy. Single Logout does not require an identifier cache. Storage happens only when the caller supplies a cache. The deadline is `NotOnOrAfter` plus the context `NotOnOrAfter` skew when that attribute is present; otherwise the caller must set `with_replay_retention`. Rejecting an expired `LogoutRequest@NotOnOrAfter` remains the separate library policy already recorded for logout |
-| `LogoutResponse` `ID` | Original requester | Inbound `finish_slo` | Library policy. Single Logout does not require an identifier cache. `finish_slo` stores the ID only when the caller supplies a cache, and that path always requires `with_replay_retention`. It does not read `NotOnOrAfter` |
-| Do not retain an assertion that carries `<OneTimeUse>` | Relying party that would retain the assertion | Inbound | Mandatory when the element is present. Core §2.5.1.5 `MUST NOT` be retained for future use. For validity, the condition is always Valid. Typed SSO does not retain the assertion for later protocol use, so this is not a preset field and it is not part of the caller replay cache |
-| Use a `<OneTimeUse>` assertion immediately | Relying party | Inbound | Recommendation. Core §2.5.1.5. It does not become a rejection of an assertion that arrives later |
+| `saml:Attribute` with text values in `mdattr:EntityAttributes` | MDAttr §2.2, §2.3 | Supported | Supported |
+| `saml:Attribute` with a null value or element content in an `AttributeValue`, in `mdattr:EntityAttributes` | MDAttr §2.2, Core §2.7.3.1.1 | Not supported | Supported |
+| `saml:Assertion` in `mdattr:EntityAttributes` | MDAttr §2.3, §2.4 | Not supported | Not supported |
+| Entity category, entity category support, and assurance certification attributes | RFC 8409 §3, §4, Identity Assurance §3 | Supported | Supported |
+| `subject-id:req` | Subject Identifier §3.5.1 | Supported | Supported |
+| `shibmd:Scope` | Subject Identifier §3.5.2 | Supported | Supported |
+| REFEDS security contact | REFEDS Security Contact | Supported | Supported |
+| `mdui:UIInfo` and `mdui:DiscoHints` | MDUI §2.1, §2.2 | Not supported | Not supported |
+| `alg:DigestMethod` and `alg:SigningMethod` | Algorithm Support §2.4 | Not supported | Not supported |
+| `registrationAuthority` of `mdrpi:RegistrationInfo` | RPI §2.1 | Not supported | Supported |
+| `registrationInstant` and `mdrpi:RegistrationPolicy` of `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` | RPI §2.1 to §2.3 | Not supported | Not supported |
+
+### Replay detection
+
+| Feature | Section | Identity provider | Service provider |
+| --- | --- | --- | --- |
+| Refuse a replayed bearer assertion delivered by HTTP-POST | Profiles §4.1.4.5 | — | Supported |
+| `OneTimeUse` condition | Core §2.5.1.5 | Not supported | Supported |
+
+Replay of a protocol message `ID` is library policy. Artifact single use is
+in [Artifact resolution](artifact-resolution.md).
+
+## Partial support
+
+### Certificate chains in one X509Data
+
+- **Supported:** a chain in any order, with or without its root, whose
+  links between certificates of two public keys pass bergshamra's checks.
+  In such a link, the issuer's name and key verify the issued certificate
+  under the build's signature policy. The issuer has `basicConstraints`
+  with `cA` true and, when it has `keyUsage`, `keyCertSign`. Neither
+  certificate has an unrecognized critical extension.
+- **Not supported:** a link between two public keys that fails a check, such
+  as an issuer without `basicConstraints`, or a SHA-1 signature on the
+  issued certificate on a build without `crypto-legacy-algorithms`. When the
+  chain needs that link to reach the key, import refuses the `ds:X509Data`.
+
+## Rules
+
+### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
+
+Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/metadata/scope.rs`, `src/config/provider.rs`
+
+#### Roles, endpoints, and keys
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
+| Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
+| Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
+| Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
+| Publish `AttributeConsumingService` entries after the assertion consumer endpoints, in input order. The request index can also refer to a service registered elsewhere | Optional | Metadata §2.4.4, Core §3.4.1 | `SpMetadataInput::attribute_consuming_services`, `SpConfigBuilder::attribute_consuming_service` |
+| Give each service a unique index, at least one language-qualified human-readable name and at least one named requested attribute. Set `isDefault` to true on at most one service | Mandatory | Metadata §2.4.4 to §2.4.4.2, E87, E88 | Always |
+| Preserve explicit false and omitted flags. Write localized descriptions, requested text values, `FriendlyName` and `NameFormat` when supplied. An omitted format means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `AttributeConsumingService`, `RequestedAttribute` |
+| Write at least one `SingleSignOnService` in an `IDPSSODescriptor` and one `AssertionConsumerService` in an `SPSSODescriptor` | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
+| Write an absolute URI reference as each endpoint's `Location` | Mandatory | Metadata §2.2.2, Core §1.3.2 | Always |
+| Write a unique `index` on each `AssertionConsumerService`, and on each `ArtifactResolutionService` of an `IDPSSODescriptor` | Mandatory | Metadata §2.2.3 | Always |
+| Write `isDefault` only on indexed endpoints. The generator supports the flag on `AssertionConsumerService` | Mandatory | Metadata §2.2.2, §2.2.3 | `Endpoint::is_default` |
+| Write each `NameIDFormat` as an absolute URI reference | Mandatory | Metadata §2.4.2, Core §1.3.2 | Always |
+| Write `errorURL` on the SSO role descriptor | Optional | Metadata §2.4.1 | `error_url` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Publish several signing and several encryption `KeyDescriptor` elements | Optional | Metadata §2.4.1, E68 | `Credentials::with_additional_signing_certificate`, `Credentials::with_decryption_credential` |
+| Check that every published `ds:X509Certificate` contains nonempty standard base64. The caller supplies the X.509 certificate bytes | Mandatory | Metadata §2.4.1.1, XML Signature §4.4.4, XML Schema Datatypes §3.2.16 | Always |
+
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2Logout.cpp#L660-L668)
+and [OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/SAMLBindingSupport.java#L162-L179)
+send responses to a nonempty `ResponseLocation` and fall back to `Location`.
+The [SWAMID metadata in PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/tests/swamid-2.0.xml#L55055)
+shows a service provider with distinct HTTP-Redirect routes.
+
+#### Organization and contacts
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Write entity-level `Organization`, then `ContactPerson`, after the role descriptors | Mandatory | Metadata §2.3.2 | `organization`, `contact`, `contacts` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Write at least one name, display name, and URL, each with an `xml:lang` that matches the XML Schema 1.0 [language pattern](https://www.w3.org/TR/xmlschema-2/#language), in an `Organization`. Require an absolute `OrganizationURL` and `errorURL` | Mandatory | Metadata §2.2.4, §2.2.5, §2.3.2.1, Core §1.3.2 | Always |
+| Write a `ContactPerson` with one of the five `contactType` values and only `mailto:` email addresses | Mandatory | Metadata §2.3.2.2 | Always |
+| Write at least one child element in each `ContactPerson`: a company, given name, surname, email address, or telephone number. An empty contact carries no information. Import accepts a contact with none | Recommended | Metadata §2.3.2.2, E82 | Always |
+| Publish the REFEDS security contact | Optional | REFEDS Security Contact | `ContactType::Security` |
+
+#### Lifetime
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Write `validUntil`, `cacheDuration`, or both on the root `EntityDescriptor` | Mandatory | Metadata §2.3.2 | `MetadataLifetime` |
+| Write lifetime attributes only on the root element | Recommended | Metadata §2.3.2 | Always |
+
+#### Entity attributes
+
+`Attribute::from(SubjectIdRequirement)` supplies the `subject-id:req` name,
+format, and value. The generator applies the `subject-id:req` rules to every
+attribute with that name and the `uri` or `unspecified` `NameFormat`, or none,
+as `EntityAttributes::subject_id_requirement` reads them.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Publish entity attributes as `saml:Attribute` children of one `mdattr:EntityAttributes` in the entity's `Extensions`. Values are text without `xsi:type`, a `NameID` value is refused, and a set `FriendlyName` is written | Optional | MDAttr §2.3 | `SpMetadataInput::entity_attributes`, `IdpMetadataInput::entity_attributes`, the builders' `entity_attribute` and `entity_attributes` |
+| Write at most one `EntityAttributes` in one `Extensions` | Mandatory | MDAttr §2.3 | Always |
+| Write that `Extensions` after any `ds:Signature` and before the role descriptors | Mandatory | Metadata §2.3.2, `EntityDescriptorType` | Always |
+| Write them in the entity's `Extensions`, not in the SP role's `Extensions` that saml2int SDP-SP39 uses | Optional | MDAttr §2.3, Subject Identifier §3.5.1 | Always |
+| Reject a generated `NameFormat` that is not an absolute URI reference, a `basic` name that is not an XML name, a `uri` name that is not an absolute URI reference, a `Name`, `FriendlyName`, or nonempty value with no non-whitespace character, or text XML cannot carry | Mandatory | Core §1.3.1, §1.3.2, §8.2.2, §8.2.3 | Always |
+| Write `subject-id:req` with the `uri` `NameFormat` and exactly one value: `subject-id`, `pairwise-id`, `none`, or `any` | Mandatory | Subject Identifier §3.5.1, §4.2 | Always |
+| Omit `xsi:type` from the `subject-id:req` value | Recommended | Subject Identifier §3.5.1 | Always |
+
+#### IdP scope declarations
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Support publishing scopes in the IdP role's `Extensions` | Mandatory | Subject Identifier §3.5.2, §4.1, `RoleDescriptorType` | `IdpConfigBuilder::scopes`, `IdpMetadataInput::scopes` |
+| Write `regexp` explicitly on every declaration, as metadata that is signed needs | Recommended | Subject Identifier §3.5.2.2 | Always |
+| Write each literal scope in lowercase, and refuse one with an uppercase ASCII letter | Recommended | Subject Identifier §3.3.1, §3.5.2 | Unless `IdpConfigBuilder::allow_uppercase_scopes` or `IdpMetadataInput::allow_uppercase_scopes` is set |
+
+### Identity provider and service provider: decryption with published keys
+
+Code: `src/crypto/keys.rs`, `src/crypto/enc/decrypt.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Allow decryption with any locally configured key published for encryption. Keys are tried in the order added | Recommended | E68 | `Credentials::with_decryption_credential` |
+
+### Metadata consumer: signed metadata
+
+Code: `src/config/metadata_trust.rs`, `src/config/metadata_signature_shape.rs`, `src/crypto/verify.rs`, `src/config/descriptors.rs`, `src/config/descriptors/aggregate.rs`
+
+The descriptor imports read a document that the caller already holds.
+`Metadata::parse`, `IdpMetadata::from_xml`, and `SpMetadata::from_xml` apply
+no trust policy and no `validUntil` check.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Have some means to establish trust in metadata before relying on it. Every descriptor import takes it as a `MetadataTrustPolicy` | Recommended | Metadata §4 | `MetadataTrustPolicy` |
+| Import metadata without a signature | Optional | Metadata §3 | `MetadataTrustPolicy::Unverified` |
+| Verify the root signature against caller-pinned certificates, and reject unsigned metadata or a signature that no pinned certificate verifies | Optional | Metadata §4.3.3.2 | `MetadataTrustPolicy::RequireSignature` |
+| Accept an otherwise valid signature without `ds:KeyInfo` | Mandatory | Core §5.4.6, Metadata §3.1.6, E91, XMLDSig §4.4 | Always |
+| A signed metadata element has an enveloped signature and an `ID`. Its single `ds:Reference` names that `ID` and covers the element and its children | Mandatory | Metadata §3.1.1, §3.1.2, §4.3.3.2 | `MetadataTrustPolicy::RequireSignature` |
+| Reject a transform other than enveloped signature or exclusive canonicalization, with or without comments | Optional | Metadata §3.1.4 | `MetadataTrustPolicy::RequireSignatureAllowingInclusiveCanonicalization` also accepts inclusive canonicalization |
+| Reject a `ds:Object` in a metadata signature | Recommended | Metadata §3.1.5 (E91) | All `RequireSignature` variants. `Unverified` skips the check |
+
+The `ds:Object` rule for message signatures is in
+[inbound XML signature verification](xml-security-algorithms.md#inbound-xml-signature-verification).
+The transform order and count and the other checks that every received
+signature shares are in
+[reference and coverage processing](xml-security-algorithms.md#reference-and-coverage-processing).
+
+<a id="reading-peer-metadata"></a>
+<a id="federation-aggregate-import"></a>
+
+### Metadata consumer: entities and roles
+
+Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/descriptors/aggregate.rs`
+
+`SpMetadata`, `IdpMetadata`, and the descriptor imports built on them read
+only the role that the peer acts in. `Metadata::parse` has no role and reads
+every SSO role descriptor, whatever its namespace or
+`protocolSupportEnumeration`. `MetadataAggregate` applies the same trust
+policy and role selection as the single-entity import.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Count the members of a metadata group as its direct `md:EntityDescriptor` children and those of its direct `md:EntitiesDescriptor` groups. `Extensions` content adds none | Mandatory | Metadata §2.3.1, `EntitiesDescriptorType` | Always |
+| Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
+| Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
+| Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `IdpMetadata::error_url`, `IdpDescriptor::error_url` |
+| Replace all literal `ERRORURL_CODE` occurrences with a defined code. Leave optional placeholders unchanged | Optional | [REFEDS errorURL 1.0 §§2.1–2.3](https://refeds.org/specifications/errorurl-v1) | `RefedsErrorCode::expand` |
+
+### Metadata consumer: keys
+
+Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `src/crypto/verify.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read the keys of a peer from the `KeyDescriptor` elements of the role it acts in. Verify its signatures and encrypt to it with that role's keys | Mandatory | Metadata §2.4.1 | Always |
+| Verify with the keys of a `KeyDescriptor` whose `use` is `signing` or absent, and encrypt with the keys of one whose `use` is `encryption` or absent | Mandatory | Metadata §2.4.1.1, E62 | Always |
+| Read one key from each `ds:X509Data`: the validation key that its certificates contain or chain to. A certificate of that chain gives no other key | Mandatory | XML Signature §4.4, §4.4.4, Metadata IOP §2.6.1 | Always |
+| Read `use` only from the unqualified attribute. A prefixed attribute named `use` is another attribute | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
+| Read a certificate only from a `ds:X509Certificate` in a `ds:X509Data` of the `ds:KeyInfo` of a `KeyDescriptor`, each in its own namespace. An element of the same local name in another namespace holds no key | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, XML Signature §4.4, §4.4.4 | Always |
+| Try the keys of every `KeyDescriptor` published for the same use when verifying | Recommended | E68 | Always |
+
+<a id="typed-metadata-accessors"></a>
+
+### Metadata consumer: endpoints
+
+Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`, `src/metadata/sp.rs`, `src/config/descriptors.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read an endpoint only from a child of a selected role descriptor in the metadata namespace. A child with the same local name in another namespace is not an endpoint | Mandatory | Metadata §2.4.2, §2.4.3, §2.4.4, `SSODescriptorType`, `IDPSSODescriptorType`, `SPSSODescriptorType`, E37 | Always |
+| Read the standard `Binding`, `Location`, `ResponseLocation`, `index`, and `isDefault` attributes only when unqualified. A prefixed attribute with the same local name belongs to another namespace | Mandatory | Metadata §2.2.2, §2.2.3, Namespaces in XML 1.0 §6.2 | Always |
+| Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
+| For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
+
+<a id="attribute-services"></a>
+
+### Metadata consumer: requested attributes
+
+Code: `src/api/idp.rs`, `src/metadata/sp.rs`, `src/metadata/attribute_services_read.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read the selected service's localized names, descriptions and requested attributes, including values and `isRequired`. Preserve an absent `NameFormat`, which means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `IdentityProvider::attribute_consuming_service` |
+| Choose the first service with `isDefault` true, else the first with the flag absent, else the first service | Mandatory | Metadata §2.4.4, E87 | When resolving the default |
+
+<a id="metadata-validity"></a>
+
+### Metadata consumer: validity
+
+Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptors.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| For each role, take the earliest unqualified `validUntil` on the role, its entity, or any enclosing group. A prefixed attribute such as `ext:validUntil` does not set this limit | Mandatory | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.2, E76, E94, Namespaces in XML 1.0 §6.2 | Always |
+| Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
+| Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |
+| Keep using a descriptor whose `cacheDuration` has elapsed | Optional | E94 | Always |
+
+### Metadata consumer: entity attributes and scopes
+
+Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`, `src/model/attribute_value.rs`
+
+These rows do not claim saml2int. Releasing attributes by entity category is
+the application's.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read the `saml:Attribute` children of every `mdattr:EntityAttributes` in the `Extensions` of the `EntityDescriptor` and of each enclosing `EntitiesDescriptor`, outermost group first, as attributes of the entity, from the document `RequireSignature` verified. Import adds no rejection | Optional | MDAttr §2.2, §2.3 | `Metadata::entity_attributes`, `SpDescriptor::entity_attributes`, `IdpDescriptor::entity_attributes` |
+| Read each `AttributeValue` by the service provider's [attribute value rules](identifiers.md#service-provider-attribute-values): a null value apart from the empty string, and element content never as its text | Mandatory | MDAttr §2.2, Core §2.7.3.1.1 | Always |
+| Return entity category and category support values in order | Optional | RFC 8409 §3.1, §4.1 | `EntityAttributes::entity_categories`, `EntityAttributes::entity_category_support` |
+| Combine the values of every matching attribute into one list | Recommended | RFC 8409 §3.1, §4.1 | Always |
+| Compare the values as opaque strings, with no order between versions | Mandatory | RFC 8409 §3.2, §4.2 | Always |
+| Return assurance certification framework URIs in order, such as REFEDS Sirtfi's `https://refeds.org/sirtfi` | Optional | Identity Assurance §§3.2–3.5 | `EntityAttributes::assurance_certifications` |
+| Read the `registrationAuthority` of the `mdrpi:RegistrationInfo` in the `Extensions` of the `EntityDescriptor` or of an enclosing `EntitiesDescriptor`, which applies to every entity below it. Import adds no rejection, and no trust policy reads the value | Optional | RPI §2.1 | `Metadata::registration_authority`, `SpDescriptor::registration_authority`, `IdpDescriptor::registration_authority` |
+| Read direct `shibmd:Scope` declarations in the entity's `Extensions` and in the selected SAML 2.0 IdP roles' `Extensions`, so a relying party can accept scoped values by their authorized scopes | Mandatory | Subject Identifier §3.5.2, §4.2 | `IdpMetadata::scopes`, `IdpDescriptor::scopes` |
+| Preserve the scope text and the `regexp` flag. Treat an omitted flag as false | Mandatory | Subject Identifier §3.5.2.1 | Always |
+
+For the use of scope declarations after login, see
+[scoped attributes](web-browser-sso-acceptance.md#scoped-attributes).
+
+<a id="replay"></a>
+
+### Service provider: SSO replay
+
+Code: `src/model/validation.rs`, `src/model/sso.rs`, `src/assertion_acceptance.rs`
+
+With `ReplayPolicy::RequireCache`, receive operations store message,
+assertion, and artifact keys in the caller's `ReplayCache` and refuse a
+repeated key. `ReplayPolicy::NoCache` skips only that storage, and the
+signature, issuer, correlation, destination, and time checks still run.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Require a caller-owned cache for every HTTP-POST SSO acceptance, including an HTTP-POST-SimpleSign `Response` without `Signature`, which is processed as HTTP-POST. A duplicate bearer assertion `ID` or a storage failure prevents acceptance | Mandatory | Profiles §4.1.4.5, CS-01 §2.10 | `ReplayPolicy::RequireCache` |
+| For HTTP-POST, retain the unqualified `ID` of each bearer assertion through its `SubjectConfirmationData@NotOnOrAfter` validity window, including allowed skew | Mandatory | Profiles §4.1.4.3, §4.1.4.5, E26, E92, `AssertionType`, Namespaces in XML 1.0 §6.2 | `SamlValidationContext::with_clock_skew` |
+| Treat `OneTimeUse` as always valid | Mandatory | Core §2.5.1.5 | Always |
+| Report whether the consumed assertion carries `OneTimeUse` | Optional | Core §2.5.1.5 | `SsoSession::is_one_time_use` |
+
+The [SSO replay policies](#sso-replay-deadlines) set the deadline of each
+stored key. Artifact and name identifier management replay rows are in
+[Artifact resolution](artifact-resolution.md) and
+[Name identifier management](name-id-management.md). The `ReplayCache`
+contract defines the result when an assertion deadline passes before storage.
+
+## Library policies
+
+<a id="generating-metadata"></a>
+
+### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
+
+Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Keep the configured order of the endpoints in each group | A peer takes the first suitable endpoint and the first indexed default (Metadata §2.2.3, E37), so the caller's order is its preference. | Metadata §2.2.3, E37 | Always |
+| Refuse a `SingleLogoutService` response URL outside HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign | These bindings carry browser logout responses. SOAP returns the reply on the request exchange. | Bindings §3.2.3.4, Metadata §2.2.2 | Always |
+| Give an `AssertionConsumerService` without an explicit index its position as `index`, or the smallest unused value when an explicit index holds that position | Metadata §2.2.3 leaves the values open, and positions keep the numbers that peers stored until the caller sets an index. | Metadata §2.2.3 | `Endpoint::index` |
+| Take each endpoint that `SpConfigBuilder` and `IdpConfigBuilder` publish as an `EndpointUrl`, an absolute HTTP or HTTPS URL. The generators take any absolute URI reference as the location of an `Endpoint` | Every binding the builders publish delivers its message to the endpoint in an HTTP request, so a peer could send nothing to an endpoint with another scheme. | Metadata §2.2.2 | Always |
+| Publish an `ArtifactResolutionService` with an `EndpointUrl` and the SOAP binding | Artifact resolution uses a synchronous binding, and SOAP over HTTP is the one the crate implements for it. | Metadata §2.2.2, Bindings §3.6 | `IdpConfigBuilder::artifact_resolution_service` |
+| Write `validUntil` in UTC truncated to whole seconds, and refuse one outside the years 0001 to 9999 | Truncation never extends the validity the caller chose, and the import reads only four-digit years. | Metadata §2.3.2, XML Schema 1.0 Part 2 §3.2.7 | `MetadataLifetime` |
+| Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Keep a decryption credential out of the encryption descriptors in SP and IdP metadata | Peers with cached metadata can still encrypt for the old key. Peers that refresh see only the keys still offered for encryption. | Metadata §2.4.1.1, E68 | `Credentials::with_local_decryption_credential` |
+| With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
+| Reject an entity or requested attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Metadata §2.4.4.2, Core §2.7.3.1.1 | Always |
+| Refuse two `subject-id:req` attributes that require different identifiers | The profile sets no rule for a second attribute. Conflicting requirements make `EntityAttributes::subject_id_requirement` fail. | Subject Identifier §3.5.1 | Always |
+
+<a id="metadata-trust"></a>
+
+### Metadata consumer: signed metadata
+
+Code: `src/config/metadata_trust.rs`, `src/config/metadata_signature_shape.rs`, `src/crypto/verify.rs`, `src/config/descriptors.rs`, `src/config/descriptors/aggregate.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Leave a signature that is present unverified, and report no signed metadata | The caller selected `Unverified` after authenticating the document through another channel. | Metadata §4.3.3.2 | `MetadataTrustPolicy::Unverified` |
+| Verify a metadata signature only with caller-pinned certificates. A certificate in the document's `ds:KeyInfo` or `KeyDescriptor` is no trust anchor for it | A key that the document publishes proves nothing about who published it, so the trust anchor comes from outside the document. | Metadata §3.1.6 (E91), E69 | `MetadataTrustPolicy::RequireSignature` |
+| Process a role's `KeyDescriptor` certificates only if the required root signature verifies | An unauthenticated document could otherwise make the consumer check certificate chains for every published key. | Metadata §4.3.3.2 | Every `MetadataTrustPolicy` that requires a signature |
+| Require one signature directly on the root. Only `MetadataAggregate` also accepts one signature directly on each member `EntityDescriptor`. Check each signature against the same pins and its own parent | The caller authorizes the pinned keys to sign the entire federation. A member signature cannot establish trust in the root. | Metadata §3.1.2 | `MetadataTrustPolicy::RequireSignature` |
+| Exclude a member whose signature fails verification and report its collapsed entity ID. Keep duplicate IDs ambiguous. Signature placement, reference shape, and resource checks still apply to the entire document | A failed member signature does not invalidate other members covered by the verified root. Callers can detect a partial import. | Metadata §3, §3.1.2 | `MetadataAggregate::excluded_entity_ids` |
+| Reject an MD5 or RIPEMD-160 signature or digest algorithm and an RSA signing key under 2048 bits. See [weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys) | The certificates a verified document publishes are then trusted for its messages, so the trust root must not use weak algorithms. | Metadata §3.1.1 (E81) | `MetadataTrustPolicy::RequireSignatureAllowingWeakAlgorithms` |
+| Under a signature-requiring policy, require the signature to cover the aggregate root and reuse that verification for lookups | A member signature cannot authenticate its enclosing groups or sibling members. | Metadata §3.1.2 | `MetadataTrustPolicy::Unverified` when the caller already trusts the entire document |
+| Verify a pinned root signature for scope authorization under a certificate the SP pins as a trusted third-party registration authority | It distinguishes the authority's signature from a generic metadata publisher's signature. | Subject Identifier §3.5.2, saml2int SDP-SP17, Metadata §3.1.1–§3.1.6 (E91) | `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` |
+
+### Metadata consumer: entities and roles
+
+Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Import a document with exactly one entity through the single-entity constructors | Those constructors require unambiguous input without searching an aggregate. | Metadata §2.3.1 | Use `MetadataAggregate` for several members |
+| Apply [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) to the published `entityID` during typed import and aggregate lookup | Padding does not change the `xs:anyURI` value that identifies the peer. | Metadata §2.2.1, §2.3.2, `entityIDType`, XML Schema Part 2 §4.3.6 | Always |
+| Collapse XML whitespace in `NameIDFormat` | An indented `xs:anyURI` identifies the same format as one without indentation. | Metadata §2.4.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+| Require the expected `EntityId` to equal the whitespace-collapsed `entityID` character for character, with no URI normalization or case folding | Federations register entity identifiers as opaque strings, so a normalized match could bind the caller to another registered entity. | Metadata §2.3.2, `entityIDType` | Always |
+| Require an `md:EntitiesDescriptor` root when loading an aggregate | The aggregate looks up members of a group, and a document whose root is one `EntityDescriptor` has the single-entity import. | Metadata §2.3.1 | `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml` |
+| Refuse an aggregate lookup with no match or several members with the requested ID | Selecting a different member or one of several matches can bind the caller to the wrong keys and endpoints. | Metadata §2.2.1, §2.3.1 | Always |
+| Enumerate SAML 2.0 IdPs in document order. Report ambiguous IDs once and apply the named lookup to each candidate | Applications can filter institutions without a second inventory or a separate trust decision. | Metadata §2.3.1, §2.3.2, §2.4.1 | `MetadataAggregate::idp_descriptors` |
+| Require explicit XML resource limits when loading an aggregate | Feeds vary in size and callers choose their parsing budget. | — | `XmlLimits` |
+| Read keys, signing flags, `NameIDFormat`, endpoints, and role-level `validUntil` only from role descriptors in the metadata namespace that list `urn:oasis:names:tc:SAML:2.0:protocol`. Refuse an entity with none | A role published for another protocol must not supply keys, flags, or endpoints for SAML 2.0 messages. | Metadata §2.4.1 | Always |
+| Read several such roles of one kind together | A key, an endpoint, or an index that only a later role publishes still works. | Metadata §2.3.2 | Always |
+| Read `AuthnRequestsSigned` as true when any SAML 2.0 `SPSSODescriptor` sets it. The identity provider then [refuses an unsigned request](web-browser-sso-acceptance.md#identity-provider) | E7 makes the identity provider refuse an unsigned request from a service provider whose metadata sets the flag, and the request does not name a role. | Metadata §2.3.2, §2.4.4, E7 | Always |
+| Read `WantAssertionsSigned` as true when any selected `SPSSODescriptor` sets it | An IdP serving these roles together honors each role's request for signed assertions. | Metadata §2.3.2, §2.4.4 | Always |
+| Read `WantAuthnRequestsSigned` from the first SAML 2.0 `IDPSSODescriptor` that specifies it | When only a later role publishes the flag, it still applies, like a key or an endpoint that only a later role publishes. | Metadata §2.4.3 | Always |
+| Read the first nonblank `errorURL` among selected IdP roles | A later role can supply the support link when an earlier one omits it. Document order breaks ties as for the signing flag. | Metadata §2.4.1 | `IdpMetadata::error_url` |
+
+### Metadata consumer: keys
+
+Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `src/crypto/verify.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Verify a certificate-based message signature with the signing keys of the peer's role. A certificate embedded in the message neither selects nor restricts the key | The sender chooses what the message embeds, so only keys from the peer's metadata authenticate it. | Metadata §2.4.1.1, E69 | Always |
+| Reject a message signed with a key that only the peer's other role publishes | Metadata §2.4.1 gives each role the keys the entity uses in that role, so when the two roles run in separate deployments with separate keys, one deployment's key does not authenticate the other's messages. | Metadata §2.4.1 | Always |
+| Ignore a `KeyDescriptor` whose `use` is neither value | `KeyTypes` defines no other purpose, so such a key authorizes neither use, and the rest of the role stays usable. | Metadata §2.4.1.1, `KeyTypes` | Always |
+| Accept a `KeyDescriptor` that carries a prefixed attribute named `use`, and read its purpose from the unqualified `use` alone. With no unqualified `use`, the key serves both uses, including a key marked `md:use="encryption"` | The key purposes then match those of consumers that read only the unqualified attribute, and the metadata's author chooses its keys either way. | `KeyDescriptorType`, E62 | Always |
+| Find the validation key of a `ds:X509Data` of several certificates, in any order, as the one public key that issued no certificate of another public key and that the certificates of every other public key reach through the certificates they issued | XML Signature §4.4.4 orders no certificate and names no way to find the key, and each link of a chain is a certificate that its issuer signed. | XML Signature §4.4.4 | Always |
+| Refuse at import a `ds:X509Data` of several certificates in which no public key, or more than one, is that key | An entity certificate and its issuer, or a certificate outside the chain, cannot then be told apart, and trusting both would let the issuer sign for the peer or read what is encrypted to it. | XML Signature §4.4.4, Metadata IOP §2.5.1 | Always |
+| Refuse at import a `ds:X509Data` of several certificates when one of them does not load | The certificate that does not load can be the entity certificate, and without it the issuer would become the key. | XML Signature §4.4.4 | Always |
+| Refuse at import a `ds:X509Data` of more than 8 certificates | Finding the key can require checking every pair of certificates. The limit bounds that work. | — | Always |
+| With a crypto provider, refuse more than 32 certificates in distinct multi-certificate `ds:X509Data` groups across the selected roles per import or aggregate lookup | The total bounds pairwise issuer checks even when a peer publishes many groups. Import reuses the selected key for identical certificate texts in the same order. Single-certificate groups need no issuer checks. | Metadata §2.4.1.1, E68 | Always |
+| Read a key from each `ds:X509Data` of a `ds:KeyInfo`, even when they hold different keys | A peer that adds a rollover key in a second `ds:X509Data` keeps working, as with OpenSAML and PySAML2. | XML Signature §4.4 | Always |
+
+OpenSAML
+[5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/metadata/impl/KeyDescriptorUnmarshaller.java#L54),
+ruby-saml
+[1.18.0](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.0/lib/onelogin/ruby-saml/idp_metadata_parser.rb#L352-L362),
+and SimpleSAMLphp
+[saml2 5.0.0](https://github.com/simplesamlphp/saml2/blob/v5.0.0/src/XML/md/KeyDescriptor.php#L115)
+read only the unqualified `use` and keep the descriptor.
+
+OpenSAML 5.2.3
+[`InlineX509DataProvider`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-xmlsec-impl/src/main/java/org/opensaml/xmlsec/keyinfo/impl/provider/InlineX509DataProvider.java#L209-L263)
+reads one key from each `ds:X509Data`: its sole certificate, one that a hint
+such as `X509SubjectName` names, or else its first certificate. Shibboleth SP
+xmltooling 3.3.0
+[`InlineKeyResolver`](https://codeberg.org/Shibboleth/cpp-xmltooling/src/tag/3.3.0/xmltooling/security/impl/InlineKeyResolver.cpp#L370-L380)
+and SimpleSAMLphp 2.4.2
+[`SAMLParser`](https://github.com/simplesamlphp/simplesamlphp/blob/v2.4.2/src/SimpleSAML/Metadata/SAMLParser.php#L1175-L1206)
+read the first certificate of a `KeyDescriptor`, and PySAML2 7.5.5
+[keeps the last one](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/xmldsig/__init__.py#L995-L996)
+of each `ds:X509Data`. crewjam/saml 0.5.1
+[`getIDPSigningCerts`](https://github.com/crewjam/saml/blob/v0.5.1/service_provider.go#L378-L394)
+and ruby-saml 1.18.0
+[`certificates`](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.0/lib/onelogin/ruby-saml/idp_metadata_parser.rb#L350-L381)
+verify with every certificate.
+
+<a id="metadata-endpoint-policies"></a>
+
+### Metadata consumer: endpoints
+
+Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, `src/xml/schema_value.rs`, `src/config/descriptors.rs`, `src/artifact.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Resolve attribute requests only in the role that would receive the assertion | Indices belong to one role. Another role can use the same index for different attributes. | Metadata §2.4.4.1, Core §3.4.1 | `IdentityProvider::attribute_consuming_service` |
+| Report an unknown index with the default listed separately | A caller can distinguish an explicit request from a fallback and consult another trusted mapping. | Core §3.4.1, E87 | `AttributeConsumingServiceSelection::UnknownIndex` |
+| Fail lookup for missing, invalid or duplicate indices or invalid default flags in that role. Require localized names and named attributes and check boolean flags on the selected service. Import stays unchanged | Skipping malformed entries could change the selection or lose an attribute requirement. | Metadata §2.4.4.1, §2.4.4.2 | `IdentityProvider::attribute_consuming_service` |
+| Collapse XML whitespace in `Binding` and `Location`, and in `ResponseLocation` on logout and name identifier management services | Padding an `xs:anyURI` changes neither the binding nor the endpoint address. | Metadata §2.2.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+| Ignore surrounding XML whitespace in `index` and `isDefault` on artifact resolution and assertion consumer services | Padding changes neither the integer index nor the boolean flag. | Metadata §2.2.3, XML Schema Part 2 §4.3.6 | Always |
+| Select a default `AssertionConsumerService` within one SAML 2.0 `SPSSODescriptor`: the first one that publishes the binding | E37 defines the default within one role, and Metadata §2.3.2 leaves the choice among roles undefined. | Metadata §2.2.3, §2.3.2, E37 | Always |
+| For an `AssertionConsumerServiceIndex`, take the first match in document order within each selected `SPSSODescriptor`, across all bindings | The index names an endpoint. Choosing it before checking the binding keeps the response binding and `isDefault` from changing the destination. | Core §3.4.1, Metadata §2.2.3 | Always |
+| Refuse an index that more than one selected `SPSSODescriptor` publishes | The request names the index but not the role, so a guessed endpoint could receive an assertion the requester did not route there. | Core §3.4.1, Metadata §2.2.3, §2.3.2 | Always |
+| Refuse the import when an `AssertionConsumerService` of a selected SP role or an `ArtifactResolutionService` of a selected IdP role has no `Binding`, no `Location` or an empty one, no `index` or one that is not an integer, or an `isDefault` that is not an `xs:boolean` | Reading such an endpoint leniently or skipping it could change which endpoint the default and index lookups select. | Metadata §2.2.2, §2.2.3, E37 | Always |
+| Import such an endpoint when its `Binding` is empty, its `Binding` or `Location` holds only whitespace, or its `index` is an integer outside 0 to 65535. An assertion consumer service reads such an `index` as none, and the artifact resolution accessors refuse such an `index` | The rest of the peer's metadata stays usable, and a lookup reads such an endpoint without the value, skips it, or refuses it. | Core §1.3.2, Metadata §2.2.2, §2.2.3 | Always |
+| Import an `AssertionConsumerService` whose `Binding` the crate does not support, and skip it in a lookup by binding or URL | A service provider that also publishes endpoints of other profiles, such as a PAOS endpoint for ECP, still receives responses at its endpoints of a binding the crate sends. | Metadata §2.2.2, §2.2.3 | Always |
+| Look up an artifact's `EndpointIndex` in each selected `IDPSSODescriptor`, and refuse an index that more than one of them publishes | The artifact names its issuer and index but not the role, so a guessed role could receive an `ArtifactResolve` for an artifact it did not issue. | Metadata §2.2.3, §2.3.2, Bindings §3.6.4 | `IdpMetadata::artifact_resolution_service` |
+| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor`. The accessors then return no endpoint of that entity | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service` |
+| Return an `ArtifactResolutionService` whose `Binding` or `Location` is empty after whitespace collapse. Artifact resolution refuses only an artifact that selects it | A peer that publishes one such endpoint still has its artifacts resolved at its other endpoints. | Core §1.3.2, Metadata §2.2.2 | `IdpMetadata::artifact_resolution_services` |
+| Return a selected endpoint as an `EndpointUrl`. A non-HTTP(S) URL is an error from the accessor, and import accepts it | The typed endpoint contract is absolute HTTP(S), and Metadata §2.2.2 and §2.2.3 use `anyURI` without that restriction. | Metadata §2.2.2, §2.2.3 | Always |
+
+[Shibboleth SP 3.6.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.0/shibsp/binding/impl/ArtifactResolver.cpp)
+looks up the artifact's index only in the first `IDPSSODescriptor` that is
+currently valid and supports SAML 2.0, a role it takes from
+[OpenSAML-C 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/metadata/Metadata.h#L594).
+
+[SimpleSAMLphp 2.3.5](https://github.com/simplesamlphp/simplesamlphp/blob/v2.3.5/src/SimpleSAML/Metadata/SAMLParser.php#L545-L546)
+reads only the first `SPSSODescriptor` that supports SAML 2.0, and its
+[identity provider](https://github.com/simplesamlphp/simplesamlphp/blob/v2.3.5/modules/saml/src/IdP/SAML2.php#L198-L253)
+looks up the `AssertionConsumerServiceIndex` and the default for a
+`ProtocolBinding` in that role.
+[OpenSAML 5.1.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.1.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/common/binding/impl/SAMLMetadataLookupHandler.java#L181)
+also resolves a single role descriptor for the peer.
+
+### Metadata consumer: validity
+
+Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptors.rs`, `src/config/descriptors/aggregate.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Bound all roles of one kind by the earliest `validUntil` of them | The descriptor reads those roles together. | E76 | Always |
+| Report the document root deadline separately from the effective role deadline | Operators can alert before a selected peer expires even when the aggregate remains valid. | E76, E94 | `root_valid_until` on aggregates and descriptors, `effective_valid_until` on descriptors |
+| Require an `xs:dateTime` value with an explicit timezone | A value that is not an `xs:dateTime` names no instant, and XML Schema 1.0 §3.2.7.4 leaves the order of a value without a timezone against an instant indeterminate, so neither decides the expiry. | XML Schema 1.0 Part 2 §3.2.7.1, §3.2.7.4 | Always |
+| Of schema-valid years, accept only local years 0001 to 9999, including after midnight rollover. Reject a leap second outside the last minute of a UTC month | The RFC 3339 parser the library uses reads four-digit years and accepts a leap second only in that minute. | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
+| Refuse metadata whose root element has no `validUntil`, or one more than a caller-chosen interval after the caller's time. A `validUntil` below the root does not count | It implements saml2int SDP-MD03, which bounds how long a captured document stays usable after a key revocation. | Metadata §2.3.1, §2.3.2, saml2int SDP-MD03 | `require_root_valid_until` on `MetadataAggregate`, `IdpDescriptor`, `SpDescriptor` |
+
+### Metadata consumer: entity attributes and scopes
+
+Code: `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/model/attribute_value.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Ignore `EntityAttributes` in a role descriptor's `Extensions` or nested in another extension element | MDAttr §2.3 leaves its meaning undefined outside the `Extensions` of an entity or group. | MDAttr §2.3 | Always |
+| Match a well-known entity attribute by its `Name` with the URI `NameFormat`, no `NameFormat`, or `unspecified`, and ignore `FriendlyName` | Core §2.7.3.1 gives an absent `NameFormat` the unspecified meaning, and the Shibboleth `EntityAttributes` predicate matches such an attribute. | RFC 8409 §§3.1, 4.1, Identity Assurance §3.3, Subject Identifier §3.5.1 | Always |
+| Include the values that an enclosing `EntitiesDescriptor` binds | RFC 8409 §3.1 defines the attribute only in the entity's own `Extensions`, and MDAttr §2.3 binds a group's attributes to each member. | RFC 8409 §3.1, MDAttr §2.3 | Always |
+| Reject a read `subject-id:req` without exactly one value, with a value that is not the text of one of the four, or repeated with a different requirement. Import does not reject it | The profile requires one of four text values. Conflicting attributes leave the reader without a single requirement. | Subject Identifier §3.5.1 | `EntityAttributes::subject_id_requirement` |
+| Leave a value that is not text out of `entity_categories`, `entity_category_support`, and `assurance_certifications` | A null or structured value names no category or framework, so the entity is never counted in one that its metadata did not name as text. | RFC 8409 §3.1, §4.1, Identity Assurance §3 | Always |
+| Report element content as `AttributeValue::NameId` or `AttributeValue::Structured`, as the [service provider policy](identifiers.md#service-provider-attribute-value-policies) does | A structured entity attribute value keeps its content and stays apart from text. | MDAttr §2.2, Core §2.7.3.1.1 | Always |
+| Fail `entity_attributes` for an `AttributeValue` whose `xsi:nil` is not an `xs:boolean`, or is true on an element with content, as the [service provider rule](identifiers.md#service-provider-attribute-values) refuses it. Import does not reject it | Such a value can be read as null or as its content, and either reading guesses which value the publisher meant. | Core §2.7.3.1.1, XML Schema Part 1 §3.3.4 | Always |
+| Ignore `RegistrationInfo` in a role descriptor's `Extensions` or nested in another extension element | RPI §2.1 leaves its meaning undefined outside the `Extensions` of an entity or group. | RPI §2.1 | Always |
+| When more than one `RegistrationInfo` applies to the entity, read the nearest: the entity's, then the innermost group's, and the first within one `Extensions`. Import does not reject the document | RPI §2.1 rules out more than one but sets no reader behaviour, and OpenSAML Java 5.3.0's registration authority predicate reads the elements in this order. | RPI §2.1 | Always |
+| Reject a read of the registrar when `RegistrationInfo` has no `registrationAuthority`. Import does not reject it | The schema requires the attribute, and without it no registrar is named. | RPI §2.1.1 | `Metadata::registration_authority` |
+| Return `registrationAuthority` as published, with no whitespace collapse | The schema types it `string`, not `anyURI`. | RPI §2.1.1 | Always |
+| Reject a read of the scopes when a `shibmd:Scope` has a child element, a qualified `regexp`, or a `regexp` that is not an `xs:boolean`. Import does not reject it | The scope is the text of the element and the flag says whether that text is a regular expression, so a child or a flag that cannot be read leaves open which scope the publisher declared. | Subject Identifier §3.5.2.1 | `IdpMetadata::scopes`, `IdpDescriptor::scopes`, `SsoSession::scoped_attribute_violations` with `AttributeScopePolicy::RegistrationAuthority` |
+
+<a id="sso-replay-deadlines"></a>
+
+### Service provider: SSO replay
+
+Code: `src/model/sso.rs`, `src/assertion_acceptance.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| For each direct assertion, use its latest UTC bearer deadline. Ignore an unparseable deadline if another parses. Storage fails when the selected assertion has bearer deadlines and none of them parses. Another assertion with no bearer deadline that parses, or whose latest one has passed, takes the selected assertion's deadline | It keeps the identifier at least as long as the confirmation that satisfied the checks. | Profiles §4.1.4.3 | Always |
+| Commit the response and all assertion keys together in memory. Custom caches can opt into atomic writes | A repeated session assertion must leave no new response key. | — | `ReplayCache::check_and_store_sso` |
+| Also store the unqualified `ID` of the `Response` until the earliest of `Conditions@NotOnOrAfter`, the bearer confirmation, and each `SessionNotOnOrAfter`, plus skew | The response follows the [protocol message ID rule](#protocol-message-ids), and the response is not accepted after that deadline. | — | `ReplayPolicy::RequireCache` |
+| Store bearer assertion `ID`s for HTTP-POST-SimpleSign with `Signature` or HTTP-Artifact when a cache is supplied | Profiles §4.1.4.5 states the duty for HTTP POST only, and Security considerations §7.1.1.4 defers replay countermeasures to the binding. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
+
+<a id="protocol-message-ids"></a>
+
+### Receive operations: protocol message IDs
+
+Code: `src/model/validation.rs`, `src/api/idp.rs`, `src/api/sp.rs`, `src/api/slo.rs`, `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect.rs`
+
+These rows cover the `ID` of an `AuthnRequest`, a `LogoutRequest`, a
+`LogoutResponse`, and an SSO `Response`. The name identifier management
+records link here for their messages.
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Store a request `ID` only after authentication and every check that refuses it before storage. Store a response `ID` only for `Success`. A message refused or failed before storage is not stored, so its repeat is validated again from the start | An unsigned `ID` stops no replay because anyone can mint a new one, and a refusal changes no state. | — | `ReplayPolicy::RequireCache` |
+| Store a `LogoutRequest` or `ManageNameIDRequest` `ID` before decrypting its identifier, so an undecryptable request counts as stored. Store the IDs of an SSO response whose assertion matches an `OutstandingLogout` before refusing it | The receiver has read the content and acted on it once, so a repeat must not reach decryption or acceptance again. | Core §3.7.3.1 | `ReplayPolicy::RequireCache` |
+| Store the authenticated `AuthnRequest` ID until one microsecond after `IssueInstant` plus `max_age` and the past tolerance. Reject a late write atomically with `ReplayCache::check_and_store_live` | Every delivery has the same deadline. The extra microsecond covers the inclusive upper bound, even when verification delays storage. | — | `ServiceProviderPeer::receive_login(max_age)` |
+| With a caller-supplied validation context, store the `ID` of an authenticated `AuthnRequest` that `receive_sso` returns, and of a `Success` `LogoutResponse` in `finish_slo`, for `with_replay_retention` | Web Browser SSO and Single Logout require no identifier cache for these messages, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache` |
+| Keep the `LogoutRequest` ID until `NotOnOrAfter` plus skew. Without expiry, keep it until one microsecond past the inclusive age limit, or for `with_replay_retention` if no limit applies | Single Logout requires no identifier cache, so the cache is the caller's choice. | Core §3.7.1 | `ReplayPolicy::RequireCache` |
+| Refuse to store a message without a derived deadline when `with_replay_retention` is unset or zero | The library has no acceptance deadline for such a message, so a default retention could expire while the message is still accepted. | — | `SamlValidationContext::with_replay_retention` |
+
+`finish_slo` and `finish_name_id_management_redirect` borrow the pending
+request, so using each pending request once is the caller's storage duty. A
+store that removes it before the call needs no cache for the response, and a
+store that can return it again, such as a client-side session, needs one.
+
+<a id="onetimeuse-application-duties"></a>
+
+## Application duties
+
+saml-rs keeps no assertion of its own, and the `ReplayCache` stores only
+identifiers. The returned `SsoSession` holds typed values from the consumed
+assertion. The library discards the full response XML before returning the
+session. The application's `OneTimeUse` duties still apply to those values.
+
+| Duty | Level | Section |
+| --- | --- | --- |
+| Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
+| When publishing entity categories, use `http://macedir.org/entity-category` as the attribute `Name`. For category support, use `http://macedir.org/entity-category-support`. Set `AttributeNameFormat::Uri` for both and supply URI values | Mandatory | RFC 8409 §3.1, §4.1 |
+| Choose HTTP or HTTPS category and category support URIs that resolve to human-readable definitions | Recommended | RFC 8409 §3.1, §4.1 |
+| Under `MetadataTrustPolicy::Unverified`, establish trust in the document through another channel, such as a file the operator provisions, before the import | Recommended | Metadata §4 |
+| In a saml2int deployment, pass each scope of the subject identifiers the identity provider issues to `IdpConfigBuilder::scopes` as a `MetadataScope` with `regexp: false` | Mandatory | saml2int SDP-IDP14 |
+| In a saml2int deployment, read the service provider's `subject-id:req` with `EntityAttributes::subject_id_requirement` and issue what it requires | Mandatory | saml2int SDP-IDP15 |
+| When the identity provider cannot or will not meet that requirement, omit the identifier or answer with an error | Optional | saml2int SDP-IDP16 |
+| For HTTP-POST SSO, pass a `ReplayCache` whose storage every node that accepts HTTP-POST responses shares, such as `InMemoryReplayCache` in a single process. It atomically refuses a duplicate bearer assertion `ID` and keeps each key until the `expires_at` it receives | Mandatory | Profiles §4.1.4.5 |
+| Do not keep an assertion that carries `OneTimeUse`, or the information it carries in another form, for future use. `SsoSession::is_one_time_use` reports the condition on the consumed assertion only | Mandatory | Core §2.5.1.5 |
+| Use an assertion that carries `OneTimeUse` immediately | Recommended | Core §2.5.1.5 |
+
+<a id="not-implemented"></a>
+
+## Not supported
+
+- Signing at least the root element of published metadata. Recommended,
+  Metadata §3, when no other context authenticates the document. The
+  application signs the XML that `metadata_xml` returns, or delivers it over
+  an authenticated channel.
+- Publication at, and resolution from, the well-known location or DNS.
+  Optional, Metadata §4.1 and §4.2. Resolving the entity ID that a received
+  message names would make the server fetch a URL that an unauthenticated
+  sender chose. Metadata §4.3.3 leaves trust in the fetched document to its
+  signature, a signed DNS zone, or TLS, and none of them shows admission to
+  the caller's federation. The crate makes no network request: the
+  application serves the XML that `metadata_xml` returns, fetches a peer's
+  document from a source it trusts, and passes it to a descriptor import.
+- Trust processing for Metadata §4 publication and resolution: document
+  integrity at the publisher (Mandatory, Metadata §4.3.3), a signature on
+  each published document (Recommended, Metadata §4.3.3.2), validation of a
+  signature present on a resolved document at the consumer (Mandatory,
+  Metadata §4.3.3.2), and server-authenticated TLS for retrieval
+  (Recommended, Metadata §4, §4.3.3.3). The caller chooses a
+  `MetadataTrustPolicy` for the document it fetched.
+- Caching peer metadata by its `cacheDuration`. Mandatory for a consumer that
+  caches, Metadata §4.3.1 as amended by E94. The application decides when to
+  fetch a fresh copy and import it again.
+- `saml:Assertion` in `mdattr:EntityAttributes`, at the publisher and the
+  consumer. A relying party that reads one processes it by the Core rules
+  (MDAttr §2.3). A publisher signs each one (MDAttr §2.4) and puts none in a
+  group's `EntityAttributes` (MDAttr §2.3), both Mandatory. Reading its
+  attributes as the entity's would trust a claim whose issuer, signature,
+  and conditions the import never checks, because the metadata signature
+  shows only that the publisher relayed it. `Metadata::entity_attributes`
+  returns none of them. A `MetadataTrustPolicy` that requires a signature
+  refuses a document that holds a signed one, under the
+  [signature placement policy](#metadata-trust). `Unverified` ignores a signed
+  one, and every policy ignores an unsigned one.
+- The algorithm support elements `alg:DigestMethod` and `alg:SigningMethod`,
+  and `EncryptionMethod` in a `KeyDescriptor` whose `use` is absent or
+  `encryption`, at the publisher and the consumer. Publishing them is Recommended, Algorithm Support §2.3 and §2.4. A
+  consumer that signs or encrypts with knowledge of the peer consults them,
+  Mandatory, Algorithm Support §2.5. The generators write none of them, import
+  ignores them, and the caller selects algorithms with `AlgorithmPolicy`.
+- The login and discovery user interface elements `mdui:UIInfo` and
+  `mdui:DiscoHints` (MDUI §2.1, §2.2), at the publisher and the consumer.
+  The generators write none of them, and import ignores them.
+- The registration and publication elements `mdrpi:RegistrationInfo`,
+  `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` (RPI §2.1 to §2.3)
+  at the publisher, and all of them except `registrationAuthority` at the
+  consumer. The generators write none of them, and no API reads the rest.

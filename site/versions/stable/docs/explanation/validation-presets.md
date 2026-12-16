@@ -1,18 +1,32 @@
 ---
-title: "Validation presets"
-description: "saml-rs keeps two presets."
+title: "Validation defaults"
+description: "How the SP and IdP validation defaults apply mandatory rules, recommendations, and library policies."
 ---
 
-saml-rs keeps two presets.
+The SP and IdP config builders start from `SpValidationPolicy::default()` and
+`IdpValidationPolicy::default()`, respectively. Change the field for the
+rule you need.
 
-**Recommended** is the preset for features the crate claims. Mandatory requirements stay in force. Recommendations start enabled and can be relaxed only by an explicit named option. A producer recommendation does not, by itself, become a receiver rejection. Optional capabilities stay off until you select them. Recommended is not an implementation of SAML V2.0 as a whole.
+Mandatory requirements apply whenever their conditions hold. Rules marked
+Recommended in the [conformance records](../reference/conformance.md) start
+enabled. A named option can relax a recommendation where the API offers one.
+Select optional capabilities explicitly. The SP default signs an
+`AuthnRequest` only for an identity provider that asks for it, when the SP has
+the key, as `AuthnRequestSigningPolicy::SignWhenIdpWants` describes.
 
-**Compatibility** is the legacy permissive preset: the samlify-port behaviour kept for callers leaving the raw API. It can still relax a mandatory requirement where that port did. It does not claim standards conformance. Raw settings keep their own historical defaults.
+Select a signature directly on the assertion or the RSA-SHA2 signature
+profile by setting its own field. Both role defaults select
+`XmlSignatureProfile::ExcludeWeakAlgorithms`. It excludes MD5 and RIPEMD-160
+signature and digest algorithms and RSA keys shorter than 2048 bits.
+`AllowWeakAlgorithms` relaxes that library policy.
 
-Library hardening that OASIS does not require stays off Recommended. Two examples are a signature directly on the Assertion, and the RSA-SHA2 XML-DSig profile. Each is selected by name, on top of Recommended. They are not collected into a third preset. One implementation-security default is the exception: Recommended excludes MD5 and RIPEMD-160 signature and digest algorithms and RSA keys shorter than 2048 bits (`XmlSignatureProfile::ExcludeWeakAlgorithms`), and `AllowProviderSupportedForCompatibility` relaxes it. Signed metadata import applies the same exclusion under `MetadataTrustPolicy::RequireSignature` and `RequireSignatureAllowingOtherCanonicalization`, and `RequireSignatureAllowingWeakAlgorithmsForCompatibility` relaxes it. A MAY in the standard is an optional capability, not a stricter conformance level. That is why a bundled `strict()` preset was rejected.
+Metadata trust and replay storage are explicit caller choices.
+`MetadataTrustPolicy::RequireSignature` and
+`RequireSignatureAllowingInclusiveCanonicalization` apply the same algorithm
+exclusions to signed metadata. `RequireSignatureAllowingWeakAlgorithms`
+relaxes them.
 
-`recommended()` publishes the combination recorded under [Conformance](../reference/conformance.md).
+Earlier releases had a permissive `compatibility()` preset. Selecting it for unsigned logout also allowed weak signature algorithms and skipped audience evaluation. Browser logout now requires a verified signature, and the SP checks every present audience restriction. To keep an individual relaxation, such as allowing weak signature algorithms, see the [migration guide](https://github.com/salasebas/saml-rs/blob/v0.9.0/docs/migrations/0.8.x-to-0.9.0/compile-errors.md#replace-compatibility).
 
-With that bundle gone, `Default`, `new`, `try_new`, and the config builders share Recommended. One construction path avoids a silent split between a permissive `Default` and a hardened builder. `compatibility()` remains the named legacy preset. Raw settings keep their historical defaults.
-
-How to select the preset is [Validation](../guides/validation-preset.md). How to upgrade from 0.6 is [0.6 to 0.7](../guides/upgrade/v0-6-to-v0-7.md). This page restates [ADR 0002](https://github.com/salasebas/saml-rs/blob/v0.8.3/docs/adr/0002-validation-presets.md).
+See [Configure validation](../guides/validation-preset.md) for examples.
+See [0.6 to 0.7](../guides/upgrade/v0-6-to-v0-7.md) for the older presets.

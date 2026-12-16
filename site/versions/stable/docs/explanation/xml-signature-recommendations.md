@@ -26,25 +26,29 @@ Bergshamra rejects duplicate identifiers. Strict verification requires every sam
 The typed verification path does not take a `DsigContext` from the application. It builds one with:
 
 - `trusted_keys_only`, so the signature is checked against the certificate you pass in. For SSO that is the certificate declared in metadata, not an inline `KeyInfo` key.
-- `strict_verification`, so a reference has to land on the document element, an ancestor of the signature, or a sibling of the signature.
+- `strict_verification` for Bergshamra's reference placement checks.
 - `require_reference_digests`, so a signature without local digest coverage does not count.
-- a minimum HMAC length of 160 bits.
 - rejection of an `Assertion` or `Signature` nested under `SubjectConfirmationData`.
 - extraction limited to content a verified reference covered.
 
+The SAML verifier also requires a signature that authenticates an element to reference its parent by its unqualified `ID`. A reference to a sibling cannot authenticate that element. The only allowed transforms are the enveloped-signature transform followed by at most one supported canonicalization.
+
+The verifier requires at least 160 bits for explicit XML HMAC truncation,
+192 bits for HMAC-SHA384, and 256 bits for HMAC-SHA512.
+
 The same path calls `with_insecure(true)`. That flag skips X.509 chain building and certificate time checks only. Metadata certificates are pinned key material, so saml-rs does not ask bergshamra to validate them as a public CA chain. Signature, digest, reference, duplicate-ID, and wrapping checks stay on. Do not replace this adapter with `DsigContext::new_permissive()`.
 
-`MetadataTrustPolicy::UnsignedForCompatibility` can still parse a signed document and does not record that signature as verified. A certificate inside a metadata `KeyDescriptor` is not a trust anchor. Errata 05 E69 says no trust follows from including one.
+`MetadataTrustPolicy::Unverified` can still parse a signed document and does not record that signature as verified. A certificate inside a metadata `KeyDescriptor` is not a trust anchor. Errata 05 E69 says no trust follows from including one.
 
 ## Your choices
 
-The adapter does not pick your peer. `recommended()` does not invent a trust anchor or a replay cache.
+The adapter does not pick your peer. The caller supplies trust anchors and replay storage.
 
-- Import metadata with `MetadataTrustPolicy::RequireSignature` and the certificate you pinned out of band. `UnsignedForCompatibility` is the hatch the examples use so they compile alone.
+- Import metadata with `MetadataTrustPolicy::RequireSignature` and the certificate you pinned out of band. The examples use `MetadataTrustPolicy::Unverified` for metadata they generate in the same process.
 - Pass `ReplayPolicy::RequireCache` with a cache you own on browser SSO.
-- Start from `recommended()`, then add `AssertionSignaturePolicy::RequireSigned` or `XmlSignatureProfile::StrictRsaSha2` only when you want that hardening.
+- Start from `SpValidationPolicy::default()`, then add `AssertionSignaturePolicy::RequireSigned` or `XmlSignatureProfile::StrictRsaSha2` only when you want that hardening.
 - Leave RSA-v1.5 key-transport decryption off unless a peer cannot send RSA-OAEP. See [Security](../reference/security.md).
 
-If you call bergshamra yourself, outside this crate, use the configuration secexample prints: trusted keys only, strict verification, and a minimum HMAC length. Inspect `VerifyResult` references before you read an assertion. Leave the raw-inline-key hatch off for untrusted XML. That direct use is a different API from `Saml::sp`.
+If you call bergshamra yourself, outside this crate, use the configuration secexample prints: trusted keys only, strict verification, and a minimum HMAC length. Inspect `VerifyResult` references before you read an assertion. Leave the raw-inline-key hatch off for untrusted XML. That direct use is a different API from `ServiceProvider::new`.
 
 The runnable demos are `cargo run` in [secexample](https://github.com/kushaldas/secexample). Bergshamra's SAML note is in the [bergshamra README](https://github.com/kushaldas/bergshamra#recommended-configuration-for-saml).

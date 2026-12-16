@@ -11,10 +11,11 @@ export const sidebar = [
 		items: [
 			{ label: 'Service provider', slug: 'guides/service-provider-sso' },
 			{ label: 'Identity provider', slug: 'guides/identity-provider-sso' },
+			{ label: 'Entra groups and IAM roles', slug: 'guides/provider-attributes' },
 			{ label: 'Single Logout', slug: 'guides/single-logout' },
+			{ label: 'Name identifier management', slug: 'guides/name-id-management' },
 			{ label: 'Crypto provider', slug: 'guides/crypto-provider' },
 			{ label: 'Validation', slug: 'guides/validation-preset' },
-			{ label: 'Raw API', slug: 'guides/raw-compatibility' },
 			{
 				label: 'Upgrade',
 				items: [
@@ -26,7 +27,11 @@ export const sidebar = [
 					{ label: '0.6 to 0.7', slug: 'guides/upgrade/v0-6-to-v0-7' },
 					{
 						label: '0.7 to 0.8',
-						link: 'https://github.com/salasebas/saml-rs/blob/v0.8.3/docs/migrations/0.7-to-0.8.md',
+						link: 'https://github.com/salasebas/saml-rs/blob/v0.8.0/docs/migrations/0.7-to-0.8.md',
+					},
+					{
+						label: '0.8 to 0.9',
+						link: 'https://github.com/salasebas/saml-rs/tree/v0.9.0/docs/migrations/0.8.x-to-0.9.0',
 					},
 				],
 			},
@@ -48,10 +53,6 @@ export const sidebar = [
 						slug: 'reference/conformance/idp-sp-operational-modes',
 					},
 					{
-						label: 'Extended and authority modes',
-						slug: 'reference/conformance/extended-and-authority-modes',
-					},
-					{
 						label: 'SSO acceptance',
 						slug: 'reference/conformance/web-browser-sso-acceptance',
 					},
@@ -59,11 +60,11 @@ export const sidebar = [
 						label: 'SSO generation',
 						slug: 'reference/conformance/web-browser-sso-generation',
 					},
-					{
-						label: 'Enhanced Client/Proxy',
-						slug: 'reference/conformance/enhanced-client-proxy',
-					},
 					{ label: 'Logout', slug: 'reference/conformance/single-logout' },
+					{
+						label: 'Browser bindings',
+						slug: 'reference/conformance/browser-bindings',
+					},
 					{
 						label: 'Identity Provider Discovery',
 						slug: 'reference/conformance/identity-provider-discovery',
@@ -82,8 +83,16 @@ export const sidebar = [
 						slug: 'reference/conformance/artifact-resolution',
 					},
 					{
-						label: 'XML signature processing',
-						slug: 'reference/conformance/xml-signature-processing',
+						label: 'XML schema validation',
+						slug: 'reference/conformance/xml-schema-validation',
+					},
+					{
+						label: 'XML input limits and encoding',
+						slug: 'reference/conformance/xml-input',
+					},
+					{
+						label: 'Common message fields',
+						slug: 'reference/conformance/common-message-fields',
 					},
 					{
 						label: 'Algorithms',
@@ -100,7 +109,7 @@ export const sidebar = [
 	{
 		label: 'Explanation',
 		items: [
-			{ label: 'Validation presets', slug: 'explanation/validation-presets' },
+			{ label: 'Validation defaults', slug: 'explanation/validation-presets' },
 			{ label: 'Logout expiration', slug: 'explanation/logout-expiration' },
 			{ label: 'XML signatures', slug: 'explanation/xml-signature-recommendations' },
 			{ label: 'Typed API', slug: 'explanation/typed-api' },
