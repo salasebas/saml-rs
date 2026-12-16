@@ -99,11 +99,12 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
 <title>Test sign-in</title>
 <main>
 <h1>Sign in to the service provider?</h1>
-<p>This local demo shares the test account's email address as NameID and mail.</p>
+<p>This local demo shares the test account's NameID and mail attribute.</p>
 <form action="/decision" method="post">
 <input type="hidden" name="token" value="{token}">
 <button name="choice" value="alice">Use alice@example.com</button>
 <button name="choice" value="bob">Use bob@example.com</button>
+<button name="choice" value="carol">Use carol@example.com</button>
 <button name="choice" value="decline">Decline</button>
 </form>
 </main></html>"#
@@ -127,8 +128,9 @@ async fn decide(
         .filter(|p| p.started.elapsed() < MAX_AGE)
         .ok_or(StatusCode::BAD_REQUEST)?;
     let outcome = match form.get("choice").map(String::as_str) {
-        Some("alice") => account("alice@example.com"),
-        Some("bob") => account("bob@example.com"),
+        Some("alice") => account("alice@example.com", "alice@example.com"),
+        Some("bob") => account("bob@example.com", "bob@example.com"),
+        Some("carol") => account("carol@example.com", "carol.work@example.com"),
         Some("decline") => SsoOutcome::Failure(
             Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
         ),
@@ -154,9 +156,9 @@ async fn decide(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-fn account(email: &str) -> SsoOutcome {
+fn account(name_id: &str, email: &str) -> SsoOutcome {
     SsoAssertion::new(
-        NameId::new(email).with_format(NameIdFormat::EmailAddress),
+        NameId::new(name_id).with_format(NameIdFormat::EmailAddress),
         SystemTime::now(),
     )
     .attributes(Attributes::new([Attribute::new(
