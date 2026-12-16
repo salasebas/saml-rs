@@ -100,8 +100,8 @@ fn fallback_age_covers_the_last_accepted_instant_in_the_cache(
 }
 
 #[test]
-fn fallback_age_needs_no_cache_deadline_without_storage() -> Result<(), Box<dyn std::error::Error>>
-{
+fn fallback_age_applies_without_storage_or_a_cache_deadline(
+) -> Result<(), Box<dyn std::error::Error>> {
     let issued = "9999-12-31T23:59:59Z";
     let validation = SamlValidationContext::new(system_time(issued)?, ReplayPolicy::NoCache)
         .with_clock_skew(ClockSkew::strict())
@@ -119,5 +119,16 @@ fn fallback_age_needs_no_cache_deadline_without_storage() -> Result<(), Box<dyn 
         RequestProtection::Signed,
         validation,
     )?;
+
+    let stale =
+        SamlValidationContext::new(system_time("2000-01-01T00:00:02Z")?, ReplayPolicy::NoCache)
+            .with_clock_skew(ClockSkew::strict())
+            .with_logout_request_fallback_max_age(Duration::from_secs(1));
+    assert!(matches!(
+        receive(stale),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::LogoutRequestIssueInstant
+        })
+    ));
     Ok(())
 }
