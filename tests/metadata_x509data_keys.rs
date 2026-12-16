@@ -519,7 +519,7 @@ fn metadata_import_refuses_an_x509data_whose_certificates_do_not_give_one_key(
             matches!(typed, Err(SamlError::Invalid(_))),
             "{use_attribute}: {typed:?}"
         );
-        let any_role = saml_rs::metadata::Metadata::parse(&metadata);
+        let any_role = saml_rs::metadata::Metadata::from_xml(&metadata);
         assert!(
             matches!(any_role, Err(SamlError::Invalid(_))),
             "{use_attribute}: {any_role:?}"

@@ -1,4 +1,4 @@
-# Update metadata imports and accessors
+# Update metadata XML constructors, imports, and accessors
 
 [How to upgrade from 0.8 to 0.9](README.md)
 
@@ -26,15 +26,17 @@ or validity check to reject that value.
 
 ## Parse without extractor fields, and pass limits in `XmlPolicy`
 
-Remove the extractor list from `Metadata::parse`. Custom extraction remains an
-implementation detail.
+Replace `Metadata::parse(xml, extra)` with `Metadata::from_xml(xml)`. Drop the
+extractor list. Use `Metadata` to read across SSO roles, or `IdpMetadata` or
+`SpMetadata` to read one role. All three readers use `from_xml` for the
+default XML limits and no schema validation.
 
-`Metadata::parse_with_limits`, `IdpMetadata::from_xml_with_limits`, and
-`SpMetadata::from_xml_with_limits` are removed. Each type has two constructors:
-`parse` or `from_xml` with the default XML limits, and the new
-`parse_with_policy` or `from_xml_with_policy` with the limits and schema
-validator of an `XmlPolicy`. To pass only limits, assign them to the `limits`
-field of `XmlPolicy::default()`.
+### Upgrade from 0.8
+
+Replace `Metadata::parse_with_limits`, `IdpMetadata::from_xml_with_limits`,
+and `SpMetadata::from_xml_with_limits` with `from_xml_with_policy` on the
+same type. To set only the limits, assign them to the `limits` field of
+`XmlPolicy::default()`.
 
 Before:
 
@@ -54,8 +56,8 @@ use saml_rs::XmlPolicy;
 fn run(xml: &str, limits: saml_rs::XmlLimits) -> Result<(), saml_rs::SamlError> {
     let mut policy = XmlPolicy::default();
     policy.limits = limits;
-    let metadata = Metadata::parse(xml)?;
-    let limited = Metadata::parse_with_policy(xml, &policy)?;
+    let metadata = Metadata::from_xml(xml)?;
+    let limited = Metadata::from_xml_with_policy(xml, &policy)?;
     let idp = IdpMetadata::from_xml_with_policy(xml, &policy)?;
     let sp = SpMetadata::from_xml_with_policy(xml, &policy)?;
     Ok(())
@@ -67,6 +69,32 @@ fn run(xml: &str, limits: saml_rs::XmlLimits) -> Result<(), saml_rs::SamlError> 
 `IdpDescriptor::from_metadata_xml` and `SpDescriptor::from_metadata_xml` still
 require an explicit `MetadataTrustPolicy`. Use `from_metadata_xml_with_xml_policy`
 on either descriptor when you need custom XML limits or a schema validator.
+
+### Upgrade from the single-argument parser on `main`
+
+If you already dropped the extractor list, rename both constructors and
+keep the same arguments. The policy still controls XML limits and schema
+validation.
+
+Before:
+
+```rust,ignore
+let metadata = Metadata::parse(xml)?;
+let limited = Metadata::parse_with_policy(xml, policy)?;
+```
+
+After:
+
+```rust
+use saml_rs::metadata::Metadata;
+use saml_rs::{SamlError, XmlPolicy};
+
+fn read(xml: &str, policy: &XmlPolicy) -> Result<(Metadata, Metadata), SamlError> {
+    let metadata = Metadata::from_xml(xml)?;
+    let limited = Metadata::from_xml_with_policy(xml, policy)?;
+    Ok((metadata, limited))
+}
+```
 
 ## Read typed peer endpoints
 

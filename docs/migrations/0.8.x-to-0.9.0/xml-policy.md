@@ -67,7 +67,7 @@ fn run(
 
 `SpDescriptor` has the same constructor. Raw metadata offers
 `IdpMetadata::from_xml_with_policy`, `SpMetadata::from_xml_with_policy`, and
-`Metadata::parse_with_policy`. Existing constructors keep their default XML
+`Metadata::from_xml_with_policy`. Existing constructors keep their default XML
 limits and have no callback.
 
 ## Update comparisons of received URI attributes

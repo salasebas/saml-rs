@@ -1,7 +1,7 @@
 # Read metadata endpoints only in the metadata namespace
 
 This change affects code that imports peer metadata with
-`metadata::SpMetadata`, `metadata::IdpMetadata`, `metadata::Metadata::parse`,
+`metadata::SpMetadata`, `metadata::IdpMetadata`, `metadata::Metadata::from_xml`,
 or a federation aggregate. No code fails to compile.
 
 saml-rs now reads an `AssertionConsumerService`, `SingleSignOnService`,

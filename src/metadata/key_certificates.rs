@@ -170,7 +170,7 @@ mod tests {
         };
         let certificates = |xml: &str| -> Result<Vec<Vec<String>>, SamlError> {
             let typed = SpMetadata::from_xml(xml)?;
-            let any_role = Metadata::parse(xml)?;
+            let any_role = Metadata::from_xml(xml)?;
             Ok([typed.as_metadata(), &any_role]
                 .iter()
                 .flat_map(|metadata| {

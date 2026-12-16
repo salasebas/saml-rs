@@ -196,7 +196,7 @@ Code: `src/crypto/keys.rs`, `src/crypto/enc/decrypt.rs`
 Code: `src/config/metadata_trust.rs`, `src/config/metadata_signature_shape.rs`, `src/crypto/verify.rs`, `src/config/descriptors.rs`, `src/config/descriptors/aggregate.rs`
 
 The descriptor imports read a document that the caller already holds.
-`Metadata::parse`, `IdpMetadata::from_xml`, and `SpMetadata::from_xml` apply
+`Metadata::from_xml`, `IdpMetadata::from_xml`, and `SpMetadata::from_xml` apply
 no trust policy and no `validUntil` check.
 
 | Rule | Level | Section | Option |
@@ -223,7 +223,7 @@ signature shares are in
 Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/descriptors/aggregate.rs`
 
 `SpMetadata`, `IdpMetadata`, and the descriptor imports built on them read
-only the role that the peer acts in. `Metadata::parse` has no role and reads
+only the role that the peer acts in. `Metadata::from_xml` has no role and reads
 every SSO role descriptor, whatever its namespace or
 `protocolSupportEnumeration`. `MetadataAggregate` applies the same trust
 policy and role selection as the single-entity import.

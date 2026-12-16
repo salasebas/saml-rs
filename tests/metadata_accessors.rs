@@ -36,7 +36,7 @@ fn aggregate_import_counts_only_members_of_metadata_groups(
         </EntitiesDescriptor>"#
     );
     assert_eq!(
-        Metadata::parse(&xml)?.entity_id(),
+        Metadata::from_xml(&xml)?.entity_id(),
         Some("urn:example:member")
     );
     Ok(())
@@ -49,7 +49,7 @@ fn foreign_names_do_not_supply_a_missing_aggregate_member() {
       <EntitiesDescriptor><md:EntityDescriptor entityID="urn:catalog:nested"/></EntitiesDescriptor>
     </md:EntitiesDescriptor>"#;
     assert!(
-        matches!(Metadata::parse(xml), Err(SamlError::MissingMetadata(name)) if name == "EntityDescriptor")
+        matches!(Metadata::from_xml(xml), Err(SamlError::MissingMetadata(name)) if name == "EntityDescriptor")
     );
 }
 
@@ -71,7 +71,7 @@ fn descriptors_read_entity_id_with_xml_schema_whitespace_collapsed(
     assert_eq!(sp.metadata_xml(), xml);
 
     let uncollapsed = " \thttps://peer.example.com/hosted\t  identity\r\n ";
-    assert_eq!(Metadata::parse(&xml)?.entity_id(), Some(uncollapsed));
+    assert_eq!(Metadata::from_xml(&xml)?.entity_id(), Some(uncollapsed));
     assert!(matches!(
         IdpDescriptor::from_metadata_xml(
             EntityId::try_new(uncollapsed)?,

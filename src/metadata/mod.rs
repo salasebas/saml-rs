@@ -168,18 +168,18 @@ impl Metadata {
     /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
     /// when distinct multi-certificate groups across the selected roles hold
     /// more than 32 certificates in total.
-    pub fn parse(xml: &str) -> Result<Self, SamlError> {
-        Self::parse_with_policy(xml, &crate::XmlPolicy::default())
+    pub fn from_xml(xml: &str) -> Result<Self, SamlError> {
+        Self::from_xml_with_policy(xml, &crate::XmlPolicy::default())
     }
 
-    /// Parse metadata as [`Self::parse`] does, with the XML limits and
+    /// Parse metadata as [`Self::from_xml`] does, with the XML limits and
     /// optional schema validator of `policy`.
     ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when XML parsing, parser resource limits, schema
     /// validation, extraction, or the single-`EntityDescriptor` check fails.
-    pub fn parse_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
+    pub fn from_xml_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
         ParsedMetadata::parse(xml, SsoDescriptorRole::Any, policy)?
             .into_metadata()
             .map(|(metadata, _)| metadata)
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn rejects_multiple_entity_descriptors() {
         assert!(matches!(
-            Metadata::parse(MULTIPLE),
+            Metadata::from_xml(MULTIPLE),
             Err(SamlError::Xml { message, .. }) if message == "metadata has more than one EntityDescriptor"
         ));
     }
@@ -414,7 +414,7 @@ mod tests {
             format!("<Extra/>{entity}"),
         ] {
             assert!(
-                matches!(Metadata::parse(&xml), Err(SamlError::Xml { .. })),
+                matches!(Metadata::from_xml(&xml), Err(SamlError::Xml { .. })),
                 "{xml}"
             );
             assert!(
@@ -426,9 +426,9 @@ mod tests {
                 "{xml}"
             );
         }
-        assert!(Metadata::parse("<Other/>").is_ok());
+        assert!(Metadata::from_xml("<Other/>").is_ok());
         assert!(matches!(
-            Metadata::parse("<Other/>tail"),
+            Metadata::from_xml("<Other/>tail"),
             Err(SamlError::Xml { .. })
         ));
     }
@@ -551,7 +551,7 @@ mod tests {
     <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/slo/redirect"/>
   </SPSSODescriptor>
 </EntityDescriptor>"#;
-        let metadata = Metadata::parse(xml)?;
+        let metadata = Metadata::from_xml(xml)?;
         assert_eq!(
             metadata.single_logout_location(Binding::Post).as_deref(),
             Some("https://sp.example.com/slo/a")
@@ -638,7 +638,7 @@ mod tests {
             vec![Binding::Redirect, Binding::Post]
         );
 
-        let any_role = Metadata::parse(xml)?;
+        let any_role = Metadata::from_xml(xml)?;
         assert_eq!(
             any_role.single_logout_service_locations(Binding::Post, EndpointDirection::Request),
             vec![
@@ -975,7 +975,7 @@ mod tests {
             vec!["https://sp.example.com/mnid".to_string()]
         );
         assert_eq!(
-            Metadata::parse(&sp_xml)?
+            Metadata::from_xml(&sp_xml)?
                 .single_logout_service_locations(Binding::Post, EndpointDirection::Request),
             vec!["https://sp.example.com/slo".to_string()]
         );

@@ -329,7 +329,7 @@ fn imported_descriptions_use_entity_scope_and_resolved_namespaces() -> TestResul
     );
     assert_eq!(metadata.as_metadata().metadata_xml(), xml);
     assert_eq!(
-        Metadata::parse(xml)?.contacts()?,
+        Metadata::from_xml(xml)?.contacts()?,
         metadata.as_metadata().contacts()?
     );
     Ok(())

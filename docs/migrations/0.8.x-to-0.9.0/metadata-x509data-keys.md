@@ -19,7 +19,7 @@ for verifying the peer's signatures and for encrypting to it.
 With a crypto provider, metadata import refuses a `ds:X509Data` of several
 certificates that does not identify one key. `IdpDescriptor::from_metadata_xml`,
 `SpDescriptor::from_metadata_xml`, `MetadataAggregate::idp_descriptor`,
-`MetadataAggregate::sp_descriptor`, `Metadata::parse`, `IdpMetadata::from_xml`,
+`MetadataAggregate::sp_descriptor`, `Metadata::from_xml`, `IdpMetadata::from_xml`,
 and `SpMetadata::from_xml` return:
 
 - `SamlError::Invalid` when the certificates do not identify one key. That

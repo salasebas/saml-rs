@@ -352,7 +352,7 @@ fn a_null_value_with_content_fails_the_read_but_not_the_import() -> TestResult {
     let xml = sp_document(&extensions(&format!(
         r#"<saml:Attribute Name="{ENTITY_CATEGORY}"><saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">{RESEARCH_AND_SCHOLARSHIP}</saml:AttributeValue></saml:Attribute>"#
     )));
-    let metadata = Metadata::parse(&xml)?;
+    let metadata = Metadata::from_xml(&xml)?;
     assert!(
         matches!(
             metadata.entity_attributes(),
@@ -369,7 +369,7 @@ fn an_attribute_without_name_fails_the_read_but_not_the_import() -> TestResult {
     let xml = sp_document(&extensions(
         "<saml:Attribute><saml:AttributeValue>x</saml:AttributeValue></saml:Attribute>",
     ));
-    let metadata = Metadata::parse(&xml)?;
+    let metadata = Metadata::from_xml(&xml)?;
     assert!(matches!(
         metadata.entity_attributes(),
         Err(SamlError::Invalid(_))
@@ -402,7 +402,7 @@ fn generated_metadata_publishes_entity_attributes_first() -> TestResult {
     let after_root = &xml[xml.find('>').ok_or("no root start tag")? + 1..];
     assert!(after_root.starts_with(extensions), "{xml}");
     assert_eq!(
-        Metadata::parse(&xml)?.entity_attributes()?.as_slice(),
+        Metadata::from_xml(&xml)?.entity_attributes()?.as_slice(),
         published.as_slice()
     );
     Ok(())
@@ -568,7 +568,7 @@ fn generation_writes_a_repeated_requirement_and_the_name_in_another_format_as_gi
     let xml = generate_sp_metadata(&input)?;
 
     assert_eq!(
-        Metadata::parse(&xml)?.entity_attributes()?.as_slice(),
+        Metadata::from_xml(&xml)?.entity_attributes()?.as_slice(),
         published.as_slice()
     );
     Ok(())

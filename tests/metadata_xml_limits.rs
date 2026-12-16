@@ -29,7 +29,7 @@ fn policy_with_max_bytes(max_bytes: usize) -> XmlPolicy {
 
 fn default_constructors(xml: &str) -> [(&'static str, Result<(), SamlError>); 3] {
     [
-        ("Metadata::parse", Metadata::parse(xml).map(drop)),
+        ("Metadata::from_xml", Metadata::from_xml(xml).map(drop)),
         (
             "IdpMetadata::from_xml",
             IdpMetadata::from_xml(xml).map(drop),
@@ -44,8 +44,8 @@ fn policy_constructors(
 ) -> [(&'static str, Result<(), SamlError>); 3] {
     [
         (
-            "Metadata::parse_with_policy",
-            Metadata::parse_with_policy(xml, policy).map(drop),
+            "Metadata::from_xml_with_policy",
+            Metadata::from_xml_with_policy(xml, policy).map(drop),
         ),
         (
             "IdpMetadata::from_xml_with_policy",
