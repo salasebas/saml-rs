@@ -73,3 +73,43 @@ fn entity_descriptors_outside_metadata_groups_are_not_aggregate_members(
     }
     Ok(())
 }
+
+#[test]
+fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">
+        <EntityDescriptor entityID="same"><SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
+        <EntityDescriptor entityID=" same "><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
+        <EntityDescriptor entityID="same"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
+        <EntityDescriptor><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
+        <EntityDescriptor entityID="broken"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" WantAuthnRequestsSigned="bad"/></EntityDescriptor>
+        <EntityDescriptor entityID="old"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:1.1:protocol"/></EntityDescriptor>
+        <EntityDescriptor entityID="dual">
+            <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+        </EntityDescriptor>
+    </EntitiesDescriptor>"#;
+    let aggregate =
+        MetadataAggregate::from_xml(xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
+    let mut members = aggregate.idp_descriptors();
+    assert!(
+        matches!(members.next(), Some(Err(SamlError::DuplicateMetadataEntity {entity_id, ..})) if entity_id.as_str() == "same")
+    );
+    assert!(
+        matches!(members.next(), Some(Err(SamlError::MissingMetadata(name))) if name == "entityID")
+    );
+    assert!(
+        matches!(members.next(), Some(Err(SamlError::Invalid(message))) if message.contains("WantAuthnRequestsSigned"))
+    );
+    assert_eq!(
+        members
+            .next()
+            .ok_or("missing dual-role IdP")??
+            .entity_id()
+            .as_str(),
+        "dual"
+    );
+    assert!(members.next().is_none());
+    Ok(())
+}

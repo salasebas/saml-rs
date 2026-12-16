@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::constants::namespace;
-use crate::metadata::RootValidUntil;
+use crate::metadata::{RootValidUntil, SsoDescriptorRole};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 
@@ -142,6 +142,51 @@ impl MetadataAggregate {
         Ok(self)
     }
 
+    /// Iterate over SAML 2.0 IdPs in document order, once per entity ID.
+    ///
+    /// Each item uses [the named lookup](Self::idp_descriptor), including
+    /// its trust policy and validity bounds. Check the time before displaying
+    /// a peer. A local filter leaves named lookups unchanged.
+    ///
+    /// The iterator skips [excluded members](Self::excluded_entity_ids).
+    /// It yields an error for a missing or blank ID, a duplicate ID (even
+    /// across roles), or a failed descriptor import. Iteration can continue
+    /// after an error.
+    ///
+    /// ```
+    /// # use saml_rs::{MetadataAggregate, SamlError};
+    /// # fn list(aggregate: &MetadataAggregate, now: std::time::SystemTime) -> Result<(), SamlError> {
+    /// for idp in aggregate.idp_descriptors() {
+    ///     let idp = idp?;
+    ///     if idp.effective_valid_until()?.is_some_and(|end| now >= end) {
+    ///         continue;
+    ///     }
+    ///     if idp.registration_authority()? == Some("https://federation.example.org") {
+    ///         println!("{}", idp.entity_id().as_str());
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn idp_descriptors(&self) -> impl Iterator<Item = Result<IdpDescriptor, SamlError>> + '_ {
+        let mut duplicates = HashSet::new();
+        Members::new(&self.root).filter_map(move |member| {
+            if !SsoDescriptorRole::IdentityProvider.matches_any(member) {
+                return None;
+            }
+            let Some(raw) = member.attr("entityID") else {
+                return Some(Err(SamlError::MissingMetadata("entityID".into())));
+            };
+            let id = collapse_whitespace(raw);
+            match self.entities.get_key_value(&id) {
+                Some((_, EntityMatch::Excluded)) => return None,
+                Some((key, EntityMatch::Duplicate)) if !duplicates.insert(key) => return None,
+                _ => {}
+            }
+            Some(EntityId::try_new(id).and_then(|id| self.idp_descriptor(&id)))
+        })
+    }
+
     /// Import the named entity's SAML 2.0 identity provider roles.
     ///
     /// # Errors
@@ -215,43 +260,63 @@ fn index_members(
 ) -> (HashMap<String, EntityMatch>, Vec<String>) {
     let mut excluded = Vec::new();
     let mut entities = HashMap::new();
-    let mut path = Vec::new();
-    let mut groups = vec![root.children.iter().enumerate()];
-    while let Some(members) = groups.last_mut() {
-        let Some((index, member)) = members.next() else {
-            groups.pop();
-            path.pop();
-            continue;
-        };
-        if *member.namespace != *namespace::METADATA {
-            continue;
-        }
-        match member.local_name.as_str() {
-            "EntitiesDescriptor" => {
-                path.push(index);
-                groups.push(member.children.iter().enumerate());
+    let mut members = Members::new(root);
+    while let Some(member) = members.next() {
+        if let Some(entity_id) = member.attr("entityID") {
+            let id = collapse_whitespace(entity_id);
+            let failed_signature = failed.binary_search(&member.start).is_ok();
+            if failed_signature {
+                excluded.push(id.clone());
             }
-            "EntityDescriptor" => {
-                if let Some(entity_id) = member.attr("entityID") {
-                    let id = collapse_whitespace(entity_id);
-                    let failed_signature = failed.binary_search(&member.start).is_ok();
+            entities
+                .entry(id)
+                .and_modify(|entry| *entry = EntityMatch::Duplicate)
+                .or_insert_with(|| {
                     if failed_signature {
-                        excluded.push(id.clone());
+                        EntityMatch::Excluded
+                    } else {
+                        EntityMatch::Unique(members.path.clone())
                     }
-                    entities
-                        .entry(id)
-                        .and_modify(|entry| *entry = EntityMatch::Duplicate)
-                        .or_insert_with(|| {
-                            if failed_signature {
-                                EntityMatch::Excluded
-                            } else {
-                                EntityMatch::Unique([path.as_slice(), &[index]].concat())
-                            }
-                        });
-                }
-            }
-            _ => {}
+                });
         }
     }
     (entities, excluded)
+}
+
+struct Members<'a> {
+    groups: Vec<std::iter::Enumerate<std::slice::Iter<'a, SamlElement>>>,
+    path: Vec<usize>,
+}
+
+impl<'a> Members<'a> {
+    fn new(root: &'a SamlElement) -> Self {
+        Self {
+            groups: vec![root.children.iter().enumerate()],
+            path: Vec::new(),
+        }
+    }
+}
+
+impl<'a> Iterator for Members<'a> {
+    type Item = &'a SamlElement;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(children) = self.groups.last_mut() {
+            let Some((index, member)) = children.next() else {
+                self.groups.pop();
+                continue;
+            };
+            if *member.namespace != *namespace::METADATA {
+                continue;
+            }
+            self.path.truncate(self.groups.len() - 1);
+            self.path.push(index);
+            match member.local_name.as_str() {
+                "EntitiesDescriptor" => self.groups.push(member.children.iter().enumerate()),
+                "EntityDescriptor" => return Some(member),
+                _ => {}
+            }
+        }
+        None
+    }
 }

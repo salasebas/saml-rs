@@ -30,6 +30,19 @@ pub(super) struct SigningFlags {
 }
 
 impl SsoDescriptorRole {
+    pub(crate) fn matches_any(self, entity: &SamlElement) -> bool {
+        entity.children.iter().any(|child| self.matches(child))
+    }
+
+    fn matches(self, descriptor: &SamlElement) -> bool {
+        let name = match self {
+            Self::IdentityProvider => "IDPSSODescriptor",
+            Self::ServiceProvider => "SPSSODescriptor",
+            Self::Any => return descriptor.local_name.contains("SSODescriptor"),
+        };
+        descriptor.is(namespace::METADATA, name) && lists_saml2(descriptor)
+    }
+
     pub(super) fn descriptors(
         self,
         xml: &str,
@@ -77,7 +90,7 @@ impl SsoDescriptorRole {
         let mut namespaced_descriptors = Vec::new();
         let mut signing_flags = SigningFlags::default();
         for descriptor in &namespaced.children {
-            if descriptor.is(namespace::METADATA, local_name) && lists_saml2(descriptor) {
+            if self.matches(descriptor) {
                 match self {
                     Self::ServiceProvider => {
                         signing_flags.authn_requests_signed |=

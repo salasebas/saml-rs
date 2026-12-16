@@ -22,6 +22,29 @@ fn signed_federation_import_selects_named_idp_and_sp() -> Result<(), Box<dyn std
     )?;
     let idp = aggregate.idp_descriptor(&EntityId::try_new(IDP)?)?;
     let sp = aggregate.sp_descriptor(&EntityId::try_new(SP)?)?;
+    let mut visible = Vec::new();
+    for candidate in aggregate.idp_descriptors() {
+        let candidate = candidate?;
+        if candidate
+            .entity_attributes()?
+            .assurance_certifications()
+            .contains(&"https://refeds.org/sirtfi")
+        {
+            visible.push((
+                candidate.entity_id().clone(),
+                candidate.effective_valid_until()?,
+                candidate.signed_metadata_xml().map(str::to_owned),
+            ));
+        }
+    }
+    assert_eq!(
+        visible,
+        [(
+            EntityId::try_new(IDP)?,
+            Some(UNIX_EPOCH + Duration::from_secs(IDP_GROUP_EXPIRY)),
+            Some(xml.trim().to_owned())
+        )]
+    );
     drop(aggregate);
 
     assert_eq!(idp.entity_id().as_str(), IDP);
@@ -243,6 +266,7 @@ fn federation_checks_signed_members_without_losing_unsigned_peers(
         Err(SamlError::MetadataEntityNotFound { .. })
     ));
     assert_eq!(filtered.excluded_entity_ids(), [IDP]);
+    assert!(filtered.idp_descriptors().next().is_none());
     filtered.sp_descriptor(&sp_id)?;
 
     let unnamed = sign_root_metadata(&group.replace(&format!(r#" entityID="{IDP}""#), ""))?;
