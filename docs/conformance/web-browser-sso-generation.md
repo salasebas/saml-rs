@@ -233,6 +233,12 @@ therefore shows a local error page for an unsigned or stale `AuthnRequest`.
 [Identifiers](identifiers.md#identity-provider-sessionindex-of-a-login-response)
 keeps the rule that writes the assertion `ID` as the `SessionIndex`.
 
+Core §1.3.3 recommends against relying on precision finer than milliseconds.
+Microsoft IdentityModel 8.25.0 accepts at most seven fractional digits in
+assertion `IssueInstant` ([`Saml2Serializer.cs`](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.25.0/src/Microsoft.IdentityModel.Tokens.Saml/Saml2/Saml2Serializer.cs#L223),
+[`Saml2Constants.cs`](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.25.0/src/Microsoft.IdentityModel.Tokens.Saml/Saml2/Saml2Constants.cs#L19-L40)).
+It reads [session deadlines](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.25.0/src/Microsoft.IdentityModel.Tokens.Saml/Saml2/Saml2Serializer.cs#L713-L716) with `XmlConvert`, which accepts nine digits.
+
 <a id="endpoint-selection"></a>
 
 #### Assertion consumer service
@@ -426,12 +432,15 @@ the policy that returns a received `RelayState` over 80 bytes unchanged, and
 [HTTP-Artifact response](web-browser-sso-artifact.md#library-policies) the
 `Destination` of a stored `Response`.
 
+<a id="idp-time-precision"></a>
+
 ### Identity provider: `SsoAssertion`
 
-Code: `src/config/builders.rs`, `src/idp.rs`, `src/model/authn_context.rs`, `src/model/subject.rs`
+Code: `src/config/builders.rs`, `src/entity.rs`, `src/idp.rs`, `src/model/authn_context.rs`, `src/model/subject.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Omit trailing fractional zeros from the issue time and expiration for fractional lifetimes and from session deadlines | Readers with digit limits can accept exact times without rounding away short windows or extending deadlines. | Core §1.3.3 | `IdpConfigBuilder::issuance_lifetime`, `SsoAssertion::session_not_on_or_after` |
 | Reject a supplied session deadline outside years 1 through 9999 | This is the date range supported by the session time parser. | Core §1.3.3 | `SsoAssertion::session_not_on_or_after` |
 | Reject an authentication time more than 180 seconds later than the response `IssueInstant`, both counted in whole seconds | Another clock often records the authentication. 180 seconds is the smallest skew E92 calls reasonable, so a receiver that allows it accepts every written time. A later time makes an old session look fresh. | Core §2.7.2, E92 | `SsoAssertion::new` |
 | Reject an `AuthnInstant` before year 1 | The formatter writes a four-digit non-negative year. | Core §1.3.3 | `SsoAssertion::new` |

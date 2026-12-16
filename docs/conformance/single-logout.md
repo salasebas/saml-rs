@@ -210,7 +210,7 @@ Code: `src/api/slo.rs`, `src/entity.rs`, `src/logout/creation.rs`, `src/model/su
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Set `NotOnOrAfter` from the issuance lifetime and the same `IssueInstant` | Mandatory | Core §3.7.3.2 | Always |
+| Set `NotOnOrAfter` from the [issuance lifetime](web-browser-sso-generation.md#idp-time-precision) and the same `IssueInstant` | Mandatory | Core §3.7.3.2 | Always |
 | After choosing the `Format` and before encrypting and signing, reject a value or qualifier with only XML whitespace, a persistent or transient value over 256 characters, an `entity` value that is not an absolute URI reference of at most 1024 characters, and an `entity` `NameID` with a qualifier | Mandatory | Core §1.3.1, §1.3.2, §8.3.6, §8.3.7, §8.3.8 | Always |
 | Omit every `SessionIndex` to end all applicable sessions of the principal | Optional | Profiles §4.4.4.1, E38 | Always |
 

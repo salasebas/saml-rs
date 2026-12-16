@@ -264,16 +264,17 @@ pub(crate) fn format_idp_issuance_instant(
     t: time::OffsetDateTime,
     preserve_subseconds: bool,
 ) -> String {
-    if preserve_subseconds {
+    if preserve_subseconds && t.nanosecond() != 0 {
+        let fraction = format!("{:09}", t.nanosecond());
         format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}Z",
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{}Z",
             t.year(),
             u8::from(t.month()),
             t.day(),
             t.hour(),
             t.minute(),
             t.second(),
-            t.nanosecond(),
+            fraction.trim_end_matches('0'),
         )
     } else {
         format_saml_utc_date_time(t)
@@ -296,7 +297,20 @@ pub(crate) fn format_saml_utc_date_time(t: time::OffsetDateTime) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_saml_utc_date_time;
+    use super::{format_saml_utc_date_time, idp_issuance_window};
+
+    #[test]
+    fn fractional_issuance_omits_padding_without_rounding() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(123);
+        let window = idp_issuance_window(now, time::Duration::milliseconds(877))?;
+        assert_eq!(window.issue_instant, "1970-01-01T00:00:00.123Z");
+        assert_eq!(window.expiration, "1970-01-01T00:00:01Z");
+
+        let shortest = idp_issuance_window(now, time::Duration::nanoseconds(1))?;
+        assert_eq!(shortest.expiration, "1970-01-01T00:00:00.123000001Z");
+        Ok(())
+    }
 
     #[test]
     fn outbound_saml_instants_do_not_generate_leap_seconds(
