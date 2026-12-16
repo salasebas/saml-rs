@@ -385,6 +385,7 @@ Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `
 | Refuse at import a `ds:X509Data` of several certificates in which no public key, or more than one, is that key | An entity certificate and its issuer, or a certificate outside the chain, cannot then be told apart, and trusting both would let the issuer sign for the peer or read what is encrypted to it. | XML Signature §4.4.4, Metadata IOP §2.5.1 | Always |
 | Refuse at import a `ds:X509Data` of several certificates when one of them does not load | The certificate that does not load can be the entity certificate, and without it the issuer would become the key. | XML Signature §4.4.4 | Always |
 | Refuse at import a `ds:X509Data` of more than 8 certificates | Finding the key can require checking every pair of certificates. The limit bounds that work. | — | Always |
+| With a crypto provider, refuse more than 32 certificates in distinct multi-certificate `ds:X509Data` groups across the selected roles per import or aggregate lookup | The total bounds pairwise issuer checks even when a peer publishes many groups. Import reuses the selected key for identical certificate texts in the same order. Single-certificate groups need no issuer checks. | Metadata §2.4.1.1, E68 | Always |
 | Read a key from each `ds:X509Data` of a `ds:KeyInfo`, even when they hold different keys | A peer that adds a rollover key in a second `ds:X509Data` keeps working, as with OpenSAML and PySAML2. | XML Signature §4.4 | Always |
 
 OpenSAML

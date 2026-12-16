@@ -21,6 +21,7 @@ Properties of the crate. HTTP-POST SSO requires caller-owned replay storage. The
 - Local digest and reference coverage is required.
 - Explicit XML HMAC truncation requires at least 160 bits, with higher minimums of 192 bits for HMAC-SHA384 and 256 bits for HMAC-SHA512.
 - When metadata contains a certificate chain in one `X509Data`, the importer selects the end-entity key. The signature verifier uses the pinned key without a public CA lookup or a certificate expiry check. Signature, digest, reference, duplicate-ID, and wrapping checks stay on.
+- With a crypto provider, each metadata import or aggregate lookup allows up to 8 certificates per `X509Data` and 32 across distinct multi-certificate groups in the selected roles. Identical certificate texts in the same order count once.
 - The verifier processes up to 16 signatures per message and 64 elements per `SignedInfo`. It also [limits the combined work of canonicalization](conformance/xml-security-algorithms.md#reference-and-coverage-processing).
 - RSA-v1.5 key-transport decryption is refused before any key is decrypted unless `XmlEncryptionPolicy::rsa15_key_transport` is `Rsa15KeyTransportPolicy::AllowDecryption`.
 - An `EncryptedData` or `EncryptedKey` that names its ciphertext with a `CipherReference` is refused before any key is decrypted.

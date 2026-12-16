@@ -71,7 +71,10 @@ impl SpMetadata {
     /// do not identify one key, [`SamlError::Crypto`] when one of several
     /// certificates there does not load, and [`SamlError::LimitExceeded`]
     /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
-    /// when it holds more than 8 certificates.
+    /// when it holds more than 8 certificates, or with
+    /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
+    /// when distinct multi-certificate groups across the selected roles hold
+    /// more than 32 certificates in total.
     pub fn from_xml(xml: &str) -> Result<Self, SamlError> {
         Self::from_xml_with_policy(xml, &crate::XmlPolicy::default())
     }

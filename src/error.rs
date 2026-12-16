@@ -263,6 +263,10 @@ pub enum ResourceLimit {
     /// Certificates in one `ds:X509Data` of a metadata `KeyDescriptor`. The
     /// maximum is 8.
     X509DataCertificates,
+    /// Certificates in distinct multi-certificate `ds:X509Data` groups across
+    /// the selected roles. The maximum is 32 per import or aggregate lookup.
+    /// Groups with identical certificate text in the same order count once.
+    X509ChainCertificates,
 }
 
 impl fmt::Display for ResourceLimit {
@@ -290,6 +294,9 @@ impl fmt::Display for ResourceLimit {
             Self::DecryptionWork => f.write_str("decryption work units"),
             Self::RelayStateBytes => f.write_str("received RelayState bytes"),
             Self::X509DataCertificates => f.write_str("certificates per metadata X509Data"),
+            Self::X509ChainCertificates => {
+                f.write_str("certificates in distinct metadata chains per import")
+            }
         }
     }
 }

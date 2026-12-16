@@ -1,6 +1,6 @@
 use crate::constants::{namespace, CertUse};
 #[cfg(crypto)]
-use crate::crypto::keys::x509_data_key_certificate;
+use crate::crypto::keys::CertificateChains;
 use crate::error::SamlError;
 use crate::xml::protocol_element::SamlElement;
 
@@ -17,6 +17,8 @@ pub(super) struct KeyCertificates {
 impl KeyCertificates {
     pub(super) fn from_descriptors(descriptors: &[SamlElement]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
+        #[cfg(crypto)]
+        let mut chains = CertificateChains::default();
         for role in descriptors {
             #[cfg(crypto)]
             let mut role_encryption_keys = Vec::new();
@@ -35,7 +37,7 @@ impl KeyCertificates {
                         continue;
                     }
                     #[cfg(crypto)]
-                    let key = x509_data_key_certificate(&x509_certificates)?;
+                    let key = chains.select(&x509_certificates)?;
                     for use_ in uses {
                         let all = x509_certificates.iter().map(ToString::to_string);
                         match use_ {
