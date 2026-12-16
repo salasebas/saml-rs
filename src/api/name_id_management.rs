@@ -62,12 +62,15 @@ impl IdentityProvider {
     /// value or a new value is longer than 256 characters, when an `entity`
     /// value or new value is not an absolute URI reference of at most 1024
     /// characters with collapsed whitespace, when an `entity` `name_id` has a
-    /// qualifier, or
-    /// when the NameID format is not an absolute URI reference. With
-    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`], returns
-    /// [`SamlError::MissingMetadata`] when the service provider role that
-    /// publishes the receiving `ManageNameIDService` has no encryption
-    /// certificate.
+    /// qualifier, or when the NameID format is not an absolute URI reference.
+    ///
+    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`] requires a crypto
+    /// provider even when the channel allows an unsigned request. Without
+    /// one, encryption returns [`SamlError::Unsupported`]. With a provider,
+    /// encryption returns [`SamlError::MissingMetadata`] if the service provider
+    /// role that publishes the receiving `ManageNameIDService` has no encryption
+    /// certificate. If none of its keys works, encryption returns the first
+    /// key's [`SamlError::Crypto`] error.
     ///
     /// # Examples
     ///

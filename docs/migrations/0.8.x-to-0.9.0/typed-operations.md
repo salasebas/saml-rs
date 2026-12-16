@@ -125,8 +125,10 @@ fn run(sp: ServiceProvider, idp: IdpDescriptor, name_id: NameId) -> Result<(), s
 If you use 0.8, keep the fourth argument of `start_name_id_management` and
 the explicit `SoapChannel` that follows it. The signature is unchanged.
 
-If you used a development revision that accepted `StartNameIdManagement`
-over SOAP, that call no longer compiles. In
+<details>
+<summary>Upgrading from a development revision that accepted StartNameIdManagement over SOAP</summary>
+
+Passing HTTP-Redirect options to SOAP no longer compiles. In
 `idp.start_name_id_management(sp, current, change, options, channel)?`,
 replace `options` with the corresponding `IdentifierEncryptionPolicy` variant.
 The table uses `use IdentifierEncryptionPolicy::{EncryptIdentifiers, PlaintextIdentifiers};`.
@@ -156,9 +158,9 @@ Before (development revision):
         options = options.relay_state(value);
     }
     if let Some(channel) = soap {
-        let started = idp.start_name_id_management(sp, current, change, options, channel)?;
+        let _started = idp.start_name_id_management(sp, current, change, options, channel)?;
     } else {
-        let started = idp.start_name_id_management_redirect(sp, current, change, options)?;
+        let _started = idp.start_name_id_management_redirect(sp, current, change, options)?;
     }
 ```
 
@@ -178,7 +180,7 @@ fn start(
                 "the SOAP binding does not carry RelayState".into(),
             ));
         }
-        let started = idp.start_name_id_management(sp, current, change, policy, channel)?;
+        let _started = idp.start_name_id_management(sp, current, change, policy, channel)?;
     } else {
         let mut options = StartNameIdManagement::new()
             .identifier_encryption(policy)
@@ -186,11 +188,13 @@ fn start(
         if let Some(value) = state {
             options = options.relay_state(value);
         }
-        let started = idp.start_name_id_management_redirect(sp, current, change, options)?;
+        let _started = idp.start_name_id_management_redirect(sp, current, change, options)?;
     }
     Ok(())
 }
 ```
+
+</details>
 
 See [Match `NameIdManagementReceipt`](#match-nameidmanagementreceipt) for
 the return type of `receive_name_id_management`.

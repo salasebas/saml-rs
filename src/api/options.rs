@@ -605,8 +605,8 @@ impl StartNameIdManagement {
     /// encryption key those algorithms can use in the peer role that
     /// publishes the receiving `ManageNameIDService`. Keys of the peer's other
     /// roles are not used. A key that does not load or that the crypto
-    /// provider refuses, such as an EC key, is skipped. Over HTTP-Redirect
-    /// that happens before the request is signed. With a crypto provider, a
+    /// provider refuses, such as an EC key, is skipped. Encryption happens
+    /// before the request is signed. With a crypto provider, a
     /// receiving role without an encryption certificate returns
     /// [`crate::SamlError::MissingMetadata`], and one without a usable key
     /// returns [`crate::SamlError::Crypto`] with the first key's error. Without one, encryption returns

@@ -55,8 +55,11 @@ supports asynchronous logout.
 
 To keep the 0.8 refusal, call `require_https()` on the options. The call then
 returns `SamlError::ProtocolProfile` when no endpoint for the binding is
-`https`, or `SamlError::Invalid` when the first endpoint is not a URL. Over
-SOAP, `require_https()` has no effect.
+`https`, or `SamlError::Invalid` when the first endpoint is not a URL.
+
+For SOAP logout, `require_https()` has no effect. SOAP name identifier
+management [takes the encryption policy directly](typed-operations.md#pass-the-encryption-policy-directly-over-soap).
+Enforce HTTPS in your SOAP client for both exchanges.
 
 ```rust
 use saml_rs::{IdpDescriptor, LogoutSubject, ServiceProvider, StartSlo};
