@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../e2e"
+
+command -v xmlsec1
+./prepare "$@"
+cargo build --locked -p axum-idp
+uv venv --allow-existing --python 3.14.10 .venv-migration
+uv pip sync --python .venv-migration/bin/python ../axum-idp/migration/requirements.txt
+migration_db=$(mktemp)
+trap 'rm -f "$migration_db"' EXIT
+MIGRATION_DB="$migration_db" node_modules/.bin/playwright test --config migration.config.ts

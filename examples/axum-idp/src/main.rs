@@ -20,7 +20,11 @@ use saml_rs::{
 
 const MAX_AGE: Duration = Duration::from_secs(300);
 
+const MIGRATION_IDP: &str = "http://127.0.0.1:35101/metadata";
+const MIGRATION_SP: &str = "http://127.0.0.1:35100/metadata";
+
 struct Demo {
+    migration: bool,
     idp: IdentityProvider,
     sp: SpDescriptor,
     replay: InMemoryReplayCache,
@@ -38,15 +42,25 @@ type Page = Result<Html<String>, StatusCode>;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let migration = std::env::args().nth(1).as_deref() == Some("--migration");
+    let (sp_id, idp_id, port) = if migration {
+        (MIGRATION_SP, MIGRATION_IDP, 35101)
+    } else {
+        (
+            "http://127.0.0.1:3100/metadata",
+            "http://127.0.0.1:3101/metadata",
+            3101,
+        )
+    };
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let sp = SpDescriptor::from_metadata_xml(
-        EntityId::try_new("http://127.0.0.1:3100/metadata")?,
+        EntityId::try_new(sp_id)?,
         &xml,
         MetadataTrustPolicy::Unverified,
     )?;
-    let idp = IdentityProvider::builder("http://127.0.0.1:3101/metadata")
-        .sso_redirect("http://127.0.0.1:3101/sso")
+    let idp = IdentityProvider::builder(idp_id)
+        .sso_redirect(format!("http://127.0.0.1:{port}/sso"))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
@@ -65,11 +79,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(Arc::new(Mutex::new(Demo {
             idp,
             sp,
+            migration,
             replay: InMemoryReplayCache::new(),
             pending: None,
         })));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3101").await?;
-    println!("IdP ready. Start the SP and visit http://127.0.0.1:3100/login");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    println!(
+        "IdP ready. Start the SP and visit http://127.0.0.1:{}/login",
+        port - 1
+    );
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -77,6 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let mut demo = app.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let Demo {
+        migration,
         idp,
         sp,
         replay,
@@ -93,6 +112,15 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let token = format!("{:032x}", u128::from_be_bytes(bytes));
+    let choices = if *migration {
+        r#"<button name="choice" value="keep">Keep Alice</button>
+<button name="choice" value="rekey">Change Alice's identifier</button>
+<button name="choice" value="restrict">Remove Alice's reports group</button>"#
+    } else {
+        r#"<button name="choice" value="alice">Use alice@example.com</button>
+<button name="choice" value="bob">Use bob@example.com</button>
+<button name="choice" value="carol">Use carol@example.com</button>"#
+    };
     let page = format!(
         r#"<!doctype html>
 <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -102,9 +130,7 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
 <p>This local demo shares the test account's NameID and mail attribute.</p>
 <form action="/decision" method="post">
 <input type="hidden" name="token" value="{token}">
-<button name="choice" value="alice">Use alice@example.com</button>
-<button name="choice" value="bob">Use bob@example.com</button>
-<button name="choice" value="carol">Use carol@example.com</button>
+{choices}
 <button name="choice" value="decline">Decline</button>
 </form>
 </main></html>"#
@@ -128,9 +154,12 @@ async fn decide(
         .filter(|p| p.started.elapsed() < MAX_AGE)
         .ok_or(StatusCode::BAD_REQUEST)?;
     let outcome = match form.get("choice").map(String::as_str) {
-        Some("alice") => account("alice@example.com", "alice@example.com"),
-        Some("bob") => account("bob@example.com", "bob@example.com"),
-        Some("carol") => account("carol@example.com", "carol.work@example.com"),
+        Some(choice @ ("keep" | "rekey" | "restrict")) if demo.migration => {
+            migrated_account(choice)
+        }
+        Some("alice") if !demo.migration => account("alice@example.com", "alice@example.com"),
+        Some("bob") if !demo.migration => account("bob@example.com", "bob@example.com"),
+        Some("carol") if !demo.migration => account("carol@example.com", "carol.work@example.com"),
         Some("decline") => SsoOutcome::Failure(
             Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
         ),
@@ -165,5 +194,29 @@ fn account(name_id: &str, email: &str) -> SsoOutcome {
         "mail",
         [AttributeValue::new(email)],
     )]))
+    .into()
+}
+
+fn migrated_account(choice: &str) -> SsoOutcome {
+    let subject = if choice == "rekey" {
+        "cf50e449adb247ff88ca153c54d58871"
+    } else {
+        "b527e1347f2a4c349f17d9b189a541b8"
+    };
+    let mut groups = vec![AttributeValue::new("staff")];
+    if choice != "restrict" {
+        groups.push(AttributeValue::new("reports"));
+    }
+    SsoAssertion::new(
+        NameId::new(subject)
+            .with_format(NameIdFormat::Persistent)
+            .with_name_qualifier(MIGRATION_IDP)
+            .with_sp_name_qualifier(MIGRATION_SP),
+        SystemTime::now(),
+    )
+    .attributes(Attributes::new([
+        Attribute::new("mail", [AttributeValue::new("alice@example.com")]),
+        Attribute::new("groups", groups),
+    ]))
     .into()
 }
