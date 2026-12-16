@@ -232,10 +232,64 @@ impl IdentityProvider {
         let binding = SsoRequestBinding::try_from(input.binding())?;
         let peer_sp = Peer::from_sp(sp, validation.now())?;
         let (encoding, request) = input.into_http_request(self.engine().setting.xml_limits)?;
+        let decoded = self.engine().decode_login_request(encoding, &request)?;
+        self.validate_sso_request(sp, peer_sp, decoded, binding, relay_state, validation)
+    }
+
+    /// Receives an `AuthnRequest` at a login URL shared by several SPs.
+    ///
+    /// Look up the exact, unauthenticated issuer in local trusted metadata.
+    /// Never fetch a URL supplied by the request. The selected SP and request
+    /// pass the same checks as in [`Self::receive_sso`]. An unsigned request
+    /// can still pass when both parties allow it.
+    ///
+    /// Pass the returned descriptor and request to [`Self::respond_sso`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::SpResolution`] for a missing, ambiguous, invalid
+    /// or unknown issuer, [`SamlError::IssuerMismatch`] for a descriptor
+    /// naming another SP, or an error from [`Self::receive_sso`].
+    pub fn receive_sso_with_resolver<'sp>(
+        &self,
+        input: Inbound<AuthnRequest>,
+        validation: SamlValidationContext<'_>,
+        resolve_sp: impl FnOnce(&str) -> Option<&'sp SpDescriptor>,
+    ) -> Result<(&'sp SpDescriptor, Received<AuthnRequest>), SamlError> {
+        let relay_state = input.unverified_relay_state()?;
+        let binding = SsoRequestBinding::try_from(input.binding())?;
+        let engine = self.engine();
+        let (encoding, request) = input.into_http_request(engine.setting.xml_limits)?;
+        let decoded = engine.decode_login_request(encoding, &request)?;
+        let issuer =
+            crate::flow::issuer_for_sp_resolution(decoded.xml(), engine.setting.xml_limits)?;
+        let sp = resolve_sp(&issuer).ok_or(SamlError::SpResolution {
+            reason: crate::SpResolutionReason::UnknownEntityId,
+        })?;
+        if issuer != sp.entity_id().as_str() {
+            return Err(SamlError::issuer_mismatch(
+                sp.entity_id().as_str(),
+                Some(&issuer),
+            ));
+        }
+        let peer = Peer::from_sp(sp, validation.now())?;
+        let received =
+            self.validate_sso_request(sp, peer, decoded, binding, relay_state, validation)?;
+        Ok((sp, received))
+    }
+
+    fn validate_sso_request(
+        &self,
+        sp: &SpDescriptor,
+        peer_sp: Peer<'_>,
+        decoded: crate::flow::ReceivedMessage<'_>,
+        binding: SsoRequestBinding,
+        relay_state: Option<RelayState>,
+        validation: SamlValidationContext<'_>,
+    ) -> Result<Received<AuthnRequest>, SamlError> {
         let received = self.engine().parse_login_request_at(
             peer_sp,
-            encoding,
-            &request,
+            decoded,
             validation.now(),
             validation.clock_skew(),
         )?;

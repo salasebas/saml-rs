@@ -5,6 +5,26 @@ description: "Issue a browser SSO response. You already have a service-provider 
 
 Issue a browser SSO response. You already have a service-provider peer, an SSO URL, and a signing credential.
 
+## Share a login URL across service providers
+
+If several SPs use one URL, look up the issuer in a local map of trusted descriptors.
+The issuer is unauthenticated at lookup time. Never fetch metadata from that URL.
+
+```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor, SsoAssertion};
+# fn answer(idp: &IdentityProvider, trusted: &std::collections::HashMap<String, SpDescriptor>,
+# input: Inbound<AuthnRequest>, validation: SamlValidationContext<'_>, assertion: SsoAssertion) -> Result<(), SamlError> {
+let (sp, request) = idp.receive_sso_with_resolver(input, validation, |issuer| {
+    trusted.get(issuer)
+})?;
+let response = idp.respond_sso(sp, &request, assertion, RespondSso::post())?;
+# Ok(()) }
+```
+
+Keep the selected descriptor with the request across the login page.
+If both parties allow unsigned requests, check `request.authentication()` before relying on the request content.
+To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup closure as well.
+
 ## Calls
 
 1. Build `IdpConfig` and pass it to `IdentityProvider::new`.

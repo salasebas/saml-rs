@@ -12,7 +12,10 @@ use crate::model::{
 use crate::soap::SoapFaultCode;
 use std::fmt;
 
-/// Why an unsolicited HTTP-POST response could not be matched to a trusted IdP.
+/// Why an authentication request could not be matched to a trusted SP.
+pub use IdpResolutionReason as SpResolutionReason;
+
+/// Why issuer lookup could not select a trusted descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum IdpResolutionReason {
@@ -460,6 +463,13 @@ pub enum SamlError {
     IdpResolution {
         /// What prevented lookup of the identity provider.
         reason: IdpResolutionReason,
+    },
+    /// An authentication request could not be matched to a trusted SP.
+    #[error("could not resolve the service provider: {reason}")]
+    #[non_exhaustive]
+    SpResolution {
+        /// What prevented lookup of the service provider.
+        reason: SpResolutionReason,
     },
     /// A message `Destination` does not match the expected recipient URL or is
     /// missing where required, or an outbound response would go to an

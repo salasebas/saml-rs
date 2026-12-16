@@ -5,8 +5,9 @@ use crate::entity::{
 };
 use crate::error::SamlError;
 use crate::flow::{
-    ExpectedMessage, FlowOptions, FlowResultWithSignatureEvidence, HttpRequest,
-    MessageWithoutAssertion, Peer, SignatureCheck,
+    AssertionSignatureRequirement, ExpectedMessage, FlowOptions, FlowResultWithSignatureEvidence,
+    HttpRequest, MessageWithoutAssertion, Peer, ReceivedMessage, ResponseSignatureRequirement,
+    SignatureCheck, SignedMessageDestination,
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
@@ -552,18 +553,31 @@ impl Engine {
         ))
     }
 
+    pub(crate) fn decode_login_request<'a>(
+        &self,
+        binding: Binding,
+        request: &'a HttpRequest,
+    ) -> Result<ReceivedMessage<'a>, SamlError> {
+        ReceivedMessage::decode(
+            binding,
+            crate::constants::ParserType::SamlRequest,
+            request,
+            self.setting.redirect_inflate_max_bytes,
+            self.setting.xml_limits,
+        )
+    }
+
     pub(crate) fn parse_login_request_at(
         &self,
         sp: Peer<'_>,
-        binding: Binding,
-        request: &HttpRequest,
+        received: ReceivedMessage<'_>,
         now: SystemTime,
         clock_skew: ClockSkew,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
-        crate::flow::flow_with_authentication(
+        crate::flow::validate_received_message(
             &FlowOptions::for_message_without_assertion(
                 MessageWithoutAssertion {
-                    binding,
+                    binding: received.binding(),
                     message: ExpectedMessage::AuthnRequest,
                     signature_check: SignatureCheck::VerifyIfPresent,
                     now,
@@ -572,7 +586,11 @@ impl Engine {
                 &self.setting,
                 sp,
             ),
-            request,
+            received,
+            None,
+            AssertionSignatureRequirement::Compatible,
+            ResponseSignatureRequirement::Optional,
+            SignedMessageDestination::Required,
         )
     }
 }

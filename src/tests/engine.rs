@@ -239,8 +239,7 @@ impl IdpMessages for idp::Engine {
                 Ok(self
                     .parse_login_request_at(
                         sp,
-                        binding,
-                        request,
+                        self.decode_login_request(binding, request)?,
                         SystemTime::now(),
                         ClockSkew::strict(),
                     )?

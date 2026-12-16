@@ -26,6 +26,16 @@ gone.
 | A pattern that lists every field of a `SamlError` variant, or code that builds a variant such as `SamlError::IssuerMismatch { .. }` | Variants with fields are non-exhaustive | [End field patterns with `..`](#end-field-patterns-with-) |
 | `saml_rs::error::SignatureVerificationReason` and the other reason enums | Also exported at the crate root | [Import the reason enums](#import-the-reason-enums-from-the-crate-root) |
 
+## Handle SP lookup errors at a shared login URL
+
+If you adopt `IdentityProvider::receive_sso_with_resolver`, match the new
+`SamlError::SpResolution { reason, .. }` variant. Use `SpResolutionReason`
+to distinguish missing, ambiguous, invalid, and unknown issuers. A descriptor
+for another SP returns `SamlError::IssuerMismatch`.
+
+If you already know the SP, keep calling `IdentityProvider::receive_sso`.
+It never returns `SpResolution`.
+
 ## Handle IdP lookup errors for unsolicited HTTP-POST
 
 If you adopt `ServiceProvider::accept_unsolicited_sso_with_resolver`, match
