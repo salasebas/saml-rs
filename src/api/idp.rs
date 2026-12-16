@@ -7,8 +7,8 @@ use crate::flow::{MessageAuthentication, Peer};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::model::{
     later_request_version, repeats_name_id_policy, AuthnRequest, EndpointUrl, ReadAuthnRequest,
-    Received, Refusal, RefusedAuthnRequest, RelayState, ReplayKey, RequestAge,
-    RequestVersionMismatch, SamlValidationContext, SsoResponse,
+    Received, Refusal, RefusedAuthnRequest, RelayState, RequestAge, RequestVersionMismatch,
+    SamlValidationContext, SsoResponse,
 };
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
@@ -353,8 +353,7 @@ impl IdentityProvider {
             });
         }
         if authentication == MessageAuthentication::Authenticated {
-            validation
-                .check_and_store_message_replay(ReplayKey::AuthnRequest(authn.id().clone()))?;
+            validation.check_and_store_authn_request(&authn)?;
         }
         Ok(Received::new(
             authn,

@@ -78,7 +78,11 @@ Send `response` back through the browser to the service provider's assertion con
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
-For an HTTP-Redirect endpoint, pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew. The cache keeps authenticated request IDs through the full window, including requests dated up to five minutes ahead. Use `receive_sso` to supply a `SamlValidationContext`, `respond_sso` for SimpleSign, and `respond_sso_artifact` for HTTP-Artifact.
+For an HTTP-Redirect endpoint, pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew.
+
+Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
+
+Use `receive_sso` to supply a `SamlValidationContext`, `respond_sso` for SimpleSign, and `respond_sso_artifact` for HTTP-Artifact.
 
 If authentication fails, send an error status without an assertion. The following example uses `respond_sso` to set the delivery options.
 

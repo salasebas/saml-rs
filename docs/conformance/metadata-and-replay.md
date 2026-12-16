@@ -538,11 +538,12 @@ These rows cover the `ID` of an `AuthnRequest`, a `LogoutRequest`, a
 `LogoutResponse`, and an SSO `Response`. The name identifier management
 records link here for their messages.
 
-`ServiceProviderPeer::receive_login(max_age)` bounds the request age and
-requires a cache. It retains an authenticated request ID for `max_age`
-plus both clock tolerances and one microsecond. A request first seen at
-the earliest allowed instant can still arrive at the inclusive upper
-bound, when a cache entry ending exactly there would already have expired.
+`ServiceProviderPeer::receive_login(max_age)` stores an authenticated
+request ID until one microsecond after its `IssueInstant` plus `max_age`
+and the past tolerance. The extra microsecond covers the inclusive upper
+bound. Each delivery has the same deadline. The cache must implement
+`ReplayCache::check_and_store_live` to reject a write if the deadline
+passes during verification.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

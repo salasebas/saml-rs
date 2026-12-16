@@ -28,8 +28,8 @@ impl<'a> ServiceProviderPeer<'a> {
     /// Only accepted, signed requests enter the replay cache. Check
     /// [`Received::authentication`] before you rely on the request's contents.
     /// The request may be up to `max_age` old, with five minutes of clock skew
-    /// in either direction. Authenticated request IDs stay in the cache for
-    /// the full inclusive window. For custom skew or replay retention, use
+    /// in either direction. The cache must implement [`ReplayCache::check_and_store_live`]
+    /// to reject a write after the request window closes. For custom skew or replay retention, use
     /// [`IdentityProvider::receive_sso`] with a [`SamlValidationContext`].
     pub fn receive_login(self, max_age: Duration) -> ReceiveLogin<'a> {
         ReceiveLogin {
@@ -99,7 +99,7 @@ impl ReceiveLogin<'_> {
     ) -> Result<Received<AuthnRequest>, SamlError> {
         let validation =
             SamlValidationContext::new(self.peer.idp.now(), ReplayPolicy::RequireCache(cache))
-                .for_login_request(self.max_age)?;
+                .for_login_request(self.max_age);
         self.peer.idp.receive_sso(self.peer.sp, input, validation)
     }
 }

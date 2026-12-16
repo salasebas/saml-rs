@@ -16,7 +16,7 @@ use saml_rs::{
     NameIdFormat, NameIdManagementReceipt, RelayState, ReplayKey, ReplayPolicy, RequestAgePolicy,
     RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
     SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, StartSlo, StartSso, Status,
+    SsoOutcome, StartSlo, StartSso, Status, TimeWindowField,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -173,19 +173,34 @@ fn signed_login_stays_in_the_cache_through_the_last_accepted_instant(
     let elapsed = Arc::new(AtomicU64::new(0));
     let seconds = Arc::clone(&elapsed);
     let clock = move || first + Duration::from_secs(seconds.load(Ordering::SeqCst));
-    let mut cache = InMemoryReplayCache::with_clock(clock.clone());
+
+    let cache_elapsed = Arc::new(AtomicU64::new(0));
+    let cache_seconds = Arc::clone(&cache_elapsed);
+    let mut cache = InMemoryReplayCache::with_clock(move || {
+        first + Duration::from_secs(cache_seconds.load(Ordering::SeqCst))
+    });
     let idp = idp.with_clock(clock);
     let app = idp.service_provider(&sp_descriptor);
     let mut receive = || app.receive_login(MAX_AGE).post(fields.to_vec(), &mut cache);
 
     receive()?;
-    elapsed.store((skew + MAX_AGE + skew).as_secs(), Ordering::SeqCst);
+    let last = (skew + MAX_AGE + skew).as_secs();
+    elapsed.store(last, Ordering::SeqCst);
+    cache_elapsed.store(last, Ordering::SeqCst);
     assert!(matches!(
         receive(),
         Err(SamlError::ReplayDetected { key: ReplayKey::AuthnRequest(id) })
             if &id == started.pending.request_id()
     ));
-    elapsed.fetch_add(1, Ordering::SeqCst);
+    cache_elapsed.store(last + 1, Ordering::SeqCst);
+    assert!(matches!(
+        receive(),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::ReplayExpiration,
+            ..
+        })
+    ));
+    elapsed.store(last + 1, Ordering::SeqCst);
     assert!(matches!(
         receive(),
         Err(SamlError::AuthnRequestRefused { refusal, .. })
