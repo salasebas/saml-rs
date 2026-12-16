@@ -22,12 +22,13 @@ use axum::{
 use axum_sp::{paths, Config, PENDING_LIFETIME};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use saml_rs::{
-    AcsEndpoint, AssertionId, AuthnRequest, AuthnRequestValidationPolicy, CertificatePem,
-    Credentials, EntityId, IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy,
-    InMemoryReplayCache, Inbound, LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat,
-    PrivateKeyPem, Received, RelayState, ReplayCache, ReplayKey, ReplayPolicy, RespondSlo,
-    RespondSso, SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SpConfig,
-    SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo, Status, X509Credential,
+    AcsEndpoint, AssertionId, Attribute, AttributeNameFormat, AttributeValue, Attributes,
+    AuthnRequest, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
+    IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound,
+    LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received, RelayState,
+    ReplayCache, ReplayKey, ReplayPolicy, RespondSlo, RespondSso, SamlValidationContext,
+    ServiceProvider, SessionIndex, SloEndpoint, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
+    StartSlo, Status, X509Credential,
 };
 use tower::ServiceExt as _;
 use url::{form_urlencoded, Url};
@@ -383,7 +384,13 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
         "the IdP's cross-site POST to the ACS must carry the pending cookie"
     );
 
-    let session_cookie = harness.sign_in(alice(harness.start)).await?;
+    let oid = "urn:oid:0.9.2342.19200300.100.1.3";
+    let assertion = alice(harness.start).attributes(Attributes::new([
+        Attribute::new(oid, [AttributeValue::new("other@example.com")]),
+        Attribute::new(oid, [AttributeValue::new("alice<work>@example.com")])
+            .with_name_format(AttributeNameFormat::Uri),
+    ]));
+    let session_cookie = harness.sign_in(assertion).await?;
 
     let page = harness.get("/", Some(&session_cookie)).await?;
     assert_eq!(page.status(), StatusCode::OK);
@@ -395,6 +402,8 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
     );
     let page = body_text(page).await?;
     assert!(page.contains(NAME_ID), "page: {page}");
+    assert!(page.contains("Mail: alice&lt;work&gt;@example.com"));
+    assert!(!page.contains("other@example.com"));
     Ok(())
 }
 

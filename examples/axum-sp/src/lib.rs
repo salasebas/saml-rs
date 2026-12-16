@@ -122,6 +122,12 @@ fn saml_routes() -> Router<Arc<AppState>> {
         .route(paths::SLO, get(handlers::slo))
 }
 
+#[derive(Clone)]
+struct Session {
+    logout_subject: LogoutSubject,
+    mail: Vec<String>,
+}
+
 struct AppState {
     sp: ServiceProvider,
     idp: IdpDescriptor,
@@ -137,7 +143,7 @@ struct AppState {
 pub struct Stores {
     pending_logins: Store<handlers::PendingLogin>,
     pending_logouts: Store<PendingLogoutRequest>,
-    sessions: Store<LogoutSubject>,
+    sessions: Store<Session>,
 }
 
 impl AppState {

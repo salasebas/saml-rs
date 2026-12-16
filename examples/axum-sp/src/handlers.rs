@@ -11,14 +11,14 @@ use axum::{
     Form,
 };
 use saml_rs::{
-    FormField, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest, PostForm, RelayState,
-    ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
+    AttributeNameFormat, FormField, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest,
+    PostForm, RelayState, ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
 
 use crate::{
-    cookie, paths, return_url::same_origin_return_url, store::StoreUnavailable, AppState,
+    cookie, paths, return_url::same_origin_return_url, store::StoreUnavailable, AppState, Session,
     PENDING_LIFETIME,
 };
 
@@ -150,6 +150,20 @@ pub(crate) async fn acs(
         .duration_since(now)
         .map_err(|_| refused(OPERATION, request_id, "SessionNotOnOrAfter has passed"))?;
 
+    let mail = sso
+        .attributes()
+        .get_by_name_and_format(
+            "urn:oid:0.9.2342.19200300.100.1.3",
+            &AttributeNameFormat::Uri,
+        )
+        .into_iter()
+        .flat_map(|attribute| attribute.values())
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect();
+    let session = Session {
+        logout_subject,
+        mail,
+    };
     let session_id = random_token(OPERATION)?;
     let mut response = redirect(OPERATION, return_url.as_str())?;
     append_cookie(
@@ -160,7 +174,7 @@ pub(crate) async fn acs(
     append_cookie(OPERATION, &mut response, cookie.clear())?;
     app.stores
         .sessions
-        .insert(session_id, logout_subject, deadline, now)?;
+        .insert(session_id, session, deadline, now)?;
     info!(
         operation = OPERATION,
         request_id,
@@ -176,14 +190,21 @@ pub(crate) async fn home(State(app): App, headers: HeaderMap) -> Result<Response
         Some(session_id) => app.stores.sessions.get_live(session_id, app.now())?,
         None => None,
     };
-    let Some(logout_subject) = session else {
+    let Some(Session {
+        logout_subject,
+        mail,
+    }) = session
+    else {
         return redirect("home", paths::LOGIN);
     };
     let page = Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Signed in</title>\n\
-         <p>Signed in as <strong>{}</strong>.</p>\n\
+         <p>Signed in as <strong>{}</strong>.</p>\n{}\
          <form method=\"post\" action=\"{}\"><button>Sign out</button></form>\n",
         escape_html(logout_subject.name_id().value()),
+        mail.iter()
+            .map(|address| format!("<p>Mail: {}</p>\n", escape_html(address)))
+            .collect::<String>(),
         paths::LOGOUT
     ));
     Ok(([(header::CACHE_CONTROL, "no-store")], page).into_response())
@@ -210,7 +231,7 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
         Some(session_id) => app.stores.sessions.take_live(session_id, now)?,
         None => None,
     };
-    let Some(logout_subject) = session else {
+    let Some(Session { logout_subject, .. }) = session else {
         let mut response = redirect(OPERATION, "/")?;
         append_cookie(OPERATION, &mut response, cookie::SESSION.clear())?;
         return Ok(response);

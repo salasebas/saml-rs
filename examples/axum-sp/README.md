@@ -6,6 +6,8 @@ through a local Keycloak, then logs the user out. It uses only the typed
 
 The package is not published, and the `saml-rs` crate does not include it.
 
+You can also [test the SP with PySAML2](pysaml2.md).
+
 ## Run the in-process tests
 
 The tests need no network, Docker, or Keycloak. An `IdentityProvider` from
