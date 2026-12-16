@@ -389,6 +389,14 @@ Code: `src/model/extract.rs`, `src/model/authn.rs`, `src/name_id_management.rs`,
 | Accept a received `Format` that is not an absolute URI reference, and report it | A message whose `NameID` or `NameIDPolicy` has a relative `Format`, such as `local-format`, is still processed, and the caller still sees that format. | Core §1.3.2 | Always |
 | Accept a received persistent or transient `<NameID>` that misses the producer rules, including one over 256 characters | A principal whose identity provider issued such an identifier, such as a persistent value over 256 characters, still logs in, and a logout or management request that repeats it unchanged is still accepted. | Conformance §3.3, Core §8.3.7, §8.3.8 | Always |
 
+### Identity provider and service provider: `NameId::strongly_matches`
+
+Code: `src/model/subject.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Compare the value, effective format, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID`. An omitted format means `unspecified` | Applications can use the identifier part of a strong subject match without losing the distinction between stored formats in Rust equality. | Core §2.2.2, §3.3.4, E60 | `NameId::strongly_matches` |
+
 ### Identity provider and service provider: received `Issuer` format
 
 Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`

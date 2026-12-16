@@ -291,7 +291,31 @@ impl NameId {
         self.sp_provided_id.as_deref()
     }
 
-    pub(super) fn strongly_matches(&self, other: &Self) -> bool {
+    /// Compare the identifiers for a strong subject match.
+    ///
+    /// The value, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` must
+    /// match exactly. The comparison collapses XML whitespace in the format
+    /// URI and treats an omitted `Format` as `unspecified`. Equality (`==`)
+    /// compares the stored fields.
+    ///
+    /// For account lookup, check the assertion issuer separately and use
+    /// only identifiers your provider agrees to keep stable. For logout,
+    /// [`Received::matches_sp_session`](crate::Received::matches_sp_session)
+    /// already checks the issuer, identifier, and session indexes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{NameId, NameIdFormat};
+    ///
+    /// let omitted = NameId::new("alice");
+    /// let explicit = NameId::new("alice").with_format(NameIdFormat::Unspecified);
+    /// assert_ne!(omitted, explicit);
+    /// assert!(omitted.strongly_matches(&explicit));
+    /// assert!(!omitted.strongly_matches(&explicit.with_sp_provided_id("local-alice")));
+    /// ```
+    #[must_use]
+    pub fn strongly_matches(&self, other: &Self) -> bool {
         self.matches_value_and_qualifiers(other.value(), other.into())
             && self.effective_format() == other.effective_format()
     }
