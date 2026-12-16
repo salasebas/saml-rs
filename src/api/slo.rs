@@ -147,6 +147,10 @@ impl ServiceProvider {
 
     /// Receive an IdP LogoutRequest.
     ///
+    /// Without `NotOnOrAfter`, no age limit applies by default. Use
+    /// [`SamlValidationContext::with_logout_request_fallback_max_age`] to check
+    /// `IssueInstant` before replay storage and decryption.
+    ///
     /// Browser requests require a verified signature. SOAP also accepts an
     /// unsigned request over a mutually authenticated, integrity-protected
     /// channel, and verifies a present signature as
@@ -490,6 +494,10 @@ impl IdentityProvider {
     }
 
     /// Receive an SP LogoutRequest.
+    ///
+    /// Without `NotOnOrAfter`, no age limit applies by default. Use
+    /// [`SamlValidationContext::with_logout_request_fallback_max_age`] to check
+    /// `IssueInstant` before replay storage and decryption.
     ///
     /// Browser requests require a verified signature. SOAP also accepts an
     /// unsigned request over a mutually authenticated, integrity-protected
@@ -1054,8 +1062,9 @@ fn receive_slo_impl(
     }
     let reason = document.attr("Reason").map(str::to_owned);
     let logout = LogoutRequest::from_flow(flow, reason)?;
-    validation.check_and_store_message_replay_until(
+    validation.check_and_store_logout_request(
         ReplayKey::LogoutRequest(logout.id().clone()),
+        logout.issue_instant(),
         replay_deadline,
     )?;
     let id = logout.id().clone();

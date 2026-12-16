@@ -197,6 +197,46 @@ clock later, so an assertion whose deadline falls between the two readings
 gets `ReplayCacheUnavailable`. A cache clock that runs ahead of the
 validation clock widens that gap.
 
+## Keep SSO replay writes together
+
+If you already use the replay methods from 0.8.4, keep them.
+`InMemoryReplayCache` stores all live keys for a session together, including
+when shared through a mutex. A duplicate or a storage failure leaves no
+new keys.
+
+If your cache implements only `ReplayCache::check_and_store`, expect the
+session assertion first, then other assertions, then the response. A repeat
+can report an assertion key even when the response also repeats. Override
+`check_and_store_sso` to commit all keys in one transaction. Otherwise a
+later failure can leave earlier writes in place.
+
+## Limit logout requests without an expiry
+
+By default, neither role limits the age of a request without `NotOnOrAfter`.
+Cache retention alone allows the same request again once the entry expires.
+To limit acceptance, set a maximum age on the context you pass to `receive_slo`.
+
+```rust
+use saml_rs::{InMemoryReplayCache, ReplayPolicy, SamlValidationContext};
+use std::time::{Duration, SystemTime};
+
+let mut cache = InMemoryReplayCache::new();
+let validation = SamlValidationContext::new(
+	SystemTime::now(), ReplayPolicy::RequireCache(&mut cache),
+)
+.with_logout_request_fallback_max_age(Duration::from_secs(60));
+```
+
+The limit includes the configured clock skew. An out-of-window request
+returns `SamlError::TimeWindowInvalid` with `TimeWindowField::LogoutRequestIssueInstant`.
+A present `NotOnOrAfter` takes precedence.
+
+If you supply a custom cache with this option, implement
+`ReplayCache::check_and_store_live`. Check the deadline against the cache
+clock in the same transaction that checks and stores the ID. An elapsed
+deadline returns `TimeWindowField::ReplayExpiration` in the time window
+error. The default method returns `SamlError::Unsupported`.
+
 ## Update replay keys and cache access
 
 Rename the variants you construct or match on.

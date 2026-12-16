@@ -2,6 +2,7 @@
 
 mod asynchronous;
 mod elliptic_curve;
+mod request_age;
 
 #[path = "typed_slo/schema_validation.rs"]
 mod schema_validation;
@@ -1542,7 +1543,8 @@ fn typed_facade_receive_slo_uses_not_on_or_after_deadline_without_generic_retent
         system_time("2026-07-15T12:00:00Z")?,
         ReplayPolicy::RequireCache(&mut cache),
     )
-    .with_clock_skew(ClockSkew::from_millis(0, 30_000));
+    .with_clock_skew(ClockSkew::from_millis(0, 30_000))
+    .with_logout_request_fallback_max_age(Duration::from_secs(60));
 
     let received =
         receive_signed_logout_request_with_expiration(LogoutBinding::Post, expiration, validation)?;

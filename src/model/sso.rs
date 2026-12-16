@@ -390,14 +390,15 @@ impl SsoSession {
                     validation_now,
                     not_on_or_after_skew_ms,
                 )?)?;
-                cache.check_and_store(
+                let response = (
                     ReplayKey::SsoResponse(self.response_id.clone()),
                     response_expires,
-                )?;
-                cache.check_and_store(
+                );
+                let mut assertions = Vec::with_capacity(replays.len() + 1);
+                assertions.push((
                     ReplayKey::Assertion(self.assertion_id.clone()),
                     assertion_expires,
-                )?;
+                ));
                 for replay in replays {
                     if replay.id == self.assertion_id.as_str() {
                         continue;
@@ -414,12 +415,12 @@ impl SsoSession {
                         Some(instant) => system_time_from_offset_datetime(instant)?,
                         None => assertion_expires,
                     };
-                    cache.check_and_store(
+                    assertions.push((
                         ReplayKey::Assertion(AssertionId::try_new(replay.id)?),
                         expires_at,
-                    )?;
+                    ));
                 }
-                Ok(())
+                cache.check_and_store_sso(response, assertions)
             }
         }
     }

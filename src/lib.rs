@@ -176,7 +176,9 @@
 //! [`LogoutResponse`]. Receiving and responding to peer-initiated logout uses
 //! [`Received<LogoutRequest>`] instead of free-form request ID strings.
 //! Inbound LogoutRequest messages require a UTC `IssueInstant`, but saml-rs
-//! applies no library-selected maximum age to it. Optional UTC
+//! applies no maximum age by default. Use
+//! [`SamlValidationContext::with_logout_request_fallback_max_age`] for
+//! requests without `NotOnOrAfter`. Optional UTC
 //! `NotOnOrAfter` values are rejected at their skew-adjusted exclusive
 //! deadline as a fail-closed saml-rs policy, not an OASIS receiver `MUST`.
 //! A new [`SamlValidationContext`] allows five minutes of skew on that
