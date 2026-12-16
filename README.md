@@ -136,7 +136,7 @@ To run both sides of a login from a checkout, follow the
 | --- | --- |
 | Web SSO | The SP sends `AuthnRequest` over HTTP-POST, HTTP-Redirect, or HTTP-POST-SimpleSign. The IdP sends `Response` over HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact |
 | Single Logout | HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, and SOAP |
-| Metadata | Parse peer metadata, generate SP and IdP metadata, verify signed metadata |
+| Metadata | Parse peer metadata, generate SP and IdP metadata, verify signed metadata, [compare imports](examples/compare_metadata.rs) |
 | Artifact resolution | SOAP `ArtifactResolve` and `ArtifactResponse` |
 | Name identifier management | HTTP-Redirect for both roles, SOAP for the identity provider |
 | Identity Provider Discovery | The `_saml_idp` cookie |
