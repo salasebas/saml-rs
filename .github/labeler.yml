@@ -91,7 +91,6 @@ documentation:
           - "**/*.md"
           - "docs/**"
           - "site/**"
-          - "vercel.json"
 
 release:
   - changed-files:

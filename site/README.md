@@ -29,8 +29,6 @@ and `SKIP_DEPENDENCY_INSTALL=true`. It publishes `site/dist`.
 npx --yes pnpm@11.6.0 --dir site install --frozen-lockfile && npx --yes pnpm@11.6.0 --dir site build
 ```
 
-`vercel.json` redirects links from the previous domain to the same paths on Pages.
-
 ## Promote a crate release to Stable
 
 1. Confirm that the release is available on [crates.io](https://crates.io/crates/saml-rs). Use the matching release tag as the source for the next steps.
