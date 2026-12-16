@@ -8,8 +8,8 @@ impl ServiceProvider {
     ///
     /// Pass the same options to [`Self::start_async_slo`] or [`Self::start_slo`].
     /// `Some(true)` advertises support and `Some(false)` declines it. With
-    /// `None`, the endpoint makes no statement. An out-of-band agreement
-    /// can establish support. Neither start method requires this lookup.
+    /// `None`, the endpoint makes no statement. Neither start method
+    /// requires this lookup.
     ///
     /// # Errors
     ///
