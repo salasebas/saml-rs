@@ -188,7 +188,7 @@ pub use crypto::{
 pub use discovery::{CommonDomainCookie, CommonDomainCookieLifetime, RememberIdentityProvider};
 pub use error::{
     IdpResolutionReason, ReferenceResolutionReason, ResourceLimit, RootValidUntilReason, SamlError,
-    SignatureVerificationReason, SubjectConfirmationReason, TimeWindowField,
+    SignatureVerificationReason, SpResolutionReason, SubjectConfirmationReason, TimeWindowField,
 };
 pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;

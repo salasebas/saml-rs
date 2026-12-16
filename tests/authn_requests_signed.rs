@@ -784,3 +784,127 @@ fn unsigned_request_refusal_reaches_an_artifact_acs() -> Result<(), Box<dyn std:
     }
     Ok(())
 }
+
+#[test]
+fn shared_login_uses_the_requesting_sps_keys_and_response_endpoint(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const SECOND: &str = "https://second.example.com/metadata";
+    const ACS: &str = "https://second.example.com/acs";
+    let idp = idp(IdpValidationPolicy::default())?;
+    let first = sp(AuthnRequestSigningPolicy::Sign)?;
+    let (first_peer, idp_peer) = descriptors(&first, &idp)?;
+    let mut policy = SpValidationPolicy::default();
+    policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+    let build = |credentials| -> Result<_, SamlError> {
+        Ok(ServiceProvider::new(
+            SpConfig::builder(EntityId::try_new(SECOND)?, AcsEndpoint::post(ACS)?)
+                .credentials(credentials)
+                .validation(policy.clone())
+                .build()?,
+        ))
+    };
+    let second = build(saml_rs::Credentials::default().with_signing_credential(
+        saml_rs::X509Credential::new(
+            saml_rs::CertificatePem::new(include_str!("fixtures/key/idp/cert.cer")),
+            saml_rs::PrivateKeyPem::new(include_str!(
+                "fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+            )),
+        ),
+    ))?;
+    let second_peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(SECOND)?,
+        second.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let resolve = |issuer: &str| {
+        [&first_peer, &second_peer]
+            .into_iter()
+            .find(|peer| peer.entity_id().as_str() == issuer)
+    };
+    for (sender, acs) in [(&first, SP_ACS), (&second, ACS)] {
+        let post = sender.start_sso(&idp_peer, StartSso::post())?;
+        let redirect = sender.start_sso(&idp_peer, StartSso::redirect())?;
+        let simple = sender.start_sso(&idp_peer, StartSso::simple_sign())?;
+        for input in [
+            post_input(&post.outbound)?,
+            redirect_input(&redirect.outbound)?,
+            Inbound::simple_sign(simple.outbound.post_form()?.fields().to_vec()),
+        ] {
+            let (peer, request) = idp.receive_sso_with_resolver(input, validation(), resolve)?;
+            assert_eq!(
+                request.authentication(),
+                MessageAuthentication::Authenticated
+            );
+            let response = idp.respond_sso(
+                peer,
+                &request,
+                saml_rs::SsoOutcome::Failure(request_denied()),
+                RespondSso::post(),
+            )?;
+            assert_eq!(response.post_form()?.action().as_str(), acs);
+        }
+    }
+    let post = first.start_sso(&idp_peer, StartSso::post())?;
+    assert!(matches!(
+        idp.receive_sso_with_resolver(post_input(&post.outbound)?, validation(), |_| None),
+        Err(SamlError::SpResolution {
+            reason: saml_rs::SpResolutionReason::UnknownEntityId,
+            ..
+        })
+    ));
+    assert!(matches!(
+        idp.receive_sso_with_resolver(post_input(&post.outbound)?, validation(), |_| Some(
+            &second_peer
+        )),
+        Err(SamlError::IssuerMismatch { .. })
+    ));
+    let forged = build(signing_credentials())?.start_sso(&idp_peer, StartSso::post())?;
+    let result =
+        idp.receive_sso_with_resolver(post_input(&forged.outbound)?, validation(), resolve);
+    assert!(
+        matches!(
+            result,
+            Err(SamlError::SignatureVerification {
+                reason: saml_rs::SignatureVerificationReason::XmlSignature,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn shared_login_requires_one_direct_entity_issuer_before_lookup(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::SpResolutionReason::{AmbiguousIssuer, InvalidIssuer, MissingIssuer};
+    let idp = idp(IdpValidationPolicy::default())?;
+    for (content, expected) in [
+        (
+            "<Extensions><a:Issuer>urn:sp</a:Issuer></Extensions><Issuer>urn:other</Issuer>",
+            MissingIssuer,
+        ),
+        (
+            "<a:Issuer>urn:sp</a:Issuer><a:Issuer>urn:sp</a:Issuer>",
+            AmbiguousIssuer,
+        ),
+        (
+            r#"<a:Issuer Format="urn:other">urn:sp</a:Issuer>"#,
+            InvalidIssuer,
+        ),
+    ] {
+        let xml = format!(
+            r#"<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion">{content}</AuthnRequest>"#
+        );
+        let input = Inbound::post(vec![FormField::new(
+            "SAMLRequest",
+            base64::engine::general_purpose::STANDARD.encode(xml),
+        )]);
+        let result = idp.receive_sso_with_resolver(input, validation(), |_| None);
+        assert!(
+            matches!(result, Err(SamlError::SpResolution { reason, .. }) if reason == expected),
+            "{result:?}"
+        );
+    }
+    Ok(())
+}

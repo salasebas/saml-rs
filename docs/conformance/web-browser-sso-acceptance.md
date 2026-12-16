@@ -8,7 +8,7 @@ outstanding-logout variants `finish_sso_with_outstanding_logout` and
 `Response` over HTTP-POST and HTTP-POST-SimpleSign, and
 `accept_unsolicited_sso_with_resolver` accepts one over HTTP-POST. The
 service provider rows apply to each of these operations on the bindings it
-accepts. `IdentityProvider::receive_sso` accepts an `AuthnRequest` over
+accepts. `IdentityProvider::receive_sso` and `receive_sso_with_resolver` accept an `AuthnRequest` over
 HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. `SpValidationPolicy` and
 `IdpValidationPolicy` select the options, and the
 [validation defaults](https://samlrs.vercel.app/explanation/validation-presets/)
@@ -111,6 +111,7 @@ applying a logout to an assertion that arrives later.
 | Feature | Section | Identity provider |
 | --- | --- | --- |
 | `AuthnRequest` by HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign | Profiles §4.1.3.3, Bindings §3.4, §3.5, CS-01 §2.4 | Supported |
+| Selection of a configured SP by the direct `Issuer` of an `AuthnRequest` | Profiles §4.1.4.1, Core §8.3.6 | Supported |
 | `AuthnRequest` by HTTP-Artifact | Profiles §4.1.3.3, Bindings §3.6 | Not supported |
 | `RelayState` with the request | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported |
 | Unsigned `AuthnRequest` | Profiles §4.1.4.1 | Supported |
@@ -556,7 +557,7 @@ Code: `src/flow/response_issuer.rs`
 | --- | --- | --- | --- |
 | For IdP lookup, require one `Issuer` with an omitted or `entity` `Format` and no qualifier or child element | The SP needs one usable key to select the credentials, and only an unqualified entity `Issuer` is that key. | Core §2.2.5, §8.3.6, Profiles §4.1.4.2, E17 | Always |
 
-[Identifiers](identifiers.md#identity-provider-and-service-provider-entityidtry_new-accept_unsolicited_sso_with_resolver)
+[Identifiers](identifiers.md#peer-entity-identifiers)
 keeps the policy that passes an `Issuer` that is not a URI, or is longer than
 1024 characters, to the resolver.
 
@@ -596,10 +597,11 @@ Code: `src/xml/status.rs`, `src/model/status.rs`
 
 ### Identity provider: `receive_sso` signatures and refusals
 
-Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/model/authn.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/model/validation.rs`
+Code: `src/api/idp.rs`, `src/browser/input.rs`, `src/flow/response_issuer.rs`, `src/model/authn.rs`, `src/model/identifiers.rs`, `src/model/status.rs`, `src/model/validation.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Look up one direct assertion-namespace `Issuer` with an omitted or entity `Format`, no qualifiers or child elements, and a [peer entity ID](identifiers.md#peer-entity-identifiers) that `EntityId::try_new` accepts. Require an exact descriptor match | The IdP needs one key to select trusted SP metadata before it can verify the request. Lookup alone cannot authenticate the sender. | Profiles §4.1.4.1, Core §2.2.5, §8.3.6 | `receive_sso_with_resolver` |
 | Refuse an `AuthnRequest` with more than one `NameIDPolicy` | Core §3.4.1.1 binds the identity provider to the requested policy, and reading one of two policies, or neither, could issue an identifier that the other excludes. | `AuthnRequestType`, Core §3.2.1, §3.4.1.1 | Always |
 | Return no refusal data for an authenticated request that passes every refusal check and whose `ID` the replay cache already holds | `receive_sso` already returned the first copy for the application to answer, and Core §3.4.1.4 asks for one reply to a request. | Core §3.4.1.4 | `ReplayPolicy::RequireCache` |
 | By default, do not compare the `AuthnRequest` `IssueInstant` with the clock | SAML sets no maximum age. A fixed window could reject a conformant request if the clocks differ. The cache detects a replay only while it holds the authenticated request's `ID`. | Core §1.3.3, §3.2.1, E92 | `RequestAgePolicy::Disabled` |

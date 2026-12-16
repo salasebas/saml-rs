@@ -46,6 +46,19 @@ pub(crate) fn issuer_for_idp_resolution(xml: &str, limits: XmlLimits) -> Result<
         .map_err(|reason| SamlError::IdpResolution { reason })
 }
 
+pub(crate) fn issuer_for_sp_resolution(xml: &str, limits: XmlLimits) -> Result<String, SamlError> {
+    let request = parse_saml_with_limits(xml, limits)?;
+    if !request.is(namespace::PROTOCOL, "AuthnRequest") {
+        return Err(SamlError::ProtocolProfile(
+            "expected a SAML protocol AuthnRequest".into(),
+        ));
+    }
+    direct_entity_issuer(&request)
+        .and_then(|issuer| issuer.ok_or(IdpResolutionReason::MissingIssuer))
+        .map(str::to_owned)
+        .map_err(|reason| SamlError::SpResolution { reason })
+}
+
 fn lookup_issuer(response: &SamlElement) -> Result<&str, IdpResolutionReason> {
     use IdpResolutionReason::{AmbiguousIssuer, MissingIssuer};
 

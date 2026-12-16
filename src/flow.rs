@@ -25,7 +25,7 @@ mod embedded;
 mod error_response;
 mod response_issuer;
 
-pub(crate) use response_issuer::issuer_for_idp_resolution;
+pub(crate) use response_issuer::{issuer_for_idp_resolution, issuer_for_sp_resolution};
 
 #[cfg(crypto)]
 use detached::verify_detached;

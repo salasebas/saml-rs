@@ -413,13 +413,16 @@ Code: `src/config/descriptors.rs`
 | --- | --- | --- | --- |
 | Reject an own entity identifier that the `anyURI` whitespace collapse would change | A peer reads the metadata `entityID` with whitespace collapse but compares the `Issuer`, an `xs:string`, exactly, so the two would differ. | Core §8.3.6, §1.3.1 | Always |
 
-### Identity provider and service provider: `EntityId::try_new`, `accept_unsolicited_sso_with_resolver`
+<a id="identity-provider-and-service-provider-entityidtry_new-accept_unsolicited_sso_with_resolver"></a>
+<a id="peer-entity-identifiers"></a>
+
+### Identity provider and service provider: `EntityId::try_new`, `accept_unsolicited_sso_with_resolver`, `receive_sso_with_resolver`
 
 Code: `src/config/descriptors.rs`, `src/flow/response_issuer.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Accept a peer entity identifier that is not an absolute URI reference or is longer than 1024 characters, in `EntityId::try_new` and as the `Issuer` passed to the IdP resolver. Reject only a value with nothing but XML whitespace | A peer whose entity ID is not a URI, such as `idp.example.com`, can still be configured and resolved. | Core §8.3.6, Metadata §2.2.1 | Always |
+| Accept a peer entity identifier that is not an absolute URI reference or is longer than 1024 characters, in `EntityId::try_new` and as the `Issuer` passed to either the IdP or SP resolver. Reject only a value with nothing but XML whitespace | A peer whose entity ID is not a URI, such as `idp.example.com`, can still be configured and resolved. | Core §8.3.6, Metadata §2.2.1 | Always |
 
 ## Application duties
 
