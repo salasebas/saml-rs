@@ -60,20 +60,10 @@ impl EntityDescription {
                 ))
             }
         };
-        let localized = |name| {
-            children(element, name)
-                .map(|child| {
-                    let lang = child
-                        .attr_ns("http://www.w3.org/XML/1998/namespace", "lang")
-                        .ok_or_else(|| SamlError::Invalid(format!("{name} is missing xml:lang")))?;
-                    Ok(LocalizedValue::new(lang, &child.text))
-                })
-                .collect::<Result<Vec<_>, SamlError>>()
-        };
         Ok(Some(Organization {
-            names: localized("OrganizationName")?,
-            display_names: localized("OrganizationDisplayName")?,
-            urls: localized("OrganizationURL")?,
+            names: localized(element, "OrganizationName")?,
+            display_names: localized(element, "OrganizationDisplayName")?,
+            urls: localized(element, "OrganizationURL")?,
         }))
     }
 
@@ -122,7 +112,24 @@ impl EntityDescription {
     }
 }
 
-fn children<'a>(element: &'a SamlElement, name: &'a str) -> impl Iterator<Item = &'a SamlElement> {
+pub(super) fn localized(
+    element: &SamlElement,
+    name: &str,
+) -> Result<Vec<LocalizedValue>, SamlError> {
+    children(element, name)
+        .map(|child| {
+            let lang = child
+                .attr_ns("http://www.w3.org/XML/1998/namespace", "lang")
+                .ok_or_else(|| SamlError::Invalid(format!("{name} is missing xml:lang")))?;
+            Ok(LocalizedValue::new(lang, &child.text))
+        })
+        .collect::<Result<Vec<_>, SamlError>>()
+}
+
+pub(super) fn children<'a>(
+    element: &'a SamlElement,
+    name: &'a str,
+) -> impl Iterator<Item = &'a SamlElement> + Clone {
     element
         .children
         .iter()

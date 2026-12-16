@@ -37,7 +37,13 @@ impl DefaultMarking {
 #[derive(Debug, Clone)]
 pub struct SpMetadata {
     inner: Metadata,
-    assertion_consumer_service_roles: Vec<Value>,
+    roles: Vec<SpRole>,
+}
+
+#[derive(Debug, Clone)]
+struct SpRole {
+    endpoints: Value,
+    attribute_services: Vec<SamlElement>,
 }
 
 impl SpMetadata {
@@ -102,20 +108,39 @@ impl SpMetadata {
 
     pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
         let (inner, roles) = parsed.into_metadata()?;
-        let assertion_consumer_service_roles = roles
-            .iter()
-            .map(|role| {
-                super::endpoints::role_endpoints(
-                    role,
+        let roles = roles
+            .into_iter()
+            .map(|mut role| SpRole {
+                endpoints: super::endpoints::role_endpoints(
+                    &role,
                     "AssertionConsumerService",
                     &["Binding", "Location", "isDefault", "index"],
-                )
+                ),
+                attribute_services: role
+                    .children
+                    .drain(..)
+                    .filter(|child| {
+                        child.is(
+                            crate::constants::namespace::METADATA,
+                            "AttributeConsumingService",
+                        )
+                    })
+                    .collect(),
             })
             .collect();
-        Ok(Self {
-            inner,
-            assertion_consumer_service_roles,
-        })
+        Ok(Self { inner, roles })
+    }
+
+    pub(crate) fn attribute_consuming_service(
+        &self,
+        acs: &AcsMetadataEndpoint,
+        index: Option<u16>,
+    ) -> Result<super::AttributeConsumingServiceSelection, SamlError> {
+        super::attribute_services_read::select(
+            &self.roles[acs.role].attribute_services,
+            self.inner.metadata_xml(),
+            index,
+        )
     }
 
     /// `WantAssertionsSigned` flag.
@@ -150,15 +175,12 @@ impl SpMetadata {
         &self,
         binding: Binding,
     ) -> Option<AcsMetadataEndpoint> {
-        self.assertion_consumer_service_roles
-            .iter()
-            .enumerate()
-            .find_map(|(role, services)| {
-                let endpoints = role_endpoints(role, services)
-                    .filter(|endpoint| endpoint.binding == binding)
-                    .collect();
-                select_indexed_default(endpoints)
-            })
+        self.roles.iter().enumerate().find_map(|(role, services)| {
+            let endpoints = role_endpoints(role, &services.endpoints)
+                .filter(|endpoint| endpoint.binding == binding)
+                .collect();
+            select_indexed_default(endpoints)
+        })
     }
 
     pub(crate) fn assertion_consumer_service_by_index(
@@ -166,8 +188,8 @@ impl SpMetadata {
         index: u16,
     ) -> Result<Option<AcsMetadataEndpoint>, SamlError> {
         let mut found = None;
-        for (role, services) in self.assertion_consumer_service_roles.iter().enumerate() {
-            let Some(endpoint) = role_endpoint_at_index(services, index) else {
+        for (role, services) in self.roles.iter().enumerate() {
+            let Some(endpoint) = role_endpoint_at_index(&services.endpoints, index) else {
                 continue;
             };
             if found.is_some() {
@@ -204,10 +226,10 @@ impl SpMetadata {
     pub(crate) fn assertion_consumer_service_endpoints(
         &self,
     ) -> impl Iterator<Item = AcsMetadataEndpoint> + '_ {
-        self.assertion_consumer_service_roles
+        self.roles
             .iter()
             .enumerate()
-            .flat_map(|(role, services)| role_endpoints(role, services))
+            .flat_map(|(role, services)| role_endpoints(role, &services.endpoints))
     }
 }
 

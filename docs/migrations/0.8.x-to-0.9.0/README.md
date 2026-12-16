@@ -127,6 +127,7 @@ Check the topics that affect your integration.
 - [Handle assertions with a second `Subject`](assertion-second-subject.md)
 - [Send AuthnRequests with signed extension content over HTTP-POST](redirect-signed-content.md)
 - [Handle blank NameID strings in service provider requests](service-provider-name-id-strings.md)
+- [Handle invalid attribute service indices](attribute-service-index.md)
 - [Answer AuthnRequests with an unusable binding, unreadable content, or a later version](authn-request-content-refusals.md)
 - [Handle attributes in a namespace and namespace declarations](attribute-namespaces.md)
 - [Check peer metadata that writes `use` with a prefix](metadata-key-use.md)

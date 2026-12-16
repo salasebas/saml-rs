@@ -443,6 +443,38 @@ impl IdentityProvider {
         sso_assertion_location(&peer_sp.metadata, request, binding)
     }
 
+    /// Resolve the attributes requested for the SP role that would receive
+    /// a successful response. Use the same SP descriptor and response binding
+    /// as in [`Self::respond_sso`].
+    ///
+    /// Trust the mapping only if you authenticated the metadata. Check
+    /// [`Received::authentication`] before relying on who sent the index.
+    /// Your release policy decides which attributes to include, even when
+    /// the SP marks one as required. An unknown index reports the metadata
+    /// default separately from an exact match.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an issuer mismatch, expired metadata, or an
+    /// unusable assertion consumer endpoint. Returns [`SamlError::Invalid`]
+    /// for missing, invalid or duplicate service indices, invalid default flags,
+    /// or missing required fields or invalid flags in the selected service.
+    /// Reading the selected attribute values can also fail.
+    pub fn attribute_consuming_service(
+        &self,
+        sp: &SpDescriptor,
+        request: &Received<AuthnRequest>,
+        binding: SsoResponseBinding,
+    ) -> Result<crate::metadata::AttributeConsumingServiceSelection, SamlError> {
+        let request = request.message();
+        ensure_entity_id(request.issuer(), sp.entity_id())?;
+        let metadata = &sp_engine_at(sp, self.now())?.metadata;
+        let acs =
+            resolve_response_acs(metadata, Some(request), binding, ResponseContent::Assertion)?;
+        EndpointUrl::try_new(acs.location.as_str())?;
+        metadata.attribute_consuming_service(&acs, request.attribute_consuming_service_index())
+    }
+
     /// Respond to a received SP AuthnRequest.
     ///
     /// `outcome` says what the response reports: an

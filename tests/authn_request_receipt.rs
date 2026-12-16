@@ -474,6 +474,11 @@ fn unsigned_authn_request_fields_are_accepted_under_default_policy(
 fn received_authn_request_refuses_a_non_boolean_flag_or_a_non_integer_index(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (attribute, value, expected) in [
+        (
+            "AttributeConsumingServiceIndex",
+            "65536",
+            "attributeConsumingServiceIndex",
+        ),
         ("ForceAuthn", "maybe", "ForceAuthn"),
         ("IsPassive", "TRUE", "IsPassive"),
         ("ForceAuthn", "\u{a0}true", "ForceAuthn"),
@@ -761,6 +766,14 @@ fn received_authn_request_rejects_a_qualified_flag_and_a_foreign_subject() {
     assert_eq!(
         profile_violation(qualified).as_deref(),
         Some("attribute ForceAuthn on AuthnRequest must be unqualified")
+    );
+
+    let qualified_index = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
+        Ok(xml.replacen("<samlp:AuthnRequest ", r#"<samlp:AuthnRequest xmlns:x="urn:example:foreign" x:AttributeConsumingServiceIndex="7" "#, 1))
+    });
+    assert_eq!(
+        profile_violation(qualified_index).as_deref(),
+        Some("attribute AttributeConsumingServiceIndex on AuthnRequest must be unqualified")
     );
 
     let foreign_subject = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {

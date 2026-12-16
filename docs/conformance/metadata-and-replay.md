@@ -55,8 +55,8 @@ descriptor imports and `MetadataAggregate`.
 | `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
 | `NameIDMappingService`, `AssertionIDRequestService`, `AttributeProfile`, and `saml:Attribute` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
 | `SPSSODescriptor` with `AssertionConsumerService`, `AuthnRequestsSigned`, and `WantAssertionsSigned` | Metadata §2.4.4 | Supported | Supported |
-| `AttributeConsumingService` and `RequestedAttribute` with no values or text values | Metadata §2.4.4.1, §2.4.4.2 | Supported | Not supported |
-| `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Not supported |
+| `AttributeConsumingService` and `RequestedAttribute` with no values or text values | Metadata §2.4.4.1, §2.4.4.2 | Supported | Supported |
+| `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Supported |
 | `SingleLogoutService`, `ManageNameIDService`, and `NameIDFormat` in an SSO role | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `IDPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Not supported | Not supported |
@@ -276,6 +276,17 @@ Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`,
 | Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
 | For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
 
+<a id="attribute-services"></a>
+
+### Metadata consumer: requested attributes
+
+Code: `src/api/idp.rs`, `src/metadata/sp.rs`, `src/metadata/attribute_services_read.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read the selected service's localized names, descriptions and requested attributes, including values and `isRequired`. Preserve an absent `NameFormat`, which means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `IdentityProvider::attribute_consuming_service` |
+| Choose the first service with `isDefault` true, else the first with the flag absent, else the first service | Mandatory | Metadata §2.4.4, E87 | When resolving the default |
+
 <a id="metadata-validity"></a>
 
 ### Metadata consumer: validity
@@ -444,6 +455,9 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Resolve attribute requests only in the role that would receive the assertion | Indices belong to one role. Another role can use the same index for different attributes. | Metadata §2.4.4.1, Core §3.4.1 | `IdentityProvider::attribute_consuming_service` |
+| Report an unknown index with the default listed separately | A caller can distinguish an explicit request from a fallback and consult another trusted mapping. | Core §3.4.1, E87 | `AttributeConsumingServiceSelection::UnknownIndex` |
+| Fail lookup for missing, invalid or duplicate indices or invalid default flags in that role. Require localized names and named attributes and check boolean flags on the selected service. Import stays unchanged | Skipping malformed entries could change the selection or lose an attribute requirement. | Metadata §2.4.4.1, §2.4.4.2 | `IdentityProvider::attribute_consuming_service` |
 | Collapse XML whitespace in `Binding` and `Location`, and in `ResponseLocation` on logout and name identifier management services | Padding an `xs:anyURI` changes neither the binding nor the endpoint address. | Metadata §2.2.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Ignore surrounding XML whitespace in `index` and `isDefault` on artifact resolution and assertion consumer services | Padding changes neither the integer index nor the boolean flag. | Metadata §2.2.3, XML Schema Part 2 §4.3.6 | Always |
 | Select a default `AssertionConsumerService` within one SAML 2.0 `SPSSODescriptor`: the first one that publishes the binding | E37 defines the default within one role, and Metadata §2.3.2 leaves the choice among roles undefined. | Metadata §2.2.3, §2.3.2, E37 | Always |

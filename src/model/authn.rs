@@ -115,6 +115,7 @@ pub struct AuthnRequest {
     acs_url: Option<EndpointUrl>,
     protocol_binding: Option<SsoResponseBinding>,
     acs_index: Option<u16>,
+    attribute_consuming_service_index: Option<u16>,
     name_id_policy: Option<NameIdPolicy>,
     force_authn: Option<ForceAuthn>,
     passive: Option<IsPassive>,
@@ -234,8 +235,9 @@ pub enum AuthnRequestRefusalReason {
     /// The request has content that the identity provider cannot read: a
     /// second `Subject` or `RequestedAuthnContext`, a `Subject` with more than
     /// one identifier, a `RequestedAuthnContext` without references or with
-    /// both kinds, a `Comparison`, `ForceAuthn`, `IsPassive`, `AllowCreate`, or
-    /// `AssertionConsumerServiceIndex` outside its schema type, or an
+    /// both kinds, a `Comparison`, `ForceAuthn`, `IsPassive`, `AllowCreate`,
+    /// `AssertionConsumerServiceIndex`, or `AttributeConsumingServiceIndex`
+    /// outside its schema type, or an
     /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL. The
     /// status is `Requester`.
     /// [`RefusedAuthnRequest::content_error`] says what was wrong.
@@ -322,6 +324,12 @@ impl AuthnRequest {
         self.protocol_binding
     }
 
+    /// Requested `AttributeConsumingServiceIndex`, independent of the response endpoint.
+    /// Resolve it with [`crate::IdentityProvider::attribute_consuming_service`].
+    pub fn attribute_consuming_service_index(&self) -> Option<u16> {
+        self.attribute_consuming_service_index
+    }
+
     /// Requested `AssertionConsumerServiceIndex`, when present.
     pub fn acs_index(&self) -> Option<u16> {
         self.acs_index
@@ -378,6 +386,7 @@ impl AuthnRequest {
             acs_url: None,
             protocol_binding: None,
             acs_index: None,
+            attribute_consuming_service_index: None,
             name_id_policy: None,
             force_authn: None,
             passive: None,
@@ -413,6 +422,10 @@ impl AuthnRequest {
                 acs_url: endpoint.acs_url,
                 protocol_binding: endpoint.protocol_binding,
                 acs_index: endpoint.acs_index,
+                attribute_consuming_service_index: readable(
+                    &mut fault,
+                    optional_u16(extract, request::ATTRIBUTE_CONSUMING_SERVICE_INDEX),
+                ),
                 name_id_policy,
                 force_authn,
                 passive,
