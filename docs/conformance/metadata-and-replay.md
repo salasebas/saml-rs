@@ -63,7 +63,8 @@ descriptor imports and `MetadataAggregate`.
 | `AffiliationDescriptor` | Metadata §2.5 | Not supported | Not supported |
 | A role that extends `RoleDescriptorType` | Metadata §2.4.1 | Not supported | Not supported |
 | `errorURL` on a role | Metadata §2.4.1 | Supported | Not supported |
-| `ResponseLocation` on an endpoint | Metadata §2.2.2, E41 | Not supported | Supported |
+| `ResponseLocation` on a browser `SingleLogoutService` | Metadata §2.2.2, E41 | Supported | Supported |
+| `ResponseLocation` on a `ManageNameIDService` | Metadata §2.2.2, E41 | Not supported | Supported |
 | `index` on an `AssertionConsumerService` and an `ArtifactResolutionService`, and `isDefault="true"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Supported | Supported |
 | `isDefault="false"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Not supported | Supported |
 | `KeyDescriptor` with an X.509 certificate and a `use` of `signing` or `encryption` | Metadata §2.4.1.1, E62, E68 | Supported | Supported |
@@ -132,6 +133,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | --- | --- | --- | --- |
 | Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
+| Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
 | Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
 | Write at least one `SingleSignOnService` in an `IDPSSODescriptor` and one `AssertionConsumerService` in an `SPSSODescriptor` | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
 | Write an absolute URI reference as each endpoint's `Location` | Mandatory | Metadata §2.2.2, Core §1.3.2 | Always |
@@ -141,6 +143,12 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Write `errorURL` on the SSO role descriptor | Optional | Metadata §2.4.1 | `error_url` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | Publish several signing and several encryption `KeyDescriptor` elements | Optional | Metadata §2.4.1, E68 | `Credentials::with_additional_signing_certificate`, `Credentials::with_decryption_credential` |
 | Check that every published `ds:X509Certificate` contains nonempty standard base64. The caller supplies the X.509 certificate bytes | Mandatory | Metadata §2.4.1.1, XML Signature §4.4.4, XML Schema Datatypes §3.2.16 | Always |
+
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2Logout.cpp#L660-L668)
+and [OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/SAMLBindingSupport.java#L162-L179)
+send responses to a nonempty `ResponseLocation` and fall back to `Location`.
+The [SWAMID metadata in PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/tests/swamid-2.0.xml#L55055)
+shows a service provider with distinct HTTP-Redirect routes.
 
 #### Organization and contacts
 
@@ -331,6 +339,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Keep the configured order of the endpoints in each group | A peer takes the first suitable endpoint and the first indexed default (Metadata §2.2.3, E37), so the caller's order is its preference. | Metadata §2.2.3, E37 | Always |
+| Refuse a `SingleLogoutService` response URL outside HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign | These bindings carry browser logout responses. SOAP returns the reply on the request exchange. | Bindings §3.2.3.4, Metadata §2.2.2 | Always |
 | Give an `AssertionConsumerService` without an explicit index its position as `index`, or the smallest unused value when an explicit index holds that position | Metadata §2.2.3 leaves the values open, and positions keep the numbers that peers stored until the caller sets an index. | Metadata §2.2.3 | `Endpoint::index` |
 | Take each endpoint that `SpConfigBuilder` and `IdpConfigBuilder` publish as an `EndpointUrl`, an absolute HTTP or HTTPS URL. The generators take any absolute URI reference as the location of an `Endpoint` | Every binding the builders publish delivers its message to the endpoint in an HTTP request, so a peer could send nothing to an endpoint with another scheme. | Metadata §2.2.2 | Always |
 | Publish an `ArtifactResolutionService` with an `EndpointUrl` and the SOAP binding | Artifact resolution uses a synchronous binding, and SOAP over HTTP is the one the crate implements for it. | Metadata §2.2.2, Bindings §3.6 | `IdpConfigBuilder::artifact_resolution_service` |

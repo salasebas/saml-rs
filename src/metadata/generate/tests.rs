@@ -31,6 +31,7 @@ fn sp_metadata_round_trips() -> Result<(), Box<dyn std::error::Error>> {
             Endpoint {
                 binding: Binding::Post,
                 location: "https://sp.example.com/acs".into(),
+                response_location: None,
                 index: None,
                 is_default: true,
             },
@@ -553,5 +554,38 @@ fn role_children_follow_schema_order_and_keep_endpoint_order() -> TestResult {
             .collect();
         assert_eq!(children, expected, "{role}");
     }
+    Ok(())
+}
+
+#[test]
+fn only_browser_logout_services_publish_a_response_location() -> TestResult {
+    let metadata = |binding, response: Option<&str>| {
+        let mut endpoint = Endpoint::new(binding, "https://idp.example.com/service");
+        endpoint.response_location = response.map(str::to_owned);
+        generate_idp_metadata(&IdpMetadataInput {
+            entity_id: "https://idp.example.com/metadata".into(),
+            single_sign_on_services: vec![Endpoint::new(
+                Binding::Post,
+                "https://idp.example.com/sso",
+            )],
+            single_logout_services: vec![endpoint],
+            ..Default::default()
+        })
+    };
+    let response = Some("https://idp.example.com/reply");
+    for binding in [Binding::Redirect, Binding::Post, Binding::SimpleSign] {
+        assert!(metadata(binding, response)?
+            .contains(r#"ResponseLocation="https://idp.example.com/reply""#));
+    }
+    assert!(!metadata(Binding::Redirect, None)?.contains("ResponseLocation"));
+    assert!(!metadata(Binding::Soap, None)?.contains("ResponseLocation"));
+    assert!(matches!(
+        metadata(Binding::Soap, response),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        metadata(Binding::Post, Some("/reply")),
+        Err(SamlError::Invalid(_))
+    ));
     Ok(())
 }

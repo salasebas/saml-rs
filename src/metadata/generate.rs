@@ -25,6 +25,9 @@ pub struct Endpoint {
     pub binding: Binding,
     /// Endpoint `Location`, an absolute URI reference.
     pub location: String,
+    /// Optional `ResponseLocation` for a browser `SingleLogoutService`.
+    /// Other services ignore this field. SOAP logout rejects it.
+    pub response_location: Option<String>,
     /// ACS index for `AssertionConsumerService`; ignored for other endpoint kinds.
     ///
     /// An ACS without one is written with its position in the list. When
@@ -42,6 +45,7 @@ impl Endpoint {
         Self {
             binding,
             location: location.into(),
+            response_location: None,
             index: None,
             is_default: false,
         }
@@ -209,6 +213,36 @@ fn endpoint_location<'a>(name: &str, location: &'a str) -> Result<&'a str, SamlE
     Ok(location)
 }
 
+fn write_logout_services(w: &mut MetadataWriter, endpoints: &[Endpoint]) -> Result<(), SamlError> {
+    for endpoint in endpoints {
+        let mut attrs = vec![
+            ("Binding", endpoint.binding.urn()),
+            (
+                "Location",
+                endpoint_location("SingleLogoutService", &endpoint.location)?,
+            ),
+        ];
+        if let Some(response) = endpoint.response_location.as_deref() {
+            if !matches!(
+                endpoint.binding,
+                Binding::Redirect | Binding::Post | Binding::SimpleSign
+            ) {
+                return Err(SamlError::Invalid(
+                    "SingleLogoutService ResponseLocation requires a browser logout binding".into(),
+                ));
+            }
+            if !is_absolute_uri_reference(response) {
+                return Err(SamlError::Invalid(
+                    "SingleLogoutService ResponseLocation must be an absolute URI reference".into(),
+                ));
+            }
+            attrs.push(("ResponseLocation", response));
+        }
+        w.empty("SingleLogoutService", &attrs);
+    }
+    Ok(())
+}
+
 fn write_endpoints(
     w: &mut MetadataWriter,
     name: &str,
@@ -329,6 +363,9 @@ fn bool_str(value: bool) -> &'static str {
 ///
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `AssertionConsumerService` endpoint.
+/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` sets
+/// `ResponseLocation` to a non-absolute URI reference or sets it on a
+/// binding other than HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign.
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, when two
@@ -376,7 +413,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     }
     w.start("SPSSODescriptor", &role_attributes);
     write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
-    write_endpoints(w, "SingleLogoutService", &cfg.single_logout_services)?;
+    write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_assertion_consumer_service(w, &cfg.assertion_consumer_services)?;
@@ -395,6 +432,9 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 ///
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `SingleSignOnService` endpoint.
+/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` sets
+/// `ResponseLocation` to a non-absolute URI reference or sets it on a
+/// binding other than HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign.
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, or when two
@@ -447,7 +487,7 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
     write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
-    write_endpoints(w, "SingleLogoutService", &cfg.single_logout_services)?;
+    write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_endpoints(w, "SingleSignOnService", &cfg.single_sign_on_services)?;
