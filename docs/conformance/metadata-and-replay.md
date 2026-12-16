@@ -129,6 +129,8 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
+| Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
 | Write at least one `SingleSignOnService` in an `IDPSSODescriptor` and one `AssertionConsumerService` in an `SPSSODescriptor` | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
 | Write an absolute URI reference as each endpoint's `Location` | Mandatory | Metadata §2.2.2, Core §1.3.2 | Always |
@@ -229,9 +231,8 @@ policy and role selection as the single-entity import.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Count the members of a metadata group as its direct `md:EntityDescriptor` children and those of its direct `md:EntitiesDescriptor` groups. `Extensions` content adds none | Mandatory | Metadata §2.3.1, `EntitiesDescriptorType` | Always |
-| Read the published `entityID` with XML Schema whitespace collapse during typed peer import | Mandatory | Metadata §2.3.2, `entityIDType`, [XML Schema 1.0 Part 2 §4.3.6](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) | Always |
-| Select a member of an `md:EntitiesDescriptor` by its whitespace-collapsed `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
-| Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace, with XML Schema whitespace collapse. A child with the same local name in another namespace is not a format | Mandatory | Metadata §2.4.2, `SSODescriptorType`, XML Schema 1.0 Part 2 §4.3.6 | Always |
+| Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
+| Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 
 ### Metadata consumer: keys
 
@@ -255,7 +256,7 @@ Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`,
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Read an endpoint only from a child of a selected role descriptor in the metadata namespace. A child with the same local name in another namespace is not an endpoint | Mandatory | Metadata §2.4.2, §2.4.3, §2.4.4, `SSODescriptorType`, `IDPSSODescriptorType`, `SPSSODescriptorType`, E37 | Always |
-| Read unqualified `Binding` and `Location` with XML Schema whitespace collapse. Apply the same rule to `ResponseLocation` on logout and name identifier management services, and `index` and `isDefault` on artifact and assertion consumer services. A qualified attribute of the same local name is foreign and is not read | Mandatory | Metadata §2.2.2, §2.2.3, XML Schema 1.0 Part 2 §4.3.6 | Always |
+| Read only unqualified endpoint attributes. A prefixed attribute with the same local name belongs to another namespace | Mandatory | Metadata §2.2.2, §2.2.3, Namespaces in XML 1.0 §6.2 | Always |
 | Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
 | For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
 
@@ -361,6 +362,8 @@ Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/metadata_trust
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Import a document with exactly one entity through the single-entity constructors | Those constructors require unambiguous input without searching an aggregate. | Metadata §2.3.1 | Use `MetadataAggregate` for several members |
+| Apply [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) to the published `entityID` during typed import and aggregate lookup | Padding does not change the `xs:anyURI` value that identifies the peer. | Metadata §2.2.1, §2.3.2, `entityIDType`, XML Schema Part 2 §4.3.6 | Always |
+| Collapse XML whitespace in `NameIDFormat` | An indented `xs:anyURI` identifies the same format as one without indentation. | Metadata §2.4.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Require the expected `EntityId` to equal the whitespace-collapsed `entityID` character for character, with no URI normalization or case folding | Federations register entity identifiers as opaque strings, so a normalized match could bind the caller to another registered entity. | Metadata §2.3.2, `entityIDType` | Always |
 | Require an `md:EntitiesDescriptor` root when loading an aggregate | The aggregate looks up members of a group, and a document whose root is one `EntityDescriptor` has the single-entity import. | Metadata §2.3.1 | `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml` |
 | Refuse an aggregate lookup with no match or several members with the requested ID | Selecting a different member or one of several matches can bind the caller to the wrong keys and endpoints. | Metadata §2.2.1, §2.3.1 | Always |
@@ -419,6 +422,8 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Collapse XML whitespace in `Binding` and `Location`, and in `ResponseLocation` on logout and name identifier management services | Padding an `xs:anyURI` changes neither the binding nor the endpoint address. | Metadata §2.2.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+| Ignore surrounding XML whitespace in `index` and `isDefault` on artifact resolution and assertion consumer services | Padding changes neither the integer index nor the boolean flag. | Metadata §2.2.3, XML Schema Part 2 §4.3.6 | Always |
 | Select a default `AssertionConsumerService` within one SAML 2.0 `SPSSODescriptor`: the first one that publishes the binding | E37 defines the default within one role, and Metadata §2.3.2 leaves the choice among roles undefined. | Metadata §2.2.3, §2.3.2, E37 | Always |
 | For an `AssertionConsumerServiceIndex`, take the first match in document order within each selected `SPSSODescriptor`, across all bindings | The index names an endpoint. Choosing it before checking the binding keeps the response binding and `isDefault` from changing the destination. | Core §3.4.1, Metadata §2.2.3 | Always |
 | Refuse an index that more than one selected `SPSSODescriptor` publishes | The request names the index but not the role, so a guessed endpoint could receive an assertion the requester did not route there. | Core §3.4.1, Metadata §2.2.3, §2.3.2 | Always |
@@ -520,6 +525,8 @@ application that keeps the session keeps its assertions and owns the
 | Duty | Level | Section |
 | --- | --- | --- |
 | Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
+| When publishing entity categories, use `http://macedir.org/entity-category` as the attribute `Name`. For category support, use `http://macedir.org/entity-category-support`. Set `AttributeNameFormat::Uri` for both and supply URI values | Mandatory | RFC 8409 §3.1, §4.1 |
+| Choose HTTP or HTTPS category and category support URIs that resolve to human-readable definitions | Recommended | RFC 8409 §3.1, §4.1 |
 | Under `MetadataTrustPolicy::Unverified`, establish trust in the document through another channel, such as a file the operator provisions, before the import | Recommended | Metadata §4 |
 | In a saml2int deployment, pass each scope of the subject identifiers the identity provider issues to `IdpConfigBuilder::scopes` as a `MetadataScope` with `regexp: false` | Mandatory | saml2int SDP-IDP14 |
 | In a saml2int deployment, read the service provider's `subject-id:req` with `EntityAttributes::subject_id_requirement` and issue what it requires | Mandatory | saml2int SDP-IDP15 |
