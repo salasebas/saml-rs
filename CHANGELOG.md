@@ -9,7 +9,7 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
-## [0.8.5](https://github.com/salasebas/saml-rs/compare/v0.8.4...v0.8.5)
+## [0.8.5](https://github.com/salasebas/saml-rs/compare/v0.8.4...v0.8.5) - 2026-12-16
 
 ### Changed
 
