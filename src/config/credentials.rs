@@ -176,14 +176,14 @@ impl Credentials {
         self
     }
 
-    /// Append a decryption key and the encryption certificate peers use for
-    /// it.
+    /// Append a decryption key and publish its certificate for encryption.
     ///
     /// Decryption tries the keys in the order added and keeps the first that
     /// decrypts. When none decrypts, the error comes from the first key.
-    /// Metadata publishes each certificate in its own encryption
-    /// `KeyDescriptor`, in the same order, so a peer may encrypt for any of
-    /// them. To stop advertising an old key during rollover, add it with
+    ///
+    /// Metadata lists the certificates added here in order, each in its own
+    /// encryption `KeyDescriptor`. Peers may encrypt for any advertised key.
+    /// To keep an old key local, use
     /// [`Self::with_local_decryption_credential`] instead.
     pub fn with_decryption_credential(mut self, credential: X509Credential) -> Self {
         self.published_decryption_indices
