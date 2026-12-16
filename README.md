@@ -97,13 +97,8 @@ to store pending request snapshots in a session store.
 
 ## Versioning
 
-After the [API changes since 0.8](docs/migrations/0.8.x-to-0.9.0/README.md),
-these rules apply until 1.0.
-
-- Patch releases never require code changes.
-- Minor releases can break compatibility only to fix bugs, security issues,
-  SAML conformance or interoperability gaps, or to raise the minimum Rust version.
-- Renamed public types, functions, and methods keep a deprecated alias for
-  one minor release. Every breaking change has a migration guide.
+Patch upgrades require no code changes. After the [API overhaul](docs/migrations/0.8.x-to-0.9.0/README.md),
+minor releases follow a [compatibility policy](CONTRIBUTING.md#compatibility-policy)
+until 1.0. Each breaking change has a migration guide.
 
 [Supported versions](SECURITY.md#supported-versions) · [Contributing](CONTRIBUTING.md)

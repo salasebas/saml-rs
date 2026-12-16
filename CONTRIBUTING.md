@@ -110,15 +110,20 @@ behind feature flags. Keep generated trees, vendored code, and upstream clones
 out of the repository. Fixture provenance is in
 [`tests/fixtures/PROVENANCE.md`](tests/fixtures/PROVENANCE.md).
 
+## Compatibility policy
+
+Patch releases never require code changes. After the API changes since 0.8
+and until 1.0, minor releases may break compatibility only to fix a bug,
+a security issue, or a SAML conformance or interoperability gap, or to
+raise the minimum Rust version. Do not rename or reshape a working API.
+If you must rename a published type, function, or method, keep its old name
+as a `#[deprecated]` alias for one minor release.
+
 ## How to add a migration guide
 
 Add a guide in the same change that makes callers change code, runtime
 behaviour, feature flags, or the minimum Rust version. State what breaks, who
 must change, and the steps to upgrade.
-
-When you rename a public type, function, or method that a published release
-has, keep the old name as a `#[deprecated]` alias for one minor release, as
-[Versioning](README.md#versioning) promises.
 
 Put the guide in `docs/migrations/<current>.x-to-<next>.0/`, where `<current>`
 is the latest published minor release. For example, the guides for 0.8.0 are
