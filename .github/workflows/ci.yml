@@ -112,9 +112,10 @@ jobs:
           components: clippy
       - name: Install AWS-LC native build dependencies
         if: matrix.provider != 'rustcrypto'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential cmake clang libclang-dev perl pkg-config
+        run: &install-aws-lc-dependencies |
+          ubuntu=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu[@]}" update
+          sudo apt-get "${ubuntu[@]}" install --yes build-essential cmake clang libclang-dev perl pkg-config
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.provider == 'fips'
         with:
@@ -291,9 +292,7 @@ jobs:
           components: llvm-tools-preview
       - name: Install AWS-LC native build dependencies
         if: matrix.flag == 'aws-lc' || matrix.flag == 'fips'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential cmake clang libclang-dev perl pkg-config
+        run: *install-aws-lc-dependencies
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.flag == 'fips'
         with:
