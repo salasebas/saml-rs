@@ -515,7 +515,7 @@ fn identifiers_are_encrypted_for_the_role_that_publishes_the_manage_name_id_serv
         &sp_peer,
         &alice(),
         &NameIdChange::NewId("alice-2".into()),
-        encrypted(),
+        IdentifierEncryptionPolicy::EncryptIdentifiers,
         authenticated(),
     )?;
     let soap_xml = SoapBodyElement::from_envelope(started.request().envelope())?
@@ -557,8 +557,7 @@ fn identity_provider_encrypts_a_soap_request_and_decrypts_one_over_soap() -> Tes
         &sp_soap_peer,
         &alice(),
         &NameIdChange::NewId("alice-2".into()),
-        StartNameIdManagement::new()
-            .identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
+        IdentifierEncryptionPolicy::EncryptIdentifiers,
         authenticated(),
     )?;
     let soap_xml = SoapBodyElement::from_envelope(started.request().envelope())?

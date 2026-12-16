@@ -2,14 +2,15 @@
 
 ## Logout and name identifier management skip an unusable key
 
-`StartSlo::identifier_encryption` and
-`StartNameIdManagement::identifier_encryption` with
-`IdentifierEncryptionPolicy::EncryptIdentifiers` now encrypt for the first
-peer encryption key that the configured algorithms can use. They read the
-keys of the peer role that receives the request, as
-[Encrypt logout and name identifier management for the receiving role](logout-and-nim-encryption-role.md)
-describes, the same way an identity provider reads the keys of a role for an
-SSO response. Before, they used the first encryption certificate in the peer
+When you select `IdentifierEncryptionPolicy::EncryptIdentifiers`, logout and
+name identifier management now encrypt for the first peer key that the
+configured algorithms can use. Pass the policy to `StartSlo::identifier_encryption`
+for logout, to `StartNameIdManagement::identifier_encryption` for HTTP-Redirect
+name identifier management, or
+[directly to the SOAP operation](typed-operations.md#pass-the-encryption-policy-directly-over-soap).
+The [receiving role](logout-and-nim-encryption-role.md) supplies the keys.
+
+Before, these operations used the first encryption certificate in the peer
 metadata and failed with `SamlError::Crypto` when it did not load or the
 crypto provider could not encrypt for it, such as an EC key or an RSA key
 too small for the key transport. Now they try the next key.

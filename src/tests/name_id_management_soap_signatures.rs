@@ -7,12 +7,12 @@ use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
 use saml_rs::error::SignatureVerificationReason;
 use saml_rs::tests::signature_relocation::{relocate_signature, Relocation};
 use saml_rs::{
-    AcsEndpoint, CertificatePem, Credentials, EndpointUrl, EntityId, IdentityProvider, IdpConfig,
-    InMemoryReplayCache, ManageNameIdService, MessageConfidentiality, MessageIntegrity,
-    MetadataTrustPolicy, NameId, NameIdChange, NameIdManagementReceipt, NameIdManagementRefusal,
-    PartyAuthentication, PrivateKeyPem, ReplayPolicy, SamlError, SamlValidationContext,
-    ServiceProvider, SoapBodyElement, SoapChannel, SoapRequest, SoapResponse, SpConfig,
-    SpDescriptor, SsoEndpoint, StartNameIdManagement, Status, X509Credential, XmlLimits,
+    AcsEndpoint, CertificatePem, Credentials, EndpointUrl, EntityId, IdentifierEncryptionPolicy,
+    IdentityProvider, IdpConfig, InMemoryReplayCache, ManageNameIdService, MessageConfidentiality,
+    MessageIntegrity, MetadataTrustPolicy, NameId, NameIdChange, NameIdManagementReceipt,
+    NameIdManagementRefusal, PartyAuthentication, PrivateKeyPem, ReplayPolicy, SamlError,
+    SamlValidationContext, ServiceProvider, SoapBodyElement, SoapChannel, SoapRequest,
+    SoapResponse, SpConfig, SpDescriptor, SsoEndpoint, Status, X509Credential, XmlLimits,
     XmlSignatureProfile,
 };
 
@@ -197,7 +197,7 @@ fn soap_manage_name_id_response_verifies_in_the_original_envelope() -> TestResul
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         SoapChannel::mutually_authenticated_confidential(),
     )?;
     let request = SoapBodyElement::from_envelope(started.request().envelope())?;
@@ -235,7 +235,7 @@ fn soap_manage_name_id_response_signature_is_checked_on_the_body_message_before_
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         SoapChannel::mutually_authenticated_confidential(),
     )?;
     let request = SoapBodyElement::from_envelope(started.request().envelope())?;
@@ -419,7 +419,7 @@ fn soap_manage_name_id_response_verifies_the_sp_signature() -> TestResult {
             peer,
             &NameId::persistent("current-value")?,
             &NameIdChange::Terminate,
-            StartNameIdManagement::new(),
+            IdentifierEncryptionPolicy::PlaintextIdentifiers,
             SoapChannel::mutually_authenticated_confidential(),
         )?;
         let request = SoapBodyElement::from_envelope(started.request().envelope())?;
@@ -506,7 +506,7 @@ fn identity_provider_signs_its_request_over_server_only_tls_and_requires_a_signe
         &sp,
         &NameId::persistent("current-value")?,
         &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+        IdentifierEncryptionPolicy::PlaintextIdentifiers,
         server_only_tls(),
     )?;
     verify_identity_provider_signature(started.request().envelope())?;

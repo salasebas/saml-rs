@@ -1,6 +1,5 @@
-use crate::config::SpDescriptor;
-use crate::constants::Binding;
-use crate::model::{NameId, Received, RelayState, SamlValidationContext, Status};
+use crate::config::{IdentifierEncryptionPolicy, SpDescriptor};
+use crate::model::{NameId, Received, SamlValidationContext, Status};
 use crate::name_id_management::{
     self, LocalIdentityProvider, ManageNameIdRequest, NameIdChange, NameIdManagementReceipt,
     StartedNameIdManagement,
@@ -12,7 +11,7 @@ mod redirect;
 
 pub use redirect::NameIdManagementRedirectReceipt;
 
-use super::{IdentityProvider, SamlError, StartNameIdManagement};
+use super::{IdentityProvider, SamlError};
 
 impl IdentityProvider {
     /// Send `ManageNameIDRequest` to the service provider's SOAP
@@ -27,17 +26,13 @@ impl IdentityProvider {
     /// identifier without `NameQualifier` or `SPNameQualifier` is sent with
     /// this identity provider and the service provider as those qualifiers.
     ///
-    /// [`StartNameIdManagement::identifier_encryption`] with
-    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`](crate::IdentifierEncryptionPolicy::EncryptIdentifiers) sends the
+    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`] sends the
     /// identifier as `EncryptedID`, and a new value as `NewEncryptedID`, for
     /// the first encryption key that the configured algorithms can use, in the
     /// service provider role that publishes the receiving SOAP
     /// `ManageNameIDService`.
-    /// The default, [`IdentifierEncryptionPolicy::PlaintextIdentifiers`](crate::IdentifierEncryptionPolicy::PlaintextIdentifiers),
-    /// sends `NameID` and `NewID`. A SOAP request carries no RelayState, so
-    /// [`StartNameIdManagement::relay_state`] must stay unset.
-    /// [`StartNameIdManagement::require_https`] has no effect here: the
-    /// deployment sends the request and chooses its transport.
+    /// [`IdentifierEncryptionPolicy::PlaintextIdentifiers`] sends `NameID` and `NewID`.
+    /// The deployment chooses the transport and sends the request.
     ///
     /// To end the principal's sessions before [`NameIdChange::Terminate`],
     /// send `LogoutRequest` first: a `LogoutRequest` must not follow the
@@ -54,8 +49,7 @@ impl IdentityProvider {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::ProtocolProfile`] when
-    /// [`StartNameIdManagement::relay_state`] is set, or when `name_id` is
+    /// Returns [`SamlError::ProtocolProfile`] when `name_id` is
     /// transient, including a `NameId` without a format whose default format
     /// is transient. Returns
     /// [`SamlError::MissingMetadata`] when this identity provider publishes no
@@ -70,7 +64,7 @@ impl IdentityProvider {
     /// characters with collapsed whitespace, when an `entity` `name_id` has a
     /// qualifier, or
     /// when the NameID format is not an absolute URI reference. With
-    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`](crate::IdentifierEncryptionPolicy::EncryptIdentifiers), returns
+    /// [`IdentifierEncryptionPolicy::EncryptIdentifiers`], returns
     /// [`SamlError::MissingMetadata`] when the service provider role that
     /// publishes the receiving `ManageNameIDService` has no encryption
     /// certificate.
@@ -79,8 +73,8 @@ impl IdentityProvider {
     ///
     /// ```no_run
     /// use saml_rs::{
-    ///     IdentityProvider, NameId, NameIdChange, SoapChannel, SpDescriptor,
-    ///     StartNameIdManagement,
+    ///     IdentifierEncryptionPolicy, IdentityProvider, NameId, NameIdChange, SoapChannel,
+    ///     SpDescriptor,
     /// };
     ///
     /// # fn change(
@@ -93,7 +87,7 @@ impl IdentityProvider {
     ///     sp,
     ///     &current,
     ///     &NameIdChange::NewId("new-value".into()),
-    ///     StartNameIdManagement::new(),
+    ///     IdentifierEncryptionPolicy::PlaintextIdentifiers,
     ///     SoapChannel::mutually_authenticated_confidential(),
     /// )?;
     /// let envelope = started.request().envelope();
@@ -101,23 +95,29 @@ impl IdentityProvider {
     /// started.finish(response_envelope)?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// SOAP cannot carry RelayState. Passing HTTP-Redirect options fails to compile.
+    ///
+    /// ```compile_fail,E0308
+    /// use saml_rs::{IdentityProvider, NameId, NameIdChange, RelayState, SoapChannel,
+    ///     SpDescriptor, StartNameIdManagement};
+    ///
+    /// fn start(idp: &IdentityProvider, sp: &SpDescriptor, current: &NameId,
+    ///          state: RelayState, channel: SoapChannel) {
+    ///     let options = StartNameIdManagement::new().relay_state(state);
+    ///     let _ = idp.start_name_id_management(
+    ///         sp, current, &NameIdChange::Terminate, options, channel,
+    ///     );
+    /// }
+    /// ```
     pub fn start_name_id_management(
         &self,
         sp: &SpDescriptor,
         name_id: &NameId,
         change: &NameIdChange,
-        options: StartNameIdManagement,
+        identifier_encryption: IdentifierEncryptionPolicy,
         channel: SoapChannel,
     ) -> Result<StartedNameIdManagement, SamlError> {
-        let StartNameIdManagement {
-            relay_state,
-            identifier_encryption,
-            ..
-        } = options;
-        crate::logout::reject_soap_relay_state(
-            Binding::Soap,
-            relay_state.as_ref().map(RelayState::as_str),
-        )?;
         let now = self.now();
         sp.ensure_valid_at(now)?;
         name_id_management::start(

@@ -417,9 +417,9 @@ pub enum AssertionEncryptionPolicy {
 ///
 /// [`crate::StartSlo::identifier_encryption`] selects it for one
 /// `LogoutRequest`, on either role.
-/// [`crate::StartNameIdManagement::identifier_encryption`] selects it, for
-/// the `<NameID>` and `<NewID>`, for one `ManageNameIDRequest` over SOAP or
-/// HTTP-Redirect.
+/// For the `NameID` and `NewID` in a `ManageNameIDRequest`, pass the policy to
+/// [`crate::IdentityProvider::start_name_id_management`] over SOAP or to
+/// [`crate::StartNameIdManagement::identifier_encryption`] over HTTP-Redirect.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IdentifierEncryptionPolicy {
