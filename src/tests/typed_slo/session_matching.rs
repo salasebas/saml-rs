@@ -150,3 +150,55 @@ fn a_signed_base_id_cannot_select_a_session_by_index_alone(
     assert!(!received.matches_sp_session(&EntityId::try_new(IDP_ENTITY_ID)?, &subject()?));
     Ok(())
 }
+
+#[test]
+fn provider_logout_sends_the_verified_session_only_to_its_issuer(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let response = idp.initiate_sso(
+        &sp_descriptor,
+        SsoAssertion::new(NameId::new("alice@example.com"), SystemTime::now()),
+        RespondSso::post(),
+    )?;
+    let session = sp.accept_unsolicited_sso(
+        &idp_descriptor,
+        Inbound::post(post_fields(&response)?),
+        super::validation_with_cache(&mut super::RecordingReplayCache::default()),
+    )?;
+    let provider = sp.provider(&idp_descriptor);
+    for (binding, started) in [
+        (
+            LogoutBinding::Redirect,
+            provider.logout(&session).redirect()?,
+        ),
+        (LogoutBinding::Post, provider.logout(&session).post()?),
+    ] {
+        let received = idp.receive_slo(
+            &sp_descriptor,
+            super::logout_request_input(&started.outbound, binding)?,
+            validation(),
+        )?;
+        assert_eq!(received.message().name_id(), session.name_id());
+        assert_eq!(
+            received.message().session_indexes(),
+            std::slice::from_ref(
+                response
+                    .session_index()
+                    .ok_or("missing issued session index")?
+            )
+        );
+    }
+
+    let other = "https://other-idp.example.com/metadata";
+    let other_idp = saml_rs::IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(other)?,
+        &idp.metadata_xml().replace(IDP_ENTITY_ID, other),
+        saml_rs::MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        sp.provider(&other_idp).logout(&session).redirect(),
+        Err(saml_rs::SamlError::IssuerMismatch { .. })
+    ));
+    Ok(())
+}

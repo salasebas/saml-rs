@@ -29,14 +29,14 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 
 1. Build `IdpConfig` and pass it to `IdentityProvider::new`.
 2. Import the service provider metadata.
-3. Call `receive_sso` with the browser fields from the `AuthnRequest`.
-4. Call `respond_sso` with an `SsoAssertion` for the subject you authenticated.
+3. Pass every POST field, including duplicates, to `receive_login(max_age).post`.
+4. Authenticate the user according to the request and pass the assertion to `respond_login`.
 
 ```rust
-# use std::time::SystemTime;
+# use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig, Inbound,
-#     MetadataTrustPolicy, NameId, NameIdFormat, RespondSso, SamlError, SamlValidationContext,
+#     CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig,
+#     MetadataTrustPolicy, NameId, NameIdFormat, ReplayCache, SamlError,
 #     SpDescriptor, SsoAssertion, SsoEndpoint,
 # };
 # fn answer(
@@ -44,7 +44,7 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 #     sp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
 #     request_fields: Vec<FormField>,
-#     validation: SamlValidationContext<'_>,
+#     mut replay_cache: impl ReplayCache,
 #     authenticated_at: SystemTime,
 # ) -> Result<(), SamlError> {
 let idp = IdentityProvider::new(
@@ -64,19 +64,13 @@ let sp = SpDescriptor::from_metadata_xml(
     },
 )?;
 
-let request = idp.receive_sso(
-    &sp,
-    Inbound::post(request_fields),
-    validation,
-)?;
+let app = idp.service_provider(&sp);
+let max_age = Duration::from_secs(300);
+let request = app.receive_login(max_age).post(request_fields, &mut replay_cache)?;
 
 let name_id = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoAssertion::new(name_id, authenticated_at),
-    RespondSso::post(),
-)?;
+let assertion = SsoAssertion::new(name_id, authenticated_at);
+let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
 ```
 
@@ -84,7 +78,9 @@ Send `response` back through the browser to the service provider's assertion con
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
-The third argument says what the response reports. `RespondSso` says how the IdP delivers it. When the user cannot be authenticated, answer with an error status and no assertion:
+For an HTTP-Redirect endpoint, pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew. The cache keeps authenticated request IDs through the full window, including requests dated up to five minutes ahead. Use `receive_sso` to supply a `SamlValidationContext`, `respond_sso` for SimpleSign, and `respond_sso_artifact` for HTTP-Artifact.
+
+If authentication fails, send an error status without an assertion. The following example uses `respond_sso` to set the delivery options.
 
 ```rust
 # use saml_rs::{

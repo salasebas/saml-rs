@@ -3,21 +3,28 @@
 mod common;
 
 use common::signing_credentials;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+use url::Url;
 
 use saml_rs::{
-    AcsEndpoint, ArtifactResolutionService, EndpointUrl, EntityId, IdentifierEncryptionPolicy,
-    IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, Inbound, IssuedArtifacts,
-    LogoutSubject, ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat,
-    NameIdManagementReceipt, ReplayPolicy, RequestAgePolicy, RespondSlo, RespondSso, SamlError,
-    SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapChannel, SoapRequest,
-    SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo, StartSso, Status,
+    AcsEndpoint, ArtifactResolutionService, AuthnRequestRefusalReason,
+    AuthnRequestValidationPolicy, EndpointUrl, EntityId, ForceAuthn, IdentifierEncryptionPolicy,
+    IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound,
+    IssuedArtifacts, LogoutSubject, ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange,
+    NameIdFormat, NameIdManagementReceipt, RelayState, ReplayKey, ReplayPolicy, RequestAgePolicy,
+    RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
+    SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
+    SsoOutcome, StartSlo, StartSso, Status,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
 const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
 const IDP_ARTIFACT_URL: &str = "https://idp.example.com/artifact";
 const IDP_NIM_URL: &str = "https://idp.example.com/nameid";
+const SECOND_ACS: &str = "https://sp.example.com/acs/second";
+const MAX_AGE: Duration = Duration::from_secs(120);
 const Y2040: u64 = 2_208_988_800;
 const PINNED_ISSUE_INSTANT: &str = r#"IssueInstant="2040-01-01T00:00:00Z""#;
 
@@ -31,17 +38,22 @@ fn providers() -> Result<(ServiceProvider, IdentityProvider), Box<dyn std::error
             EntityId::try_new(SP_ENTITY_ID)?,
             AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
         )
+        .acs_endpoint(AcsEndpoint::post(SECOND_ACS)?.with_index(2))
         .slo_endpoint(SloEndpoint::post("https://sp.example.com/slo")?)
         .slo_endpoint(SloEndpoint::soap("https://sp.example.com/slo/soap")?)
         .credentials(signing_credentials())
         .build()?,
     )
     .with_clock(pinned);
+    let mut validation = IdpValidationPolicy::default();
+    validation.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let idp = IdentityProvider::new(
         IdpConfig::builder(
             EntityId::try_new(IDP_ENTITY_ID)?,
             SsoEndpoint::post("https://idp.example.com/sso")?,
         )
+        .sso_endpoint(SsoEndpoint::redirect("https://idp.example.com/redirect")?)
+        .validation(validation)
         .slo_endpoint(SloEndpoint::post("https://idp.example.com/slo")?)
         .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo/soap")?)
         .artifact_resolution_service(ArtifactResolutionService::new(
@@ -116,6 +128,132 @@ fn sso_completes_when_both_providers_and_every_context_read_one_pinned_clock(
     )?;
 
     assert_eq!(session.name_id(), Some(&principal()));
+    Ok(())
+}
+
+#[test]
+fn redirect_login_rejects_a_repeated_response_with_the_provider_clock(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let provider = sp.provider(&idp_descriptor);
+    let app = idp.service_provider(&sp_descriptor);
+    let started = provider.login().redirect()?;
+    let url = Url::parse(started.outbound.redirect_url()?)?;
+    let query = url.query().ok_or("missing redirect query")?;
+    let mut requests = InMemoryReplayCache::with_clock(pinned);
+    let request = app.receive_login(MAX_AGE).redirect(query, &mut requests)?;
+
+    let response = app
+        .respond_login(&request, SsoAssertion::new(principal(), pinned()))
+        .post()?;
+    let fields = response.post_form()?.fields();
+    let mut responses = InMemoryReplayCache::with_clock(pinned);
+    let session = provider
+        .finish_login(&started.pending)
+        .post(fields.to_vec(), &mut responses)?;
+    assert_eq!(session.name_id(), Some(&principal()));
+    assert!(matches!(
+        provider.finish_login(&started.pending).post(fields.to_vec(), &mut responses),
+        Err(SamlError::ReplayDetected { key: ReplayKey::SsoResponse(id) })
+            if &id == session.response_id()
+    ));
+    Ok(())
+}
+
+#[test]
+fn signed_login_stays_in_the_cache_through_the_last_accepted_instant(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let fields = started.outbound.post_form()?.fields();
+    let skew = Duration::from_secs(5 * 60);
+    let first = pinned() - skew;
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let seconds = Arc::clone(&elapsed);
+    let clock = move || first + Duration::from_secs(seconds.load(Ordering::SeqCst));
+    let mut cache = InMemoryReplayCache::with_clock(clock.clone());
+    let idp = idp.with_clock(clock);
+    let app = idp.service_provider(&sp_descriptor);
+    let mut receive = || app.receive_login(MAX_AGE).post(fields.to_vec(), &mut cache);
+
+    receive()?;
+    elapsed.store((skew + MAX_AGE + skew).as_secs(), Ordering::SeqCst);
+    assert!(matches!(
+        receive(),
+        Err(SamlError::ReplayDetected { key: ReplayKey::AuthnRequest(id) })
+            if &id == started.pending.request_id()
+    ));
+    elapsed.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        receive(),
+        Err(SamlError::AuthnRequestRefused { refusal, .. })
+            if refusal.reason() == AuthnRequestRefusalReason::OutsideAgeWindow
+    ));
+    Ok(())
+}
+
+#[test]
+fn post_login_preserves_options_through_receive_and_respond_sso(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let provider = sp.provider(&idp_descriptor);
+    let state = RelayState::try_new("login-42")?;
+    let started = provider
+        .login()
+        .force_authentication()
+        .relay_state(state.clone())
+        .acs_index(2)
+        .post()?;
+    let request = idp.receive_sso(
+        &sp_descriptor,
+        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+        context(),
+    )?;
+    assert_eq!(request.message().force_authn(), Some(ForceAuthn::Required));
+    assert_eq!(request.message().acs_index(), Some(2));
+    let response = idp.respond_sso(
+        &sp_descriptor,
+        &request,
+        SsoAssertion::new(principal(), pinned()),
+        RespondSso::post(),
+    )?;
+    let form = response.post_form()?;
+    assert_eq!(form.action().as_str(), SECOND_ACS);
+    let mut cache = InMemoryReplayCache::with_clock(pinned);
+    let session = provider
+        .finish_login(&started.pending)
+        .post(form.fields().to_vec(), &mut cache)?;
+    assert_eq!(session.relay_state(), Some(&state));
+    Ok(())
+}
+
+#[test]
+fn post_login_failure_reaches_finish_sso_with_the_original_status(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let app = idp.service_provider(&sp_descriptor);
+    let mut cache = InMemoryReplayCache::with_clock(pinned);
+    let request = app
+        .receive_login(MAX_AGE)
+        .post(started.outbound.post_form()?.fields().to_vec(), &mut cache)?;
+    let status = Status::responder();
+    let response = app
+        .respond_login(&request, SsoOutcome::Failure(status.clone()))
+        .post()?;
+    let result = sp.finish_sso(
+        &idp_descriptor,
+        &started.pending,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        context(),
+    );
+    assert!(
+        matches!(result, Err(SamlError::StatusNotSuccess { status: received, .. }) if received == status)
+    );
     Ok(())
 }
 

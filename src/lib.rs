@@ -8,8 +8,9 @@
 //!
 //! # SP-initiated SSO
 //!
-//! Store the [`PendingAuthnRequest`] from [`ServiceProvider::start_sso`] and pass it
-//! to [`ServiceProvider::finish_sso`] when the assertion consumer receives the response.
+//! Select an IdP with [`ServiceProvider::provider`]. Keep the [`PendingAuthnRequest`]
+//! in the browser's server-side session. For custom options or validation, use
+//! [`ServiceProvider::start_sso`] and [`ServiceProvider::finish_sso`].
 //!
 //! Pin the metadata signer independently of the document. Use
 //! [`MetadataTrustPolicy::Unverified`] only for metadata authenticated elsewhere.
@@ -17,47 +18,25 @@
 //! [`SamlValidationContext::with_replay_retention`] when timestamps give no expiry.
 //!
 //! ```no_run
-//! use saml_rs::{
-//!     AcsEndpoint, EntityId, FormField, IdpDescriptor, Inbound,
-//!     MetadataTrustPolicy, ReplayPolicy, SamlValidationContext, ServiceProvider, SpConfig,
-//!     StartSso,
-//! };
-//! use std::time::SystemTime;
-//!
+//! use saml_rs::{FormField, IdpDescriptor, ServiceProvider};
 //! # fn run(
 //! #     idp_metadata_xml: &str,
 //! #     trusted_metadata_signers: &[saml_rs::CertificatePem],
 //! #     form_fields: Vec<FormField>,
 //! #     replay_cache: &mut dyn saml_rs::ReplayCache,
 //! # ) -> Result<(), saml_rs::SamlError> {
-//! let sp = ServiceProvider::new(
-//!     SpConfig::builder(
-//!         EntityId::try_new("https://sp.example.com/metadata")?,
-//!         AcsEndpoint::post("https://sp.example.com/acs")?,
-//!     ).build()?,
-//! );
-//! let idp = IdpDescriptor::from_metadata_xml(
-//!     EntityId::try_new("https://idp.example.com/metadata")?,
-//!     idp_metadata_xml,
-//!     MetadataTrustPolicy::RequireSignature {
-//!         trusted_certificates: trusted_metadata_signers,
-//!     },
+//! let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+//!     .acs("https://sp.example.com/acs")
+//!     .build()?;
+//! let idp = IdpDescriptor::from_signed_metadata(
+//!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,
 //! )?;
-//!
-//! let started = sp.start_sso(&idp, StartSso::redirect())?;
+//! let provider = sp.provider(&idp);
+//! let started = provider.login().redirect()?;
 //! let redirect_url = started.outbound.redirect_url()?;
 //! # let _ = redirect_url;
 //!
-//! let validation = SamlValidationContext::new(
-//!     SystemTime::now(),
-//!     ReplayPolicy::RequireCache(replay_cache),
-//! );
-//! let session = sp.finish_sso(
-//!     &idp,
-//!     &started.pending,
-//!     Inbound::post(form_fields),
-//!     validation,
-//! )?;
+//! let session = provider.finish_login(&started.pending).post(form_fields, replay_cache)?;
 //! let name_id = session.name_id().map(saml_rs::NameId::value);
 //! # let _ = name_id;
 //! # Ok(()) }
@@ -151,10 +130,11 @@ mod xml;
 mod tests;
 
 pub use api::{
-    ForceAuthn, IdentityProvider, IsPassive, MessageDelivery, NameIdManagementRedirectReceipt,
+    FinishLogin, ForceAuthn, IdentityProvider, IsPassive, Login, LoginProvider, LoginResponse,
+    Logout, MessageDelivery, NameIdManagementRedirectReceipt, ReceiveLogin,
     ReceiveNameIdManagement, RequestInitiation, RespondNameIdManagement, RespondSlo, RespondSso,
-    ServiceProvider, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
-    StartSlo, StartSso,
+    ServiceProvider, ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion,
+    SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
 };
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,

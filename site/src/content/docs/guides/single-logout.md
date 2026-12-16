@@ -24,14 +24,16 @@ Publish the updated metadata. Route requests at `Location` to `receive_slo` and 
 
 ## Service provider
 
-1. Read `session.logout_subject()`.
-2. Call `start_slo` and store `logout.pending` with the browser session.
+For HTTP-POST, configure `SpConfigBuilder::slo_endpoint` with `SloEndpoint::post`. For HTTP-Redirect, use `ServiceProvider::builder` with `.slo(url)`.
+
+1. Select the IdP that issued the assertion and choose its logout binding.
+2. Store `logout.pending` with the browser session and send `logout.outbound` to the browser.
 3. When the identity provider answers, call `finish_slo`.
 
 ```rust
 # use saml_rs::{
 #     FormField, IdpDescriptor, Inbound, PendingLogoutRequest, PendingLogoutRequestSnapshot,
-#     SamlValidationContext, ServiceProvider, SsoSession, StartSlo,
+#     SamlValidationContext, ServiceProvider, SsoSession,
 # };
 # fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
 # fn load_snapshot() -> PendingLogoutRequestSnapshot { unimplemented!() }
@@ -42,14 +44,7 @@ Publish the updated metadata. Route requests at `Location` to `receive_slo` and 
 #     response_fields: Vec<FormField>,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<(), Box<dyn std::error::Error>> {
-let subject = session
-    .logout_subject()
-    .ok_or("session has no logout subject")?;
-let logout = sp.start_slo(
-    &idp,
-    &subject,
-    StartSlo::post(),
-)?;
+let logout = sp.provider(&idp).logout(&session).post()?;
 store_with_session(logout.pending.snapshot());
 
 let pending = PendingLogoutRequest::from_snapshot(load_snapshot())?;
@@ -62,6 +57,8 @@ let completed = sp.finish_slo(
 let status = completed.response().status();
 # Ok(()) }
 ```
+
+Use `.redirect()?` for HTTP-Redirect. Both bindings require a logout subject and check that the session issuer matches the selected IdP. To supply a `LogoutSubject` or set a logout reason, use `start_slo` with `StartSlo`.
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_slo` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 

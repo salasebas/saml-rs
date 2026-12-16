@@ -538,6 +538,12 @@ These rows cover the `ID` of an `AuthnRequest`, a `LogoutRequest`, a
 `LogoutResponse`, and an SSO `Response`. The name identifier management
 records link here for their messages.
 
+`ServiceProviderPeer::receive_login(max_age)` bounds the request age and
+requires a cache. It retains an authenticated request ID for `max_age`
+plus both clock tolerances and one microsecond. A request first seen at
+the earliest allowed instant can still arrive at the inclusive upper
+bound, when a cache entry ending exactly there would already have expired.
+
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Store a request `ID` only after authentication and every check that refuses it before storage. Store a response `ID` only for `Success`. A message refused or failed before storage is not stored, so its repeat is validated again from the start | An unsigned `ID` stops no replay because anyone can mint a new one, and a refusal changes no state. | — | `ReplayPolicy::RequireCache` |

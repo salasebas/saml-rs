@@ -111,6 +111,9 @@
 mod artifact;
 mod clock;
 mod idp;
+mod login;
+mod login_config;
+mod login_response;
 mod name_id_management;
 mod options;
 mod peer;
@@ -124,6 +127,9 @@ mod sso_outcome;
 use crate::error::SamlError;
 
 pub use idp::IdentityProvider;
+pub use login::{FinishLogin, Login, LoginProvider, Logout};
+pub use login_config::ServiceProviderBuilder;
+pub use login_response::{LoginResponse, ReceiveLogin, ServiceProviderPeer};
 pub use name_id_management::NameIdManagementRedirectReceipt;
 pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,

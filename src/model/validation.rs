@@ -20,6 +20,13 @@ pub struct ClockSkew {
 }
 
 impl ClockSkew {
+    fn request_tolerances(self) -> (Duration, Duration) {
+        (
+            positive_millis(self.not_on_or_after_millis()),
+            negative_millis_magnitude(self.not_before_millis()),
+        )
+    }
+
     /// No clock skew tolerance.
     pub fn strict() -> Self {
         Self {
@@ -367,6 +374,20 @@ impl<'a> SamlValidationContext<'a> {
         self
     }
 
+    pub(crate) fn for_login_request(self, max_age: Duration) -> Result<Self, SamlError> {
+        let (past, future) = self.clock_skew.request_tolerances();
+        let retention = max_age
+            .checked_add(past)
+            .and_then(|window| window.checked_add(future))
+            .and_then(|inclusive| inclusive.checked_add(Duration::from_micros(1)))
+            .ok_or(SamlError::TimeWindowInvalid {
+                field: TimeWindowField::ReplayExpiration,
+            })?;
+        Ok(self
+            .with_authn_request_age(RequestAgePolicy::Bounded { max_age })
+            .with_replay_retention(retention))
+    }
+
     /// Select the maximum age of a `ManageNameIDRequest` `IssueInstant`
     /// received by `receive_name_id_management` or
     /// `receive_name_id_management_redirect`.
@@ -512,8 +533,7 @@ impl<'a> SamlValidationContext<'a> {
         field: TimeWindowField,
     ) -> Result<Option<time::Duration>, SamlError> {
         let outside_window = || SamlError::TimeWindowInvalid { field };
-        let past_tolerance = positive_millis(self.clock_skew.not_on_or_after_millis());
-        let future_tolerance = negative_millis_magnitude(self.clock_skew.not_before_millis());
+        let (past_tolerance, future_tolerance) = self.clock_skew.request_tolerances();
         let past_allowance = max_age
             .checked_add(past_tolerance)
             .ok_or_else(outside_window)?;

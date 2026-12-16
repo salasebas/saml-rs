@@ -6,6 +6,8 @@ Use [validation defaults](https://samlrs.vercel.app/explanation/validation-prese
 
 See [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#find-the-rule) for the normative sources and how to apply them, and [Depart from a requirement](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#depart-from-a-requirement) for when the crate leaves a requirement unmet. The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) cover all supported SOAP exchanges.
 
+The same rules apply when you select a peer first. On the SP, `provider` exposes `login`, `finish_login`, and `logout` for `start_sso`, `finish_sso`, and `start_slo`, respectively. On the IdP, `service_provider` exposes `receive_login` and `respond_login` for `receive_sso` and `respond_sso`.
+
 | Record | Public entry points and scope |
 | --- | --- |
 | [Request Initiation](request-initiation.md) | `RequestInitiation::from_query`, `RequestInitiation::start_sso` and `SpConfigBuilder::request_initiator` |

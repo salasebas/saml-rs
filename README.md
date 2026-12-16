@@ -41,78 +41,6 @@ keeps its selections until you update them. The import path is `saml_rs`.
 Follow the [Stable service provider guide](https://samlrs.vercel.app/guides/service-provider-sso/)
 for the published API.
 
-## Proposal for a shorter sign-in flow
-
-**Design preview.** These methods are not available yet. For working code,
-see [the current service provider API](#try-the-service-provider-api-on-main).
-
-If you already have a `ServiceProvider` and an `IdpDescriptor`, you can
-keep both. The proposed `sp.sso(&idp)` borrows them for one operation.
-
-### Start sign-in at /login
-
-```rust,ignore
-let started = sp.sso(&idp).redirect()?;
-let url = started.outbound.redirect_url()?;
-let headers = started.outbound.headers();
-```
-
-Save `started.pending` in the browser's server-side session. Redirect the
-browser to `url` with the returned headers.
-
-### Finish sign-in at /acs
-
-On the next request, take `pending` from the session. Pass the posted form
-fields and a mutable reference to the application's shared replay cache.
-
-```rust,ignore
-let session = sp.sso(&idp).finish_post(&pending, posted_form, replay_cache)?;
-
-if let Some(name_id) = session.name_id() {
-    println!("Signed in as {}", name_id.value());
-}
-```
-
-`finish_post` would read the provider's clock when the response arrives
-and require the cache for replay checks. The application would still own
-HTTP, session storage, and the cache.
-
-### Configure a new integration
-
-At startup, set the service provider's entity ID and HTTP-POST assertion
-consumer service (ACS) URL. Pin the certificate that signs the IdP metadata.
-
-```rust,ignore
-use saml_rs::{IdpDescriptor, ServiceProvider};
-
-let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-    .post_acs("https://sp.example.com/acs")
-    .build()?;
-
-let idp = IdpDescriptor::from_signed_metadata(
-    "https://idp.example.com/metadata",
-    idp_metadata_xml,
-    &[idp_metadata_signer],
-)?;
-```
-
-These constructors would use the same input checks, Recommended validation
-preset, and `RequireSignature` policy as the example below.
-
-### Adopt one call at a time
-
-Both APIs would use the same pending request and return the same
-`SsoSession`. For example, keep `start_sso` to request fresh authentication
-and use the shorter call at the ACS.
-
-```rust,ignore
-let options = StartSso::redirect().force_authn(ForceAuthn::Required);
-let started = sp.start_sso(&idp, options)?;
-```
-
-Conversely, you could start with `sp.sso(&idp).redirect()` and keep
-`finish_sso` if you set a custom clock skew.
-
 ## Try the service provider API on main
 
 Install from `main` to use the example below.
@@ -121,57 +49,81 @@ Install from `main` to use the example below.
 cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
 ```
 
-Use IdP metadata that advertises an HTTP-Redirect single sign-on endpoint.
+Configure the service provider once. Pin the metadata signer's certificate
+independently of the XML. The IdP must advertise an HTTP-Redirect sign-in URL.
 
 ```rust
-use std::time::SystemTime;
+use saml_rs::{CertificatePem, IdpDescriptor, SamlError, ServiceProvider};
 
-use saml_rs::{
-    AcsEndpoint, CertificatePem, EntityId, FormField, IdpDescriptor, Inbound, MetadataTrustPolicy,
-    ReplayCache, ReplayPolicy, SamlError, SamlValidationContext, ServiceProvider, SpConfig,
-    StartSso,
-};
+fn configure(
+    xml: &str,
+    pins: &[CertificatePem],
+) -> Result<(ServiceProvider, IdpDescriptor), SamlError> {
+    let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+        .acs("https://sp.example.com/acs")
+        .build()?;
 
-fn sign_in(
-    idp_metadata_xml: &str,
-    idp_metadata_signer: CertificatePem,
-    replay_cache: &mut dyn ReplayCache,
-    posted_form: Vec<FormField>,
-) -> Result<(), SamlError> {
-    let sp = ServiceProvider::new(
-        SpConfig::builder(
-            EntityId::try_new("https://sp.example.com/metadata")?,
-            AcsEndpoint::post("https://sp.example.com/acs")?,
-        )
-        .build()?,
-    );
-
-    let idp = IdpDescriptor::from_metadata_xml(
-        EntityId::try_new("https://idp.example.com/metadata")?,
-        idp_metadata_xml,
-        MetadataTrustPolicy::RequireSignature {
-            trusted_certificates: &[idp_metadata_signer],
-        },
+    let idp = IdpDescriptor::from_signed_metadata(
+        "https://idp.example.com/metadata", xml, pins,
     )?;
-
-    // Send the browser to `redirect_url` with `started.outbound.headers()`, and keep
-    // `started.pending` in its session.
-    let started = sp.start_sso(&idp, StartSso::redirect())?;
-    let redirect_url = started.outbound.redirect_url()?;
-
-    // Later, at the ACS: finish with the posted form and the stored pending value.
-    let session = sp.finish_sso(
-        &idp,
-        &started.pending,
-        Inbound::post(posted_form),
-        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache)),
-    )?;
-    if let Some(name_id) = session.name_id() {
-        println!("{redirect_url} signed in {}", name_id.value());
-    }
-    Ok(())
+    Ok((sp, idp))
 }
 ```
+
+This configuration sends unsigned requests. If the IdP advertises
+`WantAuthnRequestsSigned`, add `.credentials(credentials)` before
+`.build()?` with the SP's signing key and certificate. To require a
+signature on every request, use `SpConfig::builder` with
+`AuthnRequestSigningPolicy::Sign`.
+
+### Start a login
+
+Select the configured IdP with `sp.provider(&idp)`. Save `started.pending`
+in the browser's server-side session. Redirect the browser to
+`started.outbound.redirect_url()?` with `started.outbound.headers()`.
+
+```rust
+use saml_rs::{AuthnRequest, LoginProvider, SamlError, Started};
+
+fn login(okta: LoginProvider<'_>) -> Result<Started<AuthnRequest>, SamlError> {
+    okta.login().redirect()
+}
+```
+
+To require fresh authentication, call
+`okta.login().force_authentication().redirect()?`. For HTTP-POST, end
+the call with `.post()?` and send the generated form to the browser.
+
+### Finish the login
+
+At the assertion consumer service (ACS), take the pending request from
+the same session. Pass every POST field, including duplicates, and the
+application's shared replay cache.
+
+```rust
+use saml_rs::{FormField, LoginProvider, PendingAuthnRequest, ReplayCache, SamlError, SsoSession};
+
+fn acs(
+    okta: LoginProvider<'_>,
+    pending: PendingAuthnRequest,
+    form: Vec<FormField>,
+    cache: &mut dyn ReplayCache,
+) -> Result<SsoSession, SamlError> {
+    okta.finish_login(&pending).post(form, cache)
+}
+```
+
+Read the verified identity from `session.name_id()` or `session.attributes()`.
+For [Single Logout](https://samlrs.vercel.app/next/guides/single-logout/),
+configure signing credentials and a logout endpoint, then call
+`okta.logout(&session).redirect()?`.
+
+### Use an existing integration
+
+The same pending request works with `start_sso` and `finish_login`, or
+`login` and `finish_sso`. Keep `finish_sso` for a custom validation context
+or an HTTP-Artifact response. The [runnable example](examples/sso.rs)
+also shows how an IdP receives the request and answers it.
 
 For [direct sign-in links](docs/conformance/request-initiation.md), publish the
 GET endpoint with `SpConfigBuilder::request_initiator`. Parse the raw query
@@ -179,12 +131,12 @@ with `RequestInitiation::from_query` and call `request.start_sso(&sp, &idp,
 StartSso::redirect())` with a configured IdP. Validate any return location
 before use.
 
-Three choices in this example matter in production:
+### Production settings
 
-- **Validation preset.** `SpConfig::builder` starts on Recommended. Add a
-  hardening or relax a rule by assigning the field that names it. See
+- **Validation preset.** `ServiceProvider::builder` starts on Recommended.
+  Use `SpConfig::builder` to customize individual checks. See
   [validation presets](https://samlrs.vercel.app/next/explanation/validation-presets/).
-- **Metadata trust.** `RequireSignature` pins the certificate that signs the
+- **Metadata trust.** `from_signed_metadata` uses `RequireSignature` to pin the certificate that signs the
   IdP metadata. See
   [metadata trust](https://samlrs.vercel.app/next/reference/conformance/metadata-and-replay/#metadata-trust).
 - **Replay cache.** HTTP-POST bearer assertions must not be replayed

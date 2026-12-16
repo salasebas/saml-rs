@@ -5,21 +5,17 @@ description: "Accept a browser login. You already have an identity provider, an 
 
 Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential.
 
-Keep the `Pending<_>` value with the browser session until the person returns.
-
 ## Calls
 
-1. Build `SpConfig` and pass it to `ServiceProvider::new`.
-2. Import the identity provider metadata, pinned to the certificate you trust.
-3. Call `start_sso`. Store `started.pending`, and send `started.outbound` to the browser.
-4. When the browser posts back, load that pending value and call `finish_sso`.
+1. Configure a single HTTP-POST assertion consumer service (ACS).
+2. Verify the IdP metadata with a certificate you trust independently of the metadata.
+3. Store `started.pending` with the browser session and send `started.outbound` to the browser.
+4. On return, load the pending request and pass every form field, including duplicates, to `post`.
 
 ```rust
-# use std::time::SystemTime;
 # use saml_rs::{
-#     AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdpDescriptor, Inbound,
-#     MetadataTrustPolicy, NameId, PendingAuthnRequest, PendingAuthnRequestSnapshot, ReplayCache,
-#     ReplayPolicy, SamlError, SamlValidationContext, ServiceProvider, SpConfig, StartSso,
+#     CertificatePem, Credentials, FormField, IdpDescriptor, NameId, PendingAuthnRequest,
+#     PendingAuthnRequestSnapshot, ReplayCache, SamlError, ServiceProvider,
 # };
 # fn store_with_session(snapshot: PendingAuthnRequestSnapshot) {}
 # fn send_to_browser<Message>(outbound: saml_rs::Outbound<Message>) {}
@@ -28,50 +24,37 @@ Keep the `Pending<_>` value with the browser session until the person returns.
 #     credentials: Credentials,
 #     idp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
-#     now: SystemTime,
 #     mut replay_cache: impl ReplayCache,
 #     form_fields: Vec<FormField>,
 # ) -> Result<(), SamlError> {
-let sp = ServiceProvider::new(
-    SpConfig::builder(
-        EntityId::try_new("https://sp.example.com/metadata")?,
-        AcsEndpoint::post("https://sp.example.com/acs")?,
-    )
-    .credentials(credentials)
-    .build()?,
-);
+let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs("https://sp.example.com/acs")
+	.credentials(credentials)
+	.build()?;
 
-let idp = IdpDescriptor::from_metadata_xml(
-    EntityId::try_new("https://idp.example.com/metadata")?,
-    idp_metadata_xml,
-    MetadataTrustPolicy::RequireSignature {
-        trusted_certificates: &[metadata_signing_cert],
-    },
+let idp = IdpDescriptor::from_signed_metadata(
+	"https://idp.example.com/metadata",
+	idp_metadata_xml,
+	&[metadata_signing_cert],
 )?;
 
-let started = sp.start_sso(&idp, StartSso::post())?;
+let provider = sp.provider(&idp);
+let started = provider.login().post()?;
 store_with_session(started.pending.snapshot());
 send_to_browser(started.outbound);
 
-let validation = SamlValidationContext::new(
-    now,
-    ReplayPolicy::RequireCache(&mut replay_cache),
-);
 let pending = PendingAuthnRequest::from_snapshot(load_snapshot())?;
-let session = sp.finish_sso(
-    &idp,
-    &pending,
-    Inbound::post(form_fields),
-    validation,
-)?;
+let session = provider.finish_login(&pending).post(form_fields, &mut replay_cache)?;
 
 let name_id = session.name_id().map(NameId::value);
 # Ok(()) }
 ```
 
-`credentials`, `idp_metadata_xml`, `metadata_signing_cert`, `now`, `replay_cache`, and `form_fields` come from your application. The block omits `use` and `fn main`. It is the shape of the calls, not a file that compiles alone. `session` is an `SsoSession`.
+`finish_login` uses the SP clock, the default clock skew, and the ACS in the pending request. Reuse the replay cache across requests.
 
-With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_sso` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
+To set the receiving URL or supply a different `SamlValidationContext`, call [`finish_sso`](#receive-post-and-simplesign-forms). For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md), use `start_sso` and pass the resolved response to `finish_sso` with `Inbound::artifact`.
+
+With the `serde` feature, the snapshot serializes to JSON for your session store. The SP trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
 On this POST-only route, if you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
 
@@ -104,28 +87,29 @@ Before you use an identifier, call `session.scoped_attribute_violations()` with 
 
 Match the request to a `SingleSignOnService` in the IdP metadata. The
 [paired IdP](identity-provider-sso.md#calls) publishes HTTP-POST. Use
-`StartSso::post()` there. Use `StartSso::simple_sign()` for HTTP-POST-SimpleSign.
+`provider.login().post()` there. Use `StartSso::simple_sign()` for HTTP-POST-SimpleSign.
 
 For an IdP that publishes HTTP-Redirect, send the request by Redirect and
 ask for HTTP-POST at your assertion consumer service (ACS). POST is the
 default response binding even when the request uses Redirect.
 
 ```rust
-# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider, SsoResponseBinding, StartSso};
+# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider};
 # fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
-let options = StartSso::redirect().response_binding(SsoResponseBinding::Post);
-let started = sp.start_sso(idp, options)?;
+let started = sp.provider(idp).login().redirect()?;
 let location = started.outbound.redirect_url()?;
 # Ok(()) }
 ```
 
 [Store the pending request](../reference/features.md#serialize-pending-snapshots-with-serde)
 before redirecting the browser to `location`. Send the URL unchanged with
-the headers from `started.outbound.headers()`. Use `Inbound::post` on return
+the headers from `started.outbound.headers()`. Use `finish_login` on return
 as in [Calls](#calls).
 
+Before `.redirect()` or `.post()`, add `.force_authentication()` to require a fresh login or `.relay_state(state)` to send a `RelayState`.
+
 If your partner selects an ACS by index, publish the same index in the
-metadata the IdP imports. This SP keeps POST at index 0 and requests a
+metadata the IdP imports. Use `SpConfig::builder` for multiple endpoints. This SP keeps POST at index 0 and requests a
 dedicated SimpleSign endpoint at index 7.
 
 ```rust
