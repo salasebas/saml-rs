@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../e2e"
+
+unset SP_CERTIFICATE_FILE SP_PRIVATE_KEY_FILE SESSION_MAX_LIFETIME_SECONDS
+./prepare "$@"
+cargo build --locked -p axum-sp
+
+export COMPOSE_PROJECT_NAME="simplesamlphp-$$-$RANDOM"
+export COMPOSE_FILE="../axum-sp/simplesamlphp/compose.yaml"
+trap 'docker compose down' EXIT
+docker compose build
+node_modules/.bin/playwright test --config simplesamlphp.config.ts

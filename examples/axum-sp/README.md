@@ -6,7 +6,8 @@ through a local Keycloak, then logs the user out. It uses only the typed
 
 The package is not published, and the `saml-rs` crate does not include it.
 
-You can also [test the SP with PySAML2](pysaml2.md).
+You can also test the SP with [PySAML2](pysaml2.md) or
+[SimpleSAMLphp](simplesamlphp/README.md).
 
 ## Run the in-process tests
 
