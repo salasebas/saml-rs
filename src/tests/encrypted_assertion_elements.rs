@@ -421,7 +421,7 @@ fn encrypted_attribute_carries_each_attribute_to_the_service_provider(
     Ok(())
 }
 
-fn next_decryption_key() -> X509Credential {
+pub(super) fn next_decryption_key() -> X509Credential {
     X509Credential::new(
         CertificatePem::new(NEXT_CERT),
         PrivateKeyPem::new(NEXT_PRIVKEY),

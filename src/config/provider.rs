@@ -106,8 +106,7 @@ fn signing_certificates(credentials: &Credentials) -> Vec<String> {
 
 fn encryption_certificates(credentials: &Credentials) -> Vec<String> {
     credentials
-        .decryption_credentials()
-        .iter()
-        .map(|credential| credential.certificate().as_str().to_string())
+        .encryption_certificates()
+        .map(|certificate| certificate.as_str().to_string())
         .collect()
 }
