@@ -111,22 +111,6 @@ fn collect_entity_descriptors<'a>(node: &'a dom::Node, found: &mut Vec<&'a dom::
     }
 }
 
-/// The certificates of one `ds:X509Data` whose keys verify signatures and
-/// receive encrypted content: the one whose key the `X509Data` gives
-/// (XML Signature §4.4.4).
-#[cfg(crypto)]
-fn x509_data_keys<'a>(certificates: &[&'a str]) -> Result<Vec<&'a str>, SamlError> {
-    Ok(vec![crate::crypto::keys::x509_data_key_certificate(
-        certificates,
-    )?])
-}
-
-/// Without a crypto provider no certificate is loaded and no key is used.
-#[cfg(not(crypto))]
-fn x509_data_keys<'a>(certificates: &[&'a str]) -> Result<Vec<&'a str>, SamlError> {
-    Ok(certificates.to_vec())
-}
-
 /// X.509 certificates published by the `KeyDescriptor`s of the parsed SSO
 /// role descriptors, in document order.
 ///
@@ -142,6 +126,8 @@ struct KeyCertificates {
 impl KeyCertificates {
     fn from_descriptors(descriptors: &[&dom::Node]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
+        #[cfg(crypto)]
+        let mut chains = crate::crypto::keys::CertificateChains::default();
         let key_descriptors = descriptors
             .iter()
             .flat_map(|descriptor| &descriptor.children)
@@ -164,17 +150,20 @@ impl KeyCertificates {
                 if x509_certificates.is_empty() {
                     continue;
                 }
-                let keys = x509_data_keys(&x509_certificates)?;
+                #[cfg(crypto)]
+                let keys = &[chains.select(&x509_certificates)?];
+                #[cfg(not(crypto))]
+                let keys = &x509_certificates[..];
                 let owned = |certificates: &[&str]| -> Vec<String> {
                     certificates.iter().map(ToString::to_string).collect()
                 };
                 if signs {
                     certificates.signing.extend(owned(&x509_certificates));
-                    certificates.signing_keys.extend(owned(&keys));
+                    certificates.signing_keys.extend(owned(keys));
                 }
                 if encrypts {
                     certificates.encryption.extend(owned(&x509_certificates));
-                    certificates.encryption_keys.extend(owned(&keys));
+                    certificates.encryption_keys.extend(owned(keys));
                 }
             }
         }

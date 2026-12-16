@@ -440,3 +440,31 @@ fn metadata_that_requires_a_signature_is_authenticated_before_its_x509data_is_re
     );
     Ok(())
 }
+
+#[test]
+fn metadata_import_bounds_distinct_chains_across_key_descriptors() -> TestResult {
+    let published = identity_provider(ENTITY_KEY, ENTITY_CERT)?
+        .metadata_xml()
+        .to_string();
+    let mut chains = String::new();
+    for issuers in 1..=4 {
+        let mut certificates = [ENTITY_CERT; 8];
+        certificates[..issuers].fill(CA_CERT);
+        chains.push_str(&x509_data(&certificates));
+    }
+    let at_limit = replacing_x509_data(&published, ENTITY_CERT, &chains)?;
+    let with_more_keys = |data: &str| {
+        at_limit.replace(
+            "</KeyDescriptor>",
+            &format!(r#"</KeyDescriptor><KeyDescriptor use="encryption"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">{data}</ds:KeyInfo></KeyDescriptor>"#),
+        )
+    };
+    chains.push_str(&x509_data(&[OTHER_CERT]));
+    idp_descriptor(&with_more_keys(&chains))?;
+    let over_limit = with_more_keys(&x509_data(&[ENTITY_CERT, CA_CERT]));
+    assert!(matches!(
+        idp_descriptor(&over_limit),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
