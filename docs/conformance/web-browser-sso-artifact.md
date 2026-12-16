@@ -158,9 +158,11 @@ the caller passes a replay cache.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| Service provider: designate a default location for the browser after `accept_unsolicited_sso` or `accept_unsolicited_sso_with_outstanding_logout` succeeds with `Inbound::artifact` | Recommended | Profiles §4.1.5 |
 | Protect the transmission of the artifact to and from the user agent with TLS | Recommended | Bindings §3.6.5.2, Profiles §4.1.3.5 |
 
-[Browser bindings](browser-bindings.md#application-duties) keeps the other
+[SSO acceptance](web-browser-sso-acceptance.md#application-duties) covers the
+session duties after sign-in. [Browser bindings](browser-bindings.md#application-duties) covers the other
 duties of an artifact delivery: the HTTP 302 or 303 status of
 `Outbound::redirect_url`, the page of `PostForm::to_html_document` or an
 equivalent XHTML form, no HTTP error status for a SAML failure, safe URL schemes for a
