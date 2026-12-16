@@ -25,11 +25,11 @@ pub enum ReceivedSoapFaultCode {
 }
 
 impl SoapBodyElement {
-    /// Read the fault code from a SOAP 1.1 HTTP error response.
+    /// Read the code from a SOAP 1.1 `Fault` element.
     ///
     /// Returns `Ok(None)` for any other body element. For HTTP 200, pass the
     /// original envelope to the operation's `finish` or `finish_slo` method.
-    /// This reader neither authenticates the peer nor retries the request.
+    /// This reader does not authenticate the peer.
     ///
     /// # Examples
     ///
