@@ -198,7 +198,8 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
     )?;
     assert!(matches!(
         sp.provider(&other_idp).logout(&session).redirect(),
-        Err(saml_rs::SamlError::IssuerMismatch { .. })
+        Err(saml_rs::SamlError::IssuerMismatch { expected, actual })
+            if expected == other && actual.as_deref() == Some(IDP_ENTITY_ID)
     ));
     Ok(())
 }
