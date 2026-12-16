@@ -27,7 +27,7 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 
 ## Calls
 
-1. Build `IdpConfig` and pass it to `IdentityProvider::new`.
+1. Publish a login endpoint and configure signing credentials.
 2. Import the service provider metadata.
 3. Pass every POST field, including duplicates, to `receive_login(max_age).post`.
 4. Authenticate the user according to the request and pass the assertion to `respond_login`.
@@ -35,9 +35,8 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 ```rust
 # use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig,
-#     MetadataTrustPolicy, NameId, NameIdFormat, ReplayCache, SamlError,
-#     SpDescriptor, SsoAssertion, SsoEndpoint,
+#     CertificatePem, Credentials, FormField, IdentityProvider, NameId, NameIdFormat,
+#     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
 # fn answer(
 #     credentials: Credentials,
@@ -47,21 +46,15 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 #     mut replay_cache: impl ReplayCache,
 #     authenticated_at: SystemTime,
 # ) -> Result<(), SamlError> {
-let idp = IdentityProvider::new(
-    IdpConfig::builder(
-        EntityId::try_new("https://idp.example.com/metadata")?,
-        SsoEndpoint::post("https://idp.example.com/sso")?,
-    )
+let idp = IdentityProvider::builder("https://idp.example.com/metadata")
     .credentials(credentials)
-    .build()?,
-);
+    .sso_post("https://idp.example.com/sso")
+    .build()?;
 
-let sp = SpDescriptor::from_metadata_xml(
-    EntityId::try_new("https://sp.example.com/metadata")?,
+let sp = SpDescriptor::from_signed_metadata(
+    "https://sp.example.com/metadata",
     sp_metadata_xml,
-    MetadataTrustPolicy::RequireSignature {
-        trusted_certificates: &[metadata_signing_cert],
-    },
+    &[metadata_signing_cert],
 )?;
 
 let app = idp.service_provider(&sp);
@@ -82,7 +75,16 @@ For an HTTP-Redirect endpoint, pass the original query string to `app.receive_lo
 
 Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
 
-Use `receive_sso` to supply a `SamlValidationContext`, `respond_sso` for SimpleSign, and `respond_sso_artifact` for HTTP-Artifact.
+Use `receive_sso` to supply a custom `SamlValidationContext`. For SimpleSign, call
+`app.receive_login(max_age).simple_sign(fields, cache)?` on receipt and
+`app.respond_login(&request, assertion).simple_sign()?` to issue a signed form.
+For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md), call
+`app.respond_login(&request, assertion).artifact(delivery, store)?` and
+serve the resolution endpoint with `idp.answer_artifact_resolve`.
+
+If the user starts at the IdP, call `app.initiate_login(assertion).post()?`
+after authentication. Confirm that the SP allows unsolicited logins.
+Use `respond_login` when you have a request to answer.
 
 If authentication fails, send an error status without an assertion. The following example uses `respond_sso` to set the delivery options.
 

@@ -300,15 +300,17 @@ fn is_blank(value: &str) -> bool {
 ///     Attribute::new("groups", [AttributeValue::new("staff"), AttributeValue::new("admins")]),
 /// ]);
 ///
-/// let text = |name| attributes.first_value(name).and_then(AttributeValue::as_str);
-/// assert_eq!(text("mail"), Some("alice@example.com"));
-/// assert_eq!(text("groups"), Some("staff"));
+/// let format = saml_rs::AttributeNameFormat::Unspecified;
+/// assert_eq!(attributes.single_text("mail", &format)?, Some("alice@example.com"));
+/// let groups = attributes.get_by_name_and_format("groups", &format).ok_or("missing groups")?;
+/// assert_eq!(groups.text_values()?, ["staff", "admins"]);
 ///
 /// let mut names = Vec::new();
 /// for attribute in &attributes {
 ///     names.push(attribute.name());
 /// }
 /// assert_eq!(names, ["mail", "groups"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes(Vec<Attribute>);
@@ -373,14 +375,56 @@ impl Attributes {
         name: &str,
         name_format: &AttributeNameFormat,
     ) -> Option<&Attribute> {
+        self.matching(name, name_format).next()
+    }
+
+    fn matching<'a, 'n>(
+        &'a self,
+        name: &'n str,
+        name_format: &AttributeNameFormat,
+    ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
         let name_format = collapse_whitespace(name_format.as_uri());
-        self.0.iter().find(|attribute| {
+        self.iter().filter(move |attribute| {
             attribute.name() == name
                 && collapse_whitespace(attribute.name_format().map_or(
                     attribute_name_format::UNSPECIFIED,
                     AttributeNameFormat::as_uri,
                 )) == name_format
         })
+    }
+
+    /// Read a single text value by `Name` and `NameFormat`.
+    ///
+    /// Matches the pair as [`Self::get_by_name_and_format`] does. Returns
+    /// `Ok(None)` when the attribute is absent and `Ok(Some(""))` for an empty
+    /// string. For an attribute that can have several values, use
+    /// [`Attribute::text_values`] on the matching attribute.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if multiple attributes match or if the
+    /// matching attribute has no values, several values, or a non-text value.
+    pub fn single_text(
+        &self,
+        name: &str,
+        name_format: &AttributeNameFormat,
+    ) -> Result<Option<&str>, SamlError> {
+        let mut matching = self.matching(name, name_format);
+        let Some(attribute) = matching.next() else {
+            return Ok(None);
+        };
+        if matching.next().is_some() {
+            return Err(SamlError::Invalid(format!(
+                "multiple attributes match `{name}` with NameFormat `{}`",
+                name_format.as_uri()
+            )));
+        }
+        let [AttributeValue::Text(text)] = attribute.values() else {
+            return Err(SamlError::Invalid(format!(
+                "attribute `{name}` must have exactly one text value"
+            )));
+        };
+        Ok(Some(text))
     }
 
     /// Find the first attribute whose `FriendlyName` is `friendly_name`.
@@ -422,7 +466,8 @@ impl Attributes {
     /// `None` when no attribute has `name` or that attribute has no value.
     /// The other values are ignored; read [`Attribute::values`] for an
     /// attribute that can have several. [`AttributeValue::as_str`] gives the
-    /// text of a text value.
+    /// text of a text value. Use [`Self::single_text`] to require exactly one
+    /// text value for a specific name and format.
     pub fn first_value(&self, name: &str) -> Option<&AttributeValue> {
         self.get(name)?.values().first()
     }

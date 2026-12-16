@@ -1,9 +1,10 @@
 #[cfg(crypto)]
 mod common;
 
-use saml_rs::{SamlError, ServiceProvider};
+use saml_rs::{IdentityProvider, SamlError, ServiceProvider};
 
 const SP: &str = "https://sp.example.com/metadata";
+const IDP: &str = "https://idp.example.com/metadata";
 
 #[test]
 fn service_provider_requires_an_assertion_consumer() {
@@ -11,6 +12,85 @@ fn service_provider_requires_an_assertion_consumer() {
         ServiceProvider::builder(SP).build(),
         Err(SamlError::Invalid(_))
     ));
+}
+
+#[test]
+fn identity_provider_requires_a_single_sign_on_endpoint() {
+    assert!(matches!(
+        IdentityProvider::builder(IDP).build(),
+        Err(SamlError::Invalid(_))
+    ));
+}
+
+#[test]
+fn identity_provider_keeps_the_first_post_endpoint_without_credentials(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::Binding;
+    use saml_rs::metadata::IdpMetadata;
+
+    let first = "https://idp.example.com/sso";
+    let idp = IdentityProvider::builder(IDP)
+        .sso_post(first)
+        .sso_post("https://idp.example.com/other")
+        .build()?;
+    let metadata = IdpMetadata::from_xml(idp.metadata_xml())?;
+    assert_eq!(
+        metadata.single_sign_on_location(Binding::Post).as_deref(),
+        Some(first)
+    );
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn identity_provider_publishes_both_bindings_logout_and_signing_certificate(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::{Binding, CertUse};
+    use saml_rs::metadata::IdpMetadata;
+
+    let post = "https://idp.example.com/post";
+    let redirect = "https://idp.example.com/redirect";
+    let slo = "https://idp.example.com/logout";
+    let idp = IdentityProvider::builder(IDP)
+        .sso_redirect(redirect)
+        .sso_post(post)
+        .slo(slo)
+        .credentials(common::signing_credentials())
+        .build()?;
+    let metadata = IdpMetadata::from_xml(idp.metadata_xml())?;
+    assert_eq!(
+        metadata
+            .single_sign_on_location(Binding::Redirect)
+            .as_deref(),
+        Some(redirect)
+    );
+    assert_eq!(
+        metadata.single_sign_on_location(Binding::Post).as_deref(),
+        Some(post)
+    );
+    let role = metadata.as_metadata();
+    assert_eq!(
+        role.single_logout_location(Binding::Redirect).as_deref(),
+        Some(slo)
+    );
+    assert_eq!(role.x509_certificates(CertUse::Signing).len(), 1);
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn signed_sp_import_rejects_unsigned_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{CertificatePem, SpDescriptor};
+
+    let cert = CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer"));
+    let sp = ServiceProvider::builder(SP)
+        .acs("https://sp.example.com/acs")
+        .build()?;
+    assert!(matches!(
+        SpDescriptor::from_signed_metadata(SP, sp.metadata_xml(), &[cert]),
+        Err(SamlError::SignatureMissing)
+    ));
+    Ok(())
 }
 
 #[cfg(crypto)]

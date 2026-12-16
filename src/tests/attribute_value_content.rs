@@ -9,8 +9,8 @@ use super::identifier_formats::{accept_peer_attribute_statement, alice, respond}
 use crate::xml::dom::{parse_standalone_element, XmlLimits};
 use saml_rs::metadata::{generate_sp_metadata, Endpoint, SpMetadataInput};
 use saml_rs::{
-    Attribute, AttributeScopePolicy, AttributeValue, Attributes, EntityId, NameId, NameIdFormat,
-    RespondSso, SamlError, SsoAssertion, SsoSession,
+    Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes, EntityId,
+    NameId, NameIdFormat, RespondSso, SamlError, SsoAssertion, SsoSession,
 };
 
 const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
@@ -62,6 +62,54 @@ fn pseudonym(value: &str) -> NameId {
         .with_format(NameIdFormat::Persistent)
         .with_name_qualifier(IDP_ENTITY_ID)
         .with_sp_name_qualifier(SP_ENTITY_ID)
+}
+
+#[test]
+fn single_text_requires_one_text_value_for_the_requested_name_and_format(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&statement(
+        r#"<saml:Attribute Name="mail" NameFormat="urn:example:other">
+             <saml:AttributeValue>other@example.org</saml:AttributeValue>
+           </saml:Attribute>
+           <saml:Attribute Name="mail"><saml:AttributeValue>alice@example.org</saml:AttributeValue></saml:Attribute>
+           <saml:Attribute Name="empty"><saml:AttributeValue/></saml:Attribute>
+           <saml:Attribute Name="no-values"/>
+           <saml:Attribute Name="nil"><saml:AttributeValue xsi:nil="true"/></saml:Attribute>
+           <saml:Attribute Name="id"><saml:AttributeValue><saml:NameID>alice</saml:NameID></saml:AttributeValue></saml:Attribute>
+           <saml:Attribute Name="xml"><saml:AttributeValue><x:Role xmlns:x="urn:example">admin</x:Role></saml:AttributeValue></saml:Attribute>
+           <saml:Attribute Name="role"><saml:AttributeValue>staff</saml:AttributeValue></saml:Attribute>
+           <saml:Attribute Name="role"><saml:AttributeValue>admin</saml:AttributeValue></saml:Attribute>"#,
+    ))?;
+    let attributes = session.attributes();
+    let text = |name| attributes.single_text(name, &AttributeNameFormat::Unspecified);
+    assert_eq!(text("mail")?, Some("alice@example.org"));
+    assert_eq!(
+        attributes.single_text("mail", &AttributeNameFormat::Basic)?,
+        None
+    );
+    assert_eq!(text("empty")?, Some(""));
+    for name in ["no-values", "nil", "id", "xml", "role"] {
+        let result = text(name);
+        assert!(
+            matches!(result, Err(SamlError::Invalid(ref message)) if message.contains(name)),
+            "{name}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn single_text_rejects_duplicate_attributes_in_a_local_collection() {
+    let attributes = Attributes::new([
+        Attribute::new("mail", [AttributeValue::new("alice@example.org")]),
+        Attribute::new("mail", [AttributeValue::new("bob@example.org")])
+            .with_name_format(AttributeNameFormat::Unspecified),
+    ]);
+    let result = attributes.single_text("mail", &AttributeNameFormat::Unspecified);
+    assert!(
+        matches!(result, Err(SamlError::Invalid(ref message)) if message.contains("mail")),
+        "{result:?}"
+    );
 }
 
 #[test]

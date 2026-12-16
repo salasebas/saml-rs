@@ -231,17 +231,18 @@ fn identity_provider_changes_and_terminates_an_identifier_with_the_service_provi
     let sp = sp()?;
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
-    for change in [
-        NameIdChange::NewId("alice-2".into()),
-        NameIdChange::Terminate,
+    let peer = idp.service_provider(&sp_peer);
+    let current = alice();
+    for (operation, change) in [
+        (
+            peer.change_name_id(&current, "alice-2"),
+            NameIdChange::NewId("alice-2".into()),
+        ),
+        (peer.terminate_name_id(&current), NameIdChange::Terminate),
     ] {
         let relay_state = RelayState::try_new("manage")?;
-        let started = idp.start_name_id_management_redirect(
-            &sp_peer,
-            &alice(),
-            &change,
-            StartNameIdManagement::new().relay_state(relay_state.clone()),
-        )?;
+        let started = operation
+            .redirect_with(StartNameIdManagement::new().relay_state(relay_state.clone()))?;
         assert!(started.outbound.redirect_url()?.starts_with(SP_MANAGE));
 
         let request = request(sp.receive_name_id_management_redirect(
@@ -296,16 +297,16 @@ fn service_provider_changes_and_terminates_an_identifier_with_the_identity_provi
     let sp = sp()?;
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
-    for change in [
-        NameIdChange::NewId("alias-42".into()),
-        NameIdChange::Terminate,
+    let peer = sp.provider(&idp_peer);
+    let current = alice();
+    for (operation, change) in [
+        (
+            peer.change_sp_provided_id(&current, "alias-42"),
+            NameIdChange::NewId("alias-42".into()),
+        ),
+        (peer.terminate_name_id(&current), NameIdChange::Terminate),
     ] {
-        let started = sp.start_name_id_management_redirect(
-            &idp_peer,
-            &alice(),
-            &change,
-            StartNameIdManagement::new(),
-        )?;
+        let started = operation.redirect()?;
         assert!(started.outbound.redirect_url()?.starts_with(IDP_MANAGE));
 
         let request = request(idp.receive_name_id_management_redirect(
@@ -354,13 +355,10 @@ fn redirect_messages_carry_no_xml_signature() -> TestResult {
     let sp = sp()?;
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
-    let change = NameIdChange::NewId("alice-2".into());
-    let from_idp = idp.start_name_id_management_redirect(
-        &sp_peer,
-        &alice(),
-        &change,
-        StartNameIdManagement::new(),
-    )?;
+    let from_idp = idp
+        .service_provider(&sp_peer)
+        .change_name_id(&alice(), "alice-2")
+        .redirect()?;
     let at_sp = request(sp.receive_name_id_management_redirect(
         &idp_peer,
         request_input(&from_idp.outbound)?,
@@ -373,12 +371,10 @@ fn redirect_messages_carry_no_xml_signature() -> TestResult {
         &Status::success(),
         RespondNameIdManagement::new(),
     )?;
-    let from_sp = sp.start_name_id_management_redirect(
-        &idp_peer,
-        &alice(),
-        &change,
-        StartNameIdManagement::new(),
-    )?;
+    let from_sp = sp
+        .provider(&idp_peer)
+        .change_sp_provided_id(&alice(), "alice-2")
+        .redirect()?;
     let at_idp = request(idp.receive_name_id_management_redirect(
         &sp_peer,
         request_input(&from_sp.outbound)?,

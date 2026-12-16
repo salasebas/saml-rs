@@ -90,9 +90,11 @@ fn login(okta: LoginProvider<'_>) -> Result<Started<AuthnRequest>, SamlError> {
 }
 ```
 
-To require fresh authentication, call
+To ask the IdP for fresh authentication, call
 `okta.login().force_authentication().redirect()?`. For HTTP-POST, end
 the call with `.post()?` and send the generated form to the browser.
+If your application enforces a maximum authentication age, check the
+authentication instant in the accepted session.
 
 ### Finish the login
 
@@ -114,21 +116,51 @@ fn acs(
 ```
 
 Read the verified identity from `session.name_id()` or `session.attributes()`.
+For a single text field, use `session.attributes().single_text(name, format)?`
+to reject ambiguous values.
 For [Single Logout](https://samlrs.vercel.app/next/guides/single-logout/),
 configure signing credentials and a logout endpoint, then call
 `okta.logout(&session).redirect()?`.
 
+### Answer a login as an identity provider
+
+Build the IdP with `IdentityProvider::builder(entity_id)`, publish a login
+URL with `.sso_redirect(url)` or `.sso_post(url)`, and set signing credentials.
+Import the SP with `SpDescriptor::from_signed_metadata` using its expected
+entity ID and the metadata publisher's certificates.
+
+```rust
+use saml_rs::{AuthnRequest, Outbound, Received, SamlError, ServiceProviderPeer,
+              SsoAssertion, SsoResponse};
+
+fn answer(
+    app: ServiceProviderPeer<'_>,
+    request: &Received<AuthnRequest>,
+    assertion: SsoAssertion,
+) -> Result<Outbound<SsoResponse>, SamlError> {
+    app.respond_login(request, assertion).post()
+}
+```
+
+Select the SP with `let app = idp.service_provider(&sp);`. Receive the
+original query with `app.receive_login(max_age).redirect(query, cache)?`.
+The cache must implement `ReplayCache::check_and_store_live`. Authenticate
+the user according to the request before issuing the assertion. See the
+[IdP guide](https://samlrs.vercel.app/next/guides/identity-provider-sso/)
+for signature checks and refusals.
+
 ### Use an existing integration
 
 The same pending request works with `start_sso` and `finish_login`, or
-`login` and `finish_sso`. Keep `finish_sso` for a custom validation context
-or an HTTP-Artifact response. The [runnable example](examples/sso.rs)
+`login` and `finish_sso`. Use `finish_sso` for a custom validation context
+and `finish_sso_with_outstanding_logout` to check outstanding logouts.
+The [runnable example](examples/sso.rs)
 also shows how an IdP receives the request and answers it.
 
 For [direct sign-in links](docs/conformance/request-initiation.md), publish the
 GET endpoint with `SpConfigBuilder::request_initiator`. Parse the raw query
-with `RequestInitiation::from_query` and call `request.start_sso(&sp, &idp,
-StartSso::redirect())` with a configured IdP. Validate any return location
+with `RequestInitiation::from_query` and call
+`okta.login().request_initiation(&request).redirect()?` with a configured IdP. Validate any return location
 before use.
 
 ### Production settings

@@ -16,7 +16,7 @@ use saml_rs::{
     NameIdFormat, NameIdManagementReceipt, RelayState, ReplayKey, ReplayPolicy, RequestAgePolicy,
     RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
     SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, StartSlo, StartSso, Status, TimeWindowField,
+    SsoOutcome, SsoResponseBinding, StartSlo, StartSso, Status, TimeWindowField,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -39,6 +39,7 @@ fn providers() -> Result<(ServiceProvider, IdentityProvider), Box<dyn std::error
             AcsEndpoint::post("https://sp.example.com/acs")?.with_default(),
         )
         .acs_endpoint(AcsEndpoint::post(SECOND_ACS)?.with_index(2))
+        .acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(3))
         .slo_endpoint(SloEndpoint::post("https://sp.example.com/slo")?)
         .slo_endpoint(SloEndpoint::soap("https://sp.example.com/slo/soap")?)
         .credentials(signing_credentials())
@@ -53,6 +54,7 @@ fn providers() -> Result<(ServiceProvider, IdentityProvider), Box<dyn std::error
             SsoEndpoint::post("https://idp.example.com/sso")?,
         )
         .sso_endpoint(SsoEndpoint::redirect("https://idp.example.com/redirect")?)
+        .sso_endpoint(SsoEndpoint::simple_sign("https://idp.example.com/simple")?)
         .validation(validation)
         .slo_endpoint(SloEndpoint::post("https://idp.example.com/slo")?)
         .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo/soap")?)
@@ -155,6 +157,69 @@ fn redirect_login_rejects_a_repeated_response_with_the_provider_clock(
     assert_eq!(session.name_id(), Some(&principal()));
     assert!(matches!(
         provider.finish_login(&started.pending).post(fields.to_vec(), &mut responses),
+        Err(SamlError::ReplayDetected { key: ReplayKey::SsoResponse(id) })
+            if &id == session.response_id()
+    ));
+    Ok(())
+}
+
+#[test]
+fn simple_sign_login_requires_the_saved_request_for_a_correlated_response(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let provider = sp.provider(&idp_descriptor);
+    let app = idp.service_provider(&sp_descriptor);
+    let state = RelayState::try_new("login-42")?;
+    let started = provider
+        .login()
+        .relay_state(state.clone())
+        .response_binding(SsoResponseBinding::SimpleSign)
+        .simple_sign()?;
+    let mut cache = InMemoryReplayCache::with_clock(pinned);
+    let request = app
+        .receive_login(MAX_AGE)
+        .simple_sign(started.outbound.post_form()?.fields().to_vec(), &mut cache)?;
+    let response = app
+        .respond_login(&request, SsoAssertion::new(principal(), pinned()))
+        .simple_sign()?;
+    let fields = response.post_form()?.fields();
+    assert!(matches!(
+        provider.accept_unsolicited_login().simple_sign(fields.to_vec(), &mut cache),
+        Err(SamlError::InResponseToMismatch { expected: None, actual: Some(id), .. })
+            if id == started.pending.request_id().as_str()
+    ));
+    let session = provider
+        .finish_login(&started.pending)
+        .simple_sign(fields.to_vec(), &mut cache)?;
+    assert_eq!(session.name_id(), Some(&principal()));
+    assert_eq!(session.relay_state(), Some(&state));
+    Ok(())
+}
+
+#[test]
+fn idp_initiated_login_returns_the_chosen_relay_state_once(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let state = RelayState::try_new("from-idp")?;
+    let response = idp
+        .service_provider(&sp_descriptor)
+        .initiate_login(SsoAssertion::new(principal(), pinned()))
+        .relay_state(state.clone())
+        .post()?;
+    let fields = response.post_form()?.fields();
+    let mut cache = InMemoryReplayCache::with_clock(pinned);
+    let mut accept = || {
+        sp.provider(&idp_descriptor)
+            .accept_unsolicited_login()
+            .post(fields.to_vec(), &mut cache)
+    };
+    let session = accept()?;
+    assert_eq!(session.name_id(), Some(&principal()));
+    assert_eq!(session.relay_state(), Some(&state));
+    assert!(matches!(
+        accept(),
         Err(SamlError::ReplayDetected { key: ReplayKey::SsoResponse(id) })
             if &id == session.response_id()
     ));

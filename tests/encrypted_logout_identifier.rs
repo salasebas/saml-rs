@@ -1195,7 +1195,10 @@ fn encrypted_id_requires_the_peer_encryption_key() -> Result<(), Box<dyn std::er
             .start_slo(&idp_without_keys, &subject()?, options()),
         parties
             .idp
-            .start_slo(&sp_without_keys, &subject()?, options()),
+            .service_provider(&sp_without_keys)
+            .logout(&subject()?)
+            .identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers)
+            .post(),
         parties
             .sp
             .start_slo(&idp_with_key_in_another_role, &subject()?, options()),

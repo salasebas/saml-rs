@@ -24,7 +24,10 @@ fn the_sp_refuses_a_signed_newer_minor_logout_request_over_soap(
     else {
         return Err("the signed version mismatch must carry a refusal".into());
     };
-    let response = sp.respond_slo_refusal(&idp_descriptor, &refusal, RespondSlo::soap())?;
+    let response = sp
+        .provider(&idp_descriptor)
+        .respond_logout_refusal(&refusal)
+        .soap()?;
     let xml = soap_body_xml(response.soap_response()?.envelope())?;
     assert!(root_has_signature(&xml)?);
     let document = roxmltree::Document::parse(&xml)?;
@@ -60,29 +63,28 @@ fn a_browser_refusal_uses_the_receive_channel_and_keeps_relay_state(
     .replace(r#"Version="2.0""#, r#"Version="3.0""#);
     let key = read_private_key(PRIVKEY, None)?;
     let signed = sign_saml_xml(&xml, true, &key, CERT, RSA_SHA256, &[], None)?;
-    let inbound = Inbound::post(vec![
+    let fields = vec![
         FormField::new("SAMLRequest", STANDARD.encode(signed.as_bytes())),
         FormField::new("RelayState", relay_state.as_str()),
-    ]);
+    ];
+    let app = idp.service_provider(&sp_descriptor);
     let Err(SamlError::LogoutRequestRefused { refusal, .. }) =
-        idp.receive_slo(&sp_descriptor, inbound, validation())
+        app.receive_logout(validation()).post(fields)
     else {
         return Err("the signed version mismatch must carry a refusal".into());
     };
     assert!(matches!(
-        idp.respond_slo_refusal(&sp_descriptor, &refusal, RespondSlo::soap()),
+        app.respond_logout_refusal(&refusal).soap(),
         Err(SamlError::UnsupportedBinding {
             binding: Binding::Soap
         })
     ));
-    let response = idp.respond_slo_refusal(&sp_descriptor, &refusal, RespondSlo::post())?;
+    let response = app.respond_logout_refusal(&refusal).post()?;
     assert_eq!(response.relay_state(), Some(&relay_state));
-    let result = sp.finish_slo(
-        &idp_descriptor,
-        &started.pending,
-        logout_response_input(&response, LogoutBinding::Post)?,
-        validation(),
-    );
+    let result = sp
+        .provider(&idp_descriptor)
+        .finish_logout(&started.pending, validation())
+        .post(post_fields(&response)?);
     let Err(SamlError::StatusNotSuccess { status, .. }) = result else {
         return Err(format!("expected a correlated SAML error response, got {result:?}").into());
     };

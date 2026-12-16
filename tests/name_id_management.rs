@@ -908,13 +908,10 @@ fn no_unsigned_message_crosses_a_channel_that_does_not_authenticate_both_parties
     let envelope = sp_request(&format!("{}<samlp:Terminate/>", current_name_id_xml()))?;
 
     for channel in weak {
-        let started = idp.start_name_id_management(
-            &sp,
-            &NameId::persistent("current-value")?,
-            &NameIdChange::Terminate,
-            IdentifierEncryptionPolicy::PlaintextIdentifiers,
-            channel,
-        );
+        let started = idp
+            .service_provider(&sp)
+            .terminate_name_id(&NameId::persistent("current-value")?)
+            .soap(IdentifierEncryptionPolicy::PlaintextIdentifiers, channel);
         #[cfg(crypto)]
         assert!(
             matches!(&started, Err(SamlError::MissingKey(key)) if key == "private_key"),

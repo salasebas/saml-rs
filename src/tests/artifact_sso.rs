@@ -30,6 +30,7 @@ use saml_rs::{
 use url::Url;
 
 mod elliptic_curve;
+mod login;
 mod soap_signatures;
 #[cfg(not(feature = "crypto-fips"))]
 mod unsigned_responses;

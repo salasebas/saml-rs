@@ -1,9 +1,9 @@
 #[cfg(crypto)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
-        CertificatePem, Credentials, EntityId, IdentityProvider, IdpConfig, IdpDescriptor,
+        CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
         MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState, ServiceProvider,
-        SpDescriptor, SsoAssertion, SsoEndpoint, X509Credential,
+        SpDescriptor, SsoAssertion, X509Credential,
     };
     use std::time::{Duration, SystemTime};
 
@@ -20,14 +20,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .acs("https://sp.example.com/acs")
         .credentials(credentials())
         .build()?;
-    let idp = IdentityProvider::new(
-        IdpConfig::builder(
-            EntityId::try_new("https://idp.example.com/metadata")?,
-            SsoEndpoint::post("https://idp.example.com/sso")?,
-        )
+    let idp = IdentityProvider::builder("https://idp.example.com/metadata")
+        .sso_post("https://idp.example.com/sso")
         .credentials(credentials())
-        .build()?,
-    );
+        .build()?;
 
     let sp_descriptor = SpDescriptor::from_metadata_xml(
         EntityId::try_new("https://sp.example.com/metadata")?,

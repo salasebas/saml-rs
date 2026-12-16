@@ -120,7 +120,7 @@ impl IdentityProvider {
         let transport = ResponseTransport::Artifact(options.delivery, &mut issued);
         self.issue_sso(
             sp,
-            SsoResponseTo::Request(request, &outcome.into()),
+            SsoResponseTo::Request(request, outcome.into()),
             options.delivered(transport),
         )
     }
@@ -198,7 +198,7 @@ impl IdentityProvider {
         let transport = ResponseTransport::Artifact(options.delivery, &mut issued);
         self.issue_sso(
             sp,
-            SsoResponseTo::Unsolicited(&outcome.into()),
+            SsoResponseTo::Unsolicited(outcome.into()),
             options.delivered(transport),
         )
     }
@@ -434,6 +434,7 @@ impl ServiceProvider {
             channel,
             validation,
             ArtifactResolveSigning::Unsigned,
+            || self.now(),
         )
     }
 
@@ -492,16 +493,18 @@ impl ServiceProvider {
             channel,
             validation,
             ArtifactResolveSigning::Signed,
+            || self.now(),
         )
     }
 
-    fn prepare_artifact_resolution(
+    pub(super) fn prepare_artifact_resolution(
         &self,
         identity_provider: &IdpDescriptor,
         artifact: &Artifact,
         channel: SoapChannel,
         mut validation: SamlValidationContext<'_>,
         signing: ArtifactResolveSigning,
+        issued_at: impl FnOnce() -> std::time::SystemTime,
     ) -> Result<ArtifactResolution, SamlError> {
         identity_provider.ensure_valid_at(validation.now())?;
         artifact::resolve(
@@ -511,7 +514,7 @@ impl ServiceProvider {
             channel,
             &mut validation,
             signing,
-            self.now(),
+            issued_at(),
         )
     }
 }

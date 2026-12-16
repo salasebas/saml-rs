@@ -1,18 +1,21 @@
 use std::time::Duration;
 
-use crate::browser::{FormField, Inbound, Outbound};
+use crate::artifact::ArtifactStore;
+use crate::browser::{ArtifactDelivery, FormField, Inbound, Outbound};
 use crate::config::SpDescriptor;
 use crate::model::{
-    AuthnRequest, Received, ReplayCache, ReplayPolicy, SamlValidationContext, SsoResponse,
+    AuthnRequest, Received, RefusedAuthnRequest, RelayState, ReplayCache, ReplayPolicy,
+    SamlValidationContext, SsoResponse,
 };
 
+use super::idp::{ResponseTransport, SsoResponseTo};
 use super::{IdentityProvider, RespondSso, SamlError, SsoOutcome};
 
 /// An identity provider paired with one trusted service provider.
 #[derive(Debug, Clone, Copy)]
 pub struct ServiceProviderPeer<'a> {
-    idp: &'a IdentityProvider,
-    sp: &'a SpDescriptor,
+    pub(super) idp: &'a IdentityProvider,
+    pub(super) sp: &'a SpDescriptor,
 }
 
 impl IdentityProvider {
@@ -47,17 +50,35 @@ impl<'a> ServiceProviderPeer<'a> {
         request: &'a Received<AuthnRequest>,
         outcome: impl Into<SsoOutcome>,
     ) -> LoginResponse<'a> {
+        self.login_response(SsoResponseTo::Request(request, outcome.into()))
+    }
+
+    /// Answer a request refused with [`SamlError::AuthnRequestRefused`].
+    ///
+    /// The refusal supplies the response status and request ID.
+    pub fn respond_login_refusal(self, refusal: &'a RefusedAuthnRequest) -> LoginResponse<'a> {
+        self.login_response(SsoResponseTo::Refusal(refusal))
+    }
+
+    /// Initiate login at this SP without an authentication request.
+    ///
+    /// The response omits `InResponseTo`. The SP must allow unsolicited login.
+    pub fn initiate_login(self, outcome: impl Into<SsoOutcome>) -> LoginResponse<'a> {
+        self.login_response(SsoResponseTo::Unsolicited(outcome.into()))
+    }
+
+    fn login_response(self, response_to: SsoResponseTo<'a>) -> LoginResponse<'a> {
         LoginResponse {
             peer: self,
-            request,
-            outcome: outcome.into(),
+            response_to,
+            relay_state: None,
         }
     }
 }
 
 /// Choose the binding that carried the login request.
 #[derive(Debug)]
-#[must_use = "call redirect or post to validate the login request"]
+#[must_use = "call redirect, post, or simple_sign to validate the login request"]
 pub struct ReceiveLogin<'a> {
     peer: ServiceProviderPeer<'a>,
     max_age: Duration,
@@ -92,6 +113,20 @@ impl ReceiveLogin<'_> {
         self.receive(Inbound::post(fields), cache)
     }
 
+    /// Read the decoded HTTP-POST-SimpleSign fields, including duplicate names.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::receive_sso`], including
+    /// [`SamlError::AuthnRequestRefused`].
+    pub fn simple_sign(
+        self,
+        fields: Vec<FormField>,
+        cache: &mut dyn ReplayCache,
+    ) -> Result<Received<AuthnRequest>, SamlError> {
+        self.receive(Inbound::simple_sign(fields), cache)
+    }
+
     fn receive(
         self,
         input: Inbound<AuthnRequest>,
@@ -104,24 +139,68 @@ impl ReceiveLogin<'_> {
     }
 }
 
-/// A login outcome for a request from the selected SP.
+/// A login response for the selected SP.
 #[derive(Debug)]
-#[must_use = "call post to issue the login response"]
+#[must_use = "call post, simple_sign, or artifact to issue the login response"]
 pub struct LoginResponse<'a> {
     peer: ServiceProviderPeer<'a>,
-    request: &'a Received<AuthnRequest>,
-    outcome: SsoOutcome,
+    response_to: SsoResponseTo<'a>,
+    relay_state: Option<RelayState>,
 }
 
 impl LoginResponse<'_> {
-    /// Issue a correlated HTTP-POST response with the request's relay state.
+    /// Set `RelayState` for an unsolicited response or a request that carried none.
+    ///
+    /// If the request carried a value, the response must return it unchanged.
+    /// Setting a value here then fails issuance with [`SamlError::ProtocolProfile`].
+    pub fn relay_state(mut self, state: RelayState) -> Self {
+        self.relay_state = Some(state);
+        self
+    }
+
+    /// Issue an HTTP-POST response.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`IdentityProvider::respond_sso`] with [`RespondSso::post`].
+    /// Returns the errors of [`IdentityProvider::respond_sso`],
+    /// [`IdentityProvider::respond_sso_refusal`], or [`IdentityProvider::initiate_sso`].
     pub fn post(self) -> Result<Outbound<SsoResponse>, SamlError> {
+        self.issue(RespondSso::post().delivered(ResponseTransport::Browser))
+    }
+
+    /// Issue an HTTP-POST-SimpleSign response.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::post`] for HTTP-POST-SimpleSign.
+    pub fn simple_sign(self) -> Result<Outbound<SsoResponse>, SamlError> {
+        self.issue(RespondSso::simple_sign().delivered(ResponseTransport::Browser))
+    }
+
+    /// Store the response and return the browser action that delivers its artifact.
+    ///
+    /// Keep `issued` to answer the SP's artifact resolution request.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::respond_sso_artifact`],
+    /// [`IdentityProvider::respond_sso_refusal_artifact`], or [`IdentityProvider::initiate_sso_artifact`].
+    pub fn artifact(
+        self,
+        delivery: ArtifactDelivery,
+        mut issued: &mut (impl ArtifactStore + ?Sized),
+    ) -> Result<Outbound<SsoResponse>, SamlError> {
+        let transport = ResponseTransport::Artifact(delivery, &mut issued);
+        self.issue(RespondSso::artifact(delivery).delivered(transport))
+    }
+
+    fn issue(
+        self,
+        mut options: RespondSso<ResponseTransport<'_>>,
+    ) -> Result<Outbound<SsoResponse>, SamlError> {
+        options.relay_state = self.relay_state;
         self.peer
             .idp
-            .respond_sso(self.peer.sp, self.request, self.outcome, RespondSso::post())
+            .issue_sso(self.peer.sp, self.response_to, options)
     }
 }

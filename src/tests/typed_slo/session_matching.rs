@@ -3,10 +3,11 @@ use super::{
     validation, LocalSloRole, RequestProtection, IDP_ENTITY_ID, SP_ENTITY_ID, SP_SLO_POST,
 };
 use saml_rs::{
-    EntityId, Inbound, LogoutBinding, LogoutSubject, NameId, NameIdFormat, RespondSso,
-    SessionIndex, SsoAssertion, StartSlo,
+    EntityId, Inbound, LogoutBinding, LogoutSubject, NameId, NameIdFormat, RelayState, ReplayKey,
+    RespondSso, SamlError, SessionIndex, SoapChannel, SsoAssertion, StartSlo, Status,
 };
 use std::time::SystemTime;
+use url::Url;
 
 #[test]
 fn authenticated_idp_logout_selects_the_sessions_named_by_the_request(
@@ -173,6 +174,7 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
             provider.logout(&session).redirect()?,
         ),
         (LogoutBinding::Post, provider.logout(&session).post()?),
+        (LogoutBinding::Soap, provider.logout(&session).soap()?),
     ] {
         let received = idp.receive_slo(
             &sp_descriptor,
@@ -201,5 +203,116 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
         Err(saml_rs::SamlError::IssuerMismatch { expected, actual })
             if expected == other && actual.as_deref() == Some(IDP_ENTITY_ID)
     ));
+    Ok(())
+}
+
+#[test]
+fn sp_logout_correlates_a_redirect_response_to_the_saved_session_request(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let app = idp.service_provider(&sp_descriptor);
+    let provider = sp.provider(&idp_descriptor);
+    let assertion = SsoAssertion::new(NameId::new("alice@example.com"), SystemTime::now());
+    let login = app.initiate_login(assertion).post()?;
+    let session = provider.accept_unsolicited_login().post(
+        post_fields(&login)?,
+        &mut super::RecordingReplayCache::default(),
+    )?;
+    let started = provider.logout(&session).simple_sign()?;
+    let request = app
+        .receive_logout(validation())
+        .simple_sign(post_fields(&started.outbound)?)?;
+    let response = app
+        .respond_logout(&request, &Status::success())
+        .redirect()?;
+    let url = Url::parse(response.redirect_url()?)?;
+    let query = url.query().ok_or("missing logout query")?;
+    let another = provider.logout(&session).simple_sign()?;
+    assert!(matches!(
+        provider.finish_logout(&another.pending, validation()).redirect(query),
+        Err(SamlError::InResponseToMismatch { expected: Some(expected), actual: Some(actual) })
+            if expected == another.pending.request_id().as_str()
+                && actual == started.pending.request_id().as_str()
+    ));
+    let completed = provider
+        .finish_logout(&started.pending, validation())
+        .redirect(query)?;
+    assert_eq!(completed.peer_entity_id(), session.issuer());
+    Ok(())
+}
+
+#[test]
+fn idp_logout_accepts_a_signed_reply_on_another_browser_binding_once(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let app = idp.service_provider(&sp_descriptor);
+    let provider = sp.provider(&idp_descriptor);
+    let state = RelayState::try_new("logout-return")?;
+    let reason = "urn:oasis:names:tc:SAML:2.0:logout:global-timeout";
+    let started = app
+        .logout(&subject()?)
+        .reason(reason)
+        .relay_state(state.clone())
+        .require_https()
+        .redirect()?;
+    let url = Url::parse(started.outbound.redirect_url()?)?;
+    let request = provider
+        .receive_logout(validation())
+        .redirect(url.query().ok_or("missing logout query")?)?;
+    assert_eq!(request.message().reason(), Some(reason));
+    let response = provider
+        .respond_logout(&request, &Status::success())
+        .require_https()
+        .status_message("Session closed")
+        .simple_sign()?;
+    let mut cache = super::RecordingReplayCache::default();
+    let mut finish = || {
+        app.finish_logout(&started.pending, super::validation_with_cache(&mut cache))
+            .simple_sign(post_fields(&response)?)
+    };
+    let completed = finish()?;
+    assert_eq!(completed.relay_state(), Some(&state));
+    assert_eq!(
+        completed.response().status_message(),
+        Some("Session closed")
+    );
+    assert!(matches!(
+        finish(),
+        Err(SamlError::ReplayDetected { key: ReplayKey::LogoutResponse(id) })
+            if &id == completed.response().id()
+    ));
+    Ok(())
+}
+
+#[test]
+fn peer_soap_logout_requires_a_reply_on_the_same_exchange() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let app = idp.service_provider(&sp_descriptor);
+    let provider = sp.provider(&idp_descriptor);
+    let started = app.logout(&subject()?).soap()?;
+    let request = provider.receive_logout(validation()).soap(
+        started.outbound.soap_request()?.envelope(),
+        SoapChannel::unattested(),
+    )?;
+    assert!(matches!(
+        provider.respond_logout(&request, &Status::success()).post(),
+        Err(SamlError::UnsupportedBinding {
+            binding: super::Binding::Post
+        })
+    ));
+    let reply = provider
+        .respond_logout(&request, &Status::success())
+        .soap()?;
+    let completed = app
+        .finish_logout(&started.pending, validation())
+        .soap(reply.soap_response()?.envelope(), SoapChannel::unattested())?;
+    assert_eq!(
+        completed.response().in_response_to(),
+        Some(started.pending.request_id())
+    );
     Ok(())
 }
