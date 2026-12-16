@@ -1,166 +1,154 @@
-# Send SAML responses for refused requests
+# Sign authentication requests and handle refusals
 
-[How to upgrade from 0.8 to 0.9](README.md)
+[Upgrade guide](README.md)
 
-## Single Logout
+## Send browser SSO requests
 
-When `receive_slo` authenticates a request with a newer version, it can now
-return `SamlError::LogoutRequestRefused` in place of a protocol profile
-error. If your SP or IdP maps every receive error to a local page or SOAP
-fault, add an arm for that variant.
-Pass its `refusal` to `respond_slo_refusal` with the same peer descriptor
-and `RespondSlo` options you use for `respond_slo`. Send the resulting
-`Outbound<LogoutResponse>` on the selected binding.
+Set `SpValidationPolicy::authn_request_signing`. When IdP metadata sets
+`WantAuthnRequestsSigned`, `start_sso` no longer returns `Invalid` for a missing
+signature. Remove checks for `ERR_METADATA_CONFLICT_REQUEST_SIGNED_FLAG`.
 
-The response echoes the request's RelayState on browser bindings and includes
-the subordinate status when required by the request version.
+| `AuthnRequestSigningPolicy` | When the SP signs |
+| --- | --- |
+| `SignWhenIdpWants` (default) | Only when the IdP asks and the signing credential or HMAC secret is available |
+| `Sign` | Always. Only this policy publishes `AuthnRequestsSigned="true"` and fails at build time with `MissingKey` without the key. |
+| `DoNotSign` (formerly `DoNotSignForCompatibility`) | Never |
 
-`receive_slo` also returns this refusal, with a `Requester` status, for an
-authenticated request without `Version`, with a `Version` that is not a
-`major.minor` number such as `2`, without a UTC `IssueInstant`, with a
-`NotOnOrAfter` that is not a UTC `xs:dateTime`, or without exactly one direct
-`BaseID`, `NameID`, or `EncryptedID`, and, over SOAP, for one without `ID`. Before, these requests returned
-`SamlError::ProtocolProfile`, before the signature was checked, and you had no
-response to send. It also returns this refusal for an authenticated request
-with a `SessionIndex` that is empty or has only XML whitespace, which before
-returned `SamlError::Invalid` after the signature was checked. Over SOAP, it
-also returns this refusal for an authenticated request whose `ID` is not an
-`xs:NCName`, such as `1abc` or a UUID that starts with a digit. Before,
-`receive_slo` returned `Ok` for such a request, and `respond_slo` then
-returned `SamlError::ProtocolProfile` after you had ended the sessions. With a
-decryption key configured, it also returns this refusal when the request's
-`EncryptedID` does not hold one `EncryptedData` followed only by
-`EncryptedKey`. Such a request returned `SamlError::ProtocolProfile`. The
-refusal comes after the request `ID` is stored, so a resent request returns
-`SamlError::ReplayDetected`. A SOAP
-response to a request without an `xs:NCName` `ID` has no `InResponseTo`. Read `refusal.reason()` to tell
-`LogoutRequestRefusalReason::MalformedRequest` from `VersionMismatch`, and
-`refusal.content_error()` for the error that `receive_slo` returned before.
+If the IdP refuses unsigned requests, login fails there or `finish_sso`
+returns `StatusNotSuccess`. To reject locally, check
+`IdpMetadata::want_authn_requests_signed` before `start_sso`.
+`IdpMetadata::from_xml` requires a single entity. A descriptor from an
+aggregate returns the whole aggregate as `metadata_xml`.
 
-```rust,ignore
-// Before: the request was rejected, and nothing answered the peer.
-match sp.receive_slo(&idp, inbound, validation) {
-    Ok(request) => end_sessions_and_respond(request),
-    Err(SamlError::ProtocolProfile(message)) => render_logout_error(&message),
-    Err(error) => render_logout_error(&error.to_string()),
+- Omit `StartSso::provider_name` or include visible text. Blank names now
+  return `Invalid`.
+- Give `StartSso::extension` a root in your own namespace.
+  `ExtensionElement::from_xml` rejects unqualified roots and SAML schema
+  namespaces, including authentication context and ECP. Approved SAML
+  extension namespaces remain valid.
+- Omit `SubjectConfirmation` for browser SSO. Send
+  `AttributeConsumingServiceIndex` unqualified, from 0 through 65535, or omit it.
+
+## Receive browser SSO requests
+
+Rename `IdpValidationPolicy::authn_requests` to `authn_request_signatures`.
+Replace `AllowUnsignedVerifyIfPresent` and `AllowUnsignedForCompatibility` with
+`AuthnRequestValidationPolicy::AllowUnsigned`, the default. It enforces
+`AuthnRequestsSigned` in SP metadata. Use `RequireSigned` for all SPs.
+Publish every signing key in SP metadata. Both XML and detached signatures
+must verify when present.
+
+In `receive_sso` and `receive_sso_with_resolver`, handle
+`SamlError::AuthnRequestRefused` before other errors. Use the same SP
+descriptor and send the result to the browser.
+
+```rust
+use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor};
+
+fn run(
+	idp: IdentityProvider,
+	sp: SpDescriptor,
+	input: Inbound<AuthnRequest>,
+	validation: SamlValidationContext<'_>,
+) -> Result<(), SamlError> {
+	match idp.receive_sso(&sp, input, validation) {
+		Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
+			let response = idp.respond_sso_refusal(&sp, &refusal, RespondSso::post())?;
+			// Send response.post_form()? to the browser.
+		}
+		Ok(request) => {
+			// Authenticate the user.
+		}
+		Err(error) => return Err(error),
+	}
+	Ok(())
 }
 ```
 
-```rust,ignore
-// After: an authenticated malformed request carries a LogoutResponse to send.
-match sp.receive_slo(&idp, inbound, validation) {
-    Ok(request) => end_sessions_and_respond(request),
-    Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
-        if let Some(error) = refusal.content_error() {
-            log::warn!("refused logout request: {error}");
-        }
-        send(sp.respond_slo_refusal(&idp, &refusal, RespondSlo::post())?)
-    }
-    Err(error) => render_logout_error(&error.to_string()),
-}
-```
+For SimpleSign, change the delivery options. For HTTP-Artifact, use
+`respond_sso_refusal_artifact` with your store. Inspect `refusal.reason()` and
+log parsing errors from `refusal.content_error()` locally.
 
-`receive_slo` also refuses two more requests this way:
+| Previous result | `AuthnRequestRefusalReason` | Trigger |
+| --- | --- | --- |
+| `SignatureMissing` | `Unsigned` | Required signature missing, even if too old |
+| `TimeWindowInvalid` | `OutsideAgeWindow` | `IssueInstant` outside `with_authn_request_age` |
+| `UndefinedBinding` or `Invalid` | `UnsupportedProtocolBinding` | Requested binding other than POST, SimpleSign, or Artifact |
+| `Invalid` or ignored index | `MalformedRequest` | Invalid subject, authentication context, flags, indices, or assertion consumer service URL |
+| `ProtocolProfile` | `VersionMismatch` | Version above 2.0 |
 
-- An authenticated request received at or after its `NotOnOrAfter`, after
-  the clock-skew allowance. The reason is
-  `LogoutRequestRefusalReason::Expired` and the status is `Requester` with
-  `RequestDenied`. In 0.8, `receive_slo` returned
-  `SamlError::TimeWindowInvalid` with
-  `TimeWindowField::LogoutRequestNotOnOrAfter`.
-- A SOAP request whose present signature does not verify, when the
-  `SoapChannel` attests mutual authentication and integrity, the request's
-  `Issuer` names the peer, any `Destination` names this endpoint, and its
-  `Version` declares major version 2 or no `major.minor` version. The reason is
-  `LogoutRequestRefusalReason::RequestDenied` and the status is `Requester`
-  with `RequestDenied`. In 0.8, `receive_slo` returned the signature error.
-  `refusal.signature_error()` now says why the signature did not verify.
+The refusal uses the default assertion consumer service (ACS) for the selected
+binding if the ACS details are unreadable or the version exceeds 2.0.
+Handle response creation failures locally. Invalid signatures, wrong issuers
+or destinations, qualified index attributes, malformed versions, and unsigned
+later major versions that require signatures yield no refusal.
 
-```rust,ignore
-// Before: an expired request or a SOAP request with a broken signature
-// returned an error, and nothing answered the peer.
-match idp.receive_slo(&sp, BrowserInput::soap_with_channel(body, channel), validation) {
-    Ok(request) => end_sessions_and_respond(request),
-    Err(SamlError::TimeWindowInvalid { .. }) => http_500_soap_fault(),
-    Err(SamlError::SignatureVerification { reason }) => {
-        log::warn!("bad logout signature: {reason:?}");
-        http_500_soap_fault()
-    }
-    Err(_) => http_500_soap_fault(),
-}
-```
+For accepted requests, check these cases before issuing success.
 
-```rust,ignore
-// After: both carry a LogoutResponse to send as the HTTP 200 SOAP reply.
-match idp.receive_slo(&sp, Inbound::soap(body, channel), validation) {
-    Ok(request) => end_sessions_and_respond(request),
-    Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
-        if let Some(error) = refusal.signature_error() {
-            log::warn!("bad logout signature: {error}");
-        }
-        send(idp.respond_slo_refusal(&sp, &refusal, RespondSlo::soap())?)
-    }
-    Err(SamlError::SignatureVerification { .. }) => soap_fault(SoapFaultCode::Client),
-    Err(error) => soap_fault(SoapFaultCode::Server),
-}
-```
+- Handle `UnknownIndex` from `attribute_consuming_service` separately.
+  You choose which attributes to release.
+- If the ACS index disappeared from metadata, success returns `MissingMetadata`.
+  Send `SsoOutcome::Failure(Status::requester())` through a published ACS.
+- If `RequestedSubject::confirmations` is nonempty, at least one bearer
+  confirmation must omit both identifier and `SubjectConfirmationData`.
+  Otherwise send `SsoOutcome::Failure(Status::responder())`. Both
+  `respond_sso` and `respond_sso_artifact` reject success with `Invalid`.
 
-When a configured key decrypts the `EncryptedID` and it holds something other
-than one `NameID` or `BaseID`, or the decrypted identifier fails the protocol
-checks, an XML limit, or your `SchemaValidator`, `receive_slo` now returns the
-request with `name_id()` returning `None`, as for an `EncryptedID` that no key
-decrypts. This behavior also applies in 0.8.1. In 0.8.0, the operation
-could return a protocol, XML limit, or schema validation error. The signer of a
-request need not be the party that encrypted its ciphertext, so the sender
-must not learn whether a plaintext it cannot read is well-formed. Answer a
-request without a `NameID` with `respond_slo` and the status you give a
-request whose `NameID` names no session. A decrypted `Assertion` also
-produces a request whose `name_id()` returns `None`, and so does a decrypted
-`NameID` with only XML whitespace, which 0.8.0 returned with that value.
+## Answer logout requests
 
-These requests still return an error:
+On either provider, match `SamlError::LogoutRequestRefused` from `receive_slo`
+before ending sessions. Pass the same peer descriptor, refusal, and
+`RespondSlo` options to `respond_slo_refusal`. Send the result on the selected
+binding. For SOAP, return HTTP 200.
 
-- A request that is not authenticated, not from the peer, or sent to another
-  endpoint. The signature check now runs first, so an unsigned malformed
-  browser request returns `SamlError::SignatureMissing`.
-- A request whose `Version` declares a major version below 2.
-- A request whose `NotOnOrAfter` the runtime clock cannot represent, such as
-  a leap second.
-- A SOAP request whose signature does not verify and that arrives on a channel
-  that does not attest the peer, is not from the peer, is sent to another
-  endpoint, or declares a major version other than 2, and one whose signature
-  this build cannot verify.
-- A request without `ID`, or whose `ID` is not an `xs:NCName`, over
-  HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign, because nothing would
-  tie the response to the request. It returns `SamlError::ProtocolProfile`
-  before the request reaches the replay cache. In 0.8, `receive_slo` returned
-  `Ok` for an `ID` that is not an `xs:NCName`, and `respond_slo` failed.
-- A request with the asynchronous marker, through `receive_slo_with_async`,
-  because the initiator expects no `LogoutResponse`. An expired one still
-  returns `SamlError::TimeWindowInvalid`.
-- A request that exceeds `max_decryption_work` or an XML limit before its
-  `EncryptedID` is decrypted, which returns `SamlError::LimitExceeded`, or a
-  local decryption key that fails to load.
+| `LogoutRequestRefusalReason` | When to expect it |
+| --- | --- |
+| `VersionMismatch` | Authenticated request above 2.0 |
+| `MalformedRequest` | Missing or malformed version, missing `IssueInstant`, invalid UTC timestamps, blank `SessionIndex`, missing or duplicate identifier, or malformed `EncryptedID` with a configured key |
+| `Expired` | At or past `NotOnOrAfter` after clock skew, formerly `TimeWindowInvalid` |
+| `RequestDenied` | Failed signature on a mutually authenticated, integrity-protected SOAP channel with matching issuer and endpoint and major version 2 or no parseable version |
 
-## Name identifier management
+Inspect `refusal.content_error()` or `refusal.signature_error()` locally.
+With a decryption key, malformed `EncryptedID` structure causes refusal
+after replay registration. A retry returns `ReplayDetected`.
 
-If your handler catches `TimeWindowInvalid` for
-`ManageNameIdRequestIssueInstant`, handle a refused receipt. Match
+Keep handling unauthenticated requests, wrong peers or destinations,
+unsupported signature verification, unrepresentable timestamps, work limits,
+pre-decryption XML limits, and key loading failures as errors.
+Send no reply for asynchronous logout. An expired asynchronous request
+still returns `TimeWindowInvalid`.
+
+## Answer name identifier management requests
+
+For age failures, replace `TimeWindowInvalid` handling with
 `NameIdManagementReceipt::Refused` over SOAP or
-`NameIdManagementRedirectReceipt::Refused` over HTTP-Redirect. Read
-`NameIdManagementRefusal::RequestAgeOutsideWindow` from `refused.reason()`
-and send `refused.response()` as you would for an undecryptable identifier.
+`NameIdManagementRedirectReceipt::Refused` over Redirect.
+Check `refused.reason()` for `NameIdManagementRefusal::RequestAgeOutsideWindow`
+and send `refused.response()`.
 
-A request whose `EncryptedID` decrypts to a `NameID`, or whose
-`NewEncryptedID` decrypts to a `NewID`, with only XML whitespace is now
-refused with `NameIdManagementRefusal::UndecryptableIdentifier` or
-`UndecryptableNewIdentifier`. This also applies in 0.8.1. In 0.8.0, the
-receiver accepted the empty value.
+## Handle unreadable encrypted identifiers
 
-## Response versions
+Since 0.8.1, treat invalid or blank decrypted identifiers like decryption
+failures. Keep the response independent of whether the plaintext parsed.
 
-Single Logout, NameID Management, and Artifact Resolution use a 2.0
-`VersionMismatch` for an unsupported version such as 2.1. For a newer
-major version such as 3.0, the response includes `RequestVersionTooHigh`.
-A declared version below 2.0 returns `SamlError::ProtocolProfile`
-because a 2.0 responder cannot emit a response for that version.
+- For SSO, send an error status for `RequestedSubjectIdentifier::EncryptedId`.
+- For logout, if `name_id()` returns `None`, use `respond_slo` with the
+  status for an unknown session.
+- For name identifier management, handle blank decrypted values as
+  `UndecryptableIdentifier` or `UndecryptableNewIdentifier`.
+
+## Check request IDs and versions
+
+Generate an `xs:NCName` for each request ID. Prefix UUIDs that start with a digit with
+`_`. Surrounding XML whitespace remains acceptable.
+
+For invalid IDs, browser SSO, logout, and name identifier management return
+`ProtocolProfile` before replay registration. Send no response.
+Over SOAP, send the `Requester` response without `InResponseTo`.
+Logout also follows these rules for a missing ID.
+Name identifier management reports `MalformedRequest`. Artifact resolution
+omits the message and leaves the artifact outstanding.
+
+A declared version below 2.0 returns `ProtocolProfile`. For newer versions,
+send the 2.0 `VersionMismatch` response when available. A newer major
+version adds `RequestVersionTooHigh`.

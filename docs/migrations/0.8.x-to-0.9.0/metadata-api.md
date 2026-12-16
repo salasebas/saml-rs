@@ -1,374 +1,134 @@
-# Update metadata imports and accessors
+# Update metadata readers and generators
 
-[How to upgrade from 0.8 to 0.9](README.md)
+[Upgrade guide](README.md)
 
-These changes apply to callers of `saml_rs::metadata` and peer descriptors.
-The compatibility crates re-export the same API.
+Import the contents of `metadata::sp`, `metadata::idp`, and
+`metadata::generate` directly from `saml_rs::metadata`. These submodules
+are now private. The compatibility crates re-export the same API.
 
-## Import a single entity from a metadata group
+## Read peer descriptors
 
-If your aggregate supplied its only entity through an extension, a foreign
-element, or an element with no namespace, import now returns
-`SamlError::MissingMetadata("EntityDescriptor".into())`. Place the member
-`EntityDescriptor` directly inside an `EntitiesDescriptor` group. Use
-`urn:oasis:names:tc:SAML:2.0:metadata` for the member and every group from
-the root to that member.
+Replace `idp.metadata().get_single_sign_on_service(Binding::Post)` with
+`idp.single_sign_on_location(SsoRequestBinding::Post)?`. Both descriptors
+now hide `metadata()`. Call the methods below directly on the descriptor.
 
-## Read metadata expiration from unqualified `validUntil`
+| Old getter | New method | Descriptor argument |
+| --- | --- | --- |
+| `get_single_sign_on_service` | `single_sign_on_location` | `SsoRequestBinding` |
+| `get_assertion_consumer_service` | `assertion_consumer_location` | `SsoResponseBinding` |
+| `get_single_logout_service` | `single_logout_location` | `LogoutBinding` |
+| `get_single_logout_response_service` | `single_logout_response_location` | `LogoutBinding` |
 
-Metadata readers now use only unqualified `validUntil` attributes to
-limit the validity of an entity or its enclosing group. If your publisher
-uses a prefix on that attribute, publish it without a prefix.
+Descriptor lookups return `Ok(Some(EndpointUrl))` or `Ok(None)` for a missing
+endpoint. A selected URL outside absolute HTTP or HTTPS fails at lookup with
+`SamlError::Invalid`. SOAP logout responses use the original HTTP exchange.
 
-A valid midnight value with hour 24, such as `2029-12-31T24:00:00Z`, now
-expires at the start of the next day. Update tests that expected the import
-or validity check to reject that value.
+Call `peer.organization()?`, `peer.contacts()?`, and `peer.name_id_formats()`
+directly. Formats now return `Vec<NameIdFormat>` in document order, including
+duplicates. XML whitespace collapses before mapping. Unknown values become
+`NameIdFormat::Custom`. Use `format.as_uri()` for the normalized string.
 
-## Parse without extractor fields, and pass limits in `XmlPolicy`
+## Update raw readers
 
-Remove the extractor list from `Metadata::parse`. Custom extraction remains an
-implementation detail.
-
-`Metadata::parse_with_limits`, `IdpMetadata::from_xml_with_limits`, and
-`SpMetadata::from_xml_with_limits` are removed. Each type has two constructors:
-`parse` or `from_xml` with the default XML limits, and the new
-`parse_with_policy` or `from_xml_with_policy` with the limits and schema
-validator of an `XmlPolicy`. To pass only limits, assign them to the `limits`
-field of `XmlPolicy::default()`.
-
-Before:
-
-```rust,ignore
-let metadata = Metadata::parse(xml, Vec::new())?;
-let limited = Metadata::parse_with_limits(xml, Vec::new(), limits)?;
-let idp = IdpMetadata::from_xml_with_limits(xml, limits)?;
-let sp = SpMetadata::from_xml_with_limits(xml, limits)?;
-```
-
-After:
+Remove the extractor argument from `Metadata::parse(xml)`. For custom limits,
+replace `parse_with_limits` and both readers' `from_xml_with_limits` calls
+with `parse_with_policy` and `from_xml_with_policy`. The default policy has no schema validator. Reuse the
+original policy when you reparse a descriptor's XML.
 
 ```rust
-use saml_rs::metadata::{IdpMetadata, Metadata, SpMetadata};
-use saml_rs::XmlPolicy;
+use saml_rs::{SamlError, XmlLimits, XmlPolicy, metadata::IdpMetadata};
 
-fn run(xml: &str, limits: saml_rs::XmlLimits) -> Result<(), saml_rs::SamlError> {
+fn read_idp(xml: &str, limits: XmlLimits) -> Result<IdpMetadata, SamlError> {
     let mut policy = XmlPolicy::default();
     policy.limits = limits;
-    let metadata = Metadata::parse(xml)?;
-    let limited = Metadata::parse_with_policy(xml, &policy)?;
-    let idp = IdpMetadata::from_xml_with_policy(xml, &policy)?;
-    let sp = SpMetadata::from_xml_with_policy(xml, &policy)?;
-    Ok(())
+    IdpMetadata::from_xml_with_policy(xml, &policy)
 }
 ```
 
-`XmlPolicy::default()` has no schema validator. See
-[Move schema validation into XML policy](xml-policy.md).
-`IdpDescriptor::from_metadata_xml` and `SpDescriptor::from_metadata_xml` still
-require an explicit `MetadataTrustPolicy`. Use `from_metadata_xml_with_xml_policy`
-on either descriptor when you need custom XML limits or a schema validator.
-
-## Read typed peer endpoints
-
-`IdpDescriptor::metadata()` and `SpDescriptor::metadata()` are private. Read
-endpoints from the descriptor with the binding type for that operation.
-
-Before:
-
-```rust,ignore
-let sso: Option<String> = idp.metadata().get_single_sign_on_service(Binding::Post);
-```
-
-After:
-
-```rust
-use saml_rs::{EndpointUrl, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
-
-fn run(idp: &saml_rs::IdpDescriptor, sp: &saml_rs::SpDescriptor) -> Result<(), saml_rs::SamlError> {
-    let sso: Option<EndpointUrl> = idp.single_sign_on_location(SsoRequestBinding::Post)?;
-    let acs = sp.assertion_consumer_location(SsoResponseBinding::Post)?;
-    let logout = idp.single_logout_location(LogoutBinding::Post)?;
-    let response = idp.single_logout_response_location(LogoutBinding::Post)?;
-    let sp_logout = sp.single_logout_location(LogoutBinding::Post)?;
-    let sp_response = sp.single_logout_response_location(LogoutBinding::Post)?;
-    Ok(())
-}
-```
-
-These methods return `Ok(None)` for an absent endpoint and
-`SamlError::Invalid` when its selected location is not an absolute HTTP(S) URL.
-Import does not reject those locations. HTTP(S) is the library's typed endpoint
-contract, not a general metadata schema restriction. Invalid-location errors
-identify the metadata element and binding. For SOAP, the logout response
-location is descriptive metadata only; the response returns on the HTTP
-exchange rather than being sent to that URL.
-
-The following replacements apply to both peer descriptors:
-
-| Before | After |
-| --- | --- |
-| `peer.metadata().get_name_id_format()` | `peer.name_id_formats()`, returning `Vec<NameIdFormat>` |
-| `peer.metadata().organization()?` | `peer.organization()?` |
-| `peer.metadata().contacts()?` | `peer.contacts()?` |
-
-`metadata_xml()` still returns the original XML. For raw
-metadata inspection, parse that XML with `metadata::IdpMetadata` or
-`metadata::SpMetadata`. Reuse the import policy when you used custom XML limits
-or a schema validator:
-
-```rust
-use saml_rs::metadata::IdpMetadata;
-
-fn run(
-	idp: &saml_rs::IdpDescriptor,
-	same_policy: &saml_rs::XmlPolicy,
-) -> Result<(), saml_rs::SamlError> {
-	let raw = IdpMetadata::from_xml_with_policy(idp.metadata_xml(), same_policy)?;
-	let certificates = raw.as_metadata().x509_certificates(
-		saml_rs::constants::CertUse::Signing,
-	);
-	Ok(())
-}
-```
-
-The same pattern applies to `SpMetadata`. Reparsing with `from_xml` uses the
-default policy, which can reject XML the original custom policy accepted.
-
-## Rename raw metadata getters
+`IdpMetadata` and `SpMetadata` no longer implement `Deref` to `Metadata`.
+Pass `raw.as_metadata()` for a borrowed view of the selected role.
+Keep endpoint and signing flag calls on the reader. Raw endpoint getters
+use the new names above.
 
 | Before | After |
 | --- | --- |
 | `get_metadata()` | `metadata_xml()` |
 | `get_entity_id()` | `entity_id()` |
 | `get_name_id_format()` | `name_id_formats()` |
-| `get_support_bindings()` | `single_logout_bindings()` |
-| `get_single_sign_on_service(binding)` | `single_sign_on_location(binding)` |
-| `get_assertion_consumer_service(binding)` | `assertion_consumer_location(binding)` |
-| `get_single_logout_service(binding)` | `single_logout_location(binding)` |
-| `get_single_logout_response_service(binding)` | `single_logout_response_location(binding)` |
+| `get_support_bindings()` | `single_logout_bindings()` for nonempty logout request locations |
 | `is_want_authn_requests_signed()` | `want_authn_requests_signed()` |
 | `is_want_assertions_signed()` | `want_assertions_signed()` |
 | `is_authn_request_signed()` | `authn_requests_signed()` |
+| `get_x509_certificate(use_)` | `x509_certificates(use_).first()` |
+| `metadata.export_metadata(path)?` | `std::fs::write(path, metadata.metadata_xml())?` |
 
-`name_id_formats()` returns `Vec<NameIdFormat>` instead of `Vec<String>`.
-Known URIs become their named variants. Other values remain
-`NameIdFormat::Custom`, in the same document order, including repeats. XML Schema
-whitespace collapse applies before mapping: leading and trailing XML whitespace
-is removed, and internal runs become one space. This also changes the formats
-used by generated protocol messages. Use
-`format.as_uri()` when you need the normalized URI string.
+`x509_certificates(use_)` borrows a `&[String]` of raw values, including
+issuers. Use `.to_vec()` for ownership. For signature checks,
+[verify the peer at import](metadata.md).
 
-`single_logout_bindings()` lists bindings with non-empty logout request
-locations. It does not report SSO or assertion consumer bindings.
+## Publish metadata
 
-## Borrow certificates and write XML yourself
-
-`get_x509_certificate(use_)` is removed. `x509_certificates(use_)` borrows a
-`&[String]` instead of cloning a `Vec<String>`. Use `.first()` when you
-intentionally select one certificate, or `.to_vec()` when you need ownership.
-
-Before:
-
-```rust,ignore
-let first = metadata.get_x509_certificate(CertUse::Signing);
-metadata.export_metadata(path)?;
-```
-
-After:
+Rename `metadata::SpMetadataConfig` to `metadata::SpMetadataInput` and
+`metadata::IdpMetadataConfig` to `metadata::IdpMetadataInput`. Both inputs
+are non-exhaustive. Start with `default()` and assign fields.
 
 ```rust
-use saml_rs::constants::CertUse;
-
-fn run(
-    metadata: &saml_rs::metadata::Metadata,
-    path: &std::path::Path,
-) -> Result<(), std::io::Error> {
-    let certificates = metadata.x509_certificates(CertUse::Signing);
-    let first: Option<&String> = certificates.first();
-    let owned_first: Option<String> = certificates.first().cloned();
-    let owned_certificates: Vec<String> = certificates.to_vec();
-    std::fs::write(path, metadata.metadata_xml())?;
-    Ok(())
-}
-```
-
-The certificate strings remain the raw metadata values, not newly encoded PEM.
-
-## Import items from their public module
-
-The `metadata::sp`, `metadata::idp`, and `metadata::generate` modules are
-private. Use these public paths:
-
-| Before | After |
-| --- | --- |
-| `metadata::sp::SpMetadata` | `metadata::SpMetadata` |
-| `metadata::idp::IdpMetadata` | `metadata::IdpMetadata` |
-| `metadata::idp::ArtifactResolutionServiceEndpoint` | `metadata::ArtifactResolutionServiceEndpoint` |
-| `metadata::generate::Endpoint` | `metadata::Endpoint` |
-| `metadata::generate::generate_sp_metadata` | `metadata::generate_sp_metadata` |
-| `metadata::generate::generate_idp_metadata` | `metadata::generate_idp_metadata` |
-| `metadata::generate::SpMetadataConfig` | `metadata::SpMetadataInput` |
-| `metadata::generate::IdpMetadataConfig` | `metadata::IdpMetadataInput` |
-| `metadata::generate::ArtifactResolutionEndpoint` | crate-root `ArtifactResolutionService` |
-
-Replace `metadata::ArtifactResolutionEndpoint` with the existing crate-root
-`ArtifactResolutionService`. Both raw and typed publishing use it:
-
-```rust
-use saml_rs::{ArtifactResolutionService, EndpointUrl};
-use saml_rs::metadata::IdpMetadataInput;
-
-fn run() -> Result<(), saml_rs::SamlError> {
-	let mut config = IdpMetadataInput::default();
-	config.artifact_resolution_services = vec![ArtifactResolutionService::new(
-		0,
-		EndpointUrl::try_new("https://idp.example.com/artifact")?,
-	)];
-	Ok(())
-}
-```
-
-The publisher now requires an HTTP(S) location. The raw reader still returns
-`ArtifactResolutionServiceEndpoint`, including unknown binding URIs. Artifact
-resolution still refuses a selected non-SOAP binding.
-
-## Verify signatures when importing peers
-
-These four `Metadata` methods are removed, including access through the raw
-IdP and SP readers:
-
-- `verify_signature(certificates)`
-- `verify_signature_with_limits(certificates, limits)`
-- `verify_signature_detailed(certificates)`
-- `verify_signature_detailed_with_limits(certificates, limits)`
-Import with `IdpDescriptor::from_metadata_xml` or
-`SpDescriptor::from_metadata_xml` and `MetadataTrustPolicy::RequireSignature`.
-A failed verification then returns an error that `?` propagates. See
-[Verify signed metadata on import](metadata.md#7-verify-signed-metadata-on-import)
-for the replacement. It also covers the removed `crypto::verify_metadata_signature*`
-functions. For the former limited variants,
-configure `XmlPolicy::limits` and import with `from_metadata_xml_with_xml_policy`.
-For the former detailed variants, read `signed_metadata_xml()` from the
-imported descriptor. The import contract also checks expected identity and
-its selected signature policy; it is not just a rename of the old verifier.
-
-## Borrow common fields explicitly from raw readers
-
-`IdpMetadata` and `SpMetadata` no longer implement `Deref<Target = Metadata>`.
-Use `as_metadata()` for shared fields. Role-specific endpoints and signing
-flags stay on their raw reader.
-
-Before:
-
-```rust,ignore
-let raw = IdpMetadata::from_xml(xml)?;
-let entity_id = raw.get_entity_id();
-let formats = raw.get_name_id_format();
-```
-
-After:
-
-```rust
-use saml_rs::metadata::IdpMetadata;
-
-fn run(xml: &str) -> Result<(), saml_rs::SamlError> {
-    let raw = IdpMetadata::from_xml(xml)?;
-    let entity_id = raw.as_metadata().entity_id();
-    let formats = raw.as_metadata().name_id_formats();
-    Ok(())
-}
-```
-
-The shared view contains only the role selected by the reader. For example,
-an IdP reader's `as_metadata().x509_certificates(use_)` still reads IdP keys.
-When a raw helper takes `&Metadata`, pass `raw.as_metadata()` instead of `&raw`.
-This is a borrowed view and does not reparse or clone the metadata.
-
-## Distinguish raw generation inputs from typed configs
-
-The raw `metadata::SpMetadataConfig` and `metadata::IdpMetadataConfig` types
-are renamed to `metadata::SpMetadataInput` and `metadata::IdpMetadataInput`.
-They are the records passed to `generate_sp_metadata` and
-`generate_idp_metadata`. [Remove the `elements_order` field](metadata.md#8-remove-metadata-element-orders)
-from both inputs. Both are now non-exhaustive, so start from `default()` and
-assign the fields you set. The crate-root typed `SpMetadataConfig` and
-`IdpMetadataConfig` readers keep their names.
-
-Before:
-
-```rust,ignore
-use saml_rs::metadata::{generate_sp_metadata, Endpoint, SpMetadataConfig};
 use saml_rs::constants::Binding;
-let input = SpMetadataConfig {
-	entity_id: "https://sp.example.com/metadata".into(),
-	assertion_consumer_service: vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")],
-	..Default::default()
-};
+use saml_rs::metadata::{Endpoint, SpMetadataInput, generate_sp_metadata};
+
+let mut input = SpMetadataInput::default();
+input.entity_id = "https://sp.example.com/metadata".into();
+input.assertion_consumer_services = vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
 let xml = generate_sp_metadata(&input)?;
+Ok::<(), saml_rs::SamlError>(())
 ```
 
-After:
+Append `s` to these field names on reads and writes.
 
-```rust,no_run
-use saml_rs::metadata::{generate_sp_metadata, SpMetadataInput};
+| Input | Old fields |
+| --- | --- |
+| Both | `name_id_format`, `single_logout_service`, `manage_name_id_service` |
+| SP | `assertion_consumer_service` |
+| IdP | `single_sign_on_service`, `artifact_resolution_service` |
 
-fn run() -> Result<(), saml_rs::SamlError> {
-	let mut input = SpMetadataInput::default();
-	input.entity_id = "https://sp.example.com/metadata".into();
-	input.assertion_consumer_services = vec![saml_rs::metadata::Endpoint::new(
-		saml_rs::constants::Binding::Post,
-		"https://sp.example.com/acs",
-	)];
-	let xml = generate_sp_metadata(&input)?;
-	Ok(())
-}
-```
+The crate-root config readers keep their names. Replace
+`config.metadata.name_id_format` with `config.metadata().name_id_formats()`.
+The builder still appends one format with `name_id_format(format)`.
 
-The typed config readers expose the former `name_id_format` field through
-`name_id_formats()`. The builder setter stays `name_id_format(format)` because
-it adds one format per call.
+For publication, replace `metadata::ArtifactResolutionEndpoint` with
+`saml_rs::ArtifactResolutionService::new(index, EndpointUrl::try_new(url)?)`.
+The URL must use HTTP or HTTPS. The raw reader still returns
+`metadata::ArtifactResolutionServiceEndpoint` for any binding.
+Resolution requires SOAP.
 
-Before:
+Remove `elements_order` and imports of `constants::elements_order`, including
+`DEFAULT`, `SHIBBOLETH`, and `ONELOGIN`. Both generators use schema order
+with `SingleLogoutService` before `NameIDFormat`. Lists preserve input order.
+Leave optional lists empty to omit them, including SP `name_id_formats`.
 
-```rust,ignore
-let formats = config.metadata.name_id_format;
-```
+Without an explicit lifetime, the root now has `cacheDuration="PT86400S"`.
+This suggests a daily refresh without setting expiry. Override it with
+`MetadataLifetime::CacheDuration(duration)` in `lifetime` or `metadata_lifetime()`.
 
-After:
+## Handle generation errors at build time
 
-```rust
-fn run(config: &saml_rs::SpConfig) {
-    let formats = config.metadata().name_id_formats();
-}
-```
+Move error handling from `Saml::sp` and `Saml::idp` to `build()?`.
+`ServiceProvider::new` and `IdentityProvider::new` take the built config
+and return the provider directly.
 
-## Read metadata signature status and evidence
-
-On both peer descriptors, `was_verified_with_pinned_certificates()` is
-removed. It returned `true` exactly when `signed_metadata_xml()` returns
-`Some`, so read that instead. `Some` records verification at import with the
-caller-pinned certificates under the selected policy. It does not check
-expiration and does not imply that the caller selected the default algorithm
-policy. Import with `MetadataTrustPolicy::Unverified` returns `None` even if
-the XML has a signature.
-
-`signed_entity_descriptor_xml()` becomes `signed_metadata_xml()` on both
-peer descriptors. The result
-can be a signed `EntityDescriptor` or a covering `EntitiesDescriptor`, so the
-new name covers both. The original signed XML is retained.
-
-Before:
-
-```rust,ignore
-let verified = idp.was_verified_with_pinned_certificates();
-let evidence = idp.signed_entity_descriptor_xml();
-```
-
-After:
-
-```rust
-fn run(idp: &saml_rs::IdpDescriptor) {
-    let evidence = idp.signed_metadata_xml();
-    let verified = evidence.is_some();
-}
-```
+- Supply at least one SP assertion consumer service or IdP single sign-on
+  service. Otherwise the generator returns `SamlError::MissingMetadata`.
+- Use absolute URIs for custom NameID formats and endpoint locations.
+  Encode path brackets as `%5B` and `%5D` even if `EndpointUrl` accepts them.
+- Give each ACS and each artifact resolution service a unique index within
+  its list, from 0 through 65535. Keep `validUntil` in years 0001 through 9999.
+- Set `TemplatePolicy` fields `tag_prefix_protocol` and `tag_prefix_assertion`
+  to distinct XML NCNames other than `xml` and `xmlns`.
+- Give each published contact a company, given name, surname, email address,
+  or phone number. Use lowercase ASCII letters in literal IdP scopes to
+  match issued identifiers. Regular expressions retain their case.
+- Pass X.509 certificates as PEM or base64 DER in `signing_certs` and
+  `encrypt_certs`. Omit empty entries. Malformed base64 returns
+  `SamlError::Base64`. Empty certificates and other invalid settings return
+  `SamlError::Invalid`. With crypto enabled, builders also load certificates
+  and check any accompanying private key.

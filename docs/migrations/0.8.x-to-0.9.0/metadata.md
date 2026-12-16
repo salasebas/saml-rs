@@ -1,214 +1,145 @@
-# Update metadata configuration and trust
+# Import peer metadata and select endpoints
 
-[How to upgrade from 0.8 to 0.9](README.md)
+[Upgrade guide](README.md)
 
-## 6. Handle metadata errors from build()
+## Verify signatures at import
 
-**Affects:** code that builds an `SpConfig` or `IdpConfig`, and code that
-calls `generate_sp_metadata` or `generate_idp_metadata` directly.
-
-**Before:** `SpConfigBuilder::build` and `IdpConfigBuilder::build` accepted a
-config that `Saml::sp` or `Saml::idp` then rejected while generating metadata:
-
-- a `NameIdFormat::Custom` value that is not an absolute URI reference
-- two `AcsEndpoint`s with the same `with_index` value
-- more `AcsEndpoint`s than `unsignedShort` indexes
-- a `MetadataLifetime` `validUntil` outside the years 0001 through 9999
-
-A `TemplatePolicy::tag_prefix_protocol` or `tag_prefix_assertion` that is not
-an XML NCName, is `xml` or `xmlns`, or equals the other prefix failed later
-still, when the first message was rendered.
-
-`generate_sp_metadata` wrote an `SPSSODescriptor` with no
-`AssertionConsumerService`, and `generate_idp_metadata` wrote an
-`IDPSSODescriptor` with no `SingleSignOnService`. The metadata schema requires
-at least one of each.
-
-Both generators wrote an endpoint `Location` as given, including a relative
-reference such as `/acs`. `generate_idp_metadata` also wrote two
-`ArtifactResolutionService` endpoints with the same index. Core §1.3.2
-requires an absolute URI reference, and Metadata §2.2.3 requires a unique
-index.
-
-**Now:** `build()` returns each of these errors, with the same `SamlError`
-variant and message. `ServiceProvider::new` and `IdentityProvider::new`,
-which replace `Saml::sp` and `Saml::idp`, take the built config and return
-the provider without a `Result`. `generate_sp_metadata` returns
-`SamlError::MissingMetadata("AssertionConsumerService")` and
-`generate_idp_metadata` returns
-`SamlError::MissingMetadata("SingleSignOnService")` for a config without that
-endpoint. Both generators return `SamlError::Invalid` for an endpoint
-`Location` that is not an absolute URI reference. `generate_idp_metadata` also
-returns `SamlError::Invalid` for two `ArtifactResolutionService` endpoints
-with the same index. `IdpConfigBuilder::build` already returned that error.
-`SpConfigBuilder::build` and `IdpConfigBuilder::build` return the `Location`
-error for an `EndpointUrl` that is not an absolute URI reference, such as
-`https://sp.example.com/a[b]`. `EndpointUrl::try_new` still accepts that URL.
-
-**Upgrade:** handle these errors where you call `build()`. A config with a
-bad tag prefix that never sent a message now fails to build, so fix the
-prefix:
-
-```rust,ignore
-// Before: build() and Saml::idp succeeded; respond_sso failed.
-let config = IdpConfig::builder(entity_id)
-    .sso_endpoint(sso)
-    .templates(TemplatePolicy {
-        tag_prefix_protocol: "saml:p".into(),
-        ..TemplatePolicy::default()
-    })
-    .build()?;
-```
+Replace `Metadata::verify_signature*`, `crypto::verify_metadata_signature*`,
+and `MetadataSignatureVerification` with descriptor import. Pin the publisher's
+certificates and supply the expected entity ID. The old verifiers could return
+`Ok(false)`, which passed through `?`.
 
 ```rust
-use saml_rs::{EntityId, IdpConfig, SsoEndpoint, TemplatePolicy};
+use saml_rs::{CertificatePem, IdpDescriptor, SamlError};
 
-fn run(entity_id: EntityId, sso: SsoEndpoint) -> Result<(), saml_rs::SamlError> {
-    // Now: build() returns SamlError::Invalid. Use an NCName.
-    let mut templates = TemplatePolicy::default();
-    templates.tag_prefix_protocol = "samlp2".into();
-    let config = IdpConfig::builder(entity_id, sso)
-        .templates(templates)
-        .build()?;
-    Ok(())
+fn import(xml: &str, pins: &[CertificatePem]) -> Result<IdpDescriptor, SamlError> {
+    IdpDescriptor::from_signed_metadata("https://idp.example.com/metadata", xml, pins)
 }
 ```
 
-Add an endpoint to every `SpMetadataInput` and `IdpMetadataInput` you pass
-to the generators. Write each `Endpoint::location` as an absolute URI
-reference, and give each `ArtifactResolutionService` its own index. For the
-`a[b]` path above, encode `[` as `%5B` and `]` as `%5D`, giving
-`https://sp.example.com/a%5Bb%5D`:
+Use the same method on `SpDescriptor`. For an explicit trust policy,
+call `from_metadata_xml(expected_id, xml, trust)`. For custom XML limits or schema
+validation, use `from_metadata_xml_with_xml_policy`. Limits also apply to
+verification. See [metadata readers and generators](metadata-api.md).
+
+Import checks the signature before processing peer keys.
+
+- `SamlError::SignatureMissing` means the document is unsigned.
+  `SamlError::SignatureVerification` means no pinned certificate verified it.
+- `SamlError::SignedReferenceMismatch` indicates an invalid signature shape.
+  Require exactly one signature directly under the root, with one reference
+  to the root's `#ID` and the enveloped-signature transform.
+- `RequireSignature` allows only enveloped-signature and exclusive
+  canonicalization transforms. Rename
+  `RequireSignatureAllowingOtherCanonicalization` to
+  `RequireSignatureAllowingInclusiveCanonicalization` for Canonical XML 1.0
+  or 1.1 with or without comments.
+- `RequireSignature` rejects MD5 and RIPEMD-160 with
+  `SamlError::AlgorithmUnsupported` and refuses RSA keys below 2048 bits.
+  `RequireSignatureAllowingWeakAlgorithms` permits these where
+  the crypto provider supports them.
+
+Replace `UnsignedForCompatibility` with `Unverified` only if you establish
+origin and integrity independently. It skips even a present signature.
+
+Replace `signed_entity_descriptor_xml()` with `signed_metadata_xml()` and
+`was_verified_with_pinned_certificates()` with `signed_metadata_xml().is_some()`.
+`Some` identifies the signed entity or enclosing group verified under your
+policy at import. Check expiry separately. `Unverified` always yields `None`.
+
+## Import groups and check expiry
+
+Pass the complete federation document to
+`MetadataAggregate::from_xml(xml, trust, limits)?`. Pin the federation
+publisher and size limits for the feed. Call `idp_descriptor` or `sp_descriptor`
+by entity ID to reuse root verification and retain inherited attributes and
+validity bounds. Handle `SamlError::MetadataEntityNotFound` and
+`SamlError::DuplicateMetadataEntity`. Ask the publisher to resolve duplicates.
+
+To require a root expiry within 14 days, apply the optional check immediately
+after importing an aggregate or descriptor.
 
 ```rust
-use saml_rs::{constants::Binding, metadata::{generate_sp_metadata, Endpoint, SpMetadataInput}};
+use saml_rs::{MetadataAggregate, SamlError};
+use std::time::{Duration, SystemTime};
 
-fn run() -> Result<(), saml_rs::SamlError> {
-    let mut input = SpMetadataInput::default();
-    input.entity_id = "https://sp.example.com/metadata".into();
-    input.assertion_consumer_services = vec![Endpoint::new(Binding::Post, "https://sp.example.com/acs")];
-    let xml = generate_sp_metadata(&input)?;
-    Ok(())
+fn check_expiry(feed: MetadataAggregate, now: SystemTime) -> Result<MetadataAggregate, SamlError> {
+    feed.require_root_valid_until(now, Duration::from_secs(14 * 86_400))
 }
 ```
 
-### Supply valid certificate text and lowercase literal scopes
+Child expiry dates do not count. Handle
+`SamlError::MetadataRootValidUntilRefused` with `RootValidUntilReason::Missing`
+or `BeyondMaxValidity`. After a refused refresh, use previously accepted
+descriptors only until they expire.
 
-Pass the contents of the certificate file in `signing_certs` or
-`encrypt_certs`, as PEM or base64-encoded DER. Both generators return
-`SamlError::Base64` for malformed base64 and `SamlError::Invalid` for an empty
-certificate. The generators check the encoding. Supply an X.509 certificate
-for each entry. Omit the list entry if you have no certificate to publish.
-The same encoding checks apply to both config builders in protocol-only
-builds. With a crypto provider, the builders load the certificate and
-check the private key where the credential includes one.
+## Correct peer XML
 
-If you publish an IdP scope with `regexp: false`, use the lowercase form
-that your IdP issues in `subject-id` or `pairwise-id` values. For example,
-replace `Research.example.org` with `research.example.org` to publish the
-scope for `alice@research.example.org`. IdP metadata generation and
-`IdpConfigBuilder::build` return `SamlError::Invalid` for uppercase ASCII
-letters in a literal scope. Regular expressions keep their configured case.
-Coordinate and republish signed metadata with the authority that signs it.
+Ask the publisher to correct and re-sign affected documents.
 
-## 7. Verify signed metadata on import
+- Use `urn:oasis:names:tc:SAML:2.0:metadata` for every enclosing group,
+  entity, endpoint, and `NameIDFormat`. Place entities directly in groups
+  and endpoints and formats directly in selected roles. Foreign elements
+  disappear from lookups. A single-entity import can fail with
+  `MissingMetadata("EntityDescriptor")`.
+- Leave `entityID` and `validUntil` unprefixed. Trim the configured entity ID
+  and replace internal XML whitespace runs with one space to match
+  `entity_id()`. Midnight at `24:00:00Z` now means the start of the next day.
+- Write `AuthnRequestsSigned`, `WantAssertionsSigned`, and
+  `WantAuthnRequestsSigned` without prefixes. Use `true`, `1`, `false`, or
+  `0`. Invalid values and metadata-qualified flags fail with
+  `SamlError::Invalid`. Other namespaces are ignored. Missing flags mean false.
+- Only unqualified `KeyDescriptor` attributes named `use` restrict key
+  purpose. A key with only `md:use="encryption"` now also verifies signatures.
+  Check key assignments if you see `NoTrustedCertificate` or `SignatureVerification`.
 
-**Affects:** callers of `Metadata::verify_signature`,
-`verify_signature_with_limits`, `verify_signature_detailed`, or
-`verify_signature_detailed_with_limits`, including calls through
-`IdpMetadata` and `SpMetadata`. It also affects callers of
-`crypto::verify_metadata_signature`, its three variants, and
-`MetadataSignatureVerification`.
+## Publish one certificate per key
 
-**Before:** the old verifiers returned `Ok(false)` or an unverified result
-when metadata was unsigned or its signature failed verification. A call that
-only applied `?` to the result therefore accepted unsigned metadata:
+Ask peers to publish each key in a separate `KeyDescriptor` with one
+end-entity certificate in `ds:X509Data`. Since 0.8.1, each group supplies
+one key, even with renewals or an unordered chain. Only the leaf key
+verifies peer signatures or receives encrypted content.
 
-```rust,ignore
-use saml_rs::crypto::verify_metadata_signature;
-verify_metadata_signature(&xml, &[certificate_pem])?;
-```
+With crypto enabled, handle these import errors.
 
-**Upgrade:** the old verifiers and `MetadataSignatureVerification` are
-removed. Import the metadata with `IdpDescriptor::from_metadata_xml` or
-`SpDescriptor::from_metadata_xml` and `MetadataTrustPolicy::RequireSignature`.
-The import returns `SamlError::SignatureMissing` when the document has no
-signature, and `SamlError::SignatureVerification` when no pinned certificate
-verifies the signature:
+| Error | Cause |
+| --- | --- |
+| `SamlError::Invalid` | Unrelated keys, a cycle, or an incomplete or unverifiable chain. SHA-1 links require `crypto-legacy-algorithms`. |
+| `SamlError::Crypto` | A certificate in a chain fails to load. |
+| `SamlError::LimitExceeded` with `ResourceLimit::X509DataCertificates` | More than 8 certificates in one group. |
+| `SamlError::LimitExceeded` with `ResourceLimit::X509ChainCertificates` | More than 32 certificates across distinct multi-certificate groups in selected roles per lookup. Identical texts in the same order count once. |
 
-```rust
-use saml_rs::{CertificatePem, EntityId, IdpDescriptor, MetadataTrustPolicy};
+Match both limits separately from `Invalid`. Messages signed by an issuer
+key fail with `SignatureVerification`. For artifact or NameID management
+requests, check `RequestDenied` and read `AnsweredArtifact::error()` or
+`RefusedNameIdManagement::signature_error()`.
 
-fn run(certificate_pem: String, xml: String) -> Result<(), saml_rs::SamlError> {
-    let certificates = [CertificatePem::new(certificate_pem)];
-    let idp = IdpDescriptor::from_metadata_xml(
-        EntityId::try_new("https://idp.example.com/metadata")?,
-        &xml,
-        MetadataTrustPolicy::RequireSignature {
-            trusted_certificates: &certificates,
-        },
-    )?;
-    let signed_descriptor = idp.signed_metadata_xml();
-    Ok(())
-}
-```
+## Select endpoints by role
 
-Replace `MetadataTrustPolicy::UnsignedForCompatibility` with
-`MetadataTrustPolicy::Unverified` when your application establishes the
-document's origin and integrity. This option skips signature verification
-even when the document carries a signature.
+Check every SAML 2.0 SP `AssertionConsumerService` and IdP
+`ArtifactResolutionService`. Import returns `SamlError::Invalid` for missing
+`Binding`, missing or empty `Location`, missing or noninteger `index`, or
+invalid `isDefault`. Use the signing flag boolean values. Import still accepts
+empty bindings, whitespace-only locations, and out-of-range integers.
+Artifact accessors can return empty strings and reject indexes outside
+0 through 65535.
 
-The import enforces these signature rules:
+For unsolicited SSO and requests without an ACS URL or index, use the
+requested or selected response binding. The first SAML 2.0 SP role offering
+that binding determines the default ACS within that binding. A later role's
+`isDefault="true"` cannot override it. This also applies to
+`assertion_consumer_location`, refusals, and artifact responses. If no
+endpoint matches, handle `SamlError::MissingMetadata("AssertionConsumerService")`
+when trying another binding. The first published binding in your order wins.
 
-- The document holds exactly one signature, directly under the metadata
-  root. That signature has one reference, to the root's `ID` as `#ID`, with
-  the enveloped-signature transform. Any other shape, such as `URI=""` or a
-  reference to a child element, returns `SamlError::SignedReferenceMismatch`.
-- `RequireSignature` accepts only the enveloped-signature and exclusive
-  canonicalization transforms. Replace
-  `RequireSignatureAllowingOtherCanonicalization` with
-  `RequireSignatureAllowingInclusiveCanonicalization` to also accept inclusive
-  Canonical XML 1.0 and 1.1 transforms, with or without comments.
-- On a build that verifies MD5 or RIPEMD-160, `RequireSignature` rejects
-  them with `SamlError::AlgorithmUnsupported`. It does not verify with an RSA
-  key shorter than 2048 bits. Until the publisher signs with stronger
-  algorithms, use `RequireSignatureAllowingWeakAlgorithms`, which accepts
-  them where the crypto provider verifies them. See the
-  [metadata trust](../../conformance/metadata-and-replay.md#metadata-trust) rows.
-- `from_metadata_xml` parses with the default `XmlLimits`. Use
-  `from_metadata_xml_with_xml_policy` to supply limits for parsing and signature
-  verification, and to configure an optional schema validator.
+For an ACS index repeated within one role, the first endpoint wins across
+all bindings, including PAOS. Across roles, a shared index returns
+`SamlError::Invalid`. Match the variant because the message changed.
+Send the ACS URL or a unique index to avoid ambiguity.
 
-## 8. Remove metadata element orders
-
-If you set `elements_order` on `metadata::SpMetadataConfig` or
-`metadata::IdpMetadataConfig`, delete the assignment when you switch to
-`SpMetadataInput` or `IdpMetadataInput`. Remove imports of `constants::elements_order`, including
-the `idp` submodule. Both roles' `DEFAULT`, `SHIBBOLETH`, and `ONELOGIN`
-constants have been removed. For builder calls, see [Remove `elements_order` from typed builders](config.md#remove-elements_order-from-typed-builders).
-
-```diff
-- use saml_rs::constants::elements_order;
-- sp.elements_order = Some(elements_order::ONELOGIN.iter().map(|s| s.to_string()).collect());
-  let xml = generate_sp_metadata(&sp)?;
-```
-
-Both generators write populated groups in schema order. If you used `ONELOGIN`,
-expect `SingleLogoutService` before `NameIDFormat` when both appear. If you
-used a partial order to omit optional data, configure only the data you want
-to publish. SP metadata still advertises the email-address NameID format when
-the format list is empty. To choose the order of endpoints of the same kind,
-supply them in that order in the endpoint list.
-
-## 10. Update expectations for the generated root
-
-SP and IdP metadata generated without a configured lifetime now includes
-`cacheDuration="PT86400S"` on the root `EntityDescriptor`. Consumers can
-use it to schedule a refresh after one day. It sets no expiration time.
-Explicitly configured `validUntil`, `cacheDuration`, or both take precedence.
-
-If your tests compare generated XML byte for byte, update the expected root
-attribute. The same generator and builder calls apply. To publish a different
-refresh interval, assign `Some(MetadataLifetime::CacheDuration(duration))`
-to the standalone input's `lifetime` field or call
-`.metadata_lifetime(MetadataLifetime::CacheDuration(duration))` on the builder.
+`IdpMetadata::artifact_resolution_services()` now allows repeated indexes
+across roles. Duplicates within a role still fail. Replace a list search
+with `metadata.artifact_resolution_service(artifact.endpoint_index())?`.
+Expect `Ok(None)` for an absent index and `SamlError::Invalid` if several
+roles publish that index. Artifact issuance and resolution now tolerate
+unrelated indexes shared across roles.

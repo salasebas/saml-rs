@@ -1,100 +1,92 @@
-# Honor the requested NameID format
+# Request and issue NameIDs
 
-[How to upgrade from 0.8 to 0.9](README.md)
+[Upgrade guide](README.md)
 
-This change affects identity providers that answer an `AuthnRequest` with
-`respond_sso` or `respond_sso_artifact`.
-When the requester names a specific standard format in `NameIDPolicy`, the
-IdP checks the identifier's effective format before it issues an assertion.
+## Check the SP defaults
 
-## Supply a matching identifier
+Without a configured format, `start_sso` now sends
+`<samlp:NameIDPolicy AllowCreate="true"/>`. The IdP chooses the format and
+can create or link an identifier. Check `name_id.format()` before you use
+the value as an email address or account key.
 
-Read the request with `request.message().name_id_policy()`. Choose an
-identifier for the authenticated principal in the requested format. When the
-request also names an `SPNameQualifier`, supply that qualifier for the
-appropriate service provider or affiliation.
-
-If the request combines the `entity` format with `SPNameQualifier`, answer
-with `SsoOutcome::Failure`. Core §8.3.6 forbids qualifiers on an entity
-identifier, and E15 requires the requested qualifier on a successful
-response. [Core §8.3.6](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf#page=79) and
-[Errata 05 E15](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.html).
-
-If the service provider requests the `emailAddress` format and you issue
-email addresses, add the format to your `NameId`.
+To restore both previous defaults, configure the SP builder.
 
 ```diff
--let name_id = NameId::new(verified_email, None);
-+let name_id = NameId::new(verified_email).with_format(NameIdFormat::EmailAddress);
++let mut validation = SpValidationPolicy::default();
++validation.name_id_creation = NameIdCreationPolicy::DoNotAllowCreate;
+ let config = SpConfig::builder(entity_id, acs)
++    .validation(validation)
++    .name_id_format(NameIdFormat::EmailAddress)
+     .credentials(credentials)
+     .build()?;
 ```
 
-Pass the identifier in an [`SsoAssertion`](sso-results-and-identities.md#answer-with-an-ssoassertion-or-an-ssooutcome).
+`NameIdCreationPolicy::default()` now returns `AllowCreate`. Transient
+requests still omit `AllowCreate`.
 
-You can also set the IdP's default with
-`IdpConfigBuilder::name_id_format` when that format applies to the identifiers
-you issue without an explicit format. If the effective format still
-differs, the call returns `SamlError::NameIdPolicyFormatMismatch` with
-the requested and issued formats. An omitted effective format is `None`.
+Regenerate and republish SP metadata. An empty format list now omits
+`NameIDFormat`. If you call `generate_sp_metadata` directly and require
+email addresses, set
+`input.name_id_formats = vec![name_id_format::EMAIL_ADDRESS.into()]`.
 
-## Configure the request format on a saml-rs service provider
+## Answer the request at the IdP
 
-A saml-rs SP with no configured format requests none, and the IdP chooses
-the format. If your application needs persistent identifiers, configure the SP
-to request `Persistent`.
+If the SP sends multiple policies, `receive_sso` returns
+`SamlError::AuthnRequestRefused` with
+`AuthnRequestRefusalReason::RepeatedNameIdPolicy`. Pass the refusal to
+`respond_sso_refusal` or `respond_sso_refusal_artifact`.
 
-```rust
-use saml_rs::{NameIdFormat, SpConfigBuilder};
+Before `respond_sso` or `respond_sso_artifact`, read
+`request.message().name_id_policy()`.
 
-fn run(builder: SpConfigBuilder) -> Result<(), saml_rs::SamlError> {
-    let config = builder.name_id_format(NameIdFormat::Persistent).build()?;
-    Ok(())
-}
+- For a specific standard format, set it on the identifier, for example
+  `NameId::new(verified_email).with_format(NameIdFormat::EmailAddress)`.
+  Otherwise the IdP uses its first configured format. A mismatch returns
+  `SamlError::NameIdPolicyFormatMismatch`.
+- For `encrypted`, keep the underlying format. Set
+  `xml.encryption.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers`
+  on the IdP's `XmlPolicy` and obtain the SP's encryption certificate.
+  Assertion encryption alone leaves the subject without an `EncryptedID`
+  and triggers `SamlError::NameIdPolicyRequiresEncryptedId`.
+- If the policy sets `SPNameQualifier`, authorize the SP through trusted
+  affiliation metadata or local configuration. Look up the principal in
+  that namespace and set `with_sp_name_qualifier` on the identifier.
+  A namespace mismatch returns `SamlError::Invalid` even for omitted or
+  `unspecified` formats. With either format, a persistent or pairwise
+  transient identifier for the direct recipient can omit the qualifier.
+
+If you cannot satisfy the policy, including `entity` with a qualifier,
+pass this outcome instead of an assertion.
+
+```rust,ignore
+let status = Status::responder()
+	.with_subordinate(SubordinateStatusCode::invalid_name_id_policy());
+let outcome = SsoOutcome::Failure(status);
 ```
 
-## Answer a request for an encrypted identifier
+## Validate identifiers before sending
 
-To satisfy the special `encrypted` format, configure the IdP to encrypt
-identifiers and use SP metadata with an encryption certificate.
+Both roles reject blank NameID values, `NameQualifier`, `SPNameQualifier`,
+`SPProvidedID`, and `NameIdChange::NewId` with `SamlError::Invalid`.
+Blank means empty or entirely XML whitespace. Omit absent qualifiers.
 
-```rust
-use saml_rs::{IdentifierEncryptionPolicy, IdpConfigBuilder, XmlPolicy};
+For IdP responses, logout, and identifier management, check the effective
+format. Apply the same value limits to replacement identifiers.
 
-fn run(builder: IdpConfigBuilder) -> Result<(), saml_rs::SamlError> {
-    let mut xml = XmlPolicy::default();
-    xml.encryption.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers;
-    let config = builder.xml(xml).build()?;
-    Ok(())
-}
-```
+- Limit persistent and transient values to 256 characters. Identifier
+  management rejects transient identifiers.
+- For `entity`, use an absolute URI reference of at most 1,024 characters
+  after whitespace collapse. Omit all qualifiers and `SPProvidedID`.
 
-Pass the underlying `NameId` in its actual format. The IdP writes
-`EncryptedID` inside the assertion subject. If identifier encryption is
-disabled, the call returns `SamlError::NameIdPolicyRequiresEncryptedId`.
-`AssertionEncryptionPolicy::EncryptAssertions` alone does not produce an
-`EncryptedID` inside the assertion.
+For logout and identifier management, reuse the issued identifier.
+`ServiceProvider::start_name_id_management_redirect` now forwards even
+persistent values over 256 characters. Store `SsoSession::logout_subject()`
+unchanged to match incoming logout requests. A blank value yields `None`.
+If a qualifier is blank, end the local session without initiating SLO.
 
-## Return an error to the requester
+## Update stored formats
 
-If you cannot satisfy the policy, send a failure outcome. SAML allows
-`InvalidNameIDPolicy` as the subordinate status code.
-
-```rust
-use saml_rs::{AuthnRequest, IdentityProvider, Received, SpDescriptor};
-
-use saml_rs::{RespondSso, SsoOutcome, Status, SubordinateStatusCode};
-
-fn run(
-	idp: IdentityProvider,
-	sp: SpDescriptor,
-	request: Received<AuthnRequest>,
-) -> Result<(), saml_rs::SamlError> {
-	let status = Status::responder()
-		.with_subordinate(SubordinateStatusCode::invalid_name_id_policy());
-	let response = idp.respond_sso(&sp, &request, SsoOutcome::Failure(status), RespondSso::post())?;
-	Ok(())
-}
-```
-
-The response carries the error status and no assertion.
-
-[SSO generation rules](../../conformance/web-browser-sso-generation.md)
+Received `NameID` and `NameIDPolicy` formats now lose surrounding XML
+whitespace. Each internal run becomes one space. Match named variants or
+the normalized `NameIdFormat::Custom` URI, including `encrypted`, across
+SSO, logout, and identifier management.
