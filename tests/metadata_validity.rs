@@ -301,10 +301,13 @@ fn an_elapsed_cache_duration_leaves_metadata_usable() -> Result<(), Box<dyn std:
         1,
     ))))?;
     let idp = idp(None)?;
+    let descriptor = sp_descriptor(&sp)?;
+    assert_eq!(descriptor.root_valid_until()?, None);
+    assert_eq!(descriptor.effective_valid_until()?, None);
     let a_day_later = SystemTime::now() + Duration::from_secs(86_400);
 
     idp.receive_sso(
-        &sp_descriptor(&sp)?,
+        &descriptor,
         posted_authn_request(&sp, &idp)?,
         SamlValidationContext::new(a_day_later, ReplayPolicy::NoCache),
     )?;
@@ -620,6 +623,65 @@ fn browser_peer_inbound_operations_use_context_clock_and_check_expiry_first(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn aggregate_expiry_depends_on_the_selected_roles() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = format!(
+        r#"
+    <EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" validUntil="2001-01-04T00:00:00Z">
+      <EntitiesDescriptor validUntil="2001-01-02T00:00:00Z">
+        <EntityDescriptor entityID="{IDP_ENTITY_ID}">
+          <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" validUntil="2001-01-03T00:00:00Z">
+            <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/sso"/>
+          </IDPSSODescriptor>
+          <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" validUntil="2001-01-01T00:00:00.500Z">
+            <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/sso"/>
+          </IDPSSODescriptor>
+          <SPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" validUntil="2001-01-03T00:00:00Z">
+            <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs" index="0"/>
+          </SPSSODescriptor>
+        </EntityDescriptor>
+      </EntitiesDescriptor>
+    </EntitiesDescriptor>"#
+    );
+    let aggregate = saml_rs::MetadataAggregate::from_xml(
+        &xml,
+        MetadataTrustPolicy::Unverified,
+        saml_rs::XmlLimits::default(),
+    )?;
+    let entity = EntityId::try_new(IDP_ENTITY_ID)?;
+    let idp = aggregate.idp_descriptor(&entity)?;
+    let sp = aggregate.sp_descriptor(&entity)?;
+    let root = Some(at(Y2001 + 3 * 86_400));
+    assert_eq!(aggregate.root_valid_until()?, root);
+    assert_eq!(idp.root_valid_until()?, root);
+    assert_eq!(sp.root_valid_until()?, root);
+    assert_eq!(
+        idp.effective_valid_until()?,
+        Some(at(Y2001) + Duration::from_millis(500))
+    );
+    assert_eq!(sp.effective_valid_until()?, Some(at(Y2001 + 86_400)));
+    Ok(())
+}
+
+#[test]
+fn a_deadline_must_be_exact_on_the_callers_platform() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" validUntil="2001-01-01T00:00:00.000000001Z"/>"#;
+    let aggregate = saml_rs::MetadataAggregate::from_xml(
+        xml,
+        MetadataTrustPolicy::Unverified,
+        saml_rs::XmlLimits::default(),
+    )?;
+    let midnight = at(Y2001);
+    let tick = Duration::from_nanos(1);
+    let expected = midnight + tick;
+    if expected.duration_since(midnight)? == tick {
+        assert_eq!(aggregate.root_valid_until()?, Some(expected));
+    } else {
+        assert!(is_valid_until_error(&aggregate.root_valid_until()));
     }
     Ok(())
 }

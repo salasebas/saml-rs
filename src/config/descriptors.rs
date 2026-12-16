@@ -606,6 +606,23 @@ impl IdpDescriptor {
         self.imported.signed_metadata_xml()
     }
 
+    /// The imported document's root `validUntil`, or `None` if absent.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::TimeWindowInvalid`] if the platform cannot represent the date exactly.
+    pub fn root_valid_until(&self) -> Result<Option<SystemTime>, SamlError> {
+        self.imported.validity.root().deadline()
+    }
+
+    /// Earliest role, entity or enclosing group `validUntil`, or `None` if absent.
+    /// Typed flows refuse this descriptor from that instant regardless of `cacheDuration`.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::TimeWindowInvalid`] if the platform cannot represent the date exactly.
+    pub fn effective_valid_until(&self) -> Result<Option<SystemTime>, SamlError> {
+        self.imported.validity.deadline()
+    }
+
     /// Refuse this descriptor unless the root element of its metadata
     /// carries a `validUntil` at most `max_validity` after `now`.
     ///
@@ -854,6 +871,23 @@ impl SpDescriptor {
     /// As with [`IdpDescriptor::signed_metadata_xml`], this does not check expiry.
     pub fn signed_metadata_xml(&self) -> Option<&str> {
         self.imported.signed_metadata_xml()
+    }
+
+    /// The imported document's root `validUntil`, or `None` if absent.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::TimeWindowInvalid`] if the platform cannot represent the date exactly.
+    pub fn root_valid_until(&self) -> Result<Option<SystemTime>, SamlError> {
+        self.imported.validity.root().deadline()
+    }
+
+    /// Earliest role, entity or enclosing group `validUntil`, or `None` if absent.
+    /// Typed flows refuse this descriptor from that instant regardless of `cacheDuration`.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::TimeWindowInvalid`] if the platform cannot represent the date exactly.
+    pub fn effective_valid_until(&self) -> Result<Option<SystemTime>, SamlError> {
+        self.imported.validity.deadline()
     }
 
     /// Require a root `validUntil` no later than `now + max_validity` at import.

@@ -630,13 +630,5 @@ fn negative_millis_magnitude(millis: i64) -> Duration {
 pub(super) fn system_time_from_offset_datetime(
     deadline: OffsetDateTime,
 ) -> Result<SystemTime, SamlError> {
-    let since_epoch = deadline - OffsetDateTime::UNIX_EPOCH;
-    let converted = if since_epoch.is_negative() {
-        SystemTime::UNIX_EPOCH.checked_sub(since_epoch.unsigned_abs())
-    } else {
-        SystemTime::UNIX_EPOCH.checked_add(since_epoch.unsigned_abs())
-    };
-    converted.ok_or(SamlError::TimeWindowInvalid {
-        field: TimeWindowField::ReplayExpiration,
-    })
+    crate::validator::system_time_from_offset_datetime(deadline, TimeWindowField::ReplayExpiration)
 }

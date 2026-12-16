@@ -7,6 +7,19 @@ use crate::xml::{fields, parse_saml_utc_date_time, parse_saml_utc_instant, XmlLi
 use std::time::SystemTime;
 use time::{Duration, OffsetDateTime};
 
+pub(crate) fn system_time_from_offset_datetime(
+    deadline: OffsetDateTime,
+    field: TimeWindowField,
+) -> Result<SystemTime, SamlError> {
+    let since_epoch = deadline - OffsetDateTime::UNIX_EPOCH;
+    let converted = if since_epoch.is_negative() {
+        SystemTime::UNIX_EPOCH.checked_sub(since_epoch.unsigned_abs())
+    } else {
+        SystemTime::UNIX_EPOCH.checked_add(since_epoch.unsigned_abs())
+    };
+    converted.ok_or(SamlError::TimeWindowInvalid { field })
+}
+
 pub(crate) fn offset_datetime_from_system_time(
     instant: SystemTime,
 ) -> Result<OffsetDateTime, SamlError> {

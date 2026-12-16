@@ -49,6 +49,10 @@ pub(crate) struct MetadataValidity {
 }
 
 impl MetadataValidity {
+    pub(crate) fn deadline(self) -> Result<Option<SystemTime>, SamlError> {
+        deadline(self.valid_until)
+    }
+
     pub(super) fn from_bounds(bounds: &ValidUntilBounds) -> Result<Self, SamlError> {
         let mut valid_until: Option<OffsetDateTime> = None;
         for bound in &bounds.bounds {
@@ -80,6 +84,10 @@ impl MetadataValidity {
 pub(crate) struct RootValidUntil(Option<OffsetDateTime>);
 
 impl RootValidUntil {
+    pub(crate) fn deadline(self) -> Result<Option<SystemTime>, SamlError> {
+        deadline(self.0)
+    }
+
     pub(crate) fn parse(value: Option<&str>) -> Result<Self, SamlError> {
         value.map(parse_valid_until).transpose().map(Self)
     }
@@ -99,6 +107,18 @@ impl RootValidUntil {
         }
         Ok(())
     }
+}
+
+fn deadline(value: Option<OffsetDateTime>) -> Result<Option<SystemTime>, SamlError> {
+    let Some(date) = value else { return Ok(None) };
+    let instant = crate::validator::system_time_from_offset_datetime(
+        date,
+        TimeWindowField::MetadataValidUntil,
+    )?;
+    if offset_datetime_from_system_time(instant).ok() != Some(date) {
+        return Err(metadata_valid_until());
+    }
+    Ok(Some(instant))
 }
 
 fn root_valid_until_refused(reason: RootValidUntilReason) -> SamlError {
