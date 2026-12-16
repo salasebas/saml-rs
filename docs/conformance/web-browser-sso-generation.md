@@ -239,10 +239,15 @@ keeps the rule that writes the assertion `ID` as the `SessionIndex`.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Answer a request without an ACS URL, ACS index, or `ProtocolBinding` at the default `AssertionConsumerService` for Web Browser SSO | Mandatory | Core §3.4.1, Profiles §4.1.6, Metadata §2.2.3 | Always |
+| Answer a request without an ACS URL or index at the default `AssertionConsumerService` for Web Browser SSO. Honor a requested `ProtocolBinding` when possible | Mandatory | Core §3.4.1, Profiles §4.1.3.5, §4.1.6, Metadata §2.2.3, E37 | Always |
 | Refuse a response binding that differs from the request's `ProtocolBinding` or from the binding of its indexed `AssertionConsumerService`, except for an error `Response` that the identity provider policies send to the default `AssertionConsumerService` | Mandatory | Profiles §4.1.3.5, Core §3.4.1 | Always |
 | Send the response to a request at the chosen `AssertionConsumerService` whether its `Location` is `http` or `https` | Mandatory | Core §3.4.1, Profiles §4.1.3.5 | Always |
 | Deliver an unsolicited response to the default `AssertionConsumerService` for Web Browser SSO | Recommended | Profiles §4.1.5 | Always |
+
+The [binding selection policy](#default-acs-by-binding) applies to both
+requested and unsolicited responses. If an unsolicited response targets a role with an HTTP-Artifact ACS
+marked as default and the caller selects HTTP-POST, the response goes to the
+default HTTP-POST ACS.
 
 [Metadata and replay](metadata-and-replay.md#typed-metadata-accessors) keeps
 the rules that choose the default of an indexed set and read `isDefault` as
@@ -366,6 +371,8 @@ the same status, at the default assertion consumer service.
 [Shibboleth IdP 5.2.3](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.2.3/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/errors.xml#L24-L29)
 shows a local error page when it cannot resolve the requested endpoint.
 
+<a id="default-acs-by-binding"></a>
+
 #### Assertion consumer service
 
 | Policy | Reason | Section | Option |
@@ -481,6 +488,7 @@ these duties only where a row names a check.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| Service provider: reveal as little of the original request as possible in `StartSso::relay_state` unless the deployment needs no such privacy protection | Recommended | Profiles §4.1.3.1 |
 | Make the HTTP exchanges that carry the request over TLS: the service provider serves its redirect or form over `https`, and the identity provider publishes an `https` `SingleSignOnService` | Recommended | Profiles §4.1.3.3 |
 | Make the HTTP requests that deliver the `Response` or its artifact over TLS: the service provider publishes `https` `AssertionConsumerService` locations, and the identity provider serves its form or redirect over `https` | Recommended | Profiles §4.1.3.5, E93 |
 | In a saml2int deployment, leave the NameID format unset and keep `SpValidationPolicy::name_id_creation` at `NameIdCreationPolicy::AllowCreate`. The `NameIDPolicy` that `start_sso` writes must carry `AllowCreate="true"` and no `Format` | Mandatory | [saml2int SDP-SP04](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html#_request_content) |

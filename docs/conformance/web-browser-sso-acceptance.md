@@ -385,14 +385,10 @@ Code: `src/xml/status.rs`, `src/model/status.rs`
 These rules apply to response recipients in SSO, Single Logout, name
 identifier management, and artifact resolution.
 
-| Rule | Level | Section | Option |
-| --- | --- | --- | --- |
-| Collapse XML whitespace in both `StatusCode` values before comparing or reporting them | Mandatory | Core §3.2.2.2, `StatusCodeType`, [XML Schema Part 2 §4.3.6](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) | Always |
-
 Core §3.2.2.2 requires the responder to use `Success`, `Requester`, `Responder`,
 or `VersionMismatch` as the top-level `StatusCode`. In SSO, only `Success`
 can lead to a session. The same recipients apply the [`Status` policies](#status-shape)
-for message structure and unknown top-level codes.
+for whitespace, message structure, and unknown top-level codes.
 
 <a id="identity-provider"></a>
 
@@ -433,7 +429,6 @@ Code: `src/api/idp.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/xml/p
 | Compare a present `Destination` with the receiving `SingleSignOnService` `Location` after collapsing XML whitespace. Require it on a signed request. `ResponseLocation` is unused | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.4, Metadata §2.2.2, E41 | `SamlValidationContext::with_recipient_endpoint` |
 | Expose `ForceAuthn`, `IsPassive`, `RequestedAuthnContext`, the requested `Subject`, and `NameIDPolicy`. Presence never rejects the request, and the caller decides how to authenticate. A `Subject` with no identifier means the presenter | Optional | Core §3.4.1, §3.4.1.1, §3.4.1.4, E45, E75 | Always |
 | Read the `ID` with XML whitespace collapsed. `respond_sso` writes that value as `InResponseTo` | Mandatory | `RequestAbstractType`, Core §3.2.2, XML Schema Part 2 §3.3.8, §4.3.6 | Always |
-| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and `AssertionConsumerServiceIndex` as `xs:unsignedShort`, with XML whitespace collapsed | Mandatory | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.20.1, §3.3.23, §4.3.6, XML Schema 1.1 Part 2 §3.4.23.1 | Always |
 
 [Baseline receipt](xml-schema-validation.md#baseline-receipt) keeps the policy
 that reads the `AuthnRequest` `IssueInstant` only in UTC, a leap second
@@ -595,6 +590,7 @@ Code: `src/xml/status.rs`, `src/model/status.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Collapse XML whitespace in both `StatusCode` values before comparing or reporting them | Whitespace around an `xs:anyURI` does not change its value, so a padded code identifies the same outcome. | Core §3.2.2.2, `StatusCodeType`, XML Schema Part 2 §3.2.17, [§4.3.6](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) | Always |
 | Require one `Status` with one top-level `StatusCode`, at most one subordinate `StatusCode`, and a `Value` on each of them | The recipient learns the outcome only from these codes, so a response without a top-level code, or with two codes at one level, states no single outcome. | `StatusResponseType`, `StatusType`, `StatusCodeType`, Core §3.2.2.1 | Always |
 | Reject an unknown top-level `StatusCode` as a protocol violation | `TopLevelStatusCode` can represent only the four outcomes that Core defines. | Core §3.2.2.2 | Always |
 
@@ -629,7 +625,7 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a `ForceAuthn`, `IsPassive`, `AllowCreate`, or `AssertionConsumerServiceIndex` value outside its datatype | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `AuthnRequestType`, `NameIDPolicyType`, Core §3.2.1 | Always |
+| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and `AssertionConsumerServiceIndex` as `xs:unsignedShort`. Collapse XML whitespace and refuse invalid values | The [typed receive policy](xml-schema-validation.md#receiver-typed-receive-operations) explains why each value must fit its type. | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.23, §4.3.6 | Always |
 | Reject a qualified `ForceAuthn`, `IsPassive`, or `AssertionConsumerServiceIndex`, a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | A qualified attribute is not the SAML attribute of that name, and a reader that matches only the local name would take its value. | `AuthnRequestType`, `NameIDPolicyType`, `NameIDType` | Always |
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, so the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding, and without the URL the library cannot tell which of several published endpoints received the request. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
@@ -690,12 +686,15 @@ and assertions containing CBC ciphertext. It does not cover the requested
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| Service provider: choose a default destination for the browser after a successful unsolicited login | Recommended | Profiles §4.1.5 |
 | Service provider: end the application session at the earliest `SessionNotOnOrAfter`, which `SsoSession::session_not_on_or_after` returns, unless the principal signs in again | Recommended | Profiles §4.1.4.3, E26 |
 | Service provider: in a saml2int deployment, accept a scoped identifier only from an identity provider authorized to assert its scope, with `SsoSession::scoped_attribute_violations` or a policy set another way | Mandatory | saml2int SDP-SP17 |
 | Identity provider: treat the content of an unauthenticated `AuthnRequest` as advisory. `Received::authentication` reports `MessageAuthentication::Unauthenticated` when no verified signature covers the request | Mandatory | Profiles §4.1.4.1 |
 | Identity provider: read an absent `AllowCreate`, or an absent `NameIDPolicy`, as `false`. `NameIdCreationRequest::Unspecified` and a `None` policy report the absence | Mandatory | Core §3.4.1.1, E14 |
 | Identity provider: ignore `AllowCreate` in a request for the transient format | Recommended | Core §3.4.1.1, E14 |
 
+[Browser bindings](browser-bindings.md#application-duties) covers redirects
+and response content derived from `RelayState`, including after unsolicited login.
 [Metadata and replay](metadata-and-replay.md#onetimeuse-application-duties)
 keeps the `OneTimeUse` duties for the returned session, and
 [identifiers](identifiers.md#application-duties) the duty to check the scope

@@ -161,11 +161,9 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/crypto/veri
 | Verify a present `ArtifactResponse` signature over the SOAP body message with the expected identity provider's signing keys before reporting its status or returning its message | Mandatory | Core §3.2.2, §5.4.1–§5.4.2 | Always |
 | Reject a response signature whose reference has a transform other than the enveloped-signature transform or a canonicalization algorithm | Optional | Core §5.4.4 | Always |
 
-`finish` reads `Status` by the shared
-[status code rules](web-browser-sso-acceptance.md#status-codes), which collapse
-XML whitespace in each `StatusCode` value, and the
-[`Status` shape policy](web-browser-sso-acceptance.md#status-shape), which
-requires one `Status`.
+`finish` applies the shared
+[`Status` policies](web-browser-sso-acceptance.md#status-shape)
+for whitespace and message structure.
 [HTTP-Artifact response](web-browser-sso-artifact.md#service-provider-receipt)
 keeps the checks that Web SSO applies to the resolved `Response`.
 
