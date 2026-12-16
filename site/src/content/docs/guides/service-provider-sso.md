@@ -292,8 +292,8 @@ let email = session.attributes()
     .filter(|value| !value.is_empty())
     .ok_or("the identity provider sent no email address")?;
 let groups = match names.groups {
-	Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
-	None => None,
+    Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
+    None => None,
 };
 # Ok(()) }
 ```

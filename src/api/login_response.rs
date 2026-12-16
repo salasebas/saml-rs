@@ -19,7 +19,7 @@ pub struct ServiceProviderPeer<'a> {
 }
 
 impl IdentityProvider {
-    /// Use the same SP metadata to receive login requests and issue responses.
+    /// Select the service provider for login, logout, and identifier changes.
     pub fn service_provider<'a>(&'a self, sp: &'a SpDescriptor) -> ServiceProviderPeer<'a> {
         ServiceProviderPeer { idp: self, sp }
     }
