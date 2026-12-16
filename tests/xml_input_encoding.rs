@@ -1,12 +1,5 @@
-//! The character encoding of a browser binding payload.
-//!
-//! The payload is the bytes that base64 and, for HTTP-Redirect, DEFLATE carry,
-//! with no transport information about their encoding. XML 1.0 §4.3.3 then
-//! reads an entity in the encoding that its declaration names, and as UTF-8
-//! without a declaration or byte order mark. It makes it a fatal error for an
-//! entity to name another encoding than the one it is in, to contain bytes
-//! that are not valid in that encoding, or to be in an encoding the processor
-//! cannot read.
+//! Browser bindings carry no transport encoding. XML 1.0 §4.3.3 defaults to UTF-8
+//! without a declaration or BOM and rejects unsupported or mismatched encodings.
 
 #[path = "common/policies_without_crypto.rs"]
 mod policies_without_crypto;
@@ -287,12 +280,8 @@ fn declared_authn_request(declarations: &str, provider_name: &str) -> String {
     )
 }
 
-/// A UTF-16 payload is read as the characters it decodes to, so XML 1.0
-/// §3.3.3 and the documented reader limits apply to it as to the same text in
-/// UTF-8: a tab written as itself in an attribute value is read as a space and
-/// one written as a character reference is kept, and the namespace names declared
-/// on an element and its ancestors total at most
-/// `XmlLimits::max_attribute_value_bytes` of decoded text.
+/// XML 1.0 §3.3.3 normalizes literal tabs but preserves character references.
+/// Namespace limits apply to decoded text in both UTF-16 and UTF-8.
 #[test]
 fn a_utf16_payload_is_read_under_the_rules_and_limits_of_its_decoded_text() -> TestResult {
     let limits = saml_rs::XmlLimits::default();

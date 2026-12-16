@@ -631,8 +631,6 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
         unknown_relay_state.status()
     );
 
-    // A signed response for another logout request, sent with this logout's
-    // live RelayState.
     let session_cookie = harness.sign_in(alice(harness.start)).await?;
     let logout = harness.logout(&session_cookie, Some(SP_ORIGIN)).await?;
     let relay_state =

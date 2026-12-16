@@ -400,15 +400,8 @@ impl IdpDescriptor {
     /// selected descriptor has no `Binding`, no `Location` or an empty one, no
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`.
-    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
-    /// certificates of a `ds:X509Data` that gives a signing or encryption key
-    /// do not identify one key, [`SamlError::Crypto`] when one of several
-    /// certificates there does not load, and [`SamlError::LimitExceeded`]
-    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
-    /// when it holds more than 8 certificates, or with
-    /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
-    /// when distinct multi-certificate groups across the selected roles hold
-    /// more than 32 certificates in total.
+    /// With a crypto provider, the selected roles also have the certificate
+    /// limits and errors of [`Metadata::parse`](crate::metadata::Metadata::parse).
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -690,15 +683,8 @@ impl SpDescriptor {
     /// `AssertionConsumerService` of a selected descriptor has no `Binding`, no
     /// `Location` or an empty one, no `index` or one that is not an integer, or
     /// an `isDefault` that is not an `xs:boolean`.
-    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
-    /// certificates of a `ds:X509Data` that gives a signing or encryption key
-    /// do not identify one key, [`SamlError::Crypto`] when one of several
-    /// certificates there does not load, and [`SamlError::LimitExceeded`]
-    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
-    /// when it holds more than 8 certificates, or with
-    /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
-    /// when distinct multi-certificate groups across the selected roles hold
-    /// more than 32 certificates in total.
+    /// With a crypto provider, the selected roles also have the certificate
+    /// limits and errors of [`Metadata::parse`](crate::metadata::Metadata::parse).
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -864,35 +850,20 @@ impl SpDescriptor {
         self
     }
 
-    /// Signed metadata root when the metadata signature verified with a
-    /// caller-pinned certificate, including a covering `<EntitiesDescriptor>`.
-    ///
-    /// `None` under [`MetadataTrustPolicy::Unverified`], even when the
-    /// document carries a signature. It reports verification at import and
-    /// does not check metadata expiration.
+    /// The signed metadata root verified at import, or `None` under [`MetadataTrustPolicy::Unverified`].
+    /// As with [`IdpDescriptor::signed_metadata_xml`], this does not check expiry.
     pub fn signed_metadata_xml(&self) -> Option<&str> {
         self.imported.signed_metadata_xml()
     }
 
-    /// Refuse this descriptor unless the root element of its metadata
-    /// carries a `validUntil` at most `max_validity` after `now`.
-    ///
-    /// The root is the element at the top of the imported document: the
-    /// `EntityDescriptor`, or the outermost `EntitiesDescriptor`, including
-    /// the aggregate root for a descriptor looked up in a
-    /// [`MetadataAggregate`]. A `validUntil` below the root does not satisfy
-    /// the requirement. Call this right after import, with the time that the
-    /// import is accepted at.
-    ///
-    /// The check does not refuse a root `validUntil` that has already been
-    /// reached; typed flows refuse the descriptor from that instant.
+    /// Require a root `validUntil` no later than `now + max_validity` at import.
+    /// As with [`IdpDescriptor::require_root_valid_until`], only the outermost
+    /// element counts. Typed flows check whether the deadline has passed.
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::MetadataRootValidUntilRefused`] when the root has no
-    /// `validUntil` or it lies more than `max_validity` after `now`.
-    /// Returns [`SamlError::Invalid`] when `now` is outside the supported
-    /// SAML time range.
+    /// Returns [`SamlError::MetadataRootValidUntilRefused`] for a missing or
+    /// excessive deadline and [`SamlError::Invalid`] for an out-of-range `now`.
     pub fn require_root_valid_until(
         self,
         now: SystemTime,

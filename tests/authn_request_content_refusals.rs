@@ -1,6 +1,3 @@
-//! Identity-provider refusals of an `AuthnRequest` whose content it cannot
-//! read after it authenticated the request.
-//!
 //! Profiles §4.1.4.1 requires an identity provider that cannot satisfy a
 //! request to answer with an error `Response`, and Core §3.2.1 makes that
 //! status `Requester`. Core §3.2.2.2 defines `UnsupportedBinding` for a
@@ -105,8 +102,6 @@ fn request_xml(started: &Started<AuthnRequest>) -> Result<String, Box<dyn std::e
     )?)?)
 }
 
-/// `xml` with the root attribute `name` set to `value`, replacing the value
-/// the service provider wrote or adding the attribute.
 fn with_root_attribute(
     xml: &str,
     name: &str,

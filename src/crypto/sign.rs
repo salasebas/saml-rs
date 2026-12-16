@@ -402,9 +402,7 @@ fn verify_detached_with_key(
     sig_alg: &str,
 ) -> Result<bool, SamlError> {
     let verifying = require_operation_key(key.to_signing_key(), "no verification key")?;
-    // Bergshamra returns an error for a `SigAlg` the build does not implement,
-    // a key of another type than `SigAlg`, and a signature value of the wrong
-    // form for the `SigAlg`. None of them verifies the signature.
+    // Bergshamra errors on unsupported SigAlg, mismatched key type or malformed signature.
     let Ok(algorithm) = bergshamra::crypto::sign::from_uri(sig_alg) else {
         return Ok(false);
     };

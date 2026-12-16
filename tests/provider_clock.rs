@@ -1,4 +1,3 @@
-//! `ServiceProvider::with_clock` and `IdentityProvider::with_clock`.
 #![cfg(crypto)]
 
 mod common;

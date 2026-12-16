@@ -263,7 +263,6 @@ pub enum RequestAgePolicy {
     },
 }
 
-/// Where a request `IssueInstant` falls relative to the configured age window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RequestAge {
     WithinWindow,

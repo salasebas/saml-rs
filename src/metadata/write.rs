@@ -49,8 +49,7 @@ impl MetadataWriter {
     }
 
     fn write<'a>(&mut self, event: Event<'a>) {
-        // Vec-backed writes cannot fail; quick-xml keeps the Result because the
-        // same API supports arbitrary std::io::Write targets.
+        // quick-xml returns a Result even for infallible Vec writes.
         let _ = self.inner.write_event(event);
     }
 }

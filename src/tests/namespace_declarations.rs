@@ -1,11 +1,5 @@
-//! Namespace declarations added to signed messages after they were signed.
-//!
-//! Namespaces in XML 1.0 §3 makes a name `xmlns` or `xmlns:<prefix>` a
-//! namespace declaration, not an attribute. Exclusive XML Canonicalization §3
-//! leaves a declaration that no name uses out of the signed bytes, so the
-//! signature still verifies after one is added. Each test adds declarations
-//! whose prefix is the name of a SAML attribute and expects the values read
-//! from the untouched message.
+//! Namespaces in XML §3 distinguishes namespace declarations from attributes.
+//! Exclusive C14N §3 omits unused declarations, so adding one preserves the signature.
 #![cfg(crypto)]
 
 use std::time::SystemTime;

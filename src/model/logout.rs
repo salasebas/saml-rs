@@ -271,6 +271,39 @@ fn require_nonempty_session_indexes(request: &SamlElement) -> Result<(), SamlErr
 }
 
 /// Subject data used to issue a Single Logout request.
+///
+/// # Examples
+///
+/// ```no_run
+/// use saml_rs::{
+///     FormField, IdpDescriptor, Inbound, ReplayPolicy, SamlValidationContext, ServiceProvider,
+///     SsoSession, StartSlo,
+/// };
+/// use std::time::SystemTime;
+///
+/// # fn logout(
+/// #     sp: &ServiceProvider,
+/// #     idp: &IdpDescriptor,
+/// #     session: &SsoSession,
+/// #     response_fields: Vec<FormField>,
+/// # ) -> Result<(), saml_rs::SamlError> {
+/// if let Some(subject) = session.logout_subject() {
+///     let started = sp.start_slo(idp, &subject, StartSlo::post())?;
+///     let validation = SamlValidationContext::new(
+///         SystemTime::now(),
+///         ReplayPolicy::NoCache,
+///     );
+///     let completed = sp.finish_slo(
+///         idp,
+///         &started.pending,
+///         Inbound::post(response_fields),
+///         validation,
+///     )?;
+///     let peer = completed.peer_entity_id().as_str();
+///     # let _ = peer;
+/// }
+/// # Ok(()) }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogoutSubject {
     name_id: NameId,

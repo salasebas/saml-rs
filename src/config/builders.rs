@@ -78,6 +78,22 @@ impl fmt::Debug for SpConfig {
 impl SpConfig {
     /// Start an SP config builder with its entity ID and first
     /// `AssertionConsumerService` endpoint, on [`SpValidationPolicy::default`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{AcsEndpoint, EntityId, SpConfig};
+    ///
+    /// # fn main() -> Result<(), saml_rs::SamlError> {
+    /// # if cfg!(not(crypto)) { return Ok(()); }
+    /// let config = SpConfig::builder(
+    ///     EntityId::try_new("https://sp.example.com/metadata")?,
+    ///     AcsEndpoint::post("https://sp.example.com/acs")?,
+    /// ).build()?;
+    ///
+    /// assert_eq!(config.entity_id().as_str(), "https://sp.example.com/metadata");
+    /// # Ok(()) }
+    /// ```
     pub fn builder(entity_id: EntityId, acs: AcsEndpoint) -> SpConfigBuilder {
         SpConfigBuilder {
             entity_id,
@@ -189,11 +205,7 @@ impl SpConfigBuilder {
     }
 
     /// Append advertised NameID formats, in iteration order.
-    ///
-    /// The first configured format is the one its `AuthnRequest` requests.
-    /// With none configured, the service provider advertises no format and
-    /// its `NameIDPolicy` has no `Format`, so the identity provider chooses
-    /// the identifier format.
+    /// The first format determines the request as in [`Self::name_id_format`].
     pub fn name_id_formats(mut self, formats: impl IntoIterator<Item = NameIdFormat>) -> Self {
         self.metadata.name_id_formats.extend(formats);
         self
@@ -679,31 +691,13 @@ impl IdpConfigBuilder {
     /// - the entity ID is not an absolute URI reference of at most 1024
     ///   characters, or the organization, contacts, error URI, entity
     ///   attributes, or scope declarations are invalid;
-    /// - two `ArtifactResolutionService` endpoints share an index;
     /// - the issuance lifetime is zero or outside the internal supported
     ///   range;
     /// - the selected policy requires crypto that a build without a crypto
     ///   provider lacks;
-    /// - with a crypto provider, a key or certificate in the credentials does
-    ///   not load, a key holds only a public key, or a key does not match its
-    ///   certificate ([`SamlError::Crypto`]);
-    /// - the selected `SignatureAlgorithm`, `Custom` included, needs a key of
-    ///   another family than the signing key, such as the default
-    ///   `RsaSha256` with an EC key ([`SamlError::Invalid`]). An HMAC method
-    ///   signs with the HMAC secret and is not compared. A URI that the crypto
-    ///   provider does not recognize is not compared either;
-    /// - the `crypto-fips` build selects `SignatureAlgorithm::Ed25519`
-    ///   ([`SamlError::Unsupported`]);
-    /// - without a crypto provider, a certificate is empty or has malformed
-    ///   base64 ([`SamlError::Invalid`] or [`SamlError::Base64`]);
-    /// - `AlgorithmPolicy::signed_reference_transforms` is not empty and does
-    ///   not start with the enveloped-signature transform
-    ///   ([`SamlError::Invalid`]);
-    /// - the crypto provider does not encrypt with the selected
-    ///   `KeyEncryptionAlgorithm::RsaOaep` digest and mask generation function
-    ///   ([`SamlError::Unsupported`]);
-    /// - a tag prefix or the signature prefix is not an XML NCName or begins
-    ///   with `xml` in any case, or the two tag prefixes are equal;
+    /// - a supplied key or certificate, signature algorithm, reference transform,
+    ///   RSA-OAEP parameter or XML prefix fails the shared checks described in
+    ///   [`SpConfigBuilder::build`];
     /// - an invalid or conflicting `subject-id:req` requirement fails
     ///   [metadata generation](crate::metadata::generate_idp_metadata) ([`SamlError::Invalid`]);
     /// - generating IdP metadata fails: a NameID format or an endpoint URL

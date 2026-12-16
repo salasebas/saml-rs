@@ -37,8 +37,7 @@ impl IdentityProvider {
     /// To end the principal's sessions before [`NameIdChange::Terminate`],
     /// send `LogoutRequest` first: a `LogoutRequest` must not follow the
     /// termination.
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// Post [`StartedNameIdManagement::request`] with the deployment's HTTP
     /// client, then call [`StartedNameIdManagement::finish`] with the SOAP
@@ -189,8 +188,7 @@ impl IdentityProvider {
     /// `ManageNameIDRequest` age policy, and stores the request `ID` for replay
     /// detection.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -254,8 +252,7 @@ impl IdentityProvider {
     /// [`Status::requester`] or [`Status::responder`], optionally with
     /// [`SubordinateStatusCode::unknown_principal`](crate::SubordinateStatusCode::unknown_principal).
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///

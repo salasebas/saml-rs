@@ -1,6 +1,3 @@
-//! How a service provider reads the content of each received
-//! `AttributeValue`, and how the writers refuse a value they do not write.
-//!
 //! SAML Core §2.7.3.1.1: an `AttributeValue` is `xs:anyType`, so it holds
 //! text, element content, or, with `xsi:nil`, a null value. XML Schema Part 1
 //! §3.3.4 requires a nilled element to be empty.

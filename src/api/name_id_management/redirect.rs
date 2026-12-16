@@ -42,8 +42,7 @@ impl ServiceProvider {
     /// this service provider no longer accepts assertions with the
     /// identifier. To end the principal's sessions too, send `LogoutRequest`
     /// first: a `LogoutRequest` must not follow the termination.
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// `name_id` is sent as the identity provider issued it, without the length
     /// and `entity` checks the identity provider applies.
@@ -150,8 +149,7 @@ impl ServiceProvider {
     /// `max_age` plus both clock-skew tolerances so the request expires
     /// before the cache drops its `ID`.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -203,8 +201,7 @@ impl ServiceProvider {
     /// or `Location` when it has none, is `https`, or to the first one when
     /// none is `https`.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -256,8 +253,7 @@ impl ServiceProvider {
     /// not stored. [`ReplayPolicy::NoCache`](crate::ReplayPolicy::NoCache) is
     /// enough when your store hands out each pending request once.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -310,8 +306,7 @@ impl IdentityProvider {
     /// the identifier. To end the principal's sessions too, send
     /// `LogoutRequest` first: a `LogoutRequest` must not follow the
     /// termination.
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// The request goes to the service provider's first HTTP-Redirect
     /// `ManageNameIDService` with an `https` `Location`, or to the first one
@@ -392,8 +387,7 @@ impl IdentityProvider {
     /// Set [`SamlValidationContext::with_replay_retention`] longer than
     /// `max_age` plus both clock-skew tolerances.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -473,14 +467,9 @@ impl IdentityProvider {
 
     /// Answer a received `ManageNameIDRequest` over HTTP-Redirect.
     ///
-    /// The response is signed and carries the RelayState of the request.
-    /// `status` is what the response reports. Pass [`Status::success`] after
-    /// applying the change. For an identifier this identity provider does not
-    /// recognize, pass an error status:
-    /// [`Status::requester`] or [`Status::responder`], optionally with
-    /// [`SubordinateStatusCode::unknown_principal`](crate::SubordinateStatusCode::unknown_principal).
-    /// The service provider's endpoint is chosen as in
-    /// [`ServiceProvider::respond_name_id_management_redirect`].
+    /// Pass [`Status::success`] after applying the change or an error for an unknown identifier.
+    /// See [`ServiceProvider::respond_name_id_management_redirect`] for status codes,
+    /// signing, RelayState and endpoint selection.
     ///
     /// # Errors
     ///

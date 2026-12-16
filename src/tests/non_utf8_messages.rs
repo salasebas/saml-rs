@@ -1,8 +1,4 @@
-//! Signed browser binding messages encoded in UTF-16 or ISO-8859-1.
-//!
-//! An XML signature covers canonical XML, which is UTF-8 whatever the
-//! encoding of the document (Canonical XML 1.0 §2.1), so a signature made over
-//! the UTF-8 form of a message verifies over its UTF-16 or ISO-8859-1 form.
+//! Canonical XML 1.0 §2.1 uses UTF-8, so transcoding the document preserves its XML signature.
 #![cfg(crypto)]
 
 use std::time::SystemTime;

@@ -469,8 +469,6 @@ fn reject_present_signature_that_does_not_verify(
         .into_iter()
         .map(|signature| signature.start)
         .collect();
-    // `verify_all_document_with_source` returns one result per `ds:Signature`
-    // element, in document order.
     let signatures = document_signatures(document);
     let placed_signature_failure = signatures.zip(results).find_map(|(signature, result)| {
         let VerifyResult::Invalid { reason } = result else {
@@ -540,9 +538,7 @@ pub(crate) fn verify_soap_body_signature(
     {
         document.detach(header);
     }
-    // bergshamra's ID map reads the first attribute with each local name on
-    // an element, so this check refuses only documents that bergshamra
-    // refuses.
+    // Match Bergshamra's ID map, which takes the first attribute per local name.
     let ids = document
         .descendants(document.root())
         .into_iter()
@@ -663,8 +659,7 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     };
     let root = &prepared.dom.root;
 
-    // Signature nodes in the results index this DOM, so evidence is read
-    // from the same document the verifier saw.
+    // Verification results index this DOM. Read signature evidence from it.
     let document = parse_document(xml)?;
     let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
     let xml_signature_failure =

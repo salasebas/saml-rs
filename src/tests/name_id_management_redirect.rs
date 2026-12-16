@@ -1,6 +1,3 @@
-//! Name identifier management over HTTP-Redirect through the typed
-//! identity-provider and service-provider flows.
-//!
 //! SAML Core §3.6, Profiles §4.5, and Bindings §3.4, as corrected by Approved
 //! Errata 05 E8, E12, E14, and E55.
 #![cfg(crypto)]

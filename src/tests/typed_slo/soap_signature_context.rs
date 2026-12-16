@@ -92,8 +92,6 @@ fn soap_logout_response_verifies_with_the_xml_lang_its_envelope_scopes(
 
 const ENVELOPE_ELEMENTS: [&str; 2] = ["soap:Envelope", "soap:Body"];
 
-/// Write `declaration` after the name of the one `element` start tag in
-/// `xml`.
 fn declare(
     xml: &str,
     element: &str,
@@ -183,7 +181,6 @@ fn declarations_on_the_soap_envelope_change_no_value_the_identity_provider_reads
     Ok(())
 }
 
-/// The replay key is the `ID` that the verified signature references.
 #[test]
 fn a_soap_logout_request_sent_again_under_another_id_declaration_is_a_replay(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -215,7 +212,6 @@ fn a_soap_logout_request_sent_again_under_another_id_declaration_is_a_replay(
     Ok(())
 }
 
-/// The response answers the request that its signed `InResponseTo` names.
 #[test]
 fn a_soap_logout_response_completes_only_the_request_its_signature_answers(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -275,14 +271,8 @@ fn signed_in_body_through(
     Ok(bergshamra::sign(&DsigContext::new(keys), &envelope)?)
 }
 
-/// Namespaces in XML 1.0 §6.2 makes `x:ID` an attribute other than `ID`. The
-/// protocol profile refuses a SOAP `LogoutRequest` with `x:ID` before its
-/// signature is checked, as on the browser bindings. The SOAP body verifier,
-/// which artifact resolution and name identifier management also use, takes
-/// the message `ID` from the unqualified attribute, and the XML signature
-/// library resolves a reference through the first attribute named `ID` in any
-/// namespace. The verifier refuses a reference through `x:ID`, or one through
-/// `ID` that the library cannot resolve.
+/// Namespaces in XML §6.2 distinguishes `x:ID` from `ID`. The signature library
+/// resolves the first attribute with local name `ID`, regardless of namespace.
 #[test]
 fn an_id_in_a_namespace_does_not_identify_a_signed_soap_logout_request(
 ) -> Result<(), Box<dyn std::error::Error>> {

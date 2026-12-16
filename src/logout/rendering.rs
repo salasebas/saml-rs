@@ -104,9 +104,7 @@ pub(crate) fn render_logout_request(
         ("Destination", destination),
     ];
     if let Some(value) = not_on_or_after {
-        // SAML Core 2.0 §3.7.3.2 requires this attribute when the
-        // LogoutRequest producer is acting as the Session Authority. The
-        // selected lifetime remains saml-rs policy.
+        // Session authorities must set NotOnOrAfter but choose the lifetime.
         attrs.push(("NotOnOrAfter", value));
     }
     if let Some(value) = reason {

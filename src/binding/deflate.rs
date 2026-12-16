@@ -10,8 +10,6 @@ use crate::error::{ResourceLimit, SamlError};
 
 pub(crate) const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
 
-/// Raw-DEFLATE compress `input` (no zlib/gzip header), as required by the
-/// HTTP-Redirect binding.
 pub(crate) fn deflate_raw_encode(input: &[u8]) -> Result<Vec<u8>, SamlError> {
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(input).map_err(deflate_error)?;

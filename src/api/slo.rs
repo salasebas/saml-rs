@@ -483,18 +483,10 @@ impl IdentityProvider {
 
     /// Receive an SP LogoutRequest.
     ///
-    /// Without `NotOnOrAfter`, no age limit applies by default. Use
-    /// [`SamlValidationContext::with_logout_request_fallback_max_age`] to check
-    /// `IssueInstant` before replay storage and decryption.
-    ///
-    /// Browser requests require a verified signature. SOAP also accepts an
-    /// unsigned request over a mutually authenticated, integrity-protected
-    /// channel, and verifies a present signature as
-    /// [`Inbound::soap`](crate::Inbound::soap) describes.
-    /// To support browser requests with the Asynchronous Single Logout
-    /// extension, use [`Self::receive_slo_with_async`].
-    ///
-    /// The identifier requirement is the same as for [`ServiceProvider::receive_slo`].
+    /// The signature, identifier and decryption rules match [`ServiceProvider::receive_slo`].
+    /// Without `NotOnOrAfter`, requests have no age limit unless you set
+    /// [`SamlValidationContext::with_logout_request_fallback_max_age`].
+    /// For asynchronous browser logout, use [`Self::receive_slo_with_async`].
     ///
     /// Before [`Self::respond_slo`], the application propagates the logout to
     /// the other service providers with [`Self::start_slo`]. A request received over
@@ -506,46 +498,9 @@ impl IdentityProvider {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] when the inbound message or relay state is invalid,
-    /// the binding is unsupported for logout, SP metadata cannot be parsed, XML
-    /// parsing or signature/trust validation fails, `NotOnOrAfter` cannot be
-    /// represented as a time on this platform, the destination does not match the
-    /// receiving `SingleLogoutService` location, the receiving URL is
-    /// unpublished, a `Destination` is compared while multiple local
-    /// endpoints have no explicit receiving URL, or replay validation detects
-    /// a duplicate or unusable expiration. The identity provider processes an
-    /// `<EncryptedID>` as described in [`ServiceProvider::receive_slo`].
-    /// Returns [`SamlError::LogoutRequestRefused`] for an authenticated request
-    /// of a newer version, without an `ID` that is an `xs:NCName`, a
-    /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
-    /// without exactly one principal identifier, with a `SessionIndex` that
-    /// is empty or has only XML whitespace, received at or after its
-    /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
-    /// key configured, with an `<EncryptedID>` that does not hold one
-    /// `<EncryptedData>` followed only by `<EncryptedKey>`, as
-    /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
-    /// describes. The same applies over SOAP to a request whose present
-    /// signature does not verify, when the [`SoapChannel`](crate::SoapChannel)
-    /// attests mutual authentication and integrity, the request names the
-    /// peer as its issuer, any `Destination` names this endpoint, and its
-    /// `Version` declares major version 2 or no `major.minor` version;
-    /// anywhere else, a failed signature returns the error. Send its refusal with
-    /// [`Self::respond_slo_refusal`]. A
-    /// version below 2.0 returns [`SamlError::ProtocolProfile`], and so does a
-    /// request without such an `ID` over HTTP-Redirect, HTTP-POST, or
-    /// HTTP-POST-SimpleSign. An authenticated request whose `Issuer` is
-    /// missing, repeated, or names another entity returns
-    /// [`SamlError::IssuerMismatch`] or [`SamlError::ProtocolProfile`], not a
-    /// refusal. A request that, as received, has a child or attribute
-    /// outside its namespace, such as a direct `Issuer`, `Signature`,
-    /// `NameID`, or `SessionIndex`, or a prefixed `ID`, `Version`,
-    /// `IssueInstant`, `Destination`, `NotOnOrAfter`, or `NameID` `Format`,
-    /// returns [`SamlError::ProtocolProfile`], and one that a configured
-    /// [`SchemaValidator`](crate::SchemaValidator) rejects as received returns
-    /// [`SamlError::Invalid`]. Neither is a refusal, whatever the signature.
-    /// A SOAP envelope that SOAP processing rejects returns
-    /// [`SamlError::SoapEnvelope`]. Over SOAP, answer each error as
-    /// [`SoapFault`](crate::SoapFault) describes.
+    /// Returns the errors of [`ServiceProvider::receive_slo`] with the SP as peer.
+    /// Answer [`SamlError::LogoutRequestRefused`] with [`Self::respond_slo_refusal`].
+    /// For other SOAP errors, follow [`SoapFault`](crate::SoapFault).
     ///
     /// # Examples
     ///
@@ -680,6 +635,21 @@ impl IdentityProvider {
     /// # let _ = form;
     /// # Ok(()) }
     /// ```
+    ///
+    /// The response requires the received request. A request ID alone cannot authorize it.
+    ///
+    /// ```compile_fail
+    /// use saml_rs::{IdentityProvider, RespondSlo, SpDescriptor, Status};
+    ///
+    /// fn wrong(
+    ///     idp: &IdentityProvider,
+    ///     sp: &SpDescriptor,
+    ///     request_id: &str,
+    /// ) -> Result<(), saml_rs::SamlError> {
+    ///     let _ = idp.respond_slo(sp, request_id, &Status::success(), RespondSlo::post())?;
+    ///     Ok(())
+    /// }
+    /// ```
     pub fn respond_slo(
         &self,
         sp: &SpDescriptor,
@@ -729,46 +699,15 @@ impl IdentityProvider {
 
     /// Finish IdP-initiated Single Logout using stored pending LogoutRequest state.
     ///
-    /// A request sent over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign
-    /// accepts a response over any of those bindings that the local metadata
-    /// publishes. A SOAP request accepts only its SOAP response.
-    ///
-    /// A present `Destination` on a browser response must name the local
-    /// `SingleLogoutService` that received it. A SOAP response arrives on the
-    /// exchange that sent the request, so its `Destination` is not compared,
-    /// whatever URI it holds, and it needs no local SOAP endpoint.
-    /// [`LogoutResponse::destination`] returns only an absolute HTTP(S) URL.
-    ///
-    /// The pending request is borrowed, so this method does not make it single
-    /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
-    /// the `ID` of a `Success` response is stored for
-    /// [`SamlValidationContext::with_replay_retention`], and a repeated `ID`
-    /// returns [`SamlError::ReplayDetected`]. A response with another status is
-    /// not stored. [`ReplayPolicy::NoCache`](crate::ReplayPolicy::NoCache)
-    /// skips only that storage. It is enough when your store hands out each
-    /// pending request once, for example by removing it before this call, and
-    /// for a SOAP response, which arrives on the exchange that sent the request.
-    /// Supply a cache when the same pending state can come back, as from a
-    /// client-side session.
+    /// The binding, destination and replay rules match [`ServiceProvider::finish_slo`].
+    /// This call borrows the pending request. Use a replay cache if your store
+    /// can return the same pending request more than once.
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] when the response does not match the pending
-    /// request, including issuer, relay state, destination, or
-    /// `InResponseTo` mismatches; [`SamlError::UnsupportedBinding`] for a SOAP
-    /// response to a front-channel request or a front-channel response to a
-    /// SOAP request; when SP metadata cannot be parsed; when XML,
-    /// signature, trust, status, or time validation fails; when the receiving
-    /// URL is unpublished or multiple local endpoints have no explicit
-    /// receiving URL; or when replay validation fails for a `Success`
-    /// response: [`SamlError::ReplayDetected`] for a stored `ID`, and
-    /// [`SamlError::TimeWindowInvalid`] when the context has no positive replay
-    /// retention. Browser responses require a verified signature, and a SOAP
-    /// response is authenticated as [`Inbound::soap`](crate::Inbound::soap)
-    /// describes.
-    /// A status other than `Success` returns [`SamlError::StatusNotSuccess`]
-    /// after authentication and the issuer, correlation, and recipient checks.
-    /// The error carries the peer's operator diagnostic when present.
+    /// Returns the errors of [`ServiceProvider::finish_slo`] with the SP as peer.
+    /// An authenticated failure status returns [`SamlError::StatusNotSuccess`]
+    /// after issuer, correlation and recipient checks.
     ///
     /// # Examples
     ///

@@ -73,10 +73,8 @@ impl SsoAssertion {
     /// exactly one `uniqueID@scope` value, mixes upper and lower case letters in
     /// its unique ID, or has a [`crate::NameId`] value. The scope must be
     /// lowercase unless you call [`crate::IdpConfigBuilder::allow_uppercase_scopes`].
-    /// A [`crate::NameId`] value is rejected as the
-    /// assertion `Subject` `NameID` would be: a blank value or qualifier, a
-    /// `Format` that is not an absolute URI, a persistent or transient value
-    /// longer than 256 characters, or an `entity` value that breaks its rules.
+    /// The IdP validates a [`crate::NameId`] attribute value with its own `Format`,
+    /// if present. The default subject format never applies to attribute values.
     /// [`Attribute::from`] with a [`crate::SubjectId`] or
     /// [`crate::PairwiseId`] writes the `uri` `NameFormat` and one value.
     pub fn attributes(mut self, attributes: Attributes) -> Self {

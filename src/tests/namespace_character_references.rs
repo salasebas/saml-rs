@@ -275,8 +275,6 @@ fn extension_namespace(with_reference: bool) -> String {
     format!("urn:example:{first}{rest}")
 }
 
-/// The message-signed response with an `Extensions` element that holds
-/// `EXTENSION_FILLERS` elements in the extension namespace.
 fn response_with_extensions(extension_with_reference: bool) -> TestResult<String> {
     let extensions = format!(
         r#"<p:Extensions xmlns:e="{}">{}</p:Extensions>"#,

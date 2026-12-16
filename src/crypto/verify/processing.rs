@@ -40,8 +40,6 @@ pub(super) fn authn_request_signature_result<'a>(
         document.document_element()?,
         bergshamra_ns::node::SIGNATURE,
     )?;
-    // `verify_all_document_with_source` returns one result per `ds:Signature`
-    // element, in document order.
     document_signatures(document)
         .zip(results)
         .find(|(node, result)| {
@@ -136,9 +134,7 @@ pub(super) fn verify_all_signatures(
     processed: &mut usize,
 ) -> Result<Vec<VerifyResult>, SamlError> {
     preflight_signature_processing(document, SignatureSelection::All(processed), profile)?;
-    // `verify_all` returns an `Err` only for a failure of the whole document,
-    // such as an identifier that two elements share. It reports a signature it
-    // cannot check as `Invalid`.
+    // Bergshamra reports document failures as Err and unverifiable signatures as Invalid.
     let mut results =
         verify_all_document_with_source(context, document, Some(xml)).map_err(|_| {
             SamlError::SignatureVerification {
@@ -334,10 +330,8 @@ fn enforce_reference_transforms(
     let transforms = optional_dsig_child(document, reference, bergshamra_ns::node::TRANSFORMS)?
         .ok_or(SamlError::SignedReferenceMismatch)?;
     let mut steps = Vec::new();
-    // Bergshamra executes every direct child whose local name is
-    // `Transform`, including elements outside the XML-DSig namespace, and
-    // holds each intermediate result in memory when a transform follows the
-    // canonicalization.
+    // Bergshamra runs every direct Transform child regardless of namespace.
+    // It buffers intermediate results when another transform follows canonicalization.
     for child in document.children_iter(transforms) {
         let Some(element) = document.element(child) else {
             continue;
@@ -377,8 +371,7 @@ fn prefix_list_len(document: &BergshamraDocument<'_>, method: BergshamraNodeId) 
         .map_or(0, |list| list.split_whitespace().count())
 }
 
-// Bergshamra copies every namespace binding in scope for each element
-// during inclusive canonicalization.
+// Inclusive C14N copies all in-scope namespace bindings per element.
 fn inclusive_work_exceeds_limit(
     document: &BergshamraDocument<'_>,
     passes: usize,
@@ -436,6 +429,7 @@ pub(super) enum SignatureSelection<'a> {
     All(&'a mut usize),
 }
 
+// `verify_all_document_with_source` returns one result per ds:Signature in this order.
 pub(super) fn document_signatures<'a>(
     document: &'a BergshamraDocument<'_>,
 ) -> impl Iterator<Item = BergshamraNodeId> + 'a {
@@ -520,8 +514,7 @@ pub(super) fn preflight_signature_processing(
     Ok(())
 }
 
-// Bergshamra canonicalizes `SignedInfo` without comments, whatever its
-// `CanonicalizationMethod` says.
+// Bergshamra always omits comments when canonicalizing SignedInfo.
 fn refuse_signed_info_comments(
     document: &BergshamraDocument<'_>,
     parts: &SignatureParts,
