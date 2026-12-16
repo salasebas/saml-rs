@@ -563,3 +563,48 @@ fn metadata_import_refuses_an_x509data_whose_certificates_do_not_give_one_key(
     );
     Ok(())
 }
+
+#[test]
+fn metadata_import_bounds_distinct_chains_across_key_descriptors(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let published = identity_provider(ENTITY_KEY, ENTITY_CERT)?
+        .metadata_xml()
+        .to_string();
+    let mut chains = String::new();
+    for issuers in 1..=4 {
+        let mut certificates = [ENTITY_CERT; 8];
+        certificates[..issuers].fill(CA_CERT);
+        chains.push_str(&x509_data(&certificates));
+    }
+    let at_limit = replacing_x509_data(&published, ENTITY_CERT, &chains)?;
+    let with_more_keys = |data: &str| {
+        at_limit.replace(
+            "</KeyDescriptor>",
+            &format!(r##"</KeyDescriptor><KeyDescriptor use="encryption"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">{data}</ds:KeyInfo></KeyDescriptor>"##),
+        )
+    };
+    chains.push_str(&x509_data(&[OTHER_CERT]));
+    idp_descriptor(&with_more_keys(&chains))?;
+    let over_limit = with_more_keys(&x509_data(&[ENTITY_CERT, CA_CERT]));
+    let aggregate = saml_rs::MetadataAggregate::from_xml(
+        &format!(
+            r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">{over_limit}</EntitiesDescriptor>"#
+        ),
+        MetadataTrustPolicy::Unverified,
+        saml_rs::XmlLimits::default(),
+    )?;
+    for result in [
+        idp_descriptor(&over_limit),
+        aggregate.idp_descriptor(&EntityId::try_new(IDP_ENTITY_ID)?),
+    ] {
+        assert!(matches!(
+            result,
+            Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::X509ChainCertificates,
+                maximum: 32,
+                ..
+            })
+        ));
+    }
+    Ok(())
+}

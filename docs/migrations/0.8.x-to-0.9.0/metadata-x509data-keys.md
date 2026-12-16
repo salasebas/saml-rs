@@ -33,6 +33,14 @@ and `SpMetadata::from_xml` return:
   `ResourceLimit::X509DataCertificates` when the `ds:X509Data` holds more
   than 8 certificates. If you matched `SamlError::Invalid` for this limit
   in 0.8.1, match `SamlError::LimitExceeded` and its `limit` field instead.
+- `SamlError::LimitExceeded` with `ResourceLimit::X509ChainCertificates`
+  when distinct multi-certificate groups across the selected roles contain
+  more than 32 certificates. Each aggregate lookup counts separately.
+  Import counts identical certificate texts in the same order once and
+  skips single-certificate groups when it counts. If you matched
+  `SamlError::Invalid` for this limit in 0.8.4, match the new limit instead.
+  If a peer exceeds the limit, ask it to publish only the end-entity
+  certificate for each key.
 
 As in 0.8.1, `IdpDescriptor` and `SpDescriptor` verify a required signature
 before they process the role's `ds:X509Data`. If both checks would fail,

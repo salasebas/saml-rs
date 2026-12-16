@@ -118,7 +118,9 @@ impl MetadataAggregate {
     /// Returns [`SamlError::MetadataEntityNotFound`] or [`SamlError::DuplicateMetadataEntity`]
     /// if the entity ID has zero or several matches after XML Schema whitespace
     /// collapse. Returns an error if the selected entity lacks a SAML 2.0 IdP
-    /// role or its metadata is invalid.
+    /// role or its metadata is invalid. With a crypto provider, each lookup
+    /// applies the [certificate chain limit](crate::ResourceLimit::X509ChainCertificates)
+    /// to the selected roles.
     pub fn idp_descriptor(&self, entity_id: &EntityId) -> Result<IdpDescriptor, SamlError> {
         let path = self.entity_path(entity_id)?;
         let metadata = IdpMetadata::from_aggregate_entity(&self.xml, &path, self.limits)?;
@@ -137,7 +139,9 @@ impl MetadataAggregate {
     /// Returns [`SamlError::MetadataEntityNotFound`] or [`SamlError::DuplicateMetadataEntity`]
     /// if the entity ID has zero or several matches after XML Schema whitespace
     /// collapse. Returns an error if the selected entity lacks a SAML 2.0 SP
-    /// role or its metadata is invalid.
+    /// role or its metadata is invalid. With a crypto provider, each lookup
+    /// applies the [certificate chain limit](crate::ResourceLimit::X509ChainCertificates)
+    /// to the selected roles.
     pub fn sp_descriptor(&self, entity_id: &EntityId) -> Result<SpDescriptor, SamlError> {
         let path = self.entity_path(entity_id)?;
         let metadata = SpMetadata::from_aggregate_entity(&self.xml, &path, self.limits)?;

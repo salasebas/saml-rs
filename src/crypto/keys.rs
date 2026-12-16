@@ -161,22 +161,43 @@ struct ChainCertificate<'a> {
 
 const MAX_X509_DATA_CERTIFICATES: usize = 8;
 
-/// Choose the certificate whose public key one `ds:X509Data` gives: its sole
-/// certificate, or among several, a certificate of the one public key that
-/// issued no certificate of another public key and that the certificates of
-/// every other public key reach through the certificates they issued.
-pub(crate) fn x509_data_key_certificate<'a>(
-    certificates: &[&'a str],
-) -> Result<&'a str, SamlError> {
-    if let [sole] = certificates {
-        return Ok(sole);
+#[derive(Default)]
+pub(crate) struct CertificateChains<'a> {
+    selected: std::collections::HashMap<Vec<&'a str>, &'a str>,
+    certificate_count: usize,
+}
+
+impl<'a> CertificateChains<'a> {
+    /// Select the end-entity key of one X509Data, reusing the decision within this import.
+    pub(crate) fn select(&mut self, certificates: &[&'a str]) -> Result<&'a str, SamlError> {
+        const MAX_CHAIN_CERTIFICATES: usize = 32;
+
+        if let [sole] = certificates {
+            return Ok(sole);
+        }
+        if certificates.len() > MAX_X509_DATA_CERTIFICATES {
+            return Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::X509DataCertificates,
+                maximum: MAX_X509_DATA_CERTIFICATES,
+            });
+        }
+        if let Some(key) = self.selected.get(certificates) {
+            return Ok(key);
+        }
+        if self.certificate_count + certificates.len() > MAX_CHAIN_CERTIFICATES {
+            return Err(SamlError::LimitExceeded {
+                limit: ResourceLimit::X509ChainCertificates,
+                maximum: MAX_CHAIN_CERTIFICATES,
+            });
+        }
+        let key = chain_key_certificate(certificates)?;
+        self.certificate_count += certificates.len();
+        self.selected.insert(certificates.to_vec(), key);
+        Ok(key)
     }
-    if certificates.len() > MAX_X509_DATA_CERTIFICATES {
-        return Err(SamlError::LimitExceeded {
-            limit: ResourceLimit::X509DataCertificates,
-            maximum: MAX_X509_DATA_CERTIFICATES,
-        });
-    }
+}
+
+fn chain_key_certificate<'a>(certificates: &[&'a str]) -> Result<&'a str, SamlError> {
     super::provider::ensure_crypto_provider_initialized()?;
     let chain = certificates
         .iter()
