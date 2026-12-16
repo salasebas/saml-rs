@@ -69,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pending: None,
         })));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3101").await?;
-    println!("IdP ready. Start the Ruby SP and visit http://127.0.0.1:3100/login");
+    println!("IdP ready. Start the SP and visit http://127.0.0.1:3100/login");
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -98,7 +98,7 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
 <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Test sign-in</title>
 <main>
-<h1>Sign in to the Ruby SP?</h1>
+<h1>Sign in to the service provider?</h1>
 <p>This local demo shares the test account's email address as NameID and mail.</p>
 <form action="/decision" method="post">
 <input type="hidden" name="token" value="{token}">
