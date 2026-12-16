@@ -30,7 +30,7 @@ use std::net::IpAddr;
 use std::time::SystemTime;
 
 #[derive(Default)]
-pub struct LoginResponseOptions<'a> {
+pub(crate) struct LoginResponseOptions<'a> {
     pub in_response_to: Option<&'a str>,
     pub relay_state: Option<&'a str>,
 }
@@ -98,14 +98,14 @@ struct LoginResponseRendering<'a> {
 }
 
 #[derive(Debug, Clone)]
-pub struct Engine {
+pub(crate) struct Engine {
     pub setting: EntitySetting,
     pub metadata: IdpMetadata,
     allow_uppercase_scopes: bool,
 }
 
 impl Engine {
-    pub fn from_metadata(xml: &str, setting: EntitySetting) -> Result<Self, SamlError> {
+    pub(crate) fn from_metadata(xml: &str, setting: EntitySetting) -> Result<Self, SamlError> {
         Ok(Self::from_parsed_metadata(
             IdpMetadata::from_xml(xml)?,
             setting,
@@ -130,7 +130,7 @@ impl Engine {
         }
     }
 
-    pub fn from_config(
+    pub(crate) fn from_config(
         config: &IdpMetadataInput,
         setting: EntitySetting,
     ) -> Result<Self, SamlError> {
@@ -140,7 +140,7 @@ impl Engine {
         Ok(engine)
     }
 
-    pub fn metadata_xml(&self) -> &str {
+    pub(crate) fn metadata_xml(&self) -> &str {
         self.metadata.as_metadata().metadata_xml()
     }
 

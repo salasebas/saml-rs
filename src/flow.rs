@@ -33,14 +33,14 @@ use detached::verify_detached;
 use embedded::{prepare_after_detached_signature, verify_and_prepare, verify_present_signatures};
 
 #[derive(Debug, Default, Clone)]
-pub struct HttpRequest {
+pub(crate) struct HttpRequest {
     pub query: Vec<(String, String)>,
     pub body: Vec<(String, String)>,
     pub octet_string: Option<String>,
 }
 
 impl HttpRequest {
-    pub fn post(body: Vec<(String, String)>) -> Self {
+    pub(crate) fn post(body: Vec<(String, String)>) -> Self {
         Self {
             body,
             ..Default::default()
@@ -77,7 +77,7 @@ fn unsupported_binding(binding: Binding) -> SamlError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignatureCheck {
+pub(crate) enum SignatureCheck {
     Skip,
     VerifyIfPresent,
     Require,
@@ -153,7 +153,7 @@ impl<'a> ExpectedMessage<'a> {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 #[cfg_attr(not(crypto), allow(dead_code))]
-pub struct FlowOptions<'a> {
+pub(crate) struct FlowOptions<'a> {
     pub binding: Binding,
     pub(crate) message: ExpectedMessage<'a>,
     pub redirect_inflate_max_bytes: usize,
@@ -309,7 +309,7 @@ impl VerifiedXmlSignatureEvidence {
 }
 
 #[derive(Debug, Clone)]
-pub struct FlowResult {
+pub(crate) struct FlowResult {
     pub saml_content: String,
     pub extract: Value,
     pub sig_alg: Option<String>,

@@ -35,7 +35,7 @@ pub(crate) fn redirect_binding_query(
 ///
 /// Rejects a direct child `ds:Signature` on the protocol root, and a
 /// `ds:Signature` deeper in the message content. Bindings §3.4.4.1.
-pub fn build_redirect_url(
+pub(crate) fn build_redirect_url(
     base_url: &str,
     parser_type: ParserType,
     xml: &str,

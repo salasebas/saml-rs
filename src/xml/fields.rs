@@ -86,7 +86,7 @@ pub(crate) mod logout_request {
     pub(crate) const SESSION_INDEXES: &str = "sessionIndex";
 }
 
-pub fn login_request_fields() -> Vec<ExtractorField> {
+pub(crate) fn login_request_fields() -> Vec<ExtractorField> {
     vec![
         ExtractorField::new(request::KEY, &["AuthnRequest"]).attrs(&[
             "ID",
@@ -184,7 +184,7 @@ pub(crate) fn login_error_response_fields() -> Vec<ExtractorField> {
     vec![ExtractorField::new(response::KEY, &["Response"]).attrs(&["Destination", "InResponseTo"])]
 }
 
-pub fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
+pub(crate) fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
     vec![
         ExtractorField::new(login_response::ASSERTION, &["Assertion"])
             .attrs(&["ID", "IssueInstant"])
@@ -242,7 +242,7 @@ pub fn login_response_fields(assertion: &str) -> Vec<ExtractorField> {
     ]
 }
 
-pub fn logout_request_fields() -> Vec<ExtractorField> {
+pub(crate) fn logout_request_fields() -> Vec<ExtractorField> {
     vec![
         ExtractorField::new(request::KEY, &["LogoutRequest"]).attrs(&[
             "ID",
@@ -290,7 +290,7 @@ pub(crate) fn manage_name_id_response_fields() -> Vec<ExtractorField> {
     ]
 }
 
-pub fn logout_response_fields() -> Vec<ExtractorField> {
+pub(crate) fn logout_response_fields() -> Vec<ExtractorField> {
     vec![
         ExtractorField::new(response::KEY, &["LogoutResponse"]).attrs(&[
             "ID",

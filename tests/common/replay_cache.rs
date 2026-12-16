@@ -5,13 +5,13 @@ use std::{
 
 use saml_rs::{InMemoryReplayCache, ReplayCache, ReplayKey, SamlError};
 
-pub struct RecordingReplayCache {
+pub(crate) struct RecordingReplayCache {
     pub seen: HashMap<String, SystemTime>,
     cache: InMemoryReplayCache,
 }
 
 impl RecordingReplayCache {
-    pub fn new(cache: InMemoryReplayCache) -> Self {
+    pub(crate) fn new(cache: InMemoryReplayCache) -> Self {
         Self {
             seen: HashMap::new(),
             cache,

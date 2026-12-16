@@ -3,7 +3,7 @@ use crate::error::SamlError;
 use crate::util::{camel_case, Value};
 
 #[derive(Debug, Clone)]
-pub struct ExtractorField {
+pub(crate) struct ExtractorField {
     pub key: String,
     local_path: Vec<String>,
     pub attributes: Vec<String>,
@@ -16,7 +16,7 @@ fn to_vec(items: &[&str]) -> Vec<String> {
 }
 
 impl ExtractorField {
-    pub fn new(key: &str, path: &[&str]) -> Self {
+    pub(crate) fn new(key: &str, path: &[&str]) -> Self {
         Self {
             key: key.to_string(),
             local_path: to_vec(path),
@@ -26,17 +26,17 @@ impl ExtractorField {
         }
     }
 
-    pub fn attrs(mut self, attributes: &[&str]) -> Self {
+    pub(crate) fn attrs(mut self, attributes: &[&str]) -> Self {
         self.attributes = to_vec(attributes);
         self
     }
 
-    pub fn capture_source(mut self) -> Self {
+    pub(crate) fn capture_source(mut self) -> Self {
         self.context = true;
         self
     }
 
-    pub fn source_xml(mut self, xml: &str) -> Self {
+    pub(crate) fn source_xml(mut self, xml: &str) -> Self {
         self.shortcut = Some(xml.to_string());
         self
     }
@@ -122,7 +122,7 @@ pub(crate) fn extract(xml: &str, fields: &[ExtractorField]) -> Result<Value, Sam
     extract_with_limits(xml, fields, XmlLimits::default())
 }
 
-pub fn extract_with_limits(
+pub(crate) fn extract_with_limits(
     xml: &str,
     fields: &[ExtractorField],
     limits: XmlLimits,

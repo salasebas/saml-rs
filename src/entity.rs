@@ -13,7 +13,7 @@ use crate::xml::XmlLimits;
 
 #[non_exhaustive]
 #[derive(Clone)]
-pub struct EntitySetting {
+pub(crate) struct EntitySetting {
     pub entity_id: Option<String>,
     pub request_signature_algorithm: String,
     pub data_encryption_algorithm: String,
@@ -202,12 +202,12 @@ pub(crate) fn random_20_bytes() -> [u8; 20] {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct User {
+pub(crate) struct User {
     pub name_id: String,
 }
 
 impl User {
-    pub fn new(name_id: impl Into<String>) -> Self {
+    pub(crate) fn new(name_id: impl Into<String>) -> Self {
         Self {
             name_id: name_id.into(),
         }
@@ -312,7 +312,7 @@ mod tests {
 }
 
 #[derive(Debug, Clone)]
-pub struct BindingContext {
+pub(crate) struct BindingContext {
     pub id: String,
     pub context: String,
     pub relay_state: Option<String>,

@@ -8,17 +8,20 @@ use flate2::Compression;
 
 use crate::error::{ResourceLimit, SamlError};
 
-pub const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
 
 /// Raw-DEFLATE compress `input` (no zlib/gzip header), as required by the
 /// HTTP-Redirect binding.
-pub fn deflate_raw_encode(input: &[u8]) -> Result<Vec<u8>, SamlError> {
+pub(crate) fn deflate_raw_encode(input: &[u8]) -> Result<Vec<u8>, SamlError> {
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(input).map_err(deflate_error)?;
     encoder.finish().map_err(deflate_error)
 }
 
-pub fn deflate_raw_decode(input: &[u8], max_output_len: usize) -> Result<Vec<u8>, SamlError> {
+pub(crate) fn deflate_raw_decode(
+    input: &[u8],
+    max_output_len: usize,
+) -> Result<Vec<u8>, SamlError> {
     let decoder = DeflateDecoder::new(input);
     let mut out = Vec::with_capacity(input.len().min(max_output_len));
     let read_limit = max_output_len.saturating_add(1);

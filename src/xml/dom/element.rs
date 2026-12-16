@@ -118,7 +118,7 @@ impl Node {
     }
 
     /// The value of the attribute named `name` that is in no namespace.
-    pub fn attr(&self, name: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|attribute| !attribute.qualified && attribute.name == name)
