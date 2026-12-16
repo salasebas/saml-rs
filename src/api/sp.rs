@@ -19,6 +19,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
 use super::clock::ProviderClock;
+use super::options::AuthnContextSelection;
 use super::peer::{
     ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at, selected_acs,
 };
@@ -211,8 +212,8 @@ impl ServiceProvider {
     /// Returns [`SamlError`] when relay state is invalid, the IdP metadata
     /// cannot be parsed or trusted, the requested ACS is missing or conflicts
     /// with the selected binding, a requested authentication reference is not an absolute URI,
-    /// [`StartSso::require_exact_authn_context`] is set without an exact
-    /// [`RequestedAuthnContext`](crate::RequestedAuthnContext),
+    /// [`StartSso::require_exact_authn_context`] is repeated, uses a non-exact
+    /// comparison, or is combined with [`StartSso::requested_authn_context`],
     /// `ProviderName` contains invalid XML characters or no non-whitespace
     /// character, the requested
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
@@ -262,25 +263,23 @@ impl ServiceProvider {
         if let Some(relay_state) = &options.relay_state {
             relay_state.ensure_sendable()?;
         }
-        let required_authn_context = if options.require_exact_authn_context {
-            match options.requested_authn_context.as_ref() {
-                Some(context) if context.comparison() == AuthnContextComparison::Exact => {
-                    Some(context.references().to_vec())
-                }
-                Some(_) => {
+        let requested_authn_context = match &options.authn_context {
+            AuthnContextSelection::None => None,
+            AuthnContextSelection::Requested(context) => Some(context),
+            AuthnContextSelection::RequiredExact(context) => {
+                if context.comparison() != AuthnContextComparison::Exact {
                     return Err(SamlError::Invalid(
-                        "require_exact_authn_context requires RequestedAuthnContext with exact comparison"
-                            .into(),
+                        "require_exact_authn_context requires RequestedAuthnContext with exact comparison".into(),
                     ));
                 }
-                None => {
-                    return Err(SamlError::Invalid(
-                        "require_exact_authn_context requires requested_authn_context".into(),
-                    ));
-                }
+                Some(context)
             }
-        } else {
-            None
+            AuthnContextSelection::Conflict => {
+                return Err(SamlError::Invalid(
+                    "require_exact_authn_context must be the only authentication context selection"
+                        .into(),
+                ));
+            }
         };
         let now = self.now();
         let peer_idp = idp_engine_at(idp, now)?;
@@ -303,7 +302,7 @@ impl ServiceProvider {
                 provider_name: options.provider_name.as_deref(),
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
                 attribute_consuming_service_index: options.attribute_consuming_service_index,
-                requested_authn_context: options.requested_authn_context.as_ref(),
+                requested_authn_context,
                 extensions: &options.extensions,
             },
         )?;
@@ -313,7 +312,11 @@ impl ServiceProvider {
             options.relay_state,
             idp.entity_id().clone(),
             acs,
-            required_authn_context,
+            if let AuthnContextSelection::RequiredExact(context) = options.authn_context {
+                Some(context.into_references())
+            } else {
+                None
+            },
         );
         Ok(Started { pending, outbound })
     }

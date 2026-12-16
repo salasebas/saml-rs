@@ -862,13 +862,15 @@ fn a_received_relative_reference_is_exposed_and_another_reference_answers_the_re
         .requested_authn_context()
         .ok_or("missing context")?;
     assert_eq!(requested.references()[0].uri(), "relative-context");
-    assert!(matches!(
-        sp.start_sso(
-            &idp_descriptor,
-            StartSso::post().requested_authn_context(requested.clone())
-        ),
-        Err(SamlError::Invalid(_))
-    ));
+    for options in [
+        StartSso::post().requested_authn_context(requested.clone()),
+        StartSso::post().require_exact_authn_context(requested.clone()),
+    ] {
+        assert!(matches!(
+            sp.start_sso(&idp_descriptor, options),
+            Err(SamlError::Invalid(_))
+        ));
+    }
     let response = idp.respond_sso(
         &sp_descriptor,
         &received,

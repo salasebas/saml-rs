@@ -37,7 +37,7 @@ issuer. Resolve it against your configured trusted IdPs. Keep using
 
 ## Handle exact authentication context mismatches
 
-If you opt in with `StartSso::require_exact_authn_context`, match
+If you [require an exact authentication context](sso-results-and-identities.md#require-an-exact-authentication-context), match
 `SamlError::AuthnContextMismatch { expected, actual, .. }` from
 `ServiceProvider::finish_sso` or
 `ServiceProvider::finish_sso_with_outstanding_logout`. `expected` holds the

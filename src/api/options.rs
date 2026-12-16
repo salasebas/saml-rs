@@ -4,6 +4,14 @@ use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, Requeste
 
 pub use crate::model::{ForceAuthn, IsPassive};
 
+#[derive(Debug, Clone)]
+pub(super) enum AuthnContextSelection {
+    None,
+    Requested(RequestedAuthnContext),
+    RequiredExact(RequestedAuthnContext),
+    Conflict,
+}
+
 /// Options for starting SP-initiated Web SSO.
 ///
 /// A request for a transient identifier omits `AllowCreate`.
@@ -18,8 +26,7 @@ pub struct StartSso {
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
     pub(super) sp_name_qualifier: Option<EntityId>,
-    pub(super) requested_authn_context: Option<RequestedAuthnContext>,
-    pub(super) require_exact_authn_context: bool,
+    pub(super) authn_context: AuthnContextSelection,
     pub(super) extensions: Vec<ExtensionElement>,
     pub(super) transport: PeerEndpointTransport,
 }
@@ -57,8 +64,7 @@ impl StartSso {
             passive: None,
             provider_name: None,
             sp_name_qualifier: None,
-            requested_authn_context: None,
-            require_exact_authn_context: false,
+            authn_context: AuthnContextSelection::None,
             extensions: Vec::new(),
             transport: PeerEndpointTransport::default(),
         }
@@ -145,33 +151,46 @@ impl StartSso {
         self
     }
 
-    /// Request authentication contexts in preference order. Omitted by default.
+    /// Set the contexts to request in preference order without local enforcement.
     ///
-    /// By default, [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso)
-    /// exposes the received authentication statements without checking them
-    /// against this request. Call [`Self::require_exact_authn_context`] to
-    /// require an exact match when finishing SSO.
+    /// Even an exact comparison only asks the identity provider to match.
+    /// To check the response locally, use [`Self::require_exact_authn_context`]
+    /// instead. [`crate::ServiceProvider::start_sso`] rejects both options together.
     pub fn requested_authn_context(mut self, context: RequestedAuthnContext) -> Self {
-        self.requested_authn_context = Some(context);
+        self.authn_context = match self.authn_context {
+            AuthnContextSelection::None | AuthnContextSelection::Requested(_) => {
+                AuthnContextSelection::Requested(context)
+            }
+            AuthnContextSelection::RequiredExact(_) | AuthnContextSelection::Conflict => {
+                AuthnContextSelection::Conflict
+            }
+        };
         self
     }
 
-    /// Require [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso)
-    /// to reject the response unless a validated authentication statement in
-    /// the consumed assertion matches one of the requested contexts exactly.
+    /// Request these contexts from the identity provider and require an exact match locally.
     ///
-    /// This opt-in requires [`Self::requested_authn_context`] with
-    /// [`AuthnContextComparison::Exact`](crate::AuthnContextComparison::Exact);
-    /// otherwise [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
-    /// returns [`SamlError::Invalid`](crate::SamlError::Invalid). The required
-    /// references are stored in
+    /// [`crate::ServiceProvider::finish_sso`] rejects the response unless a validated
+    /// authentication statement in the consumed assertion matches one of
+    /// the requested contexts exactly.
+    ///
+    /// [`crate::ServiceProvider::start_sso`] returns [`crate::SamlError::Invalid`]
+    /// unless the comparison is [`crate::AuthnContextComparison::Exact`]. It also
+    /// rejects repeated requirements and calls to [`Self::requested_authn_context`]
+    /// in either order.
+    /// The required references are stored in
     /// [`PendingAuthnRequest`](crate::PendingAuthnRequest) and preserved in its
     /// snapshot. Older releases ignore those snapshot fields when reading JSON,
     /// so upgrade every instance that can finish a login before enabling this
     /// option and drain or invalidate pending step-up logins before rolling
     /// back.
-    pub fn require_exact_authn_context(mut self) -> Self {
-        self.require_exact_authn_context = true;
+    pub fn require_exact_authn_context(mut self, context: RequestedAuthnContext) -> Self {
+        self.authn_context = match self.authn_context {
+            AuthnContextSelection::None => AuthnContextSelection::RequiredExact(context),
+            AuthnContextSelection::Requested(_)
+            | AuthnContextSelection::RequiredExact(_)
+            | AuthnContextSelection::Conflict => AuthnContextSelection::Conflict,
+        };
         self
     }
 

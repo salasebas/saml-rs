@@ -412,6 +412,67 @@ fn run() -> Result<(), SamlError> {
 }
 ```
 
+## Require an exact authentication context
+
+If you used the zero-argument `StartSso::require_exact_authn_context()`
+on a development revision, pass the same `RequestedAuthnContext` directly
+to that method. Remove the separate `requested_authn_context` call.
+Keep the binding and the reference order.
+
+Before, either order enabled the check.
+
+```rust,ignore
+use saml_rs::{RequestedAuthnContext, StartSso};
+
+fn options(class: RequestedAuthnContext, declaration: RequestedAuthnContext) -> (StartSso, StartSso) {
+	let redirect = StartSso::redirect()
+		.requested_authn_context(class)
+		.require_exact_authn_context();
+	let post = StartSso::post()
+		.require_exact_authn_context()
+		.requested_authn_context(declaration);
+	(redirect, post)
+}
+```
+
+After, each call requests the context and requires a match in the consumed
+assertion. You can move an existing context into the call without copying
+its references or checking its comparison yourself.
+
+```rust
+use saml_rs::{RequestedAuthnContext, StartSso};
+
+fn options(class: RequestedAuthnContext, declaration: RequestedAuthnContext) -> (StartSso, StartSso) {
+	let redirect = StartSso::redirect().require_exact_authn_context(class);
+	let post = StartSso::post().require_exact_authn_context(declaration);
+	(redirect, post)
+}
+```
+
+For a new requirement, build the context with `AuthnContextComparison::Exact`.
+
+```rust
+use saml_rs::{AuthnContextComparison, AuthnContextReference, RequestedAuthnContext, SamlError, StartSso};
+
+fn options() -> Result<StartSso, SamlError> {
+	let context = RequestedAuthnContext::try_new(
+		AuthnContextComparison::Exact,
+		[AuthnContextReference::class("urn:example:mfa")?],
+	)?;
+	Ok(StartSso::simple_sign().require_exact_authn_context(context))
+}
+```
+
+`start_sso` still returns `SamlError::Invalid` for a non-exact requirement.
+It now returns the same error if you repeat the requirement or combine
+the two methods in either order, even with identical contexts. Further
+calls cannot clear a conflict. Choose the context before you set it.
+
+To ask the identity provider for an exact match without enforcing it locally,
+keep `requested_authn_context(context)` alone. Pending snapshots keep their
+format. See [Handle exact authentication context mismatches](errors.md#handle-exact-authentication-context-mismatches)
+for response errors and rollback precautions.
+
 ## Send exactly one authentication context per statement
 
 **Affects:** service providers whose identity provider omits the SAML

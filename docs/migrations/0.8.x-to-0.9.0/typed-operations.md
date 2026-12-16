@@ -8,6 +8,9 @@ manage name identifiers over SOAP, or build the Identity Provider Discovery
 cookie. Apply the sections that match your integration. Enhanced Client/Proxy
 login is removed, as [Remove Enhanced Client/Proxy SSO](ecp-removal.md) says.
 
+If you used `StartSso::require_exact_authn_context()`,
+[pass the requested context directly](sso-results-and-identities.md#require-an-exact-authentication-context).
+
 ## Rename the shared option setters
 
 **Affects:** callers of the setters in the table below.

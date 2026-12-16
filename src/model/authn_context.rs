@@ -197,6 +197,10 @@ impl RequestedAuthnContext {
         &self.references
     }
 
+    pub(crate) fn into_references(self) -> Vec<AuthnContextReference> {
+        self.references
+    }
+
     pub(crate) fn ensure_met_by(
         &self,
         achieved: &AuthnContextReference,

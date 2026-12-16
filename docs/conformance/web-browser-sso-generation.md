@@ -149,7 +149,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Write `RequestedAuthnContext` with an explicit `Comparison`, after `NameIDPolicy`, with the references in the order given | Optional | Core §3.3.2.2.1, §3.4.1, E45 | `StartSso::requested_authn_context` |
+| Write `RequestedAuthnContext` with an explicit `Comparison`, after `NameIDPolicy`, with the references in the order given | Optional | Core §3.3.2.2.1, §3.4.1, E45 | `StartSso::requested_authn_context` or `StartSso::require_exact_authn_context` |
 | When writing `RequestedAuthnContext`, include one or more references, either all class references or all declaration references | Mandatory | Core §1.1, §3.3.2.2.1, E45, `RequestedAuthnContextType` | Always |
 | Reject a requested authentication context reference that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 
