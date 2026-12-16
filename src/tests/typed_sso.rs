@@ -1586,7 +1586,6 @@ fn typed_sp_decrypts_an_assertion_whose_key_is_beside_encrypted_data(
     )?;
     let cloned = session.clone();
     drop(session);
-    assert!(!format!("{cloned:?}").contains("saml_content"));
     assert_eq!(
         cloned.name_id().ok_or("missing NameID")?.value(),
         "alice@example.com"

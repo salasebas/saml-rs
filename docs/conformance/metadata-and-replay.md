@@ -520,9 +520,9 @@ store that can return it again, such as a client-side session, needs one.
 ## Application duties
 
 saml-rs keeps no assertion of its own, and the `ReplayCache` stores only
-identifiers. The returned `SsoSession` holds the response XML, so an
-application that keeps the session keeps its assertions and owns the
-`OneTimeUse` duties.
+identifiers. The returned `SsoSession` holds typed values from the consumed
+assertion. The library discards the full response XML before returning the
+session. The application's `OneTimeUse` duties still apply to those values.
 
 | Duty | Level | Section |
 | --- | --- | --- |

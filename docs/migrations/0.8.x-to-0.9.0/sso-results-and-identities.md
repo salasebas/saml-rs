@@ -246,9 +246,11 @@ send an embedded signature that satisfies the profile.
 
 ## Update SSO session debug snapshots
 
+**Affects:** tests that compare the full `Debug` output of an `SsoSession`.
+
 `SsoSession` and its clones no longer retain the full response XML or the
-extraction tree. You can keep the same SSO calls and accessors. If a test
-compares the full `Debug` output, update its snapshot to omit `raw_flow`.
+extraction tree. Keep the same SSO calls and accessors. Update the snapshot
+to omit `raw_flow`.
 The output still includes personal data.
 
 For a test that checks the response ID, compare the ID directly.

@@ -7,14 +7,13 @@ use saml_rs::entity::EntitySetting;
 use saml_rs::flow::FlowResult;
 use saml_rs::idp;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
-use saml_rs::model::ContentFault;
-#[cfg(crypto)]
-use saml_rs::model::ParsedSsoSession;
+use saml_rs::model::{ContentFault, ParsedSsoSession};
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::util::Value;
 use saml_rs::XmlLimits;
+#[cfg(crypto)]
 use saml_rs::{entity::User, idp::LoginResponseOptions};
 use saml_rs::{
     AuthnRequest, EndpointUrl, EntityId, FormField, Inbound, LogoutRequest, LogoutResponse,
