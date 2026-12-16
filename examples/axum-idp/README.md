@@ -8,6 +8,8 @@ creates the request and verifies the response independently.
 Run this unpublished example only on your own machine. Anyone with the
 repository has the signing keys. The account buttons perform no authentication.
 
+To use Python, [test the IdP with PySAML2](pysaml2.md).
+
 ## Install the Ruby dependencies
 
 Use the repository's Rust toolchain and Ruby with RubyGems. The walkthrough
