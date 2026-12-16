@@ -678,3 +678,25 @@ fn xml_encryption_policy_defaults_to_plaintext_assertions() {
         AssertionEncryptionPolicy::PlaintextAssertions
     );
 }
+
+#[test]
+fn local_keys_keep_their_place_in_decryption_order_only() {
+    use saml_rs::{CertificatePem, PrivateKeyPem, X509Credential};
+
+    let pair = |name| X509Credential::new(CertificatePem::new(name), PrivateKeyPem::new(name));
+    let credentials = Credentials::default()
+        .with_local_decryption_credential(pair("old"))
+        .with_decryption_credentials([pair("current"), pair("next")]);
+
+    assert_eq!(
+        credentials.decryption_credentials(),
+        [pair("old"), pair("current"), pair("next")]
+    );
+    assert_eq!(
+        credentials
+            .encryption_certificates()
+            .cloned()
+            .collect::<Vec<_>>(),
+        [CertificatePem::new("current"), CertificatePem::new("next")]
+    );
+}

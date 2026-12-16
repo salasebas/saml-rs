@@ -435,3 +435,56 @@ fn identity_provider_encrypts_for_the_first_role_that_publishes_the_receiving_ac
     }
     Ok(())
 }
+
+#[test]
+fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use super::encrypted_assertion_elements::next_decryption_key;
+    use saml_rs::metadata::IdpMetadata;
+
+    let encryption = XmlEncryptionPolicy {
+        assertions: AssertionEncryptionPolicy::EncryptAssertions,
+        ..Default::default()
+    };
+    let previous = sp_with_credentials(
+        encryption,
+        sp_validation(),
+        signing_credentials().with_decryption_credential(next_decryption_key()),
+    )?;
+    let overlap = credentials().with_local_decryption_credential(next_decryption_key());
+    let current = sp_with_credentials(encryption, sp_validation(), overlap.clone())?;
+    let refreshed_peer = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::post(IDP_SSO_POST)?,
+        )
+        .credentials(overlap)
+        .xml(xml(encryption))
+        .build()?,
+    );
+    let cached_peer = idp(encryption)?;
+    let (cached, cached_idp) = descriptors(&previous, &cached_peer)?;
+    let (fresh, fresh_idp) = descriptors(&current, &refreshed_peer)?;
+    for published in [
+        SpMetadata::from_xml(current.metadata_xml())?
+            .as_metadata()
+            .x509_certificates(CertUse::Encryption),
+        IdpMetadata::from_xml(refreshed_peer.metadata_xml())?
+            .as_metadata()
+            .x509_certificates(CertUse::Encryption),
+    ] {
+        assert_eq!(published, [normalize_cert_string(CERT)]);
+    }
+
+    let retired = sp(encryption)?;
+    for receiver in [&current, &retired] {
+        let response = exchange_between(receiver, &fresh, &refreshed_peer, &fresh_idp)?;
+        assert!(response.xml.contains("EncryptedAssertion"));
+        assert_eq!(response.session?.name_id(), Some(&alice()));
+    }
+    let response = exchange_between(&current, &cached, &cached_peer, &cached_idp)?;
+    assert_eq!(response.session?.name_id(), Some(&alice()));
+    let rejected = exchange_between(&retired, &cached, &cached_peer, &cached_idp)?;
+    assert!(matches!(rejected.session, Err(SamlError::Crypto { .. })));
+    Ok(())
+}

@@ -144,6 +144,7 @@ pub struct Credentials {
     additional_signing_certificates: Vec<CertificatePem>,
     hmac_secret: Option<HmacSecret>,
     decryption: Vec<X509Credential>,
+    published_decryption_indices: Vec<usize>,
 }
 
 impl Credentials {
@@ -182,11 +183,27 @@ impl Credentials {
     /// decrypts. When none decrypts, the error comes from the first key.
     /// Metadata publishes each certificate in its own encryption
     /// `KeyDescriptor`, in the same order, so a peer may encrypt for any of
-    /// them. To roll over the encryption key, append the next credential and
-    /// wait until every peer has refreshed this entity's metadata. Then list
-    /// the next credential first, and drop the old one once every peer has
-    /// refreshed again.
+    /// them. To stop advertising an old key during rollover, add it with
+    /// [`Self::with_local_decryption_credential`] instead.
     pub fn with_decryption_credential(mut self, credential: X509Credential) -> Self {
+        self.published_decryption_indices
+            .push(self.decryption.len());
+        self.decryption.push(credential);
+        self
+    }
+
+    /// Append a decryption credential without publishing its certificate
+    /// for encryption in SP or IdP metadata.
+    ///
+    /// During rollover, configure the new pair with
+    /// [`Self::with_decryption_credential`] and the old pair here. Peers
+    /// with cached metadata can still send messages encrypted for the old
+    /// key. Once all peers have refreshed and messages in flight have
+    /// expired, rebuild the provider without the old pair.
+    ///
+    /// Local keys participate in the same attempt order and count toward
+    /// [`crate::XmlEncryptionPolicy::max_decryption_work`].
+    pub fn with_local_decryption_credential(mut self, credential: X509Credential) -> Self {
         self.decryption.push(credential);
         self
     }
@@ -194,11 +211,12 @@ impl Credentials {
     /// Append decryption credentials, in iteration order, as
     /// [`Self::with_decryption_credential`] appends one.
     pub fn with_decryption_credentials(
-        mut self,
+        self,
         credentials: impl IntoIterator<Item = X509Credential>,
     ) -> Self {
-        self.decryption.extend(credentials);
-        self
+        credentials
+            .into_iter()
+            .fold(self, Self::with_decryption_credential)
     }
 
     /// The signing key, its certificate, and its passphrase.
@@ -216,9 +234,16 @@ impl Credentials {
         self.hmac_secret.as_ref()
     }
 
-    /// The decryption credentials, in decryption and publication order.
+    /// All decryption credentials, including local ones, in attempt order.
     pub fn decryption_credentials(&self) -> &[X509Credential] {
         &self.decryption
+    }
+
+    /// The certificates published for encryption, in metadata order.
+    pub fn encryption_certificates(&self) -> impl Iterator<Item = &CertificatePem> {
+        self.published_decryption_indices
+            .iter()
+            .map(|&index| self.decryption[index].certificate())
     }
 }
 
