@@ -34,6 +34,8 @@ impl<'a> ServiceProviderPeer<'a> {
     /// in either direction. The cache must implement [`ReplayCache::check_and_store_live`]
     /// to reject a write after the request window closes. For custom skew or replay retention, use
     /// [`IdentityProvider::receive_sso`] with a [`SamlValidationContext`].
+    /// If multiple login URLs share the binding, use that method with
+    /// [`SamlValidationContext::with_recipient_endpoint`] to select the receiving URL.
     pub fn receive_login(self, max_age: Duration) -> ReceiveLogin<'a> {
         ReceiveLogin {
             peer: self,

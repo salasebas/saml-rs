@@ -4,9 +4,9 @@ use crate::artifact::{Artifact, ArtifactResolution, ArtifactResolveSigning};
 use crate::model::{ReplayCache, ReplayPolicy, SamlValidationContext};
 use crate::soap::SoapChannel;
 
-use super::{LoginProvider, SamlError};
+use super::{IdentityProviderPeer, SamlError};
 
-impl<'a> LoginProvider<'a> {
+impl<'a> IdentityProviderPeer<'a> {
     /// Prepare to resolve an artifact with the selected identity provider.
     ///
     /// Choose a `replay_retention` longer than the IdP keeps the artifact.
@@ -19,7 +19,7 @@ impl<'a> LoginProvider<'a> {
         replay_retention: Duration,
     ) -> ResolveArtifact<'a> {
         ResolveArtifact {
-            provider: self,
+            peer: self,
             artifact,
             replay_retention,
         }
@@ -33,7 +33,7 @@ impl<'a> LoginProvider<'a> {
 #[derive(Debug)]
 #[must_use = "call soap or signed_soap to prepare the artifact resolution request"]
 pub struct ResolveArtifact<'a> {
-    provider: LoginProvider<'a>,
+    peer: IdentityProviderPeer<'a>,
     artifact: &'a Artifact,
     replay_retention: Duration,
 }
@@ -77,11 +77,11 @@ impl ResolveArtifact<'_> {
         cache: &mut dyn ReplayCache,
         signing: ArtifactResolveSigning,
     ) -> Result<ArtifactResolution, SamlError> {
-        let now = self.provider.sp.now();
+        let now = self.peer.sp.now();
         let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(cache))
             .with_replay_retention(self.replay_retention);
-        self.provider.sp.prepare_artifact_resolution(
-            self.provider.idp,
+        self.peer.sp.prepare_artifact_resolution(
+            self.peer.idp,
             self.artifact,
             channel,
             validation,

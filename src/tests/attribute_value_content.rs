@@ -65,7 +65,7 @@ fn pseudonym(value: &str) -> NameId {
 }
 
 #[test]
-fn single_text_requires_one_text_value_for_the_requested_name_and_format(
+fn text_lookups_enforce_cardinality_for_the_requested_name_and_format(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let session = accept_peer_attribute_statement(&statement(
         r#"<saml:Attribute Name="mail" NameFormat="urn:example:other">
@@ -88,6 +88,13 @@ fn single_text_requires_one_text_value_for_the_requested_name_and_format(
         None
     );
     assert_eq!(text("empty")?, Some(""));
+    let texts = |name| attributes.text_values(name, &AttributeNameFormat::Unspecified);
+    assert_eq!(texts("mail")?, Some(vec!["alice@example.org"]));
+    assert_eq!(texts("missing")?, None);
+    assert_eq!(texts("no-values")?, Some(vec![]));
+    assert_eq!(texts("empty")?, Some(vec![""]));
+    assert_eq!(texts("role")?, Some(vec!["staff", "admin"]));
+    assert!(matches!(texts("nil"), Err(SamlError::Invalid(message)) if message.contains("nil")));
     for name in ["no-values", "nil", "id", "xml", "role"] {
         let result = text(name);
         assert!(
@@ -99,12 +106,16 @@ fn single_text_requires_one_text_value_for_the_requested_name_and_format(
 }
 
 #[test]
-fn single_text_rejects_duplicate_attributes_in_a_local_collection() {
+fn text_lookups_reject_duplicate_attributes_in_a_local_collection() {
     let attributes = Attributes::new([
         Attribute::new("mail", [AttributeValue::new("alice@example.org")]),
         Attribute::new("mail", [AttributeValue::new("bob@example.org")])
             .with_name_format(AttributeNameFormat::Unspecified),
     ]);
+    assert!(matches!(
+        attributes.text_values("mail", &AttributeNameFormat::Unspecified),
+        Err(SamlError::Invalid(message)) if message.contains("mail")
+    ));
     let result = attributes.single_text("mail", &AttributeNameFormat::Unspecified);
     assert!(
         matches!(result, Err(SamlError::Invalid(ref message)) if message.contains("mail")),

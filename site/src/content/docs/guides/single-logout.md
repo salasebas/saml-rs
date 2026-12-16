@@ -5,7 +5,7 @@ description: "End a session that a typed SSO flow already created. You have an `
 
 End a session that a typed SSO flow already created. You have an `SsoSession` and a peer that advertises a `SingleLogoutService`.
 
-Select the peer with `sp.provider(&idp)` or `idp.service_provider(&sp)`. Both roles can call `logout`, `receive_logout`, `respond_logout`, and `finish_logout`. Your application owns the session store and coordinates logout across peers.
+Select the peer with `sp.identity_provider(&idp)` or `idp.service_provider(&sp)`. Both roles can call `logout`, `receive_logout`, `respond_logout`, and `finish_logout`. Your application owns the session store and coordinates logout across peers.
 
 ## Separate browser routes
 
@@ -44,7 +44,7 @@ For HTTP-POST, configure `SpConfigBuilder::slo_endpoint` with `SloEndpoint::post
 #     response_fields: Vec<FormField>,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<(), Box<dyn std::error::Error>> {
-let provider = sp.provider(&idp);
+let provider = sp.identity_provider(&idp);
 let logout = provider.logout(&session).post()?;
 store_with_session(logout.pending.snapshot());
 
@@ -113,7 +113,7 @@ candidate's accepted sign-in to `matches_sp_session`.
 #     stored_logout_subject: LogoutSubject,
 #     session_key: &str,
 # ) -> Result<(), SamlError> {
-let received = sp.provider(&idp).receive_logout(validation).post(request_fields)?;
+let received = sp.identity_provider(&idp).receive_logout(validation).post(request_fields)?;
 if received.matches_sp_session(&stored_assertion_issuer, &stored_logout_subject) {
     invalidate_session(session_key)?;
 }
@@ -133,10 +133,12 @@ encrypts with AES-GCM, set `XmlEncryptionPolicy::cbc_decryption` to
 
 Use `OutstandingLogout` during SSO to check an assertion that arrives after a
 logout request. Build the record from the issuer, full `NameID`, session
-indexes, and `NotOnOrAfter` of the same authenticated request. Pass all records
-for the IdP in one slice to `finish_sso_with_outstanding_logout` or
-`accept_unsolicited_sso_with_outstanding_logout`. Any unexpired match rejects
-the sign-in. With a replay cache, the SP records the assertion ID even then.
+indexes, and `NotOnOrAfter` of the same authenticated request. After
+`finish_login(&pending)` or `accept_unsolicited_login()`, call
+`.outstanding_logouts(&records)` with all records for the IdP. An unexpired
+match rejects the sign-in and records the assertion ID in the replay cache.
+For a custom validation context, use `finish_sso_with_outstanding_logout`
+or `accept_unsolicited_sso_with_outstanding_logout`.
 
 ## Identity provider
 

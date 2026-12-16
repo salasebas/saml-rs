@@ -25,7 +25,7 @@ fn the_sp_refuses_a_signed_newer_minor_logout_request_over_soap(
         return Err("the signed version mismatch must carry a refusal".into());
     };
     let response = sp
-        .provider(&idp_descriptor)
+        .identity_provider(&idp_descriptor)
         .respond_logout_refusal(&refusal)
         .soap()?;
     let xml = soap_body_xml(response.soap_response()?.envelope())?;
@@ -82,7 +82,7 @@ fn a_browser_refusal_uses_the_receive_channel_and_keeps_relay_state(
     let response = app.respond_logout_refusal(&refusal).post()?;
     assert_eq!(response.relay_state(), Some(&relay_state));
     let result = sp
-        .provider(&idp_descriptor)
+        .identity_provider(&idp_descriptor)
         .finish_logout(&started.pending, validation())
         .post(post_fields(&response)?);
     let Err(SamlError::StatusNotSuccess { status, .. }) = result else {

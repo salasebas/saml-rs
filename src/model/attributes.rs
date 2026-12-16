@@ -302,8 +302,7 @@ fn is_blank(value: &str) -> bool {
 ///
 /// let format = saml_rs::AttributeNameFormat::Unspecified;
 /// assert_eq!(attributes.single_text("mail", &format)?, Some("alice@example.com"));
-/// let groups = attributes.get_by_name_and_format("groups", &format).ok_or("missing groups")?;
-/// assert_eq!(groups.text_values()?, ["staff", "admins"]);
+/// assert_eq!(attributes.text_values("groups", &format)?, Some(vec!["staff", "admins"]));
 ///
 /// let mut names = Vec::new();
 /// for attribute in &attributes {
@@ -393,12 +392,47 @@ impl Attributes {
         })
     }
 
+    fn unique(
+        &self,
+        name: &str,
+        name_format: &AttributeNameFormat,
+    ) -> Result<Option<&Attribute>, SamlError> {
+        let mut matching = self.matching(name, name_format);
+        let first = matching.next();
+        if matching.next().is_some() {
+            return Err(SamlError::Invalid(format!(
+                "multiple attributes match `{name}` with NameFormat `{}`",
+                name_format.as_uri()
+            )));
+        }
+        Ok(first)
+    }
+
+    /// Read all text values by `Name` and `NameFormat`, in order.
+    ///
+    /// Matches the pair as [`Self::get_by_name_and_format`] does. Returns
+    /// `None` for an absent attribute and `Some(vec![])` for one without values.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if multiple attributes match or if
+    /// [`Attribute::text_values`] encounters a non-text value.
+    pub fn text_values(
+        &self,
+        name: &str,
+        name_format: &AttributeNameFormat,
+    ) -> Result<Option<Vec<&str>>, SamlError> {
+        self.unique(name, name_format)?
+            .map(Attribute::text_values)
+            .transpose()
+    }
+
     /// Read a single text value by `Name` and `NameFormat`.
     ///
     /// Matches the pair as [`Self::get_by_name_and_format`] does. Returns
     /// `Ok(None)` when the attribute is absent and `Ok(Some(""))` for an empty
     /// string. For an attribute that can have several values, use
-    /// [`Attribute::text_values`] on the matching attribute.
+    /// [`Self::text_values`].
     ///
     /// # Errors
     ///
@@ -409,16 +443,9 @@ impl Attributes {
         name: &str,
         name_format: &AttributeNameFormat,
     ) -> Result<Option<&str>, SamlError> {
-        let mut matching = self.matching(name, name_format);
-        let Some(attribute) = matching.next() else {
+        let Some(attribute) = self.unique(name, name_format)? else {
             return Ok(None);
         };
-        if matching.next().is_some() {
-            return Err(SamlError::Invalid(format!(
-                "multiple attributes match `{name}` with NameFormat `{}`",
-                name_format.as_uri()
-            )));
-        }
         let [AttributeValue::Text(text)] = attribute.values() else {
             return Err(SamlError::Invalid(format!(
                 "attribute `{name}` must have exactly one text value"

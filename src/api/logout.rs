@@ -6,9 +6,9 @@ use crate::model::{
 };
 use crate::soap::SoapChannel;
 
-use super::{LoginProvider, RespondSlo, SamlError, ServiceProviderPeer, StartSlo};
+use super::{IdentityProviderPeer, RespondSlo, SamlError, ServiceProviderPeer, StartSlo};
 
-impl<'a> LoginProvider<'a> {
+impl<'a> IdentityProviderPeer<'a> {
     /// Start Single Logout for a session issued by this IdP.
     ///
     /// Use [`ServiceProvider::start_slo`](crate::ServiceProvider::start_slo) for a
@@ -127,7 +127,7 @@ impl<'a> ServiceProviderPeer<'a> {
 
 #[derive(Debug)]
 enum Initiator<'a> {
-    Sp(LoginProvider<'a>, &'a SsoSession),
+    Sp(IdentityProviderPeer<'a>, &'a SsoSession),
     Idp(ServiceProviderPeer<'a>, &'a LogoutSubject),
 }
 
@@ -208,7 +208,7 @@ impl Logout<'_> {
     fn start(mut self, binding: LogoutBinding) -> Result<Started<LogoutRequest>, SamlError> {
         self.options.binding = binding;
         match self.initiator {
-            Initiator::Sp(LoginProvider { sp, idp }, session) => {
+            Initiator::Sp(IdentityProviderPeer { sp, idp }, session) => {
                 super::peer::ensure_entity_id(idp.entity_id(), session.issuer())?;
                 let subject = session.logout_subject().ok_or_else(|| {
                     SamlError::Invalid("the session has no usable NameID for logout".into())
@@ -224,7 +224,7 @@ impl Logout<'_> {
 
 #[derive(Debug)]
 enum LogoutPeer<'a> {
-    Idp(LoginProvider<'a>),
+    Idp(IdentityProviderPeer<'a>),
     Sp(ServiceProviderPeer<'a>),
 }
 
@@ -288,7 +288,7 @@ impl ReceiveLogout<'_, '_> {
 
     fn receive(self, input: Inbound<LogoutRequest>) -> Result<Received<LogoutRequest>, SamlError> {
         match self.peer {
-            LogoutPeer::Idp(LoginProvider { sp, idp }) => {
+            LogoutPeer::Idp(IdentityProviderPeer { sp, idp }) => {
                 sp.receive_slo(idp, input, self.validation)
             }
             LogoutPeer::Sp(ServiceProviderPeer { idp, sp }) => {
@@ -300,13 +300,17 @@ impl ReceiveLogout<'_, '_> {
 
 #[derive(Debug)]
 enum Reply<'a> {
-    ToIdp(LoginProvider<'a>, &'a Received<LogoutRequest>, &'a Status),
+    ToIdp(
+        IdentityProviderPeer<'a>,
+        &'a Received<LogoutRequest>,
+        &'a Status,
+    ),
     ToSp(
         ServiceProviderPeer<'a>,
         &'a Received<LogoutRequest>,
         &'a Status,
     ),
-    RefusalToIdp(LoginProvider<'a>, &'a RefusedLogoutRequest),
+    RefusalToIdp(IdentityProviderPeer<'a>, &'a RefusedLogoutRequest),
     RefusalToSp(ServiceProviderPeer<'a>, &'a RefusedLogoutRequest),
 }
 
@@ -374,13 +378,13 @@ impl RespondLogout<'_> {
     fn respond(mut self, binding: LogoutBinding) -> Result<Outbound<LogoutResponse>, SamlError> {
         self.options.binding = binding;
         match self.reply {
-            Reply::ToIdp(LoginProvider { sp, idp }, request, status) => {
+            Reply::ToIdp(IdentityProviderPeer { sp, idp }, request, status) => {
                 sp.respond_slo(idp, request, status, self.options)
             }
             Reply::ToSp(ServiceProviderPeer { idp, sp }, request, status) => {
                 idp.respond_slo(sp, request, status, self.options)
             }
-            Reply::RefusalToIdp(LoginProvider { sp, idp }, refusal) => {
+            Reply::RefusalToIdp(IdentityProviderPeer { sp, idp }, refusal) => {
                 sp.respond_slo_refusal(idp, refusal, self.options)
             }
             Reply::RefusalToSp(ServiceProviderPeer { idp, sp }, refusal) => {
@@ -449,7 +453,7 @@ impl FinishLogout<'_, '_> {
 
     fn finish(self, input: Inbound<LogoutResponse>) -> Result<LogoutCompleted, SamlError> {
         match self.peer {
-            LogoutPeer::Idp(LoginProvider { sp, idp }) => {
+            LogoutPeer::Idp(IdentityProviderPeer { sp, idp }) => {
                 sp.finish_slo(idp, self.pending, input, self.validation)
             }
             LogoutPeer::Sp(ServiceProviderPeer { idp, sp }) => {

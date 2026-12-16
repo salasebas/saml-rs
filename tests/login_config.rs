@@ -14,6 +14,15 @@ fn service_provider_requires_an_assertion_consumer() {
     ));
 }
 
+#[cfg(not(crypto))]
+#[test]
+fn service_provider_requires_crypto_for_its_default_response_policy() {
+    assert!(matches!(
+        ServiceProvider::builder(SP).acs("https://sp.example.com/acs").build(),
+        Err(SamlError::Unsupported(message)) if message.contains("crypto provider")
+    ));
+}
+
 #[test]
 fn identity_provider_requires_a_single_sign_on_endpoint() {
     assert!(matches!(

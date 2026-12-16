@@ -4,18 +4,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AcsEndpoint, CertificatePem, Credentials, EntityId, IdentityProvider, IdpConfig,
         IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem,
         ReplayPolicy, SamlValidationContext, ServiceProvider, SloEndpoint, SpConfig, SpDescriptor,
-        SsoAssertion, SsoEndpoint, Status, X509Credential,
+        SsoAssertion, SsoEndpoint, Status,
     };
     use std::time::SystemTime;
 
     let privkey = include_str!("../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
     let cert = include_str!("../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
-    let credentials = || {
-        Credentials::default().with_signing_credential(X509Credential::new(
-            CertificatePem::new(cert),
-            PrivateKeyPem::new(privkey),
-        ))
-    };
+    let credentials =
+        || Credentials::signing(CertificatePem::new(cert), PrivateKeyPem::new(privkey));
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let validation = || SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache);
 
@@ -48,9 +44,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MetadataTrustPolicy::Unverified,
     )?;
 
-    let login_provider = sp.provider(&idp_descriptor);
+    let identity_provider = sp.identity_provider(&idp_descriptor);
     let service_provider = idp.service_provider(&sp_descriptor);
-    let sso = login_provider.login().post()?;
+    let sso = identity_provider.login().post()?;
     let request = idp.receive_sso(
         &sp_descriptor,
         Inbound::post(sso.outbound.post_form()?.fields().to_vec()),
@@ -61,11 +57,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SystemTime::now(),
     );
     let response = service_provider.respond_login(&request, assertion).post()?;
-    let session = login_provider
+    let session = identity_provider
         .finish_login(&sso.pending)
         .post(response.post_form()?.fields().to_vec(), &mut replay_cache)?;
 
-    let logout = login_provider.logout(&session).post()?;
+    let logout = identity_provider.logout(&session).post()?;
     println!(
         "SP  -> LogoutRequest id = {}",
         logout.pending.request_id().as_str()
@@ -77,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let logout_response = service_provider
         .respond_logout(&logout_request, &Status::success())
         .post()?;
-    let completed = login_provider
+    let completed = identity_provider
         .finish_logout(&logout.pending, validation())
         .post(logout_response.post_form()?.fields().to_vec())?;
     println!(

@@ -4,7 +4,7 @@ use crate::model::NameId;
 use crate::name_id_management::{ManageNameIdRequest, NameIdChange, StartedNameIdManagement};
 use crate::soap::SoapChannel;
 
-use super::{LoginProvider, SamlError, ServiceProviderPeer, StartNameIdManagement};
+use super::{IdentityProviderPeer, SamlError, ServiceProviderPeer, StartNameIdManagement};
 
 /// A change to an established identifier, ready to send to the selected peer.
 ///
@@ -20,7 +20,7 @@ use super::{LoginProvider, SamlError, ServiceProviderPeer, StartNameIdManagement
 ///
 /// # fn register(sp: &ServiceProvider, idp: &IdpDescriptor, current: &NameId)
 /// #     -> Result<(), saml_rs::SamlError> {
-/// let started = sp.provider(idp)
+/// let started = sp.identity_provider(idp)
 ///     .change_sp_provided_id(current, "alias-42")
 ///     .redirect_with(StartNameIdManagement::new().require_https())?;
 /// let pending = started.pending.snapshot();
@@ -31,9 +31,9 @@ use super::{LoginProvider, SamlError, ServiceProviderPeer, StartNameIdManagement
 /// Both roles can use HTTP-Redirect. Only an identity provider can use SOAP.
 ///
 /// ```compile_fail,E0599
-/// use saml_rs::{IdentifierEncryptionPolicy, LoginProvider, NameId, SoapChannel};
+/// use saml_rs::{IdentifierEncryptionPolicy, IdentityProviderPeer, NameId, SoapChannel};
 ///
-/// fn send(peer: LoginProvider<'_>, current: &NameId, channel: SoapChannel) {
+/// fn send(peer: IdentityProviderPeer<'_>, current: &NameId, channel: SoapChannel) {
 ///     let _ = peer.terminate_name_id(current)
 ///         .soap(IdentifierEncryptionPolicy::EncryptIdentifiers, channel);
 /// }
@@ -56,7 +56,7 @@ impl<'a, Peer> ManageNameId<'a, Peer> {
     }
 }
 
-impl<'a> LoginProvider<'a> {
+impl<'a> IdentityProviderPeer<'a> {
     /// Ask the IdP to include the new `SPProvidedID` with this `NameID`.
     pub fn change_sp_provided_id(
         self,
@@ -92,7 +92,7 @@ impl<'a> ServiceProviderPeer<'a> {
     }
 }
 
-impl ManageNameId<'_, LoginProvider<'_>> {
+impl ManageNameId<'_, IdentityProviderPeer<'_>> {
     /// Create a signed HTTP-Redirect request with plaintext identifiers and no relay state.
     ///
     /// # Errors

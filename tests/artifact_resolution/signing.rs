@@ -16,7 +16,7 @@ fn artifact_replay_retention_starts_at_the_request_issue_instant(
     let sp = parties
         .sp
         .with_clock(move || start + Duration::from_secs(elapsed.fetch_add(1, Ordering::Relaxed)));
-    let provider = sp.provider(&parties.idp_metadata);
+    let provider = sp.identity_provider(&parties.idp_metadata);
     let mut cache = replay_cache::RecordingReplayCache::default();
     let resolution = provider
         .resolve_artifact(&artifact, BLOCKED_FOR)

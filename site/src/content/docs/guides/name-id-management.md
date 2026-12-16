@@ -20,7 +20,7 @@ session on the server. Redirect the browser to `location`.
 ```rust
 # use saml_rs::{IdpDescriptor, NameId, SamlError, ServiceProvider};
 # fn start(sp: &ServiceProvider, idp: &IdpDescriptor, current: &NameId) -> Result<(), SamlError> {
-let started = sp.provider(idp)
+let started = sp.identity_provider(idp)
 	.change_sp_provided_id(current, "alias-42")
 	.redirect()?;
 let snapshot = started.pending.snapshot();

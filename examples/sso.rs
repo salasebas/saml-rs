@@ -3,18 +3,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
         MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState, ServiceProvider,
-        SpDescriptor, SsoAssertion, X509Credential,
+        SpDescriptor, SsoAssertion,
     };
     use std::time::{Duration, SystemTime};
 
     let privkey = include_str!("../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
     let cert = include_str!("../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
-    let credentials = || {
-        Credentials::default().with_signing_credential(X509Credential::new(
-            CertificatePem::new(cert),
-            PrivateKeyPem::new(privkey),
-        ))
-    };
+    let credentials =
+        || Credentials::signing(CertificatePem::new(cert), PrivateKeyPem::new(privkey));
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
         .acs("https://sp.example.com/acs")
@@ -37,7 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let relay_state = RelayState::try_new("demo-state")?;
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let app = idp.service_provider(&sp_descriptor);
     let started = provider.login().relay_state(relay_state).post()?;
     println!(

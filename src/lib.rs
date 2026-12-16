@@ -8,7 +8,7 @@
 //!
 //! # SP-initiated SSO
 //!
-//! Select an IdP with [`ServiceProvider::provider`]. Keep the [`PendingAuthnRequest`]
+//! Select an IdP with [`ServiceProvider::identity_provider`]. Keep the [`PendingAuthnRequest`]
 //! in the browser's server-side session. For custom options or validation, use
 //! [`ServiceProvider::start_sso`] and [`ServiceProvider::finish_sso`].
 //!
@@ -31,7 +31,7 @@
 //! let idp = IdpDescriptor::from_signed_metadata(
 //!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,
 //! )?;
-//! let provider = sp.provider(&idp);
+//! let provider = sp.identity_provider(&idp);
 //! let started = provider.login().redirect()?;
 //! let redirect_url = started.outbound.redirect_url()?;
 //! # let _ = redirect_url;
@@ -44,12 +44,12 @@
 //!
 //! # Other flows
 //!
-//! - For unsolicited logins, use [`LoginProvider::accept_unsolicited_login`].
+//! - For unsolicited logins, use [`IdentityProviderPeer::accept_unsolicited_login`].
 //! - To answer a login request, see [`IdentityProvider::service_provider`]. Write the
 //!   [common domain cookie](IdentityProvider::common_domain_cookie) separately.
 //! - For browser or SOAP logout, see [`Logout`], [`ReceiveLogout`], [`RespondLogout`], and [`FinishLogout`].
 //! - For [HTTP-Artifact responses](LoginResponse::artifact), use
-//!   [`LoginProvider::resolve_artifact`] over SOAP, then [`FinishLogin::artifact`].
+//!   [`IdentityProviderPeer::resolve_artifact`] over SOAP, then [`FinishLogin::artifact`].
 //! - Both roles can [change identifiers over HTTP-Redirect](ManageNameId).
 //!   Only the IdP can [do so over SOAP](IdentityProvider::start_name_id_management).
 //!
@@ -130,8 +130,8 @@ mod xml;
 mod tests;
 
 pub use api::{
-    FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder, IsPassive,
-    Login, LoginProvider, LoginResponse, Logout, ManageNameId, MessageDelivery,
+    FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
+    IdentityProviderPeer, IsPassive, Login, LoginResponse, Logout, ManageNameId, MessageDelivery,
     NameIdManagementRedirectReceipt, ReceiveLogin, ReceiveLogout, ReceiveNameIdManagement,
     RequestInitiation, ResolveArtifact, RespondLogout, RespondNameIdManagement, RespondSlo,
     RespondSso, ServiceProvider, ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion,

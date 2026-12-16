@@ -5,14 +5,14 @@ description: "Choose a local role and a peer, then select a browser or SOAP bind
 
 A provider represents your application. A descriptor holds a peer's metadata.
 The same provider can work with several peers. Select one with
-`sp.provider(&idp_descriptor)` or `idp.service_provider(&sp_descriptor)`.
+`sp.identity_provider(&idp_descriptor)` or `idp.service_provider(&sp_descriptor)`.
 The pair borrows both values. It stores no HTTP connection, session or cache.
 
 ## Choose a starting point
 
 | Task | Select a peer first | Use the explicit operations when you need |
 | --- | --- | --- |
-| [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | A custom recipient URL, clock skew or outstanding logout checks |
+| [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | A custom recipient URL or clock skew |
 | [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or per-response encryption requirements |
 | IdP-initiated login | `initiate_login` and `accept_unsolicited_login` | A resolver that selects the IdP from locally trusted metadata |
 | [Resolve an artifact](../guides/service-provider-sso.md#resolve-an-http-artifact-response) | `resolve_artifact`, then `finish_login` | An independently supplied validation instant or access to the raw protocol message |

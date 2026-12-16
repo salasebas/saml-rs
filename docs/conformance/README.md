@@ -6,11 +6,12 @@ Use [validation defaults](https://samlrs.vercel.app/explanation/validation-prese
 
 See [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#find-the-rule) for the normative sources and how to apply them, and [Depart from a requirement](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#depart-from-a-requirement) for when the crate leaves a requirement unmet. The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) cover all supported SOAP exchanges.
 
-The same rules apply when you select a peer with `sp.provider(&idp)` or
+The same rules apply when you select a peer with `sp.identity_provider(&idp)` or
 `idp.service_provider(&sp)`. The table lists the underlying operations.
 
 - The SP starts and finishes login with `login` and `finish_login`.
   Only `accept_unsolicited_login` accepts an IdP-initiated login.
+  Both paths accept `outstanding_logouts` before the binding choice.
 - The IdP receives a request with `receive_login(max_age)`, then calls
   `respond_login` or `respond_login_refusal`. It starts an unsolicited login
   with `initiate_login`. See [request replay](metadata-and-replay.md#receive-operations-protocol-message-ids).

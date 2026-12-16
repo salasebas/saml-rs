@@ -130,7 +130,7 @@ mod sso_outcome;
 use crate::error::SamlError;
 
 pub use idp::IdentityProvider;
-pub use login::{FinishLogin, Login, LoginProvider};
+pub use login::{FinishLogin, IdentityProviderPeer, Login};
 pub use login_artifact::ResolveArtifact;
 pub use login_config::{IdentityProviderBuilder, ServiceProviderBuilder};
 pub use login_response::{LoginResponse, ReceiveLogin, ServiceProviderPeer};

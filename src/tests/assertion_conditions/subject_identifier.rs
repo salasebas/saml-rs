@@ -48,7 +48,7 @@ fn a_confirmation_only_subject_signs_in_without_a_logout_subject(
 
         assert_eq!(session.name_id(), None, "unsolicited: {unsolicited}");
         assert!(session.logout_subject().is_none());
-        let provider = exchange.sp.provider(&exchange.idp_descriptor);
+        let provider = exchange.sp.identity_provider(&exchange.idp_descriptor);
         assert!(matches!(
             provider.logout(&session).redirect(),
             Err(SamlError::Invalid(_))

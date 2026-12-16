@@ -138,7 +138,7 @@ fn redirect_login_rejects_a_repeated_response_with_the_provider_clock(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let app = idp.service_provider(&sp_descriptor);
     let started = provider.login().redirect()?;
     let url = Url::parse(started.outbound.redirect_url()?)?;
@@ -168,7 +168,7 @@ fn simple_sign_login_requires_the_saved_request_for_a_correlated_response(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let app = idp.service_provider(&sp_descriptor);
     let state = RelayState::try_new("login-42")?;
     let started = provider
@@ -211,7 +211,7 @@ fn idp_initiated_login_returns_the_chosen_relay_state_once(
     let fields = response.post_form()?.fields();
     let mut cache = InMemoryReplayCache::with_clock(pinned);
     let mut accept = || {
-        sp.provider(&idp_descriptor)
+        sp.identity_provider(&idp_descriptor)
             .accept_unsolicited_login()
             .post(fields.to_vec(), &mut cache)
     };
@@ -279,7 +279,7 @@ fn post_login_preserves_options_through_receive_and_respond_sso(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let state = RelayState::try_new("login-42")?;
     let started = provider
         .login()

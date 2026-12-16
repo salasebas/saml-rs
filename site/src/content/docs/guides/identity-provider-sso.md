@@ -76,7 +76,10 @@ Pass the original query string to `app.receive_login(max_age).redirect(query, &m
 
 Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
 
-Use `receive_sso` to supply a custom `SamlValidationContext`.
+Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
+a binding, call `receive_sso` with
+`validation.with_recipient_endpoint(receiving_url)`. Without that URL,
+destination validation returns `SamlError::RecipientEndpointAmbiguous`.
 
 The example publishes only an HTTP-POST login endpoint. For SimpleSign requests,
 use `IdpConfig::builder` with `SsoEndpoint::simple_sign` before calling

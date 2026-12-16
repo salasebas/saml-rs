@@ -38,7 +38,7 @@ let idp = IdpDescriptor::from_signed_metadata(
 	&[metadata_signing_cert],
 )?;
 
-let provider = sp.provider(&idp);
+let provider = sp.identity_provider(&idp);
 let started = provider.login().post()?;
 store_with_session(started.pending.snapshot());
 send_to_browser(started.outbound);
@@ -49,6 +49,8 @@ let session = provider.finish_login(&pending).post(form_fields, &mut replay_cach
 let name_id = session.name_id().map(NameId::value);
 # Ok(()) }
 ```
+
+By default, the SP prefers HTTPS and accepts HTTP if the IdP has no HTTPS login URL for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
 
 `finish_login` uses the SP clock, the default clock skew, and the ACS in the pending request. Reuse the replay cache across requests.
 
@@ -101,7 +103,7 @@ default response binding even when the request uses Redirect.
 ```rust
 # use saml_rs::{IdpDescriptor, SamlError, ServiceProvider};
 # fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
-let started = sp.provider(idp).login().redirect()?;
+let started = sp.identity_provider(idp).login().redirect()?;
 let location = started.outbound.redirect_url()?;
 # Ok(()) }
 ```
@@ -130,7 +132,7 @@ let config = SpConfig::builder(
 .credentials(credentials)
 .build()?;
 let sp = ServiceProvider::new(config);
-let started = sp.provider(idp).login().acs_index(7).redirect()?;
+let started = sp.identity_provider(idp).login().acs_index(7).redirect()?;
 # Ok(()) }
 ```
 
@@ -189,9 +191,9 @@ The browser returns a reference to the message. Resolve that reference at
 the configured IdP before you accept the login.
 
 ```rust
-# use saml_rs::{DeliveredArtifact, LoginProvider, PendingAuthnRequest, ReplayCache, SamlError, SoapChannel, SoapRequest};
+# use saml_rs::{DeliveredArtifact, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError, SoapChannel, SoapRequest};
 # use std::time::Duration;
-# fn resolve(provider: LoginProvider<'_>, pending: &PendingAuthnRequest, query: &str, retention: Duration, channel: SoapChannel, cache: &mut dyn ReplayCache, send: impl FnOnce(&SoapRequest) -> Result<String, SamlError>) -> Result<(), SamlError> {
+# fn resolve(provider: IdentityProviderPeer<'_>, pending: &PendingAuthnRequest, query: &str, retention: Duration, channel: SoapChannel, cache: &mut dyn ReplayCache, send: impl FnOnce(&SoapRequest) -> Result<String, SamlError>) -> Result<(), SamlError> {
 let delivered = DeliveredArtifact::from_query(query)?;
 let resolution = provider
     .resolve_artifact(delivered.artifact(), retention)
@@ -269,7 +271,7 @@ If the path alone selects the correct service and tenant, ask the IdP operator t
 Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
 
 ```rust
-# use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, EntityId, SsoSession};
+# use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
 # fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
 # fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
 #     unimplemented!()
@@ -284,29 +286,23 @@ struct IdpAttributeNames {
     groups: Option<AttributeName>,
 }
 
-fn values<'s>(session: &'s SsoSession, attribute: &AttributeName) -> &'s [AttributeValue] {
-    session
-        .attributes()
-        .get_by_name_and_format(&attribute.name, &attribute.name_format)
-        .map_or(&[][..], Attribute::values)
-}
-
 let names = load_attribute_names(session.issuer())?;
 let email = session.attributes()
     .single_text(&names.email.name, &names.email.name_format)?
     .filter(|value| !value.is_empty())
     .ok_or("the identity provider sent no email address")?;
-let groups = names
-    .groups
-    .as_ref()
-    .map_or(&[][..], |groups| values(&session, groups));
+let groups = match names.groups {
+	Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
+	None => None,
+};
 # Ok(()) }
 ```
 
 `load_attribute_names` reads the mapping for this issuer. `single_text` returns
 `None` for a missing attribute and rejects ambiguous or non-text values.
-The example also rejects an empty email address. Use `get_by_name_and_format`
-for a group attribute with several values.
+The example also rejects an empty email address. For groups, `text_values`
+returns `None` for a missing attribute and `Some(vec![])` for an attribute
+without values. It rejects the whole list if any value is not text.
 
 Read only the attributes you configured. Do not copy an attribute with another `Name` into your fields, because the identity provider chooses that name. When a field your application needs is missing, refuse the login. The other attributes stay in `session.attributes()`.
 

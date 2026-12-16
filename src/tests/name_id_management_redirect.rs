@@ -297,7 +297,7 @@ fn service_provider_changes_and_terminates_an_identifier_with_the_identity_provi
     let sp = sp()?;
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
-    let peer = sp.provider(&idp_peer);
+    let peer = sp.identity_provider(&idp_peer);
     let current = alice();
     for (operation, change) in [
         (
@@ -372,7 +372,7 @@ fn redirect_messages_carry_no_xml_signature() -> TestResult {
         RespondNameIdManagement::new(),
     )?;
     let from_sp = sp
-        .provider(&idp_peer)
+        .identity_provider(&idp_peer)
         .change_sp_provided_id(&alice(), "alice-2")
         .redirect()?;
     let at_idp = request(idp.receive_name_id_management_redirect(

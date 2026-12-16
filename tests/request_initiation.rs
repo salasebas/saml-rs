@@ -91,7 +91,7 @@ fn direct_links_only_start_login_at_the_selected_institution(
     let local =
         SpDescriptor::from_metadata_xml(sp_id, sp.metadata_xml(), MetadataTrustPolicy::Unverified)?;
     let unknown = RequestInitiation::from_query("entityID=https://other.example.org")?;
-    let provider = sp.provider(&peer);
+    let provider = sp.identity_provider(&peer);
     assert!(matches!(
         provider.login().request_initiation(&unknown).post(),
         Err(SamlError::RequestInitiationIdpMismatch)

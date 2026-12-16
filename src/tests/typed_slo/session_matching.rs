@@ -167,7 +167,7 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
         Inbound::post(post_fields(&response)?),
         super::validation_with_cache(&mut super::RecordingReplayCache::default()),
     )?;
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     for (binding, started) in [
         (
             LogoutBinding::Redirect,
@@ -199,7 +199,7 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
         saml_rs::MetadataTrustPolicy::Unverified,
     )?;
     assert!(matches!(
-        sp.provider(&other_idp).logout(&session).redirect(),
+        sp.identity_provider(&other_idp).logout(&session).redirect(),
         Err(saml_rs::SamlError::IssuerMismatch { expected, actual })
             if expected == other && actual.as_deref() == Some(IDP_ENTITY_ID)
     ));
@@ -212,7 +212,7 @@ fn sp_logout_correlates_a_redirect_response_to_the_saved_session_request(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let app = idp.service_provider(&sp_descriptor);
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let assertion = SsoAssertion::new(NameId::new("alice@example.com"), SystemTime::now());
     let login = app.initiate_login(assertion).post()?;
     let session = provider.accept_unsolicited_login().post(
@@ -248,7 +248,7 @@ fn idp_logout_accepts_a_signed_reply_on_another_browser_binding_once(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let app = idp.service_provider(&sp_descriptor);
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let state = RelayState::try_new("logout-return")?;
     let reason = "urn:oasis:names:tc:SAML:2.0:logout:global-timeout";
     let started = app
@@ -292,7 +292,7 @@ fn peer_soap_logout_requires_a_reply_on_the_same_exchange() -> Result<(), Box<dy
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let app = idp.service_provider(&sp_descriptor);
-    let provider = sp.provider(&idp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
     let started = app.logout(&subject()?).soap()?;
     let request = provider.receive_logout(validation()).soap(
         started.outbound.soap_request()?.envelope(),

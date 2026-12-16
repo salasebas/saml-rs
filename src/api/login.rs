@@ -5,31 +5,31 @@ use crate::browser::{
 };
 use crate::config::IdpDescriptor;
 use crate::model::{
-    AuthnRequest, RelayState, ReplayCache, ReplayPolicy, SamlValidationContext, SsoResponse,
-    SsoSession,
+    AuthnRequest, OutstandingLogout, RelayState, ReplayCache, ReplayPolicy, SamlValidationContext,
+    SsoResponse, SsoSession,
 };
 
 use super::{ForceAuthn, RequestInitiation, SamlError, ServiceProvider, StartSso};
 
-/// A service provider paired with the identity provider for login and logout.
+/// A service provider paired with one identity provider.
 #[derive(Debug, Clone, Copy)]
-pub struct LoginProvider<'a> {
+pub struct IdentityProviderPeer<'a> {
     pub(super) sp: &'a ServiceProvider,
     pub(super) idp: &'a IdpDescriptor,
 }
 
 impl ServiceProvider {
-    /// Select the identity provider for login and logout.
-    pub fn provider<'a>(&'a self, idp: &'a IdpDescriptor) -> LoginProvider<'a> {
-        LoginProvider { sp: self, idp }
+    /// Select the identity provider for login, logout, artifact resolution, and identifier changes.
+    pub fn identity_provider<'a>(&'a self, idp: &'a IdpDescriptor) -> IdentityProviderPeer<'a> {
+        IdentityProviderPeer { sp: self, idp }
     }
 }
 
-impl<'a> LoginProvider<'a> {
+impl<'a> IdentityProviderPeer<'a> {
     /// Prepare an authentication request with the defaults of [`StartSso`].
     pub fn login(self) -> Login<'a> {
         Login {
-            provider: self,
+            peer: self,
             options: StartSso::redirect(),
             link: None,
         }
@@ -38,8 +38,9 @@ impl<'a> LoginProvider<'a> {
     /// Match a response to the request you saved for this browser session.
     pub fn finish_login(self, pending: &'a PendingAuthnRequest) -> FinishLogin<'a> {
         FinishLogin {
-            provider: self,
+            peer: self,
             correlation: Correlation::Pending(pending),
+            outstanding_logouts: &[],
         }
     }
 
@@ -49,8 +50,9 @@ impl<'a> LoginProvider<'a> {
     /// or expired pending request does not establish who started a login.
     pub fn accept_unsolicited_login(self) -> FinishLogin<'a> {
         FinishLogin {
-            provider: self,
+            peer: self,
             correlation: Correlation::Unsolicited,
+            outstanding_logouts: &[],
         }
     }
 }
@@ -59,7 +61,7 @@ impl<'a> LoginProvider<'a> {
 #[derive(Debug)]
 #[must_use = "call redirect, post, or simple_sign to create the authentication request"]
 pub struct Login<'a> {
-    provider: LoginProvider<'a>,
+    peer: IdentityProviderPeer<'a>,
     options: StartSso,
     link: Option<&'a RequestInitiation>,
 }
@@ -78,6 +80,15 @@ impl<'a> Login<'a> {
     /// Set `ForceAuthn` to require fresh authentication at the identity provider.
     pub fn force_authentication(mut self) -> Self {
         self.options = self.options.force_authn(ForceAuthn::Required);
+        self
+    }
+
+    /// Require HTTPS for the IdP's login endpoint.
+    ///
+    /// By default, [endpoint selection](StartSso::require_https) prefers HTTPS
+    /// but allows HTTP when the IdP offers no HTTPS URL for the chosen binding.
+    pub fn require_https(mut self) -> Self {
+        self.options = self.options.require_https();
         self
     }
 
@@ -132,7 +143,7 @@ impl<'a> Login<'a> {
 
     fn start(mut self, binding: SsoRequestBinding) -> Result<Started<AuthnRequest>, SamlError> {
         self.options.binding = binding;
-        let LoginProvider { sp, idp } = self.provider;
+        let IdentityProviderPeer { sp, idp } = self.peer;
         match self.link {
             Some(link) => link.start_sso(sp, idp, self.options),
             None => sp.start_sso(idp, self.options),
@@ -155,17 +166,29 @@ enum Correlation<'a> {
 #[derive(Debug)]
 #[must_use = "call post, simple_sign, or artifact to verify the login response"]
 pub struct FinishLogin<'a> {
-    provider: LoginProvider<'a>,
+    peer: IdentityProviderPeer<'a>,
     correlation: Correlation<'a>,
+    outstanding_logouts: &'a [OutstandingLogout],
 }
 
-impl FinishLogin<'_> {
+impl<'a> FinishLogin<'a> {
+    /// Set all outstanding logouts for this IdP.
+    ///
+    /// An unexpired match rejects the login and records the assertion ID in
+    /// the replay cache. By default, the SP checks no outstanding logouts.
+    pub fn outstanding_logouts(mut self, logouts: &'a [OutstandingLogout]) -> Self {
+        self.outstanding_logouts = logouts;
+        self
+    }
+
     /// Verify an HTTP-POST response. Pass all decoded fields, including duplicates.
     ///
     /// # Errors
     ///
     /// Returns the errors of [`ServiceProvider::finish_sso`] or
     /// [`ServiceProvider::accept_unsolicited_sso`], including replay errors.
+    /// A matching [outstanding logout](Self::outstanding_logouts) returns
+    /// [`SamlError::AssertionMatchesOutstandingLogout`].
     pub fn post(
         self,
         form: Vec<FormField>,
@@ -206,11 +229,22 @@ impl FinishLogin<'_> {
         input: Inbound<SsoResponse>,
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
-        let LoginProvider { sp, idp } = self.provider;
+        let IdentityProviderPeer { sp, idp } = self.peer;
         let validation = SamlValidationContext::new(sp.now(), ReplayPolicy::RequireCache(cache));
         match self.correlation {
-            Correlation::Pending(pending) => sp.finish_sso(idp, pending, input, validation),
-            Correlation::Unsolicited => sp.accept_unsolicited_sso(idp, input, validation),
+            Correlation::Pending(pending) => sp.finish_sso_with_outstanding_logout(
+                idp,
+                pending,
+                input,
+                validation,
+                self.outstanding_logouts,
+            ),
+            Correlation::Unsolicited => sp.accept_unsolicited_sso_with_outstanding_logout(
+                idp,
+                input,
+                validation,
+                self.outstanding_logouts,
+            ),
         }
     }
 }

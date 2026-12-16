@@ -274,7 +274,7 @@ fn service_provider_encrypts_the_identifier_and_new_value_for_the_identity_provi
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
 
     let started = sp
-        .provider(&idp_peer)
+        .identity_provider(&idp_peer)
         .change_sp_provided_id(&alice(), "sp-alias")
         .redirect_with(encrypted())?;
     encrypted_identifier_and_new_value(&redirect_message_xml(&started.outbound)?)?;

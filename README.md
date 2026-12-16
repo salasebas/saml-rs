@@ -71,25 +71,26 @@ fn configure(
 ```
 
 This configuration sends unsigned requests. If the IdP advertises
-`WantAuthnRequestsSigned`, add `.credentials(credentials)` before
-`.build()?` with the SP's signing key and certificate. To require a
-signature on every request, use `SpConfig::builder` with
+`WantAuthnRequestsSigned`, add `.credentials(Credentials::signing(cert, key))`
+before `.build()?`. Pass the SP's `CertificatePem` and unencrypted `PrivateKeyPem`.
+To require a signature on every request, use `SpConfig::builder` with
 `AuthnRequestSigningPolicy::Sign`.
 
 ### Start a login
 
-Select the configured IdP with `sp.provider(&idp)`. Save `started.pending`
+Select the configured IdP with `sp.identity_provider(&idp)`. Save `started.pending`
 in the browser's server-side session. Redirect the browser to
 `started.outbound.redirect_url()?` with `started.outbound.headers()`.
 
 ```rust
-use saml_rs::{AuthnRequest, LoginProvider, SamlError, Started};
+use saml_rs::{AuthnRequest, IdentityProviderPeer, SamlError, Started};
 
-fn login(okta: LoginProvider<'_>) -> Result<Started<AuthnRequest>, SamlError> {
+fn login(okta: IdentityProviderPeer<'_>) -> Result<Started<AuthnRequest>, SamlError> {
     okta.login().redirect()
 }
 ```
 
+To refuse an HTTP sign-in URL, use `okta.login().require_https().redirect()?`.
 To ask the IdP for fresh authentication, call
 `okta.login().force_authentication().redirect()?`. For HTTP-POST, end
 the call with `.post()?` and send the generated form to the browser.
@@ -103,10 +104,10 @@ the same session. Pass every POST field, including duplicates, and the
 application's shared replay cache.
 
 ```rust
-use saml_rs::{FormField, LoginProvider, PendingAuthnRequest, ReplayCache, SamlError, SsoSession};
+use saml_rs::{FormField, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError, SsoSession};
 
 fn acs(
-    okta: LoginProvider<'_>,
+    okta: IdentityProviderPeer<'_>,
     pending: PendingAuthnRequest,
     form: Vec<FormField>,
     cache: &mut dyn ReplayCache,
@@ -117,7 +118,8 @@ fn acs(
 
 Read the verified identity from `session.name_id()` or `session.attributes()`.
 For a single text field, use `session.attributes().single_text(name, format)?`
-to reject ambiguous values.
+to reject ambiguous values. For multiple text values such as group names,
+use `session.attributes().text_values(name, format)?`.
 For [Single Logout](https://samlrs.vercel.app/next/guides/single-logout/),
 configure signing credentials and a logout endpoint, then call
 `okta.logout(&session).redirect()?`.
@@ -152,8 +154,9 @@ for signature checks and refusals.
 ### Use an existing integration
 
 The same pending request works with `start_sso` and `finish_login`, or
-`login` and `finish_sso`. Use `finish_sso` for a custom validation context
-and `finish_sso_with_outstanding_logout` to check outstanding logouts.
+`login` and `finish_sso`. Use `finish_sso` for a custom validation context.
+To check outstanding logouts, call
+`okta.finish_login(&pending).outstanding_logouts(&records).post(form, cache)?`.
 The [runnable example](examples/sso.rs)
 also shows how an IdP receives the request and answers it.
 

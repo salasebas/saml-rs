@@ -8,7 +8,7 @@ const REPLAY_RETENTION: Duration = Duration::from_secs(600);
 fn login_by_artifact_requires_a_signed_request_over_server_only_tls(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
-    let provider = parties.sp.provider(&parties.idp_metadata);
+    let provider = parties.sp.identity_provider(&parties.idp_metadata);
     let app = parties.idp.service_provider(&parties.sp_metadata);
     let state = RelayState::try_new("login-42")?;
     let started = provider
@@ -76,7 +76,7 @@ fn unsolicited_login_by_artifact_keeps_the_idp_relay_state(
     let resolved = resolve(&parties, &delivered, &mut issued)?;
     let session = parties
         .sp
-        .provider(&parties.idp_metadata)
+        .identity_provider(&parties.idp_metadata)
         .accept_unsolicited_login()
         .artifact(delivered, resolved, &mut InMemoryReplayCache::new())?;
     assert_eq!(session.name_id(), Some(&principal()));
@@ -88,7 +88,7 @@ fn unsolicited_login_by_artifact_keeps_the_idp_relay_state(
 fn a_login_refusal_by_artifact_returns_the_correlated_denial(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;
-    let provider = parties.sp.provider(&parties.idp_metadata);
+    let provider = parties.sp.identity_provider(&parties.idp_metadata);
     let started = provider
         .login()
         .response_binding(SsoResponseBinding::Artifact)

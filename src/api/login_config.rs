@@ -60,9 +60,9 @@ impl ServiceProviderBuilder {
     ///
     /// Returns [`SamlError::Invalid`] if the assertion consumer URL is missing.
     /// Invalid entity IDs and URLs also fail validation. Without a crypto
-    /// provider, the builder skips key validation and checks the Base64 encoding
-    /// of certificates it publishes in metadata.
-    /// See [`crate::SpConfigBuilder::build`] for crypto provider requirements.
+    /// provider, the [default response signature policy](crate::ResponseSignaturePolicy::RequireForEncryptedCbc)
+    /// causes [`SamlError::Unsupported`], even without signing credentials.
+    /// See [`crate::SpConfigBuilder::build`] for credential checks.
     pub fn build(self) -> Result<ServiceProvider, SamlError> {
         let entity_id = EntityId::try_new(self.entity_id)?;
         let acs = self
