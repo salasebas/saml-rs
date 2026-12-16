@@ -53,7 +53,8 @@ decoded.
 | Read a received browser binding payload that starts with the byte order mark `FE FF` or `FF FE` as UTF-16, big-endian or little-endian as the mark says | Mandatory | XML 1.0 §4.3.3, Canonical XML 1.0 §2.1 | Always |
 | Read a payload as UTF-8 when it starts with the byte order mark `EF BB BF`, or when it has no byte order mark and its XML declaration names `UTF-8` or no encoding, so that UTF-16 without a byte order mark is refused | Mandatory | XML 1.0 §4.3.3 | Always |
 | Refuse a payload with a byte sequence that is not legal in the encoding read: ill-formed UTF-8, a byte above `7F` in US-ASCII, an odd number of UTF-16 bytes, or an unpaired surrogate | Mandatory | XML 1.0 §4.3.3 | Always |
-| Refuse a payload whose XML declaration names another encoding than its byte order mark, or, without a mark, an encoding that saml-rs does not read: one other than `UTF-8`, `ISO-8859-1`, and `US-ASCII`, such as `windows-1252` or `UTF-16`. Names are compared without regard to case, and an alias such as `latin1` or `UTF8` names an encoding that saml-rs does not read | Mandatory | XML 1.0 §4.3.3 | Always |
+| Refuse a declaration that conflicts with the byte order mark. Without a mark, refuse any declared name other than `UTF-8`, `ISO-8859-1`, or `US-ASCII`, including `windows-1252`, `UTF-16`, and aliases such as `latin1` and `UTF8` | Mandatory | XML 1.0 §4.3.3 | Always |
+| Compare character encoding names in the XML declaration without regard to case | Recommended | XML 1.0 §4.3.3 | Always |
 
 [OpenSAML 5.1.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.1.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPPostDecoder.java#L130-L132),
 [cpp-opensaml 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/saml2/binding/impl/SAML2POSTDecoder.cpp#L115-L124),
