@@ -118,7 +118,8 @@ Three choices in this example matter in production:
   Its state is lost on restart. For multiple processes or protection across
   restarts, implement
   `ReplayCache`
-  on storage that every ACS process shares. See
+  on storage that every ACS process shares.
+  [Test your replay cache](docs/test-replay-cache.md) against a shared store. See
   [replay](docs/conformance/metadata-and-replay.md#replay).
 
 If you index pending requests by RelayState, use `Inbound::unverified_relay_state`
