@@ -573,3 +573,23 @@ fn typed_bindings_pending_logout_snapshot_rejects_relay_state_on_soap() {
         Err(SamlError::ProtocolProfile(_))
     ));
 }
+
+#[test]
+fn browser_logout_response_location_survives_raw_conversion(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let reply = "https://sp.example.com/reply";
+    let endpoint =
+        SloEndpoint::redirect("https://sp.example.com/slo")?.with_response_location(reply)?;
+    let restored = SloEndpoint::try_from_raw(endpoint.to_raw())?;
+    assert_eq!(
+        restored
+            .response_location()
+            .map(saml_rs::EndpointUrl::as_str),
+        Some(reply)
+    );
+    assert!(matches!(
+        SloEndpoint::soap("https://sp.example.com/soap")?.with_response_location(reply),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

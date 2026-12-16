@@ -7,6 +7,21 @@ End a session that a typed SSO flow already created. You have an `SsoSession` an
 
 `start_slo`, `receive_slo`, `respond_slo`, and `finish_slo` run on both roles. Each exchange covers one peer. Your application owns the session store and coordinates logout across peers.
 
+## Separate browser routes
+
+By default, both roles receive requests and responses at the same URL. To keep separate routes, pass an endpoint like this to `slo_endpoint` on either builder.
+
+```rust
+# use saml_rs::{SamlError, SloEndpoint};
+# fn example() -> Result<(), SamlError> {
+let endpoint = SloEndpoint::redirect("https://sp.example.com/logout/request")?
+    .with_response_location("https://sp.example.com/logout/response")?;
+# Ok(())
+# }
+```
+
+Publish the updated metadata. Route requests at `Location` to `receive_slo` and responses at `ResponseLocation` to `finish_slo`. HTTP-POST and HTTP-POST-SimpleSign support the same option. SOAP replies stay on the original exchange.
+
 ## Service provider
 
 1. Read `session.logout_subject()`.

@@ -3,6 +3,7 @@
 mod asynchronous;
 mod elliptic_curve;
 mod request_age;
+mod response_location;
 
 #[path = "typed_slo/schema_validation.rs"]
 mod schema_validation;

@@ -75,6 +75,7 @@ impl SsoEndpoint {
         Endpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
+            response_location: None,
             index: None,
             is_default: false,
         }
@@ -183,6 +184,7 @@ impl AcsEndpoint {
         Endpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
+            response_location: None,
             index: self.index,
             is_default: self.is_default,
         }
@@ -214,12 +216,17 @@ impl AcsEndpoint {
 pub struct SloEndpoint {
     binding: LogoutBinding,
     url: EndpointUrl,
+    response_location: Option<EndpointUrl>,
 }
 
 impl SloEndpoint {
     /// Create an SLO endpoint from an already validated URL.
     pub fn new(binding: LogoutBinding, url: EndpointUrl) -> Self {
-        Self { binding, url }
+        Self {
+            binding,
+            url,
+            response_location: None,
+        }
     }
 
     /// Create an HTTP-Redirect SLO endpoint.
@@ -264,17 +271,42 @@ impl SloEndpoint {
         Ok(Self::new(LogoutBinding::Soap, EndpointUrl::try_new(url)?))
     }
 
+    /// Set a separate `ResponseLocation` for browser logout responses.
+    /// By default, metadata advertises [`Self::location`] for both requests and responses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for SOAP or an invalid HTTP(S) URL.
+    pub fn with_response_location(mut self, url: impl Into<String>) -> Result<Self, SamlError> {
+        if self.binding == LogoutBinding::Soap {
+            return Err(SamlError::Invalid(
+                "SOAP logout replies use the request exchange".into(),
+            ));
+        }
+        self.response_location = Some(EndpointUrl::try_new(url)?);
+        Ok(self)
+    }
+
+    /// The explicit browser response URL, if configured.
+    pub fn response_location(&self) -> Option<&EndpointUrl> {
+        self.response_location.as_ref()
+    }
+
     /// Narrow a raw metadata endpoint into an SLO endpoint.
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if the raw binding is not valid for logout or if
-    /// the endpoint location fails [`EndpointUrl::try_new`] validation.
+    /// Returns [`SamlError`] for an unsupported binding, an invalid URL,
+    /// or a SOAP endpoint with a response URL.
     pub fn try_from_raw(endpoint: Endpoint) -> Result<Self, SamlError> {
-        Ok(Self::new(
+        let slo = Self::new(
             LogoutBinding::try_from(endpoint.binding)?,
             EndpointUrl::try_new(endpoint.location)?,
-        ))
+        );
+        match endpoint.response_location {
+            Some(url) => slo.with_response_location(url),
+            None => Ok(slo),
+        }
     }
 
     /// Convert to the raw metadata endpoint shape.
@@ -282,6 +314,7 @@ impl SloEndpoint {
         Endpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
+            response_location: self.response_location().map(|url| url.as_str().to_owned()),
             index: None,
             is_default: false,
         }
