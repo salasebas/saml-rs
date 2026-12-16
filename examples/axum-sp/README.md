@@ -58,8 +58,14 @@ instead.
 
 ## Read the log
 
-Each SAML step logs one line with the operation, the request ID, and the
-outcome. A refused step also logs the `SamlError` it returned:
+Each SAML step logs the operation and outcome. The request ID appears once
+the handler has a request. If RelayState extraction fails, the handler logs
+the error and returns HTTP 403 before looking up the request. A missing
+RelayState returns HTTP 400.
+
+Axum's `Form` extractor replaces invalid UTF-8 with the replacement character
+before the ACS receives the POST fields. The logout handler passes the raw
+Redirect query to saml-rs, which rejects invalid UTF-8 in SAML parameters.
 
 ```text
 INFO operation="start_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="sent"

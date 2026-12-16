@@ -174,8 +174,21 @@ impl<Message> Inbound<Message> {
     ///
     /// A missing parameter and SOAP return `None`. An empty parameter returns
     /// `Some` with an empty value. Artifact input uses the delivered value.
-    /// Redirect decodes the query again at receive time and keeps the original
-    /// bytes for signature verification.
+    /// POST and SimpleSign check only the decoded RelayState fields. Redirect
+    /// checks SAMLEncoding first, then decodes the SAML parameters before
+    /// selecting RelayState. The finish operation reads the original query
+    /// again and checks the message and signature fields for duplicates.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Inbound, LogoutResponse};
+    ///
+    /// let input = Inbound::<LogoutResponse>::redirect("?Rel%61yState=a+b%2Bc");
+    /// let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
+    /// assert_eq!(key.as_str(), "a b+c");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

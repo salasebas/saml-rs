@@ -24,6 +24,27 @@ fn unverified_relay_state_distinguishes_missing_and_empty() -> Result<(), SamlEr
 }
 
 #[test]
+fn unverified_relay_state_reports_redirect_decoding_errors_before_duplicates() {
+    let duplicate = "RelayState=a&Rel%61yState=b";
+    let read = |query: &str| Inbound::<LogoutResponse>::redirect(query).unverified_relay_state();
+    assert!(matches!(
+        read(duplicate),
+        Err(SamlError::DuplicateBindingParameter {
+            name: "RelayState",
+            ..
+        })
+    ));
+    assert!(matches!(
+        read(&format!("{duplicate}&SigAlg=%FF")),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        read(&format!("{duplicate}&SigAlg=%FF&SAMLEncoding=other")),
+        Err(SamlError::Unsupported(_))
+    ));
+}
+
+#[test]
 fn unverified_relay_state_uses_the_received_byte_limit() -> Result<(), SamlError> {
     let value = "é".repeat(MAX_RECEIVED_RELAY_STATE_BYTES / 2);
     let input = Inbound::<LogoutResponse>::post(vec![FormField::new("RelayState", &value)]);
