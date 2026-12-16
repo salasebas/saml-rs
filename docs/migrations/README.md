@@ -5,6 +5,21 @@ are installing. Each guide is the work an existing integration must do. The
 [changelog](../../CHANGELOG.md) lists the rest of the release, including
 compatible additions.
 
+## Optional logout request age limit
+
+Existing callers need no changes. If you enable
+`SamlValidationContext::with_logout_request_fallback_max_age`, both roles
+return `SamlError::TimeWindowInvalid` with
+`TimeWindowField::LogoutRequestIssueInstant` for a request outside the
+window without `NotOnOrAfter`. Your wildcard arm already covers this new
+field because `TimeWindowField` is non-exhaustive.
+
+If you use a custom cache with this option, implement
+`ReplayCache::check_and_store_live`. Reject an elapsed deadline in the
+same operation that checks and stores the ID. The default implementation
+returns `SamlError::Unsupported`. Both `InMemoryReplayCache` and
+`&Mutex<InMemoryReplayCache>` support the option.
+
 ## Guides
 
 - [How to upgrade from 0.2 to 0.3](0.2-to-0.3.md)

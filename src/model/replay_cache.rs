@@ -92,7 +92,7 @@ impl ReplayCache for InMemoryReplayCache {
     /// entry limit prevents storage. Neither error removes a live key or
     /// changes its deadline.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError> {
-        self.store(&[(key, expires_at)])
+        self.store_at(&[(key, expires_at)], (self.clock)())
     }
 
     fn check_and_store_sso(
@@ -101,13 +101,30 @@ impl ReplayCache for InMemoryReplayCache {
         mut assertions: Vec<(ReplayKey, SystemTime)>,
     ) -> Result<(), SamlError> {
         assertions.insert(0, response);
-        self.store(&assertions)
+        self.store_at(&assertions, (self.clock)())
+    }
+
+    fn check_and_store_live(
+        &mut self,
+        key: ReplayKey,
+        expires_at: SystemTime,
+    ) -> Result<(), SamlError> {
+        let now = (self.clock)();
+        if expires_at <= now {
+            return Err(SamlError::TimeWindowInvalid {
+                field: crate::error::TimeWindowField::ReplayExpiration,
+            });
+        }
+        self.store_at(&[(key, expires_at)], now)
     }
 }
 
 impl InMemoryReplayCache {
-    fn store(&mut self, records: &[(ReplayKey, SystemTime)]) -> Result<(), SamlError> {
-        let now = (self.clock)();
+    fn store_at(
+        &mut self,
+        records: &[(ReplayKey, SystemTime)],
+        now: SystemTime,
+    ) -> Result<(), SamlError> {
         while let Some(entry) = self.expirations.first_entry() {
             if *entry.key() > now {
                 break;
@@ -166,5 +183,15 @@ impl ReplayCache for &Mutex<InMemoryReplayCache> {
         self.lock()
             .map_err(|_| SamlError::Invalid("in-memory replay cache lock poisoned".into()))?
             .check_and_store_sso(response, assertions)
+    }
+
+    fn check_and_store_live(
+        &mut self,
+        key: ReplayKey,
+        expires_at: SystemTime,
+    ) -> Result<(), SamlError> {
+        self.lock()
+            .map_err(|_| SamlError::Invalid("in-memory replay cache lock poisoned".into()))?
+            .check_and_store_live(key, expires_at)
     }
 }

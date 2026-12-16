@@ -98,6 +98,8 @@ pub enum TimeWindowField {
     IdpIssuanceExpiration,
     /// LogoutRequest `NotOnOrAfter`.
     LogoutRequestNotOnOrAfter,
+    /// LogoutRequest `IssueInstant` age window.
+    LogoutRequestIssueInstant,
     /// Assertion session `SessionNotOnOrAfter`.
     SessionNotOnOrAfter,
     /// Assertion `Conditions` NotBefore/NotOnOrAfter window.
@@ -121,6 +123,7 @@ impl fmt::Display for TimeWindowField {
             Self::Conditions => f.write_str("Conditions"),
             Self::ReplayExpiration => f.write_str("ReplayExpiration"),
             Self::AuthnRequestIssueInstant => f.write_str("AuthnRequest@IssueInstant"),
+            Self::LogoutRequestIssueInstant => f.write_str("LogoutRequest@IssueInstant"),
             Self::ManageNameIdRequestIssueInstant => {
                 f.write_str("ManageNameIDRequest@IssueInstant")
             }

@@ -74,6 +74,10 @@ impl Saml<Sp> {
 
     /// Receive an IdP LogoutRequest.
     ///
+    /// Without `NotOnOrAfter`, the request has no age limit by default.
+    /// Use [`SamlValidationContext::with_logout_request_fallback_max_age`]
+    /// to reject requests outside the configured window before replay storage.
+    ///
     /// # Errors
     ///
     /// Returns [`SamlError`] when the browser input or relay state is invalid,
@@ -286,6 +290,10 @@ impl Saml<Idp> {
     }
 
     /// Receive an SP LogoutRequest.
+    ///
+    /// Without `NotOnOrAfter`, the request has no age limit by default.
+    /// Use [`SamlValidationContext::with_logout_request_fallback_max_age`]
+    /// to reject requests outside the configured window before replay storage.
     ///
     /// # Errors
     ///
@@ -603,8 +611,9 @@ fn receive_slo_impl(
         validation.clock_skew().not_on_or_after_millis(),
     )?;
     let logout = LogoutRequest::try_from(flow)?;
-    validation.check_and_store_message_replay_until(
+    validation.check_and_store_logout_request(
         ReplayKey::LogoutRequestId(logout.id().clone()),
+        logout.issue_instant(),
         replay_deadline,
     )?;
     let logout = decrypt_encrypted_id(logout, local_setting, authentication)?;

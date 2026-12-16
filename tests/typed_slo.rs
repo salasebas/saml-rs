@@ -3,6 +3,9 @@
 
 mod common;
 
+#[path = "typed_slo/request_age.rs"]
+mod request_age;
+
 #[cfg(feature = "crypto-rustcrypto")]
 #[path = "typed_slo/peer_hmac.rs"]
 mod peer_hmac;
@@ -1558,7 +1561,8 @@ fn typed_facade_receive_slo_uses_not_on_or_after_deadline_without_generic_retent
         system_time("2026-07-15T12:00:00Z")?,
         ReplayPolicy::RequireCache(&mut cache),
     )
-    .with_clock_skew(ClockSkew::strict().with_not_on_or_after_millis(30_000));
+    .with_clock_skew(ClockSkew::strict().with_not_on_or_after_millis(30_000))
+    .with_logout_request_fallback_max_age(Duration::from_secs(60));
 
     let received = receive_custom_logout_request(
         &template,
