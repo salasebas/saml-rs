@@ -640,6 +640,12 @@ impl IdpConfigBuilder {
     /// Set the lifetime for issued assertions and Session Authority
     /// LogoutRequests.
     ///
+    /// Whole-second lifetimes produce whole-second timestamps. Fractional
+    /// lifetimes preserve the clock and expiration exactly, without trailing
+    /// fractional zeros. For peers that accept only milliseconds, supply
+    /// both a lifetime and an [IdP clock](crate::IdentityProvider::with_clock)
+    /// aligned to milliseconds.
+    ///
     /// The value is validated by [`Self::build`].
     pub fn issuance_lifetime(mut self, issuance_lifetime: Duration) -> Self {
         self.issuance_lifetime = issuance_lifetime;

@@ -605,10 +605,7 @@ fn written_session_not_on_or_after(deadline: SystemTime) -> Result<String, SamlE
                 "SessionNotOnOrAfter is outside the supported SAML time range".into(),
             )
         })?;
-    Ok(format_idp_issuance_instant(
-        deadline,
-        deadline.nanosecond() != 0,
-    ))
+    Ok(format_idp_issuance_instant(deadline, true))
 }
 
 #[cfg(test)]
