@@ -677,8 +677,12 @@ Code: `src/model/authn.rs`, `src/model/subject.rs`, `src/crypto/enc/decrypt.rs`,
 | --- | --- | --- | --- |
 | Refuse a second `Subject` or a second identifier in a requested `Subject`, and reject an identifier in a foreign namespace | Core §3.4.1.4 has the assertion `Subject` strongly match the requested one, so the request must name one principal, and skipping a foreign identifier would read the request as naming the presenter. | `AuthnRequestType`, `SubjectType`, Core §3.2.1, §3.4.1, §3.4.1.4 | Always |
 | Accept and expose a `SubjectConfirmation` in the requested `Subject` | Accepting it keeps working a request that Core §3.4.1 allows, since Profiles §4.1.4.1 forbids it only to the service provider and gives the identity provider no rejection rule. | Core §3.4.1, Profiles §4.1.4.1 | Always |
-| Decrypt an unsigned request's `EncryptedID` only when its `EncryptedData` is AES-GCM | Any sender chooses the ciphertext of an unsigned request, E93 shows that CBC ciphertext without integrity protection is open to chosen-ciphertext attacks, and AES-GCM authenticates the ciphertext. | Profiles §4.1.4.1, E93 | Always |
+| In an unauthenticated `AuthnRequest`, decrypt the requested `EncryptedID` only with AES-GCM | Anyone can submit altered ciphertext, and AES-GCM detects tampering that AES-CBC and Triple DES CBC cannot detect. | Profiles §4.1.4.1, E93, XML Encryption 1.1 §6.1.1 | Always |
 | Keep a signed request's `EncryptedID` unread when its decrypted `NameID` holds encrypted content, has only XML whitespace, or breaks the protocol profile, an XML limit, or the `XmlPolicy` schema check, as when it does not decrypt, instead of refusing the request as malformed | The signer need not be the party that encrypted its CBC ciphertext, so a distinct answer would tell a service provider whether a plaintext it cannot read is well-formed, the oracle of XML Encryption 1.1 §6.1.1. The request still gets only an error response. | Core §1.3.1, §3.4.1.4, §6.2, E93, XML Encryption 1.1 §6.1.1 | Always |
+
+The `SHOULD` in Core §6.2 as amended by E93 covers CBC-encrypted assertions
+and assertions containing CBC ciphertext. It does not cover the requested
+`Subject` of an `AuthnRequest`.
 
 <a id="caller-duties-in-the-identity-provider"></a>
 

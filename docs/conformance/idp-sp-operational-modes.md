@@ -182,7 +182,7 @@ algorithms beyond the §4 set.
 | Create and process every name identifier format of Core §8.3 | `MUST` | Conformance §3.3 | Supported | Partial | [Name identifiers](identifiers.md#name-identifiers) |
 | The processing rules of persistent and transient identifiers, Core §8.3.7 and §8.3.8 | `MUST` | Conformance §3.3 | Supported | Supported | [Name identifier formats](identifiers.md#name-identifier-formats), [duties](identifiers.md#application-duties) |
 | `EncryptedAssertion` in a `Response`, and `EncryptedID` and `EncryptedAttribute` in its assertions | `MUST` | Conformance §3.4 | Supported | Supported | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-assertions-and-statements) |
-| `EncryptedID` in the requested `Subject` of an `AuthnRequest` | `MUST` | Conformance §3.4 | Supported | — | [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest) |
+| `EncryptedID` in the requested `Subject` of an `AuthnRequest` | `MUST` | Conformance §3.4 | Supported | — | [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest), [CBC integrity restriction for unauthenticated requests](web-browser-sso-acceptance.md#identity-provider-requested-subject-1) |
 | `EncryptedID` in a `LogoutRequest` | `MUST` | Conformance §3.4 | Supported | Partial | [Logout requests](single-logout.md#logout-requests) |
 | `EncryptedID` and `NewEncryptedID` in a `ManageNameIDRequest` | `MUST` | Conformance §3.4 | Supported | Partial | [Requests](name-id-management.md#requests) |
 | SHA-1 digest, HMAC-SHA1, and RSAwithSHA1 | `MUST` | Conformance §4.1 | Partial | Partial | [Signature algorithms by build](xml-security-algorithms.md#signature-algorithms-by-build) |
