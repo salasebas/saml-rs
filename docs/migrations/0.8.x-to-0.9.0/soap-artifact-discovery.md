@@ -44,6 +44,10 @@ Set `Location` from `redirect_url()` or the form page's `Content-Type` separatel
 
 ## Verify SOAP signatures
 
+Keep each nonempty `ID` and `AssertionID` value unique outside the SOAP
+header. The duplicate check now includes every matching attribute, even
+when two attributes on one element use different namespace prefixes.
+
 Artifact resolution and name identifier management now verify every present
 message signature, even on mutually authenticated channels. Enable a crypto
 provider and import current signing certificates into the peer's

@@ -28,10 +28,10 @@ The script leaves out three jobs:
   newer Rust feature. Commit your own `Cargo.lock` change first.
 
   ```bash
-  CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.88 update
-  cargo +1.88 nextest run -p saml-rs --locked
-  cargo +1.88 test -p saml-rs --doc --locked
-  cargo +1.88 hack check --rust-version --workspace --all-targets --ignore-private --locked
+  CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.89 update
+  cargo +1.89 nextest run -p saml-rs --locked
+  cargo +1.89 test -p saml-rs --doc --locked
+  cargo +1.89 hack check --rust-version --workspace --all-targets --ignore-private --locked
   git restore Cargo.lock
   ```
 

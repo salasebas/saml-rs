@@ -272,7 +272,7 @@ fn signed_in_body_through(
 }
 
 /// Namespaces in XML §6.2 distinguishes `x:ID` from `ID`. The signature library
-/// resolves the first attribute with local name `ID`, regardless of namespace.
+/// indexes both attributes regardless of their order.
 #[test]
 fn an_id_in_a_namespace_does_not_identify_a_signed_soap_logout_request(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -329,18 +329,13 @@ fn an_id_in_a_namespace_does_not_identify_a_signed_soap_logout_request(
             XmlSignatureProfile::AllowWeakAlgorithms,
         )
     };
-    for (case, envelope) in &refusals[1..] {
+    for (case, envelope) in &refusals {
         match (*case, verify_body(envelope)) {
             (
                 "signed through x:ID" | "signed through x:ID, then ID written first",
                 Err(SamlError::SignedReferenceMismatch),
             )
-            | (
-                "signed through ID, then x:ID written first",
-                Err(SamlError::SignatureVerification {
-                    reason: SignatureVerificationReason::XmlSignature,
-                }),
-            ) => {}
+            | ("signed through ID" | "signed through ID, then x:ID written first", Ok(())) => {}
             (case, other) => failures.push(format!("SOAP body verifier, {case}: {other:?}")),
         }
     }
