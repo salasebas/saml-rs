@@ -1586,7 +1586,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opensaml"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "saml-rs",
 ]
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64",
  "bergshamra",
