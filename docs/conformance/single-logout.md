@@ -527,10 +527,15 @@ validate each exchange with one service provider.
 | --- | --- | --- |
 | Determine the sessions to terminate from the issuer, the identifier, and any `SessionIndex` values that `IdentityProvider::receive_slo` or `receive_slo_with_async` returns, or from its own records when it starts logout | Mandatory | Profiles §4.4.3.2 |
 | Pass `IdentityProvider::start_slo` the `NameId` of the issued assertion, with the qualifiers that `respond_sso` wrote, so the request strongly matches it | Mandatory | Profiles §4.4.4.1, Core §3.3.4 |
-| For a request from a participant in the current session, contact the upstream authority when applicable, then each other participant with `IdentityProvider::start_slo`, then end the local session. Skip the originator, and keep trying the other participants after a failure | Recommended | Core §3.7.3.2, Profiles §4.4.3.2, §4.4.3.3 |
+| Initiate logout at the identity provider without a participant's request. If a timeout agreed with one participant expires, the identity provider may contact that participant alone | Optional | Core §3.7.3.2, Profiles §4.4.2 |
+| For a request from a participant in the current session, contact the upstream authority when applicable, then the other participants, then end the local session. Skip the originator | Recommended | Core §3.7.3.2 |
+| Whether the identity provider or a participant starts logout, try each applicable participant except the original requester, if any. Use `IdentityProvider::start_slo` for each exchange and continue after a failure | Recommended | Core §3.7.3.2, Profiles §4.4.3.2, §4.4.3.3 |
 | After a request that arrived over SOAP, propagate with `StartSlo::soap`, because no user agent is present. After a browser request, propagate over SOAP or a browser binding that each participant supports | Recommended | Profiles §4.4.3.1, §4.4.3.3 |
 | When replying to the original requester, pass `IdentityProvider::respond_slo` a top-level `Success` if the local logout succeeded or a top-level error if it failed. Add the second-level `PartialLogout` if an applicable participant could not be contacted or did not confirm its logout | Mandatory | Core §3.7.3.2, Profiles §4.4.3.5 |
 | After `IdpLogoutAction::CompleteLocally`, present the logout outcome at the identity provider, on success and on failure | Mandatory | Async SLO §2.2 |
+
+When the identity provider starts logout, the profile starts at step 2.
+There is no original requester to answer in step 5 (Profiles §4.4.2).
 
 <a id="session-participant-application-duties"></a>
 
@@ -554,6 +559,14 @@ validate each exchange with one service provider.
 Profiles §4.4.3.3 and §4.4.3.5 do not repeat that recommendation for the
 messages the identity provider sends. The `https` preference on those messages
 is the [peer endpoint policy](#library-policies).
+
+Core §3.7.1, as corrected by E38, says each `SessionIndex` in a
+`LogoutRequest` must correspond to the `SessionIndex` attribute, if any,
+on the `AuthnStatement` that established that session. E38 uses lowercase
+"must" here (Conformance §1.2). `SsoSession::logout_subject` copies the
+indexes from the accepted assertion. An application that builds its own
+`LogoutSubject` supplies the indexes for that peer, which the identity
+provider can record from `Outbound::session_index` when it issues the assertion.
 
 <a id="outside-this-flow"></a>
 

@@ -479,7 +479,8 @@ that sent or received the request.
 | Responder: return the `SoapResponse` of `respond_name_id_management`, or of a refusal, as the HTTP response to the SOAP request, and send the `Outbound` of `respond_name_id_management_redirect`, or of a refusal, through the user agent | Mandatory | Profiles §4.5.3.2 |
 | Responder that does not recognize the identifier: answer with an error status, `Status::requester` or `Status::responder`, passed to `respond_name_id_management` or `respond_name_id_management_redirect` | Mandatory | Core §3.6.3 |
 | Responder that does not recognize the identifier: add `SubordinateStatusCode::unknown_principal` to that status | Optional | Core §3.6.3 |
-| Requester that intends logout with a termination: send the `LogoutRequest` before the terminating `ManageNameIDRequest`, never after | Mandatory | E8 |
+| Requester that also wants to end the principal's sessions: send a `LogoutRequest` before sending the `ManageNameIDRequest` with `Terminate` | Optional | Core §3.6.3, E8 |
+| Requester: do not send a `LogoutRequest` for that relationship after sending the `ManageNameIDRequest` with `Terminate` | Mandatory | Core §3.6.3, E8 |
 | Identity provider that received the service provider's `NewID`: when it next uses that primary identifier with that service provider, include the new value as `SPProvidedID` with `NameId::with_sp_provided_id` | Mandatory | Core §3.6.3, §8.3.7, E55 |
 | Service provider that received the identity provider's `NewID`: use the new `NameID` wherever the changed identifier would have been used with that identity provider | Mandatory | Core §3.6.3, E55 |
 | Receiver that keeps state for the identifier, such as an `SPProvidedID`, after `Terminate`: delete that state or mark it obsolete | Recommended | Core §3.6.3, E14 |
