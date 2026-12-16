@@ -8,7 +8,7 @@ use std::{
 use axum::{
     extract::{RawQuery, State},
     http::StatusCode,
-    response::Html,
+    response::{Html, Response},
     routing::{get, post},
     Form, Router,
 };
@@ -116,7 +116,10 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     Ok(Html(page))
 }
 
-async fn decide(State(app): State<App>, Form(form): Form<HashMap<String, String>>) -> Page {
+async fn decide(
+    State(app): State<App>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Result<Response, StatusCode> {
     let mut demo = app.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let pending = demo
         .pending
@@ -140,12 +143,15 @@ async fn decide(State(app): State<App>, Form(form): Form<HashMap<String, String>
             eprintln!("{err}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    Ok(Html(
-        response
-            .post_form()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .to_html_document(),
-    ))
+    let mut page = Response::builder().header("content-type", "text/html; charset=utf-8");
+    for header in response.headers() {
+        page = page.header(header.name(), header.value());
+    }
+    let form = response
+        .post_form()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    page.body(form.to_html_document().into())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn account(email: &str) -> SsoOutcome {
