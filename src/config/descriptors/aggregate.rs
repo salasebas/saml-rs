@@ -106,6 +106,16 @@ impl MetadataAggregate {
         &self.excluded
     }
 
+    /// The outermost `EntitiesDescriptor` element’s `validUntil`, or `None` if absent.
+    /// A selected descriptor can expire earlier.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::TimeWindowInvalid`] for a malformed date or one
+    /// the platform cannot represent exactly.
+    pub fn root_valid_until(&self) -> Result<Option<SystemTime>, SamlError> {
+        RootValidUntil::parse(self.root.attr("validUntil"))?.deadline()
+    }
+
     /// Refuse the aggregate unless its root `EntitiesDescriptor` carries a
     /// `validUntil` at most `max_validity` after `now`.
     ///
