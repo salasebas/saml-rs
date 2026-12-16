@@ -757,6 +757,56 @@ fn verified_coverage(
     Ok((targets, verified_embedded_signatures))
 }
 
+pub(crate) fn verify_aggregate_signatures(
+    xml: &str,
+    signatures: &[(&Node, &Node)],
+    trusted_certificates: &[String],
+    profile: XmlSignatureProfile,
+) -> Result<Vec<usize>, SamlError> {
+    let (root, _) = signatures.first().ok_or(SamlError::SignatureMissing)?;
+    if duplicate_saml_id(saml_ids(root)).is_some() {
+        return Err(SamlError::PotentialWrappingAttack);
+    }
+    super::provider::ensure_crypto_provider_initialized()?;
+    let context = metadata_verification_context(trusted_certificates, None, profile)?;
+    let document = parse_document(xml)?;
+    let results = verify_all_signatures(&context, &document, xml, profile, &mut 0)?;
+    if results.len() != signatures.len() {
+        return Err(SamlError::SignedReferenceMismatch);
+    }
+    let mut excluded = Vec::new();
+    let mut nodes = document_signatures(&document);
+    for (&(owner, signature), result) in signatures.iter().zip(results) {
+        let node = nodes.next().ok_or(SamlError::SignedReferenceMismatch)?;
+        if document.node_range(node).map(|range| range.start) != Some(signature.start) {
+            return Err(SamlError::SignedReferenceMismatch);
+        }
+        match result {
+            VerifyResult::Valid {
+                signature_node,
+                references,
+                ..
+            } => {
+                if signature_node != node {
+                    return Err(SamlError::SignedReferenceMismatch);
+                }
+                covered_root(owner, &verified_targets(&document, &references)?)?;
+                match enforce_profile_on_verified_signature(&document, node, &references, profile) {
+                    Err(SamlError::AlgorithmUnsupported) if owner.start != root.start => {
+                        excluded.push(owner.start);
+                    }
+                    result => result?,
+                }
+            }
+            VerifyResult::Invalid { reason } if owner.start == root.start => {
+                return Err(invalid_signature(&document, node, &reason)?.into());
+            }
+            VerifyResult::Invalid { .. } => excluded.push(owner.start),
+        }
+    }
+    Ok(excluded)
+}
+
 pub(crate) fn verify_metadata_signature_coverage(
     xml: &str,
     document: dom::Document,

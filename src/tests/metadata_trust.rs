@@ -816,7 +816,6 @@ const RSA_1024_KEY: &str = include_str!("../../tests/fixtures/key/rsa1024/privke
 #[cfg(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms"))]
 const RSA_1024_CERT: &str = include_str!("../../tests/fixtures/key/rsa1024/cert.pem");
 
-#[cfg(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms"))]
 fn sign_idp_metadata_with(
     signature_method: &str,
     digest_method: &str,

@@ -105,7 +105,7 @@ pub enum ResponseSignaturePolicy {
 /// comments. A signature that authenticates the message must also reference
 /// the element that contains it.
 ///
-/// All profiles process at most 16 signatures per message across verification
+/// All profiles process at most 16 signatures per metadata document or per message across verification
 /// passes before and after decryption. Checking a signature twice counts twice.
 /// Each `SignedInfo` may contain at most 64 elements, including itself.
 /// Combined canonicalization work is

@@ -1,6 +1,6 @@
 use crate::constants::{namespace, transform_algorithm};
 use crate::error::SamlError;
-use crate::xml::dom::Node;
+use crate::xml::dom::{is_xml_whitespace_char, Node};
 use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,34 +9,67 @@ pub(super) enum MetadataSignatureTransforms {
     AllowInclusiveCanonicalization,
 }
 
-pub(super) fn ensure_import_signature_shape(
-    root: &Node,
+pub(super) fn import_signatures<'a>(
+    root: &'a Node,
     namespaced_root: &SamlElement,
     transforms: MetadataSignatureTransforms,
-) -> Result<(), SamlError> {
+    aggregate: bool,
+) -> Result<Vec<(&'a Node, &'a Node)>, SamlError> {
     if !is_metadata_root(root) {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let signatures: Vec<(&Node, &SamlElement)> = root
+    let mut signatures = Vec::new();
+    let mut pending = vec![(root, namespaced_root)];
+    while let Some((owner, qualified)) = pending.pop() {
+        let mut signed = false;
+        for (child, element) in owner.children.iter().zip(&qualified.children) {
+            if element.is(namespace::DSIG, "Signature") {
+                if signed || contains_signature_object(element) {
+                    return Err(SamlError::SignedReferenceMismatch);
+                }
+                ensure_signature_shape(owner, child, transforms)?;
+                signatures.push((owner, child));
+                signed = true;
+            } else if aggregate
+                && qualified.is(namespace::METADATA, "EntitiesDescriptor")
+                && (element.is(namespace::METADATA, "EntityDescriptor")
+                    || element.is(namespace::METADATA, "EntitiesDescriptor"))
+            {
+                pending.push((child, element));
+            }
+        }
+        if signed && owner.start != root.start {
+            if !qualified.is(namespace::METADATA, "EntityDescriptor") {
+                return Err(SamlError::SignedReferenceMismatch);
+            }
+            if qualified
+                .attr("entityID")
+                .is_none_or(|id| id.chars().all(is_xml_whitespace_char))
+            {
+                return Err(SamlError::MissingMetadata("entityID".into()));
+            }
+        }
+    }
+    signatures.sort_unstable_by_key(|(_, signature)| signature.start);
+    let count = namespaced_root
         .descendants()
-        .zip(namespaced_root.descendants())
-        .skip(1)
-        .filter(|(_, namespaced)| namespaced.is(namespace::DSIG, "Signature"))
-        .collect();
-    let [(signature, namespaced_signature)] = signatures.as_slice() else {
-        return if signatures.is_empty() {
-            Ok(())
-        } else {
-            Err(SamlError::SignedReferenceMismatch)
-        };
-    };
-    let is_root_child = root
-        .children
-        .iter()
-        .any(|child| child.start == signature.start);
-    if !is_root_child || contains_signature_object(namespaced_signature) {
+        .filter(|element| element.is(namespace::DSIG, "Signature"))
+        .count();
+    if signatures.len() != count
+        || signatures
+            .first()
+            .is_some_and(|(owner, _)| owner.start != root.start)
+    {
         return Err(SamlError::SignedReferenceMismatch);
     }
+    Ok(signatures)
+}
+
+fn ensure_signature_shape(
+    root: &Node,
+    signature: &Node,
+    transforms: MetadataSignatureTransforms,
+) -> Result<(), SamlError> {
     let Some(identifier) = root.attr("ID").filter(|identifier| !identifier.is_empty()) else {
         return Err(SamlError::SignedReferenceMismatch);
     };

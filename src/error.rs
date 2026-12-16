@@ -257,7 +257,7 @@ pub enum ResourceLimit {
     /// Prefix and namespace name bytes that exclusive canonicalization can
     /// write again. The maximum is [`crate::XmlLimits::max_bytes`].
     XmlNamespaceRedeclarationBytes,
-    /// XML signatures processed per message. The maximum is 16.
+    /// XML signatures processed per message or metadata document. The maximum is 16.
     XmlSignatures,
     /// Elements in a signature's `SignedInfo`, including itself. The maximum is 64.
     SignedInfoElements,
