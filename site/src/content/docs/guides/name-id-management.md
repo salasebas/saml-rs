@@ -35,7 +35,12 @@ role and use `redirect_with` as in the next example.
 ## Change the IdP's identifier
 
 To replace the `NameID` value and keep the format and qualifiers, start the
-exchange at the IdP. This example also refuses an HTTP endpoint.
+exchange at the IdP. If the original identifier had no `Format`, pass
+`current.clone().with_format(NameIdFormat::Unspecified)` when preparing the identifier
+for a change or termination. Otherwise the IdP supplies its first configured
+format, which may be a different or transient identifier format.
+
+This example also refuses an HTTP endpoint.
 
 ```rust
 # use saml_rs::{IdentityProvider, NameId, SamlError, SpDescriptor};

@@ -71,14 +71,23 @@ Send `response` back through the browser to the service provider's assertion con
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
-For an HTTP-Redirect endpoint, pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew.
+To receive HTTP-Redirect requests, add `.sso_redirect(url)` to the IdP builder.
+Pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew.
 
 Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
 
-Use `receive_sso` to supply a custom `SamlValidationContext`. For SimpleSign, call
-`app.receive_login(max_age).simple_sign(fields, cache)?` on receipt and
-`app.respond_login(&request, assertion).simple_sign()?` to issue a signed form.
-For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md), call
+Use `receive_sso` to supply a custom `SamlValidationContext`.
+
+The example publishes only an HTTP-POST login endpoint. For SimpleSign requests,
+use `IdpConfig::builder` with `SsoEndpoint::simple_sign` before calling
+`app.receive_login(max_age).simple_sign(fields, cache)?`. To answer with
+`app.respond_login(&request, assertion).simple_sign()?`, the SP must advertise
+a matching `AcsEndpoint::simple_sign`.
+
+For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
+configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
+Use its index in the delivery settings. The SP must advertise an
+`AcsEndpoint::artifact`. Then call
 `app.respond_login(&request, assertion).artifact(delivery, store)?` and
 serve the resolution endpoint with `idp.answer_artifact_resolve`.
 

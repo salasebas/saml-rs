@@ -538,18 +538,12 @@ These rows cover the `ID` of an `AuthnRequest`, a `LogoutRequest`, a
 `LogoutResponse`, and an SSO `Response`. The name identifier management
 records link here for their messages.
 
-`ServiceProviderPeer::receive_login(max_age)` stores an authenticated
-request ID until one microsecond after its `IssueInstant` plus `max_age`
-and the past tolerance. The extra microsecond covers the inclusive upper
-bound. Each delivery has the same deadline. The cache must implement
-`ReplayCache::check_and_store_live` to reject a write if the deadline
-passes during verification.
-
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Store a request `ID` only after authentication and every check that refuses it before storage. Store a response `ID` only for `Success`. A message refused or failed before storage is not stored, so its repeat is validated again from the start | An unsigned `ID` stops no replay because anyone can mint a new one, and a refusal changes no state. | — | `ReplayPolicy::RequireCache` |
 | Store a `LogoutRequest` or `ManageNameIDRequest` `ID` before decrypting its identifier, so an undecryptable request counts as stored. Store the IDs of an SSO response whose assertion matches an `OutstandingLogout` before refusing it | The receiver has read the content and acted on it once, so a repeat must not reach decryption or acceptance again. | Core §3.7.3.1 | `ReplayPolicy::RequireCache` |
-| Store the `ID` of an authenticated `AuthnRequest` that `receive_sso` returns, and of a `Success` `LogoutResponse` in `finish_slo`, for `with_replay_retention` | Web Browser SSO and Single Logout require no identifier cache for these messages, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache` |
+| Store the authenticated `AuthnRequest` ID until one microsecond after `IssueInstant` plus `max_age` and the past tolerance. Reject a late write atomically with `ReplayCache::check_and_store_live` | Every delivery has the same deadline. The extra microsecond covers the inclusive upper bound, even when verification delays storage. | — | `ServiceProviderPeer::receive_login(max_age)` |
+| With a caller-supplied validation context, store the `ID` of an authenticated `AuthnRequest` that `receive_sso` returns, and of a `Success` `LogoutResponse` in `finish_slo`, for `with_replay_retention` | Web Browser SSO and Single Logout require no identifier cache for these messages, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache` |
 | Keep the `LogoutRequest` ID until `NotOnOrAfter` plus skew. Without expiry, keep it until one microsecond past the inclusive age limit, or for `with_replay_retention` if no limit applies | Single Logout requires no identifier cache, so the cache is the caller's choice. | Core §3.7.1 | `ReplayPolicy::RequireCache` |
 | Refuse to store a message without a derived deadline when `with_replay_retention` is unset or zero | The library has no acceptance deadline for such a message, so a default retention could expire while the message is still accepted. | — | `SamlValidationContext::with_replay_retention` |
 

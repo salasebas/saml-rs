@@ -59,7 +59,9 @@ impl ServiceProviderBuilder {
     /// # Errors
     ///
     /// Returns [`SamlError::Invalid`] if the assertion consumer URL is missing.
-    /// An invalid entity ID, URL, or credential also fails validation.
+    /// Invalid entity IDs and URLs also fail validation. Without a crypto
+    /// provider, the builder skips key validation and checks the Base64 encoding
+    /// of certificates it publishes in metadata.
     /// See [`crate::SpConfigBuilder::build`] for crypto provider requirements.
     pub fn build(self) -> Result<ServiceProvider, SamlError> {
         let entity_id = EntityId::try_new(self.entity_id)?;
@@ -90,6 +92,9 @@ impl IdentityProvider {
     ///
     /// Add at least one [HTTP-POST](IdentityProviderBuilder::sso_post) or
     /// [HTTP-Redirect](IdentityProviderBuilder::sso_redirect) login endpoint.
+    /// If multiple URLs share a binding, use [`Self::receive_sso`] with
+    /// [`with_recipient_endpoint`](crate::SamlValidationContext::with_recipient_endpoint)
+    /// to specify the URL that received the request.
     /// Without [signing credentials](IdentityProviderBuilder::credentials),
     /// you can receive login requests but cannot issue signed responses.
     /// For other bindings or policy settings, pass an [`IdpConfig`] to [`Self::new`].
@@ -135,7 +140,9 @@ impl IdentityProviderBuilder {
     /// # Errors
     ///
     /// Returns [`SamlError::Invalid`] if no login endpoint was supplied.
-    /// An invalid entity ID, URL, or credential also fails validation.
+    /// Invalid entity IDs and URLs also fail validation. Without a crypto
+    /// provider, the builder skips key validation and checks the Base64 encoding
+    /// of certificates it publishes in metadata.
     /// See [`crate::IdpConfigBuilder::build`] for crypto provider requirements.
     pub fn build(self) -> Result<IdentityProvider, SamlError> {
         let entity_id = EntityId::try_new(self.entity_id)?;
@@ -166,8 +173,9 @@ impl IdpDescriptor {
     /// # Errors
     ///
     /// Returns the errors of [`Self::from_metadata_xml`] with
-    /// [`MetadataTrustPolicy::RequireSignature`], including [`SamlError::SignatureMissing`]
-    /// for unsigned metadata.
+    /// [`MetadataTrustPolicy::RequireSignature`]. With a crypto provider, unsigned
+    /// metadata returns [`SamlError::SignatureMissing`]. Without one, signature
+    /// verification returns [`SamlError::Unsupported`].
     pub fn from_signed_metadata(
         expected_entity_id: impl Into<String>,
         xml: &str,
@@ -192,8 +200,9 @@ impl SpDescriptor {
     /// # Errors
     ///
     /// Returns the errors of [`Self::from_metadata_xml`] with
-    /// [`MetadataTrustPolicy::RequireSignature`], including [`SamlError::SignatureMissing`]
-    /// for unsigned metadata.
+    /// [`MetadataTrustPolicy::RequireSignature`]. With a crypto provider, unsigned
+    /// metadata returns [`SamlError::SignatureMissing`]. Without one, signature
+    /// verification returns [`SamlError::Unsupported`].
     pub fn from_signed_metadata(
         expected_entity_id: impl Into<String>,
         xml: &str,
