@@ -107,35 +107,88 @@ The response carries the exact `RelayState` that arrived with the request. `Resp
 
 A successful response carries an authentication statement. An IdP that advertises Single Logout includes its session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
-## Decide whether to authenticate
+## Receive a request or return a refusal
 
-First check that an assertion can reach the service provider. A request can name an `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, or `ProtocolBinding` that the service provider metadata does not publish, an assertion consumer service that the metadata publishes only with HTTP-Redirect or SOAP, which cannot carry the response, or an `AssertionConsumerServiceURL` and an `AssertionConsumerServiceIndex` of two different endpoints. `respond_sso` then sends no assertion, so a login would be wasted. `sso_assertion_location` returns `SsoAssertionLocation::Published` with the location a success response would go to with the binding you will use, or the variant that says what the request names wrongly. For such a variant, skip the login and answer with the status it names. The failure goes to the metadata default assertion consumer service:
+For Redirect, pass the raw query to `Inbound::redirect`. On a shared POST
+and SimpleSign login URL, preserve all decoded fields and select the
+binding by the presence of `Signature`. A lone `SigAlg` does not sign a form.
 
 ```rust
-# use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
-#     SubordinateStatusCode,
-# };
-# use saml_rs::{SsoAssertionLocation, SsoResponseBinding};
-# fn authenticate(request: &Received<AuthnRequest>) -> Result<(), SamlError> { unimplemented!() }
-# fn decide(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
-let status = match idp.sso_assertion_location(&sp, &request, SsoResponseBinding::Post)? {
-    SsoAssertionLocation::Published(_) => return authenticate(&request),
-    SsoAssertionLocation::UnpublishedProtocolBinding => {
-        Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
-    }
-    _ => Status::requester(),
+# use saml_rs::{FormField, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor};
+# fn receive(idp: &IdentityProvider, sp: &SpDescriptor, fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), SamlError> {
+# fn send(response: saml_rs::Outbound<saml_rs::SsoResponse>) -> Result<(), SamlError> { unimplemented!() }
+let input = if fields.iter().any(|field| field.name() == "Signature") {
+    Inbound::simple_sign(fields)
+} else {
+    Inbound::post(fields)
 };
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoOutcome::Failure(status),
-    RespondSso::post(),
-)?;
+let request = match idp.receive_sso(sp, input, validation) {
+    Ok(request) => request,
+    Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
+        let response = idp.respond_sso_refusal(sp, &refusal, RespondSso::post())?;
+        return send(response);
+    }
+    Err(error) => return Err(error),
+};
 # Ok(()) }
 ```
 
-The variant does not depend on the binding you pass, but an error can: when you support more than one response binding, try the next one. When every binding fails, or `respond_sso` with the failure fails too, show a local error page.
+On a dedicated SimpleSign URL, use `Inbound::simple_sign(fields)` even
+without `Signature`. The POST signature rules then apply at the SimpleSign
+destination. Never retry a failed verification as POST.
+
+Here `send` returns the form and headers as in [Calls](#calls). This partner
+accepts POST refusals. Pass the same trusted SP descriptor to
+`respond_sso_refusal`. For example, a request for a Redirect response
+gets a correlated `UnsupportedBinding` error at the default POST ACS.
+If the library cannot deliver the refusal or returns any other receive
+error, show a local error. Never post to a URL copied from the request.
+
+## Decide whether to authenticate
+
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86)
+lists POST, SimpleSign, then Artifact for outgoing SSO responses. If you
+support only the first two, check them in that order before login.
+An explicit `ProtocolBinding`, indexed ACS, or ACS URL constrains the
+choice. With no requested endpoint, the IdP uses the default ACS for
+the selected binding. The examples compile against saml-rs. The comparison
+uses Shibboleth's configuration. These examples have not been tested
+against a live provider.
+
+```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status, SubordinateStatusCode, SsoAssertionLocation, SsoResponseBinding};
+# fn authenticate(request: &Received<AuthnRequest>) -> Result<SsoOutcome, SamlError> { unimplemented!() }
+# fn decide(idp: &IdentityProvider, sp: &SpDescriptor, request: &Received<AuthnRequest>) -> Result<(), SamlError> {
+let (location, options) = match idp.sso_assertion_location(sp, request, SsoResponseBinding::Post) {
+    Ok(location) => (location, RespondSso::post()),
+    Err(_) => (
+        idp.sso_assertion_location(sp, request, SsoResponseBinding::SimpleSign)?,
+        RespondSso::simple_sign(),
+    ),
+};
+let outcome = match location {
+    SsoAssertionLocation::Published(_) => authenticate(request)?,
+    SsoAssertionLocation::UnpublishedProtocolBinding => SsoOutcome::Failure(
+        Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding()),
+    ),
+    _ => SsoOutcome::Failure(Status::requester()),
+};
+let response = idp.respond_sso(sp, request, outcome, options)?;
+# Ok(()) }
+```
+
+Only the location check considers a second binding. If neither check
+succeeds, stop locally. For example, an Artifact-only ACS needs the
+[Artifact flow](../reference/conformance/web-browser-sso-artifact.md).
+
+An unpublished selection gives the same result for every binding. Skip
+login and send only an error. This example uses the default POST ACS in
+trusted metadata for that error, including for a stale index. If the SP
+has no such ACS or `respond_sso` fails, show a local error. Do not resend.
+
+For a published ACS, `authenticate` must apply the checks below. Keep the
+selected binding with the [request during login](#keep-the-request-while-the-user-signs-in).
+Use it again when you call `respond_sso`, which checks the metadata again.
 
 The request can limit how you authenticate the user. `receive_sso` reads these limits, and your application applies them, because only your application knows its sessions, its login methods, and how strong each method is. Check them before you show a login page or reuse a session:
 
@@ -148,23 +201,18 @@ The comparison of the requested context decides which context meets it:
 - With `AuthnContextComparison::Exact`, pass one of the requested references to `SsoAssertion::authn_context`. `respond_sso` rejects a success response with any other context.
 - With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. To have `respond_sso` reject a context that does not meet these comparisons, give your order to `IdpConfigBuilder::authn_context_strengths`.
 
-When you cannot meet a limit, answer with a failure. For `IsPassive`, add the `NoPassive` status code:
+In `authenticate`, return `Ok(SsoOutcome::Success(assertion))` on success.
+If the user cannot sign in without interaction and the request requires
+`IsPassive`, return the failure below. The same `respond_sso` call sends
+either outcome with the options selected before login.
 
 ```rust
-# use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
-#     SubordinateStatusCode,
-# };
-# fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
+# use saml_rs::{SamlError, SsoOutcome, Status, SubordinateStatusCode};
+# fn refuse() -> Result<SsoOutcome, SamlError> {
 let no_passive = Status::responder()
     .with_subordinate(SubordinateStatusCode::no_passive());
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoOutcome::Failure(no_passive),
-    RespondSso::post(),
-)?;
-# Ok(()) }
+return Ok(SsoOutcome::Failure(no_passive));
+# }
 ```
 
 For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_context()` in place of `NoPassive`.
@@ -175,6 +223,8 @@ A login page takes several HTTP requests, and `respond_sso` needs the `Received<
 
 - **In server memory.** Store it under a random ID that a cookie carries, and take it out when you answer. Every request of one login must reach the same process, and a restart loses the logins in progress.
 - **As the message that arrived.** Store the binding, the raw input, and the time you passed to the first call in your server-side session store. The raw input is the query string for HTTP-Redirect, and every form field for HTTP-POST and HTTP-POST-SimpleSign. After the login, call `receive_sso` again with that input, and answer the request that it returns. Any node can make the second call.
+
+This example assumes POST in both directions. If you support several response bindings, store the selected binding with the request and use it when you respond.
 
 Build the context of the second call as you built the first, with the stored time and `ReplayPolicy::NoCache`:
 

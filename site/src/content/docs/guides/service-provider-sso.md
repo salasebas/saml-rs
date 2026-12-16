@@ -73,7 +73,7 @@ let name_id = session.name_id().map(NameId::value);
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_sso` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
-If you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
+On this POST-only route, if you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
 
 `session.name_id()` is `None` when the assertion `Subject` has only confirmations. Identify the principal from its attributes then. Such a session has no `logout_subject()`, so it cannot start Single Logout, and an `OutstandingLogout` does not apply to it.
 
@@ -100,7 +100,95 @@ For saml2int, leave the NameID format unset and keep the default `SpValidationPo
 
 Before you use an identifier, call `session.scoped_attribute_violations()` with the attribute's SAML name and an issuer-specific policy. With local configuration, pass `AttributeScopePolicy::Explicit` with the configured issuer and allowed scopes. For federation metadata, import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it in `AttributeScopePolicy::RegistrationAuthority`. Pin the trusted authority's certificate independently of the IdP. The policy compares literal scopes case-sensitively and reports each value to discard or reject before account lookup. See [scoped attributes](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
 
-The paired [identity provider guide](identity-provider-sso.md) publishes an HTTP-POST SSO endpoint. For another IdP, match the request binding to a `SingleSignOnService` in its metadata. Use `StartSso::redirect()` for HTTP-Redirect or `StartSso::simple_sign()` for HTTP-POST-SimpleSign. All three constructors enforce the producer rules in [SSO generation](../reference/conformance/web-browser-sso-generation.md).
+## Choose the request binding and the response ACS
+
+Match the request to a `SingleSignOnService` in the IdP metadata. The
+[paired IdP](identity-provider-sso.md#calls) publishes HTTP-POST. Use
+`StartSso::post()` there. Use `StartSso::simple_sign()` for HTTP-POST-SimpleSign.
+
+For an IdP that publishes HTTP-Redirect, send the request by Redirect and
+ask for HTTP-POST at your assertion consumer service (ACS). POST is the
+default response binding even when the request uses Redirect.
+
+```rust
+# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider, SsoResponseBinding, StartSso};
+# fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
+let options = StartSso::redirect().response_binding(SsoResponseBinding::Post);
+let started = sp.start_sso(idp, options)?;
+let location = started.outbound.redirect_url()?;
+# Ok(()) }
+```
+
+[Store the pending request](../reference/features.md#serialize-pending-snapshots-with-serde)
+before redirecting the browser to `location`. Send the URL unchanged with
+the headers from `started.outbound.headers()`. Use `Inbound::post` on return
+as in [Calls](#calls).
+
+If your partner selects an ACS by index, publish the same index in the
+metadata the IdP imports. This SP keeps POST at index 0 and requests a
+dedicated SimpleSign endpoint at index 7.
+
+```rust
+# use saml_rs::{AcsEndpoint, Credentials, EntityId, IdpDescriptor, SamlError, ServiceProvider, SpConfig, StartSso};
+# fn indexed(idp: &IdpDescriptor, credentials: Credentials) -> Result<(), SamlError> {
+let config = SpConfig::builder(
+    EntityId::try_new("https://sp.example.com/metadata")?,
+    AcsEndpoint::post("https://sp.example.com/acs")?.with_index(0),
+)
+.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
+.credentials(credentials)
+.build()?;
+let sp = ServiceProvider::new(config);
+let started = sp.start_sso(idp, StartSso::redirect().acs_index(7))?;
+# Ok(()) }
+```
+
+The index replaces both `AssertionConsumerServiceURL` and `ProtocolBinding`
+on the wire. An unknown index fails with `SamlError::MissingMetadata`.
+Adding `.response_binding(SsoResponseBinding::Post)` here conflicts with
+index 7 and fails with `SamlError::Invalid` before the redirect.
+
+## Receive POST and SimpleSign forms
+
+On a URL published for both bindings, keep every decoded form field,
+including duplicates. A `Signature` field requires SimpleSign processing
+even if its value is empty. At the ACS, also check the saved binding.
+A SimpleSign response can arrive without a detached signature.
+
+```rust
+# use saml_rs::{EndpointUrl, FormField, IdpDescriptor, Inbound, PendingAuthnRequest, SamlError, SamlValidationContext, ServiceProvider, SsoResponseBinding};
+# fn shared(sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>, public_acs: EndpointUrl) -> Result<(), SamlError> {
+let input = if pending.acs().binding() == SsoResponseBinding::SimpleSign
+    || fields.iter().any(|field| field.name() == "Signature")
+{
+    Inbound::simple_sign(fields)
+} else {
+    Inbound::post(fields)
+};
+let session = sp.finish_sso(idp, pending, input, validation.with_recipient_endpoint(public_acs))?;
+# Ok(()) }
+```
+
+Set `public_acs` to the public URL of the receiving route from trusted
+configuration. It must be a published ACS for the pending binding. Without
+that override, `finish_sso` uses the pending ACS location.
+
+On the dedicated route at index 7, always select SimpleSign.
+
+```rust
+# use saml_rs::{EndpointUrl, FormField, IdpDescriptor, Inbound, PendingAuthnRequest, SamlError, SamlValidationContext, ServiceProvider};
+# fn dedicated(sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), SamlError> {
+let acs = EndpointUrl::try_new("https://sp.example.com/acs/simple")?;
+let input = Inbound::simple_sign(fields);
+let session = sp.finish_sso(idp, pending, input, validation.with_recipient_endpoint(acs))?;
+# Ok(()) }
+```
+
+Without `Signature`, the library applies POST signature rules and still
+checks the SimpleSign destination. Use `ReplayPolicy::RequireCache` for
+both routes. A binding mismatch returns `SamlError::UnsupportedBinding`.
+A checked error response returns `SamlError::StatusNotSuccess`. On either
+error, stop the login. Never retry a rejected form as POST.
 
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
