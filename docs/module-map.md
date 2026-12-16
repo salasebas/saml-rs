@@ -20,6 +20,7 @@ This map lists the behaviour whose file name does not give it away.
 | A binding parameter that may occur once | `src/binding/parameters.rs` |
 | Protocol elements read with their namespaces, and their `Status` | `src/xml/protocol_element.rs` |
 | Status extraction from a SOAP response body | `src/soap.rs`, `src/xml/status.rs` |
+| Received SOAP fault codes | `src/soap/fault.rs` |
 | Selection of SAML 2.0 roles in peer metadata | `src/metadata/role.rs` |
 | Signature trust for imported metadata and selection of an entity in a signed aggregate | `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs` |
 | Effective metadata expiry from group, entity, and role bounds | `src/metadata/role.rs`, `src/metadata/validity.rs` |

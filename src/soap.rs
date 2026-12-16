@@ -16,7 +16,9 @@ use crate::xml::write::XmlWriter;
 use crate::xml::{xs_boolean, XmlLimits};
 
 mod authentication;
+mod fault;
 pub(crate) use authentication::SoapAuthentication;
+pub use fault::ReceivedSoapFaultCode;
 
 pub(crate) const SOAP_NAMESPACE: &str = "http://schemas.xmlsoap.org/soap/envelope/";
 pub(crate) const SOAP_ACTOR_NEXT: &str = "http://schemas.xmlsoap.org/soap/actor/next";

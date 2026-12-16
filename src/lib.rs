@@ -216,6 +216,6 @@ pub use name_id_management::{
     NameIdManagementRefusal, RefusedNameIdManagement, StartedNameIdManagement,
 };
 pub use soap::{
-    MessageConfidentiality, MessageIntegrity, PartyAuthentication, SoapBodyElement, SoapChannel,
-    SoapFault, SoapFaultCode, SoapRequest, SoapResponse,
+    MessageConfidentiality, MessageIntegrity, PartyAuthentication, ReceivedSoapFaultCode,
+    SoapBodyElement, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SoapResponse,
 };
