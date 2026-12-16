@@ -70,3 +70,85 @@ fn endpoint_value(endpoint: &SamlElement, attributes: &[&str]) -> Value {
             .collect(),
     )
 }
+
+#[derive(Debug, Clone)]
+pub(super) struct LogoutService {
+    role: usize,
+    binding: crate::constants::Binding,
+    location: Option<String>,
+    response_location: Option<String>,
+    asynchronous: Option<Result<bool, ()>>,
+}
+
+#[derive(Debug)]
+pub(crate) struct LogoutDestination {
+    pub(crate) role: usize,
+    pub(crate) location: String,
+    asynchronous: Option<Result<bool, ()>>,
+}
+
+impl LogoutDestination {
+    pub(crate) fn async_slo_support(&self) -> Result<Option<bool>, SamlError> {
+        self.asynchronous.transpose().map_err(|()| {
+            SamlError::Invalid(
+                "SingleLogoutService supportsAsynchronous is not an xs:boolean".into(),
+            )
+        })
+    }
+}
+
+pub(super) fn logout_services(roles: &[SamlElement]) -> Vec<LogoutService> {
+    roles
+        .iter()
+        .enumerate()
+        .flat_map(|(role, descriptor)| {
+            endpoint_elements(descriptor, "SingleLogoutService").filter_map(move |endpoint| {
+                let location = |name| {
+                    endpoint
+                        .attr(name)
+                        .map(collapse_whitespace)
+                        .filter(|s| !s.is_empty())
+                };
+                Some(LogoutService {
+                    role,
+                    binding: crate::constants::Binding::from_urn(&collapse_whitespace(
+                        endpoint.attr("Binding")?,
+                    ))?,
+                    location: location("Location"),
+                    response_location: location("ResponseLocation"),
+                    asynchronous: endpoint
+                        .attr_ns(crate::logout::ASYNC_SLO_NAMESPACE, "supportsAsynchronous")
+                        .map(|value| xs_boolean(Some(value)).ok_or(())),
+                })
+            })
+        })
+        .collect()
+}
+
+impl super::Metadata {
+    pub(crate) fn single_logout_services(
+        &self,
+        binding: crate::constants::Binding,
+        direction: super::EndpointDirection,
+    ) -> Vec<LogoutDestination> {
+        let mut seen = std::collections::HashSet::new();
+        self.logout_services
+            .iter()
+            .filter(|service| service.binding == binding)
+            .filter_map(|service| {
+                let location = match direction {
+                    super::EndpointDirection::Request => service.location.as_ref(),
+                    super::EndpointDirection::Response => service
+                        .response_location
+                        .as_ref()
+                        .or(service.location.as_ref()),
+                }?;
+                seen.insert(location).then(|| LogoutDestination {
+                    role: service.role,
+                    location: location.clone(),
+                    asynchronous: service.asynchronous,
+                })
+            })
+            .collect()
+    }
+}

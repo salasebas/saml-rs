@@ -72,7 +72,7 @@ returns a received one unchanged.
 | `Reason`, sent and received | Core §3.7.1, §3.7.3, E10 | Supported | Supported |
 | The asynchronous marker on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Async SLO §2.1, §2.2 | Supported | Supported |
 | The asynchronous marker on SOAP | [SOAP exchange](#not-supported) | Not supported | Not supported |
-| `supportsAsynchronous` on a metadata endpoint | Async SLO §2.3 | Not supported | Not supported |
+| `supportsAsynchronous` on a metadata endpoint | Async SLO §2.3 | Not supported | Supported |
 
 The identity provider recognizes the asynchronous marker, and the service
 provider sends it. `Consent`, caller extensions, and `StatusDetail` are in
@@ -190,7 +190,7 @@ Code: `src/model/sso.rs`
 
 ### Service provider: `start_async_slo`
 
-Code: `src/api/slo.rs`, `src/logout/rendering.rs`, `src/binding/signed_message.rs`
+Code: `src/api/slo.rs`, `src/api/slo/endpoint.rs`, `src/metadata/endpoints.rs`, `src/logout/rendering.rs`, `src/binding/signed_message.rs`
 
 `start_async_slo` initiates Async SLO over HTTP-Redirect, HTTP-POST, or
 HTTP-POST-SimpleSign. The `start_slo` rules above apply. Under Async SLO §2.2,
@@ -199,6 +199,7 @@ the identity provider gives the user the outcome and sends no
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Read `aslo:supportsAsynchronous` on the selected browser `SingleLogoutService` and distinguish absence from false | Optional | Async SLO §2.3 | `async_slo_support` |
 | Include an empty `aslo:Asynchronous` in `samlp:Extensions` after the issuer and any embedded signature, before the principal identifier | Mandatory | Async SLO §2.1, `RequestAbstractType`, `LogoutRequestType` | `start_async_slo` |
 | Cover the extension with the query signature on Redirect and the embedded signature on POST | Mandatory | Profiles §4.4.4.1, Bindings §3.4.4.1, §3.5.5.2 | Always |
 
@@ -218,7 +219,7 @@ Code: `src/api/slo.rs`, `src/entity.rs`, `src/logout/creation.rs`, `src/model/su
 
 ### Identity provider and service provider: peer endpoints
 
-Code: `src/api/slo.rs`, `src/metadata/mod.rs`
+Code: `src/api/slo.rs`, `src/api/slo/endpoint.rs`, `src/metadata/role.rs`, `src/metadata/endpoints.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -401,7 +402,7 @@ Code: `src/api/slo.rs`, `src/entity.rs`
 
 ### Identity provider and service provider: peer endpoints
 
-Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/metadata/mod.rs`
+Code: `src/api/slo/endpoint.rs`, `src/metadata/endpoints.rs`, `src/model/endpoint.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -593,6 +594,4 @@ it does not claim.
   a `LogoutResponse` on the same exchange, but Async SLO §2.2 forbids that
   response. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L570-L573)
   adds the marker only with a front-channel encoder.
-- `supportsAsynchronous` on a metadata endpoint. Optional, Async SLO §2.3.
-  The application calls `start_async_slo` for an identity provider endpoint
-  that it knows supports the extension.
+- Publication of `aslo:supportsAsynchronous` in IdP metadata. Optional, Async SLO §2.3.

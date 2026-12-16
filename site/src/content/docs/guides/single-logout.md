@@ -58,7 +58,10 @@ The service provider includes at least one session index and signs the request. 
 
 Use `ServiceProvider::start_async_slo` when the selected IdP endpoint supports
 the [OASIS Asynchronous Single Logout extension](https://docs.oasis-open.org/security/saml/Post2.0/saml-async-slo/v1.0/saml-async-slo-v1.0.html).
-Confirm support in your deployment before choosing this flow. The IdP handles
+Call `sp.async_slo_support(&idp, &options)?` with the same `StartSlo` options you plan to send.
+`Some(true)` means the endpoint advertises support. For `Some(false)`, use ordinary logout.
+`None` means the IdP omitted the attribute. You can still use asynchronous logout
+if you confirmed support out of band. The IdP handles
 logout and presents its result to the user.
 
 ```rust

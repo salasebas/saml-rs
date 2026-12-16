@@ -18,6 +18,7 @@ mod validity;
 mod write;
 
 pub use description::{ContactPerson, ContactType, LocalizedValue, Organization};
+pub(crate) use endpoints::LogoutDestination;
 pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};
 pub use generate::{
     generate_idp_metadata, generate_sp_metadata, Endpoint, IdpMetadataInput, SpMetadataInput,
@@ -132,7 +133,7 @@ pub struct Metadata {
     pub(crate) meta: Value,
     entity_id: Option<String>,
     key_certificates: KeyCertificates,
-    single_logout_service_roles: Vec<Value>,
+    logout_services: Vec<endpoints::LogoutService>,
     manage_name_id_service_roles: Vec<Value>,
     valid_until_bounds: validity::ValidUntilBounds,
     signing_flags: SigningFlags,
@@ -342,14 +343,6 @@ impl Metadata {
             .into_iter()
             .map(|endpoint| endpoint.location)
             .collect()
-    }
-
-    pub(crate) fn single_logout_services(
-        &self,
-        binding: Binding,
-        direction: EndpointDirection,
-    ) -> Vec<RoleLocation> {
-        role_locations(&self.single_logout_service_roles, binding, direction)
     }
 
     pub(crate) fn manage_name_id_service_locations(

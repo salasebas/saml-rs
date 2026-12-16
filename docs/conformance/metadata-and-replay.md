@@ -257,7 +257,7 @@ Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`,
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Read an endpoint only from a child of a selected role descriptor in the metadata namespace. A child with the same local name in another namespace is not an endpoint | Mandatory | Metadata §2.4.2, §2.4.3, §2.4.4, `SSODescriptorType`, `IDPSSODescriptorType`, `SPSSODescriptorType`, E37 | Always |
-| Read only unqualified endpoint attributes. A prefixed attribute with the same local name belongs to another namespace | Mandatory | Metadata §2.2.2, §2.2.3, Namespaces in XML 1.0 §6.2 | Always |
+| Read the standard `Binding`, `Location`, `ResponseLocation`, `index`, and `isDefault` attributes only when unqualified. A prefixed attribute with the same local name belongs to another namespace | Mandatory | Metadata §2.2.2, §2.2.3, Namespaces in XML 1.0 §6.2 | Always |
 | Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
 | For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
 
