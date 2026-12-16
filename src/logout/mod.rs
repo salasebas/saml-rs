@@ -21,4 +21,4 @@ pub(crate) use rendering::LogoutRequestSubject;
 pub(crate) use rendering::{issuer_of, render_logout_request, LogoutRequestAttributes};
 pub(crate) use soap_signature::refuse_failed_signature;
 
-const ASYNC_SLO_NAMESPACE: &str = "urn:oasis:names:tc:SAML:2.0:protocol:ext:async-slo";
+pub(crate) const ASYNC_SLO_NAMESPACE: &str = "urn:oasis:names:tc:SAML:2.0:protocol:ext:async-slo";

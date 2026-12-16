@@ -155,7 +155,7 @@ impl ParsedMetadata {
             meta,
             entity_id: descriptors.entity_id,
             key_certificates,
-            single_logout_service_roles: role_services("SingleLogoutService"),
+            logout_services: endpoints::logout_services(&descriptors.namespaced),
             manage_name_id_service_roles: role_services("ManageNameIDService"),
             valid_until_bounds: descriptors.valid_until_bounds,
             signing_flags: descriptors.signing_flags,

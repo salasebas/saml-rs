@@ -312,6 +312,12 @@ fn async_slo_keeps_soap_on_the_ordinary_path() -> Result<(), Box<dyn std::error:
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let binding = LogoutBinding::Soap;
+    assert!(matches!(
+        sp.async_slo_support(&idp_descriptor, &StartSlo::soap()),
+        Err(SamlError::UnsupportedBinding {
+            binding: Binding::Soap
+        })
+    ));
     let result = sp.start_async_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding));
     assert!(matches!(
         result,
@@ -388,5 +394,46 @@ fn async_slo_refuses_a_malformed_encrypted_id_locally() -> Result<(), Box<dyn st
             "{binding:?}: {result:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn async_slo_support_follows_the_selected_request_endpoint(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, _) = facades()?;
+    let xml = format!(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="{ASYNC_NAMESPACE}" entityID="{IDP_ENTITY_ID}">
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://idp/first" ResponseLocation="https://idp/response" a:supportsAsynchronous="false"/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp/request" a:supportsAsynchronous=" 1 "/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://idp/post" a:supportsAsynchronous="0"/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign" Location="https://idp/simple" supportsAsynchronous="true"/>
+      </IDPSSODescriptor>
+    </EntityDescriptor>"#
+    );
+    let parse = |xml: &str| {
+        IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            xml,
+            MetadataTrustPolicy::Unverified,
+        )
+    };
+    let idp = parse(&xml)?;
+    assert_eq!(
+        sp.async_slo_support(&idp, &StartSlo::redirect())?,
+        Some(true)
+    );
+    assert_eq!(sp.async_slo_support(&idp, &StartSlo::post())?, Some(false));
+    assert_eq!(sp.async_slo_support(&idp, &StartSlo::simple_sign())?, None);
+    assert!(matches!(
+        sp.async_slo_support(&idp, &StartSlo::post().require_https()),
+        Err(SamlError::ProtocolProfile(_))
+    ));
+    let invalid = parse(&xml.replace(" 1 ", "yes"))?;
+    assert!(matches!(
+        sp.async_slo_support(&invalid, &StartSlo::redirect()),
+        Err(SamlError::Invalid(_))
+    ));
+    sp.start_async_slo(&invalid, &subject()?, StartSlo::redirect())?;
     Ok(())
 }

@@ -1,3 +1,4 @@
+mod endpoint;
 use crate::browser::{Inbound, LogoutBinding, Outbound, PendingLogoutRequest, Started};
 use crate::config::{IdpDescriptor, NameIdFormat, SpDescriptor};
 use crate::constants::Binding;
@@ -10,15 +11,16 @@ use crate::logout::{
     refuse_failed_signature, CreatedLogoutRequest, LogoutFlowValidation, LogoutRequestContent,
     LogoutRequestInput, LogoutRequestSubject, LogoutRequestValidation, LogoutResponseInput,
 };
-use crate::metadata::{EndpointDirection, Metadata, RoleLocation};
+use crate::metadata::{EndpointDirection, Metadata};
 use crate::model::{
-    choose_peer_endpoint, IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse,
-    LogoutSubject, MessageId, PeerEndpointTransport, Received, RefusedLogoutRequest, RelayState,
-    ReplayKey, SamlInstant, SamlValidationContext, SessionIndex, Status,
+    IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse, LogoutSubject, MessageId,
+    Received, RefusedLogoutRequest, RelayState, ReplayKey, SamlInstant, SamlValidationContext,
+    SessionIndex, Status,
 };
 use crate::xml::fields;
 use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::OutboundNameIdQualifiers;
+use endpoint::peer_logout_endpoint;
 use std::time::SystemTime;
 
 use super::peer::{ensure_entity_id, ensure_relay_state};
@@ -100,8 +102,8 @@ impl ServiceProvider {
 
     /// Start SP-initiated Asynchronous Single Logout over a browser binding.
     ///
-    /// Use this with an IdP endpoint known to support the OASIS Asynchronous
-    /// Single Logout extension. The IdP presents the logout result to the user.
+    /// Check [`Self::async_slo_support`] or confirm support for Asynchronous
+    /// Single Logout out of band. The IdP presents the logout result to the user.
     /// Send the returned message without storing pending state for
     /// [`Self::finish_slo`].
     ///
@@ -115,14 +117,7 @@ impl ServiceProvider {
         subject: &LogoutSubject,
         options: StartSlo,
     ) -> Result<Outbound<LogoutRequest>, SamlError> {
-        match options.binding {
-            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {}
-            LogoutBinding::Soap => {
-                return Err(SamlError::UnsupportedBinding {
-                    binding: options.binding.into(),
-                });
-            }
-        }
+        options.check_async_binding()?;
         let now = self.now();
         let peer = Peer::from_idp(idp, now)?;
         let created = issue_logout_request(
@@ -1120,30 +1115,6 @@ fn finish_slo_impl(
     let response = LogoutResponse::from_flow(&parsed.flow, parsed.status, parsed.status_message)?;
     validation.check_and_store_message_replay(ReplayKey::LogoutResponse(response.id().clone()))?;
     Ok(LogoutCompleted::new(response, relay_state))
-}
-
-fn peer_logout_endpoint(
-    peer_metadata: &Metadata,
-    binding: LogoutBinding,
-    direction: EndpointDirection,
-    transport: PeerEndpointTransport,
-) -> Result<RoleLocation, SamlError> {
-    let endpoints = peer_metadata.single_logout_services(Binding::from(binding), direction);
-    match binding {
-        LogoutBinding::Soap => endpoints
-            .into_iter()
-            .next()
-            .ok_or_else(|| SamlError::MissingMetadata("SingleLogoutService".into())),
-        LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign => {
-            choose_peer_endpoint(
-                endpoints,
-                |endpoint| endpoint.location.as_str(),
-                transport,
-                "Single Logout",
-                "SingleLogoutService",
-            )
-        }
-    }
 }
 
 fn logout_response_binding(
