@@ -8,7 +8,8 @@ creates the request and verifies the response independently.
 Run this unpublished example only on your own machine. Anyone with the
 repository has the signing keys. The account buttons perform no authentication.
 
-To use Python, [test the IdP with PySAML2](pysaml2.md).
+For Python, test the IdP with [PySAML2](pysaml2.md) or
+[Django and python3-saml](django-sp/README.md).
 
 ## Install the Ruby dependencies
 
@@ -66,7 +67,7 @@ so that the browser sends the SP cookie to the ACS. The SP redirects your
 browser with a signed AuthnRequest. The IdP verifies the raw query and
 checks for replay before it shows the accounts.
 
-Choose **Use alice@example.com** or **Use bob@example.com** within five
+Choose Alice, Bob, or Carol within five
 minutes. The IdP signs the assertion and response. Your browser posts the
 form to the Ruby ACS. If JavaScript is off, select **Continue**.
 The SP checks the cookie and RelayState, then asks ruby-saml to validate

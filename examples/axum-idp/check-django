@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../e2e"
+
+./prepare "$@"
+cargo build --locked -p axum-idp
+sp=../axum-idp/django-sp
+uv venv --allow-existing --python 3.14.10 "$sp/.venv"
+uv pip sync --python "$sp/.venv/bin/python" "$sp/requirements.txt"
+node_modules/.bin/playwright test --config django.config.ts
