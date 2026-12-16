@@ -89,6 +89,14 @@ Before you use an identifier, call `session.scoped_attribute_violations()` with 
 
 The paired [identity provider guide](identity-provider-sso.md) publishes an HTTP-POST SSO endpoint. For another IdP, match the request binding to a `SingleSignOnService` in its metadata. Use `StartSso::redirect()` for HTTP-Redirect or `StartSso::simple_sign()` for HTTP-POST-SimpleSign. All three constructors enforce the producer rules in [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
+## Troubleshoot a Redirect destination mismatch with Shibboleth
+
+If Shibboleth logs that the intended destination did not match the recipient endpoint, compare the two URLs in the IdP log. For HTTP-Redirect, `start_sso` copies the full `SingleSignOnService` location into `Destination` and keeps any existing query parameters before `SAMLRequest`.
+
+In a signed request to Shibboleth IdP 5.3.0 on Tomcat 11.0.30, the IdP compared `/idp/profile/SAML2/Redirect/SSO?binding=redirect` with the same URL without the query. It returned HTTP 400 before checking the signature. With `/idp/profile/SAML2/Redirect/SSO` in metadata, the IdP verified the signature and continued the login flow.
+
+If the path alone selects the correct service and tenant, ask the IdP operator to publish that URL, refresh your trusted metadata and start a new request. If routing depends on a query parameter, arrange a distinct path with the operator first. Keep destination validation enabled and send the [Redirect URL](../reference/conformance/browser-bindings.md#redirect-endpoint-query-policies) unchanged.
+
 ## Map attribute names to your fields
 
 Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
