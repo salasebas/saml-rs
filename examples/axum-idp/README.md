@@ -8,7 +8,7 @@ creates the request and verifies the response independently.
 Run this unpublished example only on your own machine. Anyone with the
 repository has the signing keys. The account buttons perform no authentication.
 
-For an independent Python SP, run the [PySAML2 browser check](pysaml2.md).
+To use Python, [test the IdP with PySAML2](pysaml2.md).
 
 ## Install the Ruby dependencies
 
