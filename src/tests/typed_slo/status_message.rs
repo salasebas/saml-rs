@@ -17,7 +17,7 @@ fn signed_logout_error_carries_status_message_in_every_binding(
             let respond = respond_slo_for_binding(binding).status_message(message);
             let (response, result) = match requester {
                 LocalSloRole::Sp => {
-                    let started = sp.start_slo(&idp_descriptor, subject()?, start)?;
+                    let started = sp.start_slo(&idp_descriptor, &subject()?, start)?;
                     let request = logout_request_input(&started.outbound, binding)?;
                     let received = idp.receive_slo(&sp_descriptor, request, validation())?;
                     let response = idp.respond_slo(&sp_descriptor, &received, &status, respond)?;
@@ -27,7 +27,7 @@ fn signed_logout_error_carries_status_message_in_every_binding(
                     (response, result)
                 }
                 LocalSloRole::Idp => {
-                    let started = idp.start_slo(&sp_descriptor, subject()?, start)?;
+                    let started = idp.start_slo(&sp_descriptor, &subject()?, start)?;
                     let request = logout_request_input(&started.outbound, binding)?;
                     let received = sp.receive_slo(&idp_descriptor, request, validation())?;
                     let response = sp.respond_slo(&idp_descriptor, &received, &status, respond)?;
@@ -143,7 +143,7 @@ fn directly_authenticated_soap_logout_covers_diagnostic_without_xml_signature(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let xml = logout_response_xml(
         "_soap_diagnostic",
         IDP_ENTITY_ID,

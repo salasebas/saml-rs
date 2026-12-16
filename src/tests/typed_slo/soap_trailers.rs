@@ -12,7 +12,7 @@ fn soap_slo_completes_when_each_envelope_carries_a_trailer(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let request = with_trailer(started.outbound.soap_request()?.envelope());
     assert!(request.contains(TRAILER));
 

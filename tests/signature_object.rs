@@ -182,10 +182,11 @@ fn post_response_with_object_is_rejected() -> Result<(), Box<dyn std::error::Err
 fn post_logout_request_and_response_with_object_are_rejected(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties(XmlSignatureProfile::ExcludeWeakAlgorithms)?;
-    let started =
-        parties
-            .sp
-            .start_slo(&parties.idp_descriptor, logout_subject()?, StartSlo::post())?;
+    let started = parties.sp.start_slo(
+        &parties.idp_descriptor,
+        &logout_subject()?,
+        StartSlo::post(),
+    )?;
     let request = started.outbound.post_form()?.fields().to_vec();
     assert_object_rejected(&parties.idp.receive_slo(
         &parties.sp_descriptor,
@@ -219,10 +220,11 @@ fn post_logout_request_and_response_with_object_are_rejected(
 fn soap_logout_request_and_response_with_object_are_rejected(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties(XmlSignatureProfile::ExcludeWeakAlgorithms)?;
-    let started =
-        parties
-            .sp
-            .start_slo(&parties.idp_descriptor, logout_subject()?, StartSlo::soap())?;
+    let started = parties.sp.start_slo(
+        &parties.idp_descriptor,
+        &logout_subject()?,
+        StartSlo::soap(),
+    )?;
     let request = started.outbound.soap_request()?.envelope().to_string();
     assert_object_rejected(&parties.idp.receive_slo(
         &parties.sp_descriptor,

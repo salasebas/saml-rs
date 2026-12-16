@@ -197,7 +197,7 @@ fn receive_padded_logout_request(padding: usize) -> TestResult<Result<(), SamlEr
     let parties = parties()?;
     let started = parties.sp.start_slo(
         &parties.idp_descriptor,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session123")?),
         StartSlo::simple_sign(),
     )?;

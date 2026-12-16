@@ -5,7 +5,7 @@ fn tampered_soap_request(
     sp: &ServiceProvider,
     idp_descriptor: &IdpDescriptor,
 ) -> Result<(String, String), Box<dyn std::error::Error>> {
-    let started = sp.start_slo(idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(idp_descriptor, &subject()?, StartSlo::soap())?;
     let signed_xml = soap_body_xml(started.outbound.soap_request()?.envelope())?;
     let tampered = signed_xml.replace("alice@example.com", "mallory@example.com");
     if tampered == signed_xml {

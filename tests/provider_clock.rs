@@ -128,7 +128,7 @@ fn identity_provider_logout_request_expires_from_its_pinned_clock(
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let started = idp.start_slo(
         &sp_descriptor,
-        LogoutSubject::new(principal()),
+        &LogoutSubject::new(principal()),
         StartSlo::post(),
     )?;
 
@@ -165,7 +165,7 @@ fn logout_name_id_management_and_artifact_messages_carry_the_provider_clock(
     let logout_request = sp
         .start_slo(
             &idp_descriptor,
-            LogoutSubject::new(principal()).with_session_index(SessionIndex::try_new("_session")?),
+            &LogoutSubject::new(principal()).with_session_index(SessionIndex::try_new("_session")?),
             StartSlo::soap(),
         )?
         .outbound

@@ -742,7 +742,7 @@ fn typed_redirect_logout_request_with_sig_alg_without_signature_is_unsigned(
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let subject =
         LogoutSubject::new(principal()).with_session_index(SessionIndex::try_new("_session")?);
-    let started = sp.start_slo(&idp_descriptor, subject, StartSlo::redirect())?;
+    let started = sp.start_slo(&idp_descriptor, &subject, StartSlo::redirect())?;
     let signed = redirect_query(started.outbound.redirect_url()?)?;
     assert_eq!(
         query_names(started.outbound.redirect_url()?)?,

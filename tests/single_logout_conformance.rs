@@ -100,7 +100,7 @@ fn session_participant_generation_rules_sign_and_require_session_index(
     let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let idp = idp(IDP_SLO_HTTPS, IdpValidationPolicy::default())?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let xml = post_xml(&started.outbound)?;
 
     assert!(xml.contains("SessionIndex"));
@@ -109,7 +109,11 @@ fn session_participant_generation_rules_sign_and_require_session_index(
     assert!(xml.contains(&format!("Destination=\"{IDP_SLO_HTTPS}\"")));
     assert!(!xml.contains("NotOnOrAfter"));
 
-    match sp.start_slo(&idp_descriptor, subject_without_session(), StartSlo::post()) {
+    match sp.start_slo(
+        &idp_descriptor,
+        &subject_without_session(),
+        StartSlo::post(),
+    ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("SessionIndex") => Ok(()),
         other => Err(format!("expected a SessionIndex rejection, got {other:?}").into()),
     }
@@ -121,7 +125,7 @@ fn logout_request_receipt_requires_a_signature() -> Result<(), Box<dyn std::erro
     let identity_provider = idp(IDP_SLO_HTTP, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&service_provider, &identity_provider)?;
     let started =
-        service_provider.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+        service_provider.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let input = Inbound::post(unsigned_post_fields(&started.outbound, "SAMLRequest")?);
     match identity_provider.receive_slo(&sp_descriptor, input, validation()) {
         Err(SamlError::SignatureMissing) => Ok(()),
@@ -141,7 +145,7 @@ fn logout_request_goes_to_an_http_only_identity_provider_unless_https_is_require
 
     match sp.start_slo(
         &idp_descriptor,
-        subject_with_session()?,
+        &subject_with_session()?,
         StartSlo::post().require_https(),
     ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
@@ -150,14 +154,18 @@ fn logout_request_goes_to_an_http_only_identity_provider_unless_https_is_require
         }
     }
 
-    match sp.start_slo(&idp_descriptor, subject_without_session(), StartSlo::post()) {
+    match sp.start_slo(
+        &idp_descriptor,
+        &subject_without_session(),
+        StartSlo::post(),
+    ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("SessionIndex") => {}
         other => {
             return Err(format!("expected SessionIndex to stay required, got {other:?}").into());
         }
     }
 
-    let started = sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let xml = post_xml(&started.outbound)?;
     assert!(xml.contains("ds:Signature"));
     assert!(xml.contains("SessionIndex"));
@@ -188,13 +196,13 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
 
     match idp.start_slo(
         &sp_descriptor,
-        subject_without_session(),
+        &subject_without_session(),
         StartSlo::post().require_https(),
     ) {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
         other => return Err(format!("expected an https rejection, got {other:?}").into()),
     }
-    let started = idp.start_slo(&sp_descriptor, subject_without_session(), StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject_without_session(), StartSlo::post())?;
     let xml = post_xml(&started.outbound)?;
     assert!(xml.contains("NotOnOrAfter="));
     assert!(xml.contains("ds:Signature"));
@@ -216,7 +224,7 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
     );
 
     let participant_started =
-        sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+        sp.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let received_by_authority = idp.receive_slo(
         &sp_descriptor,
         Inbound::post(post_input(&participant_started.outbound)?),
@@ -257,7 +265,7 @@ fn session_participant_response_goes_to_an_http_only_identity_provider_unless_ht
     let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
     let idp = idp(IDP_SLO_HTTP, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject_with_session()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let received = sp.receive_slo(
         &idp_descriptor,
         Inbound::post(post_input(&started.outbound)?),
@@ -337,7 +345,7 @@ fn a_browser_logout_message_goes_to_an_https_endpoint_listed_after_an_http_one(
     )?;
 
     for options in [StartSlo::post(), StartSlo::post().require_https()] {
-        let started = sp.start_slo(&idp_descriptor, subject_with_session()?, options)?;
+        let started = sp.start_slo(&idp_descriptor, &subject_with_session()?, options)?;
         assert_eq!(
             started.outbound.post_form()?.action().as_str(),
             IDP_SLO_HTTPS
@@ -349,7 +357,7 @@ fn a_browser_logout_message_goes_to_an_https_endpoint_listed_after_an_http_one(
         );
     }
     let authority_started =
-        idp.start_slo(&sp_descriptor, subject_with_session()?, StartSlo::post())?;
+        idp.start_slo(&sp_descriptor, &subject_with_session()?, StartSlo::post())?;
     assert_eq!(
         authority_started.outbound.post_form()?.action().as_str(),
         SP_SLO_HTTPS
@@ -374,7 +382,7 @@ fn a_browser_logout_message_goes_to_an_https_endpoint_listed_after_an_http_one(
     }
 
     let participant_started =
-        sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+        sp.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
     let received_by_authority = idp.receive_slo(
         &sp_descriptor,
         Inbound::post(post_input(&participant_started.outbound)?),
@@ -456,7 +464,7 @@ fn signed_logout_response(
     let (response, pending) = match finishing_role {
         LocalRole::Sp => {
             let started =
-                sp.start_slo(&idp_descriptor, subject_with_session()?, StartSlo::post())?;
+                sp.start_slo(&idp_descriptor, &subject_with_session()?, StartSlo::post())?;
             let received = idp.receive_slo(
                 &sp_descriptor,
                 Inbound::post(post_input(&started.outbound)?),
@@ -472,7 +480,7 @@ fn signed_logout_response(
         }
         LocalRole::Idp => {
             let started =
-                idp.start_slo(&sp_descriptor, subject_without_session(), StartSlo::post())?;
+                idp.start_slo(&sp_descriptor, &subject_without_session(), StartSlo::post())?;
             let received = sp.receive_slo(
                 &idp_descriptor,
                 Inbound::post(post_input(&started.outbound)?),

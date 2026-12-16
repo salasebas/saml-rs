@@ -385,7 +385,7 @@ fn sso_accepts_later_assertions_for_a_different_name_id_namespace(
     let issued = issued_sso_for(sign_in.clone())?;
     let started = issued.idp.start_slo(
         &issued.sp_descriptor,
-        LogoutSubject::new(sign_out),
+        &LogoutSubject::new(sign_out),
         StartSlo::post(),
     )?;
     let now = unix_seconds()? + 2;
@@ -518,7 +518,7 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
     let issued = issued_sso_for(principal.clone())?;
     let started = issued.idp.start_slo(
         &issued.sp_descriptor,
-        LogoutSubject::new(principal.clone()),
+        &LogoutSubject::new(principal.clone()),
         StartSlo::post(),
     )?;
     let now = unix_seconds()? + 2;

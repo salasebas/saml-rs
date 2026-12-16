@@ -51,7 +51,8 @@ assertion fails an exact `RequestedAuthnContext`, omits or changes a required
 `SPNameQualifier`, or fails the strong match for a requested subject identifier. The authentication
 context defaults to the `unspecified` class.
 
-Both roles sign logout requests. An SP returns `SamlError::ProtocolProfile` if
+Both roles [borrow the logout subject](logout-validation-replay.md#borrow-the-logout-subject)
+and sign logout requests. An SP returns `SamlError::ProtocolProfile` if
 it starts logout without a session index. If your
 configuration uses custom XML, see how to
 [replace logout templates with typed operations](config.md#replace-logout-templates-with-typed-operations).
@@ -72,7 +73,7 @@ fn start(
     session: &SsoSession,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let subject = session.logout_subject().ok_or("missing logout subject")?;
-    let started = sp.start_slo(idp, subject, StartSlo::post())?;
+    let started = sp.start_slo(idp, &subject, StartSlo::post())?;
     Ok(())
 }
 ```

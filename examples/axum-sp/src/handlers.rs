@@ -11,8 +11,8 @@ use axum::{
     Form,
 };
 use saml_rs::{
-    FormField, HttpHeader, Inbound, LogoutSubject, NameId, PendingAuthnRequest, RelayState,
-    ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
+    FormField, HttpHeader, Inbound, PendingAuthnRequest, RelayState, ReplayPolicy,
+    SamlValidationContext, StartSlo, StartSso,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
@@ -27,12 +27,6 @@ type App = State<Arc<AppState>>;
 pub(crate) struct PendingLogin {
     pending: PendingAuthnRequest,
     return_url: Url,
-}
-
-#[derive(Clone)]
-pub(crate) struct Session {
-    name_id: NameId,
-    logout_subject: LogoutSubject,
 }
 
 pub(crate) async fn metadata(State(app): App) -> Response {
@@ -123,7 +117,7 @@ pub(crate) async fn acs(
         .sp
         .finish_sso(&app.idp, &pending, Inbound::post(fields), validation)
         .map_err(|error| refused(OPERATION, request_id, error))?;
-    let (Some(name_id), Some(logout_subject)) = (sso.name_id(), sso.logout_subject()) else {
+    let Some(logout_subject) = sso.logout_subject() else {
         return Err(refused(
             OPERATION,
             request_id,
@@ -145,15 +139,8 @@ pub(crate) async fn acs(
         cookie::SESSION.set(&session_id, session_lifetime),
     )?;
     append_cookie(OPERATION, &mut response, cookie::PENDING_LOGIN.clear())?;
-    app.sessions.insert(
-        session_id,
-        Session {
-            name_id: name_id.clone(),
-            logout_subject,
-        },
-        deadline,
-        now,
-    )?;
+    app.sessions
+        .insert(session_id, logout_subject, deadline, now)?;
     info!(
         operation = OPERATION,
         request_id,
@@ -169,14 +156,14 @@ pub(crate) async fn home(State(app): App, headers: HeaderMap) -> Result<Response
         Some(session_id) => app.sessions.get_live(session_id, app.now())?,
         None => None,
     };
-    let Some(session) = session else {
+    let Some(logout_subject) = session else {
         return redirect("home", paths::LOGIN);
     };
     let page = Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Signed in</title>\n\
          <p>Signed in as <strong>{}</strong>.</p>\n\
          <form method=\"post\" action=\"{}\"><button>Sign out</button></form>\n",
-        escape_html(session.name_id.value()),
+        escape_html(logout_subject.name_id().value()),
         paths::LOGOUT
     ));
     Ok(([(header::CACHE_CONTROL, "no-store")], page).into_response())
@@ -203,7 +190,7 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
         Some(session_id) => app.sessions.take_live(session_id, now)?,
         None => None,
     };
-    let Some(session) = session else {
+    let Some(logout_subject) = session else {
         let mut response = redirect(OPERATION, "/")?;
         append_cookie(OPERATION, &mut response, cookie::SESSION.clear())?;
         return Ok(response);
@@ -215,7 +202,7 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
     );
     let started = app
         .sp
-        .start_slo(&app.idp, session.logout_subject, options)
+        .start_slo(&app.idp, &logout_subject, options)
         .map_err(|error| internal(OPERATION, error))?;
     let location = started
         .outbound

@@ -124,6 +124,80 @@ for the NameID. A service provider must always supply at least one index.
 On `OutstandingLogout`, change `principal()` to `name_id()` and `sessions()`
 to `session_indexes()`. The types returned by those methods stay the same.
 
+## Borrow the logout subject
+
+Pass `&LogoutSubject` as the second argument to `ServiceProvider::start_slo`
+and `IdentityProvider::start_slo`. The new `ServiceProvider::start_async_slo`
+uses the same argument order. Keep passing `StartSlo` by value.
+
+Replace `subject` or `subject.clone()` with `&subject`. If you already have
+a reference, pass it directly. Borrow a temporary at the call site too.
+The asynchronous example applies only if you used a development revision.
+
+| Before | After |
+| --- | --- |
+| `sp.start_slo(idp_peer, subject.clone(), options)?` | `sp.start_slo(idp_peer, &subject, options)?` |
+| `idp.start_slo(sp_peer, subject, options)?` | `idp.start_slo(sp_peer, &subject, options)?` |
+| `sp.start_async_slo(idp_peer, subject, options)?` | `sp.start_async_slo(idp_peer, &subject, options)?` |
+| `idp.start_slo(sp_peer, make_subject()?, options)?` | `idp.start_slo(sp_peer, &make_subject()?, options)?` |
+
+The borrow ends when the call returns. You can still send the message
+and save any pending state after you drop the subject.
+
+```rust
+use saml_rs::{
+	IdentityProvider, IdpDescriptor, LogoutSubject, NameId, SamlError,
+	ServiceProvider, SpDescriptor, StartSlo,
+};
+
+fn start_at_sp(
+	sp: &ServiceProvider, idp: &IdpDescriptor, subject: LogoutSubject,
+) -> Result<(), SamlError> {
+	let started = sp.start_slo(idp, &subject, StartSlo::redirect())?;
+	drop(subject);
+	let snapshot = started.pending.snapshot();
+	Ok(())
+}
+
+fn start_at_idp(
+	idp: &IdentityProvider, sp: &SpDescriptor, name_id: NameId,
+) -> Result<(), SamlError> {
+	let request = idp.start_slo(sp, &LogoutSubject::new(name_id), StartSlo::post())?;
+	let form = request.outbound.post_form()?;
+	Ok(())
+}
+```
+
+If you store a method as a function pointer, change its subject parameter
+from `LogoutSubject` to `&LogoutSubject`. Keep the return type.
+
+Before the change, these pointers took ownership of the subject.
+
+```rust,ignore
+let start: fn(&ServiceProvider, &IdpDescriptor, LogoutSubject, StartSlo)
+    -> Result<Started<LogoutRequest>, SamlError> = ServiceProvider::start_slo;
+let start_idp: fn(&IdentityProvider, &SpDescriptor, LogoutSubject, StartSlo)
+    -> Result<Started<LogoutRequest>, SamlError> = IdentityProvider::start_slo;
+let start_async: fn(&ServiceProvider, &IdpDescriptor, LogoutSubject, StartSlo)
+    -> Result<Outbound<LogoutRequest>, SamlError> = ServiceProvider::start_async_slo;
+```
+
+After the change, all three take a shared reference.
+
+```rust
+use saml_rs::{
+	IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Outbound,
+	SamlError, ServiceProvider, SpDescriptor, Started, StartSlo,
+};
+
+let start: fn(&ServiceProvider, &IdpDescriptor, &LogoutSubject, StartSlo)
+    -> Result<Started<LogoutRequest>, SamlError> = ServiceProvider::start_slo;
+let start_idp: fn(&IdentityProvider, &SpDescriptor, &LogoutSubject, StartSlo)
+    -> Result<Started<LogoutRequest>, SamlError> = IdentityProvider::start_slo;
+let start_async: fn(&ServiceProvider, &IdpDescriptor, &LogoutSubject, StartSlo)
+    -> Result<Outbound<LogoutRequest>, SamlError> = ServiceProvider::start_async_slo;
+```
+
 ## Obtain the completed response through `finish_slo`
 
 `LogoutCompleted::new(peer)` and `LogoutCompleted::from_response(peer, response)`

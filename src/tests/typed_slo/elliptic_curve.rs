@@ -20,7 +20,7 @@ fn elliptic_curve_signatures_round_trip_in_both_logout_directions(
         let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
         for binding in LOGOUT_BINDINGS_WITH_SOAP {
             let started =
-                sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                sp.start_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding))?;
             fixture.assert_signature(&started.outbound, "SAMLRequest")?;
             let received = idp.receive_slo(
                 &sp_descriptor,
@@ -46,7 +46,7 @@ fn elliptic_curve_signatures_round_trip_in_both_logout_directions(
             );
 
             let started =
-                idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                idp.start_slo(&sp_descriptor, &subject()?, start_slo_for_binding(binding))?;
             fixture.assert_signature(&started.outbound, "SAMLRequest")?;
             let received = sp.receive_slo(
                 &idp_descriptor,

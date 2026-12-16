@@ -21,8 +21,8 @@ use axum::{
 };
 use saml_rs::{
     AcsEndpoint, AuthnRequestSigningPolicy, Credentials, EntityId, IdpDescriptor,
-    InMemoryReplayCache, MetadataTrustPolicy, PendingLogoutRequest, SamlError, ServiceProvider,
-    SloEndpoint, SpConfig, SpValidationPolicy, X509Credential,
+    InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
+    ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, X509Credential,
 };
 use url::Url;
 
@@ -104,7 +104,7 @@ struct AppState {
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     pending_logins: Store<handlers::PendingLogin>,
     pending_logouts: Store<PendingLogoutRequest>,
-    sessions: Store<handlers::Session>,
+    sessions: Store<LogoutSubject>,
 }
 
 impl AppState {

@@ -207,7 +207,7 @@
 //! #     response_fields: Vec<FormField>,
 //! # ) -> Result<(), saml_rs::SamlError> {
 //! if let Some(subject) = session.logout_subject() {
-//!     let started = sp.start_slo(idp, subject, StartSlo::post())?;
+//!     let started = sp.start_slo(idp, &subject, StartSlo::post())?;
 //!     let validation = SamlValidationContext::new(
 //!         SystemTime::now(),
 //!         ReplayPolicy::NoCache,
