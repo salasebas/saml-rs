@@ -50,6 +50,8 @@ let status = completed.response().status();
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_slo` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
+If you index pending logouts by RelayState, build `let input = Inbound::post(response_fields);` before lookup. For a Redirect response, use `Inbound::redirect(query)` with the original query. Use `input.unverified_relay_state()?` only to find the pending request. Pass the same `input` to `finish_slo` for verification and correlation.
+
 The service provider includes at least one session index and signs the request. It sends the browser to the identity provider's first `https` logout URL for the binding, or to the first one when none is `https`. `StartSlo::require_https()` refuses an `http` logout URL instead.
 
 ### Let the IdP present the result

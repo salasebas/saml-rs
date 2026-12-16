@@ -73,6 +73,8 @@ let name_id = session.name_id().map(NameId::value);
 
 With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_sso` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
+If you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
+
 `session.name_id()` is `None` when the assertion `Subject` has only confirmations. Identify the principal from its attributes then. Such a session has no `logout_subject()`, so it cannot start Single Logout, and an `OutstandingLogout` does not apply to it.
 
 Without a configured NameID format, `start_sso` requests none, and the identity provider chooses the format of `session.name_id()`. When your account mapping needs one format, set it with `SpConfigBuilder::name_id_format`, such as `NameIdFormat::Persistent`. The identity provider must then issue that format or refuse the login.

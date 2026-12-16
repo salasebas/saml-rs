@@ -87,10 +87,12 @@ pub(crate) async fn acs(
     Form(fields): Form<Vec<(String, String)>>,
 ) -> Result<Response, Failure> {
     const OPERATION: &str = "finish_sso";
-    let relay_state = fields
-        .iter()
-        .find_map(|(name, value)| (name == "RelayState").then(|| value.clone()))
-        .ok_or_else(|| bad_request(OPERATION, "the response has no RelayState"))?;
+    let fields = fields
+        .into_iter()
+        .map(|(name, value)| FormField::new(name, value))
+        .collect();
+    let input = Inbound::post(fields);
+    let relay_state = pending_key(OPERATION, &input)?;
     if cookie::PENDING_LOGIN.read(&headers) != Some(relay_state.as_str()) {
         return Err(bad_request(
             OPERATION,
@@ -103,19 +105,15 @@ pub(crate) async fn acs(
         return_url,
     } = app
         .pending_logins
-        .take_live(&relay_state, now)?
+        .take_live(relay_state.as_str(), now)?
         .ok_or_else(|| bad_request(OPERATION, "no live pending login has this RelayState"))?;
     let request_id = pending.request_id().as_str();
 
-    let fields = fields
-        .into_iter()
-        .map(|(name, value)| FormField::new(name, value))
-        .collect();
     let mut replay_cache = Arc::clone(&app.replay_cache);
     let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut replay_cache));
     let sso = app
         .sp
-        .finish_sso(&app.idp, &pending, Inbound::post(fields), validation)
+        .finish_sso(&app.idp, &pending, input, validation)
         .map_err(|error| refused(OPERATION, request_id, error))?;
     let Some(logout_subject) = sso.logout_subject() else {
         return Err(refused(
@@ -225,12 +223,12 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
 pub(crate) async fn slo(State(app): App, RawQuery(query): RawQuery) -> Result<Response, Failure> {
     const OPERATION: &str = "finish_slo";
     let query = query.ok_or_else(|| bad_request(OPERATION, "the request has no query"))?;
-    let relay_state = query_value(&query, "RelayState")
-        .ok_or_else(|| bad_request(OPERATION, "the response has no RelayState"))?;
+    let input = Inbound::redirect(query);
+    let relay_state = pending_key(OPERATION, &input)?;
     let now = app.now();
     let pending = app
         .pending_logouts
-        .take_live(&relay_state, now)?
+        .take_live(relay_state.as_str(), now)?
         .ok_or_else(|| bad_request(OPERATION, "no live pending logout has this RelayState"))?;
     let request_id = pending.request_id().as_str();
 
@@ -238,7 +236,7 @@ pub(crate) async fn slo(State(app): App, RawQuery(query): RawQuery) -> Result<Re
         .finish_slo(
             &app.idp,
             &pending,
-            Inbound::redirect(query),
+            input,
             SamlValidationContext::new(now, ReplayPolicy::NoCache),
         )
         .map_err(|error| refused(OPERATION, request_id, error))?;
@@ -277,6 +275,19 @@ impl From<StoreUnavailable> for Failure {
         );
         Self::Internal
     }
+}
+
+fn pending_key<Message>(
+    operation: &'static str,
+    input: &Inbound<Message>,
+) -> Result<RelayState, Failure> {
+    input
+        .unverified_relay_state()
+        .map_err(|error| {
+            warn!(operation, outcome = "refused", ?error);
+            Failure::Refused
+        })?
+        .ok_or_else(|| bad_request(operation, "the response has no RelayState"))
 }
 
 fn bad_request(operation: &'static str, reason: &'static str) -> Failure {

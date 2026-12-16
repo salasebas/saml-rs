@@ -121,6 +121,11 @@ Three choices in this example matter in production:
   on storage that every ACS process shares. See
   [replay](docs/conformance/metadata-and-replay.md#replay).
 
+If you index pending requests by RelayState, use `Inbound::unverified_relay_state`
+as in the [Axum handlers](examples/axum-sp/src/handlers.rs). Check the browser
+session and pass the same input to the finish operation. Treat the value only
+as a lookup key.
+
 To run both sides of a login from a checkout, follow the
 [Next checkout tutorial](https://samlrs.vercel.app/next/tutorial/run-the-sso-example/).
 

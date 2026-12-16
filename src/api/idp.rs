@@ -14,7 +14,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
 use super::clock::ProviderClock;
-use super::peer::{ensure_entity_id, relay_state_from_input, sp_engine_at};
+use super::peer::{ensure_entity_id, sp_engine_at};
 use super::requested_subject::decrypt_requested_subject;
 use super::response_acs::{
     resolve_response_acs, sso_assertion_location, ResponseContent, SsoAssertionLocation,
@@ -191,7 +191,7 @@ impl IdentityProvider {
         input: Inbound<AuthnRequest>,
         validation: SamlValidationContext<'_>,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        let relay_state = relay_state_from_input(&input)?;
+        let relay_state = input.unverified_relay_state()?;
         let binding = SsoRequestBinding::try_from(input.binding())?;
         let peer_sp = Peer::from_sp(sp, validation.now())?;
         let (encoding, request) = input.into_http_request(self.engine().setting.xml_limits)?;

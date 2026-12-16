@@ -761,12 +761,12 @@ fn unsigned_request_refusal_reaches_an_artifact_acs() -> Result<(), Box<dyn std:
         channel,
     )?;
     let resolved = resolution.finish(answer.response().envelope())?;
-    match unsigned_sp.finish_sso(
-        &idp_descriptor,
-        &started.pending,
-        Inbound::artifact(delivered, resolved),
-        validation(),
-    ) {
+    let input = Inbound::artifact(delivered, resolved);
+    assert_eq!(
+        input.unverified_relay_state()?,
+        Some(RelayState::try_new("login-43")?)
+    );
+    match unsigned_sp.finish_sso(&idp_descriptor, &started.pending, input, validation()) {
         Err(SamlError::StatusNotSuccess {
             status,
             status_message,

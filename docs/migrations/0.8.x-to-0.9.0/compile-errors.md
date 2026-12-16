@@ -28,7 +28,7 @@
 | `metadata::try_generate_idp_metadata` | Removed; call `generate_idp_metadata` | [1.18](#118-call-generate_idp_metadata) |
 | `constants::SOAP_BINDING_URN` | Removed; call `Binding::Soap.urn()` | [1.19](#119-call-bindingsoapurn) |
 | `constants::namespace::USER_LOGOUT` or `constants::namespace::ADMIN_LOGOUT` | Removed | [1.20](#120-write-the-logout-reason-uri-where-you-need-it) |
-| `constants::url_params` | No longer public; write the parameter name | [1.21](#121-write-the-binding-parameter-names) |
+| `constants::url_params` | Use `Inbound::unverified_relay_state` for pending lookup or write the parameter name | [1.21](#121-write-the-binding-parameter-names) |
 | `constants::MessageSignatureOrder`, `AlgorithmPolicy::message_signing_order`, or `EntitySetting::message_signing_order` | Removed; saml-rs never used the value | [1.22](#122-remove-message_signing_order) |
 | `MessageSignatureOrder::as_str` or `ParserType::as_str` | Removed | [1.23](#123-replace-parsertypeas_str) |
 | `constants::status_code::AUTH_FAILED` | Renamed to `AUTHN_FAILED` | [1.24](#124-rename-auth_failed-to-authn_failed) |
@@ -828,7 +828,9 @@ returned by `receive_slo`.
 `Outbound` writes them, so code that uses the typed API does not need their
 names.
 
-**Upgrade:** write the parameter name as a string:
+**Upgrade:** for [pending lookup](browser-transport.md#look-up-a-pending-request-by-relaystate),
+call `input.unverified_relay_state()?`. For other uses, write the parameter
+name as a string.
 
 | Constant | Parameter name |
 | --- | --- |

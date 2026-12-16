@@ -16,7 +16,7 @@ use crate::constants::{url_params, Binding};
 use crate::error::SamlError;
 use crate::flow::HttpRequest;
 use crate::logout::LogoutReceipt;
-use crate::model::{AuthnRequest, LogoutRequest, LogoutResponse, SsoResponse};
+use crate::model::{AuthnRequest, LogoutRequest, LogoutResponse, RelayState, SsoResponse};
 use crate::name_id_management::{ManageNameIdRequest, ManageNameIdResponse};
 use crate::soap::{read_soap_body, SoapChannel};
 use crate::xml::XmlLimits;
@@ -165,6 +165,62 @@ pub(crate) enum Transport {
 }
 
 impl<Message> Inbound<Message> {
+    /// Read the unverified RelayState to look up a pending request.
+    ///
+    /// Use the value only as a lookup key. It proves no identity and must
+    /// never supply a return URL. Check the browser session and pass this
+    /// same input and the stored request to the finish operation for
+    /// verification and correlation.
+    ///
+    /// A missing parameter and SOAP return `None`. An empty parameter returns
+    /// `Some` with an empty value. Artifact input uses the delivered value.
+    /// POST and SimpleSign check only the decoded RelayState fields. Redirect
+    /// checks SAMLEncoding first, then decodes the SAML parameters before
+    /// selecting RelayState. The finish operation reads the original query
+    /// again and checks the message and signature fields for duplicates.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Inbound, LogoutResponse};
+    ///
+    /// let input = Inbound::<LogoutResponse>::redirect("?Rel%61yState=a+b%2Bc");
+    /// let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
+    /// assert_eq!(key.as_str(), "a b+c");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::DuplicateBindingParameter`] for repeated RelayState
+    /// or Redirect SAMLEncoding and [`SamlError::LimitExceeded`] above
+    /// [`crate::MAX_RECEIVED_RELAY_STATE_BYTES`]. Redirect also returns
+    /// [`SamlError::Invalid`] for non-UTF-8 SAML parameters and
+    /// [`SamlError::Unsupported`] for an encoding other than DEFLATE.
+    pub fn unverified_relay_state(&self) -> Result<Option<RelayState>, SamlError> {
+        let received = |value: Option<&str>| {
+            value
+                .map(|value| RelayState::received(value.to_string()))
+                .transpose()
+        };
+        match &self.transport {
+            Transport::Redirect { raw_query } => {
+                let params = deflate_redirect_message_params(raw_query)?;
+                received(single_parameter(
+                    params
+                        .iter()
+                        .map(|param| (param.name, param.value.as_str())),
+                    url_params::RELAY_STATE,
+                )?)
+            }
+            Transport::Post { fields } | Transport::SimpleSign { fields } => {
+                received(field_value(fields, url_params::RELAY_STATE)?)
+            }
+            Transport::Artifact { delivered, .. } => Ok(delivered.relay_state().cloned()),
+            Transport::Soap { .. } => Ok(None),
+        }
+    }
+
     /// Create HTTP-Redirect input from the raw URL query, with or without a
     /// leading `?`.
     ///
@@ -483,9 +539,7 @@ fn http_request_from_transport(
     }
 }
 
-pub(crate) fn deflate_redirect_message_params(
-    raw_query: &str,
-) -> Result<Vec<SamlQueryParam<'_>>, SamlError> {
+fn deflate_redirect_message_params(raw_query: &str) -> Result<Vec<SamlQueryParam<'_>>, SamlError> {
     let encoding = saml_query_params(raw_query, &[url_params::SAML_ENCODING])?;
     let encoding = single_parameter(
         encoding
@@ -560,7 +614,7 @@ fn fields_to_pairs(fields: Vec<FormField>) -> Vec<(String, String)> {
     fields.into_iter().map(FormField::into_pair).collect()
 }
 
-pub(crate) fn field_value<'a>(
+fn field_value<'a>(
     fields: &'a [FormField],
     name: &'static str,
 ) -> Result<Option<&'a str>, SamlError> {

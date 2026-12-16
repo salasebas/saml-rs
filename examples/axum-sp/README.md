@@ -58,8 +58,14 @@ instead.
 
 ## Read the log
 
-Each SAML step logs one line with the operation, the request ID, and the
-outcome. A refused step also logs the `SamlError` it returned:
+Each SAML step logs the operation and outcome. The request ID appears once
+the handler has a request. If RelayState extraction fails, the handler logs
+the error and returns HTTP 403 before looking up the request. A missing
+RelayState returns HTTP 400.
+
+Axum's `Form` extractor replaces invalid UTF-8 with the replacement character
+before the ACS receives the POST fields. The logout handler passes the raw
+Redirect query to saml-rs, which rejects invalid UTF-8 in SAML parameters.
 
 ```text
 INFO operation="start_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="sent"
@@ -107,6 +113,7 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | --- | --- |
 | Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_sso` and `finish_slo` in `saml-rs` |
 | The pending login belongs to the browser that started it | The `saml_pending` cookie, which holds the RelayState and must match the posted RelayState |
+| A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |
 | One replay cache for every ACS request | `main.rs` builds one `InMemoryReplayCache` and passes it to `router` |
 | Login returns only to this origin | `src/return_url.rs` resolves `return` with `Url::join` |

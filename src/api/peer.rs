@@ -1,10 +1,6 @@
-use crate::binding::single_parameter;
-use crate::browser::{
-    deflate_redirect_message_params, field_value, AcsEndpoint, Inbound, SsoResponseBinding,
-    Transport,
-};
+use crate::browser::{AcsEndpoint, SsoResponseBinding};
 use crate::config::{EntityId, IdpDescriptor, SpDescriptor};
-use crate::constants::{url_params, Binding};
+use crate::constants::Binding;
 use crate::flow::Peer;
 use crate::idp;
 use crate::metadata::DefaultMarking;
@@ -89,32 +85,6 @@ fn marked_default(acs: AcsEndpoint, is_default: DefaultMarking) -> AcsEndpoint {
     match is_default {
         DefaultMarking::Default => acs.with_default(),
         DefaultMarking::Unmarked | DefaultMarking::NotDefault => acs,
-    }
-}
-
-pub(super) fn relay_state_from_input<Message>(
-    input: &Inbound<Message>,
-) -> Result<Option<RelayState>, SamlError> {
-    let received = |value: Option<&str>| {
-        value
-            .map(|value| RelayState::received(value.to_string()))
-            .transpose()
-    };
-    match &input.transport {
-        Transport::Redirect { raw_query } => {
-            let params = deflate_redirect_message_params(raw_query)?;
-            received(single_parameter(
-                params
-                    .iter()
-                    .map(|param| (param.name, param.value.as_str())),
-                url_params::RELAY_STATE,
-            )?)
-        }
-        Transport::Post { fields } | Transport::SimpleSign { fields } => {
-            received(field_value(fields, url_params::RELAY_STATE)?)
-        }
-        Transport::Artifact { delivered, .. } => Ok(delivered.relay_state().cloned()),
-        Transport::Soap { .. } => Ok(None),
     }
 }
 

@@ -15,6 +15,10 @@ with the pending request: see [SSO generation](web-browser-sso-generation.md),
 [name identifier management](name-id-management.md), and
 [HTTP-Artifact response](web-browser-sso-artifact.md).
 
+`Inbound::unverified_relay_state` reads the relay state for pending lookup
+before verification. The receive operation repeats the check even when the
+application has already read the value.
+
 Normative text is Profiles §4.1 and Bindings §§3.4 to 3.6 as corrected by
 Approved Errata 05
 (E1, E90), RFC 2045 §6.8 for base64, and the HTTP-POST-SimpleSign

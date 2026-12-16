@@ -2,11 +2,70 @@ use saml_rs::constants::Binding;
 use saml_rs::metadata::Endpoint;
 use saml_rs::SamlError;
 use saml_rs::{
-    AcsEndpoint, AuthnContextReference, LogoutBinding, NameIdManagementBinding,
-    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, RelayState, SamlInstant, SloEndpoint, SsoEndpoint,
-    SsoRequestBinding, SsoResponseBinding, MAX_RELAY_STATE_BYTES,
+    AcsEndpoint, AuthnContextReference, FormField, Inbound, LogoutBinding, LogoutResponse,
+    NameIdManagementBinding, PendingAuthnRequest, PendingAuthnRequestSnapshot,
+    PendingLogoutRequest, PendingLogoutRequestSnapshot, RelayState, ResourceLimit, SamlInstant,
+    SloEndpoint, SoapChannel, SsoEndpoint, SsoRequestBinding, SsoResponseBinding,
+    MAX_RECEIVED_RELAY_STATE_BYTES, MAX_RELAY_STATE_BYTES,
 };
+
+#[test]
+fn unverified_relay_state_distinguishes_missing_and_empty() -> Result<(), SamlError> {
+    let missing = Inbound::<LogoutResponse>::post(vec![]);
+    assert_eq!(missing.unverified_relay_state()?, None);
+    let empty = Inbound::<LogoutResponse>::simple_sign(vec![FormField::new("RelayState", "")]);
+    assert_eq!(
+        empty.unverified_relay_state()?,
+        Some(RelayState::try_new("")?)
+    );
+    let soap = Inbound::<LogoutResponse>::soap("", SoapChannel::unattested());
+    assert_eq!(soap.unverified_relay_state()?, None);
+    Ok(())
+}
+
+#[test]
+fn unverified_relay_state_reports_redirect_decoding_errors_before_duplicates() {
+    let duplicate = "RelayState=a&Rel%61yState=b";
+    let read = |query: &str| Inbound::<LogoutResponse>::redirect(query).unverified_relay_state();
+    assert!(matches!(
+        read(duplicate),
+        Err(SamlError::DuplicateBindingParameter {
+            name: "RelayState",
+            ..
+        })
+    ));
+    assert!(matches!(
+        read(&format!("{duplicate}&SigAlg=%FF")),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        read(&format!("{duplicate}&SigAlg=%FF&SAMLEncoding=other")),
+        Err(SamlError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn unverified_relay_state_uses_the_received_byte_limit() -> Result<(), SamlError> {
+    let value = "é".repeat(MAX_RECEIVED_RELAY_STATE_BYTES / 2);
+    let input = Inbound::<LogoutResponse>::post(vec![FormField::new("RelayState", &value)]);
+    assert_eq!(
+        input
+            .unverified_relay_state()?
+            .as_ref()
+            .map(RelayState::as_str),
+        Some(value.as_str())
+    );
+    let overflow = Inbound::<LogoutResponse>::redirect(format!("Rel%61yState={value}%2B"));
+    assert!(matches!(
+        overflow.unverified_relay_state(),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::RelayStateBytes,
+            maximum: MAX_RECEIVED_RELAY_STATE_BYTES,
+            ..
+        })
+    ));
+    Ok(())
+}
 
 #[test]
 fn typed_bindings_sso_request_binding_accepts_browser_request_bindings(

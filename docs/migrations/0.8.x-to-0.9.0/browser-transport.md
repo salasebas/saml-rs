@@ -298,6 +298,73 @@ fn posted<Message: PostMessage>(form: Vec<(String, String)>) -> Inbound<Message>
 }
 ```
 
+## Look up a pending request by RelayState
+
+This step is optional. If the browser session already identifies the pending
+request, keep your current calls. The stored snapshots stay the same.
+
+Before, the [Axum handlers](../../../examples/axum-sp/src/handlers.rs) took
+the first matching form field for login or query parameter for logout.
+A duplicate could consume the pending request before verification failed.
+
+```rust,ignore
+let login_key = fields.iter()
+    .find_map(|(name, value)| (name == "RelayState").then(|| value.clone()));
+let logout_key = query_value(&query, "RelayState");
+```
+
+After, build the input once. Call `unverified_relay_state` before removing
+the pending request. A missing parameter returns `None`. An empty parameter
+returns `Some` with an empty value. Both examples require a key and assume
+that the store returns only live requests for this browser session.
+
+```rust
+use saml_rs::{
+    FormField, IdpDescriptor, Inbound, LogoutCompleted, PendingAuthnRequest,
+    PendingLogoutRequest, SamlValidationContext, ServiceProvider, SsoSession,
+};
+use std::error::Error;
+
+fn login(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    fields: Vec<FormField>,
+    cookie: &str,
+    take: impl FnOnce(&str) -> Option<PendingAuthnRequest>,
+    validation: SamlValidationContext<'_>,
+) -> Result<SsoSession, Box<dyn Error>> {
+    let input = Inbound::post(fields);
+    let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
+    if cookie != key.as_str() {
+        return Err("wrong browser session".into());
+    }
+    let pending = take(key.as_str()).ok_or("unknown login")?;
+    Ok(sp.finish_sso(idp, &pending, input, validation)?)
+}
+
+fn logout(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    query: String,
+    take: impl FnOnce(&str) -> Option<PendingLogoutRequest>,
+    validation: SamlValidationContext<'_>,
+) -> Result<LogoutCompleted, Box<dyn Error>> {
+    let input = Inbound::redirect(query);
+    let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
+    let pending = take(key.as_str()).ok_or("unknown logout")?;
+    Ok(sp.finish_slo(idp, &pending, input, validation)?)
+}
+```
+
+Use the key only for lookup. Never use it as an identity or return URL.
+The finish operation still verifies the response and checks correlation.
+Redirect keeps the original query for signature verification. See
+[received query parameters](browser-binding-parameters.md#received-query-parameters).
+
+The same method reads `Inbound::simple_sign(fields)` like POST and
+`Inbound::artifact(delivered, resolved)` like `delivered.relay_state()`.
+For `Inbound::soap(envelope, channel)`, it returns `None`.
+
 ## Pass parsed fields to `Inbound::simple_sign`
 
 `BrowserInput::simple_sign_body` is removed, and the `raw_body` field of
