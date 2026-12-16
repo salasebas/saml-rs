@@ -1,0 +1,31 @@
+[package]
+name = "axum-idp"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+description = "Runnable Axum identity provider on the typed saml-rs API."
+
+[features]
+default = ["crypto-bergshamra"]
+crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
+crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
+crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
+crypto-fips = ["saml-rs/crypto-fips"]
+
+[dependencies]
+saml-rs = { path = "../..", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
+getrandom = "0.4"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.clippy]
+disallowed_methods = "allow"
+panic = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
