@@ -15,7 +15,8 @@ with the pending request: see [SSO generation](web-browser-sso-generation.md),
 [name identifier management](name-id-management.md), and
 [HTTP-Artifact response](web-browser-sso-artifact.md).
 
-Normative text is Bindings §§3.4 to 3.6 as corrected by Approved Errata 05
+Normative text is Profiles §4.1 and Bindings §§3.4 to 3.6 as corrected by
+Approved Errata 05
 (E1, E90), RFC 2045 §6.8 for base64, and the HTTP-POST-SimpleSign
 [Committee Specification 01](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-binding-simplesign-cs-01.html)
 (CS-01).
@@ -45,7 +46,7 @@ signed message.
 | SimpleSign signature in `SigAlg` and `Signature` | CS-01 §2.4 to §2.6 | [Partial](#detached-signatures) | [Partial](#detached-signatures) |
 | SimpleSign `KeyInfo` form control | CS-01 §2.4, §2.6 | Not supported | Not supported |
 | `Cache-Control` and `Pragma` headers for a redirect or a form | Bindings §3.4.5.1, §3.5.5.1, §3.6.5.1, CS-01 §2.7.1 | Supported | — |
-| SimpleSign endpoints in metadata | CS-01 §2.9 | — | Supported |
+| HTTP-Redirect, HTTP-POST, and SimpleSign endpoints in metadata | Bindings §3.4.7, §3.5.7, CS-01 §2.9 | — | Supported |
 
 ## Partial support
 
@@ -164,13 +165,16 @@ Code: `src/browser/input.rs`, `src/browser/artifact.rs`, `src/binding/simplesign
 | Read only the SAML fields of a received form, so that no other control or submission script is needed | Mandatory | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
 | Verify a SimpleSign signature over the decoded raw XML, then `RelayState` when present, then `SigAlg` | Mandatory | CS-01 §2.5, §2.6, CD-04 §2.5 | Always |
 
-### Receiver: `SsoEndpoint::simple_sign`, `AcsEndpoint::simple_sign`, `SloEndpoint::simple_sign`
+<a id="receiver-ssoendpointsimple_sign-acsendpointsimple_sign-sloendpointsimple_sign"></a>
+
+### Receiver: endpoint metadata
 
 Code: `src/browser/endpoints.rs`, `src/metadata/generate.rs`, `src/constants.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Publish the endpoint in the provider's metadata with the CS-01 binding URI as its `Binding` | Recommended | CS-01 §2.1, §2.9 | Always |
+| Publish the binding and URL of each configured HTTP-Redirect or HTTP-POST endpoint for the requests or responses it receives | Recommended | Bindings §3.4.7, §3.5.7 | Always |
+| Publish each configured SimpleSign endpoint in the provider's metadata with the CS-01 binding URI as its `Binding` | Recommended | CS-01 §2.1, §2.9 | Always |
 
 ## Library policies
 
@@ -281,13 +285,15 @@ sends the HTTP response.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| If a SAML request or response form contains a `Signature` field, use `Inbound::simple_sign` even when the endpoint also accepts HTTP-POST | Mandatory | CS-01 §2.10 |
 | Send `Outbound::redirect_url` as the `Location` of an HTTP 302 or 303 response | Mandatory | Bindings §3.4.5, §3.6.5 |
 | Send `PostForm::to_html_document` as `text/html; charset=utf-8`, or render `Outbound::post_form` in an XHTML document that meets the [`PostForm::to_html_document` rules](#form-page-rules) | Mandatory | Bindings §3.5.3, §3.5.4, §3.6.3.3, CS-01 §2.3, §2.4 |
 | Send `Outbound::headers` with the redirect or the form | Recommended | Bindings §3.4.5.1, §3.5.5.1, §3.6.5.1, CS-01 §2.7.1 |
 | Report no failure in SAML processing with an HTTP error status. Return a SAML response through the browser, or an application page | Mandatory | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
 | When the application refuses a message exchange with a status it passes, give that status `SubordinateStatusCode::request_denied` with `Status::with_subordinate` | Recommended | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
 | Return a response to a request eventually | Recommended | Bindings §3.4.5, §3.5.5, CS-01 §2.7 |
-| When a `RelayState`, or a URL derived from it, is used in a redirect or in response content, permit only safe URL schemes, such as `http` and `https` | Mandatory | Bindings §3.1.1, §3.4.5.2, §3.5.5.2, §3.6.5.2, E90 |
+| When a `RelayState`, or a URL derived from it, is used in a redirect or in response content, permit only safe URL schemes | Mandatory | Bindings §3.1.1, §3.4.5.2, §3.5.5.2, §3.6.5.2, E90 |
+| In Web Browser SSO, limit URLs derived from `RelayState` to the `https` and `http` schemes at both providers | Recommended | Profiles §4.1.6 Use of Relay State, E90 |
 | Protect the integrity of a `RelayState` this side creates, by a checksum, a random reference to local state, or similar means, when no HTTP-Redirect or SimpleSign signature covers it | Recommended | Bindings §3.4.3, §3.5.3, §3.6.3.1, E1, CS-01 §2.3 |
 | Do not attach sensitive state to an HTTP-POST or HTTP-Artifact `RelayState` without a further check, because an attacker can swap the `RelayState` values of two valid responses | Mandatory | Bindings §3.5.5.2, §3.6.5.2 |
 | Do not use HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign for content that the user agent must not see | Recommended | Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.7.2 |
