@@ -102,6 +102,9 @@ impl VerifiedXmlSignature {
 /// `AuthnStatement`, in document order. A decrypted assertion stands in the
 /// place of its `EncryptedAssertion` in that order. A response in which no
 /// bearer assertion has one is rejected.
+///
+/// Cloning a session copies its typed values. The session does not retain
+/// the full response XML. Its `Debug` output can still include personal data.
 #[derive(Debug, Clone)]
 pub struct SsoSession {
     response_id: MessageId,
@@ -122,7 +125,12 @@ pub struct SsoSession {
     one_time_use: bool,
     binding_signature_algorithm_uri: Option<String>,
     verified_xml_signatures: Vec<VerifiedXmlSignature>,
-    raw_flow: FlowResult,
+}
+
+#[derive(Debug)]
+pub(crate) struct ParsedSsoSession {
+    pub(crate) session: SsoSession,
+    response_xml: String,
 }
 
 impl SsoSession {
@@ -366,7 +374,9 @@ impl SsoSession {
             .cloned();
         Some(LogoutSubject::new(name_id.clone()).with_session_indexes(session_indexes))
     }
+}
 
+impl ParsedSsoSession {
     pub(crate) fn check_and_store_replay(
         &self,
         validation: &mut SamlValidationContext<'_>,
@@ -377,9 +387,10 @@ impl SsoSession {
         match validation.replay_policy() {
             ReplayPolicy::NoCache => Ok(()),
             ReplayPolicy::RequireCache(cache) => {
-                let replays = assertion_replays(&self.raw_flow.saml_content, limits)?;
-                let bearer_expires = self.bearer_subject_confirmation_expires_at(limits)?;
-                let earliest = self.earliest_replay_instant(bearer_expires)?;
+                let replays = assertion_replays(&self.response_xml, limits)?;
+                let session = &self.session;
+                let bearer_expires = session.bearer_subject_confirmation_expires_at(limits)?;
+                let earliest = session.earliest_replay_instant(bearer_expires)?;
                 let response_expires = system_time_from_offset_datetime(replay_deadline(
                     earliest,
                     validation_now,
@@ -391,16 +402,16 @@ impl SsoSession {
                     not_on_or_after_skew_ms,
                 )?)?;
                 let response = (
-                    ReplayKey::SsoResponse(self.response_id.clone()),
+                    ReplayKey::SsoResponse(session.response_id.clone()),
                     response_expires,
                 );
                 let mut assertions = Vec::with_capacity(replays.len() + 1);
                 assertions.push((
-                    ReplayKey::Assertion(self.assertion_id.clone()),
+                    ReplayKey::Assertion(session.assertion_id.clone()),
                     assertion_expires,
                 ));
                 for replay in replays {
-                    if replay.id == self.assertion_id.as_str() {
+                    if replay.id == session.assertion_id.as_str() {
                         continue;
                     }
                     let bearer_expires = match replay.bearer_not_on_or_after {
@@ -424,7 +435,9 @@ impl SsoSession {
             }
         }
     }
+}
 
+impl SsoSession {
     fn earliest_replay_instant(
         &self,
         bearer_expires: Option<OffsetDateTime>,
@@ -512,8 +525,8 @@ fn parse_replay_expiration(value: &str) -> Result<OffsetDateTime, SamlError> {
     })
 }
 
-impl SsoSession {
-    pub(crate) fn try_from_with_verified_xml_signatures(
+impl ParsedSsoSession {
+    pub(crate) fn from_flow(
         raw_flow: FlowResult,
         verified_xml_signatures: Vec<VerifiedXmlSignature>,
         relay_state: Option<RelayState>,
@@ -553,8 +566,8 @@ impl SsoSession {
             raw_flow.extract.get(login_response::ONE_TIME_USE),
             None | Some(Value::Null)
         );
-        let binding_signature_algorithm_uri = raw_flow.sig_alg.clone();
-        Ok(Self {
+        let binding_signature_algorithm_uri = raw_flow.sig_alg;
+        let session = SsoSession {
             response_id,
             response_issue_instant,
             assertion_id,
@@ -573,7 +586,10 @@ impl SsoSession {
             one_time_use,
             binding_signature_algorithm_uri,
             verified_xml_signatures,
-            raw_flow,
+        };
+        Ok(Self {
+            session,
+            response_xml: raw_flow.saml_content,
         })
     }
 }

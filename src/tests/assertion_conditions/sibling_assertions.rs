@@ -48,6 +48,7 @@ fn a_live_sibling_assertion_keeps_its_later_replay_deadline(
     )?;
 
     let selected_key = ReplayKey::Assertion(session.assertion_id().clone()).cache_key();
+    assert!(!format!("{session:?}").contains("_second_assertion"));
     assert_eq!(
         cache.seen.get(&selected_key),
         Some(&SystemTime::from(selected))

@@ -11,11 +11,12 @@ use saml_rs::flow::{
     ExpectedAudience, ExpectedMessage, FlowOptions, FlowResult, HttpRequest,
     LoginResponseCorrelation,
 };
+use saml_rs::model::ParsedSsoSession;
 use saml_rs::tests::engine::{flow, test_flow_options};
 use saml_rs::util::Value;
 use saml_rs::{
     AuthnRequest, ClockSkew, EntityId, ReplayKey, ReplayPolicy, SamlError, SamlValidationContext,
-    SsoSession, XmlLimits,
+    XmlLimits,
 };
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
@@ -190,8 +191,8 @@ fn session_flow() -> FlowResult {
     session_flow_with_ids("_response123", "_assertion123")
 }
 
-fn sso_session() -> Result<SsoSession, SamlError> {
-    SsoSession::try_from_with_verified_xml_signatures(session_flow(), Vec::new(), None)
+fn sso_session() -> Result<ParsedSsoSession, SamlError> {
+    ParsedSsoSession::from_flow(session_flow(), Vec::new(), None)
 }
 
 fn authn_request() -> Result<AuthnRequest, SamlError> {
@@ -299,7 +300,7 @@ fn typed_validation_context_repeated_session_applies_skew_after_raw_minimum(
         ("2024-12-31T23:59:30Z", "2024-12-31T23:59:30Z"),
     ] {
         let flow = parse_response_at(&xml.replace(EARLIEST, deadline), &validation)?;
-        let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+        let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?.session;
         assert_eq!(session.session_not_on_or_after(), Some(instant(expected)?));
     }
     Ok(())
@@ -315,7 +316,7 @@ fn typed_validation_context_reports_a_session_deadline_before_1970(
         "1969-12-31T23:59:59.5Z",
     );
     let flow = parse_response_at(&xml, &context_at("1969-12-31T23:30:00Z")?)?;
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?.session;
     assert_eq!(
         session.session_not_on_or_after(),
         SystemTime::UNIX_EPOCH.checked_sub(Duration::from_millis(500))
@@ -644,7 +645,7 @@ fn require_cache_keeps_assertion_id_until_subject_confirmation_not_on_or_after(
             ("sessionNotOnOrAfter", value_str("2026-07-04T12:30:00Z")),
         ]),
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -676,7 +677,7 @@ fn typed_validation_context_replay_expiration_preserves_pre_epoch_nanoseconds(
             value_str("1969-12-31T23:59:59.123456789Z"),
         )]),
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("1969-12-31T23:59:59.123456788Z")?,
@@ -780,7 +781,7 @@ fn typed_validation_context_duplicate_response_id_replay_returns_semantic_error(
 fn typed_validation_context_duplicate_assertion_id_replay_returns_semantic_error(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let first = sso_session()?;
-    let second = SsoSession::try_from_with_verified_xml_signatures(
+    let second = ParsedSsoSession::from_flow(
         session_flow_with_ids("_response456", "_assertion123"),
         Vec::new(),
         None,
@@ -809,7 +810,7 @@ fn typed_validation_context_replay_expiration_uses_conditions_fallback(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut flow = session_flow();
     remove_extract_keys(&mut flow, &["sessionIndex", "subjectConfirmation"]);
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -830,7 +831,7 @@ fn typed_validation_context_replay_expiration_uses_subject_confirmation_data(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut flow = session_flow();
     remove_extract_keys(&mut flow, &["conditions", "sessionIndex"]);
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -851,7 +852,7 @@ fn typed_validation_context_replay_expiration_uses_session_not_on_or_after(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut flow = session_flow();
     remove_extract_keys(&mut flow, &["conditions", "subjectConfirmation"]);
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -887,7 +888,7 @@ fn typed_validation_context_replay_expiration_uses_earliest_authn_statement(
             ]),
         ]),
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -922,7 +923,7 @@ fn typed_validation_context_unrepresentable_authn_statement_expiration_fails_clo
         ]),
     );
 
-    match SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None) {
+    match ParsedSsoSession::from_flow(flow, Vec::new(), None) {
         Err(SamlError::TimeWindowInvalid { field, .. }) => {
             assert_eq!(field, TimeWindowField::SessionNotOnOrAfter);
             Ok(())
@@ -961,11 +962,8 @@ fn unevaluated_bearer_confirmation_gives_the_same_replay_outcome_under_every_pol
     let mut validation =
         SamlValidationContext::new(instant("2020-01-01T00:00:00Z")?, ReplayPolicy::NoCache)
             .with_clock_skew(ClockSkew::strict());
-    let session = SsoSession::try_from_with_verified_xml_signatures(
-        parse_response_at(&xml, &validation)?,
-        Vec::new(),
-        None,
-    )?;
+    let session =
+        ParsedSsoSession::from_flow(parse_response_at(&xml, &validation)?, Vec::new(), None)?;
     session.check_and_store_replay(&mut validation, XmlLimits::default())?;
 
     let mut cache = RecordingReplayCache::default();
@@ -991,7 +989,7 @@ fn no_cache_accepts_the_same_session_twice() -> Result<(), Box<dyn std::error::E
         &mut flow,
         &["conditions", "sessionIndex", "subjectConfirmation"],
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut validation =
         SamlValidationContext::new(instant("2026-07-04T12:05:00Z")?, ReplayPolicy::NoCache);
 
@@ -1008,7 +1006,7 @@ fn typed_validation_context_replay_without_expiration_fails_closed(
         &mut flow,
         &["conditions", "sessionIndex", "subjectConfirmation"],
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?;
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
         instant("2026-07-04T12:05:00Z")?,
@@ -1040,7 +1038,7 @@ fn shared_cache_refuses_a_session_without_reserving_either_key(
         Err(SamlError::ReplayCacheUnavailable { .. })
     ));
     cache.check_and_store(
-        ReplayKey::SsoResponse(session.response_id().clone()),
+        ReplayKey::SsoResponse(session.session.response_id().clone()),
         now + Duration::from_secs(60),
     )?;
     Ok(())

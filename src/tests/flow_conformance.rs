@@ -13,6 +13,7 @@ use saml_rs::flow::{FlowResult, HttpRequest};
 use saml_rs::idp;
 use saml_rs::idp::LoginResponseOptions;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
+use saml_rs::model::ParsedSsoSession;
 use saml_rs::sp;
 use saml_rs::sp::LoginRequestOptions;
 use saml_rs::tests::engine::iso8601_offset;
@@ -22,7 +23,7 @@ use saml_rs::tests::engine::{
     create_logout_request, create_logout_response, parse_logout_request, parse_logout_response,
 };
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
-use saml_rs::{AttributeValue, RelayState, SsoSession};
+use saml_rs::{AttributeValue, RelayState};
 use saml_rs::{Inbound, Outbound, SamlError, SsoResponse, XmlLimits};
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
@@ -696,7 +697,7 @@ fn send_custom_signed_assertion(binding: Binding) -> Result<(), Box<dyn std::err
     let ctx = idp.create_rendered_login_response(&sp, binding, &cb)?;
     let parsed = parse_response_with_request_id(&sp, &idp, binding, &ctx, "_req")?;
     assert_eq!(parsed.extract.get_str("nameID"), Some("custom@example.com"));
-    let session = SsoSession::try_from_with_verified_xml_signatures(parsed, Vec::new(), None)?;
+    let session = ParsedSsoSession::from_flow(parsed, Vec::new(), None)?.session;
     assert_eq!(
         session.attributes().first_value("mail"),
         Some(&AttributeValue::new("custom@example.com"))

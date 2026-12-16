@@ -1584,8 +1584,10 @@ fn typed_sp_decrypts_an_assertion_whose_key_is_beside_encrypted_data(
         Inbound::post(response_fields_with_xml(fields, &peer)?),
         post_validation(&mut Default::default()),
     )?;
+    let cloned = session.clone();
+    drop(session);
     assert_eq!(
-        session.name_id().ok_or("missing NameID")?.value(),
+        cloned.name_id().ok_or("missing NameID")?.value(),
         "alice@example.com"
     );
     Ok(())
@@ -1658,8 +1660,10 @@ fn typed_facade_runs_simplesign_sso_response_binding() -> Result<(), Box<dyn std
         session.name_id().ok_or("missing NameID")?.value(),
         "alice@example.com"
     );
-    assert_eq!(session.binding_signature_algorithm_uri(), Some(RSA_SHA256));
-    let [signature] = session.verified_xml_signatures() else {
+    let cloned = session.clone();
+    drop(session);
+    assert_eq!(cloned.binding_signature_algorithm_uri(), Some(RSA_SHA256));
+    let [signature] = cloned.verified_xml_signatures() else {
         return Err("expected one verified embedded XML signature".into());
     };
     assert_eq!(signature.algorithm_uri(), RSA_SHA256);

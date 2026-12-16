@@ -9,8 +9,9 @@ use crate::flow::{
     SignedMessageDestination,
 };
 use crate::model::{
-    AuthnContextComparison, AuthnContextReference, AuthnRequest, OutstandingLogout, RelayState,
-    SamlValidationContext, SsoResponse, SsoSession, VerifiedXmlSignature,
+    AuthnContextComparison, AuthnContextReference, AuthnRequest, OutstandingLogout,
+    ParsedSsoSession, RelayState, SamlValidationContext, SsoResponse, SsoSession,
+    VerifiedXmlSignature,
 };
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::xml::XmlLimits;
@@ -55,7 +56,7 @@ fn ensure_required_authn_context(
 pub(super) fn session_from_verified_flow(
     result: FlowResultWithSignatureEvidence,
     relay_state: Option<RelayState>,
-) -> Result<SsoSession, SamlError> {
+) -> Result<ParsedSsoSession, SamlError> {
     let (flow, evidence) = result.into_parts();
     let verified_xml_signatures = evidence
         .into_iter()
@@ -67,7 +68,7 @@ pub(super) fn session_from_verified_flow(
             )
         })
         .collect();
-    SsoSession::try_from_with_verified_xml_signatures(flow, verified_xml_signatures, relay_state)
+    ParsedSsoSession::from_flow(flow, verified_xml_signatures, relay_state)
 }
 
 struct ResponseParseInput {
@@ -644,26 +645,27 @@ impl ServiceProvider {
 
     pub(super) fn finish_validated_session(
         &self,
-        session: SsoSession,
+        parsed: ParsedSsoSession,
         validation: &mut SamlValidationContext<'_>,
         outstanding_logouts: &[OutstandingLogout],
         required_authn_context: Option<&[AuthnContextReference]>,
     ) -> Result<SsoSession, SamlError> {
+        let session = &parsed.session;
         let mut matches_outstanding_logout = false;
         for logout in outstanding_logouts {
-            if logout.matches_unexpired(&session, validation)? {
+            if logout.matches_unexpired(session, validation)? {
                 matches_outstanding_logout = true;
                 break;
             }
         }
         if !matches_outstanding_logout {
-            ensure_required_authn_context(required_authn_context, &session)?;
+            ensure_required_authn_context(required_authn_context, session)?;
         }
-        session.check_and_store_replay(validation, self.engine().setting.xml_limits)?;
+        parsed.check_and_store_replay(validation, self.engine().setting.xml_limits)?;
         if matches_outstanding_logout {
             return Err(SamlError::AssertionMatchesOutstandingLogout);
         }
-        Ok(session)
+        Ok(parsed.session)
     }
 
     fn parsed_sso_session(
@@ -672,7 +674,7 @@ impl ServiceProvider {
         pending: &PendingAuthnRequest,
         input: Inbound<SsoResponse>,
         validation: &SamlValidationContext<'_>,
-    ) -> Result<SsoSession, SamlError> {
+    ) -> Result<ParsedSsoSession, SamlError> {
         ensure_entity_id(pending.idp_entity_id(), idp.entity_id())?;
         ensure_sso_response_binding(input.binding(), pending.acs().binding())?;
         let relay_state = relay_state_from_input(&input)?;
@@ -701,7 +703,7 @@ impl ServiceProvider {
         idp: &IdpDescriptor,
         input: Inbound<SsoResponse>,
         validation: &SamlValidationContext<'_>,
-    ) -> Result<SsoSession, SamlError> {
+    ) -> Result<ParsedSsoSession, SamlError> {
         let relay_state = relay_state_from_input(&input)?;
         let binding = SsoResponseBinding::try_from(input.binding())?;
         let peer_idp = Peer::from_idp(idp, validation.now())?;
@@ -758,7 +760,7 @@ impl ServiceProvider {
         binding: SsoResponseBinding,
         relay_state: Option<RelayState>,
         validation: &SamlValidationContext<'_>,
-    ) -> Result<SsoSession, SamlError> {
+    ) -> Result<ParsedSsoSession, SamlError> {
         let flow = self
             .engine()
             .parse_unsolicited_login_response_at(peer_idp, received, options)?;

@@ -71,6 +71,7 @@ use saml_rs::constants::{
 use saml_rs::crypto::{keys::read_private_key, sign_octet_string, sign_saml_xml};
 use saml_rs::error::{SignatureVerificationReason, TimeWindowField};
 use saml_rs::flow::FlowResult;
+use saml_rs::model::ParsedSsoSession;
 use saml_rs::util::Value;
 use saml_rs::xml::dom::parse_document;
 use saml_rs::xml::extract;
@@ -869,7 +870,7 @@ fn sso_session() -> Result<SsoSession, SamlError> {
             ]),
         ]),
     );
-    SsoSession::try_from_with_verified_xml_signatures(flow, Vec::new(), None)
+    ParsedSsoSession::from_flow(flow, Vec::new(), None).map(|parsed| parsed.session)
 }
 
 #[test]
@@ -3695,7 +3696,7 @@ fn typed_slo_subject_from_sso_session_keeps_name_id_qualifiers(
     let response = format!(
         r#"<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response123" Version="2.0" IssueInstant="2024-01-01T00:00:00Z">{assertion}</samlp:Response>"#,
     );
-    let session = SsoSession::try_from_with_verified_xml_signatures(
+    let session = ParsedSsoSession::from_flow(
         FlowResult {
             extract: extract(&response, &login_response_fields(&assertion))?,
             saml_content: response,
@@ -3703,7 +3704,8 @@ fn typed_slo_subject_from_sso_session_keeps_name_id_qualifiers(
         },
         Vec::new(),
         None,
-    )?;
+    )?
+    .session;
     let subject = session.logout_subject().ok_or("missing logout subject")?;
 
     assert_eq!(subject.name_id(), qualified_subject()?.name_id());
