@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::subject::NameId;
 use crate::config::NameIdFormat;
@@ -6,7 +7,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::fragment::standalone_elements;
+use crate::xml::fragment::{fragments, Fragment};
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::xs_boolean;
 
@@ -100,11 +101,13 @@ impl AttributeValue {
         if let Some(name_id) = lone_name_id(element) {
             return Ok(Self::NameId(received_name_id(name_id)));
         }
-        let xml = structured
+        let fragment = structured
             .0
             .remove(&element.start)
             .ok_or_else(|| SamlError::xml("AttributeValue is outside the read document"))?;
-        Ok(Self::Structured(StructuredValue { xml }))
+        Ok(Self::Structured(StructuredValue {
+            xml: Arc::new(fragment),
+        }))
     }
 }
 
@@ -116,9 +119,9 @@ impl From<NameId> for AttributeValue {
     }
 }
 
-/// The standalone XML of each structured `AttributeValue` in one document, by
+/// The XML fragment of each structured `AttributeValue` in one document, by
 /// the element's start offset, made in one pass over the document.
-pub(crate) struct StructuredValues(HashMap<usize, String>);
+pub(crate) struct StructuredValues(HashMap<usize, Fragment>);
 
 impl StructuredValues {
     pub(crate) fn read<'a>(
@@ -130,13 +133,9 @@ impl StructuredValues {
             .filter(|value| !value.children.is_empty() && lone_name_id(value).is_none())
             .map(|value| value.start..value.end)
             .collect();
-        let standalone = standalone_elements(xml, &spans)?;
+        let captured = fragments(xml, &spans)?;
         Ok(Self(
-            spans
-                .iter()
-                .map(|span| span.start)
-                .zip(standalone)
-                .collect(),
+            spans.iter().map(|span| span.start).zip(captured).collect(),
         ))
     }
 }
@@ -188,13 +187,16 @@ fn received_name_id(name_id: &SamlElement) -> NameId {
 /// XML text is identical.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructuredValue {
-    xml: String,
+    xml: Arc<Fragment>,
 }
 
 impl StructuredValue {
     /// The `AttributeValue` element as standalone XML: its text as received,
     /// with the namespace declarations it inherits added to its start tag.
+    ///
+    /// The first call stores the standalone XML. Clones share that copy.
+    /// Reading every value can retain many copies of inherited declarations.
     pub fn xml(&self) -> &str {
-        &self.xml
+        self.xml.xml()
     }
 }

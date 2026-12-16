@@ -328,7 +328,9 @@ fn entity_attribute_values_keep_null_values_and_element_content_apart_from_text(
             return Err(format!("{case}: unexpected values {:?}", attribute.values()).into());
         };
         assert_eq!(text, MEMBER, "{case}");
+        let cloned = structured.clone();
         let structured = structured.xml();
+        assert!(std::ptr::eq(structured, cloned.xml()), "{case}");
         assert!(
             structured.starts_with("<saml:AttributeValue "),
             "{case}: {structured}"

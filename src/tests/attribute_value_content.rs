@@ -149,7 +149,9 @@ fn service_provider_reports_other_element_content_as_standalone_xml(
         let AttributeValue::Structured(structured) = value else {
             return Err(format!("{content} read as {value:?}").into());
         };
+        let cloned = structured.clone();
         let xml = structured.xml();
+        assert!(std::ptr::eq(xml, cloned.xml()));
         assert!(xml.starts_with("<saml:AttributeValue "), "{xml}");
         assert!(
             xml.ends_with(&format!(">{content}</saml:AttributeValue>")),
