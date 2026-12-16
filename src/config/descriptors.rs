@@ -176,6 +176,7 @@ pub(crate) fn validate_entity_id_syntax(value: &str) -> Result<(), SamlError> {
 pub struct SpMetadataConfig {
     pub(super) name_id_formats: Vec<NameIdFormat>,
     pub(super) slo_endpoints: Vec<SloEndpoint>,
+    pub(super) attribute_consuming_services: Vec<crate::metadata::AttributeConsumingService>,
     pub(super) acs_endpoints: Vec<AcsEndpoint>,
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
     pub(super) lifetime: Option<MetadataLifetime>,
@@ -191,6 +192,7 @@ impl SpMetadataConfig {
             name_id_formats: Vec::new(),
             slo_endpoints: Vec::new(),
             acs_endpoints: vec![acs],
+            attribute_consuming_services: Vec::new(),
             manage_name_id_services: Vec::new(),
             lifetime: None,
             organization: None,
@@ -208,6 +210,11 @@ impl SpMetadataConfig {
     /// `SingleLogoutService` endpoints.
     pub fn slo_endpoints(&self) -> &[SloEndpoint] {
         &self.slo_endpoints
+    }
+
+    /// Services requesting attributes, in publication order.
+    pub fn attribute_consuming_services(&self) -> &[crate::metadata::AttributeConsumingService] {
+        &self.attribute_consuming_services
     }
 
     /// `AssertionConsumerService` endpoints, never empty.

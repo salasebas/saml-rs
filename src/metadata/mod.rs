@@ -1,5 +1,6 @@
 //! SAML metadata parsing and shared SP/IdP metadata accessors.
 
+mod attribute_services;
 mod bound_extensions;
 pub(crate) mod description;
 mod description_read;
@@ -17,6 +18,7 @@ mod sp;
 mod validity;
 mod write;
 
+pub use attribute_services::{AttributeConsumingService, RequestedAttribute};
 pub use description::{ContactPerson, ContactType, LocalizedValue, Organization};
 pub(crate) use endpoints::LogoutDestination;
 pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};

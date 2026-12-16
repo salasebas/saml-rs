@@ -29,9 +29,10 @@ builders refuse `IdentifierEncryptionPolicy::EncryptIdentifiers` and
 ### Attributes
 
 The identity provider writes attributes in the assertion of a `Response`, and
-the service provider reads them. No API writes an `AttributeQuery` or a
-metadata `RequestedAttribute`, so the service provider writes no `Attribute`
-in a protocol message.
+the service provider reads them. The service provider can publish
+`RequestedAttribute` in [its metadata](metadata-and-replay.md). No API writes
+an `AttributeQuery`, so the service provider writes no `Attribute` in a
+protocol message.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |

@@ -73,6 +73,8 @@ pub struct SpMetadataInput {
     pub name_id_formats: Vec<String>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
+    /// Services requesting attributes, in publication order. Empty writes none.
+    pub attribute_consuming_services: Vec<super::AttributeConsumingService>,
     /// `AssertionConsumerService` endpoints (required by SAML).
     pub assertion_consumer_services: Vec<Endpoint>,
     /// `ManageNameIDService` endpoints.
@@ -345,7 +347,7 @@ fn write_artifact_resolution_service(
     Ok(())
 }
 
-fn bool_str(value: bool) -> &'static str {
+pub(super) fn bool_str(value: bool) -> &'static str {
     if value {
         "true"
     } else {
@@ -362,6 +364,8 @@ fn bool_str(value: bool) -> &'static str {
 ///
 /// # Errors
 ///
+/// Returns [`SamlError::Invalid`] for duplicate attribute service indices, multiple defaults,
+/// missing names or requested attributes, invalid localized strings or invalid text attributes.
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `AssertionConsumerService` endpoint.
 /// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
@@ -417,6 +421,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_assertion_consumer_service(w, &cfg.assertion_consumer_services)?;
+    super::attribute_services::write_services(w, &cfg.attribute_consuming_services)?;
     w.end("SPSSODescriptor");
     Ok(())
 }

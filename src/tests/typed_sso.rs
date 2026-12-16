@@ -3,6 +3,7 @@
 use super::common;
 use super::post_validation::post_validation;
 use super::response_signature::without_response_signature;
+mod attribute_services;
 #[path = "typed_sso/authn_request_signatures.rs"]
 mod authn_request_signatures;
 mod elliptic_curve;

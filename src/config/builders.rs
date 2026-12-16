@@ -155,6 +155,16 @@ pub struct SpConfigBuilder {
 }
 
 impl SpConfigBuilder {
+    /// Append an `AttributeConsumingService` to SP metadata.
+    /// Select its index separately with [`crate::StartSso::attribute_consuming_service_index`].
+    pub fn attribute_consuming_service(
+        mut self,
+        service: crate::metadata::AttributeConsumingService,
+    ) -> Self {
+        self.metadata.attribute_consuming_services.push(service);
+        self
+    }
+
     /// Append an `AssertionConsumerService` endpoint after the ones added
     /// before.
     pub fn acs_endpoint(mut self, endpoint: AcsEndpoint) -> Self {
@@ -334,7 +344,8 @@ impl SpConfigBuilder {
     ///   [metadata generation](crate::metadata::generate_sp_metadata) ([`SamlError::Invalid`]);
     /// - generating SP metadata fails: a NameID format or an endpoint URL that
     ///   is not an absolute URI reference, such as a URL with `[` in its path,
-    ///   two ACS endpoints with the same index, more ACS endpoints than
+    ///   an invalid attribute consuming service, two ACS endpoints with the same index,
+    ///   more ACS endpoints than
     ///   `unsignedShort` indexes, a contact with no detail, or a `validUntil`
     ///   outside the years 0001 through 9999.
     pub fn build(self) -> Result<SpConfig, SamlError> {
