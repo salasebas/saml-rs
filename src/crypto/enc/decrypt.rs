@@ -259,7 +259,7 @@ pub(crate) fn decrypt_authn_request_encrypted_id(
 
 fn uses_gcm(document: &XmlDocument<'_>, encrypted: NodeId) -> bool {
     encrypted_data_algorithm(document, encrypted)
-        .is_ok_and(|algorithm| crate::constants::is_xml_encryption_gcm_algorithm(&algorithm))
+        .is_ok_and(crate::constants::is_xml_encryption_gcm_algorithm)
 }
 
 pub(crate) fn carries_encrypted_assertion_elements(xml: &str) -> Result<bool, SamlError> {
@@ -496,10 +496,7 @@ pub(super) fn changed_bindings<'d>(
         .collect())
 }
 
-pub(super) fn encrypted_wrapper(
-    document: &XmlDocument<'_>,
-    element: NodeId,
-) -> Result<String, SamlError> {
+fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<String, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
     // bergshamra splices the plaintext into the wrapper text, and C14N

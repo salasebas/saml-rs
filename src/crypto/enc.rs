@@ -179,7 +179,14 @@ fn namespace_complete(document: &XmlDocument<'_>, element: NodeId) -> Result<Vec
     canonical_nodes(document, &NodeSet::tree_without_comments(element, document))
 }
 
+#[cfg(test)]
+thread_local! {
+    static CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn canonical_nodes(document: &XmlDocument<'_>, nodes: &NodeSet) -> Result<Vec<u8>, SamlError> {
+    #[cfg(test)]
+    CANONICALIZATIONS.set(CANONICALIZATIONS.get() + 1);
     canonicalize_doc(document, C14nMode::Inclusive, Some(nodes), &[] as &[&str]).map_err(crypto_err)
 }
 
