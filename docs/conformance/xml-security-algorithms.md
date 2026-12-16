@@ -56,7 +56,7 @@ management either role encrypts identifiers for its peer.
 | Ed25519 | E50, RFC 9231 §2.3.12 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
 | Other signature and digest algorithms | E50, E81 | [Partial](#generation-by-provider) | [Partial](#provider-supported-set) |
 | Explicit `HMACOutputLength` on an HMAC `SignatureMethod` | XMLDSig 1.1 §4.4.2, §6.3.1 | Not supported | Supported |
-| A reference transform other than the enveloped-signature transform followed by one canonicalization transform, such as XPath or XSLT | Core §5.4.4 | Not supported | Not supported |
+| Reference transform lists outside the verifier's sequence of the enveloped-signature transform followed by at most one canonicalization transform | Core §5.4.4 | [Partial](#other-reference-transform-lists) | Not supported |
 | A signature with more than one `Reference`, a `Reference` whose `URI` is not `#` followed by an ID, or a `ds:Object` | Core §5.4.2, §5.4.5, E91 | Not supported | Not supported |
 
 ### XML Encryption
@@ -119,6 +119,15 @@ without `crypto-legacy-algorithms` is not in that job.
   says. A `#` and ID reference drops comments in either form, as XMLDSig 1.1
   §4.4.3.3 says.
 
+### Other reference transform lists
+
+- **Supported:** on flows that use `AlgorithmPolicy::signed_reference_transforms`,
+  the signer can write the enveloped-signature transform twice. The verifier
+  rejects that list under every profile.
+- **Not supported:** the configuration builders reject a nonempty list that
+  does not start with the enveloped-signature transform. The signer cannot
+  apply a transform that Bergshamra does not implement.
+
 ### Generation by provider
 
 These methods apply to the embedded signatures and detached `SigAlg` values
@@ -161,11 +170,8 @@ needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
 
 - **Supported:** each build verifies the algorithms that the tables mark for
   it.
-- **Not supported:** a signature with an algorithm the build does not verify
-  does not verify, and returns `SamlError::AlgorithmUnsupported`. On
-  `crypto-aws-lc` and `crypto-fips`, an ECDSA-SHA224 signature with a key on
-  another curve than P-521 returns `SamlError::SignatureVerification`
-  instead, because the provider verifies that algorithm with a P-521 key.
+- **Not supported:** the build cannot verify a signature that uses the
+  algorithm.
   An RSA key of 1024 to 2047 bits verifies only on
   RustCrypto with `crypto-legacy-algorithms`, for a message signature under
   `AllowWeakAlgorithms` and for typed metadata import under
@@ -319,7 +325,7 @@ roles, and SOAP name identifier management messages at the identity provider.
 
 #### HMAC truncation
 
-This rule applies when the identity provider or the service provider verifies
+These rules apply when the identity provider or the service provider verifies
 an enveloped HMAC XML signature with a configured peer secret, under every
 profile that allows the algorithm. Omitting `ds:HMACOutputLength` requests
 the full MAC. Detached signatures use a separate verifier and have no such
@@ -327,6 +333,7 @@ parameter.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Reject an explicit `ds:HMACOutputLength` that is not a multiple of 8 bits | Mandatory | XMLDSig 1.1 §6.3.1 | Always |
 | Reject an explicit `ds:HMACOutputLength` below half the hash output length or below 80 bits. This requires 192 bits for HMAC-SHA384 and 256 bits for HMAC-SHA512 | Mandatory | XMLDSig 1.1 §4.4.2, §6.3.1 | Always |
 
 ### Encrypter and decrypter: `AlgorithmPolicy`, `XmlEncryptionPolicy`
@@ -435,9 +442,9 @@ Code: `src/crypto/signature_profile.rs`, `src/crypto/verify.rs`, `src/crypto/ver
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, and exclusive canonicalization, with or without comments, in `SignedInfo` and as the canonicalization transform | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the canonicalization forms that Core §5.4.3 and §5.4.4 do not ask of a signer. | Core §5.4.3, §5.4.4, E50 | `XmlSignatureProfile::StrictRsaSha2` |
+| Accept an embedded signature only with RSA-SHA256, RSA-SHA384, or RSA-SHA512, a SHA-256, SHA-384, or SHA-512 digest, and exclusive canonicalization, with or without comments, in `SignedInfo` and in any explicit canonicalization transform on the reference | A caller whose peers all sign this way refuses SHA-1, which saml2int SDP-ALG01 calls weakening, every method outside RSA-SHA2, and the canonicalization forms that Core §5.4.3 and §5.4.4 do not ask of a signer. | Core §5.4.3, §5.4.4, E50 | `XmlSignatureProfile::StrictRsaSha2` |
 | Accept a detached `SigAlg` only when it is RSA-SHA256, RSA-SHA384, or RSA-SHA512, and reject another before verifying the signature. This profile omits both SHA-1 algorithms required by those bindings | A caller who selects the strict profile as hardening gets the same RSA-SHA2 restriction on HTTP-Redirect and HTTP-POST-SimpleSign as on an embedded signature, so a detached RSA-SHA1 signature is refused there too. | Bindings §3.4.4.1, CS-01 §2.5 | `XmlSignatureProfile::StrictRsaSha2` |
-| Reject an explicit `ds:HMACOutputLength` below 160 bits, where the [HMAC truncation](#hmac-truncation) rule applies | A lower floor would let a peer choose a shorter tag and reduce the number of bits an attacker must guess for an accepted signature. | XMLDSig 1.1 §6.3.1 | Always |
+| Reject an explicit `ds:HMACOutputLength` below 160 bits, where the [HMAC truncation](#hmac-truncation) rules apply | A lower floor would let a peer choose a shorter tag and reduce the number of bits an attacker must guess for an accepted signature. | XMLDSig 1.1 §6.3.1 | Always |
 
 #### Verification keys
 
@@ -554,8 +561,9 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 ### Left out of the verifier
 
 - Reference transforms other than the enveloped-signature transform followed
-  by one canonicalization transform. Core §5.4.4 says a signature SHOULD NOT
-  contain them and lets a verifier reject them. The dependency runs the
+  by at most one canonicalization transform. Core §5.4.4 lets a verifier
+  reject other algorithms such as XPath and XSLT. The crate limits the
+  number and order of transforms. The dependency runs the
   transforms before it verifies `SignatureValue`, so an unauthenticated
   message could make the verifier run XPath, XSLT, or a chain of transforms.
   The verifier refuses such a signature before it processes any signature, as
