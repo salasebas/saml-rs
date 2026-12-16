@@ -98,8 +98,6 @@ pub enum TimeWindowField {
     IdpIssuanceExpiration,
     /// LogoutRequest `NotOnOrAfter`.
     LogoutRequestNotOnOrAfter,
-    /// LogoutRequest `IssueInstant` age window.
-    LogoutRequestIssueInstant,
     /// Assertion session `SessionNotOnOrAfter`.
     SessionNotOnOrAfter,
     /// Assertion `Conditions` NotBefore/NotOnOrAfter window.
@@ -112,6 +110,8 @@ pub enum TimeWindowField {
     ManageNameIdRequestIssueInstant,
     /// Metadata `validUntil` is malformed or has been reached.
     MetadataValidUntil,
+    /// LogoutRequest `IssueInstant` age window.
+    LogoutRequestIssueInstant,
 }
 
 impl fmt::Display for TimeWindowField {
