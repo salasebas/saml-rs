@@ -415,75 +415,58 @@ fn run() -> Result<(), SamlError> {
 ## Require an exact authentication context
 
 If you used the zero-argument `StartSso::require_exact_authn_context()`
-on a development revision, replace both calls with one fallible call.
-Keep your binding and the order of your references.
+on a development revision, pass the same `RequestedAuthnContext` directly
+to that method. Remove the separate `requested_authn_context` call.
+Keep the binding and the reference order.
 
-Before, either order enabled the same check.
-
-```rust,ignore
-use saml_rs::{AuthnContextComparison, AuthnContextReference, RequestedAuthnContext, SamlError, StartSso};
-
-fn run() -> Result<(), SamlError> {
-	let class = RequestedAuthnContext::try_new(
-		AuthnContextComparison::Exact, [AuthnContextReference::class("urn:example:mfa")?],
-	)?;
-	let redirect = StartSso::redirect()
-		.requested_authn_context(class)
-		.require_exact_authn_context();
-
-	let declaration = RequestedAuthnContext::try_new(
-		AuthnContextComparison::Exact, [AuthnContextReference::declaration("urn:example:decl")?],
-	)?;
-	let post = StartSso::post()
-		.require_exact_authn_context()
-		.requested_authn_context(declaration);
-	Ok(())
-}
-```
-
-After, the method sets `Exact` and requires a match in the consumed assertion.
-
-```rust
-use saml_rs::{AuthnContextReference, SamlError, StartSso};
-
-fn run() -> Result<(), SamlError> {
-	let redirect = StartSso::redirect()
-		.require_exact_authn_context([AuthnContextReference::class("urn:example:mfa")?])?;
-	let post = StartSso::post()
-		.require_exact_authn_context([AuthnContextReference::declaration("urn:example:decl")?])?;
-	Ok(())
-}
-```
-
-If you already have a validated context, preserve its comparison check.
-Previously, `start_sso` rejected a non-exact comparison.
+Before, either order enabled the check.
 
 ```rust,ignore
 use saml_rs::{RequestedAuthnContext, StartSso};
 
-fn options(context: RequestedAuthnContext) -> StartSso {
-	StartSso::simple_sign().requested_authn_context(context).require_exact_authn_context()
+fn options(class: RequestedAuthnContext, declaration: RequestedAuthnContext) -> (StartSso, StartSso) {
+	let redirect = StartSso::redirect()
+		.requested_authn_context(class)
+		.require_exact_authn_context();
+	let post = StartSso::post()
+		.require_exact_authn_context()
+		.requested_authn_context(declaration);
+	(redirect, post)
 }
 ```
 
-Now check the comparison before you pass the references.
+After, each call requests the context and requires a match in the consumed
+assertion. You can move an existing context into the call without copying
+its references or checking its comparison yourself.
 
 ```rust
-use saml_rs::{AuthnContextComparison, RequestedAuthnContext, SamlError, StartSso};
+use saml_rs::{RequestedAuthnContext, StartSso};
 
-fn options(context: &RequestedAuthnContext) -> Result<StartSso, SamlError> {
-	if context.comparison() != AuthnContextComparison::Exact {
-		return Err(SamlError::Invalid("expected an exact comparison".into()));
-	}
-	StartSso::simple_sign().require_exact_authn_context(context.references().iter().cloned())
+fn options(class: RequestedAuthnContext, declaration: RequestedAuthnContext) -> (StartSso, StartSso) {
+	let redirect = StartSso::redirect().require_exact_authn_context(class);
+	let post = StartSso::post().require_exact_authn_context(declaration);
+	(redirect, post)
 }
 ```
 
-The method returns `SamlError::Invalid` for an empty list, a mix of classes
-and declarations, or a second requirement. You can no longer omit the
-references. If you combine the two methods in either order, `start_sso`
-returns `SamlError::Invalid`. A later request can no longer replace a
-required context.
+For a new requirement, build the context with `AuthnContextComparison::Exact`.
+
+```rust
+use saml_rs::{AuthnContextComparison, AuthnContextReference, RequestedAuthnContext, SamlError, StartSso};
+
+fn options() -> Result<StartSso, SamlError> {
+	let context = RequestedAuthnContext::try_new(
+		AuthnContextComparison::Exact,
+		[AuthnContextReference::class("urn:example:mfa")?],
+	)?;
+	Ok(StartSso::simple_sign().require_exact_authn_context(context))
+}
+```
+
+`start_sso` still returns `SamlError::Invalid` for a non-exact requirement.
+It now returns the same error if you repeat the requirement or combine
+the two methods in either order, even with identical contexts. Further
+calls cannot clear a conflict. Choose the context before you set it.
 
 To ask the identity provider for an exact match without enforcing it locally,
 keep `requested_authn_context(context)` alone. Pending snapshots keep their

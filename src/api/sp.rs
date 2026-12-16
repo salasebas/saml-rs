@@ -9,8 +9,9 @@ use crate::flow::{
     SignedMessageDestination,
 };
 use crate::model::{
-    AuthnContextReference, AuthnRequest, OutstandingLogout, ParsedSsoSession, RelayState, RequestedAuthnContext,
-    SamlValidationContext, SsoResponse, SsoSession, VerifiedXmlSignature,
+    AuthnContextComparison, AuthnContextReference, AuthnRequest, OutstandingLogout,
+    ParsedSsoSession, RelayState, SamlValidationContext, SsoResponse, SsoSession,
+    VerifiedXmlSignature,
 };
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::xml::XmlLimits;
@@ -18,6 +19,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
 use super::clock::ProviderClock;
+use super::options::AuthnContextSelection;
 use super::peer::{
     ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at, selected_acs,
 };
@@ -210,8 +212,8 @@ impl ServiceProvider {
     /// Returns [`SamlError`] when relay state is invalid, the IdP metadata
     /// cannot be parsed or trusted, the requested ACS is missing or conflicts
     /// with the selected binding, a requested authentication reference is not an absolute URI,
-    /// [`StartSso::require_exact_authn_context`] and
-    /// [`StartSso::requested_authn_context`] are both set,
+    /// [`StartSso::require_exact_authn_context`] is repeated, uses a non-exact
+    /// comparison, or is combined with [`StartSso::requested_authn_context`],
     /// `ProviderName` contains invalid XML characters or no non-whitespace
     /// character, the requested
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
@@ -261,18 +263,23 @@ impl ServiceProvider {
         if let Some(relay_state) = &options.relay_state {
             relay_state.ensure_sendable()?;
         }
-        let requested_authn_context = match (
-            &options.required_authn_context,
-            &options.requested_authn_context,
-        ) {
-            (Some(_), Some(_)) => {
+        let requested_authn_context = match &options.authn_context {
+            AuthnContextSelection::None => None,
+            AuthnContextSelection::Requested(context) => Some(context),
+            AuthnContextSelection::RequiredExact(context) => {
+                if context.comparison() != AuthnContextComparison::Exact {
+                    return Err(SamlError::Invalid(
+                        "require_exact_authn_context requires RequestedAuthnContext with exact comparison".into(),
+                    ));
+                }
+                Some(context)
+            }
+            AuthnContextSelection::Conflict => {
                 return Err(SamlError::Invalid(
-                    "require_exact_authn_context and requested_authn_context cannot be combined"
+                    "require_exact_authn_context must be the only authentication context selection"
                         .into(),
                 ));
             }
-            (Some(context), None) | (None, Some(context)) => Some(context),
-            (None, None) => None,
         };
         let now = self.now();
         let peer_idp = idp_engine_at(idp, now)?;
@@ -305,9 +312,11 @@ impl ServiceProvider {
             options.relay_state,
             idp.entity_id().clone(),
             acs,
-            options
-                .required_authn_context
-                .map(RequestedAuthnContext::into_references),
+            if let AuthnContextSelection::RequiredExact(context) = options.authn_context {
+                Some(context.into_references())
+            } else {
+                None
+            },
         );
         Ok(Started { pending, outbound })
     }

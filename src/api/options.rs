@@ -1,12 +1,16 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
-use crate::model::{
-    AuthnContextComparison, AuthnContextReference, ExtensionElement, PeerEndpointTransport,
-    RelayState, RequestedAuthnContext,
-};
-use crate::SamlError;
+use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
 
 pub use crate::model::{ForceAuthn, IsPassive};
+
+#[derive(Debug, Clone)]
+pub(super) enum AuthnContextSelection {
+    None,
+    Requested(RequestedAuthnContext),
+    RequiredExact(RequestedAuthnContext),
+    Conflict,
+}
 
 /// Options for starting SP-initiated Web SSO.
 ///
@@ -22,8 +26,7 @@ pub struct StartSso {
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
     pub(super) sp_name_qualifier: Option<EntityId>,
-    pub(super) requested_authn_context: Option<RequestedAuthnContext>,
-    pub(super) required_authn_context: Option<RequestedAuthnContext>,
+    pub(super) authn_context: AuthnContextSelection,
     pub(super) extensions: Vec<ExtensionElement>,
     pub(super) transport: PeerEndpointTransport,
 }
@@ -61,8 +64,7 @@ impl StartSso {
             passive: None,
             provider_name: None,
             sp_name_qualifier: None,
-            requested_authn_context: None,
-            required_authn_context: None,
+            authn_context: AuthnContextSelection::None,
             extensions: Vec::new(),
             transport: PeerEndpointTransport::default(),
         }
@@ -155,42 +157,41 @@ impl StartSso {
     /// To check the response locally, use [`Self::require_exact_authn_context`]
     /// instead. [`crate::ServiceProvider::start_sso`] rejects both options together.
     pub fn requested_authn_context(mut self, context: RequestedAuthnContext) -> Self {
-        self.requested_authn_context = Some(context);
+        self.authn_context = match self.authn_context {
+            AuthnContextSelection::None | AuthnContextSelection::Requested(_) => {
+                AuthnContextSelection::Requested(context)
+            }
+            AuthnContextSelection::RequiredExact(_) | AuthnContextSelection::Conflict => {
+                AuthnContextSelection::Conflict
+            }
+        };
         self
     }
 
-    /// Require [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso)
-    /// to reject the response unless a validated authentication statement in
-    /// the consumed assertion matches one of the requested contexts exactly.
+    /// Request these contexts from the identity provider and require an exact match locally.
     ///
-    /// This sets the request comparison to [`AuthnContextComparison::Exact`].
-    /// [`crate::ServiceProvider::start_sso`] returns [`SamlError::Invalid`] if you
-    /// also call [`Self::requested_authn_context`] in either order.
+    /// [`crate::ServiceProvider::finish_sso`] rejects the response unless a validated
+    /// authentication statement in the consumed assertion matches one of
+    /// the requested contexts exactly.
+    ///
+    /// [`crate::ServiceProvider::start_sso`] returns [`crate::SamlError::Invalid`]
+    /// unless the comparison is [`crate::AuthnContextComparison::Exact`]. It also
+    /// rejects repeated requirements and calls to [`Self::requested_authn_context`]
+    /// in either order.
     /// The required references are stored in
     /// [`PendingAuthnRequest`](crate::PendingAuthnRequest) and preserved in its
     /// snapshot. Older releases ignore those snapshot fields when reading JSON,
     /// so upgrade every instance that can finish a login before enabling this
     /// option and drain or invalidate pending step-up logins before rolling
     /// back.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SamlError::Invalid`] if called twice, if the references are
-    /// empty, or if they mix classes and declarations.
-    pub fn require_exact_authn_context(
-        mut self,
-        references: impl IntoIterator<Item = AuthnContextReference>,
-    ) -> Result<Self, SamlError> {
-        if self.required_authn_context.is_some() {
-            return Err(SamlError::Invalid(
-                "an exact authentication context is already required".into(),
-            ));
-        }
-        self.required_authn_context = Some(RequestedAuthnContext::try_new(
-            AuthnContextComparison::Exact,
-            references,
-        )?);
-        Ok(self)
+    pub fn require_exact_authn_context(mut self, context: RequestedAuthnContext) -> Self {
+        self.authn_context = match self.authn_context {
+            AuthnContextSelection::None => AuthnContextSelection::RequiredExact(context),
+            AuthnContextSelection::Requested(_)
+            | AuthnContextSelection::RequiredExact(_)
+            | AuthnContextSelection::Conflict => AuthnContextSelection::Conflict,
+        };
+        self
     }
 
     /// Set the `AssertionConsumerServiceIndex` of the AuthnRequest.

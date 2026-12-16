@@ -9,7 +9,7 @@ cookie. Apply the sections that match your integration. Enhanced Client/Proxy
 login is removed, as [Remove Enhanced Client/Proxy SSO](ecp-removal.md) says.
 
 If you used `StartSso::require_exact_authn_context()`,
-[pass the references directly](sso-results-and-identities.md#require-an-exact-authentication-context).
+[pass the requested context directly](sso-results-and-identities.md#require-an-exact-authentication-context).
 
 ## Rename the shared option setters
 
