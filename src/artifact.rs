@@ -90,6 +90,64 @@ impl Artifact {
     pub fn endpoint_index(&self) -> u16 {
         self.endpoint_index
     }
+
+    /// The 20 bytes of `SourceID` supplied by the sender.
+    ///
+    /// At a shared endpoint, use this untrusted hint to select exactly one
+    /// configured IdP. A match does not authenticate the issuer. Pass the
+    /// descriptor and artifact to [`ServiceProvider::resolve_artifact`](crate::ServiceProvider::resolve_artifact)
+    /// and verify the response with [`ArtifactResolution::finish`].
+    ///
+    /// ```
+    /// use saml_rs::{Artifact, IdpDescriptor};
+    ///
+    /// fn issuer<'a>(
+    ///     artifact: &Artifact,
+    ///     configured: &[&'a IdpDescriptor],
+    /// ) -> Result<&'a IdpDescriptor, &'static str> {
+    ///     let mut matches = configured.iter().copied()
+    ///         .filter(|idp| idp.artifact_source_id() == artifact.source_id());
+    ///     let idp = matches.next().ok_or("unknown artifact source")?;
+    ///     if matches.next().is_some() {
+    ///         return Err("ambiguous artifact source");
+    ///     }
+    ///     Ok(idp)
+    /// }
+    /// # use saml_rs::{EntityId, IdpConfig, IdentityProvider, MetadataTrustPolicy, SsoEndpoint};
+    /// # fn configured(id: &str) -> Result<IdpDescriptor, saml_rs::SamlError> {
+    /// #     let idp = IdentityProvider::new(IdpConfig::builder(
+    /// #         EntityId::try_new(id)?, SsoEndpoint::redirect("https://idp.example.com/sso")?
+    /// #     ).build()?);
+    /// #     IdpDescriptor::from_metadata_xml(EntityId::try_new(id)?, idp.metadata_xml(), MetadataTrustPolicy::Unverified)
+    /// # }
+    /// # let first = configured("https://other.example.com/metadata")?;
+    /// # let second = configured("https://idp.example.com/metadata")?;
+    /// # let artifact = Artifact::try_new("AAQAANcHDfCOrLhjUj+cefghXclpp4E9AAAAAAAAAAAAAAAAAAAAAAAAAAA=")?;
+    ///
+    /// let selected = issuer(&artifact, &[&first, &second])?;
+    /// assert_eq!(selected.entity_id(), second.entity_id());
+    /// assert!(matches!(issuer(&artifact, &[&first]), Err("unknown artifact source")));
+    /// assert!(matches!(
+    ///     issuer(&artifact, &[&second, &second]),
+    ///     Err("ambiguous artifact source")
+    /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn source_id(&self) -> [u8; SOURCE_ID_LEN] {
+        self.source_id
+    }
+}
+
+impl IdpDescriptor {
+    /// The `SourceID` expected by the resolver, the SHA-1 digest of this
+    /// IdP's entity ID. Compare it with [`Artifact::source_id`].
+    pub fn artifact_source_id(&self) -> [u8; SOURCE_ID_LEN] {
+        source_id(self.entity_id().as_str())
+    }
+}
+
+fn source_id(entity_id: &str) -> [u8; SOURCE_ID_LEN] {
+    Sha1::digest(entity_id.as_bytes()).into()
 }
 
 /// Why the identity provider withheld the protocol message in an `ArtifactResponse`.
@@ -420,8 +478,7 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
     let expires_at = now.checked_add(lifetime).ok_or_else(|| {
         SamlError::Invalid("artifact expiration overflows supported time range".into())
     })?;
-    let source_id: [u8; SOURCE_ID_LEN] = Sha1::digest(entity_id.as_bytes()).into();
-    let encoded = encode_artifact(endpoint_index, source_id, message_handle());
+    let encoded = encode_artifact(endpoint_index, source_id(entity_id), message_handle());
     let artifact = Artifact::try_new(encoded)?;
     let entry = IssuedArtifact::new(
         service_provider.entity_id().clone(),
@@ -472,8 +529,7 @@ pub(crate) fn resolve(
         return Err(SamlError::SoapChannelProtection);
     }
     let idp_entity_id = identity_provider.entity_id().as_str();
-    let source_id: [u8; SOURCE_ID_LEN] = Sha1::digest(idp_entity_id.as_bytes()).into();
-    if artifact.source_id != source_id {
+    if artifact.source_id() != identity_provider.artifact_source_id() {
         return Err(SamlError::issuer_mismatch(idp_entity_id, None));
     }
     let prefixes = Prefixes::of(setting)?;
@@ -670,8 +726,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let Ok(artifact) = Artifact::try_new(request.artifact.as_str()) else {
         return success_without(ArtifactWithheld::NotOutstanding);
     };
-    let source_id: [u8; SOURCE_ID_LEN] = Sha1::digest(entity_id.as_bytes()).into();
-    if artifact.source_id != source_id {
+    if artifact.source_id() != source_id(&entity_id) {
         return success_without(ArtifactWithheld::NotOutstanding);
     }
     let store_unavailable = |error: SamlError| {

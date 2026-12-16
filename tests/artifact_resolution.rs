@@ -510,6 +510,11 @@ fn artifact_source_id_is_the_sha1_of_the_issuer_entity_id() -> Result<(), Box<dy
     assert_eq!(&bytes[0..2], &[0x00, 0x04]);
     assert_eq!(u16::from_be_bytes([bytes[2], bytes[3]]), 0);
     assert_eq!(hex(&bytes[4..24]), IDP_SOURCE_ID);
+    assert_eq!(hex(&artifact.source_id()), IDP_SOURCE_ID);
+    assert_eq!(
+        hex(&parties.idp_metadata.artifact_source_id()),
+        IDP_SOURCE_ID
+    );
     assert_eq!(artifact.endpoint_index(), 0);
 
     let channel = confidential();
