@@ -1,9 +1,9 @@
 ---
 title: "Install"
-description: "Add the crate to the package that runs the SAML flow. You need Rust 1.88 or newer."
+description: "Add the crate to the package that runs the SAML flow. You need Rust 1.89 or newer."
 ---
 
-Add the crate to the package that runs the SAML flow. You need Rust 1.88 or newer.
+Add the crate to the package that runs the SAML flow. You need Rust 1.89 or newer.
 
 ```sh
 cargo add saml-rs

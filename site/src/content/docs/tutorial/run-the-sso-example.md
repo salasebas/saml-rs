@@ -1,9 +1,9 @@
 ---
 title: "Run the example"
-description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.88 or newer and a checkout of this repository."
+description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository."
 ---
 
-You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.88 or newer and a checkout of this repository.
+You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository.
 
 ## Run it
 

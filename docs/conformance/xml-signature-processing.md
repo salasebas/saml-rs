@@ -29,10 +29,10 @@ E91's Object recommendation is enforced under every profile before any
 signature is verified. E93's correction to Profiles §4.1.3.5 permits a signed Assertion
 or Response for HTTP-POST browser SSO. This change preserves that choice.
 
-The `bergshamra-dsig` 0.12.2
-[`DsigContext`](https://github.com/kushaldas/bergshamra/blob/c08d5cf4ef044dfe16a0484906a67fbe2a2e7971/crates/bergshamra-dsig/src/context.rs)
+The `bergshamra-dsig` 0.12.3
+[`DsigContext`](https://github.com/kushaldas/bergshamra/blob/6eedcedacd7fe9da0037fdca7fcea5985d059ffa/crates/bergshamra-dsig/src/context.rs)
 has no option to disable relative-file references. Its
-[`verify` source](https://github.com/kushaldas/bergshamra/blob/c08d5cf4ef044dfe16a0484906a67fbe2a2e7971/crates/bergshamra-dsig/src/verify.rs)
+[`verify` source](https://github.com/kushaldas/bergshamra/blob/6eedcedacd7fe9da0037fdca7fcea5985d059ffa/crates/bergshamra-dsig/src/verify.rs)
 resolves references and executes transforms before verifying `SignatureValue`.
 The first-signature function processes the first XML-DSig descendant in
 document order. The all-signatures function processes every XML-DSig

@@ -9,8 +9,8 @@ Identity Provider toolkit.
 cargo install --locked cargo-nextest
 ```
 
-All published workspace packages require Rust 1.88. The default
-`crypto-bergshamra` feature uses `bergshamra` 0.12 with `kryptering` 0.7 and
+All published workspace packages require Rust 1.89. The default
+`crypto-bergshamra` feature uses `bergshamra` 0.12.3 with `kryptering` 0.8 and
 preserves the RustCrypto-backed defaults.
 
 ## How to run the checks

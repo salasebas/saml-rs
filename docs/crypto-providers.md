@@ -34,7 +34,7 @@ encryption return `SamlError::Unsupported`.
 The algorithms each provider verifies are in
 [XML security algorithms](conformance/xml-security-algorithms.md). Custom
 algorithm URIs are listed in Bergshamra's
-[provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.2/docs/provider-capabilities.md).
+[provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.3/docs/provider-capabilities.md).
 
 ## AWS-LC and FIPS
 

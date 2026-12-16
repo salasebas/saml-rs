@@ -9,6 +9,16 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.8.5](https://github.com/salasebas/saml-rs/compare/v0.8.4...v0.8.5)
+
+### Changed
+
+- `saml-rs` and `opensaml` now require Rust 1.89. Upgrade your local and CI toolchains before updating.
+
+### Fixed
+
+- Preserve CDATA and trailing `>` characters when decrypting XML with `bergshamra` 0.12.3.
+
 ## [0.8.4](https://github.com/salasebas/saml-rs/compare/v0.8.3...v0.8.4) - 2026-12-16
 
 ### Fixed

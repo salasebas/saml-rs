@@ -21,7 +21,7 @@ chain. XML signatures and encryption go through
 cargo add saml-rs
 ```
 
-Rust 1.88 or newer. The import path is `saml_rs`.
+Rust 1.89 or newer. The import path is `saml_rs`.
 
 ## Quick start: service provider login
 

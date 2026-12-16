@@ -1,8 +1,8 @@
 [package]
 name = "opensaml"
-version = "0.8.4"
+version = "0.8.5"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/salasebas/saml-rs"
 homepage = "https://github.com/salasebas/saml-rs"
@@ -38,7 +38,7 @@ crypto-post-quantum = ["saml-rs/crypto-post-quantum"]
 crypto-pkcs11 = ["saml-rs/crypto-pkcs11"]
 
 [dependencies]
-saml-rs = { path = "../..", version = "0.8.4", default-features = false }
+saml-rs = { path = "../..", version = "0.8.5", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
