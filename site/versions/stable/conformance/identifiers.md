@@ -1,87 +1,482 @@
 # SAML-defined identifiers
 
-Attribute name formats and name identifier formats in typed Web Browser SSO.
-The identity provider writes them with `respond_sso`, `initiate_sso`,
-`respond_sso_artifact`, and `initiate_sso_artifact`. The
-service provider reads them with `finish_sso` and `accept_unsolicited_sso`.
-The identity provider reads a requested `<NameID>` with `receive_sso`. This
-page does not claim the IdP operational mode or the SP operational mode.
+The identity provider and the service provider write their own entity
+identifiers and generated `ID` values in every typed flow, and read a peer's
+entity identifiers. The identity provider writes a `NameId` and the
+attributes of `SsoAssertion::attributes`, and the service provider reads them
+from `SsoSession`. [Name identifier management](name-id-management.md) and
+[Single Logout](single-logout.md) use the name identifier rules here, and the
+record claims neither operational mode.
 
-[Entity identifiers](#entity-identifiers) covers the `entityID` and `Issuer`
-of the provider the crate configures, and of its peers.
-[Generated message and assertion identifiers](#generated-message-and-assertion-identifiers)
-covers the `ID` of every message and assertion the crate generates, in every
-flow.
-
-Normative text is Conformance Requirements §3.3, SAML Core §1.3.2, §1.3.4,
-§2.2.2, §2.7.3.1, §8.2, and §8.3, and Metadata §2.2.1, as corrected by Approved
-Errata 05 E49, E55, E78, and E86. A `Format` URI is read as XML Schema 1.0 Part 2 §3.2.17 and
-§4.3.6 define `anyURI`, with the escaping of
-[XLink 1.0 §5.4](https://www.w3.org/TR/2001/REC-xlink-20010627/#link-locators),
+Normative text is Conformance Requirements §3.3, Core §1.3, §2.2, §2.7.2,
+§2.7.3, §8.2, and §8.3, Profiles §8.1, and Metadata §2.2.1, as corrected by
+Approved Errata 05 E49, E51, E55, E60, E78, and E86, and the
+[Subject Identifier Attributes Profile](https://docs.oasis-open.org/security/saml-subject-id-attr/v1.0/cs01/saml-subject-id-attr-v1.0-cs01.html)
+(Committee Specification 01). A URI reference, such as a `Format`, is read as
+an `xs:anyURI` (XML Schema 1.0 Part 2 §3.2.17 and §4.3.6) with the escaping
+of [XLink 1.0 §5.4](https://www.w3.org/TR/2001/REC-xlink-20010627/#link-locators),
 RFC 2396, and RFC 2732.
 
-Conformance §3.3 says a producer is able to create, and a consumer is able to
-process, every identifier constant in Core §8.2 and §8.3. To process an
-identifier is to parse and handle it without failing. What an application does
-with it afterwards is outside that section. The same section says Core §8.3.7
-and §8.3.8 are rules for the producer of the identifier. No receiver row below
-rejects a message.
+<a id="encrypted-identifiers-and-attributes"></a>
 
-An `<Attribute>` travels one way in these flows: from the identity provider's
-assertion to the service provider. `<AttributeQuery>` and metadata
-`<RequestedAttribute>` are not claimed features, so a service provider writes
-no `<Attribute>` and an identity provider reads none.
+The statuses hold on builds with a crypto provider. A build without one
+neither encrypts nor decrypts identifiers and attributes. Its configuration
+builders refuse `IdentifierEncryptionPolicy::EncryptIdentifiers` and
+`AttributeEncryptionPolicy::EncryptAttributes`.
 
-## Attribute name formats
+## Support
 
-`AttributeNameFormat` is `Unspecified`, `Uri`, `Basic`, or `Custom` for any
-other `NameFormat` URI.
+### Attributes
 
-| Rule | Actor | Direction | Level |
+The identity provider writes attributes in the assertion of a `Response`, and
+the service provider reads them. The service provider can publish
+`RequestedAttribute` in [its metadata](metadata-and-replay.md). No API writes
+an `AttributeQuery`, so the service provider writes no `Attribute` in a
+protocol message.
+
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| An `<Attribute>` carries any Core §8.2 identifier, another URI, or no `NameFormat` | Identity provider | Generate Response | Optional. Core §2.7.3.1 and §8.2 say the identifiers `MAY` be used. Conformance §3.3 requires the producer to be able to create each one. `RespondSso::attributes` writes the `AttributeStatement`. `Attribute::with_name_format` writes that format's URI. `Attribute::new` with no format omits `NameFormat`, and `unspecified` is then in effect (Core §2.7.3.1). No attributes writes no statement |
-| A written `NameFormat` is an absolute URI reference | Identity provider | Generate Response | Mandatory. Core §1.3.2: a URI reference value in a SAML-defined attribute has at least one non-whitespace character and is absolute, read as for a [name identifier format](#name-identifier-formats). `RespondSso::attributes` and `RespondPaosSso::attributes` reject one that is not with `SamlError::Invalid` before the response is signed. A login response template's own `NameFormat` text is the caller's XML and is not checked. A received `NameFormat` is reported as sent |
-| A `basic` attribute name is an `xs:Name` | Identity provider | Generate Response | Mandatory. Core §8.2.3. A response with a `basic` name that is not an `xs:Name` is not generated. `Custom` with the `basic` URI is the `basic` format. The name is checked against the XML 1.0 Fifth Edition `Name` production, which this crate also uses for `xs:NCName`. `unspecified` and `uri` have no rule to check: Conformance §3.3 says they specify no normative processing rules |
-| An attribute without values has no `<AttributeValue>` | Identity provider | Generate Response | Mandatory. Core §2.7.3.1 |
-| Each value is its own `<AttributeValue>`, and every value has the same datatype | Identity provider | Generate Response | Recommendation for one element per value, and a requirement for one datatype once any value declares `xsi:type`. Core §2.7.3.1. Each value is written as `xs:string` |
-| `RespondSso::attributes` is not combined with a login response template | Identity provider | Generate Response | Library policy. A template has its own attribute list, so the response is rejected rather than merged |
-| An error `Response` has no `AttributeStatement` | Identity provider | Generate Response | Mandatory. Profiles §4.1.4.2: an error response includes no assertions. The attributes passed to `RespondSso::attributes` are not written |
-| The `NameFormat` of an accepted `<Attribute>` is read, whatever its URI | Service provider | Accept Response | Mandatory. Conformance §3.3. `Attribute::format` is the `AttributeNameFormat`, and `Attribute::name_format` is the URI. Both are `None` when the element has no `NameFormat` |
-| A `basic` attribute whose name is not an `xs:Name` is accepted | Service provider | Accept Response | No receiver rule. Core §8.2.3 states which names belong to the format. The schema types `Name` as `xs:string`, and no section requires a relying party to reject the attribute |
-| An accepted `<AttributeValue>` whose content is a SAML `<NameID>` is read as that `NameID` | Service provider | Accept Response | Optional. Core §2.7.3.1.1 lets a value have any type, and `eduPersonTargetedID` takes this form in SAML 2.0. `AttributeValue::name_id` returns the `NameID`, with its `Format` and qualifiers as sent, when it is in the SAML assertion namespace, is the value's only element, and has no child element, and the value has no other text. `AttributeValue::as_str` is the value's direct text either way. Values with the same text and different `NameID`s are not equal. `AttributeValue::is_null` reports `xsi:nil` set to `true` or `1`, and `AttributeValue::structured_xml` returns a value with other child elements as standalone XML |
-| `<Attribute>` elements with the same `Name` and `NameFormat` are one `Attribute` | Service provider | Accept Response | Library behaviour. Errata 05 E49 adds to Core §2.7.3.1 that attributes are identified by `NameFormat` and `Name` together. `SsoSession::attributes` has one `Attribute` for each pair, in document order, with the values of every element that has that pair. Elements with the same `Name` and different `NameFormat` values are separate attributes. An omitted `NameFormat` is `unspecified` (Core §2.7.3.1), so it is the same attribute as an explicit `unspecified`, and the attribute reports the `NameFormat` of its first element. Raw `FlowResult::extract` lists each element under `attributeNameFormats`, with its values under `attributeValue` |
+| `Attribute` with a `Name` in an `AttributeStatement` | Core §2.7.3.1 | Supported | Supported |
+| The `unspecified`, `uri`, and `basic` name formats | Conformance §3.3, Core §8.2 | Supported | Supported |
+| The Basic attribute profile: a `basic` name, and an `xsi:type` from XML Schema Part 2 §3 on each value | Profiles §8.1, E51 | Supported | Supported |
+| Another `NameFormat` URI, or an omitted `NameFormat`, which means `unspecified` | Core §2.7.3.1 | Supported | Supported |
+| `FriendlyName` | Core §2.7.3.1 | Supported | Supported |
+| `EncryptedAttribute` | Core §2.7.3.2 | Supported | Supported |
+| The `subject-id` attribute | Subject Identifier §3.3 | Supported | Supported |
+| The `pairwise-id` attribute | Subject Identifier §3.4 | Supported | Supported |
+| An `AttributeValue` whose content is a `NameID`, the SAML 2.0 form of `eduPersonTargetedID` | Core §2.7.3.1.1, §2.2.3 | Supported | Supported |
 
-## Name identifier formats
+Metadata carries the `subject-id:req` requirement and the scope declarations
+of Subject Identifier §3.5, as the
+[metadata extensions](metadata-and-replay.md#metadata-extensions) show.
 
-`NameIdFormat` has a variant for each Core §8.3 identifier and `Custom` for
-any other `Format` URI.
+<a id="attribute-values-that-the-identity-provider-writes"></a>
 
-| Rule | Actor | Direction | Level |
+### Attribute values
+
+The identity provider writes an `AttributeValue::Text` value as escaped text
+with the `xs:string` type, and an `AttributeValue::NameId` value, which
+`AttributeValue::from` makes from a `NameId`, as a `NameID` element. The
+service provider reads each received `AttributeValue` as one
+`AttributeValue` variant: text, a null value, a `NameID`, or other structured
+content with its XML.
+
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| A `<NameID>` carries any Core §8.3 identifier, another URI, or no `Format` | Identity provider and service provider | Generate and accept | Mandatory to be able to create and to process each one. Conformance §3.3. `NameId::new` takes any format, and an accepted `<NameID>` reports the format it carries |
-| A written name identifier format is an absolute URI reference | Identity provider and service provider | Generate Response, AuthnRequest `NameIDPolicy`, LogoutRequest, ManageNameIDRequest, and metadata `NameIDFormat` | Mandatory. Core §1.3.2: a URI reference value in a SAML-defined element or attribute has at least one non-whitespace character and is absolute. XML whitespace is collapsed. The characters XLink escapes, such as a space, `<`, or a non-ASCII letter, count as `%HH` octets. The result is an RFC 2396 absolute URI, with RFC 2732 IPv6 hosts, and an optional fragment. A blank, relative, or malformed value is `SamlError::Invalid` before the message is signed or returned, with or without producer rules. The check covers a `NameId` format, the first configured NameID format, and every metadata `NameIDFormat` that is written. A valid value is written as given and XML-escaped. An absent format is omitted. A configured format that is empty is an explicit value and is rejected. Templates receive the checked value in `{NameIDFormat}`. Text a template writes itself, and a raw `custom` callback, are the caller's XML and are not checked. Single Logout producer rules compare the written `Format` with the checked one |
-| A received `Format` that is not an absolute URI reference is reported as sent | Service provider and identity provider | Accept | No receiver rule. Core §1.3.2 binds the writer. `NameIdFormat::Custom` carries the value. This crate rejects the same `NameId` when it is sent back in a `LogoutRequest` or `ManageNameIDRequest` |
-| A transient value follows the rules for SAML identifiers | Identity provider | Generate Response | Mandatory. Core §8.3.8 and §1.3.4. `NameId::generate_transient` returns 160 random bits as `_` and 40 hexadecimal digits, which is an `xs:ID`. Core §1.3.4 requires a collision probability of at most 2^-128 and recommends 2^-160. The bits come from the operating system's random source |
-| A transient value is at most 256 characters | Identity provider | Generate Response | Mandatory prohibition. Core §8.3.8. The generated value is 41 characters. A response whose transient `<NameID>` is longer is not generated, whichever constructor made the `NameId`, and also when the format is the identity provider's first configured NameID format. The format is compared after the `xs:anyURI` whitespace collapse. A character is a Unicode scalar value |
-| A persistent value has no discernible correspondence to the subject's identity | Identity provider | Generate Response | Mandatory. Core §8.3.7 as replaced by E86. `NameId::generate_persistent` returns 160 random bits that are not derived from the principal. E86 allows any other derivation with no guessable relationship to the identity. That derivation is the caller's, and its value goes through `NameId::persistent` |
-| A persistent value is unique among those the identity provider generates for a service provider or affiliation | Identity provider | Generate Response | Mandatory. Core §8.3.7 as replaced by E86. Two generated values are equal with a probability of 2^-160. The crate keeps no record of issued values |
-| A persistent value is at most 256 characters | Identity provider | Generate Response | Mandatory prohibition. Core §8.3.7. The generated value is 41 characters. `NameId::persistent` rejects a longer value. A response whose persistent `<NameID>` is longer is not generated, whichever constructor made the `NameId`, and also when the format is the identity provider's first configured NameID format. The format is compared after the `xs:anyURI` whitespace collapse. A character is a Unicode scalar value |
-| A persistent value is not assigned to another principal | Identity provider | Generate Response | Mandatory prohibition. Core §8.3.7 as amended by E78. A generated value is new. The deployment stores it for one principal and one service provider and passes it to `NameId::persistent` on later responses. The crate has no identifier store, so it cannot detect a reassignment |
-| `NameQualifier` and `SPNameQualifier` are omitted unless the issued `NameId` sets them | Identity provider | Generate Response | Optional omission. Core §8.3.7: `NameQualifier` `MAY` be omitted when it is the issuer of the assertion, and `SPNameQualifier` when the message is only for the service provider it would name. Core §8.3.8 applies the same rule to a transient value. Typed responses write the attributes the issued `NameId` sets and omit the ones it leaves unset. The library does not check that a written `NameQualifier` or `SPNameQualifier` names the entities §8.3.7 requires, or that an `entity`-format `NameID` omits them as §8.3.6 requires; the caller chooses them. A requested `NameIDPolicy` `SPNameQualifier` is checked as in [Web Browser SSO generation](web-browser-sso-generation.md#identity-provider-response) |
-| `SPProvidedID` is the service provider's alternative identifier, and is omitted when there is none | Identity provider | Generate Response | Mandatory. Core §8.3.7 and §3.6.3, in the text E55 restates. The service provider sets the value with `NewID` through [name identifier management](name-id-management.md). The caller stores it and passes it on the subject `NameId`. Typed responses write it from `NameId::sp_provided_id` and omit it when that is `None`. A login response template cannot carry it, so that combination is `SamlError::Invalid` |
-| A persistent value is not shared in clear text with other providers, is not logged without controls, and is not a non-opaque value | Deployment | Use of the identifier | Mandatory for the deployment. Core §8.3.7. This crate writes no log. Who receives the value and where it is stored are outside the crate |
-| `NameId::new` takes any value for the persistent and transient formats | Identity provider | Generate Response | Library behaviour. The response still enforces the 256-character limit. Randomness, opacity, and non-reassignment cannot be checked on a value the caller supplies: `NameId::generate_transient` and `NameId::generate_persistent` produce values that meet them. A raw `LoginResponseOptions::custom` callback writes its own `<NameID>`, and its value and `Format` are not checked |
-| A persistent or transient `<NameID>` is accepted when it parses | Service provider on a `Response`, identity provider on a requested `<Subject>` | Accept | No receiver rule. Conformance §3.3 places Core §8.3.7 and §8.3.8 on the producer. A value longer than 256 characters, or one that resembles a username, is accepted and reported as it was sent. Core §8.3.8 says a relying party `SHOULD` treat a transient value as opaque and temporary. That is the application's use of the value |
+| A value of another simple datatype, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported | [Partial](#received-simple-datatypes) |
+| Structured content defined in an extension schema | Core §2.7.3.1.1 | Not supported | Supported |
+| A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Not supported | Supported |
 
-## Entity identifiers
+### Name identifiers
 
-| Rule | Actor | Direction | Level |
+The identity provider writes name identifiers in a `Response`, a
+`LogoutRequest`, and a `ManageNameIDRequest`, and reads them in the requested
+`Subject` of an `AuthnRequest`, a `LogoutRequest`, and a `ManageNameIDRequest`.
+The service provider writes them in a `LogoutRequest` and a
+`ManageNameIDRequest`, and reads them in an assertion `Subject` and in those
+two requests. Neither role writes a transient identifier in a
+`ManageNameIDRequest`, as
+[name identifier management](name-id-management.md#turning-the-protocol-on)
+states.
+
+| Feature | Section | Identity provider writes | Identity provider reads | Service provider writes | Service provider reads |
+| --- | --- | --- | --- | --- | --- |
+| `NameID` | Core §2.2.3 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` | Core §2.2.2 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| An omitted `Format`, which means `unspecified` | Core §2.2.2, E60 | Supported | Supported | Supported | Supported |
+| The `unspecified`, `emailAddress`, `X509SubjectName`, `WindowsDomainQualifiedName`, and `kerberos` formats | Conformance §3.3, Core §8.3.1 to §8.3.5 | Supported | Supported | Supported | Supported |
+| The `entity` format | Conformance §3.3, Core §8.3.6 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| The `persistent` format | Conformance §3.3, Core §8.3.7 | Supported | Supported | Supported | Supported |
+| The `transient` format | Conformance §3.3, Core §8.3.8 | Supported | Supported | Supported | Supported |
+| Another `Format` URI | Core §2.2.2 | Supported | Supported | Supported | Supported |
+| `EncryptedID` that carries a `NameID` | Core §2.2.4 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| The identifier in a `BaseID` | Core §2.2.1 | Not supported | Not supported | Not supported | Not supported |
+| The identifier in an `EncryptedID` that carries a `BaseID` or an `Assertion` | Core §2.2.4 | Not supported | Not supported | Not supported | Not supported |
+
+### Entity and generated identifiers
+
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| A provider's own entity identifier is an absolute URI reference of at most 1024 characters | Identity provider and service provider | Generate metadata `entityID` and the `Issuer` of each message and assertion | Mandatory. Core §8.3.6 makes an entity identifier a URI of not more than 1024 characters. Core §1.3.2 requires a URI reference value in a SAML-defined element or attribute to have a non-whitespace character and to be absolute. Metadata §2.2.1 types `entityID` as `entityIDType`, an `anyURI` of at most 1024 characters. `EntityId::try_new`, `EntityId::from_str`, `EntityId::try_from`, `SpConfig` and `IdpConfig` validation, `generate_sp_metadata`, `generate_idp_metadata`, and `try_generate_idp_metadata` return `SamlError::Invalid` otherwise. The URI is read as for a [name identifier format](#name-identifier-formats). A character is a Unicode scalar value. Library policy also rejects a value that the `anyURI` whitespace collapse would change, such as one with leading or trailing whitespace, because an `Issuer` is an `xs:string` that a peer reads without collapsing it. `EntityId::new` does not check the value, and config validation still checks the configured one. A raw `ServiceProvider::from_metadata` or `IdentityProvider::from_metadata` writes the `entityID` of the metadata it is given, and the public `EntitySetting::entity_id` it is given, without the check |
-| A peer's entity identifier that is not an absolute URI reference, or is longer than 1024 characters, is read as sent | Identity provider and service provider | Import metadata and accept a message | No receiver rule. Core §8.3.6 and §1.3.2 bind the writer. `IdpDescriptor`, `SpDescriptor`, and a received `Issuer` reject only a value without a non-whitespace character. The metadata schema's 1024-character limit is not applied on import. `EntityId::new` names such a peer as the expected entity ID |
+| The provider's own entity identifier, written as `entityID` and `Issuer` | Core §2.2.5, §8.3.6, Metadata §2.2.1 | Supported | Supported |
+| A peer's entity identifier, read from metadata and `Issuer` | Core §2.2.5, §8.3.6, Metadata §2.2.1 | Supported | Supported |
+| The `ID` of each request, response, and assertion the provider writes | Core §1.3.4 | Supported | Supported |
+| The value of each `SessionIndex` on an `AuthnStatement` | Core §2.7.2 | Supported | — |
 
-## Generated message and assertion identifiers
+## Partial support
 
-| Rule | Actor | Direction | Level |
+### Received simple datatypes
+
+- **Supported:** the service provider reads a value of any declared simple
+  type as `AttributeValue::Text`, with its text as received.
+- **Not supported:** it reports no declared `xsi:type` and reads no value by
+  its type. A type whose values depend on namespace bindings, such as
+  `xs:QName`, reads without them, so `p:member` reads alike whatever `p` is
+  bound to.
+
+### Service provider requests
+
+- **Supported:** a service provider `LogoutRequest` or `ManageNameIDRequest`
+  writes the `NameID` of the `NameId` it is given, in the clear or in an
+  `EncryptedID`. It refuses a `Format` that is not an absolute URI reference,
+  and a value, qualifier, or `NewID` that holds only XML whitespace.
+- **Not supported:** it writes an `entity` `NameID` that breaks Core §8.3.6
+  unchanged, in the clear or in an `EncryptedID`. The
+  [service provider policy](#service-provider-request-policy) gives the
+  reason.
+
+## Rules
+
+<a id="attribute-names-and-name-formats"></a>
+
+### Identity provider: `SsoAssertion::attributes`
+
+Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`, `src/xml/any_uri.rs`
+
+| Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Two generated `ID` values are equal with a probability of at most 2^-128 | Every producer | Generate any request, response, or assertion | Mandatory, with a recommendation of at most 2^-160. Core §1.3.4. `entity::generate_id` writes `_` and 160 random bits as 40 hexadecimal digits, an `xs:ID` of 41 characters, so it meets both. The bits come from the operating system's random source. Every SSO, ECP, logout, artifact resolution, and name identifier management message and assertion the crate generates takes its `ID` from it. A `SessionIndex` the identity provider writes is the assertion `ID`. An `ID` the caller supplies, through a template or a logout `message_id`, gets no randomness check |
+| Reject a written `NameFormat` that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
+| Reject a `basic` attribute name that is not an `xs:Name` | Mandatory | Core §8.2.3 | Always |
+| Declare `xsi:type="xs:string"` on each value of a `basic` attribute whose values are all text. An attribute with a `NameId` value is outside the Basic attribute profile, whose values take XML Schema simple types | Mandatory | Profiles §8.1.4, E49, E51 | Always |
+| Reject a `uri` attribute name that is not an absolute URI reference, checked as written, without whitespace collapse | Mandatory | Core §1.3.2, §8.2.2, `AttributeType` | Always |
+| Reject a written `Name`, `FriendlyName`, or nonempty value with no non-whitespace character | Mandatory | Core §1.3.1, §2.7.3.1.1, `AttributeType` | Always |
+| Omit `AttributeStatement` when the assertion has no attributes | Mandatory | Core §2.7.3, `AttributeStatementType` | Always |
+| Omit `AttributeValue` for an attribute without values | Mandatory | Core §2.7.3.1 | Always |
+| Write each value as its own `AttributeValue` | Recommended | Core §2.7.3.1 | Always |
+| Write an empty value as an empty `AttributeValue` | Mandatory | Core §2.7.3.1.1 | Always |
+| When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer uses `xs:string` when it declares a type | Mandatory | Core §2.7.3.1, E49 | Always |
+| Write a `FriendlyName`, XML-escaped, only when the caller sets one | Optional | Core §2.7.3.1 | `Attribute::with_friendly_name` |
+| Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
+| Write no `AttributeStatement` in an error `Response` | Mandatory | Profiles §4.1.4.2 | Always |
+
+<a id="service-provider-attribute-values"></a>
+
+### Service provider: `SsoSession::attributes`
+
+Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject an accepted `<Attribute>` without an unqualified `Name` | Recommended | `AttributeType`, Profiles §4.1.4.3, E26 | Always |
+| Reject an `AttributeValue` whose `xsi:nil` is not an `xs:boolean`, or is true on an element with text or child elements | Recommended | Core §2.7.3.1.1, XML Schema Part 1 §3.3.4, Profiles §4.1.4.3, E26 | Always |
+| Read an `AttributeValue` whose `xsi:nil` is `true` or `1` as `AttributeValue::Null`, and an empty one without it as the empty string | Mandatory | Core §2.7.3.1.1, XML Schema Part 1 §2.6.2 | Always |
+| Read an `AttributeValue` that has child elements as element content, never as its text | Mandatory | Core §2.7.3.1.1, `AttributeValue` of type `anyType` | Always |
+| Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
+| Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
+| Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
+| Read an `AttributeValue` whose content is a `NameID` as `AttributeValue::NameId`, which `AttributeValue::name_id` also returns. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
+
+<a id="subject-identifier-attributes"></a>
+<a id="identity-provider"></a>
+
+### Identity provider: `SubjectId`, `PairwiseId`
+
+Code: `src/model/subject_identifier.rs`, `src/idp/login_response.rs`
+
+`Attribute::from(SubjectId)` and `Attribute::from(PairwiseId)` supply the
+profile name and format, and `SsoAssertion::attributes` writes them. The
+writer applies these rows to every attribute with either profile name and the
+`uri` or `unspecified` `NameFormat`, or none.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Write the profile's `subject-id` or `pairwise-id` name with the `uri` `NameFormat` | Mandatory | Subject Identifier §3.3, §3.4 | Always |
+| Write each of these attributes at most once per assertion, with exactly one value | Mandatory | Subject Identifier §3.2, §3.3.1, §3.4.1 | Always |
+| Write a `uniqueID@scope` value. Each part starts with an ASCII letter or digit and has 1 to 127 characters. The unique ID also allows `=` and `-`. The scope also allows `-` and `.` | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
+| Omit `xsi:type` from these values | Recommended | Subject Identifier §3.3.1, §3.4.1 | Always |
+| Write the scope in lowercase | Recommended | Subject Identifier §3.3.1, §3.5.2 | Unless `IdpConfigBuilder::allow_uppercase_scopes` is set |
+| Write the unique ID entirely in uppercase or entirely in lowercase | Recommended | Subject Identifier §3.3.1, §3.4.1 | Always |
+
+<a id="service-provider"></a>
+
+### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
+
+Code: `src/model/subject_identifier.rs`
+
+These accessors interpret the attributes in an accepted assertion. The raw
+values remain in `SsoSession::attributes`.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Remove leading and trailing XML whitespace before parsing an identifier value | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
+| Compare identifier values without regard to ASCII case. The value returned by `as_str` preserves its case | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
+
+The [application duties](#application-duties) say when publication is mandatory.
+An identity provider can [publish scope declarations](metadata-and-replay.md#idp-scope-declarations)
+under §4.1. A service provider can publish
+[`subject-id:req`](metadata-and-replay.md#entity-attributes) and
+[check an accepted session](web-browser-sso-acceptance.md#scoped-attributes)
+under §4.2.
+
+<a id="name-identifier-formats"></a>
+
+### Identity provider and service provider: written `Format`
+
+Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`, `src/metadata/generate.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject a written `Format` that is not an absolute URI reference, in a `Response`, an `AuthnRequest` `NameIDPolicy`, a `LogoutRequest`, a `ManageNameIDRequest`, and metadata `NameIDFormat` | Mandatory | Core §1.3.2 | Always |
+
+<a id="issued-name-identifiers"></a>
+
+### Identity provider: `NameId` in a `Response`, a `LogoutRequest`, or a `ManageNameIDRequest`
+
+Code: `src/model/subject.rs`, `src/model/attributes.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+
+The rows cover the `NameID` of each of these messages, the `NewID` of a
+`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The
+256-character and 1024-character limits count Unicode scalar values and apply
+to the effective format after XML whitespace collapse, including the identity
+provider's first configured format when the issued `NameId` omits one. That
+configured format does not apply to an attribute value, which is written with
+its own `Format` or none.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+| Generate a transient value under the [generated-ID rules](#generated-message-and-assertion-identifiers) | Mandatory | Core §8.3.8, §1.3.4 | `NameId::generate_transient` |
+| Generate a persistent value with no discernible correspondence to the subject, unique among those the identity provider issues for a service provider or affiliation | Mandatory | Core §8.3.7, E86 | `NameId::generate_persistent` |
+| Reject a transient value of more than 256 characters in a `Response` or a `LogoutRequest` | Mandatory | Core §8.3.8 | Always |
+| Reject a persistent value of more than 256 characters, in `NameId::persistent` and in each of these messages | Mandatory | Core §8.3.7 | Always |
+| Reject an `entity` `NameID` whose value or `NewID` is not an absolute URI reference of at most 1024 characters, or that has `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` | Mandatory | Core §8.3.6, §1.3.2 | Always |
+
+A requested `NameIDPolicy` `SPNameQualifier` is checked as in
+[Web Browser SSO generation](web-browser-sso-generation.md#identity-provider-response).
+
+<a id="service-provider-name-id-strings"></a>
+
+### Service provider: `NameId` in a `LogoutRequest` or a `ManageNameIDRequest`
+
+Code: `src/model/subject.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace, also in a `NameId` taken from an accepted assertion | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+
+[`SsoSession::logout_subject`](single-logout.md#logout-subject) gives no
+subject for an accepted `NameID` with such a value. It keeps such a qualifier,
+so that the identity provider's `LogoutRequest` still matches the session.
+
+<a id="entity-identifiers"></a>
+
+### Identity provider and service provider: `SpConfigBuilder::build`, `IdpConfigBuilder::build`, `generate_sp_metadata`, `generate_idp_metadata`
+
+Code: `src/config/descriptors.rs`, `src/metadata/generate.rs`, `src/xml/any_uri.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject an own entity identifier that is not an absolute URI reference of at most 1024 characters, read as an `xs:anyURI`, which allows an inner space | Mandatory | Core §8.3.6, §1.3.2, Metadata §2.2.1, `entityIDType` | Always |
+
+### Identity provider and service provider: received `Issuer`
+
+Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Compare a received `Issuer` with the expected entity ID exactly, including in SOAP | Mandatory | Core §1.3.1, `NameIDType` | Always |
+
+<a id="generated-message-and-assertion-identifiers"></a>
+
+### Identity provider and service provider: generated `ID` values
+
+Code: `src/entity.rs`
+
+Every request, response, and assertion the crate writes, in every flow, takes
+an `ID` of `_` and 160 random bits in hexadecimal, an `xs:ID` of 41
+characters.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Generate an `xs:ID` with a pairwise collision probability of at most 2^-128 | Mandatory | Core §1.3.4 | Always |
+| Keep the pairwise collision probability at most 2^-160 | Recommended | Core §1.3.4 | Always |
+
+### Identity provider: `SessionIndex` of a login `Response`
+
+Code: `src/idp.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Use the enclosing assertion's `ID` as each `SessionIndex`, so that the value cannot correlate the principal's activity across session participants | Recommended | Core §2.7.2 | Always |
+
+Whether the identity provider writes a `SessionIndex` is a
+[Web Browser SSO generation](web-browser-sso-generation.md#identity-provider-response)
+rule: Profiles §4.1.4.2 requires one when the identity provider supports
+Single Logout.
+
+## Library policies
+
+### Identity provider: `SsoAssertion::attributes`
+
+Code: `src/model/attributes.rs`, `src/idp/login_response.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject an attribute with a value that is not `AttributeValue::Text` or `AttributeValue::NameId`, such as a null or structured value taken from an accepted `SsoSession` | The writer has only the `xs:string` text form and the `NameID` element, so such a value fails the response instead of reaching the service provider as an empty string. | Core §2.7.3.1.1 | Always |
+
+<a id="service-provider-attribute-value-policies"></a>
+
+### Service provider: `SsoSession::attributes`
+
+Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
+| Read a SAML `NameID` that is the only child of its `AttributeValue`, apart from XML whitespace, as `AttributeValue::NameId`, like the `NameID` of an assertion `Subject`. Report other element content as `AttributeValue::Structured` with its standalone XML | An `eduPersonTargetedID` value, and a structured value that the application never reads, keep the login working, and element content never reads like a text or null value. | Core §2.7.3.1.1 | Always |
+| Collapse XML whitespace in a received `NameFormat` and preserve the parsed `Name` | Lookup respects the `whiteSpace` facet of each type, `collapse` for `xs:anyURI` and `preserve` for `xs:string`. | `AttributeType`, E49, XML Schema Part 2 §3.2.1, §3.2.17, §4.3.6 | Always |
+| Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
+| Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
+
+[ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/onelogin/ruby-saml/response.rb#L170-L185),
+[simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/saml/AttributeValue.php#L97-L128),
+and [crewjam/saml 0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/schema.go#L1875-L1891)
+also read a null value apart from the empty string and read a `NameID` child
+of a value. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/StringAttributeDecoder.cpp#L100-L110)
+skips a string value with child elements, and its
+[`NameID` decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp#L120-L148)
+reads the `NameID` child.
+
+### Service provider: `SsoSession::subject_id`, `SsoSession::pairwise_id`
+
+Code: `src/model/subject_identifier.rs`, `src/model/attributes.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Match each attribute by its profile name and the `uri` format. Also accept an omitted or `unspecified` format for that name | An identity provider that sends these attributes with the `unspecified` format, or with none, still has its identifiers read. | Subject Identifier §3.3, §3.4, Core §2.7.3.1 | Always |
+| Require exactly one value across matching attributes, a text value in the profile grammar, when the caller reads the identifier | The typed accessor needs one identifier. | Subject Identifier §3.2, §3.3.1 | Always |
+| Read a received identifier by its text regardless of `xsi:type` | Subject Identifier §3.3.1 sets the `xsi:type` rule for the identity provider. The profile grammar, checked on the text, admits no character that a declared type such as `xs:token` reads differently, so a value labelled with that type still identifies the subject. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L12-L18) reads both identifiers with its [scoped decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/ScopedAttributeDecoder.cpp#L115-L117), which also reads the text whatever its type. | Subject Identifier §3.3.1 | Always |
+
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543)
+maps an attribute with an omitted or `unspecified` `NameFormat` that has no
+rule of its own to the rule configured for the `uri` format.
+
+### Identity provider: `NameId` in a `Response`, a `LogoutRequest`, or a `ManageNameIDRequest`
+
+Code: `src/model/subject.rs`, `src/config/descriptors.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject an `entity` value that the `anyURI` whitespace collapse would change | A peer compares the value with an entity ID without collapsing it, so a value that collapse would change matches no entity ID. | Core §8.3.6 | Always |
+| Accept a caller-supplied persistent or transient value without checking randomness, opacity, or reassignment | The crate cannot check those properties on a value it did not generate. | Core §8.3.7, §8.3.8 | `NameId::new` |
+
+<a id="service-provider-request-policy"></a>
+
+### Service provider: `NameId` in a `LogoutRequest` or a `ManageNameIDRequest`
+
+Code: `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Write a persistent `NameID` value over 256 characters, a transient one in a `LogoutRequest`, and an `entity` `NameID` that breaks Core §8.3.6, unchanged | A `LogoutRequest` must repeat the identifier the identity provider issued, identical under Core §3.3.4, and a `ManageNameIDRequest` must name it as both providers know it, so a session accepted with such an identifier can still be logged out or managed. | Conformance §3.3, Core §3.3.4, §3.6.1, §8.3.6, Profiles §4.4.4.1 | Always |
+
+In a `LogoutRequest`, [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L528-L562),
+the [SimpleSAMLphp 2.5.5 service provider](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/Auth/Source/SP.php#L1076-L1102),
+and [PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1093-L1160)
+also send the session's `NameID` without these format checks, and PySAML2 writes the
+[`ManageNameIDRequest` `NameID`](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1278-L1330)
+it is given the same way.
+[simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/saml/NameID.php#L60-L67)
+refuses an `entity` `NameID` with a qualifier when it parses one, so it holds no session that would need it.
+
+<a id="identity-provider-and-service-provider-ssosessionname_id-logoutrequestname_id-requestedsubjectname_id-nameidpolicyformat-managenameidrequestname_id-1"></a>
+
+### Identity provider and service provider: `SsoSession::name_id`, `LogoutRequest::name_id`, `RequestedSubject::name_id`, `NameIdPolicy::format`, `ManageNameIdRequest::name_id`
+
+Code: `src/model/extract.rs`, `src/model/authn.rs`, `src/name_id_management.rs`, `src/config/algorithms.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Collapse XML whitespace in the `Format` of a received `NameID` in an assertion subject, `LogoutRequest`, `AuthnRequest` subject, or `ManageNameIDRequest`, and of a `NameIDPolicy` in an `AuthnRequest` | Surrounding whitespace leaves the same `xs:anyURI` value, so the caller gets the same format. | `NameIDType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+| Accept a received `Format` that is not an absolute URI reference, and report it | A message whose `NameID` or `NameIDPolicy` has a relative `Format`, such as `local-format`, is still processed, and the caller still sees that format. | Core §1.3.2 | Always |
+| Accept a received persistent or transient `<NameID>` that misses the producer rules, including one over 256 characters | A principal whose identity provider issued such an identifier, such as a persistent value over 256 characters, still logs in, and a logout or management request that repeats it unchanged is still accepted. | Conformance §3.3, Core §8.3.7, §8.3.8 | Always |
+
+### Identity provider and service provider: `NameId::strongly_matches`
+
+Code: `src/model/subject.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Compare the value, effective format, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID`. An omitted format means `unspecified` | Applications can use the identifier part of a strong subject match without losing the distinction between stored formats in Rust equality. | Core §2.2.2, §3.3.4, E60 | `NameId::strongly_matches` |
+
+### Identity provider and service provider: received `Issuer` format
+
+Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Apply [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) to an `Issuer`'s `Format` where the flow checks it | The check recognizes the same `xs:anyURI` value for the entity format despite surrounding whitespace, while issuer text still compares exactly. | `NameIDType`, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+
+### Identity provider and service provider: `SpConfigBuilder::build`, `IdpConfigBuilder::build`, `generate_sp_metadata`, `generate_idp_metadata`
+
+Code: `src/config/descriptors.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject an own entity identifier that the `anyURI` whitespace collapse would change | A peer reads the metadata `entityID` with whitespace collapse but compares the `Issuer`, an `xs:string`, exactly, so the two would differ. | Core §8.3.6, §1.3.1 | Always |
+
+<a id="identity-provider-and-service-provider-entityidtry_new-accept_unsolicited_sso_with_resolver"></a>
+<a id="peer-entity-identifiers"></a>
+
+### Identity provider and service provider: `EntityId::try_new`, `accept_unsolicited_sso_with_resolver`, `receive_sso_with_resolver`
+
+Code: `src/config/descriptors.rs`, `src/flow/response_issuer.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Accept a peer entity identifier that is not an absolute URI reference or is longer than 1024 characters, in `EntityId::try_new` and as the `Issuer` passed to either the IdP or SP resolver. Reject only a value with nothing but XML whitespace | A peer whose entity ID is not a URI, such as `idp.example.com`, can still be configured and resolved. | Core §8.3.6, Metadata §2.2.1 | Always |
+
+## Application duties
+
+The crate has no identifier store or log.
+
+| Duty | Level | Section |
+| --- | --- | --- |
+| Give the provider an entity identifier that is a URL containing its own domain name. `SpConfig::builder` and `IdpConfig::builder` accept any absolute URI, such as a URN, and check no domain | Recommended | Core §8.3.6 |
+| When the Subject Identifier profile uses SAML metadata, the service provider must publish its identifier requirement in `subject-id:req`, even when the value is `none`. Use `SpConfigBuilder::entity_attributes` with `Attribute::from(SubjectIdRequirement)` | Mandatory | Subject Identifier §3.5.1, [saml2int SDP-SP15](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html) |
+| When the Subject Identifier profile uses SAML metadata, the identity provider must publish every scope it issues identifiers under. Use `IdpConfigBuilder::scopes` for the [scope declarations](metadata-and-replay.md#idp-scope-declarations) | Mandatory | Subject Identifier §3.5.2 |
+| Identity provider: when another profile such as Single Logout needs a `NameID` alongside a subject identifier attribute, issue a transient `NameID` for the same subject | Recommended | Subject Identifier §3.5.3 |
+| Identity provider: in a saml2int deployment, include a transient `NameID` in each login assertion for logout | Mandatory | saml2int SDP-IDP12 |
+| When creating a `NameId`, omit `NameQualifier` and `SPNameQualifier` unless the element or format explicitly defines their use and meaning | Recommended | Core §2.2.2 |
+| Identity provider: assign a persistent value to one principal only, and never to another | Mandatory | Core §8.3.7, E78 |
+| Identity provider: store a value from `NameId::generate_persistent` and reuse it through `NameId::persistent`, or derive the value with a keyed function from a principal identifier that is never reassigned and from the service provider or affiliation | Optional | E86 |
+| Identity provider and service provider: keep a persistent value out of clear text shared with providers other than those that established it, and out of log files without appropriate controls | Mandatory | Core §8.3.7 |
+| Identity provider: do not use the persistent format for values that are not opaque | Mandatory | Core §8.3.7 |
+| Identity provider: generate a transient value passed to `NameId::new` under the Core §1.3.4 rules, as `NameId::generate_transient` does | Mandatory | Core §8.3.8, §1.3.4 |
+| Identity provider: when a persistent or pairwise transient `NameId` carries `NameQualifier` or `SPNameQualifier`, set them with `NameId::with_name_qualifier` and `NameId::with_sp_name_qualifier` to the entities Core §8.3.7 names | Mandatory | Core §8.3.7, §8.3.8 |
+| Identity provider: for a persistent or pairwise transient `NameId`, omit `NameQualifier` only when context identifies its creator, and `SPNameQualifier` only in a message solely for the service provider it would name | Optional | Core §8.3.7, §8.3.8 |
+| Identity provider: set the `SPProvidedID` of a persistent `NameId` to the alternative identifier that the service provider or affiliation most recently set, with `NameId::with_sp_provided_id`, and set none if no such identifier exists | Mandatory | Core §8.3.7, §3.6.3, E55 |
+| Identity provider: bind a `subject-id` or `pairwise-id` value to one subject and never reassign it. For a pairwise value, keep it stable within each relying party, vary it across relying parties, and prevent mapping to a non-pairwise identifier | Mandatory | Subject Identifier §3.3.2, §3.4.2 |
+| Service provider: omit `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` on an `entity`-format `NameId` that it builds for a `LogoutRequest` or a `ManageNameIDRequest`, which write every qualifier they are given | Mandatory | Core §8.3.6 |
+| Service provider: treat a transient value as opaque and temporary | Recommended | Core §8.3.8 |
+| Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::get_by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
+| Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::scoped_attribute_violations` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |
+
+[Metadata and replay](metadata-and-replay.md#entity-attributes) describes
+where the generator writes `subject-id:req` and how that differs from
+saml2int SDP-SP39. Its [application duties](metadata-and-replay.md#application-duties)
+cover saml2int scope declarations and the response to `subject-id:req`.
+
+The [name identifier management duties](name-id-management.md#after-the-exchange)
+cover the `SPProvidedID` after a `NewID`.
+
+## Not supported
+
+- The identifier in an `EncryptedID` that carries an `Assertion`, for both
+  roles. Optional, Core §2.2.4. The identifier is the `Subject` of that
+  assertion, and Core §2.2.4 makes the enclosing assertion invalid when the
+  identifying one is. Returning the identifier would trust an assertion,
+  possibly from another issuer, whose signature, `Issuer`, and conditions no
+  check of the crate covers. The service provider rejects a response whose
+  assertion `Subject` carries one. Both roles return a `LogoutRequest` whose
+  `EncryptedID` decrypts to one without a `NameID`, and answer a
+  `ManageNameIDRequest` that carries one with `Requester`. The identity provider keeps a requested one
+  unread.
+- The identifier in a `BaseID`, and in an `EncryptedID` that carries a
+  `BaseID`, for both roles. Core §2.2.1 defines `BaseID` as an extension
+  point with no SAML-defined type. Neither role writes one, and
+  no API returns the identifier in one. The identity provider reports a
+  requested `BaseID` as `RequestedSubjectIdentifier::BaseId`, the service
+  provider [refuses an assertion](web-browser-sso-acceptance.md#assertion-selection-policies)
+  whose `Subject` carries one, and both roles
+  [answer a `LogoutRequest`](single-logout.md#baseid-principal-identifier)
+  that carries one without a `LogoutRequest::name_id`.

@@ -1,46 +1,51 @@
 ---
 title: "Validation"
-description: "Choose Recommended for typed construction, then add a direct Assertion signature or the RSA-SHA2 profile when that check is required."
+description: "Start with the role defaults and change an individual validation rule when a peer or deployment needs it."
 ---
 
-This guide shows you how to choose the validation preset for typed service-provider and identity-provider code.
+Configure validation for the typed service provider and identity provider.
 
-## Start on Recommended
+## Start with the role defaults
 
 ```rust
-let policy = SpValidationPolicy::recommended();
+# use saml_rs::SpValidationPolicy;
+let policy = SpValidationPolicy::default();
 ```
 
 To require a signature directly on the Assertion, and leave the XML-DSig profile unchanged:
 
 ```rust
-let require_assertion_signature = SpValidationPolicy {
-    assertions: AssertionSignaturePolicy::RequireSigned,
-    ..SpValidationPolicy::recommended()
-};
+# use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
+let mut require_assertion_signature = SpValidationPolicy::default();
+require_assertion_signature.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
 ```
 
 To require the RSA-SHA2 XML-DSig profile, and leave Assertion signatures optional:
 
 ```rust
-let require_rsa_sha2 = SpValidationPolicy {
-    xml_signatures: XmlSignatureProfile::StrictRsaSha2,
-    ..SpValidationPolicy::recommended()
-};
+# use saml_rs::{SpValidationPolicy, XmlSignatureProfile};
+let mut require_rsa_sha2 = SpValidationPolicy::default();
+require_rsa_sha2.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
 ```
 
-Set both fields when you want both. `IdpValidationPolicy::recommended()` and `LogoutPolicy::recommended()` are the matching presets. `LogoutPolicy::recommended()` requires a signature on logout requests and responses.
+Set both fields when you want both. Use `IdpValidationPolicy::default()` for the identity provider.
 
-## Keep Compatibility
+## Relax one rule
 
-To keep the legacy permissive preset, name it:
+If a peer uses CBC encryption and cannot sign the enclosing SSO response,
+you can relax the SP's outer signature requirement for those responses.
 
 ```rust
-SpValidationPolicy::compatibility()
+# use saml_rs::{ResponseSignaturePolicy, SpValidationPolicy};
+let mut validation = SpValidationPolicy::default();
+validation.response_signatures = ResponseSignaturePolicy::AllowUnsignedEncryptedCbc;
 ```
 
-`Default`, `new`, `try_new`, and the config builders already use Recommended. Pass `compatibility()` when one of those constructors must stay permissive.
+The SP and IdP builders use the corresponding role's `Default`. The
+[conformance records](../reference/conformance.md) list the options for each
+flow.
 
 An upgrade from 0.6, including a call to `strict()`, is [0.6 to 0.7](upgrade/v0-6-to-v0-7.md).
 
-Why the presets are separate is in [Validation presets](../explanation/validation-presets.md). Each published row is in the [conformance records](../reference/conformance.md).
+See [Validation defaults](../explanation/validation-presets.md) for the rules
+these policies select.

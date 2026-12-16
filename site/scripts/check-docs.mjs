@@ -16,7 +16,7 @@ async function excerpt(route) {
 
 test('public install and SP guide describe the published API', async () => {
 	assert.match(await excerpt('start/install/'), /^cargo add saml-rs$/m);
-	assert.match(await excerpt('guides/service-provider-sso/'), /Saml::sp\(/);
+	assert.match(await excerpt('guides/service-provider-sso/'), /ServiceProvider::new\(/);
 	assert.ok((await page('tutorial/run-the-sso-example/')).includes(`/blob/v${stableVersion}/examples/sso.rs`));
 });
 
@@ -79,17 +79,30 @@ test('the version dropdown is in the guide sidebar or home header and marks the 
 	}
 });
 
-test('public conformance URLs and Next redirects resolve', async () => {
-	const index = await page('next/reference/conformance/');
-	const logout = 'next/reference/conformance/single-logout/';
-	assert.ok(index.includes(`href="/${logout}#soap-binding"`));
-	assert.ok((await page(logout)).includes('id="soap-binding"'));
-	const old = 'reference/conformance/xml-signature-processing/';
-	const replacement = 'next/reference/conformance/xml-security-algorithms/';
-	assert.ok((await page(old)).includes('XML signature processing'));
-	assert.ok((await page(`next/${old}`)).includes(`url=/${replacement}#reference-and-coverage-processing`));
-	assert.ok((await page(replacement)).includes('id="reference-and-coverage-processing"'));
-	const schema = 'reference/conformance/xml-schema-validation/';
-	assert.ok((await page(schema)).includes(`url=/next/${schema}`));
-	await page(`next/${schema}`);
+test('Stable links to the published migration guide', async () => {
+	const guide = await page('guides/upgrade/');
+	assert.ok(guide.includes(`/tree/v${stableVersion}/docs/migrations/0.8.x-to-0.9.0`));
+});
+
+test('conformance pages and retired routes stay in their version', async () => {
+	for (const prefix of ['', 'next/']) {
+		const index = await page(`${prefix}reference/conformance/`);
+		const logout = `${prefix}reference/conformance/single-logout/`;
+		assert.ok(index.includes(`href="/${logout}#soap-binding"`));
+		assert.ok((await page(logout)).includes('id="soap-binding"'));
+		const schema = await page(`${prefix}reference/conformance/xml-schema-validation/`);
+		assert.ok(schema.includes('<main'));
+		for (const [old, route, anchor] of [
+			['guides/raw-compatibility', 'guides/upgrade', ''],
+			['reference/conformance/xml-signature-processing', 'reference/conformance/xml-security-algorithms', 'reference-and-coverage-processing'],
+			['reference/conformance/extended-and-authority-modes', 'reference/conformance/idp-sp-operational-modes', 'extended-idp-and-sp'],
+			['reference/conformance/enhanced-client-proxy', 'reference/conformance/idp-sp-operational-modes', 'exchanges-not-implemented'],
+		]) {
+			const target = `${prefix}${route}/`;
+			const redirect = await page(`${prefix}${old}/`);
+			assert.ok(redirect.includes(`url=/${target}${anchor ? '#' + anchor : ''}`), old);
+			const html = await page(target);
+			if (anchor) assert.ok(html.includes(`id="${anchor}"`), anchor);
+		}
+	}
 });

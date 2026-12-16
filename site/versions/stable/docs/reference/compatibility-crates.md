@@ -7,7 +7,7 @@ Use [`saml-rs`](https://crates.io/crates/saml-rs) for new projects.
 
 | Package | Support | docs.rs |
 | --- | --- | --- |
-| [`opensaml`](https://crates.io/crates/opensaml) | Maintained | [docs](https://docs.rs/opensaml) |
+| [`opensaml`](https://crates.io/crates/opensaml) | Maintained | [docs](https://docs.rs/opensaml/0.9.0/) |
 | [`samlet`](https://crates.io/crates/samlet/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlet/0.8.3) |
 | [`samlify`](https://crates.io/crates/samlify/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlify/0.8.3) |
 
@@ -30,5 +30,3 @@ keep working. Run `cargo check` before upgrading to a different minor version.
 ## Other projects
 
 These packages are separate from Shibboleth OpenSAML and from the Node.js samlify project. [`samael`](https://crates.io/crates/samael) is the other established Rust SAML crate. It commonly uses the native `xmlsec` stack.
-
-An integration that still calls the raw types stays on `saml_rs::raw`. See [Raw API](../guides/raw-compatibility.md).

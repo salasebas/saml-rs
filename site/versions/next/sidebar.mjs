@@ -30,7 +30,7 @@ export const sidebar = [
 						link: 'https://github.com/salasebas/saml-rs/blob/v0.8.0/docs/migrations/0.7-to-0.8.md',
 					},
 					{
-						label: 'Unreleased migration',
+						label: '0.8 to 0.9',
 						link: 'https://github.com/salasebas/saml-rs/tree/main/docs/migrations/0.8.x-to-0.9.0',
 					},
 				],

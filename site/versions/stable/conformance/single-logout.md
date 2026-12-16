@@ -1,174 +1,597 @@
-# Single Logout rules
+# Single Logout
 
-Rules for typed Single Logout: `start_slo`, `respond_slo`, and `finish_slo` on
-both roles. `receive_slo` reads the same request-signature field as the accept
-combination below. `LogoutPolicy::recommended`, and the `logout` field of
-`SpValidationPolicy::recommended` and `IdpValidationPolicy::recommended`,
-publish that accept combination. `Default`, `new`, `try_new`, and the
-config builders are Recommended. Raw logout generation and parsing keep
-their existing validation defaults. The preset distinction is recorded in
-[validation presets](../adr/0002-validation-presets.md).
+<a id="single-logout-rules"></a>
 
-Normative text is SAML Core 2.0, Profiles 2.0, and Bindings 2.0, as corrected
-by Approved Errata 05. HTTP-POST-SimpleSign is the supported CD04 binding.
-Schema citations are the OASIS protocol schema. A profile or binding rule is
-used when it narrows Core for this flow.
+`ServiceProvider` and `IdentityProvider` run Single Logout through
+`start_slo`, `receive_slo`, `respond_slo`, `respond_slo_refusal`, and
+`finish_slo`, over HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and SOAP.
+The identity provider is the session authority, and the service provider is
+a session participant. `ServiceProvider::start_async_slo` and
+`IdentityProvider::receive_slo_with_async` add asynchronous logout over
+HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign.
 
-`StartSlo::apply_single_logout_generation_rules` and
-`RespondSlo::apply_single_logout_generation_rules` select the producer rules
-below. The constructors `redirect`, `post`, and `simple_sign` leave that
-selection off, which is the samlify-port generation kept for callers leaving
-the raw API. `soap` always selects it. The SOAP rules are in
-[SOAP binding](#soap-binding).
+Normative text is Core §3.7, Profiles §4.4, and Bindings §3.2, §3.4, and
+§3.5, as corrected by Approved Errata 05, the HTTP-POST-SimpleSign
+[Committee Specification 01](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-binding-simplesign-cs-01.html)
+(CS-01), and the
+[Asynchronous Single Logout Profile Extension](https://docs.oasis-open.org/security/saml/Post2.0/saml-async-slo/v1.0/saml-async-slo-v1.0.html)
+(Async SLO). [Identifiers](identifiers.md#name-identifier-formats) has the
+rules for principal identifiers, and the shared
+[SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) cover header
+order, `mustUnderstand`, and body contents.
 
-`finish_slo` reads `LogoutPolicy::responses`. The accept combination is
-`LogoutSignaturePolicy::RequireSigned` for both `requests` and `responses`.
-`LogoutPolicy::compatibility` remains the legacy permissive unsigned hatch.
-`LogoutPolicy::recommended` is the accept combination. `LogoutPolicy::default`
-matches it.
+<a id="builds-without-a-crypto-provider"></a>
 
-## LogoutRequest from a session participant
+The statuses hold on builds with a crypto provider. A build without one
+neither signs nor verifies, and neither encrypts nor decrypts. `start_slo`,
+`start_async_slo`, `respond_slo`, and `respond_slo_refusal` return
+`SamlError::Unsupported`, and `receive_slo` and `finish_slo` refuse a
+message over a browser binding, so no logout exchange completes.
 
-`Saml<Sp>::start_slo` is this actor. Profiles §4.4.3.1 and §4.4.4.1.
+## Support
 
-| Rule | Actor | Direction | Level |
+A status covers the role's part in the feature: sending, receiving, or both.
+
+### Messages and bindings
+
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| `Issuer` is present and omits `Format` or sets it to `entity` | Session participant | Generate LogoutRequest | Mandatory. Profiles §4.4.4.1. Enforced when producer rules are selected |
-| `ID`, `Version` `2.0`, and UTC `IssueInstant` are present | Session participant | Generate LogoutRequest | Mandatory. Protocol schema `RequestAbstractType`; Core §1.3.3 |
-| Do not generate a leap-second time | Session participant | Generate any instant | Mandatory. Core §1.3.3 `MUST NOT` generate leap seconds. Receivers are not required to reject them |
-| Identify the principal with `NameID` | Session participant | Generate LogoutRequest | Mandatory. Profiles §4.4.4.1 and the schema's required identifier choice. Typed generation emits `NameID`, or `EncryptedID` when [selected](#encrypted-principal-identifier) |
-| Send the `NameID` with the attributes the principal is known by | Session participant | Generate LogoutRequest | Mandatory. Core §3.7.1 names the identifier and its associated attributes as currently recognized by both providers. Typed generation copies `Format`, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` from the `LogoutSubject` `NameId`. When the `NameId` has no `Format`, the request omits it. Core §2.2.2 treats an omitted `Format` as unspecified (§8.3.1), so a custom template may write that URI for such a `NameId`. When producer rules are selected, the outbound check rejects a custom template that drops or changes these attributes. It compares `Format` after `anyURI` whitespace collapse. A `Format` that is not an absolute URI reference is `SamlError::Invalid` with or without producer rules ([identifiers](identifiers.md#name-identifier-formats)), also when the `NameId` came from an accepted assertion |
-| Include at least one `SessionIndex` | Session participant | Generate LogoutRequest | Mandatory. Profiles §4.4.4.1 as replaced by Errata 05 E38. Enforced when producer rules are selected. Samlify-port generation may omit it |
-| Sign the message on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Session participant | Generate LogoutRequest | Mandatory for these bindings. Profiles §4.4.3.1 requires a signature for HTTP POST and HTTP Redirect. §4.4.4.1 requires the requester to authenticate by signing or a binding-specific mechanism; SimpleSign's mechanism is its signature. Core §3.7.1's general `SHOULD` is not applied on top of that profile rule. `LogoutSigning::DoNotSignForCompatibility` is rejected when producer rules are selected. Samlify-port generation may still omit the signature. Requiring it on generation does not add a receiver rule; the recipient's duty to authenticate is the separate accept rule below |
-| Send the user agent to an `https` `SingleLogoutService` | Session participant | Generate LogoutRequest | Recommendation. Profiles §4.4.3.1 recommends SSL or TLS for the HTTP exchange. saml-rs follows it by requiring an `https` location. `StartSlo::allow_http_single_logout` relaxes that recommendation alone. A recipient does not reject `http` in `Destination` because of it |
-| `NotOnOrAfter` | Session participant | Generate LogoutRequest | Optional. The schema marks it optional, and Core §3.7.3.2 assigns the duty to set it to the session authority only. Typed session-participant generation does not synthesize it |
-| `Reason` | Session participant | Generate LogoutRequest | Optional. Core §3.7.3. Default generation omits it. Errata 05 E10 requires a URI when a producer includes the attribute. This crate does not emit `Reason` and does not add a receiver rejection for its form |
+| `LogoutRequest` over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, sent and received | Profiles §4.4.3.1, §4.4.3.3, Bindings §3.4, §3.5, CS-01 §2.4 | Supported | Supported |
+| `LogoutResponse` over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, sent and received | Profiles §4.4.3.4, §4.4.3.5, Bindings §3.4, §3.5, CS-01 §2.4 | Supported | Supported |
+| A `LogoutResponse` on another of those bindings than its request | Profiles §4.4.3.4, §4.4.3.5 | Supported | Supported |
+| `LogoutRequest` over SOAP, sent and received | Profiles §4.4.3.1, §4.4.3.3, Bindings §3.2 | Supported | Supported |
+| `LogoutResponse` over SOAP, sent and received | Profiles §4.4.3.4, §4.4.3.5, Bindings §3.2 | Supported | Supported |
+| `LogoutRequest` and `LogoutResponse` over HTTP-Artifact | Profiles §4.4.3.1, §4.4.3.4, Bindings §3.6 | Not supported | Not supported |
+| An XML signature on each message sent over HTTP-POST or SOAP, and its verification on a received one | Core §3.7.1, §3.7.2, Profiles §4.4.4.1, §4.4.4.2 | Supported | Supported |
+| `SigAlg` and `Signature` on each message sent over HTTP-Redirect or HTTP-POST-SimpleSign, and their verification on a received one | Profiles §4.4.4.1, §4.4.4.2, Bindings §3.4.4.1, CS-01 §2.4 | [Partial](browser-bindings.md#detached-signatures) | [Partial](browser-bindings.md#detached-signatures) |
+| An unsigned SOAP message that the channel authenticates, received | Profiles §4.4.3.1, §4.4.3.4, §4.4.4.1, §4.4.4.2 | Supported | Supported |
+| An unsigned SOAP message that the channel authenticates, sent | Profiles §4.4.3.1, §4.4.3.4, §4.4.4.1, §4.4.4.2 | Not supported | Not supported |
+| `SingleLogoutService` endpoints of the peer's metadata, `ResponseLocation` included | Profiles §4.4.3.1, §4.4.5, Metadata §2.2.2, §2.4.2, E41 | Supported | Supported |
 
-## LogoutRequest from a session authority
+<a id="browser-bindings"></a>
 
-`Saml<Idp>::start_slo` is this actor. Core §3.7.3.2 and Profiles §4.4.3.3 and
-§4.4.4.1.
+[Browser bindings](browser-bindings.md) has the encoding, base64, `RelayState`,
+signature-input, and cache-header rules of HTTP-Redirect, HTTP-POST, and
+HTTP-POST-SimpleSign, and the HTTP duties of the application.
+`StartSlo::relay_state` sends a `RelayState` under the
+[creator limit](browser-bindings.md#sending-a-relaystate), and `respond_slo`
+returns a received one unchanged.
 
-| Rule | Actor | Direction | Level |
+### Logout requests
+
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| Set `NotOnOrAfter` | Session authority | Generate LogoutRequest | Mandatory. Core §3.7.3.2. Always emitted from the configured issuance lifetime and the same `IssueInstant`. It cannot be disabled. The five-minute lifetime is library policy, not an OASIS duration |
-| Compare `NotOnOrAfter` with the latest assertion `NotOnOrAfter` | Session authority | Generate LogoutRequest | Outside this operation. Core §3.7.3.2 `SHOULD` compares the request instant with the assertion most recently issued for the session. Typed `start_slo` does not receive that assertion. [ADR 0001](../adr/0001-session-authority-logout-expiration.md) records that the issuance lifetime does not claim that ordering. It is not a preset field and it has no relaxation switch |
-| Send the `NameID` with the attributes the principal is known by | Session authority | Generate LogoutRequest | Mandatory. Core §3.7.1. Same behaviour as the participant row, except for a `NameId` without a `Format`: the request carries the first configured NameID format, which is the `Format` `respond_sso` writes in the assertion for that `NameId`. With no configured format both omit `Format`: Core §1.3.2 does not allow an empty URI value, and Core §2.2.2 with Errata 05 E60 puts `unspecified` in effect when `Format` is omitted. Samlify-port `create_logout_request` omits it the same way. A `Format` that is not an absolute URI reference is `SamlError::Invalid`, as for the participant. `respond_sso` writes the `NameID` value, `Format`, and `SPProvidedID`, so the caller passes `NameQualifier` and `SPNameQualifier` only when its assertion carried them. The outbound check always runs for this role |
-| `SessionIndex` may be omitted | Session authority | Generate LogoutRequest | Optional. Profiles §4.4.4.1 / E38 says the session authority `MAY` omit every `SessionIndex` to end the principal's applicable sessions. The participant's `MUST` include one is not copied onto this role |
-| `Issuer`, `ID`, `Version` `2.0`, UTC `IssueInstant`, principal identifier, and no leap-second time | Session authority | Generate LogoutRequest | Mandatory. Same sources as the participant rows. Enforced by the existing session-authority outbound checks, with and without producer rules |
-| Sign the message on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Session authority | Generate LogoutRequest | Mandatory for these bindings. Profiles §4.4.4.1. Same signing behaviour as the participant when producer rules are selected |
-| Send the user agent over TLS | Session authority | Generate LogoutRequest | Not applied. Profiles §4.4.3.1 states that recommendation for the session participant's request. §4.4.3.3 does not repeat it |
+| `NameID` as the principal identifier | Core §3.7.1, Profiles §4.4.4.1 | Supported | [Partial](#service-provider-nameid) |
+| `EncryptedID` as the principal identifier | Core §3.7.1, §6.1, Profiles §4.4.5, Conformance §3.4 | Supported | [Partial](#service-provider-nameid) |
+| `BaseID` as the principal identifier | Core §2.2.1, §3.7.1 | [Partial](#baseid-principal-identifier) | [Partial](#baseid-principal-identifier) |
+| `SessionIndex` | Core §3.7.1, Profiles §4.4.4.1, E38 | Supported | Supported |
+| A request without `SessionIndex`, for all of the principal's sessions | Profiles §4.4.4.1, E38 | Supported | Supported |
+| `NotOnOrAfter` on a sent request | Core §3.7.1, §3.7.3.2 | Supported | Not supported |
+| `NotOnOrAfter` on a received request | Core §3.7.1 | Supported | Supported |
+| `NotOnOrAfter` at or after that of the latest assertion of the targeted session | Core §3.7.3.2 | Not supported | — |
+| `Reason`, sent and received | Core §3.7.1, §3.7.3, E10 | Supported | Supported |
+| The asynchronous marker on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Async SLO §2.1, §2.2 | Supported | Supported |
+| The asynchronous marker on SOAP | [SOAP exchange](#not-supported) | Not supported | Not supported |
+| `supportsAsynchronous` on a metadata endpoint | Async SLO §2.3 | Not supported | Supported |
 
-Propagating logout to every other participant is outside one `start_slo` or
-`respond_slo` call. Each call addresses one peer.
+The identity provider recognizes the asynchronous marker, and the service
+provider sends it. `Consent`, caller extensions, and `StatusDetail` are in
+[common message fields](common-message-fields.md).
 
-## LogoutResponse
+### Logout responses
 
-`respond_slo` on either role. Profiles §4.4.3.4, §4.4.3.5, and §4.4.4.2.
-
-| Rule | Actor | Direction | Level |
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| Answer a `LogoutRequest` with a `LogoutResponse` | Responder | Generate LogoutResponse | Mandatory. Core §3.7.2. `respond_slo` is that answer |
-| `Issuer` is present and omits `Format` or sets it to `entity` | Responder | Generate LogoutResponse | Mandatory. Profiles §4.4.4.2. Typed response generation already rejects a message that breaks this |
-| Sign the message on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Responder | Generate LogoutResponse | Mandatory for these bindings. Profiles §4.4.3.4 requires a signature when the response returns to the identity provider over HTTP POST or Redirect. §4.4.4.2 requires the responder to authenticate. Typed `respond_slo` always signs. There is no off switch, including under the samlify-port preset |
-| Send the response to `ResponseLocation` when present, otherwise `Location` | Responder | Generate LogoutResponse | Metadata §2.2.2/E41. The first `SingleLogoutService` for the response binding supplies the URL. Requests use its `Location`. XML Schema `anyURI` whitespace is collapsed; foreign attributes do not control routing |
-| Read the peer's `SingleLogoutService` from its role descriptor | Requester and responder | Generate LogoutRequest and LogoutResponse | Metadata §2.4.2 defines `SingleLogoutService` on each `SSODescriptorType`, and Profiles §4.4.5 names it as this profile's endpoint. An `SpDescriptor` supplies its `SPSSODescriptor` endpoints and an `IdpDescriptor` its `IDPSSODescriptor` endpoints. An entity that plays both roles is never addressed at its other role's endpoint. Raw `SpMetadata` and `IdpMetadata` read the same way; `Metadata::parse` reads every SSO role |
-| Deliver a service-provider response to an `https` `SingleLogoutService` | Session participant | Generate LogoutResponse | Recommendation. Profiles §4.4.3.4 recommends SSL or TLS for that HTTP exchange. Starts enabled when the service provider selects producer rules. The URL checked is the response destination above. `RespondSlo::allow_http_single_logout` relaxes it alone and leaves the response signed. The identity provider's response is §4.4.3.5, which does not repeat the recommendation, so `Saml<Idp>::respond_slo` does not gain the check |
-| Return the exact RelayState received with the request, on a binding that carries RelayState | Responder | Generate LogoutResponse | Mandatory. Bindings §3.1.1, §3.4.3, and §3.5.3. HTTP-POST-SimpleSign responses echo it the same way. `respond_slo` writes the RelayState of `Received<LogoutRequest>`: absent, present empty, and present value stay distinct. `RespondSlo` has no setter to replace or drop it. `RespondSlo::soap` returns `ProtocolProfile` for a request that carried RelayState. Bindings §3.4.3 lets a responder add RelayState to a response whose request had none; the Single Logout profile defines no such use, so `respond_slo` does not offer it |
-| `LogoutRequest` issuer equals the peer descriptor entity ID | Responder | `respond_slo` | Library policy. The same guard as `respond_sso`. A mismatch returns `IssuerMismatch` and does not build a response for another party's `SingleLogoutService`. This is not an OASIS receiver requirement |
-| Do not generate a leap-second time | Responder | Generate any instant | Mandatory. Core §1.3.3 |
-| Top-level `StatusCode`, with an optional subordinate code | Session participant or session authority | Generate LogoutResponse | Core §3.2.2.2 requires `Success`, `Requester`, `Responder`, or `VersionMismatch`, and allows one subordinate code. Core §3.7.3.2: the session authority's top-level code reports only its own session; subordinate `PartialLogout` reports incomplete propagation. `respond_slo` writes the status the caller passes. Omitting it emits top-level `Success`. That omission is library policy, not an OASIS rule. Core §1.3.2 makes the `Value` of a subordinate code an absolute URI reference, read as in [identifiers](identifiers.md#name-identifier-formats). `SubordinateStatusCode::try_new` returns `SamlError::Invalid` for one that is not. It also rejects whitespace and `&`, `"`, `'`, `<`, and `>`, which is library policy. The outbound check reads `Consent`, each `StatusCode` `Value`, and the `Issuer` by the same rule, and rejects whitespace in them, which is library policy |
+| Top-level `Success`, `Requester`, `Responder`, or `VersionMismatch`, with an optional subordinate code | Core §3.2.2.2, §3.7.2 | Supported | Supported |
+| `PartialLogout` under the session authority's top-level status | Core §3.7.3.2 | Supported | Supported |
+| `StatusMessage` | Core §3.2.2.1, §3.2.2.3 | Supported | Supported |
+| `VersionMismatch` answer to a request of a newer version | Core §4.1.3.1, §4.1.3.2 | Supported | Supported |
+| `Requester` with `RequestDenied` to an expired request and to a SOAP request whose signature does not verify | Core §3.2.1, §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | Supported | Supported |
+| The request's `RelayState`, returned in the response | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported | Supported |
+| Adding a `RelayState` to a response when the request carried none | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Not supported | Not supported |
 
-## Logout acceptance
+### Sessions and propagation
 
-| Rule | Actor | Direction | Level |
+| Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| Authenticate a `LogoutRequest` by requiring its signature | Session participant or session authority receiving the request | Inbound `receive_slo` | Mandatory for HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. Core §3.7.3.1 and §3.7.3.2 require the recipient to authenticate the sender. Profiles §4.4.3.1 and §4.4.4.1 require the signature for these bindings. Accept combination: `LogoutPolicy.requests = RequireSigned`. `AllowUnsignedForCompatibility` is the samlify-port hatch. It does not apply to SOAP |
-| Authenticate a `LogoutResponse` by requiring its signature | Original requester finishing logout | Inbound `finish_slo` | Mandatory for those bindings. Profiles §4.4.3.4 and §4.4.4.2. Accept combination: `LogoutPolicy.responses = RequireSigned`. The unsigned variant is the samlify-port hatch, not a recommendation relaxation |
-| UTC `IssueInstant` | Logout recipient | Inbound | Mandatory. No off switch. Inbound leap-second values stay accepted |
-| A present `Destination` matches the actual receiving URL, and a signed message carries `Destination` | Logout recipient | Inbound | Mandatory. Core §§3.2.1, 3.2.2; Bindings §§3.4.5.2, 3.5.5.2; SimpleSign §2.4. `with_recipient_endpoint` supplies the URL, or a unique URL published in the local role descriptor for the binding and direction is inferred. Explicit selection for multiple endpoints and the published-URL restriction are library policy |
-| Accept the response over any front-channel binding both entities support | Original requester | Inbound `finish_slo` | Profiles §4.4.3.4 and §4.4.3.5: after an asynchronous request, the responder MAY answer over any asynchronous binding both entities support. So a request sent over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign accepts a response over any of the three that the local metadata publishes. The `Destination` is compared with the local `SingleLogoutService` for the binding the response arrived on; a binding the local metadata does not publish returns `MissingMetadata`. Library policy, kept behaviour: a SOAP response to a front-channel request, or a front-channel response to a SOAP request, returns `UnsupportedBinding`. §4.4.3.4 describes the responder returning a synchronous request's response on the same exchange; it is not an OASIS receiver requirement |
-| Typed `InResponseTo` matches the pending `LogoutRequest` | Original requester | Inbound `finish_slo` | Mandatory for this typed exchange. Core §3.2.2 |
-| `RelayState` the request carried comes back unchanged | Original requester | Inbound `finish_slo` | Library policy. Bindings §3.4.3, §3.5.3, and HTTP-POST-SimpleSign CD-04 §2.3 oblige the responder to return the exact value and have no receiver rule. A different, empty, or missing value returns `SamlError::RelayStateMismatch`. An empty value the request carried is compared the same way |
-| `RelayState` the responder adds to a request that carried none is accepted | Original requester | Inbound `finish_slo` | Optional for the responder. Bindings §3.4.3, §3.5.3, and HTTP-POST-SimpleSign CD-04 §2.3 let it include RelayState, to be interpreted by profile or prior agreement. An empty value is accepted the same way. `LogoutCompleted::relay_state` reports the value |
-| A status other than `Success` is returned as an error | Original requester | Inbound `finish_slo` | `SamlError::StatusNotSuccess` with both codes. Library policy: the status is read only after the signature, `Issuer`, `InResponseTo`, and `Destination` checks pass, so an unauthenticated or unrelated error response returns that check's error. No OASIS rule orders these checks |
-| A `Success` response returns its subordinate code | Original requester | Inbound `finish_slo` | Core §3.2.2.2 allows one subordinate `StatusCode`, and Core §3.7.3.2 uses `PartialLogout` under `Success` to report that the session authority could not log out every other session participant. `LogoutResponse::status` returns the top-level code and the subordinate code as received. `LogoutCompleted::status` stays the top-level URI. No receiver rejection is added for the subordinate value |
-| Return the `NameID` with the attributes it was received with | Logout recipient | Inbound `receive_slo` | Core §3.7.1 names the identifier and its associated attributes. Core §3.7.3.1 applies the request to assertions whose subject strongly matches it (§3.3.4). `LogoutRequest::name_id` carries the received `Format`, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID`. A `Format` that is not an absolute URI reference is reported as sent, as in [identifiers](identifiers.md#name-identifier-formats) |
-| Allow the validation-context clock skew on `LogoutRequest@NotOnOrAfter` | Logout recipient | Inbound | Recommendation. Approved Errata 05 E92 adds the Core §1.3.3 guidance to this attribute. A new `SamlValidationContext` allows the same five minutes used for assertion conditions. `ClockSkew::strict` is zero. An explicit skew replaces it. This is not a validation-preset field |
-| Discard a `LogoutRequest` at or after its skew-adjusted `NotOnOrAfter` | Logout recipient | Inbound | Library policy. Core §3.7.1 says the recipient may discard the message after that instant. saml-rs rejects it at the exclusive skew-adjusted deadline. That rejection is not an OASIS receiver `MUST` and is not part of the accept combination |
-| XML-signature algorithm profile, for an embedded signature and a detached `SigAlg` | Logout recipient | Inbound | Library hardening. Off unless `XmlSignatureProfile::StrictRsaSha2` is selected in `SpValidationPolicy` or `IdpValidationPolicy`. Recommended uses `ExcludeWeakAlgorithms`, library policy that excludes [weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys). Independent of the logout accept combination |
+| Matching a received request with a stored service provider session | Core §3.7.3.1 | — | [Partial](#session-matching) |
+| Applying a received request to an assertion that arrives later | Core §3.7.3.1 | — | [Partial](#session-matching) |
+| Propagation to the other session participants, one `LogoutRequest` each | Core §3.7.3.2, Profiles §4.4.3.2, §4.4.3.3 | Supported | — |
+| A `LogoutRequest` to an upstream session authority that the identity provider proxied | Core §3.7.3.2 | Not supported | — |
 
-An `http` `Destination` remains acceptable when it is the recipient's
-endpoint. The TLS recommendation obligates the party sending the user agent.
-It does not become a receiver rejection.
+## Partial support
 
-## Encrypted principal identifier
+### Service provider `NameID`
 
-`StartSlo::identifier_encryption` and `receive_slo` on both roles, on
-HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and SOAP. Conformance
-Requirements §3.4 requires every relevant operational mode to process or
-generate `<saml:EncryptedID>` wherever it processes or generates
-`<saml:NameID>`, and Core §3.7.1 lets a `LogoutRequest` carry either. These
-rows do not claim the IdP or SP operational mode.
+- **Supported:** `ServiceProvider::start_slo` writes the `NameID` of the
+  `NameId` it is given, in the clear or in an `EncryptedID`, and refuses a
+  value or qualifier with only XML whitespace. `SsoSession::logout_subject`
+  gives no subject for such a value, and keeps such a qualifier so that
+  `matches_sp_session` still matches the identity provider's request.
+- **Not supported:** an `entity` `NameID` that breaks Core §8.3.6 is written
+  unchanged, as [identifiers](identifiers.md#service-provider-requests)
+  records.
 
-| Rule | Actor | Direction | Level |
+### `BaseID` principal identifier
+
+- **Supported:** both roles accept an authenticated request whose principal
+  is a `BaseID`, a decrypted one included, and answer it with `respond_slo`.
+  Such a request names no session of either role: a `BaseID` strongly
+  matches only an identical `BaseID` (Core §3.3.4, Profiles §4.4.4.1), and
+  neither role issues or accepts an assertion whose `Subject` holds one.
+  `matches_sp_session` matches no session, and `OutstandingLogout::try_new`,
+  which takes a `NameId`, cannot record the request. No later assertion
+  could match it.
+- **Not supported:** neither role sends a `BaseID` or returns the identifier
+  in one, as [identifiers](identifiers.md#not-supported) records, so
+  `LogoutRequest::name_id` is `None`.
+
+### Session matching
+
+- **Supported:** `matches_sp_session` matches a stored session, and
+  `OutstandingLogout::try_new` records the request for a later assertion, by
+  the plaintext `NameID` or the one decrypted from the `EncryptedID`. A
+  `BaseID` principal names no session, as the
+  [`BaseID` entry](#baseid-principal-identifier) explains.
+- **Not supported:** a request whose `EncryptedID` no configured key
+  decrypts carries no `NameID`, so `matches_sp_session` matches no session
+  and `OutstandingLogout::try_new` cannot record it, as the
+  [session matching policy](#session-matching-policies) records.
+  A request without `NotOnOrAfter` can still match a stored session.
+  `OutstandingLogout::try_new` requires a deadline, so the documented flow
+  records no such request and does not apply it to later assertions.
+
+## Rules
+
+<a id="logoutrequest-from-a-session-participant"></a>
+<a id="logoutrequest-reason"></a>
+
+### Identity provider and service provider: `start_slo`
+
+Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `src/model/subject.rs`, `src/binding/signed_message.rs`, `src/xml/profile/outbound_logout_request.rs`
+
+| Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Send the principal as `EncryptedID` | Session participant or session authority | Generate LogoutRequest | Optional. Core §3.7.1. Off until `StartSlo::identifier_encryption` selects `IdentifierEncryptionPolicy::EncryptIdentifiers`, matching `XmlEncryptionPolicy::encrypt_ids` for the assertion. That configuration field does not select it. The `<NameID>` is replaced in the same location (Core §6.1) after the outbound checks and before signing, so the signature covers the `EncryptedID`. Its plaintext is the inclusive canonical form of the `<NameID>`, as for the assertion |
-| Encrypt for the responder's `KeyDescriptor` with `use="encryption"` | Requester | Generate LogoutRequest | Profiles §4.4.5. The first encryption certificate in the peer metadata is used, with the configured data and key encryption algorithms. A peer without one returns `MissingMetadata` |
-| Process a received `EncryptedID` | Logout recipient | Inbound `receive_slo` | Mandatory. Conformance Requirements §3.4. Decrypted with the local `decryption_key` whatever the configured `XmlEncryptionPolicy`, and returned as the request `NameID`. The `EncryptedKey` is found as for the assertion `EncryptedID`. A receiver without a `decryption_key` cannot process it: the request is accepted with no `NameID`, as before, so its `SessionIndex` values stay usable. A plaintext `NameID` is still accepted: no receiver rule requires the encrypted form |
-| An `EncryptedID` that does not decrypt leaves the request answerable | Logout recipient | Inbound `receive_slo` | Library policy. Core §3.7.2 requires the recipient to answer with a `LogoutResponse`, and §3.7.3.2 requires an error status when the session authority cannot log out the principal. An authenticated request whose `EncryptedID` no configured decryption key decrypts, including RSA-v1.5 key transport that is not allowed, CBC data encryption that `CbcDecryptionPolicy::Reject` refuses, and an unsupported algorithm, is accepted with no `NameID`, as for a receiver without a `decryption_key`. The caller answers it through `respond_slo`, for example with `RespondSlo::status` set to `Requester` with `UnknownPrincipal`. A decryption key that does not load still returns an error |
-| One `BaseID`, `NameID`, or `EncryptedID` | Logout recipient | Inbound `receive_slo` | Mandatory. Protocol schema `LogoutRequestType`. Checked when an `EncryptedID` is present. Another count returns `ProtocolProfile` |
-| The plaintext is one `<NameID>` in the assertion namespace | Logout recipient | Inbound `receive_slo` | Library policy. The request is accepted with no `NameID`, as when no key decrypts the `EncryptedID`, when the plaintext is not one `<NameID>` without encrypted content whose value has a character other than XML whitespace, a `<BaseID>` or an `<Assertion>` included, or when the decrypted request fails the protocol profile, an XML limit, or the registered schema validator. Core §1.3.1 makes a blank `NameID` invalid. The signer of a request need not be the party that encrypted its CBC ciphertext (Core §6.2 as changed by Errata 05 E93), so a distinct answer would tell it whether a plaintext it cannot read is well-formed, the oracle of XML Encryption 1.1 §6.1.1 |
-| Decrypt only an authenticated request | Logout recipient | Inbound `receive_slo` | Library policy. A verified signature, or a `SoapChannel` that authenticates the peer, must cover the `EncryptedID`, so unauthenticated ciphertext never reaches the decryptor. An unsigned request accepted under `LogoutPolicy::compatibility` keeps its `EncryptedID` unread and has no `NameID`. When the caller supplies a replay cache, decryption runs after replay storage, so a replayed request is rejected before it is decrypted |
-| Outstanding logout uses the decrypted `NameID` | Session participant | Inbound `finish_sso_with_outstanding_logout` | Core §3.7.3.1. The `NameID` that `receive_slo` returns is the plaintext, so an `OutstandingLogout` built from it matches later assertions for the same principal |
+| Write `Issuer` without `Format` or with the `entity` format | Mandatory | Profiles §4.4.4.1 | Always |
+| Write the local entity identifier as `Issuer`, which typed configuration holds to the [entity identifier rule](identifiers.md#entity-identifiers) | Mandatory | Profiles §4.4.4.1, Core §8.3.6 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
+| Write `ID`, `Version` `2.0`, and a UTC `IssueInstant`, and never a time with a leap second | Mandatory | `RequestAbstractType`, Core §1.3.3 | Always |
+| Identify the principal with `NameID`, or `EncryptedID` when selected | Mandatory | Profiles §4.4.4.1, `LogoutRequestType` | `StartSlo::identifier_encryption` |
+| Copy `Format`, `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` from the `LogoutSubject` `NameId` | Mandatory | Profiles §4.4.4.1, Core §3.7.1, §3.3.4 | Always |
+| Reject a `Format` that is not an absolute URI reference, also when the `NameId` came from an accepted assertion | Mandatory | Core §1.3.2 | Always |
+| Sign the request on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires the requester to authenticate by signing | Mandatory | Profiles §4.4.3.1, §4.4.4.1, CS-01 §2.4 | Always |
+| Write a caller-supplied `Reason`, covered by the request signature, and omit it when unset | Optional | Core §3.7.1, §3.7.3 | `StartSlo::reason` |
+| Require an absolute URI reference for a typed `Reason`, with the `anyURI` whitespace and syntax rules of [identifier formats](identifiers.md#name-identifier-formats) | Mandatory | Core §1.3.2, §3.7.1, E10 | `StartSlo::reason` |
 
-## Browser bindings
+### Service provider: `start_slo`
 
-Typed logout send and receive use HTTP-Redirect, HTTP-POST, and
-HTTP-POST-SimpleSign for `LogoutRequest` and `LogoutResponse`.
+Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/model/subject.rs`
 
-| Rule | Actor | Direction | Level |
+| Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| `RelayState` does not exceed 80 bytes | Either role | Generate LogoutRequest | Mandatory prohibition. Bindings §3.4.3, §3.5.3, and HTTP-POST-SimpleSign CD-04 §2.3. `start_slo` refuses a longer value. `respond_slo` returns a received value unchanged even when longer, as in the LogoutResponse rows. Integrity protection remains a recommendation |
-| A received `RelayState` longer than 80 bytes is accepted | Either role | Inbound `receive_slo` and `finish_slo` | Bindings §3.4.3, §3.5.3, and HTTP-POST-SimpleSign CD-04 §2.3 forbid the entity creating the message from exceeding 80 bytes and have no receiver rule. Library policy for the bound: a value longer than `MAX_RECEIVED_RELAY_STATE_BYTES`, 4096 bytes, returns `SamlError::Invalid`. It is a resource limit on unauthenticated input, not an OASIS rule |
-| At most one `RelayState` value | Either role | Inbound `receive_slo` and `finish_slo` | Library policy. Bindings §3.4.3, §3.5.3, and HTTP-POST-SimpleSign CD-04 §2.3 define one `RelayState` value per message and have no receiver rule for a repeat. The looser rule is not applied because saml-rs compares, reports, or echoes only one value, and a caller's framework may read another. A second `RelayState`, matched by its decoded name, returns `SamlError::Invalid`, as for a second `SAMLRequest` or `SAMLResponse` |
-| HTTP-Redirect removes a protocol `ds:Signature` before raw DEFLATE and signs or verifies `SAMLRequest` or `SAMLResponse`, `RelayState` when present, then `SigAlg` | Either role | Generate and inbound | Mandatory. Bindings §3.4.4.1. Generation rejects an unsigned redirect that still has a protocol signature. Inbound verification uses the original URL-encoded values. An absent `RelayState` is omitted |
-| HTTP-POST-SimpleSign signs or verifies the raw XML octets, then `RelayState` when present, then `SigAlg` | Either role | Generate and inbound | Mandatory when that binding is used. CD-04 §2.5 and §2.6. An XML signature inside the message stays |
-| Base64 message content and the detached `Signature` value ignore ASCII whitespace and reject any other character outside the alphabet | Either role | Inbound | Library policy. Bindings §3.4.4.1 and §3.5.4 encode the message with RFC 2045 base64, and RFC 2045 §6.8 says a decoder ignores characters outside the base64 alphabet. Space, tab, line feed, form feed, and carriage return are ignored. Any other character, including vertical tab and Unicode spaces, is rejected. The looser rule is not applied because Bindings §3.4.4.1 requires the sender to remove whitespace and §3.5.4 allows only line wrapping, so any other character means the value was altered, and ignoring it would hide that. HTTP-POST-SimpleSign uses the same decoder. The detached `Signature` value of HTTP-Redirect and HTTP-POST-SimpleSign follows the same rule; Bindings §3.4.4.1 also requires the sender to remove whitespace from it |
+| Omit `Format` when the `NameId` has none | Optional | Core §2.2.2, E60 | Always |
+| Reject a value or qualifier with only XML whitespace, under the [service provider request rule](identifiers.md#service-provider-name-id-strings) | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+| Include at least one `SessionIndex` | Mandatory | Profiles §4.4.4.1, E38 | Always |
+| Omit `NotOnOrAfter` | Optional | Core §3.7.1, §3.7.3.2 | Always |
+| Refuse the `global-timeout` and `sp-timeout` reasons, which only the session authority sends, after whitespace collapse, on ordinary and asynchronous logout | Mandatory | Core §3.7.3.2, E0 | Always |
 
-## SOAP binding
+<a id="logout-subject"></a>
 
-`StartSlo::soap` and `RespondSlo::soap` run the four calls over the SAML SOAP
-binding, the synchronous exchange that [artifact resolution](artifact-resolution.md)
-uses. `Outbound::soap_request` is the envelope the deployment POSTs to the
-peer. `BrowserInput::soap` reads a received envelope. `Outbound::soap_response`
-is the envelope the deployment returns as the HTTP 200 body. TLS and HTTP
-authentication stay with the deployment, as in artifact resolution. saml-rs
-does not open the connection.
+### Service provider: `SsoSession::logout_subject`
 
-This record covers a SOAP request and response between one SP and one IdP.
-Either role can initiate the exchange. The IdP application tracks the sessions,
-propagates logout to other participants, and supplies the aggregate status.
+Code: `src/model/sso.rs`
 
-| Rule | Actor | Direction | Level |
+| Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Send the request on a synchronous binding, and return the response on the same exchange | Requester and responder | SOAP exchange | Optional binding. Profiles §4.4.3.1 lets the session participant use SOAP, and §4.4.3.3 lets the session authority use it. §4.4.3.4 returns the response directly. `respond_slo` does not record the binding a request arrived on, so the caller answers `BrowserInput::soap` with `RespondSlo::soap` |
-| Exactly one SAML request or response in the SOAP body | Requester and responder | SOAP envelope | Mandatory. Bindings §3.2.2.1, as left by Errata 05 E19. The envelope is `SoapProtocolMessage`. A header with SOAP `mustUnderstand`, a `Header` after the `Body`, and a second `Header` are refused, as in artifact resolution |
-| The requester authenticates itself and protects integrity by signing the `LogoutRequest` | Session participant or session authority | Generate LogoutRequest | Mandatory. Profiles §4.4.3.1 and §4.4.4.1 require signing or a binding-supported mechanism. Typed SOAP generation always signs. `LogoutSigning::DoNotSignForCompatibility` is rejected |
-| The responder authenticates itself and protects integrity by signing the `LogoutResponse` | Responder | Generate LogoutResponse | Mandatory. Profiles §4.4.3.4 and §4.4.4.2. Typed `respond_slo` always signs |
-| Authenticate a received SOAP `LogoutRequest` or `LogoutResponse` | Logout recipient | Inbound `receive_slo` and `finish_slo` | Mandatory. Core §3.7.3.1 requires the recipient to authenticate the message. Profiles §4.4.4.1 and §4.4.4.2 allow an XML signature or a binding-supported mechanism. `BrowserInput::soap` requires the XML signature under every `LogoutPolicy`, including `compatibility`, because saml-rs does not see the TLS session. `BrowserInput::soap_with_channel` takes the deployment's `SoapChannel`: when it attests mutual authentication and integrity, an unsigned message is accepted, and a present signature is still verified. The caller attests only a TLS or HTTP credential that belongs to the peer descriptor |
-| Single Logout generation rules always apply | Session participant or session authority | Generate LogoutRequest | `StartSlo::soap` selects them. A session participant includes at least one `SessionIndex`, Profiles §4.4.4.1 as replaced by Errata 05 E38. A session authority sets `NotOnOrAfter`, Core §3.7.3.2. There is no samlify-port SOAP generation to keep |
-| No RelayState | Requester and responder | Generate | Library policy. RelayState is defined by the HTTP bindings, Bindings §3.4.3 and §3.5.3. The SOAP binding, Bindings §3.2, has no place to carry it, so a present `relay_state` is rejected rather than dropped |
-| `LogoutRequest` `Destination` is the peer SOAP `SingleLogoutService` `Location` | Requester | Generate LogoutRequest | Core §3.2.1 makes `Destination` optional. Typed generation sets it |
-| A present `LogoutRequest` `Destination` matches the local SOAP `SingleLogoutService` | Logout recipient | Inbound `receive_slo` | Mandatory. Core §3.2.1. A signed SOAP request without `Destination` is accepted. Bindings §3.4.5.2 and §3.5.5.2 require it only for HTTP-Redirect and HTTP-POST |
-| `LogoutResponse` omits `Destination` | Responder | Generate LogoutResponse | Core §3.2.2 makes `Destination` optional. The response returns on the requester's own HTTP exchange, which has no URL to name. A logout-response template that writes one is rejected |
-| A present `LogoutResponse` `Destination` is not compared | Original requester | Inbound `finish_slo` | Core §3.2.2 compares `Destination` with the location where the recipient received the message. A SOAP response arrives on the HTTP exchange the requester opened, not at a requester endpoint, so there is no location to compare. `ArtifactResolution::finish` treats `ArtifactResponse` the same way |
-| Send the exchange over TLS | Session participant | SOAP exchange | Not applied. Profiles §4.4.3.1 and §4.4.3.4 recommend TLS for the asynchronous bindings only. Conformance Requirements §3.5 leaves SOAP transport security to the deployment. `allow_http_single_logout` has no effect on SOAP |
-| Publish a SOAP `SingleLogoutService` | Either role | Metadata | Recommendation. Bindings §3.2.3.4 and Profiles §4.4.5. `SloEndpoint::soap` publishes it. A SOAP endpoint's `ResponseLocation` is not used |
-| `SOAPAction`, `Cache-Control`, `Pragma`, and `Content-Type` | Requester and responder | HTTP | Bindings §3.2.3 and §3.2.3.2. `SoapRequest` and `SoapResponse` report the values. saml-rs does not send them |
-| A SAML error is a `LogoutResponse` status, not a SOAP fault | Responder | SOAP exchange | Errata 05 E19. Pass the status to `RespondSlo::status`. A request `receive_slo` cannot read returns `SamlError`, and the deployment can answer HTTP 500 with a SOAP fault, Bindings §3.2.3.3 |
+| Give no logout subject for an accepted assertion without a `NameID`, because no identifier can strongly match it | Mandatory | Profiles §4.4.4.1, Core §3.3.4 | Always |
+| Give no logout subject when the `NameID` value is empty or only XML whitespace, because the request copies the value and a SAML string needs another character. U+00A0 is not XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+| Keep each qualifier of the accepted `NameID` as received, one with only XML whitespace included, so that `matches_sp_session` matches the identity provider's request for the session. `start_slo` refuses to send such a qualifier | Mandatory | Core §3.7.3.1, §3.3.4 | Always |
 
-Propagating logout to other participants over SOAP, which Profiles §4.4.3.1
-recommends after a SOAP request, is outside one call. Generating an unsigned
-SOAP message, HTTP-Artifact logout, and the IdP Lite and SP Lite SOAP cells
-are outside this flow.
+<a id="asynchronous-single-logout"></a>
+
+### Service provider: `start_async_slo`
+
+Code: `src/api/slo.rs`, `src/api/slo/endpoint.rs`, `src/metadata/endpoints.rs`, `src/logout/rendering.rs`, `src/binding/signed_message.rs`
+
+`start_async_slo` initiates Async SLO over HTTP-Redirect, HTTP-POST, or
+HTTP-POST-SimpleSign. The `start_slo` rules above apply. Under Async SLO §2.2,
+the identity provider gives the user the outcome and sends no
+`LogoutResponse` to the initiator.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read `aslo:supportsAsynchronous` on the selected browser `SingleLogoutService` and distinguish absence from false | Optional | Async SLO §2.3 | `async_slo_support` |
+| Include an empty `aslo:Asynchronous` in `samlp:Extensions` after the issuer and any embedded signature, before the principal identifier | Mandatory | Async SLO §2.1, `RequestAbstractType`, `LogoutRequestType` | `start_async_slo` |
+| Cover the extension with the query signature on Redirect and the embedded signature on POST | Mandatory | Profiles §4.4.4.1, Bindings §3.4.4.1, §3.5.5.2 | Always |
+
+<a id="logoutrequest-from-a-session-authority"></a>
+
+### Identity provider: `start_slo`
+
+Code: `src/api/slo.rs`, `src/entity.rs`, `src/logout/creation.rs`, `src/model/subject.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Set `NotOnOrAfter` from the [issuance lifetime](web-browser-sso-generation.md#idp-time-precision) and the same `IssueInstant` | Mandatory | Core §3.7.3.2 | Always |
+| After choosing the `Format` and before encrypting and signing, reject a value or qualifier with only XML whitespace, a persistent or transient value over 256 characters, an `entity` value that is not an absolute URI reference of at most 1024 characters, and an `entity` `NameID` with a qualifier | Mandatory | Core §1.3.1, §1.3.2, §8.3.6, §8.3.7, §8.3.8 | Always |
+| Omit every `SessionIndex` to end all applicable sessions of the principal | Optional | Profiles §4.4.4.1, E38 | Always |
+
+<a id="peer-endpoints"></a>
+
+### Identity provider and service provider: peer endpoints
+
+Code: `src/api/slo.rs`, `src/api/slo/endpoint.rs`, `src/metadata/role.rs`, `src/metadata/endpoints.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Read the peer `SingleLogoutService` from the role descriptor of the peer role, never from the other role of an entity that plays both | Optional | Metadata §2.4.2, Profiles §4.4.3.1, §4.4.5 | Always |
+| Send a request to the `Location` of the peer `SingleLogoutService`, and a response to its nonempty `ResponseLocation`, else its `Location` | Optional | Profiles §4.4.3.1, §4.4.3.4, §4.4.5, Metadata §2.2.2, E41 | Always |
+
+<a id="logoutresponse"></a>
+
+### Identity provider and service provider: `respond_slo`, `respond_slo_refusal`
+
+Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/rendering.rs`, `src/model/logout.rs`, `src/model/status.rs`, `src/xml/write.rs`, `src/browser/outbound.rs`, `src/xml/profile/outbound_logout.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Answer a `LogoutRequest` with a `LogoutResponse` | Mandatory | Core §3.7.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo` |
+| Answer an authenticated request with a newer major version with `VersionMismatch` and the second-level `RequestVersionTooHigh` | Mandatory | Core §4.1.3.1, §4.1.3.2, Profiles §4.4.3.4, §4.4.3.5 | `respond_slo_refusal` |
+| Answer an authenticated request of a later 2.x version, such as 2.1, with `VersionMismatch` rather than process it | Optional | Core §4.1.3.1, §4.1.3.2 | `respond_slo_refusal` |
+| Answer an authenticated request with `Requester` when it has no `major.minor` `Version` or, at `2.0`, lacks a UTC `IssueInstant`, has a non-UTC `NotOnOrAfter`, lacks exactly one direct principal identifier, has a `SessionIndex` that is empty or has only XML whitespace, or, over SOAP, lacks `ID` | Mandatory | `RequestAbstractType`, `LogoutRequestType`, Core §1.3.1, §1.3.3, §3.2.1, §3.7.1, §3.7.2, §4.1.3, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::MalformedRequest`, `respond_slo_refusal` |
+| Answer an authenticated request at or after its skew-adjusted `NotOnOrAfter` with `Requester`, before replay storage | Mandatory | Core §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::Expired`, `respond_slo_refusal` |
+| Add the second-level status `RequestDenied` to that answer over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign | Recommended | Bindings §3.4.6, §3.5.6, CS-01 §2.8, Core §3.2.2.2 | Always |
+| Add it over SOAP | Optional | Core §3.2.2.2 | Always |
+| Answer a SOAP request from the peer, on its attested `SoapChannel` and at this provider's endpoint, of major version 2 or without a `major.minor` `Version`, whose present signature does not verify, with `Requester`, before replay storage | Mandatory | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `LogoutRequestRefusalReason::RequestDenied`, `respond_slo_refusal` |
+| Add the second-level status `RequestDenied` to that answer | Optional | Core §3.2.2.2 | Always |
+| Write `Issuer` without `Format` or with the `entity` format. Typed configuration holds its value to the [entity identifier rule](identifiers.md#entity-identifiers) | Mandatory | Profiles §4.4.4.2, Core §8.3.6 | Always |
+| Write `ID`, `Version` `2.0`, a UTC `IssueInstant` without a leap second, and `InResponseTo` equal to the request `ID`. Omit `InResponseTo` from the refusal of a SOAP request without an `xs:NCName` `ID` | Mandatory | `StatusResponseType`, `RequestAbstractType`, Core §3.2.2, §1.3.3, XML Schema Part 2 §3.3.8 | Always |
+| Sign the response on HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires the responder to authenticate by signing | Mandatory | Profiles §4.4.3.4, §4.4.4.2, CS-01 §2.4 | Always |
+| Return the exact `RelayState` of the request, including a value over 80 bytes up to the receive limit, with no setter to replace or drop it | Mandatory | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
+| Return a SOAP reply on the request's exchange, without reading a peer `SingleLogoutService`. Return a reply to a browser request through the user agent | Mandatory | Profiles §4.4.3.4, §4.4.3.5 | `respond_slo`, `respond_slo_refusal` |
+| Choose any supported browser response binding that the peer publishes | Optional | Profiles §4.4.3.4, §4.4.3.5 | `RespondSlo` |
+| Write a top-level `StatusCode` of `Success`, `Requester`, `Responder`, or `VersionMismatch`, with an optional subordinate code | Mandatory | Core §3.2.2.2 | `status` argument |
+| Write caller-supplied plain text as `StatusMessage` after `StatusCode` before signing. Omit the element by default | Optional | Core §3.2.2.1, §3.2.2.3, `StatusType` | `RespondSlo::status_message` |
+| Write a `StatusMessage` only with a character other than XML whitespace. An empty string omits the element, and other text with only XML whitespace is refused | Mandatory | Core §1.3.1, §3.2.2.3 | Always |
+| Write a subordinate `StatusCode` `Value` that is an absolute URI reference read as an `xs:anyURI`, as for [identifier formats](identifiers.md#name-identifier-formats), with its XML whitespace collapsed | Mandatory | Core §1.3.2, `StatusCodeType`, XML Schema Part 2 §3.2.17 | `SubordinateStatusCode::try_new` |
+
+The application chooses the `status` argument, as
+[application duties](#application-duties) describe.
+
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/errors.xml#L65-L96)
+maps the events `MessageExpired` and `MessageAuthenticationError` to
+[`Requester` with `RequestDenied`](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-utilities.xml#L46-L49)
+when it answers with a SAML error.
+
+<a id="logout-acceptance"></a>
+
+### Identity provider and service provider: `receive_slo`, `finish_slo`
+
+Code: `src/api/slo.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/flow/detached.rs`, `src/model/validation.rs`, `src/validator.rs`, `src/model/logout.rs`, `src/xml/profile.rs`, `src/xml/status.rs`
+
+Response recipients apply the shared
+[status code rule](web-browser-sso-acceptance.md#status-codes).
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Require a verified signature on a `LogoutRequest` received over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires authentication by signing | Mandatory | Core §3.7.3.1, §3.7.3.2, Profiles §4.4.3.1, §4.4.4.1, CS-01 §2.4 | `receive_slo` |
+| Require a verified signature on a `LogoutResponse` received over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign. CS-01 §2.4 makes the SimpleSign signature optional, but the profile requires authentication by signing | Mandatory | Profiles §4.4.3.4, §4.4.4.2, CS-01 §2.4 | `finish_slo` |
+| Process a SimpleSign `LogoutRequest` or `LogoutResponse` without `Signature` as HTTP-POST, so that a verified XML signature on it meets the signature requirement. Compare `Destination` with the SimpleSign `SingleLogoutService` | Optional | CS-01 §2.10 | Always |
+| For browser messages and SOAP requests, compare a present `Destination` after collapsing XML whitespace. Use the supplied receiving URL or infer the unique published endpoint for the binding and direction | Mandatory | Core §3.2.1, §3.2.2, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
+| Require `Destination` on a signed message from a browser binding | Mandatory | Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.4 | Always |
+| Accept a response over any of HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign that the local metadata publishes, after a request sent over one of them. Compare `Destination` with the local `SingleLogoutService` of the arrival binding | Optional | Profiles §4.4.3.4, §4.4.3.5 | Always |
+| Accept a `RelayState`, an empty one included, that the responder adds to a request that carried none | Optional | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
+| Return the optional subordinate status code on a successful response, including `PartialLogout` | Optional | Core §3.2.2.2, §3.7.3.2 | `LogoutCompleted::response`, `LogoutResponse::status` |
+| Return one nonempty, text-only protocol `StatusMessage` directly under the authenticated and correlated response's `Status`. Omit diagnostics with attributes, child elements, or ambiguous cardinality | Optional | Core §3.2.2.1, §3.2.2.3, `StatusType`, Profiles §4.4.4.2 | `finish_slo` |
+| Read an optional unqualified `Reason` from an authenticated request as an `xs:string`, preserving its XML-normalized value and absence without URI validation or `anyURI` whitespace collapse. Ignore a qualified attribute with the same local name | Optional | Core §3.7.1, §3.7.3, `LogoutRequestType`, E10 | `LogoutRequest::reason` |
+| Return an error for an older request version that forbids a SAML 2.0 response | Mandatory | Core §4.1.3.2 | Always |
+| Allow the validation-context clock skew on `LogoutRequest` `NotOnOrAfter`, five minutes by default | Recommended | Core §1.3.3, E92 | `SamlValidationContext::with_clock_skew` |
+| Refuse to process a `LogoutRequest` at or after its skew-adjusted `NotOnOrAfter` | Optional | Core §3.7.1 | `ClockSkew` |
+
+<a id="asynchronous-single-logout-at-the-session-authority"></a>
+
+### Identity provider: `receive_slo_with_async`
+
+Code: `src/api/slo.rs`, `src/logout/parsing.rs`
+
+`receive_slo_with_async` recognizes the marker on HTTP-Redirect, HTTP-POST,
+and HTTP-POST-SimpleSign. The `receive_slo` rules above apply.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Recognize an empty `aslo:Asynchronous` element only as a direct child of `samlp:LogoutRequest/samlp:Extensions` in the authenticated request | Mandatory | Async SLO §2.1, `AsynchronousType`, `RequestAbstractType` | `receive_slo_with_async` |
+| Accept `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation` on the marker | Mandatory | Async SLO §2.1, `AsynchronousType`, XML Schema Part 1 §3.4.4 | `receive_slo_with_async` |
+| Accept an `xsi:type` of `AsynchronousType` written with any prefix bound to the extension namespace, or unprefixed under it as the default namespace | Mandatory | Async SLO §2.1, §2.2, `AsynchronousType`, XML Schema Part 1 §3.3.4 | `receive_slo_with_async` |
+| Return a request with the marker as `IdpLogoutAction::CompleteLocally`, which sends no `LogoutResponse` to the initiator | Mandatory | Async SLO §2.2, Core §3.7.3.2 | `IdpLogoutAction::CompleteLocally` |
+| When it refuses a request with the marker, for its version, a missing or malformed `ID`, `Version`, or `IssueInstant`, a malformed or passed `NotOnOrAfter`, not exactly one principal identifier, a `SessionIndex` that is empty or has only XML whitespace, or a malformed `EncryptedID`, return an error and no refusal to send | Mandatory | Async SLO §2.2, Core §3.2.1, §4.1.3.1 | Always |
+
+<a id="sp-session-selection"></a>
+
+### Service provider: `matches_sp_session`, `OutstandingLogout::try_new`
+
+Code: `src/model/logout.rs`, `src/model/subject.rs`, `src/model/outstanding_logout.rs`, `src/api/sp.rs`
+
+`Received<LogoutRequest>::matches_sp_session` checks one stored session
+against a request that `ServiceProvider::receive_slo` authenticated.
+`OutstandingLogout::try_new` records the same request for the
+[later-assertion check](web-browser-sso-acceptance.md#service-provider-outstanding-logout).
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Match only sessions established by an assertion from the request issuer | Mandatory | Core §3.7.3.1 | `matches_sp_session` |
+| Compare the `NameID` value, effective `Format`, and all three qualifier attributes. An omitted `Format` means `unspecified` | Mandatory | Core §2.2.2, §3.3.4, §3.7.3.1, Profiles §4.4.4.1, E60, `NameIDType` | `matches_sp_session` |
+| With one or more `SessionIndex` elements, require at least one match. With none, select every session from that authority with the matching `NameID` | Mandatory | Core §3.7.3.1, Profiles §4.4.4.1, E38, `LogoutRequestType` | `matches_sp_session` |
+| Record the request `NameID` whatever its value, an empty or whitespace-only one included | Mandatory | Core §3.7.3.1 | `OutstandingLogout::try_new` |
+| Match later assertions to the decrypted `NameID` through `OutstandingLogout` | Mandatory | Core §3.7.3.1 | `ServiceProvider::finish_sso_with_outstanding_logout` |
+
+<a id="encrypted-principal-identifier"></a>
+
+### Identity provider and service provider: encrypted principal identifier
+
+Code: `src/logout/encrypted_id.rs`, `src/crypto/enc/encrypt.rs`, `src/crypto/enc/decrypt.rs`, `src/api/slo.rs`
+
+`StartSlo::identifier_encryption` and `receive_slo` handle `EncryptedID` on
+HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and SOAP. Conformance §3.4
+requires every relevant operational mode to process or generate
+`EncryptedID` wherever it processes or generates `NameID`, and these rows do
+not claim the IdP or SP operational mode.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Send `EncryptedID` in place of `NameID` | Optional | Core §3.7.1, §6.1 | `StartSlo::identifier_encryption` |
+| Process a received `EncryptedID` with the local decryption key, whatever the `XmlEncryptionPolicy`, and accept a plaintext `NameID` | Mandatory | Conformance §3.4 | Always |
+
+<a id="soap-binding"></a>
+
+### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
+
+Code: `src/soap.rs`, `src/api/slo.rs`, `src/logout/creation.rs`, `src/logout/parsing.rs`, `src/browser/input.rs`, `src/crypto/verify.rs`, `src/http_header.rs`, `src/browser/endpoints.rs`, `src/metadata/generate.rs`
+
+These operations carry one SOAP request and its response, which either role
+can start. The `start_slo`, `respond_slo`, and `receive_slo` rules above also
+apply.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Send the request on a synchronous binding | Optional | Profiles §4.4.3.1, §4.4.3.3 | `StartSlo::soap` |
+| Put exactly one SAML request or response in the SOAP body, with no other element | Mandatory | Bindings §3.2.2.1, E19 | Always |
+| Authenticate the requester and protect message integrity. Typed SOAP generation signs the `LogoutRequest` | Mandatory | Profiles §4.4.3.1, §4.4.4.1 | Always |
+| Authenticate the responder and protect message integrity. Typed SOAP generation signs the `LogoutResponse` | Mandatory | Profiles §4.4.3.4, §4.4.4.2 | Always |
+| Authenticate a received `LogoutRequest` or `LogoutResponse`. Require its XML signature unless the channel attests mutual authentication and integrity, and verify a present signature either way | Mandatory | Core §3.7.3.1, Profiles §4.4.4.1, §4.4.4.2 | `Inbound::soap`, `SoapChannel` |
+| Verify a received signature where the message sits in the SOAP envelope, so that its reference keeps the namespaces and `xml` attributes the envelope puts in scope | Mandatory | XML Signature 1.1 §4.4.3.3 | Always |
+| Set the request `Destination` to the peer SOAP `SingleLogoutService` `Location` | Optional | Core §3.2.1 | Always |
+| Compare a present `LogoutRequest` `Destination` with the local SOAP `SingleLogoutService` after collapsing XML whitespace. Accept a signed SOAP request without it | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, XML Schema Part 2 §4.3.6 | `SamlValidationContext::with_recipient_endpoint` |
+| Omit `Destination` from the `LogoutResponse` | Optional | Core §3.2.2 | Always |
+| Publish a SOAP `SingleLogoutService` as the endpoint that accepts SOAP logout requests. A SOAP reply reads no peer endpoint; see the [response rules](#logoutresponse) | Recommended | Bindings §3.2.3.4 | `SloEndpoint::soap` |
+| Send a `SOAPAction` header with every SOAP HTTP request | Mandatory | SOAP 1.1 §6.1.1, Bindings §3.2.3 | Always |
+| Use `http://www.oasis-open.org/committees/security` without quotes as the `SOAPAction` value | Optional | [Bindings §3.2.3](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf#page=11), §3.2.3.5, §3.6.8 | `SoapRequest::headers` |
+| Use the `text/xml` media type for a SOAP entity body. The crate sends `charset=utf-8` | Mandatory | SOAP 1.1 §6 | `SoapRequest::headers`, `SoapResponse::headers` |
+| Send `Cache-Control: no-cache, no-store` and `Pragma: no-cache` on the request | Recommended | Bindings §3.2.3.2 | `SoapRequest::headers` |
+| Send `Cache-Control: no-cache, no-store, must-revalidate, private` and `Pragma: no-cache` on the response | Recommended | Bindings §3.2.3.2 | `SoapResponse::headers` |
+| Report a SAML-domain error as a `LogoutResponse` status, not a SOAP fault | Recommended | Bindings §3.2.2.1, §3.2.3.3, E19 | `respond_slo` `status`, `respond_slo_refusal` |
+
+The deployment owns the connection, TLS, and HTTP authentication of the SOAP
+exchange, as [SOAP and URI security models](idp-sp-operational-modes.md#soap-and-uri-security-models)
+describes. `require_https` has no effect on SOAP.
+
+## Library policies
+
+### Service provider: `start_slo`
+
+Code: `src/api/slo.rs`, `src/logout/creation.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Send the `NameId` value and qualifiers unchanged, without the identity provider's length and `entity` checks | The request identifies the principal as the identity provider issued it, as the [service provider request policy](identifiers.md#service-provider-request-policy) records. | Profiles §4.4.4.1, Conformance §3.3 | Always |
+
+### Service provider: `start_async_slo`
+
+Code: `src/api/slo.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Use an explicit call for an IdP endpoint that the application knows supports asynchronous logout | Support can be configured out of band because publishing it in metadata is optional. | Async SLO §2.3 | `start_async_slo` |
+
+### Identity provider: `start_slo`
+
+Code: `src/api/slo.rs`, `src/entity.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Use the configured issuance lifetime, five minutes by default | This identity provider's assertions use the same lifetime, so while it is unchanged the deadline is no earlier than theirs, as in SimpleSAMLphp 2.5.4. | Core §3.7.3.2 | `IdpConfigBuilder::issuance_lifetime` |
+| When the subject has no `Format`, use the first configured NameID format, or omit `Format` if none is configured | `respond_sso` uses the same format for that subject. | Core §2.2.2, E60 | Always |
+
+### Identity provider and service provider: peer endpoints
+
+Code: `src/api/slo/endpoint.rs`, `src/metadata/endpoints.rs`, `src/model/endpoint.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Send a SOAP request to the first peer `SingleLogoutService` for the binding | Metadata leaves the choice to the consumer. `start_slo` builds one request without the session's assertion consumer URL, so it uses metadata order, as PySAML2 7.5.5 does. | Metadata §2.2.2 | Always |
+| On a browser binding, send a request to the first peer `SingleLogoutService` for the binding whose `Location` is `https`, and a response to the first whose response URL is `https` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.4.3.1, §4.4.3.4 | Always |
+| On a browser binding, when no peer `SingleLogoutService` for the binding has an `https` URL, send to the first one, even an `http` one | Logout keeps working with a peer that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS, as for the [`AuthnRequest`](web-browser-sso-generation.md#library-policies). | Profiles §4.4.3.1, §4.4.3.4 | `StartSlo::require_https`, `RespondSlo::require_https` |
+
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/logout/saml2-logoutprop-beans.xml#L46-L53)
+passes the [assertion consumer URL from the session](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-saml-impl/src/main/java/net/shibboleth/idp/saml/session/impl/BestMatchLocationLookupStrategy.java#L64-L76)
+to [OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/common/binding/AbstractEndpointResolver.java#L162-L202)
+when it propagates logout over SOAP. OpenSAML chooses the SOAP `SingleLogoutService`
+whose `Location` shares the longest prefix with that URL. Without the URL,
+OpenSAML takes the first SOAP endpoint.
+
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L361-L393)
+tries SOAP endpoints in metadata order. If the exchange throws an exception,
+it builds a new request for the next SOAP endpoint.
+
+### Identity provider and service provider: `respond_slo`, `respond_slo_refusal`
+
+Code: `src/api/slo.rs`, `src/api/peer.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject a `LogoutRequest` whose issuer is not the peer descriptor entity | A response must not go to another party's `SingleLogoutService`. | — | Always |
+
+### Identity provider and service provider: `receive_slo`, `finish_slo`
+
+Code: `src/api/slo.rs`, `src/api/peer.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/flow/response_issuer.rs`, `src/model/validation.rs`, `src/model/identifiers.rs`, `src/model/logout.rs`, `src/validator.rs`, `src/xml/date_time.rs`, `src/xml/profile.rs`, `src/logout/soap_signature.rs`, `src/crypto/signature_profile.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject a `LogoutResponse` `IssueInstant` that is not a UTC `xs:dateTime` | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | Core §1.3.3 | `finish_slo` |
+| Over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign, return an error and no refusal for an authenticated `LogoutRequest` without an `ID` that is an `xs:NCName` | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | `receive_slo` |
+| Over SOAP, answer an authenticated `LogoutRequest` whose `ID` is not an `xs:NCName` as a malformed request, with `Requester` and without `InResponseTo` | A response that names the request must carry its `ID` as `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the requester learns of the failure before any session ends. | Core §3.2.1, §3.2.2 | `LogoutRequestRefusalReason::MalformedRequest` |
+| Require exactly one direct `BaseID`, `NameID`, or `EncryptedID` child in the SAML assertion namespace on every supported binding | Core §3.7.3.1 invalidates the sessions of the principal that this element names, so a request without one, with two, or with one in another namespace names no single principal. | `LogoutRequestType`, Core §3.2.1, §3.7.1, §3.7.3.1, Profiles §4.4.4.1 | Always |
+| Return an error and no refusal for an authenticated `LogoutRequest` whose `Issuer` is missing, repeated, or different from the peer descriptor's entity ID | A missing or different `Issuer` does not identify the peer that the caller named. For a repeated `Issuer`, Shibboleth SP 3.6.1 and node-saml v5.2.0 also send no `LogoutResponse`. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5, §4.4.4.1, `RequestAbstractType` | `receive_slo` |
+| Return an error and no refusal, whatever its signature, for a `LogoutRequest` as received with a direct `Issuer`, `Signature`, `NameID`, or `SessionIndex` outside its namespace, or with a prefixed `ID`, `Version`, `IssueInstant`, `Destination`, `NotOnOrAfter`, or `NameID` `Format` | A child or attribute in another namespace is not the one of that name. OpenSAML Java 5.3.0 and C++ 3.3.2 fail to unmarshal such a request before they check its signature, and Shibboleth IdP 5.3.0 and SP 3.6.1 send no `LogoutResponse`. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `receive_slo` |
+| Accept an `IssueInstant` with a leap second unless the fallback age check needs to compare it and cannot | Core §1.3.3 forbids only writing one, and `xs:dateTime` admits second 60. | Core §1.3.3, XML Schema Part 2 §D.1 | Default |
+| Without `NotOnOrAfter`, optionally require `IssueInstant` between now minus the maximum age and past tolerance and now plus future tolerance, inclusive | Core leaves expiry optional. A deployment can bound acceptance even after its cache drops the ID. | Core §3.7.1 | `SamlValidationContext::with_logout_request_fallback_max_age`, off by default |
+| Return an error and no refusal for an authenticated `LogoutRequest` whose `NotOnOrAfter` the runtime cannot compare with the clock: a year outside 0001 through 9999, `24:00:00`, a leap second outside the last minute of a UTC month, or a value that the clock-skew allowance moves past year 9999 | The expiration check and the replay deadline need an instant that the runtime can compare. The crate deems a request without one invalid, and Core §3.2.1 allows a responder not to answer an invalid request. python3-saml v1.16.0 and crewjam/saml v0.6.3 also send no `LogoutResponse` when they cannot parse the value. | Core §1.3.3, §3.2.1, §3.7.1, Profiles §4.4.3.4, §4.4.3.5 | Always |
+| Reject a supplied receiving URL that the local role descriptor does not publish for the binding and direction. `finish_slo` ignores it for a SOAP response | The URL is caller input, and the restriction keeps a value derived from the request from naming an endpoint this party does not operate. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Without a supplied URL, reject several published URLs for the binding and direction when a `Destination` is compared. A SOAP request without `Destination` needs no unique local endpoint | The library is not told which endpoint received the message, and accepting any published one would not check the location that received it. | Core §3.2.1, §3.2.2 | `SamlValidationContext::with_recipient_endpoint` |
+| Keep a SOAP response on the SOAP request's exchange, and reject crossing between SOAP and browser delivery | A SOAP response answers the synchronous exchange of its request. | Profiles §4.4.3.4, §4.4.3.5 | Always |
+| Require the unqualified response `InResponseTo`, after XML whitespace collapse, to equal the pending request `ID` | A missing or different value cannot identify this response as the answer to the pending request. | Core §3.2.1, §3.2.2, `StatusResponseType`, XML Schema Part 2 §4.3.6 | Always |
+| Require the returned `RelayState` to equal the one the request carried, and accept none in place of an empty one | Bindings §3.5.5.2 leaves the association with the form's `RelayState` unprotected under an HTTP-POST XML signature. An empty value carries no state, and OpenSAML 5.3.0, PySAML2 7.5.5, and Keycloak 26.8.2 on HTTP-POST return none for it. | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Always |
+| Return a status other than `Success` as an error that carries the authenticated status and `StatusMessage` | Only a top-level `Success` reports that the responder ended its session, so only it completes the call, as in [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2Logout.cpp#L557-L579) [status handling](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/AbstractHandler.cpp#L466-L478), [crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider.go#L3508-L3510), and [ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/onelogin/ruby-saml/logoutresponse.rb#L140-L146). | Core §3.2.2.2, §3.7.3.2 | `finish_slo` |
+| Apply the [signature algorithm profile](xml-security-algorithms.md#weak-algorithms-and-keys) to an embedded signature and a detached `SigAlg`, including the mandatory logout signatures | The linked rows state the reason for each profile. | XMLDSig 1.1 §6.2, §6.4.2, Conformance §4.1 | `XmlSignatureProfile`: `ExcludeWeakAlgorithms` by default, `StrictRsaSha2` or `AllowWeakAlgorithms` when selected |
+
+The [schema validator policies](xml-schema-validation.md#schema-validator-policies)
+cover a `LogoutRequest` that the `SchemaValidator` rejects.
+
+### Identity provider: `receive_slo_with_async`
+
+Code: `src/logout/parsing.rs`, `src/api/slo.rs`, `src/model/logout.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Recognize the marker by its element name, whatever attributes and content it carries, `xsi:type` and `xsi:nil` included | Shibboleth IdP 5.3.0 finds the marker by element name and sends no `LogoutResponse` for such a request: OpenSAML Java 5.3.0 reads the marker or, in its default strict mode, fails to decode the request. Refusing the request would be a rejection that no clause names. | Async SLO §2.1, §2.2, XML Schema Part 1 §3.3.4, §3.4.4 | Always |
+| Return an error for an authenticated request with the marker without an `ID` that is an `xs:NCName`, although no `LogoutResponse` is written for it | `RequestAbstractType` makes such a request invalid, and Core §3.2.1 lets a responder refuse it. One `ID` rule for every `LogoutRequest` keeps the outcome independent of the marker. | Async SLO §2.2, Core §3.2.1, `RequestAbstractType` | Always |
+
+<a id="session-matching-policies"></a>
+
+### Service provider: `matches_sp_session`, `OutstandingLogout::try_new`
+
+Code: `src/model/logout.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Return no built-in match for a `BaseID` or an `EncryptedID` that could not be decrypted to a `NameID` | The helper needs a `NameID` to compare. | Core §2.2.1, §3.3.4, §3.7.3.1 | `matches_sp_session` |
+
+### Identity provider and service provider: encrypted principal identifier
+
+Code: `src/logout/creation.rs`, `src/logout/encrypted_id.rs`, `src/crypto/enc/encrypt.rs`, `src/crypto/enc/decrypt.rs`, `src/api/slo.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| When encrypting the identifier, encrypt it before signing the containing message | The signature then covers the ciphertext, and E93 replaced the original Core §6.2 ordering rule. | Core §6.2, E93 | Always |
+| Encrypt for a key of the peer role that publishes the receiving `SingleLogoutService`, or of the first such role when several do. Never use a key of another role | E62 declares a key for the entity acting in its own role, so another role's key may not reach the receiving endpoint. | Profiles §4.4.5, Metadata §2.4.1, E62, E68 | `StartSlo::identifier_encryption` |
+| Within that role, read the keys as for [SSO responses](web-browser-sso-generation.md#encryption) and use the first one the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses | E68 lets the encrypting party use any key of the role, and [OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-xmlsec-impl/src/main/java/org/opensaml/xmlsec/impl/BasicEncryptionParametersResolver.java#L355-L375) also skips a credential without a usable key transport. | Metadata §2.4.1.1, E68 | `StartSlo::identifier_encryption` |
+| Accept an authenticated request whose `EncryptedID` no configured key decrypts, including refusals for `CipherReference`, RSA-v1.5, or CBC, without a `NameID`. A key that fails to load is an error | Core §3.7.2 requires the recipient to answer, so an undecryptable identifier must not block the answer. | Core §3.7.2, §3.7.3.2 | Always |
+| Read the plaintext only as one `NameID` or `BaseID` in the assertion namespace. For a `BaseID`, return the authenticated request without a `NameID` | Core §2.2.4 allows extension types, and the library cannot interpret extension element names. | Core §2.2.4 | Always |
+| Accept an authenticated request whose decrypted `EncryptedID` is not one `NameID` or `BaseID` without encrypted content of its own, an `Assertion` included, is a `NameID` whose value has only XML whitespace, or fails the protocol checks, an XML limit, or the `SchemaValidator`, without a `NameID`, as one that no key decrypts | The signer of a request need not be the party that encrypted its CBC ciphertext, so a distinct answer would tell a peer whether a plaintext it cannot read is well-formed, the oracle of XML Encryption 1.1 §6.1.1 that E93 describes. OpenSAML 5.3.0 (`DecryptNameIDs`, `Decrypter`), which the Shibboleth IdP runs, and Shibboleth SP 3.6.1 (`SAML2Logout.cpp`) also answer both cases alike. A `NameID` needs a character other than whitespace, so the shortest readable plaintext no longer fits in one AES block. That narrows the readable-or-not answer that remains, and only refusing CBC removes it. The identifier in an `Assertion` is [not supported](identifiers.md#not-supported). | Core §1.3.1, §2.2.4, §3.7.3.2, §6.2, E93, XML Encryption 1.1 §6.1.1 | Always |
+| With a decryption key configured, refuse with `Requester` an authenticated request whose `EncryptedID` is not one `EncryptedData` followed only by `EncryptedKey`. Return an error for a decryption-work or XML limit that the request exceeds before decryption | Profiles §4.4.3.4 requires a `LogoutResponse` upon an error, and Core §3.2.1 gives `Requester` to an invalid request. The shape is read before decryption and reveals nothing about the plaintext. A request within the limits may still be valid, so a limit is no requester error, and Core §3.2.1 allows no response during a suspected denial of service. | Core §2.2.4, §3.2.1, Profiles §4.4.3.4, `EncryptedElementType` | `RefusedLogoutRequest` |
+| Decrypt only an authenticated request, and after replay storage when a replay cache is supplied | Unauthenticated ciphertext never reaches the decryptor, and a replayed request is refused before any decryption work. | — | Always |
+
+<a id="soap-binding-policies"></a>
+
+### Identity provider and service provider: `StartSlo::soap`, `RespondSlo::soap`, `Inbound::soap`
+
+Code: `src/logout/creation.rs`, `src/api/slo.rs`, `src/logout/parsing.rs`, `src/flow.rs`, `src/soap.rs`, `src/crypto/verify.rs`, `src/model/logout.rs`, `src/model/endpoint.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Reject `RelayState` on a SOAP message | The SOAP binding has no place to carry it, so a value is rejected rather than dropped. | Bindings §3.2 | `StartSlo::relay_state` |
+| Require the verified signature to reference the message `ID`, with the enveloped-signature transform followed by at most one canonicalization transform. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) and [reference and coverage processing](xml-security-algorithms.md#reference-and-coverage-processing) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the whole message it reads. | Core §5.4.2, §5.4.4 | Always |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` that is not from the peer, or that the `SoapChannel` does not authenticate and whose signature is missing or does not verify | Only an authenticated request identifies the requester that Profiles §4.4.3.4 and §4.4.3.5 have the responder answer. | Profiles §4.4.3.4, §4.4.3.5, §4.4.4.1 | `Inbound::soap` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` whose present signature this build cannot verify, because it has no crypto provider or the provider fails to start | `respond_slo_refusal` signs every SOAP `LogoutResponse`, and a build that cannot verify a signature cannot sign one either. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5 | `Inbound::soap` |
+| Return the signature error, and no refusal, for a SOAP `LogoutRequest` of a later major version whose present signature does not verify | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.4.3.4, §4.4.3.5 | Always |
+| Return an error, with no `LogoutResponse`, for a misaddressed SOAP `LogoutRequest` | Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and no binding rule requires a reply to it. | Core §3.2.1 | `Inbound::soap` |
+| Return an error, with no `LogoutResponse`, for a SOAP `LogoutRequest` whose `ID` is stored | The first copy of a repeated request was already answered. | Core §3.2.1 | `ReplayPolicy::RequireCache` |
+| Accept a present `LogoutResponse` `Destination` without comparing it, whatever URI it holds | The reply arrives on the HTTP exchange that the requester opened, not at a location of its own, and `InResponseTo` with the signature or an attested `SoapChannel` ties it to the request. | Core §3.2.2, Bindings §3.2 | Always |
+| Return a `LogoutResponse` `Destination` from `LogoutResponse::destination` only when it is an absolute HTTP(S) URL, and `None` otherwise | The accessor returns an `EndpointUrl`, which holds only an absolute HTTP(S) URL. Only a SOAP value can be left out, because a browser `Destination` must equal the local endpoint and the library never compares a SOAP one. | Core §3.2.2 | Always |
+
+[Artifact resolution](artifact-resolution.md#service-provider-acceptance)
+gives the reading of Core §3.2.2 for a SOAP reply that this record shares.
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java#L916-L941)
+checks only the signature, `Issuer`, and `InResponseTo` of a SOAP
+`LogoutResponse` it requested.
+[crewjam/saml v0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/service_provider_soap_logout.go#L361-L377)
+compares that `Destination`, and also accepts the requester's entity ID there.
+
+## Application duties
+
+<a id="session-authority-application-duties"></a>
+
+### Identity provider
+
+The identity provider application owns the session store, participant
+tracking, propagation, and the aggregate outcome. The typed APIs build and
+validate each exchange with one service provider.
+
+| Duty | Level | Section |
+| --- | --- | --- |
+| Determine the sessions to terminate from the issuer, the identifier, and any `SessionIndex` values that `IdentityProvider::receive_slo` or `receive_slo_with_async` returns, or from its own records when it starts logout | Mandatory | Profiles §4.4.3.2 |
+| Pass `IdentityProvider::start_slo` the `NameId` of the issued assertion, with the qualifiers that `respond_sso` wrote, so the request strongly matches it | Mandatory | Profiles §4.4.4.1, Core §3.3.4 |
+| Initiate logout at the identity provider without a participant's request. If a timeout agreed with one participant expires, the identity provider may contact that participant alone | Optional | Core §3.7.3.2, Profiles §4.4.2 |
+| For a request from a participant in the current session, contact the upstream authority when applicable, then the other participants, then end the local session. Skip the originator | Recommended | Core §3.7.3.2 |
+| Whether the identity provider or a participant starts logout, try each applicable participant except the original requester, if any. Use `IdentityProvider::start_slo` for each exchange and continue after a failure | Recommended | Core §3.7.3.2, Profiles §4.4.3.2, §4.4.3.3 |
+| After a request that arrived over SOAP, propagate with `StartSlo::soap`, because no user agent is present. After a browser request, propagate over SOAP or a browser binding that each participant supports | Recommended | Profiles §4.4.3.1, §4.4.3.3 |
+| When replying to the original requester, pass `IdentityProvider::respond_slo` a top-level `Success` if the local logout succeeded or a top-level error if it failed. Add the second-level `PartialLogout` if an applicable participant could not be contacted or did not confirm its logout | Mandatory | Core §3.7.3.2, Profiles §4.4.3.5 |
+| After `IdpLogoutAction::CompleteLocally`, present the logout outcome at the identity provider, on success and on failure | Mandatory | Async SLO §2.2 |
+
+When the identity provider starts logout, the profile starts at step 2.
+There is no original requester to answer in step 5 (Profiles §4.4.2).
+
+<a id="session-participant-application-duties"></a>
+
+### Service provider
+
+| Duty | Level | Section |
+| --- | --- | --- |
+| Call `ServiceProvider::start_slo` or `start_async_slo` once for each identity provider that issued an assertion for the sessions being ended, with the `SsoSession::logout_subject` stored for that provider. No exchange depends on the result of another | Mandatory | Profiles §4.4.3.1, Core §3.7 |
+| Start logout with `StartSlo::redirect` or `StartSlo::post` when the principal's user agent is present. A SOAP request bypasses the user agent, and the identity provider then propagates over SOAP | Recommended | Profiles §4.4.3.1 |
+| Reveal as little as possible in `StartSlo::relay_state`, such as an opaque reference to local state, unless the deployment needs no privacy | Recommended | Profiles §4.4.3.1 |
+| Store `SsoSession::issuer` and `SsoSession::logout_subject` when the sign-in is accepted. After `ServiceProvider::receive_slo`, invalidate each stored session for which `matches_sp_session` returns true | Mandatory | Core §3.7.3.1 |
+| Pass `ServiceProvider::respond_slo` a status that reports the outcome after the request is processed, or the error | Mandatory | Profiles §4.4.3.4, Core §3.7.3.1 |
+
+### Identity provider and service provider
+
+| Duty | Level | Section |
+| --- | --- | --- |
+| Send `Outbound::soap_response` from `respond_slo` or `respond_slo_refusal` as the HTTP 200 body of the SOAP request, for an error status too | Recommended | Bindings §3.2.3.3, E19 |
+| Make the HTTP exchanges that carry a browser logout request or response to the identity provider over TLS: the service provider serves its redirect or form over `https`, and the identity provider publishes `https` `SingleLogoutService` locations | Recommended | Profiles §4.4.3.1, §4.4.3.4 |
+
+Profiles §4.4.3.3 and §4.4.3.5 do not repeat that recommendation for the
+messages the identity provider sends. The `https` preference on those messages
+is the [peer endpoint policy](#library-policies).
+
+Core §3.7.1, as corrected by E38, says each `SessionIndex` in a
+`LogoutRequest` must correspond to the `SessionIndex` attribute, if any,
+on the `AuthnStatement` that established that session. E38 uses lowercase
+"must" here (Conformance §1.2). `SsoSession::logout_subject` copies the
+indexes from the accepted assertion. An application that builds its own
+`LogoutSubject` supplies the indexes for that peer, which the identity
+provider can record from `Outbound::session_index` when it issues the assertion.
+
+<a id="outside-this-flow"></a>
+
+## Not supported
+
+[IdP and SP operational modes](idp-sp-operational-modes.md#exchanges-not-implemented)
+lists the exchanges that saml-rs does not implement and the operational modes
+it does not claim.
+
+- A session authority `NotOnOrAfter` at or after the `NotOnOrAfter` of the
+  latest assertion of the targeted session. Recommended, Core §3.7.3.2.
+  `IdentityProvider::start_slo` receives no assertion and takes the deadline
+  from `IdpConfigBuilder::issuance_lifetime`, and
+  [ADR 0001](https://samlrs.vercel.app/explanation/logout-expiration/)
+  records the choice.
+- A `LogoutRequest` from the identity provider to an upstream session
+  authority on whose behalf it proxied the authentication. Recommended,
+  [Core §3.7.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf#page=62).
+  The identity provider APIs exchange logout messages with service providers
+  only, and [Profiles §4.4.3](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf#page=34)
+  describes the deployment flow.
+- The asynchronous marker on SOAP, at both roles. A SOAP requester waits for
+  a `LogoutResponse` on the same exchange, but Async SLO §2.2 forbids that
+  response. [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L570-L573)
+  adds the marker only with a front-channel encoder.
+- Publication of `aslo:supportsAsynchronous` in IdP metadata. Optional, Async SLO §2.3.

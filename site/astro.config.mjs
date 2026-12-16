@@ -2,7 +2,7 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLlmsTxt from 'starlight-llms-txt';
-import { nextBase, stableVersion } from './src/docs-version.mjs';
+import { docsPath, nextBase, stableVersion } from './src/docs-version.mjs';
 import { conformancePages } from './src/plugins/conformance-pages.js';
 import { rewriteDocLinks } from './src/plugins/doc-links.js';
 import { hideRustdocHiddenLines } from './src/plugins/rustdoc-hidden-lines.js';
@@ -36,14 +36,14 @@ export default defineConfig({
 	site,
 	base,
 	outDir: isNext ? './dist/next' : './dist',
-	redirects: isNext ? {
+	redirects: {
+		'/guides/raw-compatibility': docsPath(base, '/guides/upgrade/'),
+		'/reference/conformance/enhanced-client-proxy':
+			docsPath(base, '/reference/conformance/idp-sp-operational-modes/#exchanges-not-implemented'),
 		'/reference/conformance/xml-signature-processing':
-			`${nextBase}/reference/conformance/xml-security-algorithms/#reference-and-coverage-processing`,
+			docsPath(base, '/reference/conformance/xml-security-algorithms/#reference-and-coverage-processing'),
 		'/reference/conformance/extended-and-authority-modes':
-			`${nextBase}/reference/conformance/idp-sp-operational-modes/#extended-authority-and-requester-modes`,
-	} : {
-		'/reference/conformance/xml-schema-validation':
-			`${nextBase}/reference/conformance/xml-schema-validation/`,
+			docsPath(base, '/reference/conformance/idp-sp-operational-modes/#extended-idp-and-sp'),
 	},
 	integrations: [
 		conformancePages({ docsDir, recordsDir, codeDir, ...(isNext ? nextConformance : stableConformance) }),
