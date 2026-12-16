@@ -36,9 +36,7 @@ Single Logout writes its asynchronous marker in `Extensions` itself. See
 
 ## Library policies
 
-Code: `src/model/status.rs`, `src/xml/status.rs`, `src/xml/write.rs`,
-`src/logout/parsing.rs`, `src/name_id_management.rs`, `src/validator.rs`,
-`src/api/sp.rs`, `src/artifact.rs`
+Code: `src/model/status.rs`, `src/xml/status.rs`, `src/xml/write.rs`, `src/logout/parsing.rs`, `src/name_id_management.rs`, `src/validator.rs`, `src/api/sp.rs`, `src/artifact.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
