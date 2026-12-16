@@ -163,17 +163,18 @@ const REPEATS_THE_MESSAGE_ID: &str = r#"<x:Receipt xmlns:x="urn:example" ID="_lo
 #[test]
 fn a_saml_id_that_an_element_after_the_soap_body_repeats_is_refused_before_any_key_is_tried(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let envelope = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?).replacen(
-        "</soap:Body>",
-        &format!("</soap:Body>{REPEATS_THE_MESSAGE_ID}"),
-        1,
-    );
-
-    let refused = verify_soap_body(&envelope, &[]);
-    assert!(
-        matches!(refused, Err(SamlError::PotentialWrappingAttack)),
-        "{refused:?}"
-    );
+    let signed = soap_envelope(&sign_rsa_sha256(LOGOUT_REQUEST)?);
+    for receipt in [
+        REPEATS_THE_MESSAGE_ID,
+        r#"<x:Receipt xmlns:x="urn:example" ID="_receipt" x:ID="_logout"/>"#,
+    ] {
+        let envelope = signed.replacen("</soap:Body>", &format!("</soap:Body>{receipt}"), 1);
+        let refused = verify_soap_body(&envelope, &[]);
+        assert!(
+            matches!(refused, Err(SamlError::PotentialWrappingAttack)),
+            "{receipt}: {refused:?}"
+        );
+    }
     Ok(())
 }
 

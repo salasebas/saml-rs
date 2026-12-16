@@ -16,7 +16,7 @@ Describe the flow you need and name the product you want to integrate with.
 
 ## Get started
 
-Use Rust 1.88 or newer. Install the published crate and import it as `saml_rs`.
+Use Rust 1.89 or newer. Install the published crate and import it as `saml_rs`.
 
 ```sh
 cargo add saml-rs

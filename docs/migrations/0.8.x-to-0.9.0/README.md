@@ -1,6 +1,10 @@
 # How to upgrade from 0.8 to 0.9
 
-For `saml-rs` and `opensaml`, update your dependency and run `cargo check`.
+For `saml-rs` and `opensaml`, update local and CI toolchains to Rust 1.89
+or newer. Then update your dependency and run `cargo check`.
+The XML encryption provider now requires `bergshamra` 0.12.3. Decryption
+preserves CDATA text and a literal `>` before a closing tag.
+
 Start with [compile errors](compile-errors.md) to look up an old import,
 method, or type. Then check the flows you use. Some messages that your
 application accepted before now fail validation or require a SAML reply.

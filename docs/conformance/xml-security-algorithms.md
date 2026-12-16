@@ -483,7 +483,7 @@ signature before any is verified.
 | Reject a processed signature whose `SignedInfo` holds a comment and whose `CanonicalizationMethod` keeps comments | The dependency canonicalizes `SignedInfo` without comments, so it would leave such a comment unauthenticated and fail a signer that included it. | XMLDSig 1.1 §4.4.1 | Always |
 | Reject a verified signature over the accepted content when its reference does not resolve to the element that contains the signature | The verifier then checks the position of the signed element as well as its ID, so a signature counts only for the element it envelops. | Core §5.4.1 | Always |
 | Count a signature as verified only when it covers the accepted content. Assertion-bearing protocol responses keep their direct-Assertion coverage and extraction rules. Other documents require root coverage, and a signature over a different sibling object is insufficient | A verification success is an API contract that the accepted content is covered. | — | Always |
-| Count a same-document reference as covering an element only when the verifier resolved it to that element and its fragment equals the element's unqualified `ID`, or its unqualified `AssertionID` when it has no `ID`. A reference resolved through a prefixed attribute named `ID` covers nothing | The dependency matches `ID` by local name in any namespace, so a prefixed `ID` written first can name the element for it and not for the crate. | Core §5.4.2 | Always |
+| Count a same-document reference as covering an element only when the verifier resolved it to that element and its fragment equals the element's unqualified `ID`, or its unqualified `AssertionID` when it has no `ID`. A reference resolved through a prefixed attribute named `ID` covers nothing | The dependency matches `ID` by local name in any namespace, so the verifier can resolve a prefixed `ID` that the SAML reader ignores. | Core §5.4.2 | Always |
 
 [OpenSAML 5.1.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.1.3/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLSignatureProfileValidator.java#L70-L92),
 [cpp-opensaml 3.3.1](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.1/saml/signature/SignatureProfileValidator.cpp#L64-L128),
@@ -508,7 +508,7 @@ identifier management at the identity provider.
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Verify a present body-message signature only when, with the SOAP `Header` set aside, it is the message's one direct `ds:Signature` and the first in the document, with one `SignedInfo` and one `Reference` to the message `ID` | The receiver binds the one signature it verifies to the SAML message it reads, and Core §5.4.2 binds only the signer. | Core §5.4, §5.4.2 | Always |
-| For a signed body message, apply the [duplicate identifier check](#reference-and-coverage-processing) to the whole envelope except the `Header`, including elements after the `Body`. Read only the first `ID` and the first `AssertionID` on each element by local name | For each of these two names, the verifier's ID map also reads the first matching attribute on each element. | Core §5.4.2 | Always |
+| For a signed body message, apply the [duplicate identifier check](#reference-and-coverage-processing) to the whole envelope except the `Header`, including elements after the `Body`. Check every attribute with local name `ID` or `AssertionID` | The verifier indexes all matching attributes regardless of namespace or order. | Core §5.4.2 | Always |
 
 #### Weak algorithms and keys
 

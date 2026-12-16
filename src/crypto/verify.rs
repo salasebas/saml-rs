@@ -538,16 +538,13 @@ pub(crate) fn verify_soap_body_signature(
     {
         document.detach(header);
     }
-    // Match Bergshamra's ID map, which takes the first attribute per local name.
     let ids = document
         .descendants(document.root())
         .into_iter()
         .filter_map(|node| document.element(node))
-        .flat_map(|element| {
-            SAML_ID_ATTRIBUTES
-                .into_iter()
-                .filter_map(move |name| element.get_attribute(name))
-        });
+        .flat_map(|element| &element.attributes)
+        .filter(|attribute| SAML_ID_ATTRIBUTES.contains(&attribute.name.local_name.as_ref()))
+        .map(|attribute| attribute.value.as_ref());
     if duplicate_saml_id(ids).is_some() {
         return Err(SamlError::PotentialWrappingAttack);
     }

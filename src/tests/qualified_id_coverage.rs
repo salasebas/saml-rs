@@ -1,8 +1,6 @@
 //! Namespaces in XML 1.0 §6.2 puts an unprefixed attribute in no namespace,
-//! so `x:ID` is not the SAML `ID`. The XML signature library resolves a
-//! reference by the first attribute whose local name is `ID`, whatever its
-//! namespace, so it can resolve a reference through `x:ID` or fail to resolve
-//! one through `ID`.
+//! so `x:ID` is not the SAML `ID`. The XML signature library indexes both
+//! attributes regardless of their order.
 #![cfg(crypto)]
 
 use std::time::SystemTime;

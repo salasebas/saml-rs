@@ -1,9 +1,9 @@
 ---
 title: "Run the example"
-description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.88 or newer and a checkout of this repository."
+description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository."
 ---
 
-You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.88 or newer and a checkout of this repository.
+You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository.
 
 ## Run it
 
@@ -21,11 +21,11 @@ SP  <- authenticated   = alice@example.com
 
 The request id changes every run. The example does not open a browser. It posts the same fields a browser would.
 
-### Run on Rust 1.88
+### Run on Rust 1.89
 
 The checkout's `Cargo.lock` can pin dependencies that require newer Rust.
-Select Rust 1.88 before you run these commands. If you use rustup, set a
-toolchain override in the checkout with `rustup override set 1.88`.
+Select Rust 1.89 before you run these commands. If you use rustup, set a
+toolchain override in the checkout with `rustup override set 1.89`.
 
 ```sh
 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update

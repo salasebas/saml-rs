@@ -958,20 +958,23 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
         let unqualified_first = format!(r#"ID="{id}" xmlns:x="urn:example:x" x:ID="_q""#);
 
         let signed_through_qualified_id = signed_by_reference(signed, &qualified_first, "_q")?;
-        assert!(
-            matches!(
-                verify(&signed_through_qualified_id),
-                Err(SamlError::SignedReferenceMismatch)
-            ),
-            "{signed:?}: {:?}",
-            verify(&signed_through_qualified_id)
-        );
-        let reported = evidence(&signed_through_qualified_id)?;
-        assert!(reported.is_empty(), "{signed:?}: {reported:?}");
+        for xml in [
+            signed_through_qualified_id.clone(),
+            signed_through_qualified_id.replacen(&qualified_first, &unqualified_first, 1),
+        ] {
+            let result = verify(&xml);
+            assert!(
+                matches!(result, Err(SamlError::SignedReferenceMismatch)),
+                "{signed:?}: {result:?}"
+            );
+            let reported = evidence(&xml)?;
+            assert!(reported.is_empty(), "{signed:?}: {reported:?}");
+        }
 
         let signed_through_id = signed_by_reference(signed, &unqualified_first, id)?;
         for xml in [
             signed_through_id.clone(),
+            signed_through_id.replacen(&unqualified_first, &qualified_first, 1),
             format!("\u{feff}{signed_through_id}"),
         ] {
             let verification = verify(&xml)?;
@@ -980,33 +983,6 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
                 IdSigned::Response => assert!(covered.response_covered()),
                 IdSigned::Assertion => assert!(covered.assertion_directly_covered()),
             }
-        }
-
-        for (case, xml) in [
-            (
-                "signed through x:ID, then ID written first",
-                signed_through_qualified_id.replacen(&qualified_first, &unqualified_first, 1),
-            ),
-            (
-                "signed through ID, then x:ID written first",
-                signed_through_id.replacen(&unqualified_first, &qualified_first, 1),
-            ),
-        ] {
-            let result = verify(&xml);
-            assert!(
-                matches!(
-                    result,
-                    Err(SamlError::SignatureVerification {
-                        reason: SignatureVerificationReason::XmlSignature
-                    })
-                ),
-                "{signed:?} {case}: {result:?}"
-            );
-            let reported = evidence(&xml);
-            assert!(
-                !matches!(&reported, Ok(reported) if !reported.is_empty()),
-                "{signed:?} {case}: {reported:?}"
-            );
         }
     }
     Ok(())

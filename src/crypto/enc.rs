@@ -451,6 +451,64 @@ mod tests {
     }
 
     #[test]
+    fn decrypted_name_id_preserves_character_data() -> Result<(), Box<dyn std::error::Error>> {
+        let key = read_private_key(SP_PRIVKEY, None)?;
+        for (xml, expected) in [
+            ("<![CDATA[<b></b>]]>", "<b></b>"),
+            ("<![CDATA[x <b /> y]]>", "x <b /> y"),
+            ("alice>", "alice>"),
+        ] {
+            let encrypted = response_with_encrypted_id_carrying(&format!(
+                r#"<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">{xml}</saml:NameID>"#
+            ))?;
+            let decrypted = decrypt_assertion_elements(
+                &encrypted,
+                std::slice::from_ref(&key),
+                AssertionDecryptionOptions::default(),
+                XmlLimits::default(),
+                encrypted_ids(),
+            )?;
+            let document = uppsala::parse(&decrypted)?;
+            let name_id = document
+                .descendants(document.root())
+                .into_iter()
+                .find(|&id| {
+                    document.element(id).is_some_and(|element| {
+                        element.matches_name_ns(namespace::ASSERTION, "NameID")
+                    })
+                })
+                .ok_or("missing NameID")?;
+            assert_eq!(document.element_text(name_id), Some(expected));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decrypted_assertion_preserves_signed_character_data(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::constants::signature_algorithm::RSA_SHA256;
+        use crate::crypto::sign::sign_saml_xml;
+        use crate::crypto::verify::verify_signature;
+
+        let key = read_private_key(SP_PRIVKEY, None)?;
+        let response = RESPONSE.replace(
+            "_ce3d2948b4cf20146dee0a0b3dd6f69b6cf86f62d7",
+            "<![CDATA[<b></b>]]>",
+        );
+        let signed = sign_saml_xml(&response, false, &key, SP_CERT, RSA_SHA256, &[], None)?;
+        let encrypted = encrypt_assertion(&signed, SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml")?;
+        let (decrypted, _) = decrypt_assertion_with_limits(
+            &encrypted,
+            &key,
+            AssertionDecryptionOptions::default(),
+            XmlLimits::default(),
+        )?;
+        let (verified, _) = verify_signature(&decrypted, &[SP_CERT.to_owned()])?;
+        assert!(verified);
+        Ok(())
+    }
+
+    #[test]
     fn encrypted_id_must_carry_a_name_id() -> Result<(), Box<dyn std::error::Error>> {
         let key = read_private_key(SP_PRIVKEY, None)?;
         let decrypt = |xml: &str| {

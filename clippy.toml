@@ -1,5 +1,5 @@
 avoid-breaking-exported-api = false
-msrv = "1.88.0"
+msrv = "1.89.0"
 disallowed-methods = [
     { path = "std::time::SystemTime::now", reason = "take the time from the caller; a default clock calls `saml_rs::entity::system_time`, the only read of the system clock" },
     { path = "std::time::SystemTime::elapsed", reason = "it reads the system clock; subtract from the time the caller passed" },

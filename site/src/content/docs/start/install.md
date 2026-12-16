@@ -1,9 +1,9 @@
 ---
 title: "Install"
-description: "Add the unreleased crate from main. You need Rust 1.88 or newer."
+description: "Add the unreleased crate from main. You need Rust 1.89 or newer."
 ---
 
-Add the unreleased crate from `main` to the package that runs the SAML flow. You need Rust 1.88 or newer.
+Add the unreleased crate from `main` to the package that runs the SAML flow. You need Rust 1.89 or newer.
 
 ```sh
 cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
