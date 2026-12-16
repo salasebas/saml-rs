@@ -2,7 +2,7 @@
 
 The records cover specific exchanges and APIs. Each row gives the rule, level, source section, and controlling option. A library policy also gives its reason.
 
-Use [validation defaults](https://samlrs.vercel.app/explanation/validation-presets/) to find the role settings selected by `SpValidationPolicy::default()` and `IdpValidationPolicy::default()`. Each claim applies to the role, flow, and binding in its record.
+Use [validation defaults](https://samlrs.pages.dev/explanation/validation-presets/) to find the role settings selected by `SpValidationPolicy::default()` and `IdpValidationPolicy::default()`. Each claim applies to the role, flow, and binding in its record.
 
 See [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#find-the-rule) for the normative sources and how to apply them, and [Depart from a requirement](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#depart-from-a-requirement) for when the crate leaves a requirement unmet. The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) cover all supported SOAP exchanges.
 

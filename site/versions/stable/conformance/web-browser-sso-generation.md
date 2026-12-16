@@ -20,7 +20,7 @@ and the HTTP-POST-SimpleSign
 [HTTP-Artifact response](web-browser-sso-artifact.md) covers delivery of a
 stored response, and [SSO acceptance](web-browser-sso-acceptance.md) covers
 the receiving side. See
-[validation defaults](https://samlrs.vercel.app/explanation/validation-presets/)
+[validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
 for the initial role policies.
 
 The statuses hold on builds with a crypto provider. A build without one sends

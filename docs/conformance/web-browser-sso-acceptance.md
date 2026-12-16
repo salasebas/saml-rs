@@ -11,7 +11,7 @@ service provider rows apply to each of these operations on the bindings it
 accepts. `IdentityProvider::receive_sso` and `receive_sso_with_resolver` accept an `AuthnRequest` over
 HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. `SpValidationPolicy` and
 `IdpValidationPolicy` select the options, and the
-[validation defaults](https://samlrs.vercel.app/explanation/validation-presets/)
+[validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
 list their defaults.
 
 Normative text is Core 2.0, Profiles 2.0 §4.1, and Bindings 2.0 as corrected
