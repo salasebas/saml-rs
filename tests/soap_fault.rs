@@ -49,12 +49,17 @@ fn soap_fault_codes_use_the_bindings_on_faultcode() -> TestResult {
 
 #[test]
 fn malformed_soap_faults_are_errors() {
+    assert!(matches!(
+        read("<faultcode>1:Client</faultcode><faultstring/>"),
+        Err(SamlError::Xml { message, .. }) if message == "invalid SOAP faultcode QName"
+    ));
     for fields in [
         "<faultstring/>",
         "<faultcode>s:Server</faultcode><faultstring/><v:extra/>",
         "<faultcode>s:Server</faultcode><faultstring/><detail/><faultactor/>",
         "<faultcode>s:Client</faultcode>",
         "<faultcode>x:Client</faultcode><faultstring/>",
+        "<faultcode>xmlns:Client</faultcode><faultstring/>",
         "<faultcode>s:a:b</faultcode><faultstring/>",
         "<faultcode>1</faultcode><faultstring/>",
         "<faultcode>s:Cli<x/>ent</faultcode><faultstring/>",

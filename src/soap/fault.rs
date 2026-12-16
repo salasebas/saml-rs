@@ -80,7 +80,11 @@ fn resolve_code(
     code: &QualifiedElement,
 ) -> Result<ReceivedSoapFaultCode, SamlError> {
     let value = code.text.trim_matches(is_xml_whitespace_char);
-    if !value.splitn(2, ':').all(is_ncname) || value.starts_with("xmlns:") {
+    let qname = QName(value);
+    let (local, prefix) = qname.decompose();
+    if !is_ncname(local.into_inner())
+        || prefix.is_some_and(|p| p.into_inner() == "xmlns" || !is_ncname(p.into_inner()))
+    {
         return Err(SamlError::xml("invalid SOAP faultcode QName"));
     }
     let mut resolver = NamespaceResolver::default();
@@ -91,7 +95,7 @@ fn resolve_code(
         };
         push_normalized_namespaces(&mut resolver, &start)?;
     }
-    let (binding, name) = resolver.resolve_element(QName(value));
+    let (binding, name) = resolver.resolve_element(qname);
     let namespace = match binding {
         ResolveResult::Bound(uri) => uri.into_inner(),
         ResolveResult::Unbound => "",
