@@ -369,6 +369,9 @@ impl fmt::Display for ResourceLimit {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SamlError {
+    /// The configured IdP differs from the one selected in a sign-in link.
+    #[error("the selected identity provider does not match the configured identity provider")]
+    RequestInitiationIdpMismatch,
     /// Raw DEFLATE data could not be compressed or inflated.
     #[error("deflate error")]
     #[non_exhaustive]

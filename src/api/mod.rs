@@ -114,6 +114,7 @@ mod idp;
 mod name_id_management;
 mod options;
 mod peer;
+mod request_initiation;
 mod requested_subject;
 mod response_acs;
 mod slo;
@@ -128,6 +129,7 @@ pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,
     RespondSlo, RespondSso, StartNameIdManagement, StartSlo, StartSso,
 };
+pub use request_initiation::RequestInitiation;
 pub use response_acs::SsoAssertionLocation;
 pub use sp::ServiceProvider;
 pub use sso_outcome::{SsoAssertion, SsoOutcome};

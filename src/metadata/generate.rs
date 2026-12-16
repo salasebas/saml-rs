@@ -73,6 +73,8 @@ pub struct SpMetadataInput {
     pub name_id_formats: Vec<String>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
+    /// GET endpoint for Request Initiation. None omits the extension.
+    pub request_initiator: Option<crate::EndpointUrl>,
     /// Services requesting attributes, in publication order. Empty writes none.
     pub attribute_consuming_services: Vec<super::AttributeConsumingService>,
     /// `AssertionConsumerService` endpoints (required by SAML).
@@ -416,6 +418,22 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         role_attributes.push(("errorURL", error_url));
     }
     w.start("SPSSODescriptor", &role_attributes);
+    if let Some(location) = &cfg.request_initiator {
+        const INIT: &str = "urn:oasis:names:tc:SAML:profiles:SSO:request-init";
+        w.start("Extensions", &[]);
+        w.empty(
+            "init:RequestInitiator",
+            &[
+                ("xmlns:init", INIT),
+                ("Binding", INIT),
+                (
+                    "Location",
+                    endpoint_location("RequestInitiator", location.as_str())?,
+                ),
+            ],
+        );
+        w.end("Extensions");
+    }
     write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
