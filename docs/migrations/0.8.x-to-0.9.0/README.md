@@ -55,6 +55,7 @@ Check the topics that affect your integration.
 - [Match typed `SamlError` variants](errors.md)
 - [Handle SSO error responses with missing correlation data or mismatched RelayState](sso-error-correlation.md)
 - [Upgrade RelayState, pending state, and inbound message code](browser-transport.md)
+- [Look up a pending request by RelayState](browser-transport.md#look-up-a-pending-request-by-relaystate)
 - [Upgrade typed config code](config.md)
 - [Upgrade SOAP, artifact resolution, and discovery cookie code](soap-artifact-discovery.md)
 - [Match artifact refusal reasons](artifact-refusals.md)

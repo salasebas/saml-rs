@@ -20,8 +20,7 @@ use std::time::SystemTime;
 
 use super::clock::ProviderClock;
 use super::peer::{
-    ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at,
-    relay_state_from_input, selected_acs,
+    ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at, selected_acs,
 };
 use super::{ForceAuthn, SamlError, StartSso};
 
@@ -591,7 +590,7 @@ impl ServiceProvider {
         if binding != Binding::Post {
             return Err(SamlError::UnsupportedBinding { binding });
         }
-        let relay_state = relay_state_from_input(&input)?;
+        let relay_state = input.unverified_relay_state()?;
         let engine = self.engine();
         let parse = ResponseParseInput {
             binding,
@@ -677,7 +676,7 @@ impl ServiceProvider {
     ) -> Result<ParsedSsoSession, SamlError> {
         ensure_entity_id(pending.idp_entity_id(), idp.entity_id())?;
         ensure_sso_response_binding(input.binding(), pending.acs().binding())?;
-        let relay_state = relay_state_from_input(&input)?;
+        let relay_state = input.unverified_relay_state()?;
         let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.solicited_recipient(pending.acs(), validation)?;
         let parse = ResponseParseInput::try_new(idp, input, self.engine().setting.xml_limits)?;
@@ -704,7 +703,7 @@ impl ServiceProvider {
         input: Inbound<SsoResponse>,
         validation: &SamlValidationContext<'_>,
     ) -> Result<ParsedSsoSession, SamlError> {
-        let relay_state = relay_state_from_input(&input)?;
+        let relay_state = input.unverified_relay_state()?;
         let binding = SsoResponseBinding::try_from(input.binding())?;
         let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.unsolicited_recipient(binding, validation)?;

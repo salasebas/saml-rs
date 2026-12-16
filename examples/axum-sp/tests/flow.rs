@@ -417,6 +417,13 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
     );
     assert_eq!(set_cookie(&other_browser, "sp_session"), None);
 
+    let mut duplicate = fields.clone();
+    duplicate.push(("RelayState".into(), "other".into()));
+    let rejected = harness
+        .post(paths::ACS, &duplicate, Some(&login.pending_cookie))
+        .await?;
+    assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+
     let original_browser = harness
         .post(paths::ACS, &fields, Some(&login.pending_cookie))
         .await?;
@@ -611,6 +618,10 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
             .ok_or("no query")?
     );
 
+    for extra in ["Rel%61yState=other", "SigAlg=%FF"] {
+        let rejected = harness.get(&format!("{slo_path}&{extra}"), None).await?;
+        assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    }
     let completed = harness.get(&slo_path, None).await?;
     assert_eq!(completed.status(), StatusCode::OK);
     let unknown_relay_state = harness.get(&slo_path, None).await?;

@@ -56,6 +56,11 @@ the URL before the SAML parameters.
 
 ## Received query parameters
 
+`Inbound::unverified_relay_state` applies the same decoding and encoding
+checks before [pending lookup](browser-transport.md#look-up-a-pending-request-by-relaystate).
+It rejects repeated `RelayState` and `SAMLEncoding` parameters. The finish
+operation still checks the message and signature fields.
+
 The operations that receive an `Inbound::redirect` message read
 `SAMLRequest`, `SAMLResponse`, `RelayState`, `SigAlg`, `Signature`, and
 `SAMLEncoding` by their decoded names. `DeliveredArtifact::from_query` reads

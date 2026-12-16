@@ -21,7 +21,7 @@ use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::OutboundNameIdQualifiers;
 use std::time::SystemTime;
 
-use super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input};
+use super::peer::{ensure_entity_id, ensure_relay_state};
 use super::{IdentityProvider, RespondSlo, SamlError, ServiceProvider, StartSlo};
 
 impl ServiceProvider {
@@ -943,7 +943,7 @@ fn receive_slo_impl(
     mut validation: SamlValidationContext<'_>,
     mode: SloReceiveMode,
 ) -> Result<(Received<LogoutRequest>, bool), SamlError> {
-    let relay_state = relay_state_from_input(&input)?;
+    let relay_state = input.unverified_relay_state()?;
     let binding = LogoutBinding::try_from(input.binding())?;
     let (expected_recipient, unresolved_recipient) = match binding {
         LogoutBinding::Soap => {
@@ -1151,7 +1151,7 @@ fn finish_slo_impl(
 ) -> Result<LogoutCompleted, SamlError> {
     ensure_entity_id(pending.peer_entity_id(), peer.entity_id)?;
     let binding = logout_response_binding(input.binding(), pending.request_binding())?;
-    let relay_state = relay_state_from_input(&input)?;
+    let relay_state = input.unverified_relay_state()?;
     ensure_relay_state(pending.relay_state(), relay_state.as_ref())?;
     let expected_recipient = match binding {
         LogoutBinding::Soap => None,

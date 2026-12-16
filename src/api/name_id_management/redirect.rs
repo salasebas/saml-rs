@@ -21,7 +21,7 @@ use crate::name_id_management::{
 };
 use std::time::SystemTime;
 
-use super::super::peer::{ensure_entity_id, ensure_relay_state, relay_state_from_input};
+use super::super::peer::{ensure_entity_id, ensure_relay_state};
 use super::super::{
     IdentityProvider, ReceiveNameIdManagement, RespondNameIdManagement, SamlError, ServiceProvider,
     StartNameIdManagement,
@@ -612,7 +612,7 @@ fn receive(
     validation: SamlValidationContext<'_>,
 ) -> Result<NameIdManagementRedirectReceipt, SamlError> {
     require_redirect_input(&input)?;
-    let relay_state = relay_state_from_input(&input)?;
+    let relay_state = input.unverified_relay_state()?;
     let locations = local_locations(local.metadata, EndpointDirection::Request)?;
     let expected_recipient = validation.resolve_recipient_endpoint(&locations)?;
     let request = input.into_http_request()?;
@@ -732,7 +732,7 @@ fn finish(
 ) -> Result<Option<RelayState>, SamlError> {
     ensure_entity_id(pending.peer_entity_id(), peer.entity_id)?;
     require_redirect_input(&input)?;
-    let relay_state = relay_state_from_input(&input)?;
+    let relay_state = input.unverified_relay_state()?;
     ensure_relay_state(pending.relay_state(), relay_state.as_ref())?;
     let locations = local_locations(local.metadata, EndpointDirection::Response)?;
     let expected_recipient = validation.resolve_recipient_endpoint(&locations)?;

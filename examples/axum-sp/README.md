@@ -107,6 +107,7 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | --- | --- |
 | Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_sso` and `finish_slo` in `saml-rs` |
 | The pending login belongs to the browser that started it | The `saml_pending` cookie, which holds the RelayState and must match the posted RelayState |
+| A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |
 | One replay cache for every ACS request | `main.rs` builds one `InMemoryReplayCache` and passes it to `router` |
 | Login returns only to this origin | `src/return_url.rs` resolves `return` with `Url::join` |
