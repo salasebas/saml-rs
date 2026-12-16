@@ -9,7 +9,7 @@ identity providers (IdPs). It builds and validates messages for browser SSO,
 Single Logout, and metadata exchange. Your application handles HTTP,
 authentication, sessions, and storage.
 
-saml-rs supports a subset of SAML 2.0. Check [SAML coverage](https://samlrs.vercel.app/next/reference/coverage/)
+saml-rs supports a subset of SAML 2.0. Check [SAML coverage](https://samlrs.pages.dev/next/reference/coverage/)
 to see which flows and bindings it supports. If a missing feature prevents you
 from adopting saml-rs or integrating with an IdP or SP, [open an issue](https://github.com/salasebas/saml-rs/issues).
 Describe the flow you need and name the product you want to integrate with.
@@ -22,7 +22,7 @@ Use Rust 1.89 or newer. Install the published crate and import it as `saml_rs`.
 cargo add saml-rs
 ```
 
-Follow the [stable SP guide](https://samlrs.vercel.app/guides/service-provider-sso/)
+Follow the [stable SP guide](https://samlrs.pages.dev/guides/service-provider-sso/)
 or browse the [published API](https://docs.rs/saml-rs/latest/saml_rs/).
 Upgrading an existing integration? Start with the [migration guides](docs/migrations/README.md).
 
@@ -66,15 +66,15 @@ fn finish(
 
 | To build on `main` | Start here |
 | --- | --- |
-| A service provider | [SP guide](https://samlrs.vercel.app/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
-| An identity provider | [IdP guide](https://samlrs.vercel.app/next/guides/identity-provider-sso/) |
-| Single Logout | [Logout guide](https://samlrs.vercel.app/next/guides/single-logout/) · [Example](examples/slo.rs) |
+| A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
+| An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) |
+| Single Logout | [Logout guide](https://samlrs.pages.dev/next/guides/single-logout/) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |
 
 ## Security
 
 saml-rs forbids unsafe Rust and has had no external security audit.
-Before deployment, review the [validation defaults](https://samlrs.vercel.app/next/explanation/validation-presets/)
+Before deployment, review the [validation defaults](https://samlrs.pages.dev/next/explanation/validation-presets/)
 and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
@@ -92,12 +92,12 @@ and your peers' metadata.
 The default `crypto-bergshamra` feature uses
 [bergshamra](https://crates.io/crates/bergshamra) with RustCrypto and legacy
 algorithms. It requires no libxml2, xmlsec1, or OpenSSL. To use AWS-LC or
-FIPS, disable default features and [select a provider](https://samlrs.vercel.app/next/guides/crypto-provider/).
+FIPS, disable default features and [select a provider](https://samlrs.pages.dev/next/guides/crypto-provider/).
 Check [algorithm support](docs/conformance/xml-security-algorithms.md) against
 your peers' requirements. Without a provider, signing, verification, and
 encryption return `SamlError::Unsupported`.
 
-Enable [`serde`](https://samlrs.vercel.app/next/reference/features/#serialize-pending-snapshots-with-serde)
+Enable [`serde`](https://samlrs.pages.dev/next/reference/features/#serialize-pending-snapshots-with-serde)
 to store pending request snapshots in a session store.
 
 ## Versioning

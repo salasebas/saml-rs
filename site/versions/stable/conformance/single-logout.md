@@ -582,7 +582,7 @@ it does not claim.
   latest assertion of the targeted session. Recommended, Core §3.7.3.2.
   `IdentityProvider::start_slo` receives no assertion and takes the deadline
   from `IdpConfigBuilder::issuance_lifetime`, and
-  [ADR 0001](https://samlrs.vercel.app/explanation/logout-expiration/)
+  [ADR 0001](https://samlrs.pages.dev/explanation/logout-expiration/)
   records the choice.
 - A `LogoutRequest` from the identity provider to an upstream session
   authority on whose behalf it proxied the authentication. Recommended,

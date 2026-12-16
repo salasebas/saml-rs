@@ -8,7 +8,7 @@ existing Rust applications. It is independent of Shibboleth OpenSAML.
 
 For new projects, use `cargo add saml-rs`. If you already depend on
 `opensaml`, keep your imports and feature flags. In the
-[SSO guide](https://samlrs.vercel.app/guides/service-provider-sso/),
+[SSO guide](https://samlrs.pages.dev/guides/service-provider-sso/),
 replace `saml_rs::` with `opensaml::`.
 
 ```rust
@@ -16,7 +16,7 @@ use opensaml::{IdentityProvider, SamlError, ServiceProvider};
 ```
 
 Replace the deprecated `OpenSamlError` alias with `SamlError`.
-If you disable default features, select a [crypto provider](https://samlrs.vercel.app/guides/crypto-provider/)
+If you disable default features, select a [crypto provider](https://samlrs.pages.dev/guides/crypto-provider/)
 for signing, verification, and encryption.
 
 [Migration guides](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/README.md) ·

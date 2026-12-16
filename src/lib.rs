@@ -3,7 +3,7 @@
 //! Start with [`ServiceProvider::builder`] or [`IdentityProvider::builder`].
 //! Use [`SpConfig`] or [`IdpConfig`] to customize the [SP](SpValidationPolicy::default) or
 //! [IdP](IdpValidationPolicy::default) validation defaults. See the
-//! [integration guides](https://samlrs.vercel.app) for complete flows.
+//! [integration guides](https://samlrs.pages.dev) for complete flows.
 //! The documented modules and crate-root re-exports form the supported API.
 //!
 //! # SP-initiated SSO
@@ -53,7 +53,7 @@
 //! - Both roles can [change identifiers over HTTP-Redirect](ManageNameId).
 //!   Only the IdP can [do so over SOAP](IdentityProvider::start_name_id_management).
 //!
-//! See [profile coverage](https://samlrs.vercel.app/next/reference/coverage/) for
+//! See [profile coverage](https://samlrs.pages.dev/next/reference/coverage/) for
 //! supported bindings and exclusions. The crate does not claim conformance
 //! to the IdP or SP operational mode.
 //!

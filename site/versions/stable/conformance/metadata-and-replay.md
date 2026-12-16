@@ -8,7 +8,7 @@ caller-chosen `MetadataTrustPolicy`. With `ReplayPolicy::RequireCache` in the
 `SamlValidationContext`, a typed receive operation refuses a repeat of each
 message, assertion, or artifact key that the replay rows below store, and
 neither policy is part of the
-[role validation defaults](https://samlrs.vercel.app/explanation/validation-presets/).
+[role validation defaults](https://samlrs.pages.dev/explanation/validation-presets/).
 
 Normative text is [SAML Metadata 2.0](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf)
 and its [schema](https://docs.oasis-open.org/security/saml/v2.0/saml-schema-metadata-2.0.xsd),
