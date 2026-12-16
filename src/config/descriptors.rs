@@ -472,6 +472,16 @@ impl IdpDescriptor {
         self.raw_metadata().name_id_formats()
     }
 
+    /// The IdP's support URL, as read by [`IdpMetadata::error_url`].
+    ///
+    /// Use only current metadata from a trusted source. Import with
+    /// [`MetadataTrustPolicy::Unverified`] relies on trust established outside
+    /// the crate. Check the destination before displaying a link, including
+    /// after optional [`RefedsErrorCode::expand`](crate::metadata::RefedsErrorCode::expand).
+    pub fn error_url(&self) -> Option<&str> {
+        self.metadata().error_url()
+    }
+
     /// Entity-level organization in the imported metadata.
     ///
     /// # Errors

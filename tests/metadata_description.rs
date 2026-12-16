@@ -145,6 +145,7 @@ fn typed_builders_publish_the_same_descriptions() -> TestResult {
     )?;
     assert_eq!(sp_peer.organization()?, Some(organization()));
     assert_eq!(idp_peer.contacts()?, contacts());
+    assert_eq!(idp_peer.error_url(), Some(ERROR_URL));
     Ok(())
 }
 
@@ -172,6 +173,7 @@ fn unset_descriptions_leave_existing_output_unchanged() -> TestResult {
     assert!(!xml.contains("Organization"));
     assert!(!xml.contains("ContactPerson"));
     assert!(!xml.contains("errorURL"));
+    assert_eq!(IdpMetadata::from_xml(&xml)?.error_url(), None);
     Ok(())
 }
 
@@ -355,4 +357,48 @@ fn malformed_optional_descriptions_do_not_change_import_acceptance() -> TestResu
         MetadataTrustPolicy::Unverified,
     )?;
     Ok(())
+}
+
+#[test]
+fn idp_support_url_comes_from_the_first_selected_role_that_supplies_one() -> TestResult {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
+        xmlns:x="urn:example" entityID="https://idp.example.org">
+        <IDPSSODescriptor protocolSupportEnumeration="urn:other" errorURL="https://other.example.org"/>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" x:errorURL="https://foreign.example.org"/>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL=" "/>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL=" https://idp.example.org/ERRORURL_CODE "/>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://later.example.org"/>
+    </EntityDescriptor>"#;
+    assert_eq!(
+        IdpMetadata::from_xml(xml)?.error_url(),
+        Some("https://idp.example.org/ERRORURL_CODE")
+    );
+    Ok(())
+}
+
+#[test]
+fn refeds_expansion_replaces_only_literal_error_codes() {
+    use saml_rs::metadata::RefedsErrorCode;
+
+    assert_eq!(RefedsErrorCode::OtherError.expand(ERROR_URL), ERROR_URL);
+    for (code, expected) in [
+        (
+            RefedsErrorCode::IdentificationFailure,
+            "IDENTIFICATION_FAILURE",
+        ),
+        (
+            RefedsErrorCode::AuthenticationFailure,
+            "AUTHENTICATION_FAILURE",
+        ),
+        (
+            RefedsErrorCode::AuthorizationFailure,
+            "AUTHORIZATION_FAILURE",
+        ),
+        (RefedsErrorCode::OtherError, "OTHER_ERROR"),
+    ] {
+        assert_eq!(
+            code.expand("https://idp.example.org/ERRORURL_CODE?code=ERRORURL_CODE&rp=ERRORURL_RP&ctx=ERRORURL%5FCODE"),
+            format!("https://idp.example.org/{expected}?code={expected}&rp=ERRORURL_RP&ctx=ERRORURL%5FCODE")
+        );
+    }
 }

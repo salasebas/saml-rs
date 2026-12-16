@@ -63,7 +63,8 @@ descriptor imports and `MetadataAggregate`.
 | `AuthnAuthorityDescriptor`, `AttributeAuthorityDescriptor`, and `PDPDescriptor` | Metadata §2.4.5 to §2.4.7 | Not supported | Not supported |
 | `AffiliationDescriptor` | Metadata §2.5 | Not supported | Not supported |
 | A role that extends `RoleDescriptorType` | Metadata §2.4.1 | Not supported | Not supported |
-| `errorURL` on a role | Metadata §2.4.1 | Supported | Not supported |
+| `errorURL` on an IdP role | Metadata §2.4.1 | Supported | Supported |
+| `errorURL` on an SP role | Metadata §2.4.1 | Supported | Not supported |
 | `ResponseLocation` on a browser `SingleLogoutService` | Metadata §2.2.2, E41 | Supported | Supported |
 | `ResponseLocation` on a `ManageNameIDService` | Metadata §2.2.2, E41 | Not supported | Supported |
 | `index` on an `AssertionConsumerService` and an `ArtifactResolutionService`, and `isDefault="true"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Supported | Supported |
@@ -246,6 +247,8 @@ policy and role selection as the single-entity import.
 | Count the members of a metadata group as its direct `md:EntityDescriptor` children and those of its direct `md:EntitiesDescriptor` groups. `Extensions` content adds none | Mandatory | Metadata §2.3.1, `EntitiesDescriptorType` | Always |
 | Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
+| Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `IdpMetadata::error_url`, `IdpDescriptor::error_url` |
+| Replace all literal `ERRORURL_CODE` occurrences with a defined code. Leave optional placeholders unchanged | Optional | [REFEDS errorURL 1.0 §§2.1–2.3](https://refeds.org/specifications/errorurl-v1) | `RefedsErrorCode::expand` |
 
 ### Metadata consumer: keys
 
@@ -390,6 +393,7 @@ Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/metadata_trust
 | Read `AuthnRequestsSigned` as true when any SAML 2.0 `SPSSODescriptor` sets it. The identity provider then [refuses an unsigned request](web-browser-sso-acceptance.md#identity-provider) | E7 makes the identity provider refuse an unsigned request from a service provider whose metadata sets the flag, and the request does not name a role. | Metadata §2.3.2, §2.4.4, E7 | Always |
 | Read `WantAssertionsSigned` as true when any selected `SPSSODescriptor` sets it | An IdP serving these roles together honors each role's request for signed assertions. | Metadata §2.3.2, §2.4.4 | Always |
 | Read `WantAuthnRequestsSigned` from the first SAML 2.0 `IDPSSODescriptor` that specifies it | When only a later role publishes the flag, it still applies, like a key or an endpoint that only a later role publishes. | Metadata §2.4.3 | Always |
+| Read the first nonblank `errorURL` among selected IdP roles | A later role can supply the support link when an earlier one omits it. Document order breaks ties as for the signing flag. | Metadata §2.4.1 | `IdpMetadata::error_url` |
 
 ### Metadata consumer: keys
 

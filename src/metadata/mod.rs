@@ -25,7 +25,7 @@ pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};
 pub use generate::{
     generate_idp_metadata, generate_sp_metadata, Endpoint, IdpMetadataInput, SpMetadataInput,
 };
-pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata};
+pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, RefedsErrorCode};
 pub use lifetime::MetadataLifetime;
 pub(crate) use read::ParsedMetadata;
 pub(crate) use role::SsoDescriptorRole;
