@@ -56,8 +56,8 @@ fn receive_and_finish_use_only_the_peer_hmac_secret() -> Result<(), Box<dyn std:
             .with_hmac_secret(HmacSecret::try_new(idp_secret)?);
         for sender in LOCAL_SLO_ROLES {
             let started = match sender {
-                LocalSloRole::Sp => sp.start_slo(&idp_peer, subject()?, StartSlo::redirect())?,
-                LocalSloRole::Idp => idp.start_slo(&sp_peer, subject()?, StartSlo::redirect())?,
+                LocalSloRole::Sp => sp.start_slo(&idp_peer, &subject()?, StartSlo::redirect())?,
+                LocalSloRole::Idp => idp.start_slo(&sp_peer, &subject()?, StartSlo::redirect())?,
             };
             for (sp_peer, idp_peer) in [(&sp_wrong, &idp_wrong), (&sp_missing, &idp_missing)] {
                 let input = logout_request_input(&started.outbound, LogoutBinding::Redirect)?;

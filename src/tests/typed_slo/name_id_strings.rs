@@ -12,7 +12,7 @@ fn service_provider_logout_request_needs_a_character_other_than_xml_whitespace(
         .with_sp_provided_id("\u{2003}");
     sp.start_slo(
         &idp_descriptor,
-        subject_for(non_xml_whitespace)?,
+        &subject_for(non_xml_whitespace)?,
         StartSlo::post(),
     )?;
 
@@ -25,7 +25,7 @@ fn service_provider_logout_request_needs_a_character_other_than_xml_whitespace(
     ] {
         let started = sp.start_slo(
             &idp_descriptor,
-            subject_for(refused.clone())?,
+            &subject_for(refused.clone())?,
             StartSlo::post(),
         );
         assert!(
@@ -34,7 +34,7 @@ fn service_provider_logout_request_needs_a_character_other_than_xml_whitespace(
         );
         let started = sp.start_async_slo(
             &idp_descriptor,
-            subject_for(refused.clone())?,
+            &subject_for(refused.clone())?,
             StartSlo::redirect(),
         );
         assert!(

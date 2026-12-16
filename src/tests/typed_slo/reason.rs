@@ -14,10 +14,10 @@ fn typed_slo_writes_reason_in_signed_requests_for_both_roles(
         let options = start_slo_for_binding(binding);
         let from_sp = sp.start_slo(
             &idp_descriptor,
-            subject()?,
+            &subject()?,
             options.clone().reason(USER_REASON),
         )?;
-        let from_idp = idp.start_slo(&sp_descriptor, subject()?, options.reason(REASON))?;
+        let from_idp = idp.start_slo(&sp_descriptor, &subject()?, options.reason(REASON))?;
         for (outbound, expected) in [
             (&from_sp.outbound, USER_REASON),
             (&from_idp.outbound, REASON),
@@ -58,8 +58,8 @@ fn typed_slo_returns_none_when_received_request_omits_reason(
 
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
         let options = start_slo_for_binding(binding);
-        let from_sp = sp.start_slo(&idp_descriptor, subject()?, options.clone())?;
-        let from_idp = idp.start_slo(&sp_descriptor, subject()?, options)?;
+        let from_sp = sp.start_slo(&idp_descriptor, &subject()?, options.clone())?;
+        let from_idp = idp.start_slo(&sp_descriptor, &subject()?, options)?;
 
         let received_by_idp = idp.receive_slo(
             &sp_descriptor,
@@ -182,8 +182,8 @@ fn typed_slo_rejects_invalid_reason_uris() -> Result<(), Box<dyn std::error::Err
     for reason in ["logout/admin", " \t\n", "urn:example:bad%zz"] {
         let options = StartSlo::redirect().reason(reason);
         for result in [
-            sp.start_slo(&idp_descriptor, subject()?, options.clone()),
-            idp.start_slo(&sp_descriptor, subject()?, options),
+            sp.start_slo(&idp_descriptor, &subject()?, options.clone()),
+            idp.start_slo(&sp_descriptor, &subject()?, options),
         ] {
             assert!(matches!(result, Err(SamlError::Invalid(_))), "{result:?}");
         }
@@ -203,7 +203,7 @@ fn typed_slo_omits_reason_by_default_and_collapses_supplied_whitespace(
             Some(REASON),
         ),
     ] {
-        let started = sp.start_slo(&idp_descriptor, subject()?, options)?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, options)?;
         let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
         let document = parse_document(&xml, saml_rs::XmlLimits::default())?;
         assert_eq!(document.root.attr("Reason"), expected);
@@ -227,12 +227,12 @@ fn service_provider_refuses_session_authority_reasons_on_ordinary_and_async_slo(
         .chain([padded.as_str()])
     {
         let options = StartSlo::redirect().reason(reason);
-        let ordinary = sp.start_slo(&idp_descriptor, subject()?, options.clone());
+        let ordinary = sp.start_slo(&idp_descriptor, &subject()?, options.clone());
         assert!(
             matches!(ordinary, Err(SamlError::Invalid(_))),
             "{reason:?} {ordinary:?}"
         );
-        let asynchronous = sp.start_async_slo(&idp_descriptor, subject()?, options);
+        let asynchronous = sp.start_async_slo(&idp_descriptor, &subject()?, options);
         assert!(
             matches!(asynchronous, Err(SamlError::Invalid(_))),
             "{reason:?} {asynchronous:?}"
@@ -247,7 +247,8 @@ fn identity_provider_sends_session_authority_reasons_that_the_service_provider_r
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     for reason in SESSION_AUTHORITY_REASONS {
-        let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post().reason(reason))?;
+        let started =
+            idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post().reason(reason))?;
         let received = sp.receive_slo(
             &idp_descriptor,
             logout_request_input(&started.outbound, LogoutBinding::Post)?,

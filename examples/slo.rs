@@ -77,7 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subject = session
         .logout_subject()
         .ok_or("session has no logout subject")?;
-    let logout = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
+    let logout = sp.start_slo(&idp_descriptor, &subject, StartSlo::post())?;
     println!(
         "SP  -> LogoutRequest id = {}",
         logout.pending.request_id().as_str()

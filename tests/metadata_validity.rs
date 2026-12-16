@@ -386,7 +386,7 @@ fn browser_peer_outbound_operations_check_expiry_at_the_provider_clock_before_fl
     let name_id = NameId::new("alice").with_format(NameIdFormat::EmailAddress);
     let subject =
         LogoutSubject::new(name_id.clone()).with_session_index(SessionIndex::try_new("_session")?);
-    let started = sp.start_slo(&current_idp, subject.clone(), StartSlo::redirect())?;
+    let started = sp.start_slo(&current_idp, &subject, StartSlo::redirect())?;
     let logout = idp.receive_slo(
         &current_sp,
         Inbound::redirect(redirect_query(&started.outbound)?),
@@ -411,13 +411,13 @@ fn browser_peer_outbound_operations_check_expiry_at_the_provider_clock_before_fl
         (
             "SP start_slo",
             sp_at_expiry
-                .start_slo(&current_idp, subject.clone(), StartSlo::soap())
+                .start_slo(&current_idp, &subject, StartSlo::soap())
                 .map(drop),
         ),
         (
             "IdP start_slo",
             idp_at_expiry
-                .start_slo(&current_sp, subject, StartSlo::soap())
+                .start_slo(&current_sp, &subject, StartSlo::soap())
                 .map(drop),
         ),
         (

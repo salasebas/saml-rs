@@ -632,7 +632,7 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
             harness.idp.metadata_xml(),
             MetadataTrustPolicy::Unverified,
         )?,
-        LogoutSubject::new(NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress))
+        &LogoutSubject::new(NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress))
             .with_session_index(SessionIndex::try_new("another-session")?),
         StartSlo::redirect().relay_state(RelayState::try_new(relay_state)?),
     )?;

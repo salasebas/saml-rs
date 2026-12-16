@@ -66,7 +66,7 @@ fn run(
     idp: IdpDescriptor,
     subject: LogoutSubject,
 ) -> Result<(), saml_rs::SamlError> {
-    let started = sp.start_slo(&idp, subject, StartSlo::redirect().require_https())?;
+    let started = sp.start_slo(&idp, &subject, StartSlo::redirect().require_https())?;
     Ok(())
 }
 ```

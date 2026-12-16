@@ -718,7 +718,7 @@ fn run(
     received: Received<LogoutRequest>,
     status: Status,
 ) -> Result<(), saml_rs::SamlError> {
-    let started = sp.start_slo(&idp_descriptor, subject, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject, StartSlo::post())?;
     let response = idp.respond_slo(&sp_descriptor, &received, &status, RespondSlo::post())?;
     Ok(())
 }

@@ -175,7 +175,7 @@ fn logout_request_with(
     let idp_metadata = idp_descriptor(idp.metadata_xml())?;
     let started = signer.start_slo(
         &idp_metadata,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::redirect(),
     )?;
@@ -204,7 +204,7 @@ fn soap_logout_request_with(
     let idp_metadata = idp_descriptor(idp.metadata_xml())?;
     let started = signer.start_slo(
         &idp_metadata,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::soap(),
     )?;

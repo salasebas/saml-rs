@@ -20,7 +20,7 @@ fn typed_logout_round_trips_with_swapped_prefixes() -> Result<(), Box<dyn std::e
             .build()?,
     );
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let request = logout_request_input(&started.outbound, LogoutBinding::Post)?;
     let received = idp.receive_slo(&sp_descriptor, request, validation())?;
     let response = idp.respond_slo(

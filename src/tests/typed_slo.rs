@@ -684,7 +684,7 @@ fn finish_custom_logout_response(
     match receiver_role {
         LocalSloRole::Sp => {
             let started =
-                sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                sp.start_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding))?;
             let xml = logout_response_xml(
                 &response_id,
                 IDP_ENTITY_ID,
@@ -699,7 +699,7 @@ fn finish_custom_logout_response(
         }
         LocalSloRole::Idp => {
             let started =
-                idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                idp.start_slo(&sp_descriptor, &subject()?, start_slo_for_binding(binding))?;
             let xml = logout_response_xml(
                 &response_id,
                 SP_ENTITY_ID,
@@ -792,7 +792,7 @@ fn sp_started_exchange_answered_with(status: &Status) -> Result<SloExchange, Sam
     let relay_state = RelayState::try_new("logout-state")?;
     let started = sp.start_slo(
         &idp_descriptor,
-        subject()?,
+        &subject()?,
         StartSlo::post().relay_state(relay_state),
     )?;
 
@@ -878,7 +878,7 @@ fn typed_slo_logout_request_carries_the_subject_session_index(
     let (sp, idp) = facades()?;
     let (_sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    let with_session = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let with_session = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let with_session_xml = outbound_xml(&with_session.outbound, "SAMLRequest")?;
     assert!(with_session_xml.contains("<samlp:SessionIndex>_session123</samlp:SessionIndex>"));
 
@@ -891,18 +891,18 @@ fn typed_slo_start_and_response_bindings_use_peer_endpoints(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    let redirect = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let redirect = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
     assert!(redirect
         .outbound
         .redirect_url()?
         .starts_with(IDP_SLO_REDIRECT));
     assert_eq!(redirect.pending.request_binding(), LogoutBinding::Redirect);
 
-    let post = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let post = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     assert_eq!(post.outbound.post_form()?.action().as_str(), IDP_SLO_POST);
     assert_eq!(post.pending.request_binding(), LogoutBinding::Post);
 
-    let simple_sign = sp.start_slo(&idp_descriptor, subject()?, StartSlo::simple_sign())?;
+    let simple_sign = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::simple_sign())?;
     let simple_sign_form = simple_sign.outbound.post_form()?;
     assert_eq!(simple_sign_form.action().as_str(), IDP_SLO_SIMPLESIGN);
     assert!(simple_sign_form.value("SigAlg").is_some());
@@ -952,7 +952,7 @@ fn typed_slo_signs_front_channel_responses() -> Result<(), Box<dyn std::error::E
     let sp = ServiceProvider::new(sp_config()?);
     let idp = IdentityProvider::new(idp_config_with_validation(IdpValidationPolicy::default())?);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let request_input = Inbound::post(post_fields(&started.outbound)?);
     let received = idp.receive_slo(&sp_descriptor, request_input, validation())?;
 
@@ -981,7 +981,7 @@ fn typed_slo_signs_front_channel_responses() -> Result<(), Box<dyn std::error::E
 fn typed_slo_redirect_messages_carry_no_xml_signature() -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let from_sp = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let from_sp = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
     let at_idp = idp.receive_slo(
         &sp_descriptor,
         logout_request_input(&from_sp.outbound, LogoutBinding::Redirect)?,
@@ -993,7 +993,7 @@ fn typed_slo_redirect_messages_carry_no_xml_signature() -> Result<(), Box<dyn st
         &Status::success(),
         RespondSlo::redirect(),
     )?;
-    let from_idp = idp.start_slo(&sp_descriptor, subject()?, StartSlo::redirect())?;
+    let from_idp = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::redirect())?;
     let at_sp = sp.receive_slo(
         &idp_descriptor,
         logout_request_input(&from_idp.outbound, LogoutBinding::Redirect)?,
@@ -1053,7 +1053,7 @@ fn typed_slo_rejects_peer_without_requested_logout_binding(
         MetadataTrustPolicy::Unverified,
     )?;
 
-    match sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect()) {
+    match sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect()) {
         Err(SamlError::MissingMetadata(field)) => {
             assert_eq!(field, "SingleLogoutService");
             Ok(())
@@ -1083,7 +1083,7 @@ fn typed_slo_subject_can_come_from_sso_session() -> Result<(), Box<dyn std::erro
 fn typed_facade_starts_slo_redirect() -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
 
     let redirect_url = started.outbound.redirect_url()?;
     assert!(redirect_url.starts_with(IDP_SLO_REDIRECT));
@@ -1143,7 +1143,7 @@ fn typed_facade_finish_slo_rejects_a_signed_response_from_a_foreign_issuer(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let foreign_issuer = "https://foreign.example.com/metadata";
     let xml = logout_response_xml(
         "_foreign_issuer_response",
@@ -1194,7 +1194,7 @@ fn typed_facade_receive_slo_checks_logout_request_replay() -> Result<(), Box<dyn
 {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let request_fields = post_fields(&started.outbound)?;
     let mut cache = RecordingReplayCache::default();
 
@@ -1421,7 +1421,7 @@ fn typed_facades_use_binding_specific_destination_for_both_roles(
             let received = match receiver_role {
                 LocalSloRole::Idp => {
                     let started =
-                        sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                        sp.start_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding))?;
                     idp.receive_slo(
                         &sp_descriptor,
                         logout_request_input(&started.outbound, binding)?,
@@ -1430,7 +1430,7 @@ fn typed_facades_use_binding_specific_destination_for_both_roles(
                 }
                 LocalSloRole::Sp => {
                     let started =
-                        idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
+                        idp.start_slo(&sp_descriptor, &subject()?, start_slo_for_binding(binding))?;
                     sp.receive_slo(
                         &idp_descriptor,
                         logout_request_input(&started.outbound, binding)?,
@@ -1638,7 +1638,7 @@ fn typed_facade_receive_slo_requires_replay_retention_for_logout_request(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let mut cache = RecordingReplayCache::default();
     let validation =
         SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(&mut cache));
@@ -1665,7 +1665,7 @@ fn recommended_slo_does_not_store_replay_without_a_caller_cache(
     assert!(!sp_descriptor.signed_metadata_xml().is_some());
     assert!(!idp_descriptor.signed_metadata_xml().is_some());
 
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let request_fields = post_fields(&started.outbound)?;
     idp.receive_slo(
         &sp_descriptor,
@@ -1807,7 +1807,7 @@ fn typed_facade_rejects_qualified_logout_response_destination(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let xml = logout_response_xml(
         "_qualified_response_destination",
         IDP_ENTITY_ID,
@@ -1962,7 +1962,7 @@ fn typed_facade_runs_idp_initiated_slo() -> Result<(), Box<dyn std::error::Error
     let relay_state = RelayState::try_new("idp-logout")?;
     let started = idp.start_slo(
         &sp_descriptor,
-        subject()?,
+        &subject()?,
         StartSlo::post().relay_state(relay_state),
     )?;
 
@@ -2004,7 +2004,7 @@ fn typed_session_authority_slo_uses_configured_expiration_for_every_binding(
             signed_authn_request_idp_validation(),
         )?);
         let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-        let started = idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
+        let started = idp.start_slo(&sp_descriptor, &subject()?, start_slo_for_binding(binding))?;
         let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
         let document = parse_document(&xml, saml_rs::XmlLimits::default())?;
         let issue_instant = document
@@ -2053,7 +2053,7 @@ fn typed_session_authority_slo_signatures_cover_expiration_for_every_binding(
             signed_authn_request_idp_validation(),
         )?);
         let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-        let started = idp.start_slo(&sp_descriptor, subject()?, start_slo_for_binding(binding))?;
+        let started = idp.start_slo(&sp_descriptor, &subject()?, start_slo_for_binding(binding))?;
         let expected_reason = match binding {
             LogoutBinding::Post | LogoutBinding::Soap => {
                 SignatureVerificationReason::ReferenceDigest
@@ -2138,7 +2138,7 @@ fn one_typed_idp_issuance_lifetime_drives_sso_and_slo_expiration(
         time::Duration::minutes(17)
     );
 
-    let slo = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let slo = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let slo_xml = outbound_xml(&slo.outbound, "SAMLRequest")?;
     let slo_document = parse_document(&slo_xml, saml_rs::XmlLimits::default())?;
     let slo_issue_instant = slo_document
@@ -2168,7 +2168,7 @@ fn typed_session_authority_slo_preserves_configured_subsecond_expiration(
         signed_authn_request_idp_validation(),
     )?);
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     let document = parse_document(&xml, saml_rs::XmlLimits::default())?;
     let issue_instant = document
@@ -2201,7 +2201,7 @@ fn typed_session_authority_slo_defaults_to_five_minutes() -> Result<(), Box<dyn 
 {
     let (sp, idp) = facades()?;
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     let document = parse_document(&xml, saml_rs::XmlLimits::default())?;
     let issue_instant = OffsetDateTime::parse(
@@ -2228,7 +2228,7 @@ fn typed_session_authority_pending_snapshot_round_trips_issuance_window(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let restored = PendingLogoutRequest::from_snapshot(started.pending.snapshot())?;
     assert!(started.pending.not_on_or_after().is_some());
     assert_eq!(restored, started.pending);
@@ -2260,7 +2260,7 @@ fn typed_session_participant_slo_keeps_generated_expiration_unset_for_every_bind
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
-        let started = sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding))?;
         let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
         assert!(!xml.contains("NotOnOrAfter="));
         assert!(started.pending.not_on_or_after().is_none());
@@ -2279,7 +2279,7 @@ fn typed_session_authority_slo_rejects_issuance_expiration_overflow(
     )?);
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
 
-    match idp.start_slo(&sp_descriptor, subject()?, StartSlo::post()) {
+    match idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post()) {
         Err(SamlError::TimeWindowInvalid { field }) => {
             assert_eq!(field, TimeWindowField::IdpIssuanceExpiration);
             Ok(())
@@ -2298,7 +2298,7 @@ fn typed_session_authority_logout_request_round_trips_escaped_subject_values(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    let started = idp.start_slo(&sp_descriptor, subject, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject, StartSlo::post())?;
     let received = sp.receive_slo(
         &idp_descriptor,
         logout_request_input(&started.outbound, LogoutBinding::Post)?,
@@ -2425,7 +2425,7 @@ fn typed_facade_finish_slo_accepts_another_front_channel_response_binding(
             }
             let started = sp.start_slo(
                 &idp_descriptor,
-                subject()?,
+                &subject()?,
                 start_slo_for_binding(request_binding).relay_state(relay_state.clone()),
             )?;
             let received = idp.receive_slo(
@@ -2468,7 +2468,7 @@ fn typed_facade_checks_destination_for_the_binding_the_response_arrived_on(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
     let response = signed_logout_response_input(
         &logout_response_xml(
             "_post_response_for_redirect",
@@ -2503,7 +2503,7 @@ fn typed_facade_rejects_a_response_binding_the_local_metadata_does_not_publish(
     );
     let idp = IdentityProvider::new(idp_config()?);
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
     let response = signed_logout_response_input(
         &logout_response_xml(
             "_post_response_without_post_endpoint",
@@ -2701,7 +2701,7 @@ fn typed_facade_finish_slo_returns_the_any_uri_value_of_a_subordinate_status(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let success = saml_rs::constants::status_code::SUCCESS;
     let partial_logout = saml_rs::constants::status_code::PARTIAL_LOGOUT;
     let xml = logout_response_xml(
@@ -2800,7 +2800,7 @@ fn typed_facade_finish_slo_requires_signature_before_error_status(
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
     for binding in UNSIGNED_BINDINGS {
-        let started = sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding))?;
         let xml = logout_response_xml(
             &format!("_unsigned_refusal_{binding:?}"),
             IDP_ENTITY_ID,
@@ -2866,7 +2866,7 @@ fn typed_facade_accepts_slo_relay_state_the_responder_adds_to_a_request_without_
         ("added", RelayState::try_new("added")?),
         ("", RelayState::try_new("")?),
     ] {
-        let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
         let request_input = Inbound::post(post_fields(&started.outbound)?);
         let received = idp.receive_slo(&sp_descriptor, request_input, validation())?;
         let response = idp.respond_slo(
@@ -2904,7 +2904,7 @@ fn typed_facade_respond_slo_echoes_the_received_relay_state_exactly(
             Some(relay_state) => StartSlo::post().relay_state(relay_state),
             None => StartSlo::post(),
         };
-        let started = sp.start_slo(&idp_descriptor, subject()?, options)?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, options)?;
         let request_input = Inbound::post(post_fields(&started.outbound)?);
         let received = idp.receive_slo(&sp_descriptor, request_input, validation())?;
         let response = idp.respond_slo(
@@ -2925,7 +2925,7 @@ fn typed_facade_slo_accepts_and_echoes_received_relay_state_up_to_the_receive_li
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let long = "s".repeat(200);
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let mut request_fields = post_fields(&started.outbound)?;
     request_fields.push(FormField::new("RelayState", long.as_str()));
 
@@ -2965,7 +2965,7 @@ fn typed_facade_slo_rejects_received_relay_state_above_the_receive_limit(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let too_long = "t".repeat(MAX_RECEIVED_RELAY_STATE_BYTES + 1);
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let mut request_fields = post_fields(&started.outbound)?;
     request_fields.push(FormField::new("RelayState", too_long.as_str()));
     match idp.receive_slo(&sp_descriptor, Inbound::post(request_fields), validation()) {
@@ -3011,7 +3011,7 @@ fn typed_facade_slo_rejects_a_repeated_relay_state_on_redirect(
     let sp = ServiceProvider::new(sp_config()?);
     let idp = IdentityProvider::new(idp_config_with_validation(IdpValidationPolicy::default())?);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::redirect())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::redirect())?;
     let request_url = started.outbound.redirect_url()?;
     let request_query = request_url.split_once('?').ok_or("missing query")?.1;
     let response_url = saml_rs::binding::build_redirect_url(
@@ -3065,7 +3065,7 @@ fn typed_facade_slo_reports_an_unsupported_saml_encoding_before_the_relay_state(
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
     let started = sp.start_slo(
         &idp_descriptor,
-        subject()?,
+        &subject()?,
         StartSlo::redirect().relay_state(RelayState::try_new("logout-state")?),
     )?;
     match sp.finish_slo(
@@ -3091,7 +3091,7 @@ fn typed_session_participant_logout_response_carries_caller_status(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let received = sp.receive_slo(
         &idp_descriptor,
         logout_request_input(&started.outbound, LogoutBinding::Post)?,
@@ -3126,7 +3126,7 @@ fn typed_session_authority_logout_response_carries_caller_status(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let received = idp.receive_slo(
         &sp_descriptor,
         logout_request_input(&started.outbound, LogoutBinding::Post)?,
@@ -3188,7 +3188,7 @@ fn typed_logout_response_targets_a_peer_slo_location_the_url_parser_accepts(
             ),
             MetadataTrustPolicy::Unverified,
         )?;
-        let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+        let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
         let received = sp.receive_slo(
             &idp_descriptor,
             logout_request_input(&started.outbound, LogoutBinding::Post)?,
@@ -3219,7 +3219,7 @@ fn typed_logout_response_carries_caller_defined_subordinate_status(
         r#"urn:example:"quoted"<angled>"#,
         "urn:example:no\u{a0}break",
     ] {
-        let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+        let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
         let received = sp.receive_slo(
             &idp_descriptor,
             logout_request_input(&started.outbound, LogoutBinding::Post)?,
@@ -3300,7 +3300,7 @@ fn typed_receive_slo_returns_principal_and_every_session_index(
             SessionIndex::try_new("_session-three")?,
         ]);
 
-    let from_participant = sp.start_slo(&idp_descriptor, subject.clone(), StartSlo::post())?;
+    let from_participant = sp.start_slo(&idp_descriptor, &subject, StartSlo::post())?;
     let received_by_authority = idp.receive_slo(
         &sp_descriptor,
         logout_request_input(&from_participant.outbound, LogoutBinding::Post)?,
@@ -3317,7 +3317,7 @@ fn typed_receive_slo_returns_principal_and_every_session_index(
         vec!["_session-one", "_session-two", "_session-three"]
     );
 
-    let from_authority = idp.start_slo(&sp_descriptor, subject, StartSlo::post())?;
+    let from_authority = idp.start_slo(&sp_descriptor, &subject, StartSlo::post())?;
     let received_by_participant = sp.receive_slo(
         &idp_descriptor,
         logout_request_input(&from_authority.outbound, LogoutBinding::Post)?,
@@ -3403,7 +3403,7 @@ fn typed_slo_logout_request_keeps_name_id_format_and_qualifiers(
     for binding in LOGOUT_BINDINGS_WITH_SOAP {
         let started = sp.start_slo(
             &idp_descriptor,
-            qualified_subject()?,
+            &qualified_subject()?,
             start_slo_for_binding(binding),
         )?;
         let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
@@ -3413,7 +3413,7 @@ fn typed_slo_logout_request_keeps_name_id_format_and_qualifiers(
         );
     }
 
-    let started = idp.start_slo(&sp_descriptor, qualified_subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &qualified_subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     assert_eq!(
         logout_request_name_id(&xml)?,
@@ -3428,7 +3428,7 @@ fn typed_slo_logout_request_without_subject_format_omits_format(
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     assert_eq!(
         logout_request_name_id(&xml)?,
@@ -3454,7 +3454,7 @@ fn typed_session_authority_logout_request_without_subject_format_sends_configure
     );
     let (sp_descriptor, _) = descriptors(&sp, &idp)?;
 
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     assert_eq!(
         logout_request_name_id(&xml)?,
@@ -3486,12 +3486,12 @@ fn typed_logout_request_does_not_write_a_name_id_format_that_is_not_an_absolute_
         for result in [
             idp.start_slo(
                 &sp_descriptor,
-                custom_format_subject(format)?,
+                &custom_format_subject(format)?,
                 StartSlo::post(),
             ),
             sp.start_slo(
                 &idp_descriptor,
-                custom_format_subject(format)?,
+                &custom_format_subject(format)?,
                 StartSlo::post(),
             ),
         ] {
@@ -3555,7 +3555,7 @@ fn identity_provider_logout_request_writes_only_a_name_id_that_core_8_3_allows(
         entity(PARTNER),
         NameId::new("\u{a0}"),
     ] {
-        idp.start_slo(&sp_descriptor, subject_for(allowed)?, StartSlo::post())?;
+        idp.start_slo(&sp_descriptor, &subject_for(allowed)?, StartSlo::post())?;
     }
 
     let padded_entity = format!(" {} ", NameIdFormat::Entity.as_uri());
@@ -3576,7 +3576,7 @@ fn identity_provider_logout_request_writes_only_a_name_id_that_core_8_3_allows(
     ] {
         let started = idp.start_slo(
             &sp_descriptor,
-            subject_for(refused.clone())?,
+            &subject_for(refused.clone())?,
             StartSlo::post(),
         );
         assert!(
@@ -3589,7 +3589,7 @@ fn identity_provider_logout_request_writes_only_a_name_id_that_core_8_3_allows(
         NameId::new(over_limit).with_format(NameIdFormat::Persistent),
         entity(PARTNER).with_name_qualifier(IDP_ENTITY_ID),
     ] {
-        sp.start_slo(&idp_descriptor, subject_for(received)?, StartSlo::post())?;
+        sp.start_slo(&idp_descriptor, &subject_for(received)?, StartSlo::post())?;
     }
     Ok(())
 }
@@ -3610,12 +3610,12 @@ fn typed_logout_request_keeps_whitespace_in_a_name_id_format(
         for started in [
             idp.start_slo(
                 &sp_descriptor,
-                custom_format_subject(format)?,
+                &custom_format_subject(format)?,
                 StartSlo::post(),
             )?,
             sp.start_slo(
                 &idp_descriptor,
-                custom_format_subject(format)?,
+                &custom_format_subject(format)?,
                 StartSlo::post(),
             )?,
         ] {
@@ -3678,7 +3678,7 @@ fn typed_session_authority_logout_request_without_any_format_omits_format_like_t
         without_format
     );
 
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::post())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::post())?;
     let xml = outbound_xml(&started.outbound, "SAMLRequest")?;
     assert_eq!(logout_request_name_id(&xml)?, without_format);
 
@@ -3727,7 +3727,7 @@ fn soap_slo_round_trips_when_the_service_provider_starts_it(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
 
     let request = started.outbound.soap_request()?;
     assert_eq!(request.endpoint().as_str(), IDP_SLO_SOAP);
@@ -3811,7 +3811,7 @@ fn soap_slo_round_trips_when_the_session_authority_starts_it(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = idp.start_slo(&sp_descriptor, subject()?, StartSlo::soap())?;
+    let started = idp.start_slo(&sp_descriptor, &subject()?, StartSlo::soap())?;
 
     let request = started.outbound.soap_request()?;
     assert_eq!(request.endpoint().as_str(), SP_SLO_SOAP);
@@ -4008,7 +4008,7 @@ fn a_soap_requester_without_a_soap_endpoint_reads_an_addressed_reply(
     let idp = IdentityProvider::new(idp_config()?);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let received = idp.receive_slo(
         &sp_descriptor,
         Inbound::soap(
@@ -4036,7 +4036,7 @@ fn a_soap_requester_without_a_soap_endpoint_reads_an_addressed_reply(
     )?;
     assert_eq!(completed.response().destination(), None);
 
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let xml = logout_response_xml(
         "_addressed_soap_reply",
         IDP_ENTITY_ID,
@@ -4151,7 +4151,7 @@ fn soap_start_slo_always_applies_the_generation_rules() -> Result<(), Box<dyn st
         (without_session_index, StartSlo::soap()),
     ];
     for (subject, options) in cases {
-        match sp.start_slo(&idp_descriptor, subject, options) {
+        match sp.start_slo(&idp_descriptor, &subject, options) {
             Err(SamlError::ProtocolProfile(_)) => {}
             other => return Err(format!("expected ProtocolProfile, got {other:?}").into()),
         }
@@ -4167,7 +4167,7 @@ fn a_post_logout_request_cannot_be_answered_over_soap() -> Result<(), Box<dyn st
         StartSlo::post(),
         StartSlo::post().relay_state(RelayState::try_new("state")?),
     ] {
-        let started = sp.start_slo(&idp_descriptor, subject()?, options)?;
+        let started = sp.start_slo(&idp_descriptor, &subject()?, options)?;
         let received = idp.receive_slo(
             &sp_descriptor,
             Inbound::post(post_fields(&started.outbound)?),
@@ -4231,7 +4231,7 @@ fn soap_logout_accepts_unsigned_messages_only_over_an_attested_mutual_channel(
     )?;
     assert_eq!(received.message().issuer().as_str(), SP_ENTITY_ID);
 
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let response_xml = logout_response_xml(
         "_soap_mutual_tls_response",
         IDP_ENTITY_ID,
@@ -4280,7 +4280,7 @@ fn soap_slo_envelopes_are_read_under_the_configured_xml_limits(
     );
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let deep_header = "<soap:Header><a><b><c><d><e><f><g><h><i><j><k>note</k></j></i></h></g></f></e></d></c></b></a></soap:Header><soap:Body>";
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let request = started.outbound.soap_request()?.envelope();
 
     let refused = idp.receive_slo(

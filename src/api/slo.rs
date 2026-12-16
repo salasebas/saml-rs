@@ -71,20 +71,16 @@ impl ServiceProvider {
     /// #     idp: &IdpDescriptor,
     /// #     subject: LogoutSubject,
     /// # ) -> Result<(), saml_rs::SamlError> {
-    /// let started = sp.start_slo(idp, subject, StartSlo::post())?;
+    /// let started = sp.start_slo(idp, &subject, StartSlo::post())?;
     /// let form = started.outbound.post_form()?;
     /// let snapshot = started.pending.snapshot();
     /// # let _ = (form, snapshot);
     /// # Ok(()) }
     /// ```
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "This public operation takes ownership of the logout subject"
-    )]
     pub fn start_slo(
         &self,
         idp: &IdpDescriptor,
-        subject: LogoutSubject,
+        subject: &LogoutSubject,
         options: StartSlo,
     ) -> Result<Started<LogoutRequest>, SamlError> {
         let now = self.now();
@@ -94,7 +90,7 @@ impl ServiceProvider {
             self.engine().metadata.as_metadata(),
             peer,
             now,
-            &subject,
+            subject,
             options,
             StartSloRole::SessionParticipant {
                 asynchronous: false,
@@ -113,14 +109,10 @@ impl ServiceProvider {
     ///
     /// Applies the request and peer checks of [`Self::start_slo`].
     /// Returns [`SamlError::UnsupportedBinding`] for SOAP.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "This public operation takes the subject and options by value, as start_slo does"
-    )]
     pub fn start_async_slo(
         &self,
         idp: &IdpDescriptor,
-        subject: LogoutSubject,
+        subject: &LogoutSubject,
         options: StartSlo,
     ) -> Result<Outbound<LogoutRequest>, SamlError> {
         match options.binding {
@@ -138,7 +130,7 @@ impl ServiceProvider {
             self.engine().metadata.as_metadata(),
             peer,
             now,
-            &subject,
+            subject,
             &options,
             StartSloRole::SessionParticipant { asynchronous: true },
         )?;
@@ -462,20 +454,16 @@ impl IdentityProvider {
     /// #     sp: &SpDescriptor,
     /// #     subject: LogoutSubject,
     /// # ) -> Result<(), saml_rs::SamlError> {
-    /// let started = idp.start_slo(sp, subject, StartSlo::post())?;
+    /// let started = idp.start_slo(sp, &subject, StartSlo::post())?;
     /// let form = started.outbound.post_form()?;
     /// let snapshot = started.pending.snapshot();
     /// # let _ = (form, snapshot);
     /// # Ok(()) }
     /// ```
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "This public operation takes ownership of the logout subject"
-    )]
     pub fn start_slo(
         &self,
         sp: &SpDescriptor,
-        subject: LogoutSubject,
+        subject: &LogoutSubject,
         options: StartSlo,
     ) -> Result<Started<LogoutRequest>, SamlError> {
         let now = self.now();
@@ -485,7 +473,7 @@ impl IdentityProvider {
             self.engine().metadata.as_metadata(),
             peer,
             now,
-            &subject,
+            subject,
             options,
             StartSloRole::SessionAuthority {
                 issuance_lifetime: self.issuance_lifetime(),

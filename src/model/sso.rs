@@ -349,7 +349,7 @@ impl SsoSession {
     /// let subject = session
     ///     .logout_subject()
     ///     .ok_or_else(|| SamlError::Invalid("missing logout subject".into()))?;
-    /// let started = sp.start_slo(idp, subject, StartSlo::redirect())?;
+    /// let started = sp.start_slo(idp, &subject, StartSlo::redirect())?;
     ///
     /// let redirect_url = started.outbound.redirect_url()?;
     /// # let _ = redirect_url;

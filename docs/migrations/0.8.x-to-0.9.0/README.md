@@ -49,6 +49,7 @@ Check the topics that affect your integration.
 - [Send one principal identifier per logout request](logout-request-identifier.md)
 - [Record the issuer of outstanding logouts](outstanding-logout.md)
 - [Upgrade logout, validation, and replay code](logout-validation-replay.md)
+- [Borrow the logout subject](logout-validation-replay.md#borrow-the-logout-subject)
 - [Answer logout and NameID Management requests on the correct channel](response-bindings.md)
 - [Match typed `SamlError` variants](errors.md)
 - [Handle SSO error responses with missing correlation data or mismatched RelayState](sso-error-correlation.md)

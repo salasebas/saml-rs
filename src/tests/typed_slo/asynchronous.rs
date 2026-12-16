@@ -11,6 +11,7 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let subject = qualified_subject()?;
     for (binding, children) in [
         (
             LogoutBinding::Redirect,
@@ -31,7 +32,7 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             ][..],
         ),
     ] {
-        let ordinary = sp.start_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding))?;
+        let ordinary = sp.start_slo(&idp_descriptor, &subject, start_slo_for_binding(binding))?;
         let ordinary_xml = outbound_xml(&ordinary.outbound, "SAMLRequest")?;
         let ordinary_root = parse_document(&ordinary_xml, Default::default())?.root;
         assert!(ordinary_root.child_named("Extensions").is_none());
@@ -56,12 +57,8 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             validation(),
         )?;
 
-        let subject = subject()?;
-        let outbound = sp.start_async_slo(
-            &idp_descriptor,
-            subject.clone(),
-            start_slo_for_binding(binding),
-        )?;
+        let outbound =
+            sp.start_async_slo(&idp_descriptor, &subject, start_slo_for_binding(binding))?;
         let xml = outbound_xml(&outbound, "SAMLRequest")?;
         let root = parse_qualified_document(&xml, Default::default())?;
         assert_eq!(
@@ -315,7 +312,7 @@ fn async_slo_keeps_soap_on_the_ordinary_path() -> Result<(), Box<dyn std::error:
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let binding = LogoutBinding::Soap;
-    let result = sp.start_async_slo(&idp_descriptor, subject()?, start_slo_for_binding(binding));
+    let result = sp.start_async_slo(&idp_descriptor, &subject()?, start_slo_for_binding(binding));
     assert!(matches!(
         result,
         Err(SamlError::UnsupportedBinding { binding: actual, .. }) if actual == binding.into()

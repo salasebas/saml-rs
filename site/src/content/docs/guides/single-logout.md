@@ -32,7 +32,7 @@ let subject = session
     .ok_or("session has no logout subject")?;
 let logout = sp.start_slo(
     &idp,
-    subject,
+    &subject,
     StartSlo::post(),
 )?;
 store_with_session(logout.pending.snapshot());
@@ -65,7 +65,7 @@ logout and presents its result to the user.
 let subject = session
     .logout_subject()
     .ok_or("session has no logout subject")?;
-let outbound = sp.start_async_slo(&idp, subject, StartSlo::redirect())?;
+let outbound = sp.start_async_slo(&idp, &subject, StartSlo::redirect())?;
 let url = outbound.redirect_url()?;
 # Ok(()) }
 ```
@@ -247,7 +247,7 @@ Both roles verify the sender's signature before accepting a browser logout reque
 #     subject: LogoutSubject,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<(), SamlError> {
-let logout = sp.start_slo(&idp, subject, StartSlo::soap())?;
+let logout = sp.start_slo(&idp, &subject, StartSlo::soap())?;
 let request = logout.outbound.soap_request()?;
 let reply_body = post_soap(request.endpoint().as_str(), request.envelope())?;
 let completed = sp.finish_slo(

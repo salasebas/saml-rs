@@ -121,7 +121,7 @@ fn authenticated_idp_logout_selects_the_sessions_named_by_the_request(
             true,
         ),
     ] {
-        let started = idp.start_slo(&sp_descriptor, request_subject, StartSlo::post())?;
+        let started = idp.start_slo(&sp_descriptor, &request_subject, StartSlo::post())?;
         let received = sp.receive_slo(
             &idp_descriptor,
             Inbound::post(post_fields(&started.outbound)?),

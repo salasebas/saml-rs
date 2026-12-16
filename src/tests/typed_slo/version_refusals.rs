@@ -49,7 +49,7 @@ fn a_browser_refusal_uses_the_receive_channel_and_keeps_relay_state(
     let relay_state = RelayState::try_new("logout-return")?;
     let started = sp.start_slo(
         &idp_descriptor,
-        subject()?,
+        &subject()?,
         StartSlo::post().relay_state(relay_state.clone()),
     )?;
     let xml = logout_request_xml(

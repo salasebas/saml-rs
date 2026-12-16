@@ -290,10 +290,10 @@ fn start(parties: &Parties, initiator: Initiator, options: StartSlo) -> Result<S
     let started = match initiator {
         Initiator::Sp => parties
             .sp
-            .start_slo(&parties.idp_descriptor, subject()?, options)?,
+            .start_slo(&parties.idp_descriptor, &subject()?, options)?,
         Initiator::Idp => parties
             .idp
-            .start_slo(&parties.sp_descriptor, subject()?, options)?,
+            .start_slo(&parties.sp_descriptor, &subject()?, options)?,
     };
     Ok(Sent {
         outbound: started.outbound,
@@ -1195,16 +1195,16 @@ fn encrypted_id_requires_the_peer_encryption_key() -> Result<(), Box<dyn std::er
     for started in [
         parties
             .sp
-            .start_slo(&idp_without_keys, subject()?, options()),
+            .start_slo(&idp_without_keys, &subject()?, options()),
         parties
             .idp
-            .start_slo(&sp_without_keys, subject()?, options()),
+            .start_slo(&sp_without_keys, &subject()?, options()),
         parties
             .sp
-            .start_slo(&idp_with_key_in_another_role, subject()?, options()),
+            .start_slo(&idp_with_key_in_another_role, &subject()?, options()),
         parties
             .idp
-            .start_slo(&sp_with_key_in_another_role, subject()?, options()),
+            .start_slo(&sp_with_key_in_another_role, &subject()?, options()),
     ] {
         match started {
             Err(SamlError::MissingMetadata(what)) => assert_eq!(what, "encryption certificate"),
@@ -1277,7 +1277,7 @@ fn outstanding_logout_from_a_decrypted_name_id_rejects_a_later_assertion(
 
     let started_slo = parties.idp.start_slo(
         &parties.sp_descriptor,
-        LogoutSubject::new(principal()),
+        &LogoutSubject::new(principal()),
         StartSlo::redirect().identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers),
     )?;
     let received = parties.sp.receive_slo(

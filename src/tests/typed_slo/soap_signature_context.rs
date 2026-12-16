@@ -71,7 +71,7 @@ fn soap_logout_response_verifies_with_the_xml_lang_its_envelope_scopes(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let id = "_soap_response_signed_with_xml_lang";
     let xml = logout_response_xml(
         id,
@@ -221,8 +221,8 @@ fn a_soap_logout_response_completes_only_the_request_its_signature_answers(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
     let (_, idp_descriptor) = descriptors(&sp, &idp)?;
-    let answered = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
-    let other = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let answered = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
+    let other = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let id = "_soap_response_with_declarations";
     let envelope = signed_soap_envelope(&logout_response_xml(
         id,

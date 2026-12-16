@@ -88,7 +88,7 @@ fn respond_slo_rejects_a_logout_request_issuer_from_another_party(
     let (sp_descriptor, idp_descriptor) = descriptor_pair(&service_provider, &identity_provider)?;
     let started = service_provider.start_slo(
         &idp_descriptor,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::post(),
     )?;
@@ -130,7 +130,7 @@ fn logout_response_uses_response_location_and_request_uses_location(
     )?;
     let started = service_provider.start_slo(
         &idp_for_requests,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::post(),
     )?;
@@ -154,7 +154,7 @@ fn logout_response_uses_response_location_and_request_uses_location(
     )?;
     let request = service_provider.start_slo(
         &local_idp,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::post(),
     )?;
@@ -237,7 +237,7 @@ fn finish_slo_checks_the_actual_receiving_endpoint() -> Result<(), Box<dyn std::
     let (_, idp_descriptor) = descriptor_pair(&service_provider, &identity_provider)?;
     let started = service_provider.start_slo(
         &idp_descriptor,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::post(),
     )?;
@@ -301,7 +301,7 @@ fn slo_destination_matches_the_actual_published_receiving_endpoint(
         )?;
         let subject = LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?);
-        let started = service_provider.start_slo(&peer, subject, StartSlo::post())?;
+        let started = service_provider.start_slo(&peer, &subject, StartSlo::post())?;
         Ok(Inbound::post(
             started.outbound.post_form()?.fields().to_vec(),
         ))
@@ -387,7 +387,7 @@ fn logout_addresses_the_peer_role_of_a_dual_role_entity() -> Result<(), Box<dyn 
 
     let started = identity_provider.start_slo(
         &sp_peer,
-        LogoutSubject::new(NameId::new("alice@example.com"))
+        &LogoutSubject::new(NameId::new("alice@example.com"))
             .with_session_index(SessionIndex::try_new("_session")?),
         StartSlo::post(),
     )?;
@@ -455,7 +455,7 @@ fn providers_whose_entity_ids_contain_a_space_complete_logout_in_both_directions
             .with_session_index(SessionIndex::try_new("_session")?))
     };
 
-    let sent = service_provider.start_slo(&idp_peer, subject()?, StartSlo::post())?;
+    let sent = service_provider.start_slo(&idp_peer, &subject()?, StartSlo::post())?;
     let received = identity_provider.receive_slo(
         &sp_peer,
         Inbound::post(sent.outbound.post_form()?.fields().to_vec()),
@@ -475,7 +475,7 @@ fn providers_whose_entity_ids_contain_a_space_complete_logout_in_both_directions
     )?;
     assert_eq!(completed.response().issuer().as_str(), IDP_WITH_SPACE);
 
-    let sent = identity_provider.start_slo(&sp_peer, subject()?, StartSlo::post())?;
+    let sent = identity_provider.start_slo(&sp_peer, &subject()?, StartSlo::post())?;
     let received = service_provider.receive_slo(
         &idp_peer,
         Inbound::post(sent.outbound.post_form()?.fields().to_vec()),

@@ -83,7 +83,7 @@ fn schema_policy_covers_both_logout_soap_directions() -> Result<(), Box<dyn std:
     );
     let accepting_idp = IdentityProvider::new(idp_config()?);
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &accepting_idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::soap())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::soap())?;
     let envelope = started.outbound.soap_request()?.envelope();
     let result = rejecting_idp.receive_slo(
         &sp_descriptor,
@@ -149,7 +149,7 @@ fn schema_policy_covers_both_logout_post_directions() -> Result<(), Box<dyn std:
             .build()?,
     );
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_slo(&idp_descriptor, subject()?, StartSlo::post())?;
+    let started = sp.start_slo(&idp_descriptor, &subject()?, StartSlo::post())?;
     let fields = post_fields(&started.outbound)?;
     let result =
         rejecting_idp.receive_slo(&sp_descriptor, Inbound::post(fields.clone()), validation());
