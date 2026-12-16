@@ -41,6 +41,78 @@ keeps its selections until you update them. The import path is `saml_rs`.
 Follow the [Stable service provider guide](https://samlrs.vercel.app/guides/service-provider-sso/)
 for the published API.
 
+## Proposal for a shorter sign-in flow
+
+**Design preview.** These methods are not available yet. For working code,
+see [the current service provider API](#try-the-service-provider-api-on-main).
+
+If you already have a `ServiceProvider` and an `IdpDescriptor`, you can
+keep both. The proposed `sp.sso(&idp)` borrows them for one operation.
+
+### Start sign-in at /login
+
+```rust,ignore
+let started = sp.sso(&idp).redirect()?;
+let url = started.outbound.redirect_url()?;
+let headers = started.outbound.headers();
+```
+
+Save `started.pending` in the browser's server-side session. Redirect the
+browser to `url` with the returned headers.
+
+### Finish sign-in at /acs
+
+On the next request, take `pending` from the session. Pass the posted form
+fields and a mutable reference to the application's shared replay cache.
+
+```rust,ignore
+let session = sp.sso(&idp).finish_post(&pending, posted_form, replay_cache)?;
+
+if let Some(name_id) = session.name_id() {
+    println!("Signed in as {}", name_id.value());
+}
+```
+
+`finish_post` would read the provider's clock when the response arrives
+and require the cache for replay checks. The application would still own
+HTTP, session storage, and the cache.
+
+### Configure a new integration
+
+At startup, set the service provider's entity ID and HTTP-POST assertion
+consumer service (ACS) URL. Pin the certificate that signs the IdP metadata.
+
+```rust,ignore
+use saml_rs::{IdpDescriptor, ServiceProvider};
+
+let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+    .post_acs("https://sp.example.com/acs")
+    .build()?;
+
+let idp = IdpDescriptor::from_signed_metadata(
+    "https://idp.example.com/metadata",
+    idp_metadata_xml,
+    &[idp_metadata_signer],
+)?;
+```
+
+These constructors would use the same input checks, Recommended validation
+preset, and `RequireSignature` policy as the example below.
+
+### Adopt one call at a time
+
+Both APIs would use the same pending request and return the same
+`SsoSession`. For example, keep `start_sso` to request fresh authentication
+and use the shorter call at the ACS.
+
+```rust,ignore
+let options = StartSso::redirect().force_authn(ForceAuthn::Required);
+let started = sp.start_sso(&idp, options)?;
+```
+
+Conversely, you could start with `sp.sso(&idp).redirect()` and keep
+`finish_sso` if you set a custom clock skew.
+
 ## Try the service provider API on main
 
 Install from `main` to use the example below.
