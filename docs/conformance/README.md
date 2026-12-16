@@ -8,6 +8,7 @@ See [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/
 
 | Record | Public entry points and scope |
 | --- | --- |
+| [Request Initiation](request-initiation.md) | `RequestInitiation::from_query`, `RequestInitiation::start_sso` and `SpConfigBuilder::request_initiator` |
 | [SSO generation](web-browser-sso-generation.md) | `ServiceProvider::start_sso`. `IdentityProvider::respond_sso`, `respond_sso_refusal`, and `initiate_sso` |
 | [SSO acceptance](web-browser-sso-acceptance.md) | `IdentityProvider::receive_sso` and `receive_sso_with_resolver`. `ServiceProvider::finish_sso`, `finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and `accept_unsolicited_sso_with_outstanding_logout` with `Inbound::post` or `Inbound::simple_sign`, and `accept_unsolicited_sso_with_resolver` with `Inbound::post` |
 | [HTTP-Artifact response](web-browser-sso-artifact.md) | `IdentityProvider::respond_sso_artifact`, `respond_sso_refusal_artifact`, and `initiate_sso_artifact`. `ServiceProvider::finish_sso`, `finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and `accept_unsolicited_sso_with_outstanding_logout` with `Inbound::artifact` |

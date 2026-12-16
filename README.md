@@ -101,6 +101,12 @@ fn sign_in(
 }
 ```
 
+For [direct sign-in links](docs/conformance/request-initiation.md), publish the
+GET endpoint with `SpConfigBuilder::request_initiator`. Parse the raw query
+with `RequestInitiation::from_query` and call `request.start_sso(&sp, &idp,
+StartSso::redirect())` with a configured IdP. Validate any return location
+before use.
+
 Three choices in this example matter in production:
 
 - **Validation preset.** `SpConfig::builder` starts on Recommended. Add a

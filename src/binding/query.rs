@@ -32,6 +32,13 @@ pub(crate) fn saml_query_params<'a>(
     raw_query: &'a str,
     names: &[&'static str],
 ) -> Result<Vec<SamlQueryParam<'a>>, SamlError> {
+    raw_query_params(raw_query.trim_start_matches('?'), names)
+}
+
+pub(crate) fn raw_query_params<'a>(
+    raw_query: &'a str,
+    names: &[&'static str],
+) -> Result<Vec<SamlQueryParam<'a>>, SamlError> {
     query_segments(raw_query)
         .filter_map(|(name, encoded_value)| {
             parameter_name(name, names).map(|name| {
@@ -50,7 +57,8 @@ pub(crate) fn saml_query_params<'a>(
 pub(crate) fn ensure_endpoint_query_has_no_saml_parameter(
     endpoint_query: &str,
 ) -> Result<(), SamlError> {
-    match query_segments(endpoint_query).find_map(|(name, _)| parameter_name(name, SAML_PARAMETERS))
+    match query_segments(endpoint_query.trim_start_matches('?'))
+        .find_map(|(name, _)| parameter_name(name, SAML_PARAMETERS))
     {
         Some(name) => Err(SamlError::Invalid(format!(
             "Redirect endpoint query already has the SAML parameter {name}"
@@ -61,7 +69,6 @@ pub(crate) fn ensure_endpoint_query_has_no_saml_parameter(
 
 fn query_segments(query: &str) -> impl Iterator<Item = (&str, &str)> {
     query
-        .trim_start_matches('?')
         .split('&')
         .filter(|segment| !segment.is_empty())
         .map(|segment| segment.split_once('=').unwrap_or((segment, "")))

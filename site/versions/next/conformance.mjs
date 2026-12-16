@@ -19,6 +19,11 @@ export const pages = {
 		description:
 			'Attribute name formats on `SsoAssertion::attributes`, persistent and transient `NameId` constructors, and IDs for generated messages and assertions.',
 	},
+	'request-initiation.md': {
+		title: 'Service Provider Request Initiation',
+		description:
+			'Publish a sign-in endpoint and start SSO with the identity provider selected in a GET request.',
+	},
 	'identity-provider-discovery.md': {
 		title: 'Identity Provider Discovery',
 		description:

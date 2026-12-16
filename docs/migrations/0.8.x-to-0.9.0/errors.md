@@ -26,6 +26,15 @@ gone.
 | A pattern that lists every field of a `SamlError` variant, or code that builds a variant such as `SamlError::IssuerMismatch { .. }` | Variants with fields are non-exhaustive | [End field patterns with `..`](#end-field-patterns-with-) |
 | `saml_rs::error::SignatureVerificationReason` and the other reason enums | Also exported at the crate root | [Import the reason enums](#import-the-reason-enums-from-the-crate-root) |
 
+## Handle a sign-in link for another IdP
+
+If you adopt `RequestInitiation::start_sso`, handle the new
+`SamlError::RequestInitiationIdpMismatch` variant. The link selected an IdP
+other than the configured descriptor you supplied. Explain the failure or
+ask for a new selection. Do not silently switch IdPs.
+
+Existing calls to `ServiceProvider::start_sso` need no changes.
+
 ## Handle SP lookup errors at a shared login URL
 
 If you adopt `IdentityProvider::receive_sso_with_resolver`, match the new

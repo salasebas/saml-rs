@@ -40,6 +40,7 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
             .iter()
             .map(SloEndpoint::to_raw)
             .collect(),
+        request_initiator: metadata.request_initiator().cloned(),
         attribute_consuming_services: metadata.attribute_consuming_services().to_vec(),
         assertion_consumer_services: metadata
             .acs_endpoints()

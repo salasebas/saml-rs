@@ -155,6 +155,12 @@ pub struct SpConfigBuilder {
 }
 
 impl SpConfigBuilder {
+    /// Set the GET endpoint to publish for [Request Initiation](crate::RequestInitiation).
+    pub fn request_initiator(mut self, location: crate::EndpointUrl) -> Self {
+        self.metadata.request_initiator = Some(location);
+        self
+    }
+
     /// Append an `AttributeConsumingService` to SP metadata.
     /// Select its index separately with [`crate::StartSso::attribute_consuming_service_index`].
     pub fn attribute_consuming_service(
