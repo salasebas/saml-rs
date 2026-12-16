@@ -206,11 +206,20 @@ The first call stored the `ID` of a signed request in the cache, so a second cal
 
 The identity provider signs each SSO response it generates with `RespondSso::post()` or `RespondSso::artifact(delivery)`. `IdentityProvider::issue_artifact` stores the XML you supply without adding a signature. HTTP-POST-SimpleSign uses a detached signature. If the service provider sets `WantAssertionsSigned` to `true` or `1` in its metadata, the identity provider also signs each assertion before it encrypts the assertion. The response signature covers the ciphertext, as Approved Errata 05 E93 recommends for CBC.
 
-Assertion encryption stays off until you set `XmlEncryptionPolicy::assertions` to `AssertionEncryptionPolicy::EncryptAssertions`.
+To encrypt assertions for every SP, set `XmlEncryptionPolicy::assertions` to `AssertionEncryptionPolicy::EncryptAssertions`.
 
 When `NameIDPolicy` requests `encrypted`, pass the identifier in its actual format. The IdP uses the SP's encryption key to write an `EncryptedID` for that response. If the SP publishes no usable key, send `SsoOutcome::Failure` with an error status.
 
 To encrypt subject identifiers for every SP, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers`.
+
+For one response, choose the requirements from your agreement with the SP.
+Use `RespondSso::post().require_encrypted_id()` for the subject identifier or
+`RespondSso::post().require_encrypted_assertion()` for the whole assertion.
+Chain both methods to put an `EncryptedID` inside an `EncryptedAssertion`.
+The same methods work with SimpleSign and HTTP-Artifact.
+
+These requirements add to the IdP policy and `NameIDPolicy`. If the SP has no
+usable key, issuance fails. Do not retry with weaker requirements.
 
 ## Attributes and name identifiers
 

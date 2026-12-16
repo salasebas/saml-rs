@@ -150,7 +150,9 @@ pub(super) fn attributes() -> Attributes {
     ])
 }
 
-fn response_xml(outbound: &Outbound<SsoResponse>) -> Result<String, Box<dyn std::error::Error>> {
+pub(super) fn response_xml(
+    outbound: &Outbound<SsoResponse>,
+) -> Result<String, Box<dyn std::error::Error>> {
     let encoded = outbound
         .post_form()?
         .fields()

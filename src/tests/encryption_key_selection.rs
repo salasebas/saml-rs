@@ -3,9 +3,10 @@
 
 use super::encrypted_assertion_elements::{
     alice, attributes, credentials, descriptors, each_encrypted_element, exchange_between, idp,
-    signing_credentials, sp, sp_requesting_encrypted_id, sp_validation, sp_with_credentials, xml,
-    CERT, IDP_ENTITY_ID, IDP_SSO_POST, SP_ENTITY_ID, UNKNOWN_CERT,
+    response_xml, signing_credentials, sp, sp_requesting_encrypted_id, sp_validation,
+    sp_with_credentials, xml, CERT, IDP_ENTITY_ID, IDP_SSO_POST, SP_ENTITY_ID, UNKNOWN_CERT,
 };
+use super::post_validation::post_validation;
 use std::time::SystemTime;
 
 use saml_rs::constants::CertUse;
@@ -279,24 +280,42 @@ fn requested_encrypted_id_requires_a_usable_key() -> Result<(), Box<dyn std::err
             Inbound::post(started.outbound.post_form()?.fields().to_vec()),
             SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
         )?;
-        let respond = |provider: &IdentityProvider| {
+        let respond = |provider: &IdentityProvider, options| {
             provider.respond_sso(
                 &descriptor,
                 &received,
                 SsoAssertion::new(alice(), SystemTime::now()),
-                RespondSso::post(),
+                options,
             )
         };
-        assert!(matches!(
-            respond(&default_idp),
-            Err(SamlError::NameIdPolicyRequiresEncryptedId)
-        ));
-        if metadata == keyless.metadata_xml() {
-            assert!(
-                matches!(respond(&always), Err(SamlError::MissingMetadata(field)) if field == "encryption certificate")
-            );
-        } else {
-            assert!(matches!(respond(&always), Err(SamlError::Crypto { .. })));
+        for options in [
+            RespondSso::post(),
+            RespondSso::post().require_encrypted_id(),
+        ] {
+            assert!(matches!(
+                respond(&default_idp, options),
+                Err(SamlError::NameIdPolicyRequiresEncryptedId)
+            ));
+        }
+        let issue = |options| {
+            default_idp.initiate_sso(
+                &descriptor,
+                SsoAssertion::new(alice(), SystemTime::now()),
+                options,
+            )
+        };
+        for result in [
+            respond(&always, RespondSso::post()),
+            issue(RespondSso::post().require_encrypted_id()),
+            issue(RespondSso::post().require_encrypted_assertion()),
+        ] {
+            if metadata == keyless.metadata_xml() {
+                assert!(
+                    matches!(result, Err(SamlError::MissingMetadata(field)) if field == "encryption certificate")
+                );
+            } else {
+                assert!(matches!(result, Err(SamlError::Crypto { .. })));
+            }
         }
     }
     Ok(())
@@ -486,5 +505,64 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
     assert_eq!(response.session?.name_id(), Some(&alice()));
     let rejected = exchange_between(&retired, &cached, &cached_peer, &cached_idp)?;
     assert!(matches!(rejected.session, Err(SamlError::Crypto { .. })));
+    Ok(())
+}
+
+#[test]
+fn response_encryption_is_local_to_each_service_provider() -> Result<(), Box<dyn std::error::Error>>
+{
+    let issuer = idp(XmlEncryptionPolicy::default())?;
+    let first = sp(XmlEncryptionPolicy::default())?;
+    let (first_peer, issuer_peer) = descriptors(&first, &issuer)?;
+    let second_id = EntityId::try_new("https://second.example.org")?;
+    let policy = XmlEncryptionPolicy {
+        assertions: AssertionEncryptionPolicy::EncryptAssertions,
+        ..XmlEncryptionPolicy::default()
+    };
+    let second = saml_rs::ServiceProvider::new(
+        saml_rs::SpConfig::builder(
+            second_id.clone(),
+            saml_rs::AcsEndpoint::simple_sign("https://second.example.org/acs")?,
+        )
+        .credentials(credentials())
+        .validation(sp_validation())
+        .xml(xml(policy))
+        .build()?,
+    );
+    let second_peer = SpDescriptor::from_metadata_xml(
+        second_id,
+        second.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let assertion = || SsoAssertion::new(alice(), SystemTime::now());
+    let response = issuer.initiate_sso(
+        &first_peer,
+        assertion(),
+        RespondSso::post().require_encrypted_id(),
+    )?;
+    let body = response_xml(&response)?;
+    assert!(body.contains("<saml:EncryptedID>"));
+    assert!(!body.contains("EncryptedAssertion"));
+    let session = first.accept_unsolicited_sso(
+        &issuer_peer,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    assert_eq!(session.name_id(), Some(&alice()));
+
+    let response = issuer.initiate_sso(
+        &second_peer,
+        assertion(),
+        RespondSso::simple_sign().require_encrypted_assertion(),
+    )?;
+    let session = second.accept_unsolicited_sso(
+        &issuer_peer,
+        Inbound::simple_sign(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    assert_eq!(session.name_id(), Some(&alice()));
+
+    let plain = issuer.initiate_sso(&first_peer, assertion(), RespondSso::post())?;
+    assert!(response_xml(&plain)?.contains("alice-persistent-id"));
     Ok(())
 }

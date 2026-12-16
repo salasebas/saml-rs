@@ -268,10 +268,15 @@ pub struct MessageDelivery;
 /// [`SsoOutcome`](crate::SsoOutcome) specifies the outcome of the login.
 /// A successful response carries an authentication statement. An IdP that
 /// advertises Single Logout includes the assertion ID as its session index.
+/// [`Self::require_encrypted_id`] and [`Self::require_encrypted_assertion`]
+/// add to the IdP policy and the request’s `NameIDPolicy` for this response.
+/// Error responses carry no assertion and need no encryption key.
 /// `Delivery` is [`MessageDelivery`] when the browser carries the response,
 /// and [`ArtifactDelivery`] when it carries an artifact for a stored one.
 #[derive(Debug, Clone)]
 pub struct RespondSso<Delivery = MessageDelivery> {
+    pub(super) encrypt_identifier: bool,
+    pub(super) encrypt_assertion: bool,
     pub(super) binding: SsoResponseBinding,
     pub(super) delivery: Delivery,
     pub(super) relay_state: Option<RelayState>,
@@ -293,6 +298,8 @@ impl RespondSso {
         Self {
             binding,
             delivery: MessageDelivery,
+            encrypt_identifier: false,
+            encrypt_assertion: false,
             relay_state: None,
             status_message: None,
         }
@@ -316,6 +323,27 @@ impl RespondSso<ArtifactDelivery> {
 }
 
 impl<Delivery> RespondSso<Delivery> {
+    /// Require an `EncryptedID` in the assertion subject for this response.
+    ///
+    /// This also applies inside an encrypted assertion. Without a usable SP
+    /// key, issuance fails with the key error in [`crate::XmlEncryptionPolicy`].
+    #[must_use]
+    pub fn require_encrypted_id(mut self) -> Self {
+        self.encrypt_identifier = true;
+        self
+    }
+
+    /// Require an `EncryptedAssertion` for this response.
+    ///
+    /// This preserves any requirement to encrypt the subject identifier.
+    /// Without a usable SP key, issuance fails with the key error in
+    /// [`crate::XmlEncryptionPolicy`].
+    #[must_use]
+    pub fn require_encrypted_assertion(mut self) -> Self {
+        self.encrypt_assertion = true;
+        self
+    }
+
     /// Set the plain-text `StatusMessage` for a failed login response.
     ///
     /// Choose text suitable for disclosure to the service provider and the
@@ -360,6 +388,8 @@ impl<Delivery> RespondSso<Delivery> {
         RespondSso {
             binding: self.binding,
             delivery,
+            encrypt_identifier: self.encrypt_identifier,
+            encrypt_assertion: self.encrypt_assertion,
             relay_state: self.relay_state,
             status_message: self.status_message,
         }

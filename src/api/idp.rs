@@ -755,6 +755,10 @@ impl IdentityProvider {
         )?;
         let in_response_to = request.map(|request| request.id().as_str());
         let overrides = LoginResponseOverrides {
+            #[cfg(crypto)]
+            encrypt_identifier: options.encrypt_identifier,
+            #[cfg(crypto)]
+            encrypt_assertion: options.encrypt_assertion,
             acs: Some(&acs),
             name_id_format,
             name_id_qualifiers,

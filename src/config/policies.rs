@@ -398,7 +398,7 @@ impl Default for IdpValidationPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AssertionEncryptionPolicy {
-    /// Generate plaintext assertions and allow both forms in received responses.
+    /// Allow plaintext assertions on receipt and issue them unless the response requires encryption.
     #[default]
     PlaintextAssertions,
     /// Encrypt every generated assertion and require every received assertion to be encrypted.
@@ -423,7 +423,7 @@ pub enum AssertionEncryptionPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IdentifierEncryptionPolicy {
-    /// Leave identifiers in plaintext unless an SSO request asks for `encrypted`.
+    /// Leave identifiers in plaintext unless the SSO request or response options require encryption.
     #[default]
     PlaintextIdentifiers,
     /// Encrypt identifiers.
@@ -525,8 +525,9 @@ pub enum CbcDecryptionPolicy {
 /// or that the crypto provider cannot encrypt for, such as an EC key or an
 /// RSA key too small for the key transport. It needs a key only when the
 /// response has an element to encrypt, so attribute encryption alone needs
-/// none for an assertion without attributes. If only the request requires
-/// identifier encryption and no key works, the identity provider returns
+/// none for an assertion without attributes. If the request requires an
+/// encrypted identifier under [`IdentifierEncryptionPolicy::PlaintextIdentifiers`],
+/// the IdP reports a missing or unusable key as
 /// [`SamlError::NameIdPolicyRequiresEncryptedId`](crate::SamlError::NameIdPolicyRequiresEncryptedId).
 /// Otherwise, without a usable key it returns
 /// [`SamlError::MissingMetadata`](crate::SamlError::MissingMetadata) when

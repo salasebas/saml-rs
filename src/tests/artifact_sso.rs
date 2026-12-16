@@ -1284,6 +1284,39 @@ fn encrypted_assertion_parties(
 
 #[cfg(not(feature = "crypto-fips"))]
 #[test]
+fn response_encryption_applies_inside_the_artifact() -> Result<(), Box<dyn std::error::Error>> {
+    let (idp, sp) = artifact_config_builders(
+        AcsEndpoint::post(SP_ACS_POST)?.with_default(),
+        AcsEndpoint::artifact(SP_ACS_ARTIFACT)?,
+    )?;
+    let mut policy = XmlPolicy::default();
+    policy.encryption.assertions = AssertionEncryptionPolicy::EncryptAssertions;
+    policy.encryption.identifiers = saml_rs::IdentifierEncryptionPolicy::EncryptIdentifiers;
+    let parties = build_parties(
+        idp.credentials(signing_credentials()),
+        sp.credentials(signing_credentials().with_decryption_credential(
+            saml_rs::X509Credential::new(CertificatePem::new(CERT), PrivateKeyPem::new(PRIVKEY)),
+        ))
+        .xml(policy),
+    )?;
+    let (pending, request) = requested(&parties, None)?;
+    let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let response = parties.idp.respond_sso_artifact(
+        &parties.sp_metadata,
+        &request,
+        SsoAssertion::new(principal(), SystemTime::now()),
+        RespondSso::artifact(ArtifactDelivery::redirect(0))
+            .require_encrypted_id()
+            .require_encrypted_assertion(),
+        &mut issued,
+    )?;
+    let session = follow_redirect_and_finish(&parties, &pending, &response, &mut issued)?;
+    assert_eq!(session.name_id(), Some(&principal()));
+    Ok(())
+}
+
+#[cfg(not(feature = "crypto-fips"))]
+#[test]
 fn an_encrypted_assertion_delivered_as_an_artifact_establishes_the_session(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = encrypted_assertion_parties(redirect_idp_builder()?)?;
