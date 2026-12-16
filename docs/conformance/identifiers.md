@@ -199,6 +199,7 @@ values remain in `SsoSession::attributes`.
 | Remove leading and trailing XML whitespace before parsing an identifier value | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 | Compare identifier values without regard to ASCII case. The value returned by `as_str` preserves its case | Mandatory | Subject Identifier §3.3.1, §3.4.1 | Always |
 
+The [application duties](#application-duties) say when publication is mandatory.
 An identity provider can [publish scope declarations](metadata-and-replay.md#idp-scope-declarations)
 under §4.1. A service provider can publish
 [`subject-id:req`](metadata-and-replay.md#entity-attributes) and
@@ -419,6 +420,11 @@ The crate has no identifier store or log.
 | Duty | Level | Section |
 | --- | --- | --- |
 | Give the provider an entity identifier that is a URL containing its own domain name. `SpConfig::builder` and `IdpConfig::builder` accept any absolute URI, such as a URN, and check no domain | Recommended | Core §8.3.6 |
+| When the Subject Identifier profile uses SAML metadata, the service provider must publish its identifier requirement in `subject-id:req`, even when the value is `none`. Use `SpConfigBuilder::entity_attributes` with `Attribute::from(SubjectIdRequirement)` | Mandatory | Subject Identifier §3.5.1, [saml2int SDP-SP15](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html) |
+| When the Subject Identifier profile uses SAML metadata, the identity provider must publish every scope it issues identifiers under. Use `IdpConfigBuilder::scopes` for the [scope declarations](metadata-and-replay.md#idp-scope-declarations) | Mandatory | Subject Identifier §3.5.2 |
+| Identity provider: when another profile such as Single Logout needs a `NameID` alongside a subject identifier attribute, issue a transient `NameID` for the same subject | Recommended | Subject Identifier §3.5.3 |
+| Identity provider: in a saml2int deployment, include a transient `NameID` in each login assertion for logout | Mandatory | saml2int SDP-IDP12 |
+| When creating a `NameId`, omit `NameQualifier` and `SPNameQualifier` unless the element or format explicitly defines their use and meaning | Recommended | Core §2.2.2 |
 | Identity provider: assign a persistent value to one principal only, and never to another | Mandatory | Core §8.3.7, E78 |
 | Identity provider: store a value from `NameId::generate_persistent` and reuse it through `NameId::persistent`, or derive the value with a keyed function from a principal identifier that is never reassigned and from the service provider or affiliation | Optional | E86 |
 | Identity provider and service provider: keep a persistent value out of clear text shared with providers other than those that established it, and out of log files without appropriate controls | Mandatory | Core §8.3.7 |
@@ -432,6 +438,11 @@ The crate has no identifier store or log.
 | Service provider: treat a transient value as opaque and temporary | Recommended | Core §8.3.8 |
 | Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::get_by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
 | Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::scoped_attribute_violations` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |
+
+[Metadata and replay](metadata-and-replay.md#entity-attributes) describes
+where the generator writes `subject-id:req` and how that differs from
+saml2int SDP-SP39. Its [application duties](metadata-and-replay.md#application-duties)
+cover saml2int scope declarations and the response to `subject-id:req`.
 
 The [name identifier management duties](name-id-management.md#after-the-exchange)
 cover the `SPProvidedID` after a `NewID`.
