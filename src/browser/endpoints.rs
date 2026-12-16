@@ -272,7 +272,7 @@ impl SloEndpoint {
     }
 
     /// Set a separate `ResponseLocation` for browser logout responses.
-    /// Without it, the peer sends responses to [`Self::location`].
+    /// By default, metadata advertises [`Self::location`] for both requests and responses.
     ///
     /// # Errors
     ///

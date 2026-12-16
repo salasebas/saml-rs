@@ -25,8 +25,9 @@ pub struct Endpoint {
     pub binding: Binding,
     /// Endpoint `Location`, an absolute URI reference.
     pub location: String,
-    /// Optional `ResponseLocation` for a browser `SingleLogoutService`.
-    /// Other services ignore this field. SOAP logout rejects it.
+    /// Optional `ResponseLocation` for `SingleLogoutService`. It must be an
+    /// absolute URI reference. Only HTTP-Redirect, HTTP-POST and
+    /// HTTP-POST-SimpleSign accept it. Other services ignore this field.
     pub response_location: Option<String>,
     /// ACS index for `AssertionConsumerService`; ignored for other endpoint kinds.
     ///
@@ -363,9 +364,8 @@ fn bool_str(value: bool) -> &'static str {
 ///
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `AssertionConsumerService` endpoint.
-/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` sets
-/// `ResponseLocation` to a non-absolute URI reference or sets it on a
-/// binding other than HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign.
+/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
+/// URI or binding requirements of [`Endpoint::response_location`].
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, when two
@@ -432,9 +432,8 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 ///
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `SingleSignOnService` endpoint.
-/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` sets
-/// `ResponseLocation` to a non-absolute URI reference or sets it on a
-/// binding other than HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign.
+/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
+/// URI or binding requirements of [`Endpoint::response_location`].
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, or when two
