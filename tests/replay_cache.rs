@@ -156,6 +156,40 @@ fn shared_mutex_accepts_a_key_only_once_across_threads() -> TestResult {
 }
 
 #[test]
+fn shared_mutex_accepts_an_sso_batch_only_once_across_threads() -> TestResult {
+    const WORKERS: usize = 8;
+    let cache = Arc::new(Mutex::new(InMemoryReplayCache::with_clock(|| at(0))));
+    let barrier = Arc::new(Barrier::new(WORKERS));
+    let response = (
+        ReplayKey::SsoResponse(MessageId::try_new("_response")?),
+        at(10),
+    );
+    let assertions = vec![(key("_first")?, at(20)), (key("_second")?, at(30))];
+    let mut workers = Vec::new();
+    for _ in 0..WORKERS {
+        let mut cache = Arc::clone(&cache);
+        let barrier = Arc::clone(&barrier);
+        let response = response.clone();
+        let assertions = assertions.clone();
+        workers.push(thread::spawn(move || {
+            barrier.wait();
+            cache.check_and_store_sso(response, assertions)
+        }));
+    }
+
+    let mut accepted = 0;
+    for worker in workers {
+        match worker.join().map_err(|_| "worker panicked")? {
+            Ok(()) => accepted += 1,
+            Err(SamlError::ReplayDetected { key }) if key == response.0 => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    assert_eq!(accepted, 1);
+    Ok(())
+}
+
+#[test]
 fn a_poisoned_mutex_refuses_cache_access() -> TestResult {
     let cache = Arc::new(Mutex::new(InMemoryReplayCache::new()));
     let worker_cache = Arc::clone(&cache);

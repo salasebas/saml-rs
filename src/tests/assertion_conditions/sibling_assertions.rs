@@ -1,6 +1,9 @@
 use super::*;
 
-fn expire_last_bearer_confirmation(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn with_last_bearer_deadline(
+    xml: &str,
+    deadline: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
     let assertion = xml.rfind("<saml:Assertion").ok_or("missing assertion")?;
     let data = xml[assertion..]
         .find("<saml:SubjectConfirmationData NotOnOrAfter=\"")
@@ -8,19 +11,65 @@ fn expire_last_bearer_confirmation(xml: &str) -> Result<String, Box<dyn std::err
         + assertion
         + "<saml:SubjectConfirmationData NotOnOrAfter=\"".len();
     let end = xml[data..].find('"').ok_or("unterminated NotOnOrAfter")? + data;
-    let mut expired = xml.to_string();
-    expired.replace_range(data..end, "2000-01-01T00:00:00Z");
-    Ok(expired)
+    let mut updated = xml.to_string();
+    updated.replace_range(data..end, deadline);
+    Ok(updated)
+}
+
+#[test]
+fn a_live_sibling_assertion_keeps_its_later_replay_deadline(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::entity::format_saml_utc_date_time;
+    use saml_rs::ClockSkew;
+    use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+    let exchange = exchange_for(SpValidationPolicy::default(), false)?;
+    let xml = response_xml(&exchange.response_fields)?;
+    let (_, issued) = xml
+        .split_once(" IssueInstant=\"")
+        .ok_or("missing IssueInstant")?;
+    let (issued, _) = issued.split_once('"').ok_or("unterminated IssueInstant")?;
+    let now = OffsetDateTime::parse(issued, &Rfc3339)?.replace_nanosecond(0)?
+        + time::Duration::seconds(1);
+    let selected = now + time::Duration::minutes(1);
+    let sibling = now + time::Duration::minutes(2);
+    let xml = with_last_bearer_deadline(&xml, &format_saml_utc_date_time(selected))?;
+    let xml = duplicate_assertion(&xml, "_second_assertion")?;
+    let xml = resigned(&with_last_bearer_deadline(
+        &xml,
+        &format_saml_utc_date_time(sibling),
+    )?)?;
+    let mut cache = RecordingReplayCache::default();
+    let session = accept_with(
+        &exchange,
+        &xml,
+        SamlValidationContext::new(now.into(), ReplayPolicy::RequireCache(&mut cache))
+            .with_clock_skew(ClockSkew::strict()),
+    )?;
+
+    let selected_key = ReplayKey::Assertion(session.assertion_id().clone()).cache_key();
+    assert_eq!(
+        cache.seen.get(&selected_key),
+        Some(&SystemTime::from(selected))
+    );
+    assert_eq!(
+        cache.seen.get("assertion_id:_second_assertion"),
+        Some(&SystemTime::from(sibling))
+    );
+    Ok(())
 }
 
 #[test]
 fn an_expired_sibling_assertion_is_discarded_and_kept_until_the_session_replay_deadline(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = exchange_for(SpValidationPolicy::default(), false)?;
-    let xml = resigned(&expire_last_bearer_confirmation(&duplicate_assertion(
-        &response_xml(&exchange.response_fields)?,
-        "_second_assertion",
-    )?)?)?;
+    let xml = resigned(&with_last_bearer_deadline(
+        &duplicate_assertion(
+            &response_xml(&exchange.response_fields)?,
+            "_second_assertion",
+        )?,
+        "2000-01-01T00:00:00Z",
+    )?)?;
     let mut cache = RecordingReplayCache::default();
 
     let session = accept_with(
