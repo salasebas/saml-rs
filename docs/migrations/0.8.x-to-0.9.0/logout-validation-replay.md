@@ -145,16 +145,27 @@ The borrow ends when the call returns. You can still send the message
 and save any pending state after you drop the subject.
 
 ```rust
-# use saml_rs::{IdentityProvider, IdpDescriptor, LogoutSubject, NameId, SamlError,
-#     ServiceProvider, SpDescriptor, StartSlo};
-# fn start(sp: &ServiceProvider, idp: &IdentityProvider, idp_peer: &IdpDescriptor,
-#     sp_peer: &SpDescriptor, subject: LogoutSubject, name_id: NameId) -> Result<(), SamlError> {
-let started = sp.start_slo(idp_peer, &subject, StartSlo::redirect())?;
-drop(subject);
-let snapshot = started.pending.snapshot();
-let request = idp.start_slo(sp_peer, &LogoutSubject::new(name_id), StartSlo::post())?;
-let form = request.outbound.post_form()?;
-# Ok(()) }
+use saml_rs::{
+	IdentityProvider, IdpDescriptor, LogoutSubject, NameId, SamlError,
+	ServiceProvider, SpDescriptor, StartSlo,
+};
+
+fn start_at_sp(
+	sp: &ServiceProvider, idp: &IdpDescriptor, subject: LogoutSubject,
+) -> Result<(), SamlError> {
+	let started = sp.start_slo(idp, &subject, StartSlo::redirect())?;
+	drop(subject);
+	let snapshot = started.pending.snapshot();
+	Ok(())
+}
+
+fn start_at_idp(
+	idp: &IdentityProvider, sp: &SpDescriptor, name_id: NameId,
+) -> Result<(), SamlError> {
+	let request = idp.start_slo(sp, &LogoutSubject::new(name_id), StartSlo::post())?;
+	let form = request.outbound.post_form()?;
+	Ok(())
+}
 ```
 
 If you store a method as a function pointer, change its subject parameter
@@ -174,8 +185,11 @@ let start_async: fn(&ServiceProvider, &IdpDescriptor, LogoutSubject, StartSlo)
 After the change, all three take a shared reference.
 
 ```rust
-# use saml_rs::{IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Outbound,
-#     SamlError, ServiceProvider, SpDescriptor, Started, StartSlo};
+use saml_rs::{
+	IdentityProvider, IdpDescriptor, LogoutRequest, LogoutSubject, Outbound,
+	SamlError, ServiceProvider, SpDescriptor, Started, StartSlo,
+};
+
 let start: fn(&ServiceProvider, &IdpDescriptor, &LogoutSubject, StartSlo)
     -> Result<Started<LogoutRequest>, SamlError> = ServiceProvider::start_slo;
 let start_idp: fn(&IdentityProvider, &SpDescriptor, &LogoutSubject, StartSlo)

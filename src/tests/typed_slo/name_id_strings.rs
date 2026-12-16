@@ -23,23 +23,16 @@ fn service_provider_logout_request_needs_a_character_other_than_xml_whitespace(
         NameId::new("alice").with_sp_name_qualifier(" "),
         NameId::new("alice").with_sp_provided_id("\t"),
     ] {
-        let started = sp.start_slo(
-            &idp_descriptor,
-            &subject_for(refused.clone())?,
-            StartSlo::post(),
-        );
+        let subject = subject_for(refused)?;
+        let started = sp.start_slo(&idp_descriptor, &subject, StartSlo::post());
         assert!(
             matches!(started, Err(SamlError::Invalid(_))),
-            "{refused:?}: {started:?}"
+            "{subject:?}: {started:?}"
         );
-        let started = sp.start_async_slo(
-            &idp_descriptor,
-            &subject_for(refused.clone())?,
-            StartSlo::redirect(),
-        );
+        let started = sp.start_async_slo(&idp_descriptor, &subject, StartSlo::redirect());
         assert!(
             matches!(started, Err(SamlError::Invalid(_))),
-            "asynchronous {refused:?}: {started:?}"
+            "asynchronous {subject:?}: {started:?}"
         );
     }
     Ok(())
