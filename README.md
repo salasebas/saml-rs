@@ -130,44 +130,13 @@ as a lookup key.
 To run both sides of a login from a checkout, follow the
 [Next checkout tutorial](https://samlrs.vercel.app/next/tutorial/run-the-sso-example/).
 
-## Compare peer metadata before a rotation
-
-From a checkout, run the [comparison example](examples/compare_metadata.rs)
-once per revision. Choose `idp` or `sp`, supply the expected entity ID, and
-pin a metadata signer certificate you obtained independently. The example
-reads XML from standard input. Compare the reports only if both imports succeed.
-
-```sh
-cargo build --locked --example compare_metadata
-compare=target/debug/examples/compare_metadata
-"$compare" idp https://idp.example.org --verify signer.pem < old.xml > old.txt &&
-"$compare" idp https://idp.example.org --verify signer.pem < new.xml > new.txt &&
-diff -u old.txt new.txt
-```
-
-For an unsigned test fixture, explicitly skip signature verification.
-Anyone who can change the XML can change the reported endpoints and keys.
-
-```sh
-cargo run --example compare_metadata -- sp https://sp.example.test/saml2 --unverified \
-  < tests/fixtures/interop/simplesamlphp-2.5.2/sp-metadata.xml
-```
-
-The report shows the selected SSO or default ACS and logout locations per
-binding. SOAP logout responses travel on the request exchange. The example
-prints root and effective `validUntil` without enforcing freshness. It reads
-the same XML again with the role-specific parser to fingerprint declared
-certificates by use. These include chain issuers. Moving an issuer
-into a separate `X509Data` can add a verification key without changing the
-reported fingerprints.
-
 ## What main covers
 
 | Area | Typed `ServiceProvider` and `IdentityProvider` API |
 | --- | --- |
 | Web SSO | The SP sends `AuthnRequest` over HTTP-POST, HTTP-Redirect, or HTTP-POST-SimpleSign. The IdP sends `Response` over HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact |
 | Single Logout | HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, and SOAP |
-| Metadata | Parse peer metadata, generate SP and IdP metadata, verify signed metadata |
+| Metadata | Parse peer metadata, generate SP and IdP metadata, verify signed metadata, [compare imports](examples/compare_metadata.rs) |
 | Artifact resolution | SOAP `ArtifactResolve` and `ArtifactResponse` |
 | Name identifier management | HTTP-Redirect for both roles, SOAP for the identity provider |
 | Identity Provider Discovery | The `_saml_idp` cookie |

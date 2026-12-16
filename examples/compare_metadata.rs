@@ -1,4 +1,31 @@
-//! Read one peer's metadata from stdin. Compare successful reports with `diff -u`.
+//! Compare peer metadata before a rotation.
+//!
+//! Choose `idp` or `sp`, the expected entity ID and a signer certificate
+//! obtained independently. Read each revision from stdin and compare the
+//! reports only if both imports succeed.
+//!
+//! ```sh
+//! cargo build --locked --example compare_metadata
+//! compare=target/debug/examples/compare_metadata
+//! "$compare" idp https://idp.example.org --verify signer.pem < old.xml > old.txt &&
+//! "$compare" idp https://idp.example.org --verify signer.pem < new.xml > new.txt &&
+//! diff -u old.txt new.txt
+//! ```
+//!
+//! For an unsigned fixture, skip signature verification explicitly.
+//! Anyone who can change the XML can change the reported endpoints and keys.
+//!
+//! ```sh
+//! cargo run --example compare_metadata -- sp https://sp.example.test/saml2 --unverified \
+//!   < tests/fixtures/interop/simplesamlphp-2.5.2/sp-metadata.xml
+//! ```
+//!
+//! The report shows selected locations per binding. SOAP logout responses
+//! travel on the request exchange. Import reports `validUntil` without
+//! enforcing freshness. The role-specific parser reads the same XML again
+//! to fingerprint declared certificates by use, including chain issuers.
+//! Moving an issuer into a separate `X509Data` can add a verification key
+//! without changing the reported fingerprints.
 
 use std::error::Error;
 use std::io::{self, Read};
