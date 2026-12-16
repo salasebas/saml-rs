@@ -16,8 +16,7 @@ fn year_modulo(year: &[u8], modulus: u16) -> Option<u16> {
 fn signed_year_modulo(year: &[u8], negative: bool, modulus: u16) -> Option<u16> {
     let magnitude = year_modulo(year, modulus)?;
     if negative {
-        // XML Schema 1.0 has no year zero: -0001 is 1 BCE, whose
-        // astronomical year is 0. In general, -N maps to 1 - N.
+        // XML Schema 1.0 skips year zero, so -0001 is astronomical year 0.
         Some((modulus + 1 - magnitude) % modulus)
     } else {
         Some(magnitude)

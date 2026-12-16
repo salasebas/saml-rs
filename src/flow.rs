@@ -491,16 +491,12 @@ fn validate_destination(
     let Some(expected) = expected_recipient else {
         return Ok(());
     };
-    // SAML Bindings 2.0 §§3.4.5.2 and 3.5.5.2, and SimpleSign §2.4,
-    // require Destination on a signed message received through these bindings.
     if authentication == MessageAuthentication::Authenticated
         && signed_destination == SignedMessageDestination::Required
         && destination.is_none()
     {
         return Err(SamlError::destination_mismatch(expected, None));
     }
-    // SAML Core 2.0 §§3.2.1 and 3.2.2 require the actual recipient to discard
-    // any protocol message whose present Destination does not match itself.
     if destination.is_some_and(|destination| collapse_whitespace(destination) != expected) {
         return Err(SamlError::destination_mismatch(expected, destination));
     }

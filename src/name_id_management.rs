@@ -36,6 +36,8 @@ use xml::{render_request, render_response, RequestXml, Requester, ResponseXml};
 /// The change a `ManageNameIDRequest` makes to an established identifier.
 ///
 /// The identifier's format and qualifiers stay as established.
+/// The application maintains identifier and session state. See the duties after
+/// each exchange in `docs/conformance/name-id-management.md#after-the-exchange`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
@@ -347,8 +349,7 @@ impl StartedNameIdManagement {
     /// did not attest mutual authentication and integrity, the response must
     /// carry that signature.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///

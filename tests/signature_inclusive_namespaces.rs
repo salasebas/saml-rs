@@ -94,8 +94,6 @@ fn rebound(
     Ok(xml.replace(declaration, rebound))
 }
 
-/// Each way to change the `PrefixList` that the signer wrote: name another
-/// prefix, or drop the `InclusiveNamespaces` element.
 fn changed_prefix_lists(
     xml: &str,
     prefix_list: &str,

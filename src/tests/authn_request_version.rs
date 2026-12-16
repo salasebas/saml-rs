@@ -1,6 +1,3 @@
-//! The identity provider's answer to an `AuthnRequest` whose `Version` is not
-//! `2.0`.
-//!
 //! Core §4.1.3.1 has the responder reject a request of a major version it does
 //! not support, and lets it reject a higher minor version. Core §4.1.3.2 makes
 //! the error status `VersionMismatch`, bars a response version above the

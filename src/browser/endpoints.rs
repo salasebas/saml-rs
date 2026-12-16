@@ -25,8 +25,7 @@ impl SsoEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn redirect(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoRequestBinding::Redirect,
@@ -38,8 +37,7 @@ impl SsoEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn post(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoRequestBinding::Post,
@@ -51,8 +49,7 @@ impl SsoEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn simple_sign(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoRequestBinding::SimpleSign,
@@ -118,8 +115,7 @@ impl AcsEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn post(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoResponseBinding::Post,
@@ -131,8 +127,7 @@ impl AcsEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn simple_sign(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoResponseBinding::SimpleSign,
@@ -147,8 +142,7 @@ impl AcsEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn artifact(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             SsoResponseBinding::Artifact,
@@ -232,8 +226,7 @@ impl SloEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn redirect(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             LogoutBinding::Redirect,
@@ -245,8 +238,7 @@ impl SloEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn post(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(LogoutBinding::Post, EndpointUrl::try_new(url)?))
     }
@@ -255,8 +247,7 @@ impl SloEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn simple_sign(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(
             LogoutBinding::SimpleSign,
@@ -268,8 +259,7 @@ impl SloEndpoint {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError`] if `url` fails [`EndpointUrl::try_new`]
-    /// validation.
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
     pub fn soap(url: impl Into<String>) -> Result<Self, SamlError> {
         Ok(Self::new(LogoutBinding::Soap, EndpointUrl::try_new(url)?))
     }

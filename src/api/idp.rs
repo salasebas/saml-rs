@@ -38,6 +38,43 @@ pub(super) enum SsoResponseTo<'a> {
 /// It answers and initiates Web Browser SSO, single logout, artifact
 /// resolution, and name identifier management with the service providers it
 /// is given as [`SpDescriptor`]s.
+///
+/// # Examples
+///
+/// ```no_run
+/// use saml_rs::{
+///     FormField, IdentityProvider, Inbound, NameId, NameIdFormat, ReplayPolicy, RespondSso,
+///     SamlValidationContext, SpDescriptor, SsoAssertion,
+/// };
+/// use std::time::SystemTime;
+///
+/// # fn respond(
+/// #     idp: &IdentityProvider,
+/// #     sp: &SpDescriptor,
+/// #     request_fields: Vec<FormField>,
+/// # ) -> Result<(), saml_rs::SamlError> {
+/// let validation = SamlValidationContext::new(
+///     SystemTime::now(),
+///     ReplayPolicy::NoCache,
+/// );
+/// let request = idp.receive_sso(
+///     sp,
+///     Inbound::post(request_fields),
+///     validation,
+/// )?;
+/// let response = idp.respond_sso(
+///     sp,
+///     &request,
+///     SsoAssertion::new(
+///         NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
+///         SystemTime::now(),
+///     ),
+///     RespondSso::post(),
+/// )?;
+/// let form = response.post_form()?;
+/// # let _ = form;
+/// # Ok(()) }
+/// ```
 #[derive(Debug)]
 pub struct IdentityProvider {
     config: IdpConfig,

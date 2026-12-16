@@ -1,7 +1,3 @@
-//! Attribute name formats, name identifier formats, entity identifiers, and
-//! persistent and transient name identifiers, through the typed identity-provider and
-//! service-provider flows.
-//!
 //! SAML Core §1.3.2, §8.2, §8.3.6, §8.3.7 and §8.3.8, with Conformance Requirements
 //! §3.3 and Approved Errata 05 E78 and E86. The producer rules bind the party
 //! that generates an identifier. A receiver parses a peer's identifier and does

@@ -400,15 +400,8 @@ impl IdpDescriptor {
     /// selected descriptor has no `Binding`, no `Location` or an empty one, no
     /// `index` or one that is not an integer, or an `isDefault` that is not an
     /// `xs:boolean`.
-    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
-    /// certificates of a `ds:X509Data` that gives a signing or encryption key
-    /// do not identify one key, [`SamlError::Crypto`] when one of several
-    /// certificates there does not load, and [`SamlError::LimitExceeded`]
-    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
-    /// when it holds more than 8 certificates, or with
-    /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
-    /// when distinct multi-certificate groups across the selected roles hold
-    /// more than 32 certificates in total.
+    /// With a crypto provider, the selected roles also have the certificate
+    /// limits and errors of [`Metadata::parse`](crate::metadata::Metadata::parse).
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,
@@ -690,15 +683,8 @@ impl SpDescriptor {
     /// `AssertionConsumerService` of a selected descriptor has no `Binding`, no
     /// `Location` or an empty one, no `index` or one that is not an integer, or
     /// an `isDefault` that is not an `xs:boolean`.
-    /// With a crypto provider, also returns [`SamlError::Invalid`] when the
-    /// certificates of a `ds:X509Data` that gives a signing or encryption key
-    /// do not identify one key, [`SamlError::Crypto`] when one of several
-    /// certificates there does not load, and [`SamlError::LimitExceeded`]
-    /// with [`ResourceLimit::X509DataCertificates`](crate::ResourceLimit::X509DataCertificates)
-    /// when it holds more than 8 certificates, or with
-    /// [`ResourceLimit::X509ChainCertificates`](crate::ResourceLimit::X509ChainCertificates)
-    /// when distinct multi-certificate groups across the selected roles hold
-    /// more than 32 certificates in total.
+    /// With a crypto provider, the selected roles also have the certificate
+    /// limits and errors of [`Metadata::parse`](crate::metadata::Metadata::parse).
     pub fn from_metadata_xml(
         expected_entity_id: EntityId,
         xml: &str,

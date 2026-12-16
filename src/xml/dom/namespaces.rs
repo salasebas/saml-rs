@@ -9,13 +9,9 @@ use crate::error::{ResourceLimit, SamlError};
 pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
-/// A namespace name that the reader stores once for each document.
-///
-/// [`Scopes`] interns every namespace name of a document, so two names from
-/// one document are equal exactly when they share one allocation.
+/// Within one document, equal namespace names share one allocation.
 pub(crate) type NamespaceName = Arc<str>;
 
-/// The namespace a name resolves to.
 pub(super) enum Resolved<'n> {
     Bound(NamespaceName),
     Unbound,
@@ -83,7 +79,6 @@ impl Scopes {
         }
     }
 
-    /// Open the scope of the next element.
     pub(super) fn begin(&mut self) -> Result<(), SamlError> {
         if self.depth >= usize::from(u16::MAX) {
             return Err(namespace_error(NamespaceError::TooDeeplyNested(
@@ -95,7 +90,6 @@ impl Scopes {
         Ok(())
     }
 
-    /// Close the scope of the innermost open element.
     pub(super) fn end(&mut self) {
         while self.uses.pop_if(|used| used.depth == self.depth).is_some() {}
         while let Some(declaration) = self

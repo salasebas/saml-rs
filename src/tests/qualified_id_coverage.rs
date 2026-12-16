@@ -1,6 +1,3 @@
-//! A signed element that carries an `ID` in a namespace beside its
-//! unqualified `ID`.
-//!
 //! Namespaces in XML 1.0 §6.2 puts an unprefixed attribute in no namespace,
 //! so `x:ID` is not the SAML `ID`. The XML signature library resolves a
 //! reference by the first attribute whose local name is `ID`, whatever its
@@ -56,8 +53,6 @@ enum IdOrder {
     QualifiedFirst,
 }
 
-/// The `ID` attributes of the signed element: the unqualified `ID` alone, or
-/// beside an `x:ID` in the given order.
 fn id_attributes(signed: SignedElement, order: Option<IdOrder>) -> String {
     let unqualified = format!(r#"ID="{}""#, signed.id());
     let qualified = format!(r#"x:ID="{QUALIFIED_ID}""#);
@@ -89,8 +84,6 @@ fn signature_template(reference: &str) -> String {
     )
 }
 
-/// Sign `signed` with a reference to `reference`, with its `ID` attributes in
-/// `order`.
 fn signed_response(
     signed: SignedElement,
     order: Option<IdOrder>,
@@ -107,8 +100,7 @@ fn signed_response(
     Ok(bergshamra::sign(&DsigContext::new(keys), &xml)?)
 }
 
-/// Swap the order of the two `ID` attributes of the signed element. Canonical
-/// XML sorts attributes, so the signature still verifies.
+/// Canonical XML sorts attributes, so reordering them preserves the signature.
 fn swap_id_order(xml: &str, signed: SignedElement) -> TestResult<String> {
     let [first, second] = [IdOrder::UnqualifiedFirst, IdOrder::QualifiedFirst]
         .map(|order| id_attributes(signed, Some(order)));
@@ -147,10 +139,6 @@ fn accept(xml: &str) -> Result<SsoSession, SamlError> {
     )
 }
 
-/// The protocol profile reads `ID` only in no namespace, and refuses a
-/// `Response` or `Assertion` that writes it in a namespace before the
-/// signature decides what it covers. Each order of the two attributes, and a
-/// reference through either of them, is refused the same way.
 #[test]
 fn an_id_in_a_namespace_does_not_identify_a_signed_response_or_assertion() -> TestResult {
     let mut failures = Vec::new();

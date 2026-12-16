@@ -1,6 +1,3 @@
-//! `EncryptedID` and `NewEncryptedID` in name identifier management, through
-//! the typed identity-provider and service-provider flows.
-//!
 //! SAML Core §3.6.1 and Conformance Requirements §3.4. Errata 05 E12: the
 //! encrypted content of `NewEncryptedID` is a `NewID`. Each provider has its
 //! own encryption key pair, so a request reaches its peer only when it is

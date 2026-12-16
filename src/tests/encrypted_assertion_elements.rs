@@ -1,10 +1,6 @@
-//! `<EncryptedID>` and `<EncryptedAttribute>` through the typed
-//! identity-provider and service-provider flows.
-//!
-//! SAML Core §2.2.4 and §2.7.3.2. A service provider with a
-//! decryption key decrypts each one it receives
-//! (Conformance §3.4). A service provider that selects one rejects the
-//! plaintext form; that is library policy, not an OASIS receiver rule.
+//! An SP with a decryption key decrypts each EncryptedID and EncryptedAttribute
+//! (Conformance §3.4, Core §§2.2.4 and 2.7.3.2). Rejecting plaintext when
+//! encryption is selected is a saml-rs policy.
 //!
 //! FIPS rejects the SHA-1 RSA-OAEP key transport these tests use.
 #![cfg(any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"))]

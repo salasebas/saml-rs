@@ -439,6 +439,26 @@ impl ServiceProvider {
     /// # let _ = name_id;
     /// # Ok(()) }
     /// ```
+    ///
+    /// A pending logout request cannot complete SSO.
+    ///
+    /// ```compile_fail
+    /// use saml_rs::{
+    ///     IdpDescriptor, Inbound, PendingLogoutRequest, SamlValidationContext, ServiceProvider,
+    ///     SsoResponse,
+    /// };
+    ///
+    /// fn wrong(
+    ///     sp: &ServiceProvider,
+    ///     idp: &IdpDescriptor,
+    ///     pending: &PendingLogoutRequest,
+    ///     input: Inbound<SsoResponse>,
+    ///     validation: SamlValidationContext<'_>,
+    /// ) -> Result<(), saml_rs::SamlError> {
+    ///     let _ = sp.finish_sso(idp, pending, input, validation)?;
+    ///     Ok(())
+    /// }
+    /// ```
     pub fn finish_sso(
         &self,
         idp: &IdpDescriptor,
@@ -496,6 +516,32 @@ impl ServiceProvider {
     /// for the incoming binding. When omitted, the expected URL is this service
     /// provider's default assertion consumer for the incoming binding, and the
     /// default HTTP-Artifact consumer for a [`Inbound::artifact`] response.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use saml_rs::{FormField, IdpDescriptor, Inbound, ReplayPolicy, SamlValidationContext, ServiceProvider};
+    /// use std::time::SystemTime;
+    ///
+    /// # fn accept(
+    /// #     sp: &ServiceProvider,
+    /// #     idp: &IdpDescriptor,
+    /// #     form_fields: Vec<FormField>,
+    /// #     replay_cache: &mut dyn saml_rs::ReplayCache,
+    /// # ) -> Result<(), saml_rs::SamlError> {
+    /// let validation = SamlValidationContext::new(
+    ///     SystemTime::now(),
+    ///     ReplayPolicy::RequireCache(replay_cache),
+    /// );
+    /// let session = sp.accept_unsolicited_sso(
+    ///     idp,
+    ///     Inbound::post(form_fields),
+    ///     validation,
+    /// )?;
+    /// let issuer = session.issuer().as_str();
+    /// # let _ = issuer;
+    /// # Ok(()) }
+    /// ```
     ///
     /// # Errors
     ///

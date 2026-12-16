@@ -45,7 +45,6 @@ pub(crate) struct EncryptedElementKind {
     requires_plaintext_value: bool,
 }
 
-/// SAML Core §2.3.4.
 const ENCRYPTED_ASSERTION: EncryptedElementKind = EncryptedElementKind {
     namespace: namespace::ASSERTION,
     parent: "Response",
@@ -55,7 +54,6 @@ const ENCRYPTED_ASSERTION: EncryptedElementKind = EncryptedElementKind {
     requires_plaintext_value: false,
 };
 
-/// SAML Core §2.2.4.
 const ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     namespace: namespace::ASSERTION,
     parent: "Subject",
@@ -65,7 +63,6 @@ const ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     requires_plaintext_value: true,
 };
 
-/// SAML Core §2.7.3.2.
 const ENCRYPTED_ATTRIBUTE: EncryptedElementKind = EncryptedElementKind {
     namespace: namespace::ASSERTION,
     parent: "AttributeStatement",
@@ -75,7 +72,6 @@ const ENCRYPTED_ATTRIBUTE: EncryptedElementKind = EncryptedElementKind {
     requires_plaintext_value: false,
 };
 
-/// SAML Core §3.7.1: the principal of a `<LogoutRequest>`.
 const LOGOUT_REQUEST_ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     namespace: namespace::ASSERTION,
     parent: "LogoutRequest",
@@ -85,7 +81,6 @@ const LOGOUT_REQUEST_ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     requires_plaintext_value: true,
 };
 
-/// SAML Core §3.6.1: the identifier a `<ManageNameIDRequest>` names.
 pub(crate) const MANAGED_NAME_ID: EncryptedElementKind = EncryptedElementKind {
     namespace: namespace::ASSERTION,
     parent: "ManageNameIDRequest",

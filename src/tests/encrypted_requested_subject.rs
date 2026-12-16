@@ -1,5 +1,3 @@
-//! `<EncryptedID>` in the requested `<Subject>` of an `<AuthnRequest>`.
-//!
 //! Conformance §3.4: the identity provider processes the encrypted form where
 //! it processes the requested `<NameID>` (Core §3.4.1). CBC ciphertext is
 //! decrypted only under a verified signature; AES-GCM authenticates itself.

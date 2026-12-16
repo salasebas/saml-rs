@@ -42,8 +42,7 @@ impl ServiceProvider {
     /// this service provider no longer accepts assertions with the
     /// identifier. To end the principal's sessions too, send `LogoutRequest`
     /// first: a `LogoutRequest` must not follow the termination.
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// `name_id` is sent as the identity provider issued it, without the length
     /// and `entity` checks the identity provider applies.
@@ -150,8 +149,7 @@ impl ServiceProvider {
     /// `max_age` plus both clock-skew tolerances so the request expires
     /// before the cache drops its `ID`.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -203,8 +201,7 @@ impl ServiceProvider {
     /// or `Location` when it has none, is `https`, or to the first one when
     /// none is `https`.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -256,8 +253,7 @@ impl ServiceProvider {
     /// not stored. [`ReplayPolicy::NoCache`](crate::ReplayPolicy::NoCache) is
     /// enough when your store hands out each pending request once.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///
@@ -310,8 +306,7 @@ impl IdentityProvider {
     /// the identifier. To end the principal's sessions too, send
     /// `LogoutRequest` first: a `LogoutRequest` must not follow the
     /// termination.
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// The request goes to the service provider's first HTTP-Redirect
     /// `ManageNameIDService` with an `https` `Location`, or to the first one
@@ -392,8 +387,7 @@ impl IdentityProvider {
     /// Set [`SamlValidationContext::with_replay_retention`] longer than
     /// `max_age` plus both clock-skew tolerances.
     ///
-    /// The caller's duties after the exchange, such as which identifier to
-    /// use next, are listed in `docs/conformance/name-id-management.md#after-the-exchange`.
+    /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
     /// # Errors
     ///

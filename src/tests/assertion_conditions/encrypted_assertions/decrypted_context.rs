@@ -47,7 +47,6 @@ fn encrypt_in_wrapper(
     ))
 }
 
-/// Write `declarations` on the start tag of the one `wrapper` in `xml`.
 fn declare_on_wrapper(
     xml: &str,
     wrapper: &str,
@@ -197,7 +196,6 @@ impl EncryptedElement {
     }
 }
 
-/// What the service provider read from `xml`, and the replay keys it stored.
 fn accepted_values(
     exchange: &Exchange,
     xml: &str,
@@ -486,16 +484,9 @@ fn typed_attribute_response(
     Ok(xml)
 }
 
-/// The crate's signer lists the `xs` prefix of `xsi:type="xs:string"` in the
-/// `PrefixList` of its exclusive canonicalization transform, and Exclusive XML
-/// Canonicalization §3 renders a listed prefix that is in scope at the signed
-/// element there, as Canonical XML does. XML Encryption 1.1 §4.5.2 decrypts in
-/// the context of the wrapper. So a wrapper declaration of an unlisted prefix
-/// changes nothing. The signature verifies only while the listed prefix has,
-/// at the decrypted assertion, the binding it had where the assertion was
-/// signed: a wrapper that changes it, or a `Response` that no longer supplies
-/// it, breaks the signature, and a wrapper that supplies it instead of the
-/// `Response` keeps it.
+/// Exclusive C14N §3 includes `xs` because the signer lists it for `xsi:type="xs:string"`.
+/// Decryption inherits the wrapper's bindings (XML Encryption 1.1 §4.5.2).
+/// Only the resulting binding of `xs` matters here, regardless of which ancestor supplies it.
 #[test]
 fn a_decrypted_assertion_signed_with_a_prefix_list_verifies_only_in_the_signed_context(
 ) -> Result<(), Box<dyn std::error::Error>> {

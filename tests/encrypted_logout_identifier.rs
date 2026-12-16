@@ -1,6 +1,3 @@
-//! `<EncryptedID>` in a Single Logout `LogoutRequest`, through the typed
-//! identity-provider and service-provider flows.
-//!
 //! Conformance Requirements §3.4: an operational mode processes and generates
 //! `<EncryptedID>` wherever it processes or generates `<NameID>`, and Core
 //! §3.7.1 allows it in `LogoutRequest`. Generation stays off until
