@@ -240,13 +240,42 @@ impl Attribute {
         }
     }
 
-    pub(crate) fn text_values(&self) -> Result<Vec<&str>, SamlError> {
+    /// Borrow every value as text, in order. An attribute without values
+    /// gives an empty vector. An empty string counts as one value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] with the attribute name and the zero-based
+    /// index of the first null, NameID, or structured value. Use [`Self::values`]
+    /// to inspect the original values.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Attribute, AttributeValue, SamlError};
+    ///
+    /// let roles = Attribute::new("role", ["staff", "", "admin"].map(AttributeValue::new));
+    /// assert_eq!(roles.text_values()?, ["staff", "", "admin"]);
+    /// assert!(Attribute::new("role", []).text_values()?.is_empty());
+    ///
+    /// let mixed = Attribute::new("role", [AttributeValue::new("staff"), AttributeValue::Null]);
+    /// match mixed.text_values() {
+    ///     Err(SamlError::Invalid(message)) => {
+    ///         assert!(message.contains("role") && message.contains("index 1"));
+    ///         assert_eq!(mixed.values()[1], AttributeValue::Null);
+    ///     }
+    ///     other => panic!("expected a non-text role, got {other:?}"),
+    /// }
+    /// # Ok::<(), SamlError>(())
+    /// ```
+    pub fn text_values(&self) -> Result<Vec<&str>, SamlError> {
         self.values
             .iter()
-            .map(|value| {
+            .enumerate()
+            .map(|(index, value)| {
                 value.as_str().ok_or_else(|| {
                     SamlError::Invalid(format!(
-                        "attribute `{}` has a value that is not text, and only text values are written",
+                        "attribute `{}` value at index {index} is not text",
                         self.name
                     ))
                 })
