@@ -32,6 +32,7 @@ Check the topics that affect your integration.
 - [Update SSO attributes](sso-attributes.md)
 - [Update SSO results and identities](sso-results-and-identities.md)
   - [Update SSO session debug snapshots](sso-results-and-identities.md#update-sso-session-debug-snapshots)
+  - [Require an exact authentication context](sso-results-and-identities.md#require-an-exact-authentication-context)
 - [Honor the requested NameID format](name-id-policy.md)
 - [Honor the requested NameID namespace](name-id-policy-namespace.md)
 - [Configure the NameID format your service provider requests](sp-name-id-format-default.md)

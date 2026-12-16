@@ -9,9 +9,8 @@ use crate::flow::{
     SignedMessageDestination,
 };
 use crate::model::{
-    AuthnContextComparison, AuthnContextReference, AuthnRequest, OutstandingLogout,
-    ParsedSsoSession, RelayState, SamlValidationContext, SsoResponse, SsoSession,
-    VerifiedXmlSignature,
+    AuthnContextReference, AuthnRequest, OutstandingLogout, ParsedSsoSession, RelayState, RequestedAuthnContext,
+    SamlValidationContext, SsoResponse, SsoSession, VerifiedXmlSignature,
 };
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::xml::XmlLimits;
@@ -211,8 +210,8 @@ impl ServiceProvider {
     /// Returns [`SamlError`] when relay state is invalid, the IdP metadata
     /// cannot be parsed or trusted, the requested ACS is missing or conflicts
     /// with the selected binding, a requested authentication reference is not an absolute URI,
-    /// [`StartSso::require_exact_authn_context`] is set without an exact
-    /// [`RequestedAuthnContext`](crate::RequestedAuthnContext),
+    /// [`StartSso::require_exact_authn_context`] and
+    /// [`StartSso::requested_authn_context`] are both set,
     /// `ProviderName` contains invalid XML characters or no non-whitespace
     /// character, the requested
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
@@ -262,25 +261,18 @@ impl ServiceProvider {
         if let Some(relay_state) = &options.relay_state {
             relay_state.ensure_sendable()?;
         }
-        let required_authn_context = if options.require_exact_authn_context {
-            match options.requested_authn_context.as_ref() {
-                Some(context) if context.comparison() == AuthnContextComparison::Exact => {
-                    Some(context.references().to_vec())
-                }
-                Some(_) => {
-                    return Err(SamlError::Invalid(
-                        "require_exact_authn_context requires RequestedAuthnContext with exact comparison"
-                            .into(),
-                    ));
-                }
-                None => {
-                    return Err(SamlError::Invalid(
-                        "require_exact_authn_context requires requested_authn_context".into(),
-                    ));
-                }
+        let requested_authn_context = match (
+            &options.required_authn_context,
+            &options.requested_authn_context,
+        ) {
+            (Some(_), Some(_)) => {
+                return Err(SamlError::Invalid(
+                    "require_exact_authn_context and requested_authn_context cannot be combined"
+                        .into(),
+                ));
             }
-        } else {
-            None
+            (Some(context), None) | (None, Some(context)) => Some(context),
+            (None, None) => None,
         };
         let now = self.now();
         let peer_idp = idp_engine_at(idp, now)?;
@@ -303,7 +295,7 @@ impl ServiceProvider {
                 provider_name: options.provider_name.as_deref(),
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
                 attribute_consuming_service_index: options.attribute_consuming_service_index,
-                requested_authn_context: options.requested_authn_context.as_ref(),
+                requested_authn_context,
                 extensions: &options.extensions,
             },
         )?;
@@ -313,7 +305,9 @@ impl ServiceProvider {
             options.relay_state,
             idp.entity_id().clone(),
             acs,
-            required_authn_context,
+            options
+                .required_authn_context
+                .map(RequestedAuthnContext::into_references),
         );
         Ok(Started { pending, outbound })
     }

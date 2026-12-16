@@ -1,6 +1,10 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
-use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
+use crate::model::{
+    AuthnContextComparison, AuthnContextReference, ExtensionElement, PeerEndpointTransport,
+    RelayState, RequestedAuthnContext,
+};
+use crate::SamlError;
 
 pub use crate::model::{ForceAuthn, IsPassive};
 
@@ -19,7 +23,7 @@ pub struct StartSso {
     pub(super) provider_name: Option<String>,
     pub(super) sp_name_qualifier: Option<EntityId>,
     pub(super) requested_authn_context: Option<RequestedAuthnContext>,
-    pub(super) require_exact_authn_context: bool,
+    pub(super) required_authn_context: Option<RequestedAuthnContext>,
     pub(super) extensions: Vec<ExtensionElement>,
     pub(super) transport: PeerEndpointTransport,
 }
@@ -58,7 +62,7 @@ impl StartSso {
             provider_name: None,
             sp_name_qualifier: None,
             requested_authn_context: None,
-            require_exact_authn_context: false,
+            required_authn_context: None,
             extensions: Vec::new(),
             transport: PeerEndpointTransport::default(),
         }
@@ -145,12 +149,11 @@ impl StartSso {
         self
     }
 
-    /// Request authentication contexts in preference order. Omitted by default.
+    /// Set the contexts to request in preference order without local enforcement.
     ///
-    /// By default, [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso)
-    /// exposes the received authentication statements without checking them
-    /// against this request. Call [`Self::require_exact_authn_context`] to
-    /// require an exact match when finishing SSO.
+    /// Even an exact comparison only asks the identity provider to match.
+    /// To check the response locally, use [`Self::require_exact_authn_context`]
+    /// instead. [`crate::ServiceProvider::start_sso`] rejects both options together.
     pub fn requested_authn_context(mut self, context: RequestedAuthnContext) -> Self {
         self.requested_authn_context = Some(context);
         self
@@ -160,19 +163,34 @@ impl StartSso {
     /// to reject the response unless a validated authentication statement in
     /// the consumed assertion matches one of the requested contexts exactly.
     ///
-    /// This opt-in requires [`Self::requested_authn_context`] with
-    /// [`AuthnContextComparison::Exact`](crate::AuthnContextComparison::Exact);
-    /// otherwise [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
-    /// returns [`SamlError::Invalid`](crate::SamlError::Invalid). The required
-    /// references are stored in
+    /// This sets the request comparison to [`AuthnContextComparison::Exact`].
+    /// [`crate::ServiceProvider::start_sso`] returns [`SamlError::Invalid`] if you
+    /// also call [`Self::requested_authn_context`] in either order.
+    /// The required references are stored in
     /// [`PendingAuthnRequest`](crate::PendingAuthnRequest) and preserved in its
     /// snapshot. Older releases ignore those snapshot fields when reading JSON,
     /// so upgrade every instance that can finish a login before enabling this
     /// option and drain or invalidate pending step-up logins before rolling
     /// back.
-    pub fn require_exact_authn_context(mut self) -> Self {
-        self.require_exact_authn_context = true;
-        self
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if called twice, if the references are
+    /// empty, or if they mix classes and declarations.
+    pub fn require_exact_authn_context(
+        mut self,
+        references: impl IntoIterator<Item = AuthnContextReference>,
+    ) -> Result<Self, SamlError> {
+        if self.required_authn_context.is_some() {
+            return Err(SamlError::Invalid(
+                "an exact authentication context is already required".into(),
+            ));
+        }
+        self.required_authn_context = Some(RequestedAuthnContext::try_new(
+            AuthnContextComparison::Exact,
+            references,
+        )?);
+        Ok(self)
     }
 
     /// Set the `AssertionConsumerServiceIndex` of the AuthnRequest.

@@ -81,6 +81,7 @@
 | `SsoSession::check_and_store_replay` or `AuthnRequest::check_and_store_replay` | Removed; the receiving method stores the keys | [Replay](sso-results-and-identities.md#let-the-receiving-method-check-replay) |
 | `NameIdPolicy` constructors or `allow_create()`, `AuthnSession::new`, `SubjectConfirmation::from_raw_xml`, or `SsoResponse` accessors | Read the received values or the corresponding `SsoSession` accessors | [Received values](sso-results-and-identities.md#stop-building-values-that-only-a-received-message-carries) |
 | `RequestedAuthnContext::new` | Renamed to `try_new` | [RequestedAuthnContext](sso-results-and-identities.md#call-requestedauthncontexttry_new) |
+| `StartSso::require_exact_authn_context()` | Replace both setters with `require_exact_authn_context(references)?` | [Exact authentication context](sso-results-and-identities.md#require-an-exact-authentication-context) |
 | `SignatureVerificationReason::DetachedMessageSignature` | Renamed to `BindingSignature` | [BindingSignature](errors.md#match-bindingsignature) |
 | `soap_action()`, `cache_control()`, `pragma()`, or `content_type()` on `SoapRequest` or `SoapResponse` | Removed; send every header from `headers()` | [SOAP headers](soap-artifact-discovery.md#send-the-soap-headers-from-headers) |
 | `ArtifactDelivery::CACHE_CONTROL` or `ArtifactDelivery::PRAGMA` | Removed; send `Outbound::headers()` | [Browser headers](soap-artifact-discovery.md#send-the-browser-headers-from-outboundheaders) |

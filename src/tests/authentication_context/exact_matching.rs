@@ -61,40 +61,50 @@ fn resign_response_with_statements(
 fn require_exact_authn_context_validates_start_sso_options(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, _, _, idp_descriptor) = parties()?;
+    let mfa = AuthnContextReference::class(MFA)?;
+    let password = AuthnContextReference::class(PASSWORD_PROTECTED_TRANSPORT)?;
     assert!(matches!(
-        sp.start_sso(
-            &idp_descriptor,
-            StartSso::post().require_exact_authn_context()
-        ),
+        StartSso::post().require_exact_authn_context([]),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        StartSso::post().require_exact_authn_context([
+            mfa.clone(),
+            AuthnContextReference::declaration(DECLARATION)?,
+        ]),
+        Err(SamlError::Invalid(_))
+    ));
+    let required = StartSso::post().require_exact_authn_context([mfa.clone()])?;
+    assert!(matches!(
+        required
+            .clone()
+            .require_exact_authn_context([password.clone()]),
         Err(SamlError::Invalid(_))
     ));
     for comparison in [
+        AuthnContextComparison::Exact,
         AuthnContextComparison::Minimum,
         AuthnContextComparison::Maximum,
         AuthnContextComparison::Better,
     ] {
-        let requested =
-            RequestedAuthnContext::try_new(comparison, [AuthnContextReference::class(MFA)?])?;
-        assert!(matches!(
-            sp.start_sso(
-                &idp_descriptor,
-                StartSso::post()
-                    .requested_authn_context(requested)
-                    .require_exact_authn_context()
-            ),
-            Err(SamlError::Invalid(_))
-        ));
+        let requested = RequestedAuthnContext::try_new(comparison, [password.clone()])?;
+        for options in [
+            required.clone().requested_authn_context(requested.clone()),
+            StartSso::post()
+                .requested_authn_context(requested)
+                .require_exact_authn_context([mfa.clone()])?,
+        ] {
+            assert!(matches!(
+                sp.start_sso(&idp_descriptor, options),
+                Err(SamlError::Invalid(_))
+            ));
+        }
     }
 
-    let exact = RequestedAuthnContext::try_new(
-        AuthnContextComparison::Exact,
-        [AuthnContextReference::class(MFA)?],
-    )?;
+    let exact = RequestedAuthnContext::try_new(AuthnContextComparison::Exact, [mfa])?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::redirect()
-            .require_exact_authn_context()
-            .requested_authn_context(exact.clone()),
+        StartSso::redirect().require_exact_authn_context(exact.references().iter().cloned())?,
     )?;
     assert_eq!(
         started.pending.required_authn_context(),
@@ -129,9 +139,7 @@ fn exact_authn_context_opt_in_accepts_matching_class_and_declaration_across_snap
             RequestedAuthnContext::try_new(AuthnContextComparison::Exact, requested_refs.clone())?;
         let started = sp.start_sso(
             &idp_descriptor,
-            StartSso::post()
-                .requested_authn_context(requested)
-                .require_exact_authn_context(),
+            StartSso::post().require_exact_authn_context(requested_refs.clone())?,
         )?;
         assert_eq!(
             started.pending.required_authn_context(),
@@ -145,6 +153,10 @@ fn exact_authn_context_opt_in_accepts_matching_class_and_declaration_across_snap
             request_input(&started.outbound)?,
             validation(),
         )?;
+        assert_eq!(
+            received.message().requested_authn_context(),
+            Some(&requested)
+        );
         let response = idp.respond_sso(
             &sp_descriptor,
             &received,
@@ -179,12 +191,7 @@ fn exact_authn_context_opt_in_matches_later_statement_or_declaration_alongside_c
     let mfa = AuthnContextReference::class(MFA)?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([mfa.clone()])?,
     )?;
     let received = idp.receive_sso(
         &sp_descriptor,
@@ -214,12 +221,7 @@ fn exact_authn_context_opt_in_matches_later_statement_or_declaration_alongside_c
     let decl = AuthnContextReference::declaration("urn:example:declaration")?;
     let started_decl = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [decl.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([decl.clone()])?,
     )?;
     let received_decl = idp.receive_sso(
         &sp_descriptor,
@@ -254,12 +256,7 @@ fn exact_authn_context_opt_in_rejects_different_wrong_kind_and_missing_reference
     let mfa = AuthnContextReference::class(MFA)?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([mfa.clone()])?,
     )?;
     let restored = PendingAuthnRequest::from_snapshot(started.pending.snapshot())?;
     let received = idp.receive_sso(
@@ -370,12 +367,7 @@ fn matching_outstanding_logout_records_replay_even_when_authn_context_mismatches
     let mfa = AuthnContextReference::class(MFA)?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([mfa.clone()])?,
     )?;
     let received = idp.receive_sso(
         &sp_descriptor,
@@ -432,11 +424,7 @@ fn exact_authn_context_opt_in_ignores_unselected_assertion_and_preserves_other_c
         &idp_descriptor,
         StartSso::post()
             .relay_state(RelayState::try_new("step-up")?)
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+            .require_exact_authn_context([mfa.clone()])?,
     )?;
     let received = idp.receive_sso(
         &sp_descriptor,
@@ -628,12 +616,7 @@ fn old_json_snapshot_finishes_sso_without_authn_context_opt_in(
     let mfa = AuthnContextReference::class(MFA)?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([mfa.clone()])?,
     )?;
     let received = idp.receive_sso(
         &sp_descriptor,
@@ -705,12 +688,7 @@ fn exact_authn_context_opt_in_works_with_encrypted_assertions(
     let mfa = AuthnContextReference::class(MFA)?;
     let started = sp.start_sso(
         &idp_descriptor,
-        StartSso::post()
-            .requested_authn_context(RequestedAuthnContext::try_new(
-                AuthnContextComparison::Exact,
-                [mfa.clone()],
-            )?)
-            .require_exact_authn_context(),
+        StartSso::post().require_exact_authn_context([mfa.clone()])?,
     )?;
     let received = idp.receive_sso(
         &sp_descriptor,
