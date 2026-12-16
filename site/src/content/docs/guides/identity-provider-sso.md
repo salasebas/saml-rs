@@ -293,6 +293,23 @@ A `Basic` name that is not an XML name is rejected.
 
 The response carries only the attributes that you pass. Choose them for each service provider before you call `SsoAssertion::attributes`. Pass no attributes to a service provider that your release rules do not name.
 
+An SP can request attributes by sending an `AttributeConsumingServiceIndex`. To read the request, pass the SP descriptor you used at receipt and the binding you plan to use for the response. The lookup uses the role that publishes the response endpoint.
+
+```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoResponseBinding};
+# fn requested(idp: &IdentityProvider, sp: &SpDescriptor, request: &Received<AuthnRequest>) -> Result<(), SamlError> {
+use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
+
+let selection = idp.attribute_consuming_service(sp, request, SsoResponseBinding::Post)?;
+let requested = match selection {
+    Selection::Requested(service) | Selection::Default(service) => service.requested_attributes,
+    _ => Vec::new(),
+};
+# Ok(()) }
+```
+
+This example uses the default only when the request omitted the index. `UnknownIndex` includes the index and any fallback service. You can check another trusted mapping instead. Authenticate the metadata before relying on it. Treat an unsigned request as advice. Apply your release policy even when the SP sets `isRequired`.
+
 A federation can tag a service provider with an entity category, such as REFEDS Research and Scholarship, in its metadata. `SpDescriptor::entity_attributes` reads the categories. In this example, `bundle` holds the attribute names that your federation releases for the category:
 
 ```rust

@@ -354,6 +354,7 @@ fn root_consumed_attributes(parser_type: ParserType) -> &'static [&'static [u8]]
             b"AssertionConsumerServiceURL",
             b"ProtocolBinding",
             b"AssertionConsumerServiceIndex",
+            b"AttributeConsumingServiceIndex",
             b"ForceAuthn",
             b"IsPassive",
         ],

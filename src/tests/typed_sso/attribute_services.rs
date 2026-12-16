@@ -1,4 +1,5 @@
 use super::*;
+use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
 use saml_rs::metadata::{AttributeConsumingService, LocalizedValue, RequestedAttribute};
 use saml_rs::{Attribute, AttributeNameFormat, AttributeValue};
 
@@ -96,11 +97,42 @@ fn publishes_attribute_services_independently_of_the_request_index(
                 .attribute("AttributeConsumingServiceIndex"),
             index.map(|i| i.to_string()).as_deref()
         );
-        idp.receive_sso(
+        let received = idp.receive_sso(
             &peer,
             Inbound::post(post_fields(&started.outbound)?),
             validation(),
         )?;
+        assert_eq!(
+            received.message().attribute_consuming_service_index(),
+            index
+        );
+        let selected =
+            idp.attribute_consuming_service(&peer, &received, SsoResponseBinding::Post)?;
+        match (index, selected) {
+            (Some(0), Selection::Requested(service)) => {
+                assert_eq!(service.index, 0);
+                assert_eq!(service.requested_attributes[0].attribute.name(), "mail");
+                assert_eq!(service.requested_attributes[1].is_required, Some(false));
+            }
+            (None, Selection::Default(service))
+            | (Some(7), Selection::Requested(service))
+            | (
+                Some(99),
+                Selection::UnknownIndex {
+                    index: 99,
+                    default: Some(service),
+                    ..
+                },
+            ) => {
+                assert_eq!(service.index, 7);
+                assert_eq!(service.service_descriptions[0].lang, "es");
+                let role = &service.requested_attributes[0];
+                assert_eq!(role.is_required, Some(true));
+                assert_eq!(role.attribute.friendly_name(), Some("Role"));
+                assert_eq!(role.attribute.text_values()?, ["A&B"]);
+            }
+            other => return Err(format!("unexpected service selection: {other:?}").into()),
+        }
     }
     Ok(())
 }
@@ -148,5 +180,159 @@ fn attribute_services_reject_ambiguous_or_incomplete_metadata() -> Result<(), Sa
     let mut null = service(0);
     null.requested_attributes[0].attribute = Attribute::new("role", [AttributeValue::Null]);
     invalid(vec![null]);
+    Ok(())
+}
+
+#[test]
+fn attribute_service_comes_from_the_response_role_of_the_signed_aggregate(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (_, target) = descriptors(&sp, &idp)?;
+    let other = r#"<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://other.example.org/acs" index="9"/>
+        <AttributeConsumingService index="7">
+            <ServiceName xml:lang="en">Other</ServiceName>
+            <RequestedAttribute Name="other"/>
+        </AttributeConsumingService>
+    </SPSSODescriptor>"#;
+    let services = r#"<x:AttributeConsumingService index="7"/>
+        <AttributeConsumingService index="+007">
+            <ServiceName xml:lang="en">Library</ServiceName>
+            <x:RequestedAttribute Name="foreign"/>
+            <RequestedAttribute Name="role" isRequired="1">
+                <saml:AttributeValue xsi:nil="true"/>
+                <saml:AttributeValue><x:role>reader</x:role></saml:AttributeValue>
+            </RequestedAttribute>
+        </AttributeConsumingService>"#;
+    let entity = sp
+        .metadata_xml()
+        .replacen("<SPSSODescriptor ", &format!("{other}<SPSSODescriptor "), 1)
+        .replacen(
+            "</SPSSODescriptor></EntityDescriptor>",
+            &format!("{services}</SPSSODescriptor></EntityDescriptor>"),
+            1,
+        );
+    let xml = format!(
+        r#"<EntitiesDescriptor ID="_fed" xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
+        xmlns:x="urn:example:custom" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{entity}</EntitiesDescriptor>"#
+    );
+    let signed = sign_saml_xml(
+        &xml,
+        true,
+        &read_private_key(PRIVKEY, None)?,
+        CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )?;
+    let aggregate = saml_rs::MetadataAggregate::from_xml(
+        &signed,
+        MetadataTrustPolicy::RequireSignature {
+            trusted_certificates: &[CertificatePem::new(CERT)],
+        },
+        saml_rs::XmlLimits::default(),
+    )?;
+    let peer = aggregate.sp_descriptor(&EntityId::try_new(SP_ENTITY_ID)?)?;
+    let started = sp.start_sso(
+        &target,
+        StartSso::redirect().attribute_consuming_service_index(7),
+    )?;
+    let (resolved, received) = idp.receive_sso_with_resolver(
+        authn_request_input(&started.outbound)?,
+        validation(),
+        |issuer| (issuer == SP_ENTITY_ID).then_some(&peer),
+    )?;
+    let other_id = "https://other.example.org/metadata";
+    let other_peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(other_id)?,
+        &sp.metadata_xml().replace(SP_ENTITY_ID, other_id),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        idp.attribute_consuming_service(&other_peer, &received, SsoResponseBinding::Post),
+        Err(SamlError::IssuerMismatch { .. })
+    ));
+    let Selection::Requested(service) =
+        idp.attribute_consuming_service(resolved, &received, SsoResponseBinding::Post)?
+    else {
+        return Err("missing service in the response role".into());
+    };
+    let [attribute] = service.requested_attributes.as_slice() else {
+        return Err("expected one requested attribute".into());
+    };
+    assert_eq!(attribute.attribute.name(), "role");
+    assert_eq!(attribute.is_required, Some(true));
+    assert!(
+        matches!(attribute.attribute.values(), [AttributeValue::Null, AttributeValue::Structured(value)] if value.xml().contains("reader"))
+    );
+    Ok(())
+}
+
+#[test]
+fn attribute_service_defaults_and_errors_are_local_to_lookup(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = unsigned_request_facades()?;
+    let (_, target) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&target, StartSso::post())?;
+    let lookup = |services: &str| -> Result<Result<Selection, SamlError>, SamlError> {
+        let xml = sp.metadata_xml().replace(
+            "</SPSSODescriptor>",
+            &format!("{services}</SPSSODescriptor>"),
+        );
+        let peer = SpDescriptor::from_metadata_xml(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            &xml,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let received = idp.receive_sso(
+            &peer,
+            Inbound::post(post_fields(&started.outbound)?),
+            validation(),
+        )?;
+        Ok(idp.attribute_consuming_service(&peer, &received, SsoResponseBinding::Post))
+    };
+    let first = r#"<AttributeConsumingService index="1" isDefault="0"><ServiceName xml:lang="en">One</ServiceName><RequestedAttribute Name="mail"/></AttributeConsumingService>"#;
+    let second = r#"<AttributeConsumingService index="2"><ServiceName xml:lang="en">Two</ServiceName><RequestedAttribute Name="role"/></AttributeConsumingService>"#;
+    assert_eq!(lookup("")??, Selection::Unspecified);
+    let both = format!("{first}{second}");
+    assert!(matches!(lookup(&both)??, Selection::Default(service) if service.index == 2));
+    let neither = both.replace("index=\"2\"", "index=\"2\" isDefault=\"false\"");
+    assert!(matches!(lookup(&neither)??, Selection::Default(service) if service.index == 1));
+    for malformed in [
+        both.replace("index=\"2\"", "index=\"+01\""),
+        first.replace("isDefault=\"0\"", "isDefault=\"no\""),
+        first.replace("index=\"1\"", "index=\"65536\""),
+        second.replace("Name=\"role\"", "isRequired=\"true\""),
+        second.replace("Name=\"role\"", "Name=\"role\" isRequired=\"yes\""),
+    ] {
+        assert!(
+            matches!(lookup(&malformed)?, Err(SamlError::Invalid(_))),
+            "{malformed}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn attribute_service_lookup_requires_a_deliverable_indexed_acs(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = unsigned_request_facades()?;
+    let (_, target) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&target, StartSso::post().acs_index(0))?;
+    let xml = sp.metadata_xml().replace(SP_ACS_POST, "urn:example:acs").replace(
+        "</SPSSODescriptor>",
+        r#"<AttributeConsumingService index="7"><ServiceName xml:lang="en">Library</ServiceName><RequestedAttribute Name="mail"/></AttributeConsumingService></SPSSODescriptor>"#,
+    );
+    let peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(SP_ENTITY_ID)?,
+        &xml,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let received = idp.receive_sso(&peer, authn_request_input(&started.outbound)?, validation())?;
+    assert!(matches!(
+        idp.attribute_consuming_service(&peer, &received, SsoResponseBinding::Post),
+        Err(SamlError::Invalid(_))
+    ));
     Ok(())
 }

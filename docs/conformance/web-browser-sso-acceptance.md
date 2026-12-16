@@ -131,7 +131,7 @@ applying a logout to an assertion that arrives later.
 | Requested `Subject` with a `BaseID` | Core §2.2.1, §3.4.1 | [Partial](#requested-baseid) |
 | `SubjectConfirmation` in the requested `Subject` | Core §3.4.1, Profiles §4.1.4.1, E75 | Supported |
 | `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, and `ProtocolBinding` | Core §3.4.1, Profiles §4.1.4.1 | Supported |
-| `AttributeConsumingServiceIndex` | Core §3.4.1, Metadata §2.4.4.1 | Not supported |
+| `AttributeConsumingServiceIndex` | Core §3.4.1, Metadata §2.4.4.1 | Supported |
 | `Conditions` in the request | Core §3.4.1 | Not supported |
 | `Scoping`, and proxying the request to another identity provider | Core §3.4.1.2, §3.4.1.5 | Not supported |
 
@@ -428,6 +428,8 @@ Code: `src/api/idp.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/xml/p
 | --- | --- | --- | --- |
 | Compare XML namespace names in an `AuthnRequest` after normalizing the declaration value | Mandatory | Namespaces in XML 1.0 §2.3, `AuthnRequestType` | Always |
 | Compare a present `Destination` with the receiving `SingleSignOnService` `Location` after collapsing XML whitespace. Require it on a signed request. `ResponseLocation` is unused | Mandatory | Core §3.2.1, Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.4, Metadata §2.2.2, E41 | `SamlValidationContext::with_recipient_endpoint` |
+| Expose `AttributeConsumingServiceIndex`. The application decides which attributes to release | Optional | Core §3.4.1 | `AuthnRequest::attribute_consuming_service_index` |
+| Map a supplied index through a trusted source. The application must authenticate the [SP metadata](metadata-and-replay.md#attribute-services) or use another trusted mapping | Mandatory | Core §3.4.1 | `IdentityProvider::attribute_consuming_service` or application |
 | Expose `ForceAuthn`, `IsPassive`, `RequestedAuthnContext`, the requested `Subject`, and `NameIDPolicy`. Presence never rejects the request, and the caller decides how to authenticate. A `Subject` with no identifier means the presenter | Optional | Core §3.4.1, §3.4.1.1, §3.4.1.4, E45, E75 | Always |
 | Read the `ID` with XML whitespace collapsed. `respond_sso` writes that value as `InResponseTo` | Mandatory | `RequestAbstractType`, Core §3.2.2, XML Schema Part 2 §3.3.8, §4.3.6 | Always |
 
@@ -627,8 +629,8 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and `AssertionConsumerServiceIndex` as `xs:unsignedShort`. Collapse XML whitespace and refuse invalid values | The [typed receive policy](xml-schema-validation.md#receiver-typed-receive-operations) explains why each value must fit its type. | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.23, §4.3.6 | Always |
-| Reject a qualified `ForceAuthn`, `IsPassive`, or `AssertionConsumerServiceIndex`, a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | A qualified attribute is not the SAML attribute of that name, and a reader that matches only the local name would take its value. | `AuthnRequestType`, `NameIDPolicyType`, `NameIDType` | Always |
+| Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and both `AssertionConsumerServiceIndex` and `AttributeConsumingServiceIndex` as `xs:unsignedShort`. Collapse XML whitespace and refuse invalid values | The [typed receive policy](xml-schema-validation.md#receiver-typed-receive-operations) explains why each value must fit its type. | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.23, §4.3.6 | Always |
+| Reject a qualified `ForceAuthn`, `IsPassive`, `AssertionConsumerServiceIndex`, or `AttributeConsumingServiceIndex`, a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | A qualified attribute is not the SAML attribute of that name, and a reader that matches only the local name would take its value. | `AuthnRequestType`, `NameIDPolicyType`, `NameIDType` | Always |
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, so the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding, and without the URL the library cannot tell which of several published endpoints received the request. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
 | Refuse an `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL | The browser bindings deliver the `Response` to an HTTP endpoint, so another URI cannot receive it. | Core §3.4.1, Bindings §3.5.4, §3.6.3 | Always |
 | Accept a request that carries `AssertionConsumerServiceIndex` with `AssertionConsumerServiceURL`, `ProtocolBinding`, or both | Core §3.4.1 calls them mutually exclusive but gives the receiver no rule, and when the indexed endpoint has that location and binding, the request names one endpoint. [SSO generation](web-browser-sso-generation.md) records where the error `Response` to a request whose values disagree goes. | Core §3.4.1, Profiles §4.1.3.5, §4.1.4.1 | Always |
@@ -741,9 +743,8 @@ decisions are in
   an `AuthnRequest` by HTTP-Artifact. Optional, Profiles §4.1.3.3, Bindings
   §3.6. The [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported)
   record says what each side does instead.
-- Identity provider: reading `Conditions`, `Scoping`, and
-  `AttributeConsumingServiceIndex` in a received request. Optional, Core
-  §3.4.1, §3.4.1.2. `receive_sso` exposes none of them.
+- Identity provider: reading `Conditions` and `Scoping` in a received
+  request. Optional, Core §3.4.1, §3.4.1.2. `receive_sso` exposes neither.
 - Identity provider: proxying the request to another identity provider.
   Optional, Core §3.4.1.5. No crate API returns `Scoping` or
   `ProxyRestriction`. Core §3.4.1.5.1 forbids proxying a request whose

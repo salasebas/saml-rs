@@ -263,23 +263,28 @@ pub(super) fn entity_attributes(
         StructuredValues::read(xml, elements.iter().copied().flat_map(attribute_values))?;
     elements
         .into_iter()
-        .map(|element| {
-            let name = element
-                .attr("Name")
-                .ok_or_else(|| SamlError::Invalid("entity attribute is missing Name".into()))?;
-            let name_format = element.attr("NameFormat").map(collapse_whitespace);
-            let values = attribute_values(element)
-                .map(|value| AttributeValue::received(value, &mut structured))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Attribute::received(
-                name,
-                name_format.as_deref(),
-                element.attr("FriendlyName"),
-                values,
-            ))
-        })
+        .map(|element| read_attribute(element, &mut structured))
         .collect::<Result<Vec<_>, SamlError>>()
         .map(EntityAttributes)
+}
+
+pub(super) fn read_attribute(
+    element: &SamlElement,
+    structured: &mut StructuredValues,
+) -> Result<Attribute, SamlError> {
+    let name = element
+        .attr("Name")
+        .ok_or_else(|| SamlError::Invalid(format!("{} is missing Name", element.local_name)))?;
+    let name_format = element.attr("NameFormat").map(collapse_whitespace);
+    let values = attribute_values(element)
+        .map(|value| AttributeValue::received(value, structured))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Attribute::received(
+        name,
+        name_format.as_deref(),
+        element.attr("FriendlyName"),
+        values,
+    ))
 }
 
 pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(), SamlError> {

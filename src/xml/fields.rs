@@ -13,6 +13,8 @@ pub(crate) mod request {
     pub(crate) const PROTOCOL_BINDING: &str = "request.protocolBinding";
     pub(crate) const ASSERTION_CONSUMER_SERVICE_INDEX: &str =
         "request.assertionConsumerServiceIndex";
+    pub(crate) const ATTRIBUTE_CONSUMING_SERVICE_INDEX: &str =
+        "request.attributeConsumingServiceIndex";
     pub(crate) const FORCE_AUTHN: &str = "request.forceAuthn";
     pub(crate) const IS_PASSIVE: &str = "request.isPassive";
     pub(crate) const PROVIDER_NAME: &str = "request.providerName";
@@ -95,6 +97,7 @@ pub(crate) fn login_request_fields() -> Vec<ExtractorField> {
             "AssertionConsumerServiceURL",
             "ProtocolBinding",
             "AssertionConsumerServiceIndex",
+            "AttributeConsumingServiceIndex",
             "ForceAuthn",
             "IsPassive",
             "ProviderName",
