@@ -40,6 +40,9 @@ an accepted session. `generate_sp_metadata` and `generate_idp_metadata` return
 `name_id()` for identifiers. Replace `value.is_null()` with
 `matches!(value, AttributeValue::Null)`. Where you called `structured_xml()`,
 match `AttributeValue::Structured(content)` and read `content.xml()`.
+Call `xml()` only for values you need. Each value stores its standalone XML
+on the first call and shares it with its clones.
+
 When a value determines account access, compare the whole `NameId`,
 including its qualifiers. Include the issuer in the account key because
 the qualifiers are optional.
