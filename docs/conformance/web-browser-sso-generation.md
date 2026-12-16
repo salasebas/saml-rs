@@ -458,6 +458,7 @@ Code: `src/crypto/enc/encrypt.rs`, `src/crypto/enc.rs`, `src/crypto/keys.rs`, `s
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Require identifier or assertion encryption for one response in addition to the IdP policy and `NameIDPolicy` | One IdP can meet different SP agreements without weakening either requirement. | Core §2.2.4, §2.3.4, §3.4.1.1, E15 | `RespondSso::require_encrypted_id`, `RespondSso::require_encrypted_assertion` |
 | Encrypt for the first service provider encryption key the configured algorithms can use. Skip a key that does not load or that the crypto provider refuses, such as an EC key or an RSA key too small for the key transport | E68 lets the encrypting party use any published key, and OpenSAML 5.2.0 also skips a credential without a usable key transport. | Metadata §2.4.1.1, E62, E68 | Always |
 | Take the keys of the SP role whose `AssertionConsumerService` receives the response. When the request names only its location, and several roles publish that location and binding, take the first such role in document order | E68 scopes keys to one role, and roles that publish one location and binding name one recipient, so document order picks one role's keys without mixing roles. | Metadata §2.4.1.1, E62, E68 | Always |
 | Look up that certificate only when the response has an element to encrypt | A response without such an element uses no encryption key. | Core §2.7.3.2, E68 | Always |

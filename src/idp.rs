@@ -37,6 +37,10 @@ pub(crate) struct LoginResponseOptions<'a> {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct LoginResponseOverrides<'a> {
+    #[cfg(crypto)]
+    pub(crate) encrypt_identifier: bool,
+    #[cfg(crypto)]
+    pub(crate) encrypt_assertion: bool,
     pub(crate) acs: Option<&'a AcsMetadataEndpoint>,
     pub(crate) name_id_format: Option<&'a str>,
     pub(crate) name_id_qualifiers: OutboundNameIdQualifiers<'a>,
@@ -490,7 +494,7 @@ impl Engine {
         let request_requires_encryption = element_encryption.identifiers
             == IdentifierEncryptionPolicy::PlaintextIdentifiers
             && overrides.requires_encrypted_id();
-        if request_requires_encryption {
+        if request_requires_encryption || overrides.encrypt_identifier {
             element_encryption.identifiers = IdentifierEncryptionPolicy::EncryptIdentifiers;
         }
         if element_encryption.is_selected() {
@@ -512,7 +516,7 @@ impl Engine {
                 &self.setting.signature_prefix,
             )?;
         }
-        if self.setting.is_assertion_encrypted {
+        if self.setting.is_assertion_encrypted || overrides.encrypt_assertion {
             xml = encrypt_assertion_with_key_transport(
                 &xml,
                 &recipient,
