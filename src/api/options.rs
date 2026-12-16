@@ -206,8 +206,9 @@ impl StartSso {
     /// The identity provider needs a trusted means to map the index to the
     /// attributes the service provider requests (Core §3.4.1). The means
     /// SAML defines is an `<AttributeConsumingService>` with that index in
-    /// the service provider metadata it trusts (Metadata §2.4.4.1). The
-    /// crate's metadata generation writes none.
+    /// the service provider metadata it trusts (Metadata §2.4.4.1). Publish
+    /// one with [`crate::SpConfigBuilder::attribute_consuming_service`].
+    /// This option does not require a locally published index.
     ///
     /// # Examples
     ///

@@ -183,7 +183,7 @@ pub(crate) fn validate_description(
     Ok(())
 }
 
-fn validate_text(value: &str) -> Result<(), SamlError> {
+pub(super) fn validate_text(value: &str) -> Result<(), SamlError> {
     if !value.chars().all(is_xml_char) {
         return Err(SamlError::Invalid(
             "metadata description contains a character XML cannot represent".into(),
@@ -192,7 +192,7 @@ fn validate_text(value: &str) -> Result<(), SamlError> {
     Ok(())
 }
 
-fn is_language_tag(value: &str) -> bool {
+pub(super) fn is_language_tag(value: &str) -> bool {
     let mut parts = value.split('-');
     parts.next().is_some_and(|first| {
         (1..=8).contains(&first.len()) && first.bytes().all(|byte| byte.is_ascii_alphabetic())

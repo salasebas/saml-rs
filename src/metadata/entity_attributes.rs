@@ -284,18 +284,7 @@ pub(super) fn entity_attributes(
 
 pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(), SamlError> {
     for attribute in attributes {
-        attribute.check_writable()?;
-        let text = attribute
-            .text_values()?
-            .into_iter()
-            .chain([attribute.name()])
-            .chain(attribute.friendly_name());
-        if !text.flat_map(str::chars).all(is_xml_char) {
-            return Err(SamlError::Invalid(format!(
-                "entity attribute `{}` contains a character XML cannot represent",
-                attribute.name()
-            )));
-        }
+        validate_attribute(attribute)?;
     }
     if named(attributes, SUBJECT_ID_REQUIREMENT)
         .any(|attribute| attribute.name_format() != Some(&AttributeNameFormat::Uri))
@@ -324,24 +313,53 @@ pub(super) fn write_entity_attributes(
         ],
     );
     for attribute in attributes {
-        let mut attrs = vec![("Name", attribute.name())];
-        if let Some(name_format) = attribute.name_format() {
-            attrs.push(("NameFormat", name_format.as_uri()));
-        }
-        if let Some(friendly_name) = attribute.friendly_name() {
-            attrs.push(("FriendlyName", friendly_name));
-        }
-        if attribute.values().is_empty() {
-            writer.empty("saml:Attribute", &attrs);
-            continue;
-        }
-        writer.start("saml:Attribute", &attrs);
-        for value in attribute.text_values()? {
-            writer.text_element("saml:AttributeValue", value);
-        }
-        writer.end("saml:Attribute");
+        write_attribute(writer, "saml:Attribute", attribute, None)?;
     }
     writer.end("mdattr:EntityAttributes");
     writer.end("Extensions");
+    Ok(())
+}
+
+pub(super) fn validate_attribute(attribute: &Attribute) -> Result<(), SamlError> {
+    attribute.check_writable()?;
+    let text = attribute
+        .text_values()?
+        .into_iter()
+        .chain([attribute.name()])
+        .chain(attribute.friendly_name());
+    if !text.flat_map(str::chars).all(is_xml_char) {
+        return Err(SamlError::Invalid(format!(
+            "metadata attribute `{}` contains a character XML cannot represent",
+            attribute.name()
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn write_attribute(
+    writer: &mut MetadataWriter,
+    element: &str,
+    attribute: &Attribute,
+    required: Option<bool>,
+) -> Result<(), SamlError> {
+    let mut attrs = vec![("Name", attribute.name())];
+    if let Some(name_format) = attribute.name_format() {
+        attrs.push(("NameFormat", name_format.as_uri()));
+    }
+    if let Some(friendly_name) = attribute.friendly_name() {
+        attrs.push(("FriendlyName", friendly_name));
+    }
+    if let Some(required) = required {
+        attrs.push(("isRequired", super::generate::bool_str(required)));
+    }
+    if attribute.values().is_empty() {
+        writer.empty(element, &attrs);
+        return Ok(());
+    }
+    writer.start(element, &attrs);
+    for value in attribute.text_values()? {
+        writer.text_element("saml:AttributeValue", value);
+    }
+    writer.end(element);
     Ok(())
 }

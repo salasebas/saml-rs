@@ -55,7 +55,8 @@ descriptor imports and `MetadataAggregate`.
 | `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
 | `NameIDMappingService`, `AssertionIDRequestService`, `AttributeProfile`, and `saml:Attribute` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
 | `SPSSODescriptor` with `AssertionConsumerService`, `AuthnRequestsSigned`, and `WantAssertionsSigned` | Metadata §2.4.4 | Supported | Supported |
-| `AttributeConsumingService` and `RequestedAttribute` | Metadata §2.4.4.1, §2.4.4.2 | Not supported | Not supported |
+| `AttributeConsumingService` and `RequestedAttribute` with no values or text values | Metadata §2.4.4.1, §2.4.4.2 | Supported | Not supported |
+| `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Not supported |
 | `SingleLogoutService`, `ManageNameIDService`, and `NameIDFormat` in an SSO role | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `IDPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Not supported | Not supported |
@@ -135,6 +136,9 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
 | Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
+| Publish `AttributeConsumingService` entries after the assertion consumer endpoints, in input order. The request index can also refer to a service registered elsewhere | Optional | Metadata §2.4.4, Core §3.4.1 | `SpMetadataInput::attribute_consuming_services`, `SpConfigBuilder::attribute_consuming_service` |
+| Give each service a unique index, at least one language-qualified human-readable name and at least one named requested attribute. Set `isDefault` to true on at most one service | Mandatory | Metadata §2.4.4 to §2.4.4.2, E87, E88 | Always |
+| Preserve explicit false and omitted flags. Write localized descriptions, requested text values, `FriendlyName` and `NameFormat` when supplied. An omitted format means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `AttributeConsumingService`, `RequestedAttribute` |
 | Write at least one `SingleSignOnService` in an `IDPSSODescriptor` and one `AssertionConsumerService` in an `SPSSODescriptor` | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
 | Write an absolute URI reference as each endpoint's `Location` | Mandatory | Metadata §2.2.2, Core §1.3.2 | Always |
 | Write a unique `index` on each `AssertionConsumerService`, and on each `ArtifactResolutionService` of an `IDPSSODescriptor` | Mandatory | Metadata §2.2.3 | Always |
@@ -347,7 +351,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | Keep a decryption credential out of the encryption descriptors in SP and IdP metadata | Peers with cached metadata can still encrypt for the old key. Peers that refresh see only the keys still offered for encryption. | Metadata §2.4.1.1, E68 | `Credentials::with_local_decryption_credential` |
 | With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
-| Reject an entity attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Core §2.7.3.1.1 | Always |
+| Reject an entity or requested attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Metadata §2.4.4.2, Core §2.7.3.1.1 | Always |
 | Refuse two `subject-id:req` attributes that require different identifiers | The profile sets no rule for a second attribute. Conflicting requirements make `EntityAttributes::subject_id_requirement` fail. | Subject Identifier §3.5.1 | Always |
 
 <a id="metadata-trust"></a>
