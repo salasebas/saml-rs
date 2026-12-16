@@ -22,7 +22,7 @@ use axum::{
 use saml_rs::{
     AcsEndpoint, AuthnRequestSigningPolicy, Credentials, EntityId, IdpDescriptor,
     InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
-    ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, X509Credential,
+    ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, StartSso, X509Credential,
 };
 use url::Url;
 
@@ -63,6 +63,8 @@ pub mod paths {
     pub const SLO: &str = "/saml/slo";
     /// Starts SP-initiated login.
     pub const LOGIN: &str = "/login";
+    /// Starts login with an HTTP-POST AuthnRequest.
+    pub const LOGIN_POST: &str = "/login/post";
     /// Ends the local session and starts SP-initiated logout.
     pub const LOGOUT: &str = "/logout";
 }
@@ -100,14 +102,24 @@ pub fn router_with_stores(
     stores: Arc<Stores>,
 ) -> Result<Router, SamlError> {
     let state = AppState::new(config, clock, replay_cache, stores)?;
-    Ok(Router::new()
+    let app = Router::new().route("/", get(handlers::home));
+    Ok(app.merge(saml_routes()).with_state(Arc::new(state)))
+}
+
+fn saml_routes() -> Router<Arc<AppState>> {
+    Router::new()
         .route(paths::METADATA, get(handlers::metadata))
-        .route(paths::LOGIN, get(handlers::login))
+        .route(
+            paths::LOGIN,
+            get(|state, query| handlers::login(state, query, StartSso::redirect())),
+        )
+        .route(
+            paths::LOGIN_POST,
+            get(|state, query| handlers::login(state, query, StartSso::post())),
+        )
         .route(paths::ACS, post(handlers::acs))
-        .route("/", get(handlers::home))
         .route(paths::LOGOUT, post(handlers::logout))
         .route(paths::SLO, get(handlers::slo))
-        .with_state(Arc::new(state)))
 }
 
 struct AppState {

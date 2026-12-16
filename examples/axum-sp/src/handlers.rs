@@ -11,8 +11,8 @@ use axum::{
     Form,
 };
 use saml_rs::{
-    FormField, HttpHeader, Inbound, PendingAuthnRequest, RelayState, ReplayPolicy,
-    SamlValidationContext, StartSlo, StartSso,
+    FormField, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest, PostForm, RelayState,
+    ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
@@ -37,25 +37,42 @@ pub(crate) async fn metadata(State(app): App) -> Response {
         .into_response()
 }
 
-pub(crate) async fn login(State(app): App, RawQuery(query): RawQuery) -> Result<Response, Failure> {
+pub(crate) async fn login(
+    State(app): App,
+    RawQuery(query): RawQuery,
+    options: StartSso,
+) -> Result<Response, Failure> {
     const OPERATION: &str = "start_sso";
     let requested = query
         .as_deref()
         .and_then(|query| query_value(query, "return"));
     let return_url = same_origin_return_url(&app.public_base_url, requested.as_deref());
     let relay_state = random_token(OPERATION)?;
-    let options = StartSso::redirect().relay_state(
+    let options = options.relay_state(
         RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
     );
     let started = app
         .sp
         .start_sso(&app.idp, options)
         .map_err(|error| internal(OPERATION, error))?;
-    let location = started
-        .outbound
-        .redirect_url()
-        .map_err(|error| internal(OPERATION, error))?;
-    let mut response = redirect(OPERATION, location)?;
+    let mut response = match started.outbound.delivery() {
+        OutboundDelivery::Redirect(location) => redirect(OPERATION, location)?,
+        OutboundDelivery::PostForm(form) => {
+            let action =
+                Url::parse(form.action().as_str()).map_err(|error| internal(OPERATION, error))?;
+            let policy = format!(
+                "default-src 'none'; script-src {}; form-action {}",
+                PostForm::AUTO_SUBMIT_SCRIPT_HASH,
+                action.origin().ascii_serialization()
+            );
+            (
+                [(header::CONTENT_SECURITY_POLICY, policy)],
+                Html(form.to_html_document()),
+            )
+                .into_response()
+        }
+        _ => return Err(internal(OPERATION, "expected a browser login")),
+    };
     add_headers(OPERATION, &mut response, started.outbound.headers())?;
     let secret = random_token(OPERATION)?;
     append_cookie(

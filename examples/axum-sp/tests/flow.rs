@@ -83,6 +83,7 @@ impl Harness {
                 EntityId::try_new(IDP_ENTITY_ID)?,
                 SsoEndpoint::redirect("https://idp.example.test/sso")?,
             )
+            .sso_endpoint(SsoEndpoint::post("https://idp.example.test/sso/post")?)
             .slo_endpoint(SloEndpoint::redirect("https://idp.example.test/slo")?)
             .credentials(credentials(IDP_CERTIFICATE, IDP_PRIVATE_KEY))
             .issuance_lifetime(IDP_ISSUANCE_LIFETIME)
@@ -203,11 +204,7 @@ impl Harness {
         };
         let response = self.get(&path, None).await?;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        let pending_cookie = pending_cookie_header(&response)?
-            .split_once(';')
-            .ok_or("missing attributes")?
-            .0
-            .to_owned();
+        let pending_cookie = pending_cookie_pair(&response)?;
         let location = Url::parse(location(&response)?)?;
         let request = self.idp.receive_sso(
             &self.sp_descriptor,
@@ -313,6 +310,13 @@ fn location(response: &Response<Body>) -> TestResult<&str> {
 fn query_value(url: &Url, name: &str) -> Option<String> {
     url.query_pairs()
         .find_map(|(key, value)| (key == name).then(|| value.into_owned()))
+}
+
+fn pending_cookie_pair(response: &Response<Body>) -> TestResult<String> {
+    let (pair, _) = pending_cookie_header(response)?
+        .split_once(';')
+        .ok_or("missing attributes")?;
+    Ok(pair.to_owned())
 }
 
 fn pending_cookie_header(response: &Response<Body>) -> TestResult<&str> {
@@ -783,5 +787,73 @@ async fn two_tabs_finish_in_reverse_order() -> TestResult {
         }
     }
     assert!(cookies.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn post_login_reaches_the_protected_page() -> TestResult {
+    let harness = Harness::new().await?;
+    let response = harness.get("/login/post", None).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers();
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-cache, no-store");
+    assert_eq!(headers[header::PRAGMA], "no-cache");
+    assert_eq!(
+        headers[header::CONTENT_SECURITY_POLICY],
+        format!(
+            "default-src 'none'; script-src {}; form-action https://idp.example.test",
+            saml_rs::PostForm::AUTO_SUBMIT_SCRIPT_HASH
+        )
+    );
+    let pending_cookie = pending_cookie_pair(&response)?;
+    let page = body_text(response).await?;
+    let document = roxmltree::Document::parse_with_options(
+        &page,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )?;
+    let form = document
+        .descendants()
+        .find(|node| node.has_tag_name("form"))
+        .ok_or("no form")?;
+    assert_eq!(form.attribute("method"), Some("post"));
+    assert_eq!(
+        form.attribute("action"),
+        Some("https://idp.example.test/sso/post")
+    );
+    let fields = form
+        .descendants()
+        .filter(|node| node.has_tag_name("input"))
+        .filter_map(|node| {
+            Some(saml_rs::FormField::new(
+                node.attribute("name")?,
+                node.attribute("value")?,
+            ))
+        })
+        .collect();
+    let request = harness.idp.receive_sso(
+        &harness.sp_descriptor,
+        Inbound::post(fields),
+        SamlValidationContext::new(harness.start, ReplayPolicy::NoCache),
+    )?;
+    let login = StartedLogin {
+        pending_cookie,
+        request,
+    };
+    let fields = harness.respond(&login, alice(harness.start))?;
+    let response = harness
+        .post(paths::ACS, &fields, Some(&login.pending_cookie))
+        .await?;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&response)?, SP_BASE_URL);
+    let cookie = set_cookie(&response, "sp_session").ok_or("no session cookie")?;
+    let page = harness
+        .protected_page(&cookie)
+        .await?
+        .ok_or("missing session")?;
+    assert!(page.contains(NAME_ID));
     Ok(())
 }
