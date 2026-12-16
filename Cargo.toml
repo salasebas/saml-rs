@@ -1,8 +1,8 @@
 [package]
 name = "saml-rs"
-version = "0.8.4"
+version = "0.8.5"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/salasebas/saml-rs"
 homepage = "https://github.com/salasebas/saml-rs"
@@ -64,11 +64,9 @@ thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 url = "2.5.9"
 uuid = { version = "1", default-features = false, features = ["v4"] }
-bergshamra = { version = "0.12.2", optional = true, default-features = false }
+bergshamra = { version = "0.12.3", optional = true, default-features = false }
 tsp-ltv = { version = "0.7", optional = true, default-features = false, features = ["fips"] }
-# bergshamra accepts uppsala 0.12.1, which skips the XML 1.0 §2.11 and §3.3.3
-# normalization that signature verification relies on.
-uppsala = { version = "0.12.2", optional = true }
+uppsala = { version = "0.12.3", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"
