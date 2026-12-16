@@ -74,7 +74,8 @@ descriptor imports and `MetadataAggregate`.
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
 | `cacheDuration` and caching by it | Metadata §2.3.2, §4.3.1, E94 | Supported | Not supported |
 | Signature on the document root | Metadata §3, §4.3.3.2 | Not supported | Supported |
-| Signature on an element below the document root | Metadata §3 | Not supported | Not supported |
+| Signature on a member `EntityDescriptor` in a signed aggregate | Metadata §2.3.2, §3 | Not supported | Supported |
+| Signature on a nested group, role, or affiliation | Metadata §3 | Not supported | Not supported |
 | Publication and resolution at the well-known location | Metadata §4.1 | Not supported | Not supported |
 | Publication and resolution through DNS | Metadata §4.2 | Not supported | Not supported |
 
@@ -350,7 +351,8 @@ Code: `src/config/metadata_trust.rs`, `src/config/metadata_signature_shape.rs`, 
 | Leave a signature that is present unverified, and report no signed metadata | The caller selected `Unverified` after authenticating the document through another channel. | Metadata §4.3.3.2 | `MetadataTrustPolicy::Unverified` |
 | Verify a metadata signature only with caller-pinned certificates. A certificate in the document's `ds:KeyInfo` or `KeyDescriptor` is no trust anchor for it | A key that the document publishes proves nothing about who published it, so the trust anchor comes from outside the document. | Metadata §3.1.6 (E91), E69 | `MetadataTrustPolicy::RequireSignature` |
 | Process a role's `KeyDescriptor` certificates only if the required root signature verifies | An unauthenticated document could otherwise make the consumer check certificate chains for every published key. | Metadata §4.3.3.2 | Every `MetadataTrustPolicy` that requires a signature |
-| Import signed metadata only when its single `ds:Signature` is a direct child of the document root and covers that root. An element named `Signature` or `Object` in another namespace is not an XML signature element | The import verifies only the root signature against the pinned certificates, so a member signature would otherwise be accepted without being verified. | Metadata §3.1.2 | `MetadataTrustPolicy::RequireSignature` |
+| Require one signature directly on the root. Only `MetadataAggregate` also accepts one signature directly on each member `EntityDescriptor`. Check each signature against the same pins and its own parent | The caller authorizes the pinned keys to sign the entire federation. A member signature cannot establish trust in the root. | Metadata §3.1.2 | `MetadataTrustPolicy::RequireSignature` |
+| Exclude a member whose signature fails verification and report its collapsed entity ID. Keep duplicate IDs ambiguous. Signature placement, reference shape, and resource checks still apply to the entire document | A failed member signature does not invalidate other members covered by the verified root. Callers can detect a partial import. | Metadata §3, §3.1.2 | `MetadataAggregate::excluded_entity_ids` |
 | Reject an MD5 or RIPEMD-160 signature or digest algorithm and an RSA signing key under 2048 bits. See [weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys) | The certificates a verified document publishes are then trusted for its messages, so the trust root must not use weak algorithms. | Metadata §3.1.1 (E81) | `MetadataTrustPolicy::RequireSignatureAllowingWeakAlgorithms` |
 | Under a signature-requiring policy, require the signature to cover the aggregate root and reuse that verification for lookups | A member signature cannot authenticate its enclosing groups or sibling members. | Metadata §3.1.2 | `MetadataTrustPolicy::Unverified` when the caller already trusts the entire document |
 | Verify a pinned root signature for scope authorization under a certificate the SP pins as a trusted third-party registration authority | It distinguishes the authority's signature from a generic metadata publisher's signature. | Subject Identifier §3.5.2, saml2int SDP-SP17, Metadata §3.1.1–§3.1.6 (E91) | `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` |
@@ -572,7 +574,7 @@ application that keeps the session keeps its assertions and owns the
   shows only that the publisher relayed it. `Metadata::entity_attributes`
   returns none of them. A `MetadataTrustPolicy` that requires a signature
   refuses a document that holds a signed one, under the
-  [single-signature policy](#metadata-trust). `Unverified` ignores a signed
+  [signature placement policy](#metadata-trust). `Unverified` ignores a signed
   one, and every policy ignores an unsigned one.
 - The algorithm support elements `alg:DigestMethod` and `alg:SigningMethod`,
   and `EncryptionMethod` in a `KeyDescriptor` whose `use` is absent or

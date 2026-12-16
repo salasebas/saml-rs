@@ -464,8 +464,9 @@ optional `ds:Signature` and `samlp:Extensions` children on
 foreign-namespace elements with lax processing, so signature placement alone
 does not describe every XML-DSig signature the verifier processes. A
 processed signature is one the dependency verifies: every `ds:Signature` in a
-received message, the body message's own signature over SOAP, and the root
-signature of signed metadata. Unless a row names a verified signature, its
+received message, the body message's own signature over SOAP, the root
+signature of signed metadata, and each member signature checked by
+`MetadataAggregate`. Unless a row names a verified signature, its
 check, like the `ds:Object` and transform rules above, runs on each processed
 signature before any is verified.
 
@@ -473,7 +474,7 @@ signature before any is verified.
 | --- | --- | --- | --- |
 | Reject a document if the same non-empty value occurs twice among attributes with local name `ID` or `AssertionID`, even if no reference names it. See [SOAP body signatures](#soap-body-signatures) for the SOAP scope | A shared identifier can make a reference target ambiguous. | Core §1.3.4, §5.4.2 | Always |
 | For a protocol response root, reject an `Assertion` or `Signature` anywhere under `Assertion/Subject/SubjectConfirmation/SubjectConfirmationData` relative to the root. Match each step by local name in any namespace | A signed assertion inside confirmation data could be mistaken for the assertion the service provider consumes. | Core §2.4.1.2, `SubjectConfirmationDataType` | Always |
-| Process at most 16 signatures per message across all verification passes, including checks after decryption, and 64 elements per `SignedInfo`, including itself | The verifier computes reference digests before it authenticates the message and canonicalizes each `SignedInfo` in memory. Checking a signature twice incurs the work twice. | XMLDSig 1.1 §3.2 | Always |
+| Process at most 16 signatures per metadata document or per message across all verification passes, including checks after decryption, and 64 elements per `SignedInfo`, including itself | The verifier computes reference digests before it authenticates the message and canonicalizes each `SignedInfo` in memory. Checking a signature twice incurs the work twice. | XMLDSig 1.1 §3.2 | Always |
 | Limit combined canonicalization work to 32 units per document element | A reference can cover the entire document. Each pass costs one unit per element plus one per listed prefix per element. Inclusive passes also charge one unit per in-scope namespace binding at each element and one per full KiB of binding names across the document. | XMLDSig 1.1 §3.2.1 | Always |
 | Reject a reference outside the input document in every processed signature, including an optional signature outside the SAML candidate positions, before resolving references or executing transforms | Core §5.4.2 binds a signer, not a receiver, and the dependency would resolve local files. | Core §5.4.2 | Always |
 | Check the reference transforms of each processed signature before processing, even an invalid or unrelated one, and allow only the enveloped-signature transform followed by at most one canonicalization transform that the profile allows | The dependency runs transforms before it verifies `SignatureValue`, so the check keeps unauthenticated input from running XPath, XSLT, or a chain of transforms. | Core §5.4.4 | Always |

@@ -7,7 +7,7 @@ use crate::xml::{dom, protocol_element};
 
 use super::credentials::CertificatePem;
 use super::descriptors::EntityId;
-use super::metadata_signature_shape::{ensure_import_signature_shape, MetadataSignatureTransforms};
+use super::metadata_signature_shape::{import_signatures, MetadataSignatureTransforms};
 use super::policies::XmlSignatureProfile;
 
 /// Explicit trust policy for imported SAML metadata.
@@ -53,12 +53,13 @@ pub enum MetadataTrustPolicy<'a> {
     /// Require a valid metadata signature from one of the pinned certificates.
     ///
     /// The signature must be an enveloped `#id` signature over the metadata
-    /// root, and the only `ds:Signature` in the document. Its reference takes
+    /// root. Only [`crate::MetadataAggregate`] also accepts signatures on
+    /// member `EntityDescriptor` elements. Each signature's reference takes
     /// the enveloped-signature transform followed by at most one exclusive
     /// canonicalization transform, with or without comments. An element named
     /// `Signature` or `Object` in another namespace, such as extension
     /// content, is not an XML signature element. Metadata without a signature
-    /// is rejected with [`SamlError::SignatureMissing`], and a signature that
+    /// is rejected with [`SamlError::SignatureMissing`], and a root signature that
     /// no pinned certificate verifies with
     /// [`SamlError::SignatureVerification`]. A signature that uses MD5 or
     /// RIPEMD-160 as its signature or digest algorithm is rejected with
@@ -131,7 +132,7 @@ pub(super) fn parse_peer_metadata(
             expected.as_str()
         )));
     }
-    let trust = ensure_metadata_trust(xml, trust, policy.limits)?;
+    let (trust, _) = ensure_metadata_trust(xml, trust, policy.limits, None)?;
     Ok((parsed, trust))
 }
 
@@ -139,9 +140,12 @@ pub(super) fn ensure_metadata_trust(
     xml: &str,
     trust: MetadataTrustPolicy<'_>,
     limits: XmlLimits,
-) -> Result<AppliedMetadataTrust, SamlError> {
+    aggregate: Option<&protocol_element::SamlElement>,
+) -> Result<(AppliedMetadataTrust, Vec<usize>), SamlError> {
     let (certificates, transforms, algorithms) = match trust {
-        MetadataTrustPolicy::Unverified => return Ok(AppliedMetadataTrust::Unverified),
+        MetadataTrustPolicy::Unverified => {
+            return Ok((AppliedMetadataTrust::Unverified, Vec::new()))
+        }
         MetadataTrustPolicy::RequireSignature {
             trusted_certificates,
         }
@@ -167,52 +171,51 @@ pub(super) fn ensure_metadata_trust(
             XmlSignatureProfile::AllowWeakAlgorithms,
         ),
     };
-    let signed_metadata_xml =
-        verify_pinned_metadata_signature(xml, certificates, transforms, algorithms, limits)?;
-    Ok(AppliedMetadataTrust::SignedByPinnedCertificates {
-        signed_metadata_xml: Arc::from(signed_metadata_xml),
-        registration_authority: matches!(
-            trust,
-            MetadataTrustPolicy::RequireRegistrationAuthoritySignature { .. }
-        ),
-    })
-}
-
-#[cfg(crypto)]
-fn verify_pinned_metadata_signature(
-    xml: &str,
-    trusted_certificates: &[CertificatePem],
-    transforms: MetadataSignatureTransforms,
-    algorithms: XmlSignatureProfile,
-    limits: XmlLimits,
-) -> Result<String, SamlError> {
     let document = dom::parse_document(xml, limits)?;
-    let namespaced = protocol_element::parse_saml_with_limits(xml, limits)?;
-    ensure_import_signature_shape(&document.root, &namespaced, transforms)?;
-    let trusted_certificates: Vec<String> = trusted_certificates
-        .iter()
-        .map(|certificate| certificate.as_str().to_string())
-        .collect();
-    crate::crypto::verify::verify_metadata_signature_coverage(
-        xml,
-        document,
-        &trusted_certificates,
-        algorithms,
-    )
-}
-
-#[cfg(not(crypto))]
-fn verify_pinned_metadata_signature(
-    xml: &str,
-    _trusted_certificates: &[CertificatePem],
-    transforms: MetadataSignatureTransforms,
-    _algorithms: XmlSignatureProfile,
-    limits: XmlLimits,
-) -> Result<String, SamlError> {
-    let document = dom::parse_document(xml, limits)?;
-    let namespaced = protocol_element::parse_saml_with_limits(xml, limits)?;
-    ensure_import_signature_shape(&document.root, &namespaced, transforms)?;
-    Err(SamlError::Unsupported(
-        "signed metadata verification requires a crypto provider feature".into(),
-    ))
+    let parsed;
+    let namespaced = if let Some(root) = aggregate {
+        root
+    } else {
+        parsed = protocol_element::parse_saml_with_limits(xml, limits)?;
+        &parsed
+    };
+    let signatures =
+        import_signatures(&document.root, namespaced, transforms, aggregate.is_some())?;
+    #[cfg(not(crypto))]
+    {
+        let _ = (signatures, certificates, algorithms);
+        Err(SamlError::Unsupported(
+            "signed metadata verification requires a crypto provider feature".into(),
+        ))
+    }
+    #[cfg(crypto)]
+    {
+        use crate::crypto::verify::{
+            verify_aggregate_signatures, verify_metadata_signature_coverage,
+        };
+        let pins: Vec<String> = certificates
+            .iter()
+            .map(|certificate| certificate.as_str().to_string())
+            .collect();
+        let (signed_metadata_xml, excluded) = if signatures.len() > 1 {
+            let excluded = verify_aggregate_signatures(xml, &signatures, &pins, algorithms)?;
+            (
+                Arc::from(&xml[document.root.start..document.root.end]),
+                excluded,
+            )
+        } else {
+            let signed = verify_metadata_signature_coverage(xml, document, &pins, algorithms)?;
+            (Arc::from(signed), Vec::new())
+        };
+        Ok((
+            AppliedMetadataTrust::SignedByPinnedCertificates {
+                signed_metadata_xml,
+                registration_authority: matches!(
+                    trust,
+                    MetadataTrustPolicy::RequireRegistrationAuthoritySignature { .. }
+                ),
+            },
+            excluded,
+        ))
+    }
 }

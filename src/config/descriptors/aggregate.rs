@@ -44,6 +44,7 @@ pub struct MetadataAggregate {
     xml: Arc<str>,
     root: SamlElement,
     entities: HashMap<String, EntityMatch>,
+    excluded: Vec<String>,
     trust: AppliedMetadataTrust,
     limits: XmlLimits,
 }
@@ -52,19 +53,29 @@ pub struct MetadataAggregate {
 enum EntityMatch {
     Unique(Vec<usize>),
     Duplicate,
+    Excluded,
 }
 
 impl MetadataAggregate {
     /// Load an `md:EntitiesDescriptor` and index its members with explicit XML limits.
     ///
     /// Signature-requiring policies verify the aggregate root against caller-pinned
-    /// certificates once. Select [`MetadataTrustPolicy::Unverified`] to accept an
+    /// certificates once. They also check each signed member against the same
+    /// pins. Pin only keys authorized to sign the entire federation. Members
+    /// without a signature inherit root coverage. A failed member signature
+    /// excludes that member from both lookups. Check [`Self::excluded_entity_ids`]
+    /// if you need a complete aggregate. The signed XML retains all members.
+    ///
+    /// Select [`MetadataTrustPolicy::Unverified`] to accept an
     /// externally authenticated document without checking its signature.
     ///
     /// # Errors
     ///
     /// Returns [`SamlError`] for malformed XML, an exceeded resource limit, a
     /// root other than `md:EntitiesDescriptor`, or an unsatisfied trust policy.
+    /// A signed member without an `entityID`, an invalid signature structure
+    /// or placement, or more than
+    /// 16 signatures including the root fails the entire verified import.
     pub fn from_xml(
         xml: &str,
         trust: MetadataTrustPolicy<'_>,
@@ -74,15 +85,25 @@ impl MetadataAggregate {
         if !root.is(namespace::METADATA, "EntitiesDescriptor") {
             return Err(SamlError::MissingMetadata("EntitiesDescriptor".into()));
         }
-        let trust = ensure_metadata_trust(xml, trust, limits)?;
-        let entities = index_members(&root);
+        let (trust, failed) = ensure_metadata_trust(xml, trust, limits, Some(&root))?;
+        let (entities, excluded) = index_members(&root, &failed);
         Ok(Self {
             xml: Arc::from(xml),
             root,
             entities,
+            excluded,
             trust,
             limits,
         })
+    }
+
+    /// Entity IDs omitted from lookups because their signatures did not verify.
+    ///
+    /// IDs appear in document order, with XML Schema whitespace collapsed.
+    /// An unverified import performs no filtering and returns an empty slice.
+    #[must_use]
+    pub fn excluded_entity_ids(&self) -> &[String] {
+        &self.excluded
     }
 
     /// Refuse the aggregate unless its root `EntitiesDescriptor` carries a
@@ -161,7 +182,7 @@ impl MetadataAggregate {
                     entity_id: entity_id.clone(),
                 });
             }
-            None => {
+            Some(EntityMatch::Excluded) | None => {
                 return Err(SamlError::MetadataEntityNotFound {
                     entity_id: entity_id.clone(),
                 });
@@ -178,7 +199,11 @@ impl MetadataAggregate {
     }
 }
 
-fn index_members(root: &SamlElement) -> HashMap<String, EntityMatch> {
+fn index_members(
+    root: &SamlElement,
+    failed: &[usize],
+) -> (HashMap<String, EntityMatch>, Vec<String>) {
+    let mut excluded = Vec::new();
     let mut entities = HashMap::new();
     let mut path = Vec::new();
     let mut groups = vec![root.children.iter().enumerate()];
@@ -198,16 +223,25 @@ fn index_members(root: &SamlElement) -> HashMap<String, EntityMatch> {
             }
             "EntityDescriptor" => {
                 if let Some(entity_id) = member.attr("entityID") {
+                    let id = collapse_whitespace(entity_id);
+                    let failed_signature = failed.binary_search(&member.start).is_ok();
+                    if failed_signature {
+                        excluded.push(id.clone());
+                    }
                     entities
-                        .entry(collapse_whitespace(entity_id))
+                        .entry(id)
                         .and_modify(|entry| *entry = EntityMatch::Duplicate)
                         .or_insert_with(|| {
-                            EntityMatch::Unique([path.as_slice(), &[index]].concat())
+                            if failed_signature {
+                                EntityMatch::Excluded
+                            } else {
+                                EntityMatch::Unique([path.as_slice(), &[index]].concat())
+                            }
                         });
                 }
             }
             _ => {}
         }
     }
-    entities
+    (entities, excluded)
 }

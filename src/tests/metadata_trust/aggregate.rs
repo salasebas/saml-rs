@@ -209,3 +209,100 @@ fn signed_federation_import_honors_raised_byte_limit() -> Result<(), Box<dyn std
     );
     Ok(())
 }
+
+#[test]
+fn federation_checks_signed_members_without_losing_unsigned_peers(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let idp = sign_root_metadata(idp_metadata_xml())?;
+    let unsigned_sp = super::sp_metadata_xml();
+    let group = format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group" cacheDuration="PT1H"><EntitiesDescriptor>{idp}</EntitiesDescriptor>{unsigned_sp}</EntitiesDescriptor>"#
+    );
+    let certificates = [CertificatePem::new(CERT)];
+    let import =
+        |xml: &str| MetadataAggregate::from_xml(xml, trust(&certificates), XmlLimits::default());
+    let signed = sign_root_metadata(&group)?;
+    let aggregate = import(&signed)?;
+    let idp_id = EntityId::try_new(IDP)?;
+    let sp_id = EntityId::try_new(SP)?;
+    assert_eq!(
+        aggregate.idp_descriptor(&idp_id)?.signed_metadata_xml(),
+        Some(signed.as_str())
+    );
+    aggregate.sp_descriptor(&sp_id)?;
+
+    assert!(aggregate.excluded_entity_ids().is_empty());
+    assert!(matches!(
+        import(&signed.replace("/acs", "/changed")),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    let changed = sign_root_metadata(&group.replace("/sso", "/changed"))?;
+    let filtered = import(&changed)?;
+    assert!(matches!(
+        filtered.idp_descriptor(&idp_id),
+        Err(SamlError::MetadataEntityNotFound { .. })
+    ));
+    assert_eq!(filtered.excluded_entity_ids(), [IDP]);
+    filtered.sp_descriptor(&sp_id)?;
+
+    let unnamed = sign_root_metadata(&group.replace(&format!(r#" entityID="{IDP}""#), ""))?;
+    assert!(
+        matches!(import(&unnamed), Err(SamlError::MissingMetadata(name)) if name == "entityID")
+    );
+
+    let duplicate = sign_root_metadata(&group.replace("/sso", "/changed").replace(SP, IDP))?;
+    assert!(matches!(
+        import(&duplicate)?.sp_descriptor(&idp_id),
+        Err(SamlError::DuplicateMetadataEntity { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn federation_does_not_trust_a_members_inline_certificate() -> Result<(), Box<dyn std::error::Error>>
+{
+    let member = super::sign_idp_metadata_with(
+        super::RSA_SHA256,
+        super::SHA256,
+        include_str!("../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"),
+        include_str!("../../../tests/fixtures/key/idp/cert.cer"),
+    )?;
+    let xml = sign_root_metadata(&format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group" cacheDuration="PT1H">{member}</EntitiesDescriptor>"#
+    ))?;
+    let aggregate = MetadataAggregate::from_xml(
+        &xml,
+        trust(&[CertificatePem::new(CERT)]),
+        XmlLimits::default(),
+    )?;
+    assert_eq!(aggregate.excluded_entity_ids(), [IDP]);
+    assert!(matches!(
+        aggregate.idp_descriptor(&EntityId::try_new(IDP)?),
+        Err(SamlError::MetadataEntityNotFound { .. })
+    ));
+    Ok(())
+}
+
+#[cfg(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms"))]
+#[test]
+fn federation_excludes_only_the_member_using_a_disallowed_algorithm(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let member = super::sign_idp_metadata_with(
+        bergshamra::core::algorithm::RSA_MD5,
+        super::SHA256,
+        super::PRIVKEY,
+        CERT,
+    )?;
+    let sp = super::sp_metadata_xml();
+    let xml = sign_root_metadata(&format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group" cacheDuration="PT1H">{member}{sp}</EntitiesDescriptor>"#
+    ))?;
+    let aggregate = MetadataAggregate::from_xml(
+        &xml,
+        trust(&[CertificatePem::new(CERT)]),
+        XmlLimits::default(),
+    )?;
+    assert_eq!(aggregate.excluded_entity_ids(), [IDP]);
+    aggregate.sp_descriptor(&EntityId::try_new(SP)?)?;
+    Ok(())
+}
