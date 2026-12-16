@@ -3201,6 +3201,21 @@ fn assert_response_root_signature(
 }
 
 #[test]
+fn signed_metadata_import_requires_a_signature_from_a_pinned_publisher(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pins = [CertificatePem::new(CERT)];
+    let idp = IdentityProvider::new(idp_config()?);
+    assert!(matches!(
+        IdpDescriptor::from_signed_metadata(IDP_ENTITY_ID, idp.metadata_xml(), &pins),
+        Err(SamlError::SignatureMissing)
+    ));
+    let signed = signed_idp_metadata()?;
+    let descriptor = IdpDescriptor::from_signed_metadata(IDP_ENTITY_ID, &signed, &pins)?;
+    assert!(descriptor.signed_metadata_xml().is_some());
+    Ok(())
+}
+
+#[test]
 fn recommended_sso_trusts_signed_metadata_only_with_pinned_certificates(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::new(sp_with_validation(recommended_sso_accept_validation())?);

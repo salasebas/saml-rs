@@ -273,12 +273,10 @@ fn service_provider_encrypts_the_identifier_and_new_value_for_the_identity_provi
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
 
-    let started = sp.start_name_id_management_redirect(
-        &idp_peer,
-        &alice(),
-        &NameIdChange::NewId("sp-alias".into()),
-        encrypted(),
-    )?;
+    let started = sp
+        .identity_provider(&idp_peer)
+        .change_sp_provided_id(&alice(), "sp-alias")
+        .redirect_with(encrypted())?;
     encrypted_identifier_and_new_value(&redirect_message_xml(&started.outbound)?)?;
 
     let NameIdManagementReceipt::Request(request) = idp.receive_name_id_management_redirect(
@@ -550,13 +548,13 @@ fn identity_provider_encrypts_a_soap_request_and_decrypts_one_over_soap() -> Tes
         MetadataTrustPolicy::Unverified,
     )?;
 
-    let started = idp.start_name_id_management(
-        &sp_soap_peer,
-        &alice(),
-        &NameIdChange::NewId("alice-2".into()),
-        IdentifierEncryptionPolicy::EncryptIdentifiers,
-        authenticated(),
-    )?;
+    let started = idp
+        .service_provider(&sp_soap_peer)
+        .change_name_id(&alice(), "alice-2")
+        .soap(
+            IdentifierEncryptionPolicy::EncryptIdentifiers,
+            authenticated(),
+        )?;
     let soap_xml = SoapBodyElement::from_envelope(started.request().envelope())?
         .xml()
         .to_string();

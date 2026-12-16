@@ -328,7 +328,7 @@ fn artifact_resolve_signature_failure_is_denied_and_stays_outstanding() -> TestR
     Ok(())
 }
 
-fn server_only_tls() -> SoapChannel {
+pub(super) fn server_only_tls() -> SoapChannel {
     SoapChannel::new(
         PartyAuthentication::Unattested,
         MessageIntegrity::Protected,

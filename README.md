@@ -49,70 +49,129 @@ Install from `main` to use the example below.
 cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
 ```
 
-Use IdP metadata that advertises an HTTP-Redirect single sign-on endpoint.
+Configure the service provider once. Pin the metadata signer's certificate
+independently of the XML. The IdP must advertise an HTTP-Redirect sign-in URL.
 
 ```rust
-use std::time::SystemTime;
+use saml_rs::{CertificatePem, IdpDescriptor, SamlError, ServiceProvider};
 
-use saml_rs::{
-    AcsEndpoint, CertificatePem, EntityId, FormField, IdpDescriptor, Inbound, MetadataTrustPolicy,
-    ReplayCache, ReplayPolicy, SamlError, SamlValidationContext, ServiceProvider, SpConfig,
-    StartSso,
-};
+fn configure(
+    xml: &str,
+    pins: &[CertificatePem],
+) -> Result<(ServiceProvider, IdpDescriptor), SamlError> {
+    let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+        .acs_post("https://sp.example.com/acs")
+        .build()?;
 
-fn sign_in(
-    idp_metadata_xml: &str,
-    idp_metadata_signer: CertificatePem,
-    replay_cache: &mut dyn ReplayCache,
-    posted_form: Vec<FormField>,
-) -> Result<(), SamlError> {
-    let sp = ServiceProvider::new(
-        SpConfig::builder(
-            EntityId::try_new("https://sp.example.com/metadata")?,
-            AcsEndpoint::post("https://sp.example.com/acs")?,
-        )
-        .build()?,
-    );
-
-    let idp = IdpDescriptor::from_metadata_xml(
-        EntityId::try_new("https://idp.example.com/metadata")?,
-        idp_metadata_xml,
-        MetadataTrustPolicy::RequireSignature {
-            trusted_certificates: &[idp_metadata_signer],
-        },
+    let idp = IdpDescriptor::from_signed_metadata(
+        "https://idp.example.com/metadata", xml, pins,
     )?;
-
-    // Send the browser to `redirect_url` with `started.outbound.headers()`, and keep
-    // `started.pending` in its session.
-    let started = sp.start_sso(&idp, StartSso::redirect())?;
-    let redirect_url = started.outbound.redirect_url()?;
-
-    // Later, at the ACS: finish with the posted form and the stored pending value.
-    let session = sp.finish_sso(
-        &idp,
-        &started.pending,
-        Inbound::post(posted_form),
-        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache)),
-    )?;
-    if let Some(name_id) = session.name_id() {
-        println!("{redirect_url} signed in {}", name_id.value());
-    }
-    Ok(())
+    Ok((sp, idp))
 }
 ```
 
+This configuration sends unsigned requests. If the IdP advertises
+`WantAuthnRequestsSigned`, add `.credentials(Credentials::signing(cert, key))`
+before `.build()?`. Pass the SP's `CertificatePem` and unencrypted `PrivateKeyPem`.
+To require a signature on every request, use `SpConfig::builder` with
+`AuthnRequestSigningPolicy::Sign`.
+
+### Start a login
+
+Select the configured IdP with `sp.identity_provider(&idp)`. Save `started.pending`
+in the browser's server-side session. Redirect the browser to
+`started.outbound.redirect_url()?` with `started.outbound.headers()`.
+
+```rust
+use saml_rs::{AuthnRequest, IdentityProviderPeer, SamlError, Started};
+
+fn login(okta: IdentityProviderPeer<'_>) -> Result<Started<AuthnRequest>, SamlError> {
+    okta.login().redirect()
+}
+```
+
+To refuse an HTTP sign-in URL, use `okta.login().require_https().redirect()?`.
+To ask the IdP for fresh authentication, call
+`okta.login().force_authentication().redirect()?`. For HTTP-POST, end
+the call with `.post()?` and send the generated form to the browser.
+If your application enforces a maximum authentication age, check the
+authentication instant in the accepted session.
+
+### Finish the login
+
+At the assertion consumer service (ACS), take the pending request from
+the same session. Pass every POST field, including duplicates, and the
+application's shared replay cache.
+
+```rust
+use saml_rs::{FormField, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError, SsoSession};
+
+fn acs(
+    okta: IdentityProviderPeer<'_>,
+    pending: PendingAuthnRequest,
+    form: Vec<FormField>,
+    cache: &mut dyn ReplayCache,
+) -> Result<SsoSession, SamlError> {
+    okta.finish_login(&pending).post(form, cache)
+}
+```
+
+Read the verified identity from `session.name_id()` or `session.attributes()`.
+For a single text field, use `session.attributes().single_text(name, format)?`
+to reject ambiguous values. For multiple text values such as group names,
+use `session.attributes().text_values(name, format)?`.
+For [Single Logout](https://samlrs.vercel.app/next/guides/single-logout/),
+configure signing credentials and a logout endpoint, then call
+`okta.logout(&session).redirect()?`.
+
+### Answer a login as an identity provider
+
+Build the IdP with `IdentityProvider::builder(entity_id)`, publish a login
+URL with `.sso_redirect(url)` or `.sso_post(url)`, and set signing credentials.
+Import the SP with `SpDescriptor::from_signed_metadata` using its expected
+entity ID and the metadata publisher's certificates.
+
+```rust
+use saml_rs::{AuthnRequest, Outbound, Received, SamlError, ServiceProviderPeer,
+              SsoAssertion, SsoResponse};
+
+fn answer(
+    app: ServiceProviderPeer<'_>,
+    request: &Received<AuthnRequest>,
+    assertion: SsoAssertion,
+) -> Result<Outbound<SsoResponse>, SamlError> {
+    app.respond_login(request, assertion).post()
+}
+```
+
+Select the SP with `let app = idp.service_provider(&sp);`. Receive the
+original query with `app.receive_login(max_age).redirect(query, cache)?`.
+The cache must implement `ReplayCache::check_and_store_live`. Authenticate
+the user according to the request before issuing the assertion. See the
+[IdP guide](https://samlrs.vercel.app/next/guides/identity-provider-sso/)
+for signature checks and refusals.
+
+### Use an existing integration
+
+The same pending request works with `start_sso` and `finish_login`, or
+`login` and `finish_sso`. Use `finish_sso` for a custom validation context.
+To check outstanding logouts, call
+`okta.finish_login(&pending).outstanding_logouts(&records).post(form, cache)?`.
+The [runnable example](examples/sso.rs)
+also shows how an IdP receives the request and answers it.
+
 For [direct sign-in links](docs/conformance/request-initiation.md), publish the
 GET endpoint with `SpConfigBuilder::request_initiator`. Parse the raw query
-with `RequestInitiation::from_query` and call `request.start_sso(&sp, &idp,
-StartSso::redirect())` with a configured IdP. Validate any return location
+with `RequestInitiation::from_query` and call
+`okta.login().request_initiation(&request).redirect()?` with a configured IdP. Validate any return location
 before use.
 
-Three choices in this example matter in production:
+### Production settings
 
-- **Validation preset.** `SpConfig::builder` starts on Recommended. Add a
-  hardening or relax a rule by assigning the field that names it. See
+- **Validation preset.** `ServiceProvider::builder` starts on Recommended.
+  Call `.into_config_builder()?` before `.build()?` to customize individual checks. See
   [validation presets](https://samlrs.vercel.app/next/explanation/validation-presets/).
-- **Metadata trust.** `RequireSignature` pins the certificate that signs the
+- **Metadata trust.** `from_signed_metadata` uses `RequireSignature` to pin the certificate that signs the
   IdP metadata. See
   [metadata trust](https://samlrs.vercel.app/next/reference/conformance/metadata-and-replay/#metadata-trust).
 - **Replay cache.** HTTP-POST bearer assertions must not be replayed

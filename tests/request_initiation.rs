@@ -91,6 +91,11 @@ fn direct_links_only_start_login_at_the_selected_institution(
     let local =
         SpDescriptor::from_metadata_xml(sp_id, sp.metadata_xml(), MetadataTrustPolicy::Unverified)?;
     let unknown = RequestInitiation::from_query("entityID=https://other.example.org")?;
+    let provider = sp.identity_provider(&peer);
+    assert!(matches!(
+        provider.login().request_initiation(&unknown).post(),
+        Err(SamlError::RequestInitiationIdpMismatch)
+    ));
     assert!(matches!(
         unknown.start_sso(&sp, &peer, StartSso::post()),
         Err(SamlError::RequestInitiationIdpMismatch)
@@ -112,18 +117,26 @@ fn direct_links_only_start_login_at_the_selected_institution(
     assert_eq!(received.message().force_authn(), Some(ForceAuthn::Required));
     assert_eq!(received.message().passive(), Some(IsPassive::NotRequired));
     let request = RequestInitiation::from_query("forceAuthn=false&isPassive=true")?;
-    let started = request.start_sso(
-        &sp,
-        &peer,
-        StartSso::post().force_authn(ForceAuthn::Required),
-    )?;
-    let received = idp.receive_sso(
-        &local,
-        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
-        SamlValidationContext::new(std::time::SystemTime::now(), ReplayPolicy::NoCache),
-    )?;
-    assert_eq!(received.message().force_authn(), Some(ForceAuthn::Required));
-    assert_eq!(received.message().passive(), Some(IsPassive::Required));
+    for started in [
+        request.start_sso(
+            &sp,
+            &peer,
+            StartSso::post().force_authn(ForceAuthn::Required),
+        )?,
+        provider
+            .login()
+            .force_authentication()
+            .request_initiation(&request)
+            .post()?,
+    ] {
+        let received = idp.receive_sso(
+            &local,
+            Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+            SamlValidationContext::new(std::time::SystemTime::now(), ReplayPolicy::NoCache),
+        )?;
+        assert_eq!(received.message().force_authn(), Some(ForceAuthn::Required));
+        assert_eq!(received.message().passive(), Some(IsPassive::Required));
+    }
     Ok(())
 }
 

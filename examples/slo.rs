@@ -3,20 +3,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AcsEndpoint, CertificatePem, Credentials, EntityId, IdentityProvider, IdpConfig,
         IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem,
-        ReplayPolicy, RespondSlo, RespondSso, SamlValidationContext, ServiceProvider, SloEndpoint,
-        SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo, StartSso, Status,
-        X509Credential,
+        ReplayPolicy, SamlValidationContext, ServiceProvider, SloEndpoint, SpConfig, SpDescriptor,
+        SsoAssertion, SsoEndpoint, Status,
     };
     use std::time::SystemTime;
 
     let privkey = include_str!("../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
     let cert = include_str!("../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
-    let credentials = || {
-        Credentials::default().with_signing_credential(X509Credential::new(
-            CertificatePem::new(cert),
-            PrivateKeyPem::new(privkey),
-        ))
-    };
+    let credentials =
+        || Credentials::signing(CertificatePem::new(cert), PrivateKeyPem::new(privkey));
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let validation = || SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache);
 
@@ -49,57 +44,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MetadataTrustPolicy::Unverified,
     )?;
 
-    let sso = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let identity_provider = sp.identity_provider(&idp_descriptor);
+    let service_provider = idp.service_provider(&sp_descriptor);
+    let sso = identity_provider.login().post()?;
     let request = idp.receive_sso(
         &sp_descriptor,
         Inbound::post(sso.outbound.post_form()?.fields().to_vec()),
         validation(),
     )?;
-    let response = idp.respond_sso(
-        &sp_descriptor,
-        &request,
-        SsoAssertion::new(
-            NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
-            SystemTime::now(),
-        ),
-        RespondSso::post(),
-    )?;
-    let session = sp.finish_sso(
-        &idp_descriptor,
-        &sso.pending,
-        Inbound::post(response.post_form()?.fields().to_vec()),
-        SamlValidationContext::new(
-            SystemTime::now(),
-            ReplayPolicy::RequireCache(&mut replay_cache),
-        ),
-    )?;
+    let assertion = SsoAssertion::new(
+        NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
+        SystemTime::now(),
+    );
+    let response = service_provider.respond_login(&request, assertion).post()?;
+    let session = identity_provider
+        .finish_login(&sso.pending)
+        .post(response.post_form()?.fields().to_vec(), &mut replay_cache)?;
 
-    let subject = session
-        .logout_subject()
-        .ok_or("session has no logout subject")?;
-    let logout = sp.start_slo(&idp_descriptor, &subject, StartSlo::post())?;
+    let logout = identity_provider.logout(&session).post()?;
     println!(
         "SP  -> LogoutRequest id = {}",
         logout.pending.request_id().as_str()
     );
 
-    let logout_request = idp.receive_slo(
-        &sp_descriptor,
-        Inbound::post(logout.outbound.post_form()?.fields().to_vec()),
-        validation(),
-    )?;
-    let logout_response = idp.respond_slo(
-        &sp_descriptor,
-        &logout_request,
-        &Status::success(),
-        RespondSlo::post(),
-    )?;
-    let completed = sp.finish_slo(
-        &idp_descriptor,
-        &logout.pending,
-        Inbound::post(logout_response.post_form()?.fields().to_vec()),
-        validation(),
-    )?;
+    let logout_request = service_provider
+        .receive_logout(validation())
+        .post(logout.outbound.post_form()?.fields().to_vec())?;
+    let logout_response = service_provider
+        .respond_logout(&logout_request, &Status::success())
+        .post()?;
+    let completed = identity_provider
+        .finish_logout(&logout.pending, validation())
+        .post(logout_response.post_form()?.fields().to_vec())?;
     println!(
         "SP  <- LogoutResponse status = {}",
         completed.response().status().top_level().as_uri()

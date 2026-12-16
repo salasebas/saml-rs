@@ -5,11 +5,11 @@ description: "End a session that a typed SSO flow already created. You have an `
 
 End a session that a typed SSO flow already created. You have an `SsoSession` and a peer that advertises a `SingleLogoutService`.
 
-`start_slo`, `receive_slo`, `respond_slo`, and `finish_slo` run on both roles. Each exchange covers one peer. Your application owns the session store and coordinates logout across peers.
+Select the peer with `sp.identity_provider(&idp)` or `idp.service_provider(&sp)`. Both roles can call `logout`, `receive_logout`, `respond_logout`, and `finish_logout`. Your application owns the session store and coordinates logout across peers.
 
 ## Separate browser routes
 
-By default, both roles receive requests and responses at the same URL. To keep separate routes, pass an endpoint like this to `slo_endpoint` on either builder.
+By default, both roles receive requests and responses at the same URL. To keep separate routes, pass an endpoint like this to `slo_endpoint` on `SpConfigBuilder` or `IdpConfigBuilder`.
 
 ```rust
 # use saml_rs::{SamlError, SloEndpoint};
@@ -20,18 +20,20 @@ let endpoint = SloEndpoint::redirect("https://sp.example.com/logout/request")?
 # }
 ```
 
-Publish the updated metadata. Route requests at `Location` to `receive_slo` and responses at `ResponseLocation` to `finish_slo`. HTTP-POST and HTTP-POST-SimpleSign support the same option. SOAP replies stay on the original exchange.
+Publish the updated metadata. Route requests at `Location` to `receive_logout` and responses at `ResponseLocation` to `finish_logout`. HTTP-POST and HTTP-POST-SimpleSign support the same option. SOAP replies stay on the original exchange.
 
 ## Service provider
 
-1. Read `session.logout_subject()`.
-2. Call `start_slo` and store `logout.pending` with the browser session.
-3. When the identity provider answers, call `finish_slo`.
+For HTTP-POST, configure `SpConfigBuilder::slo_endpoint` with `SloEndpoint::post`. For HTTP-Redirect, use `ServiceProvider::builder` with `.slo_redirect(url)`.
+
+1. Select the IdP that issued the assertion and choose its logout binding.
+2. Store `logout.pending` with the browser session and send `logout.outbound` to the browser.
+3. When the identity provider answers, pass the pending request and your validation settings to `finish_logout`.
 
 ```rust
 # use saml_rs::{
-#     FormField, IdpDescriptor, Inbound, PendingLogoutRequest, PendingLogoutRequestSnapshot,
-#     SamlValidationContext, ServiceProvider, SsoSession, StartSlo,
+#     FormField, IdpDescriptor, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+#     SamlValidationContext, ServiceProvider, SsoSession,
 # };
 # fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
 # fn load_snapshot() -> PendingLogoutRequestSnapshot { unimplemented!() }
@@ -42,32 +44,23 @@ Publish the updated metadata. Route requests at `Location` to `receive_slo` and 
 #     response_fields: Vec<FormField>,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<(), Box<dyn std::error::Error>> {
-let subject = session
-    .logout_subject()
-    .ok_or("session has no logout subject")?;
-let logout = sp.start_slo(
-    &idp,
-    &subject,
-    StartSlo::post(),
-)?;
+let provider = sp.identity_provider(&idp);
+let logout = provider.logout(&session).post()?;
 store_with_session(logout.pending.snapshot());
 
 let pending = PendingLogoutRequest::from_snapshot(load_snapshot())?;
-let completed = sp.finish_slo(
-    &idp,
-    &pending,
-    Inbound::post(response_fields),
-    validation,
-)?;
+let completed = provider.finish_logout(&pending, validation).post(response_fields)?;
 let status = completed.response().status();
 # Ok(()) }
 ```
 
-With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_slo` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
+For HTTP-Redirect, send the request with `.redirect()?` and pass the raw response query to `.redirect(query)?`. Both bindings require a logout subject and check that the session issuer matches the selected IdP. To set a reason, call `.reason(uri)` before you choose the binding. For a separately stored `LogoutSubject`, use `start_slo` with `StartSlo`.
+
+With the `serde` feature, the snapshot serializes to JSON for your session store. The SP trusts the snapshot to identify the pending request, so keep it on the server or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
 If you index pending logouts by RelayState, build `let input = Inbound::post(response_fields);` before lookup. For a Redirect response, use `Inbound::redirect(query)` with the original query. Use `input.unverified_relay_state()?` only to find the pending request. Pass the same `input` to `finish_slo` for verification and correlation.
 
-The service provider includes at least one session index and signs the request. It sends the browser to the identity provider's first `https` logout URL for the binding, or to the first one when none is `https`. `StartSlo::require_https()` refuses an `http` logout URL instead.
+The service provider includes at least one session index and signs the request. It sends the browser to the identity provider's first `https` logout URL for the binding, or to the first one when none is `https`. To refuse an `http` logout URL, use `provider.logout(&session).require_https().post()?`.
 
 ### Let the IdP present the result
 
@@ -104,7 +97,7 @@ When the SP accepts a sign-in, store `session.issuer()` and the value from
 `session.logout_subject()` with the application session. Keep the full `NameID`
 and every `SessionIndex` in the subject.
 
-Verify the logout request with `ServiceProvider::receive_slo`. For each
+Verify the logout request with `receive_logout`. For each
 candidate in your session store, pass the issuer and subject from that
 candidate's accepted sign-in to `matches_sp_session`.
 
@@ -120,9 +113,7 @@ candidate's accepted sign-in to `matches_sp_session`.
 #     stored_logout_subject: LogoutSubject,
 #     session_key: &str,
 # ) -> Result<(), SamlError> {
-use saml_rs::Inbound;
-
-let received = sp.receive_slo(&idp, Inbound::post(request_fields), validation)?;
+let received = sp.identity_provider(&idp).receive_logout(validation).post(request_fields)?;
 if received.matches_sp_session(&stored_assertion_issuer, &stored_logout_subject) {
     invalidate_session(session_key)?;
 }
@@ -132,7 +123,7 @@ if received.matches_sp_session(&stored_assertion_issuer, &stored_logout_subject)
 With no `SessionIndex`, the request can match every session with the same
 assertion issuer and `NameID`. Use the same check for each candidate. A `BaseID`
 or an identifier that could not be decrypted gives no match. Use
-`ServiceProvider::respond_slo` to report the outcome after processing every
+`respond_logout` to report the outcome after processing every
 candidate. Answer a request without a `NameID` with the status you give one
 whose `NameID` names no session, on both roles. The signer of a request need
 not be the party that encrypted its `EncryptedID`, so a different answer would
@@ -142,25 +133,27 @@ encrypts with AES-GCM, set `XmlEncryptionPolicy::cbc_decryption` to
 
 Use `OutstandingLogout` during SSO to check an assertion that arrives after a
 logout request. Build the record from the issuer, full `NameID`, session
-indexes, and `NotOnOrAfter` of the same authenticated request. Pass all records
-for the IdP in one slice to `finish_sso_with_outstanding_logout` or
-`accept_unsolicited_sso_with_outstanding_logout`. Any unexpired match rejects
-the sign-in. With a replay cache, the SP records the assertion ID even then.
+indexes, and `NotOnOrAfter` of the same authenticated request. After
+`finish_login(&pending)` or `accept_unsolicited_login()`, call
+`.outstanding_logouts(&records)` with all records for the IdP. An unexpired
+match rejects the sign-in and records the assertion ID in the replay cache.
+For a custom validation context, use `finish_sso_with_outstanding_logout`
+or `accept_unsolicited_sso_with_outstanding_logout`.
 
 ## Identity provider
 
-1. Call `receive_slo` with the browser fields from the `LogoutRequest`.
+1. Call `receive_logout(validation).post(request_fields)` with all the fields from the posted `LogoutRequest`.
 2. Use the authenticated requester, the principal identifier, and any `SessionIndex` values to determine the affected sessions and their participants. Keep the full `NameID` you issued to each SP, including its qualifiers, and the corresponding session indexes.
-3. Attempt logout for the other participants using a binding each one supports. Skip the initiating SP. Use `start_slo` and `finish_slo` for each peer. Continue with the other participants if an exchange fails. An inbound SOAP request constrains propagation to a synchronous binding that can run without the browser.
-4. End the matching local sessions. Call `respond_slo` with a `Status` that reflects the local outcome and any missing confirmations.
+3. Attempt logout for the other participants using a binding each one supports. Skip the initiating SP. Use `logout` and `finish_logout` for each peer. Continue with the other participants if an exchange fails. An inbound SOAP request constrains propagation to a synchronous binding that can run without the browser.
+4. End the matching local sessions. Call `respond_logout` with a `Status` that reflects the local outcome and any missing confirmations.
 
 Profiles §4.4.3.2 requires the IdP to determine the affected sessions. Core §3.7.3.2 recommends propagating logout before ending the local session. When the IdP responds to the initiating SP, the top-level status reports the IdP's own result. Use `Status::success()` if it ended the local session or an error such as `Status::responder()` if it could not. If an applicable participant could not be contacted or failed to confirm logout, add `SubordinateStatusCode::partial_logout()` with `Status::with_subordinate`. [Single Logout rules](../reference/conformance/single-logout.md#session-authority-application-duties)
 
-The response carries the exact `RelayState` that arrived with the request. It may use another front-channel binding than the request; the service provider's `finish_slo` accepts any front-channel binding its metadata publishes.
+The response carries the exact `RelayState` that arrived with the request. The IdP can answer over any front-channel binding the SP publishes. Choose the binding that delivered the response when you call `finish_logout`.
 
 ```rust
 # use saml_rs::{
-#     FormField, IdentityProvider, Inbound, LogoutRequest, LogoutResponse, Outbound, Received, RespondSlo,
+#     FormField, IdentityProvider, LogoutRequest, Received,
 #     SamlError, SamlValidationContext, SpDescriptor, Status,
 # };
 # fn logout_status_for(request: &Received<LogoutRequest>) -> Result<Status, SamlError> { unimplemented!() }
@@ -170,13 +163,10 @@ The response carries the exact `RelayState` that arrived with the request. It ma
 #     request_fields: Vec<FormField>,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<(), SamlError> {
-let logout_request = idp.receive_slo(
-    &sp,
-    Inbound::post(request_fields),
-    validation,
-)?;
+let peer = idp.service_provider(&sp);
+let logout_request = peer.receive_logout(validation).post(request_fields)?;
 let status = logout_status_for(&logout_request)?;
-let logout_response = idp.respond_slo(&sp, &logout_request, &status, RespondSlo::post())?;
+let logout_response = peer.respond_logout(&logout_request, &status).post()?;
 # Ok(()) }
 ```
 
@@ -186,11 +176,11 @@ initiating SP is the only participant and local logout succeeds, return
 `Status::success()`.
 
 Propagation over HTTP-Redirect or HTTP-POST sends the browser to each other
-participant, so `respond_slo` runs several HTTP requests after `receive_slo`.
+participant, so `respond_logout` runs several HTTP requests after `receive_logout`.
 Keep the `Received<LogoutRequest>` across them as the identity provider keeps
 an `AuthnRequest` across a login, in
 [Keep the request while the user signs in](identity-provider-sso.md#keep-the-request-while-the-user-signs-in).
-When you call `receive_slo` again, the stored time also keeps the request
+When you call `receive_logout` again, the stored time also keeps the request
 inside its `NotOnOrAfter`.
 
 ### Receive asynchronous logout
@@ -247,7 +237,7 @@ branch sends no `LogoutResponse` to the initiating SP.
 
 ### Start logout at the IdP
 
-When the identity provider starts logout itself, `IdentityProvider::start_slo` is the session authority. It always emits `LogoutRequest@NotOnOrAfter`. The deadline comes from the same issuance lifetime used for assertion time bounds. The five-minute default is library policy. Why that does not claim an ordering against every historical assertion is in [Logout expiration](../explanation/logout-expiration.md).
+Pass the `LogoutSubject` you issued to the SP to `idp.service_provider(&sp).logout(&subject).post()?`. The IdP acts as the session authority and always emits `LogoutRequest@NotOnOrAfter`. The deadline comes from the same issuance lifetime used for assertion time bounds. The five-minute default is library policy. Why that does not claim an ordering against every historical assertion is in [Logout expiration](../explanation/logout-expiration.md).
 
 Both roles verify the sender's signature before accepting a browser logout request or response. Publish the signing certificate in the peer metadata for XML signatures on POST and detached signatures on Redirect or SimpleSign.
 

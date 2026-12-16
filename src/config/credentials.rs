@@ -119,23 +119,22 @@ impl fmt::Debug for HmacSecret {
 
 /// Secret-bearing and certificate material for local SAML operations.
 ///
-/// Start from [`Credentials::default`] and add material with the `with_*`
-/// methods.
+/// Start with [`Credentials::signing`] for an unencrypted signing key or
+/// add credentials to [`Credentials::default`] with the `with_*` methods.
 ///
 /// # Examples
 ///
 /// ```
 /// use saml_rs::{CertificatePem, Credentials, PrivateKeyPem, X509Credential};
 ///
-/// let credentials = Credentials::default()
-///     .with_signing_credential(X509Credential::new(
-///         CertificatePem::new("signing certificate PEM"),
-///         PrivateKeyPem::new("signing key PEM"),
-///     ))
-///     .with_decryption_credential(X509Credential::new(
-///         CertificatePem::new("encryption certificate PEM"),
-///         PrivateKeyPem::new("decryption key PEM"),
-///     ));
+/// let credentials = Credentials::signing(
+///     CertificatePem::new("signing certificate PEM"),
+///     PrivateKeyPem::new("signing key PEM"),
+/// )
+/// .with_decryption_credential(X509Credential::new(
+///     CertificatePem::new("encryption certificate PEM"),
+///     PrivateKeyPem::new("decryption key PEM"),
+/// ));
 /// # let _ = credentials;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -148,6 +147,14 @@ pub struct Credentials {
 }
 
 impl Credentials {
+    /// Configure a signing certificate and its unencrypted private key.
+    ///
+    /// For an encrypted key, pass a credential with a
+    /// [passphrase](X509Credential::with_passphrase) to [`Self::with_signing_credential`].
+    pub fn signing(certificate: CertificatePem, key: PrivateKeyPem) -> Self {
+        Self::default().with_signing_credential(X509Credential::new(certificate, key))
+    }
+
     /// Replace the signing key and the signing certificate published for it
     /// in metadata and in signatures.
     pub fn with_signing_credential(mut self, credential: X509Credential) -> Self {

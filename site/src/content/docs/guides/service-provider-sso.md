@@ -5,21 +5,17 @@ description: "Accept a browser login. You already have an identity provider, an 
 
 Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential.
 
-Keep the `Pending<_>` value with the browser session until the person returns.
-
 ## Calls
 
-1. Build `SpConfig` and pass it to `ServiceProvider::new`.
-2. Import the identity provider metadata, pinned to the certificate you trust.
-3. Call `start_sso`. Store `started.pending`, and send `started.outbound` to the browser.
-4. When the browser posts back, load that pending value and call `finish_sso`.
+1. Configure a single HTTP-POST assertion consumer service (ACS).
+2. Verify the IdP metadata with a certificate you trust independently of the metadata.
+3. Store `started.pending` with the browser session and send `started.outbound` to the browser.
+4. On return, load the pending request and pass every form field, including duplicates, to `post`.
 
 ```rust
-# use std::time::SystemTime;
 # use saml_rs::{
-#     AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdpDescriptor, Inbound,
-#     MetadataTrustPolicy, NameId, PendingAuthnRequest, PendingAuthnRequestSnapshot, ReplayCache,
-#     ReplayPolicy, SamlError, SamlValidationContext, ServiceProvider, SpConfig, StartSso,
+#     CertificatePem, Credentials, FormField, IdpDescriptor, NameId, PendingAuthnRequest,
+#     PendingAuthnRequestSnapshot, ReplayCache, SamlError, ServiceProvider,
 # };
 # fn store_with_session(snapshot: PendingAuthnRequestSnapshot) {}
 # fn send_to_browser<Message>(outbound: saml_rs::Outbound<Message>) {}
@@ -28,50 +24,44 @@ Keep the `Pending<_>` value with the browser session until the person returns.
 #     credentials: Credentials,
 #     idp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
-#     now: SystemTime,
 #     mut replay_cache: impl ReplayCache,
 #     form_fields: Vec<FormField>,
 # ) -> Result<(), SamlError> {
-let sp = ServiceProvider::new(
-    SpConfig::builder(
-        EntityId::try_new("https://sp.example.com/metadata")?,
-        AcsEndpoint::post("https://sp.example.com/acs")?,
-    )
-    .credentials(credentials)
-    .build()?,
-);
+let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.credentials(credentials)
+	.build()?;
 
-let idp = IdpDescriptor::from_metadata_xml(
-    EntityId::try_new("https://idp.example.com/metadata")?,
-    idp_metadata_xml,
-    MetadataTrustPolicy::RequireSignature {
-        trusted_certificates: &[metadata_signing_cert],
-    },
+let idp = IdpDescriptor::from_signed_metadata(
+	"https://idp.example.com/metadata",
+	idp_metadata_xml,
+	&[metadata_signing_cert],
 )?;
 
-let started = sp.start_sso(&idp, StartSso::post())?;
+let provider = sp.identity_provider(&idp);
+let started = provider.login().post()?;
 store_with_session(started.pending.snapshot());
 send_to_browser(started.outbound);
 
-let validation = SamlValidationContext::new(
-    now,
-    ReplayPolicy::RequireCache(&mut replay_cache),
-);
 let pending = PendingAuthnRequest::from_snapshot(load_snapshot())?;
-let session = sp.finish_sso(
-    &idp,
-    &pending,
-    Inbound::post(form_fields),
-    validation,
-)?;
+let session = provider.finish_login(&pending).post(form_fields, &mut replay_cache)?;
 
 let name_id = session.name_id().map(NameId::value);
 # Ok(()) }
 ```
 
-`credentials`, `idp_metadata_xml`, `metadata_signing_cert`, `now`, `replay_cache`, and `form_fields` come from your application. The block omits `use` and `fn main`. It is the shape of the calls, not a file that compiles alone. `session` is an `SsoSession`.
+By default, the SP prefers HTTPS and accepts HTTP if the IdP has no HTTPS login URL for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
 
-With the `serde` feature, the snapshot serializes to JSON for your session store. `finish_sso` trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
+`finish_login` uses the SP clock, the default clock skew, and the ACS in the pending request. Reuse the replay cache across requests.
+
+To set the receiving URL or supply a different `SamlValidationContext`, call [`finish_sso`](#receive-post-and-simplesign-forms).
+
+On a route configured for IdP-initiated login, use
+`provider.accept_unsolicited_login().post(form_fields, cache)?`.
+If a pending request is missing or expired on the SP-initiated route, stop
+the login. Never retry a failed response as an unsolicited login.
+
+With the `serde` feature, the snapshot serializes to JSON for your session store. The SP trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
 
 On this POST-only route, if you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
 
@@ -104,42 +94,69 @@ Before you use an identifier, call `session.scoped_attribute_violations()` with 
 
 Match the request to a `SingleSignOnService` in the IdP metadata. The
 [paired IdP](identity-provider-sso.md#calls) publishes HTTP-POST. Use
-`StartSso::post()` there. Use `StartSso::simple_sign()` for HTTP-POST-SimpleSign.
+`provider.login().post()` there. Use `provider.login().simple_sign()?` for HTTP-POST-SimpleSign.
 
 For an IdP that publishes HTTP-Redirect, send the request by Redirect and
 ask for HTTP-POST at your assertion consumer service (ACS). POST is the
 default response binding even when the request uses Redirect.
 
 ```rust
-# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider, SsoResponseBinding, StartSso};
+# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider};
 # fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
-let options = StartSso::redirect().response_binding(SsoResponseBinding::Post);
-let started = sp.start_sso(idp, options)?;
+let started = sp.identity_provider(idp).login().redirect()?;
 let location = started.outbound.redirect_url()?;
 # Ok(()) }
 ```
 
 [Store the pending request](../reference/features.md#serialize-pending-snapshots-with-serde)
 before redirecting the browser to `location`. Send the URL unchanged with
-the headers from `started.outbound.headers()`. Use `Inbound::post` on return
+the headers from `started.outbound.headers()`. Use `finish_login` on return
 as in [Calls](#calls).
 
-If your partner selects an ACS by index, publish the same index in the
-metadata the IdP imports. This SP keeps POST at index 0 and requests a
-dedicated SimpleSign endpoint at index 7.
+Add `.force_authentication()` to ask for a fresh login or `.passive()` to
+prevent a login prompt. With both, the IdP must authenticate the user
+again without a prompt or refuse the login. To enforce an age limit, check
+`authn_instant()` on the accepted authentication statements.
+Use `.relay_state(state)` to send a `RelayState`.
+
+To require a specific authentication context, give the IdP the references
+you accept. This example assumes both parties use the REFEDS MFA profile.
 
 ```rust
-# use saml_rs::{AcsEndpoint, Credentials, EntityId, IdpDescriptor, SamlError, ServiceProvider, SpConfig, StartSso};
+# use saml_rs::{AuthnContextComparison, AuthnContextReference, IdpDescriptor, RequestedAuthnContext, SamlError, ServiceProvider};
+# fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
+let mfa = AuthnContextReference::class("https://refeds.org/profile/mfa")?;
+let required = RequestedAuthnContext::try_new(AuthnContextComparison::Exact, [mfa])?;
+let started = sp.identity_provider(idp)
+	.login()
+	.require_exact_authn_context(required)
+	.redirect()?;
+# Ok(()) }
+```
+
+The pending request keeps the references. `finish_login` returns
+`SamlError::AuthnContextMismatch` if no validated authentication statement
+in the selected assertion matches one. Before you enable this check, upgrade
+every instance that reads [stored requests](../reference/features.md#serialize-pending-snapshots-with-serde).
+
+Use `.attribute_consuming_service_index(index)` to select the set of
+attributes you want. Publish the mapping with
+`SpConfigBuilder::attribute_consuming_service` in the metadata the IdP trusts.
+
+Use `.acs_index(index)` to select the response endpoint. This SP keeps
+its POST endpoint and adds a SimpleSign endpoint at index 7.
+
+```rust
+# use saml_rs::{AcsEndpoint, Credentials, IdpDescriptor, SamlError, ServiceProvider};
 # fn indexed(idp: &IdpDescriptor, credentials: Credentials) -> Result<(), SamlError> {
-let config = SpConfig::builder(
-    EntityId::try_new("https://sp.example.com/metadata")?,
-    AcsEndpoint::post("https://sp.example.com/acs")?.with_index(0),
-)
-.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
-.credentials(credentials)
-.build()?;
+let config = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.credentials(credentials)
+	.into_config_builder()?
+	.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
+	.build()?;
 let sp = ServiceProvider::new(config);
-let started = sp.start_sso(idp, StartSso::redirect().acs_index(7))?;
+let started = sp.identity_provider(idp).login().acs_index(7).redirect()?;
 # Ok(()) }
 ```
 
@@ -189,6 +206,33 @@ checks the SimpleSign destination. Use `ReplayPolicy::RequireCache` for
 both routes. A binding mismatch returns `SamlError::UnsupportedBinding`.
 A checked error response returns `SamlError::StatusNotSuccess`. On either
 error, stop the login. Never retry a rejected form as POST.
+
+## Resolve an HTTP-Artifact response
+
+Publish an `AcsEndpoint::artifact` with `SpConfig::builder`. Request it with
+`provider.login().response_binding(SsoResponseBinding::Artifact).redirect()?`.
+The browser returns a reference to the message. Resolve that reference at
+the configured IdP before you accept the login.
+
+```rust
+# use saml_rs::{DeliveredArtifact, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError, SoapChannel, SoapRequest};
+# use std::time::Duration;
+# fn resolve(provider: IdentityProviderPeer<'_>, pending: &PendingAuthnRequest, query: &str, retention: Duration, channel: SoapChannel, cache: &mut dyn ReplayCache, send: impl FnOnce(&SoapRequest) -> Result<String, SamlError>) -> Result<(), SamlError> {
+let delivered = DeliveredArtifact::from_query(query)?;
+let resolution = provider
+    .resolve_artifact(delivered.artifact(), retention)
+    .soap(channel, cache)?;
+let envelope = send(resolution.request())?;
+let message = resolution.finish(&envelope)?;
+let session = provider.finish_login(pending).artifact(delivered, message, cache)?;
+# Ok(()) }
+```
+
+For a form, use `DeliveredArtifact::from_form(&fields)`. Set `retention` longer
+than the IdP keeps artifacts. The application supplies `send` and describes
+the actual HTTP connection with `SoapChannel`. Use `.soap()` for mutual
+authentication, integrity and confidentiality. Use `.signed_soap()` to sign
+the request over a confidential channel. See the [resolution checks](../reference/conformance/artifact-resolution.md).
 
 ## Check account links before you replace Shibboleth SP
 
@@ -251,7 +295,7 @@ If the path alone selects the correct service and tenant, ask the IdP operator t
 Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
 
 ```rust
-# use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, EntityId, SsoSession};
+# use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
 # fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
 # fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
 #     unimplemented!()
@@ -266,25 +310,23 @@ struct IdpAttributeNames {
     groups: Option<AttributeName>,
 }
 
-fn values<'s>(session: &'s SsoSession, attribute: &AttributeName) -> &'s [AttributeValue] {
-    session
-        .attributes()
-        .get_by_name_and_format(&attribute.name, &attribute.name_format)
-        .map_or(&[][..], Attribute::values)
-}
-
 let names = load_attribute_names(session.issuer())?;
-let email = values(&session, &names.email)
-    .first()
+let email = session.attributes()
+    .single_text(&names.email.name, &names.email.name_format)?
+    .filter(|value| !value.is_empty())
     .ok_or("the identity provider sent no email address")?;
-let groups = names
-    .groups
-    .as_ref()
-    .map_or(&[][..], |groups| values(&session, groups));
+let groups = match names.groups {
+    Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
+    None => None,
+};
 # Ok(()) }
 ```
 
-`load_attribute_names` reads the names you stored for that identity provider. Keep the names per identity provider. A `Name` and `NameFormat` pair is unambiguous within one deployment, and another identity provider can use the same plain name for different data.
+`load_attribute_names` reads the mapping for this issuer. `single_text` returns
+`None` for a missing attribute and rejects ambiguous or non-text values.
+The example also rejects an empty email address. For groups, `text_values`
+returns `None` for a missing attribute and `Some(vec![])` for an attribute
+without values. It rejects the whole list if any value is not text.
 
 Read only the attributes you configured. Do not copy an attribute with another `Name` into your fields, because the identity provider chooses that name. When a field your application needs is missing, refuse the login. The other attributes stay in `session.attributes()`.
 
@@ -303,7 +345,7 @@ When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shib
 | Basic | Basic only | `AttributeNameFormat::Basic` |
 | Custom URI | Same custom URI only | `AttributeNameFormat::Custom(uri)` |
 
-For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. The Rust lookup returns the first matching attribute. For a single-valued field, inspect all matching attributes and reject ambiguous values before account lookup.
+For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. `get_by_name_and_format` returns the first matching attribute. For a single-valued field, use `single_text` and reject ambiguous mappings across formats before account lookup.
 
 ## Cap the application session
 

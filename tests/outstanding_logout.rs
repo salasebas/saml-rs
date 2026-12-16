@@ -561,6 +561,18 @@ fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
     let alice = logout(principal(), vec![], now + 120)?;
     let nonmatching = [carol.clone(), expired.clone()];
     let logouts = [carol, alice, expired];
+    let peer = issued.sp.identity_provider(&issued.idp_descriptor);
+    for (login, fields) in [
+        (peer.finish_login(&issued.pending), &issued.fields),
+        (peer.accept_unsolicited_login(), &issued.unsolicited_fields),
+    ] {
+        assert!(matches!(
+            login
+                .outstanding_logouts(&logouts)
+                .post(fields.clone(), &mut InMemoryReplayCache::new()),
+            Err(SamlError::AssertionMatchesOutstandingLogout)
+        ));
+    }
 
     for unsolicited in [false, true] {
         let accept = |records: &[OutstandingLogout], cache: &mut InMemoryReplayCache| {

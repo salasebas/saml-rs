@@ -184,7 +184,8 @@ pub trait ReplayCache {
     /// Atomically reject duplicates and store a new key only if its deadline
     /// is still in the future according to the cache clock.
     ///
-    /// Implement this for [`SamlValidationContext::with_logout_request_fallback_max_age`].
+    /// Implement this for [`crate::ServiceProviderPeer::receive_login`] and
+    /// [`SamlValidationContext::with_logout_request_fallback_max_age`].
     ///
     /// # Errors
     ///
@@ -198,7 +199,7 @@ pub trait ReplayCache {
         _expires_at: SystemTime,
     ) -> Result<(), SamlError> {
         Err(SamlError::Unsupported(
-            "logout request age limits require ReplayCache::check_and_store_live".into(),
+            "request age limits require ReplayCache::check_and_store_live".into(),
         ))
     }
 }
@@ -269,6 +270,13 @@ pub(crate) enum RequestAge {
     OutsideWindow,
 }
 
+#[derive(Debug)]
+enum ReplayRetention {
+    Unset,
+    Fixed(Duration),
+    AuthnRequestWindow,
+}
+
 /// Caller-owned validation context for typed inbound SAML messages.
 #[derive(Debug)]
 pub struct SamlValidationContext<'a> {
@@ -279,7 +287,7 @@ pub struct SamlValidationContext<'a> {
     manage_name_id_request_age: RequestAgePolicy,
     replay: ReplayPolicy<'a>,
     logout_request_fallback_max_age: Option<Duration>,
-    replay_retention: Option<Duration>,
+    replay_retention: ReplayRetention,
 }
 
 impl<'a> SamlValidationContext<'a> {
@@ -297,8 +305,16 @@ impl<'a> SamlValidationContext<'a> {
             manage_name_id_request_age: RequestAgePolicy::Disabled,
             replay,
             logout_request_fallback_max_age: None,
-            replay_retention: None,
+            replay_retention: ReplayRetention::Unset,
         }
+    }
+
+    /// Validate at `now` with [`ReplayPolicy::RequireCache`] and the defaults of [`Self::new`].
+    ///
+    /// For messages without an expiry, set [`Self::with_replay_retention`]
+    /// when the operation requires it.
+    pub fn with_cache(now: SystemTime, cache: &'a mut dyn ReplayCache) -> Self {
+        Self::new(now, ReplayPolicy::RequireCache(cache))
     }
 
     /// Replace the context clock skew, including [`ClockSkew::strict`].
@@ -367,6 +383,12 @@ impl<'a> SamlValidationContext<'a> {
         self
     }
 
+    pub(crate) fn for_login_request(mut self, max_age: Duration) -> Self {
+        self.authn_request_age = RequestAgePolicy::Bounded { max_age };
+        self.replay_retention = ReplayRetention::AuthnRequestWindow;
+        self
+    }
+
     /// Select the maximum age of a `ManageNameIDRequest` `IssueInstant`
     /// received by `receive_name_id_management` or
     /// `receive_name_id_management_redirect`.
@@ -416,7 +438,7 @@ impl<'a> SamlValidationContext<'a> {
     /// returns [`SamlError::TimeWindowInvalid`] with
     /// [`crate::TimeWindowField::ReplayExpiration`].
     pub fn with_replay_retention(mut self, retention: Duration) -> Self {
-        self.replay_retention = Some(retention);
+        self.replay_retention = ReplayRetention::Fixed(retention);
         self
     }
 
@@ -547,6 +569,24 @@ impl<'a> SamlValidationContext<'a> {
         }
     }
 
+    pub(crate) fn check_and_store_authn_request(
+        &mut self,
+        request: &super::AuthnRequest,
+    ) -> Result<(), SamlError> {
+        let key = ReplayKey::AuthnRequest(request.id().clone());
+        if let (ReplayRetention::AuthnRequestWindow, RequestAgePolicy::Bounded { max_age }) =
+            (&self.replay_retention, self.authn_request_age)
+        {
+            return self.store_through_request_window(
+                key,
+                request.issue_instant(),
+                max_age,
+                TimeWindowField::AuthnRequestIssueInstant,
+            );
+        }
+        self.check_and_store_message_replay(key)
+    }
+
     pub(crate) fn check_and_store_logout_request(
         &mut self,
         key: ReplayKey,
@@ -556,15 +596,24 @@ impl<'a> SamlValidationContext<'a> {
         let (None, Some(max_age)) = (deadline, self.logout_request_fallback_max_age) else {
             return self.check_and_store_message_replay_until(key, deadline);
         };
+        self.store_through_request_window(
+            key,
+            issue_instant,
+            max_age,
+            TimeWindowField::LogoutRequestIssueInstant,
+        )
+    }
+
+    fn store_through_request_window(
+        &mut self,
+        key: ReplayKey,
+        issue_instant: &SamlInstant,
+        max_age: Duration,
+        field: TimeWindowField,
+    ) -> Result<(), SamlError> {
         let remaining = self
-            .remaining_request_lifetime(
-                issue_instant,
-                max_age,
-                TimeWindowField::LogoutRequestIssueInstant,
-            )?
-            .ok_or(SamlError::TimeWindowInvalid {
-                field: TimeWindowField::LogoutRequestIssueInstant,
-            })?;
+            .remaining_request_lifetime(issue_instant, max_age, field)?
+            .ok_or(SamlError::TimeWindowInvalid { field })?;
         let ReplayPolicy::RequireCache(cache) = &mut self.replay else {
             return Ok(());
         };
@@ -594,7 +643,7 @@ impl<'a> SamlValidationContext<'a> {
     }
 
     fn message_replay_expires_at(&self) -> Result<SystemTime, SamlError> {
-        let Some(retention) = self.replay_retention else {
+        let ReplayRetention::Fixed(retention) = self.replay_retention else {
             return Err(SamlError::TimeWindowInvalid {
                 field: crate::error::TimeWindowField::ReplayExpiration,
             });

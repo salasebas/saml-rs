@@ -1,15 +1,16 @@
 //! SAML 2.0 for service providers and identity providers.
 //!
-//! Build a [`ServiceProvider`] from [`SpConfig`] or an [`IdentityProvider`] from
-//! [`IdpConfig`]. Start with the [SP](SpValidationPolicy::default) or
+//! Start with [`ServiceProvider::builder`] or [`IdentityProvider::builder`].
+//! Use [`SpConfig`] or [`IdpConfig`] to customize the [SP](SpValidationPolicy::default) or
 //! [IdP](IdpValidationPolicy::default) validation defaults. See the
 //! [integration guides](https://samlrs.vercel.app) for complete flows.
 //! The documented modules and crate-root re-exports form the supported API.
 //!
 //! # SP-initiated SSO
 //!
-//! Store the [`PendingAuthnRequest`] from [`ServiceProvider::start_sso`] and pass it
-//! to [`ServiceProvider::finish_sso`] when the assertion consumer receives the response.
+//! Select an IdP with [`ServiceProvider::identity_provider`]. Keep the [`PendingAuthnRequest`]
+//! in the browser's server-side session. For custom options or validation, use
+//! [`ServiceProvider::start_sso`] and [`ServiceProvider::finish_sso`].
 //!
 //! Pin the metadata signer independently of the document. Use
 //! [`MetadataTrustPolicy::Unverified`] only for metadata authenticated elsewhere.
@@ -17,47 +18,25 @@
 //! [`SamlValidationContext::with_replay_retention`] when timestamps give no expiry.
 //!
 //! ```no_run
-//! use saml_rs::{
-//!     AcsEndpoint, EntityId, FormField, IdpDescriptor, Inbound,
-//!     MetadataTrustPolicy, ReplayPolicy, SamlValidationContext, ServiceProvider, SpConfig,
-//!     StartSso,
-//! };
-//! use std::time::SystemTime;
-//!
+//! use saml_rs::{FormField, IdpDescriptor, ServiceProvider};
 //! # fn run(
 //! #     idp_metadata_xml: &str,
 //! #     trusted_metadata_signers: &[saml_rs::CertificatePem],
 //! #     form_fields: Vec<FormField>,
 //! #     replay_cache: &mut dyn saml_rs::ReplayCache,
 //! # ) -> Result<(), saml_rs::SamlError> {
-//! let sp = ServiceProvider::new(
-//!     SpConfig::builder(
-//!         EntityId::try_new("https://sp.example.com/metadata")?,
-//!         AcsEndpoint::post("https://sp.example.com/acs")?,
-//!     ).build()?,
-//! );
-//! let idp = IdpDescriptor::from_metadata_xml(
-//!     EntityId::try_new("https://idp.example.com/metadata")?,
-//!     idp_metadata_xml,
-//!     MetadataTrustPolicy::RequireSignature {
-//!         trusted_certificates: trusted_metadata_signers,
-//!     },
+//! let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+//!     .acs_post("https://sp.example.com/acs")
+//!     .build()?;
+//! let idp = IdpDescriptor::from_signed_metadata(
+//!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,
 //! )?;
-//!
-//! let started = sp.start_sso(&idp, StartSso::redirect())?;
+//! let provider = sp.identity_provider(&idp);
+//! let started = provider.login().redirect()?;
 //! let redirect_url = started.outbound.redirect_url()?;
 //! # let _ = redirect_url;
 //!
-//! let validation = SamlValidationContext::new(
-//!     SystemTime::now(),
-//!     ReplayPolicy::RequireCache(replay_cache),
-//! );
-//! let session = sp.finish_sso(
-//!     &idp,
-//!     &started.pending,
-//!     Inbound::post(form_fields),
-//!     validation,
-//! )?;
+//! let session = provider.finish_login(&started.pending).post(form_fields, replay_cache)?;
 //! let name_id = session.name_id().map(saml_rs::NameId::value);
 //! # let _ = name_id;
 //! # Ok(()) }
@@ -65,13 +44,13 @@
 //!
 //! # Other flows
 //!
-//! - For unsolicited logins, use [`ServiceProvider::accept_unsolicited_sso`].
-//! - To answer a login request, see [`IdentityProvider`]. Write the
+//! - For unsolicited logins, use [`IdentityProviderPeer::accept_unsolicited_login`].
+//! - To answer a login request, see [`IdentityProvider::service_provider`]. Write the
 //!   [common domain cookie](IdentityProvider::common_domain_cookie) separately.
-//! - For browser or SOAP logout, see [`LogoutSubject`] and [`ServiceProvider::receive_slo`].
-//! - For [HTTP-Artifact responses](IdentityProvider::respond_sso_artifact), use
-//!   [`ServiceProvider::resolve_artifact`] over SOAP, then pass [`Inbound::artifact`] to SSO.
-//! - Both roles can [change identifiers over HTTP-Redirect](ServiceProvider::start_name_id_management_redirect).
+//! - For browser or SOAP logout, see [`Logout`], [`ReceiveLogout`], [`RespondLogout`], and [`FinishLogout`].
+//! - For [HTTP-Artifact responses](LoginResponse::artifact), use
+//!   [`IdentityProviderPeer::resolve_artifact`] over SOAP, then [`FinishLogin::artifact`].
+//! - Both roles can [change identifiers over HTTP-Redirect](ManageNameId).
 //!   Only the IdP can [do so over SOAP](IdentityProvider::start_name_id_management).
 //!
 //! See [profile coverage](https://samlrs.vercel.app/next/reference/coverage/) for
@@ -151,10 +130,12 @@ mod xml;
 mod tests;
 
 pub use api::{
-    ForceAuthn, IdentityProvider, IsPassive, MessageDelivery, NameIdManagementRedirectReceipt,
-    ReceiveNameIdManagement, RequestInitiation, RespondNameIdManagement, RespondSlo, RespondSso,
-    ServiceProvider, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
-    StartSlo, StartSso,
+    FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
+    IdentityProviderPeer, IsPassive, Login, LoginResponse, Logout, ManageNameId, MessageDelivery,
+    NameIdManagementRedirectReceipt, ReceiveLogin, ReceiveLogout, ReceiveNameIdManagement,
+    RequestInitiation, ResolveArtifact, RespondLogout, RespondNameIdManagement, RespondSlo,
+    RespondSso, ServiceProvider, ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion,
+    SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
 };
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,

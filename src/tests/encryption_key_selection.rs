@@ -535,32 +535,51 @@ fn response_encryption_is_local_to_each_service_provider() -> Result<(), Box<dyn
         MetadataTrustPolicy::Unverified,
     )?;
     let assertion = || SsoAssertion::new(alice(), SystemTime::now());
-    let response = issuer.initiate_sso(
-        &first_peer,
-        assertion(),
-        RespondSso::post().require_encrypted_id(),
-    )?;
-    let body = response_xml(&response)?;
-    assert!(body.contains("<saml:EncryptedID>"));
-    assert!(!body.contains("EncryptedAssertion"));
-    let session = first.accept_unsolicited_sso(
-        &issuer_peer,
-        Inbound::post(response.post_form()?.fields().to_vec()),
-        post_validation(&mut Default::default()),
-    )?;
-    assert_eq!(session.name_id(), Some(&alice()));
+    for response in [
+        issuer.initiate_sso(
+            &first_peer,
+            assertion(),
+            RespondSso::post().require_encrypted_id(),
+        )?,
+        issuer
+            .service_provider(&first_peer)
+            .initiate_login(assertion())
+            .require_encrypted_id()
+            .post()?,
+    ] {
+        let body = response_xml(&response)?;
+        assert!(body.contains("<saml:EncryptedID>"));
+        assert!(!body.contains("EncryptedAssertion"));
+        let session = first.accept_unsolicited_sso(
+            &issuer_peer,
+            Inbound::post(response.post_form()?.fields().to_vec()),
+            post_validation(&mut Default::default()),
+        )?;
+        assert_eq!(session.name_id(), Some(&alice()));
+    }
 
-    let response = issuer.initiate_sso(
-        &second_peer,
-        assertion(),
-        RespondSso::simple_sign().require_encrypted_assertion(),
-    )?;
-    let session = second.accept_unsolicited_sso(
-        &issuer_peer,
-        Inbound::simple_sign(response.post_form()?.fields().to_vec()),
-        post_validation(&mut Default::default()),
-    )?;
-    assert_eq!(session.name_id(), Some(&alice()));
+    for response in [
+        issuer.initiate_sso(
+            &second_peer,
+            assertion(),
+            RespondSso::simple_sign().require_encrypted_assertion(),
+        )?,
+        issuer
+            .service_provider(&second_peer)
+            .initiate_login(assertion())
+            .require_encrypted_assertion()
+            .simple_sign()?,
+    ] {
+        let body = response_xml(&response)?;
+        assert!(body.contains("EncryptedAssertion"));
+        assert!(!body.contains("alice-persistent-id"));
+        let session = second.accept_unsolicited_sso(
+            &issuer_peer,
+            Inbound::simple_sign(response.post_form()?.fields().to_vec()),
+            post_validation(&mut Default::default()),
+        )?;
+        assert_eq!(session.name_id(), Some(&alice()));
+    }
 
     let plain = issuer.initiate_sso(&first_peer, assertion(), RespondSso::post())?;
     assert!(response_xml(&plain)?.contains("alice-persistent-id"));

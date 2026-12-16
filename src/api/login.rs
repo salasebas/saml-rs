@@ -1,0 +1,281 @@
+use crate::artifact::ResolvedProtocolMessage;
+use crate::browser::{
+    DeliveredArtifact, FormField, Inbound, PendingAuthnRequest, SsoRequestBinding,
+    SsoResponseBinding, Started,
+};
+use crate::config::IdpDescriptor;
+use crate::model::{
+    AuthnRequest, OutstandingLogout, RelayState, ReplayCache, RequestedAuthnContext,
+    SamlValidationContext, SsoResponse, SsoSession,
+};
+
+use super::{ForceAuthn, IsPassive, RequestInitiation, SamlError, ServiceProvider, StartSso};
+
+/// A service provider paired with one identity provider.
+#[derive(Debug, Clone, Copy)]
+pub struct IdentityProviderPeer<'a> {
+    pub(super) sp: &'a ServiceProvider,
+    pub(super) idp: &'a IdpDescriptor,
+}
+
+impl ServiceProvider {
+    /// Select the identity provider for login, logout, artifact resolution, and identifier changes.
+    pub fn identity_provider<'a>(&'a self, idp: &'a IdpDescriptor) -> IdentityProviderPeer<'a> {
+        IdentityProviderPeer { sp: self, idp }
+    }
+}
+
+impl<'a> IdentityProviderPeer<'a> {
+    /// Prepare an authentication request with the defaults of [`StartSso`].
+    pub fn login(self) -> Login<'a> {
+        Login {
+            peer: self,
+            options: StartSso::redirect(),
+            link: None,
+        }
+    }
+
+    /// Match a response to the request you saved for this browser session.
+    pub fn finish_login(self, pending: &'a PendingAuthnRequest) -> FinishLogin<'a> {
+        FinishLogin {
+            peer: self,
+            correlation: Correlation::Pending(pending),
+            outstanding_logouts: &[],
+        }
+    }
+
+    /// Accept a login that this IdP initiated without a request from the SP.
+    ///
+    /// Use this only at a handler that allows IdP-initiated login. A missing
+    /// or expired pending request does not establish who started a login.
+    pub fn accept_unsolicited_login(self) -> FinishLogin<'a> {
+        FinishLogin {
+            peer: self,
+            correlation: Correlation::Unsolicited,
+            outstanding_logouts: &[],
+        }
+    }
+}
+
+/// Configure a login before you choose how to send the request.
+#[derive(Debug)]
+#[must_use = "call redirect, post, or simple_sign to create the authentication request"]
+pub struct Login<'a> {
+    peer: IdentityProviderPeer<'a>,
+    options: StartSso,
+    link: Option<&'a RequestInitiation>,
+}
+
+impl<'a> Login<'a> {
+    /// Set the sign-in link to apply when creating the request.
+    ///
+    /// [Request initiation](RequestInitiation::start_sso) checks the selected
+    /// IdP and preserves your authentication requirements. Validate the link's
+    /// target separately. It never becomes `RelayState`.
+    pub fn request_initiation(mut self, link: &'a RequestInitiation) -> Self {
+        self.link = Some(link);
+        self
+    }
+
+    /// Set `ForceAuthn` to require fresh authentication at the identity provider.
+    pub fn force_authentication(mut self) -> Self {
+        self.options = self.options.force_authn(ForceAuthn::Required);
+        self
+    }
+
+    /// Set `IsPassive` to require authentication without user interaction.
+    ///
+    /// With [`Self::force_authentication`], the IdP must authenticate the user
+    /// again without prompting them.
+    pub fn passive(mut self) -> Self {
+        self.options = self.options.passive(IsPassive::Required);
+        self
+    }
+
+    /// Request these contexts and require an exact match when you finish login.
+    ///
+    /// Starting login returns [`SamlError::Invalid`] if the comparison is not
+    /// [`crate::AuthnContextComparison::Exact`] or you call this method twice.
+    /// The pending request stores the required references. See
+    /// [`StartSso::require_exact_authn_context`] before sharing snapshots
+    /// across releases.
+    pub fn require_exact_authn_context(mut self, context: RequestedAuthnContext) -> Self {
+        self.options = self.options.require_exact_authn_context(context);
+        self
+    }
+
+    /// Require HTTPS for the IdP's login endpoint.
+    ///
+    /// By default, [endpoint selection](StartSso::require_https) prefers HTTPS
+    /// but allows HTTP when the IdP offers no HTTPS URL for the chosen binding.
+    pub fn require_https(mut self) -> Self {
+        self.options = self.options.require_https();
+        self
+    }
+
+    /// Set the relay state the identity provider must return.
+    pub fn relay_state(mut self, state: RelayState) -> Self {
+        self.options = self.options.relay_state(state);
+        self
+    }
+
+    /// Set the index of the assertion consumer that should receive the response.
+    pub fn acs_index(mut self, index: u16) -> Self {
+        self.options = self.options.acs_index(index);
+        self
+    }
+
+    /// Set `AttributeConsumingServiceIndex` to request a set of attributes.
+    ///
+    /// The IdP needs a trusted mapping for this index. You can publish one
+    /// with [`crate::SpConfigBuilder::attribute_consuming_service`].
+    /// This choice is independent of [`Self::acs_index`].
+    pub fn attribute_consuming_service_index(mut self, index: u16) -> Self {
+        self.options = self.options.attribute_consuming_service_index(index);
+        self
+    }
+
+    /// Set the binding for the response, independently of how you send the request.
+    ///
+    /// The default is HTTP-POST unless [an ACS index](Self::acs_index)
+    /// selects another binding. If you set both, they must agree.
+    pub fn response_binding(mut self, binding: SsoResponseBinding) -> Self {
+        self.options = self.options.response_binding(binding);
+        self
+    }
+
+    /// Create an HTTP-Redirect request. Save the pending request for the callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ServiceProvider::start_sso`] and, for a
+    /// sign-in link, [`RequestInitiation::start_sso`].
+    pub fn redirect(self) -> Result<Started<AuthnRequest>, SamlError> {
+        self.start(SsoRequestBinding::Redirect)
+    }
+
+    /// Create an HTTP-POST request. Save the pending request for the callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect`] for HTTP-POST.
+    pub fn post(self) -> Result<Started<AuthnRequest>, SamlError> {
+        self.start(SsoRequestBinding::Post)
+    }
+
+    /// Create an HTTP-POST-SimpleSign request under the SP's [signing policy](StartSso::simple_sign).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect`] for HTTP-POST-SimpleSign.
+    pub fn simple_sign(self) -> Result<Started<AuthnRequest>, SamlError> {
+        self.start(SsoRequestBinding::SimpleSign)
+    }
+
+    fn start(mut self, binding: SsoRequestBinding) -> Result<Started<AuthnRequest>, SamlError> {
+        self.options.binding = binding;
+        let IdentityProviderPeer { sp, idp } = self.peer;
+        match self.link {
+            Some(link) => link.start_sso(sp, idp, self.options),
+            None => sp.start_sso(idp, self.options),
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Correlation<'a> {
+    Pending(&'a PendingAuthnRequest),
+    Unsolicited,
+}
+
+/// A login awaiting the identity provider's response.
+///
+/// Verification uses the SP clock and default skew. For a pending request
+/// the expected recipient is [`PendingAuthnRequest::acs`]. For an unsolicited
+/// login it is the default assertion consumer for the incoming binding.
+/// If your handlers grant different access, check the URL against the handler's URL.
+#[derive(Debug)]
+#[must_use = "call post, simple_sign, or artifact to verify the login response"]
+pub struct FinishLogin<'a> {
+    peer: IdentityProviderPeer<'a>,
+    correlation: Correlation<'a>,
+    outstanding_logouts: &'a [OutstandingLogout],
+}
+
+impl<'a> FinishLogin<'a> {
+    /// Set all outstanding logouts for this IdP.
+    ///
+    /// An unexpired match rejects the login and records the assertion ID in
+    /// the replay cache. By default, the SP checks no outstanding logouts.
+    pub fn outstanding_logouts(mut self, logouts: &'a [OutstandingLogout]) -> Self {
+        self.outstanding_logouts = logouts;
+        self
+    }
+
+    /// Verify an HTTP-POST response. Pass all decoded fields, including duplicates.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ServiceProvider::finish_sso`] or
+    /// [`ServiceProvider::accept_unsolicited_sso`], including replay errors.
+    /// A matching [outstanding logout](Self::outstanding_logouts) returns
+    /// [`SamlError::AssertionMatchesOutstandingLogout`].
+    pub fn post(
+        self,
+        form: Vec<FormField>,
+        cache: &mut dyn ReplayCache,
+    ) -> Result<SsoSession, SamlError> {
+        self.finish(Inbound::post(form), cache)
+    }
+
+    /// Verify an HTTP-POST-SimpleSign response. Pass all decoded fields, including duplicates.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::post`] for HTTP-POST-SimpleSign.
+    pub fn simple_sign(
+        self,
+        form: Vec<FormField>,
+        cache: &mut dyn ReplayCache,
+    ) -> Result<SsoSession, SamlError> {
+        self.finish(Inbound::simple_sign(form), cache)
+    }
+
+    /// Verify the response from [`crate::ArtifactResolution::finish`] for this artifact.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::post`] for HTTP-Artifact.
+    pub fn artifact(
+        self,
+        delivered: DeliveredArtifact,
+        resolved: ResolvedProtocolMessage,
+        cache: &mut dyn ReplayCache,
+    ) -> Result<SsoSession, SamlError> {
+        self.finish(Inbound::artifact(delivered, resolved), cache)
+    }
+
+    fn finish(
+        self,
+        input: Inbound<SsoResponse>,
+        cache: &mut dyn ReplayCache,
+    ) -> Result<SsoSession, SamlError> {
+        let IdentityProviderPeer { sp, idp } = self.peer;
+        let validation = SamlValidationContext::with_cache(sp.now(), cache);
+        match self.correlation {
+            Correlation::Pending(pending) => sp.finish_sso_with_outstanding_logout(
+                idp,
+                pending,
+                input,
+                validation,
+                self.outstanding_logouts,
+            ),
+            Correlation::Unsolicited => sp.accept_unsolicited_sso_with_outstanding_logout(
+                idp,
+                input,
+                validation,
+                self.outstanding_logouts,
+            ),
+        }
+    }
+}

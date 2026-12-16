@@ -1,6 +1,38 @@
+use saml_rs::constants::CertUse;
 use saml_rs::{EntityId, MetadataAggregate, MetadataTrustPolicy, SamlError, XmlLimits};
 
 const FEDERATION: &str = include_str!("fixtures/metadata/federation-aggregate.xml");
+
+#[test]
+fn declared_certificates_belong_to_the_selected_entity_role_and_use(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
+        xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+        <EntityDescriptor entityID="other">
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <KeyDescriptor><ds:KeyInfo><ds:X509Data><ds:X509Certificate>QUFB</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+            </IDPSSODescriptor>
+        </EntityDescriptor>
+        <EntityDescriptor entityID="dual">
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>QkJC</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+            </IDPSSODescriptor>
+            <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <KeyDescriptor use="encryption"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>Q0ND</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+            </SPSSODescriptor>
+        </EntityDescriptor>
+    </EntitiesDescriptor>"#;
+    let aggregate =
+        MetadataAggregate::from_xml(xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
+    let entity = EntityId::try_new("dual")?;
+    let idp = aggregate.idp_descriptor(&entity)?;
+    let sp = aggregate.sp_descriptor(&entity)?;
+    assert_eq!(idp.x509_certificates(CertUse::Signing), ["QkJC"]);
+    assert!(idp.x509_certificates(CertUse::Encryption).is_empty());
+    assert_eq!(sp.x509_certificates(CertUse::Encryption), ["Q0ND"]);
+    assert!(sp.x509_certificates(CertUse::Signing).is_empty());
+    Ok(())
+}
 
 #[test]
 fn federation_import_distinguishes_missing_ids_from_duplicate_ids(

@@ -22,8 +22,8 @@
 //!
 //! The report shows selected locations per binding. SOAP logout responses
 //! travel on the request exchange. Import reports `validUntil` without
-//! enforcing freshness. The role-specific parser reads the same XML again
-//! to fingerprint declared certificates by use, including chain issuers.
+//! enforcing freshness. The report groups certificate fingerprints by
+//! declared use and includes chain issuers.
 //! Moving an issuer into a separate `X509Data` can add a verification key
 //! without changing the reported fingerprints.
 
@@ -34,7 +34,6 @@ use std::time::SystemTime;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use saml_rs::constants::CertUse;
-use saml_rs::metadata::{IdpMetadata, Metadata, SpMetadata};
 use saml_rs::{
     CertificatePem, EndpointUrl, EntityId, IdpDescriptor, LogoutBinding, MetadataTrustPolicy,
     SamlError, SpDescriptor, SsoRequestBinding, SsoResponseBinding, XmlPolicy,
@@ -98,7 +97,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             peer.root_valid_until()?,
             peer.effective_valid_until()?,
         );
-        certificates(&mut lines, IdpMetadata::from_xml(&xml)?.as_metadata())?;
+        certificates(&mut lines, |usage| peer.x509_certificates(usage))?;
         peer.signed_metadata_xml().is_some()
     } else {
         let peer = SpDescriptor::from_metadata_xml(expected, &xml, trust)?;
@@ -125,7 +124,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             peer.root_valid_until()?,
             peer.effective_valid_until()?,
         );
-        certificates(&mut lines, SpMetadata::from_xml(&xml)?.as_metadata())?;
+        certificates(&mut lines, |usage| peer.x509_certificates(usage))?;
         peer.signed_metadata_xml().is_some()
     };
 
@@ -177,9 +176,12 @@ fn deadlines(lines: &mut Vec<String>, root: Option<SystemTime>, effective: Optio
     }
 }
 
-fn certificates(lines: &mut Vec<String>, metadata: &Metadata) -> Result<(), base64::DecodeError> {
+fn certificates<'a>(
+    lines: &mut Vec<String>,
+    declared: impl Fn(CertUse) -> &'a [String],
+) -> Result<(), base64::DecodeError> {
     for usage in [CertUse::Signing, CertUse::Encryption] {
-        for cert in metadata.x509_certificates(usage) {
+        for cert in declared(usage) {
             let der = STANDARD.decode(cert.split_ascii_whitespace().collect::<String>())?;
             lines.push(format!(
                 "declared {} certificate SHA-256 (base64) {}",

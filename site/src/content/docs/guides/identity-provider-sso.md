@@ -27,56 +27,43 @@ To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup cl
 
 ## Calls
 
-1. Build `IdpConfig` and pass it to `IdentityProvider::new`.
+1. Publish a login endpoint and configure signing credentials.
 2. Import the service provider metadata.
-3. Call `receive_sso` with the browser fields from the `AuthnRequest`.
-4. Call `respond_sso` with an `SsoAssertion` for the subject you authenticated.
+3. Pass every POST field, including duplicates, to `receive_login(max_age).post`.
+4. Authenticate the user according to the request and pass the assertion to `respond_login`.
 
 ```rust
-# use std::time::SystemTime;
+# use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig, Inbound,
-#     MetadataTrustPolicy, NameId, NameIdFormat, RespondSso, SamlError, SamlValidationContext,
-#     SpDescriptor, SsoAssertion, SsoEndpoint,
+#     CertificatePem, Credentials, FormField, IdentityProvider, NameId, NameIdFormat,
+#     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
 # fn answer(
 #     credentials: Credentials,
 #     sp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
 #     request_fields: Vec<FormField>,
-#     validation: SamlValidationContext<'_>,
+#     mut replay_cache: impl ReplayCache,
 #     authenticated_at: SystemTime,
 # ) -> Result<(), SamlError> {
-let idp = IdentityProvider::new(
-    IdpConfig::builder(
-        EntityId::try_new("https://idp.example.com/metadata")?,
-        SsoEndpoint::post("https://idp.example.com/sso")?,
-    )
+let idp = IdentityProvider::builder("https://idp.example.com/metadata")
     .credentials(credentials)
-    .build()?,
-);
+    .sso_post("https://idp.example.com/sso")
+    .build()?;
 
-let sp = SpDescriptor::from_metadata_xml(
-    EntityId::try_new("https://sp.example.com/metadata")?,
+let sp = SpDescriptor::from_signed_metadata(
+    "https://sp.example.com/metadata",
     sp_metadata_xml,
-    MetadataTrustPolicy::RequireSignature {
-        trusted_certificates: &[metadata_signing_cert],
-    },
+    &[metadata_signing_cert],
 )?;
 
-let request = idp.receive_sso(
-    &sp,
-    Inbound::post(request_fields),
-    validation,
-)?;
+let app = idp.service_provider(&sp);
+let max_age = Duration::from_secs(300);
+let request = app.receive_login(max_age).post(request_fields, &mut replay_cache)?;
 
 let name_id = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoAssertion::new(name_id, authenticated_at),
-    RespondSso::post(),
-)?;
+let assertion = SsoAssertion::new(name_id, authenticated_at);
+let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
 ```
 
@@ -84,26 +71,53 @@ Send `response` back through the browser to the service provider's assertion con
 
 `authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
 
-The third argument says what the response reports. `RespondSso` says how the IdP delivers it. When the user cannot be authenticated, answer with an error status and no assertion:
+To receive HTTP-Redirect requests, add `.sso_redirect(url)` to the IdP builder.
+Pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew.
+
+Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
+
+Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
+a binding, call `receive_sso` with
+`validation.with_recipient_endpoint(receiving_url)`. Without that URL,
+destination validation returns `SamlError::RecipientEndpointAmbiguous`.
+
+The example publishes only an HTTP-POST login endpoint. For SimpleSign requests,
+call `.into_config_builder()?` on the builder and add an endpoint with
+`.sso_endpoint(SsoEndpoint::simple_sign(url)?)`. Pass the result of `.build()?`
+to `IdentityProvider::new` before calling
+`app.receive_login(max_age).simple_sign(fields, cache)?`. To answer with
+`app.respond_login(&request, assertion).simple_sign()?`, the SP must advertise
+a matching `AcsEndpoint::simple_sign`.
+
+For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
+configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
+Use its index in the delivery settings. The SP must advertise an
+`AcsEndpoint::artifact`. Then call
+`app.respond_login(&request, assertion).artifact(delivery, store)?` and
+serve the resolution endpoint with `idp.answer_artifact_resolve`.
+
+If the user starts at the IdP, call `app.initiate_login(assertion).post()?`
+after authentication. Confirm that the SP allows unsolicited logins.
+Use `respond_login` when you have a request to answer.
+
+If authentication fails, send an error status without an assertion.
+Only include a `status_message` safe to show the SP and browser.
 
 ```rust
 # use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
-#     SubordinateStatusCode,
+#     AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome, Status,
 # };
 # fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoOutcome::Failure(Status::responder()),
-    RespondSso::post(),
-)?;
+let response = idp.service_provider(&sp)
+	.respond_login(&request, SsoOutcome::Failure(Status::responder()))
+	.status_message("Sign-in cancelled.")
+	.post()?;
 # Ok(()) }
 ```
 
 A failure with the top-level `Success` status is rejected with `SamlError::Invalid`, because a successful response carries an assertion.
 
-The response carries the exact `RelayState` that arrived with the request. `RespondSso::relay_state` sets one only for an unsolicited response or for a request that carried none.
+The response carries the exact `RelayState` that arrived with the request. `LoginResponse::relay_state` sets one only for an unsolicited response or for a request that carried none.
 
 A successful response carries an authentication statement. An IdP that advertises Single Logout includes its session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
@@ -254,7 +268,7 @@ Build the context of the second call as you built the first, with the stored tim
 let first = idp.receive_sso(
     &sp,
     Inbound::post(fields.clone()),
-    SamlValidationContext::new(received_at, ReplayPolicy::RequireCache(&mut cache))
+    SamlValidationContext::with_cache(received_at, &mut cache)
         .with_replay_retention(retention),
 )?;
 session.store(login_id, StoredRequest { fields, received_at });
@@ -283,10 +297,10 @@ When `NameIDPolicy` requests `encrypted`, pass the identifier in its actual form
 To encrypt subject identifiers for every SP, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers`.
 
 For one response, choose the requirements from your agreement with the SP.
-Use `RespondSso::post().require_encrypted_id()` for the subject identifier or
-`RespondSso::post().require_encrypted_assertion()` for the whole assertion.
-Chain both methods to put an `EncryptedID` inside an `EncryptedAssertion`.
-The same methods work with SimpleSign and HTTP-Artifact.
+After `respond_login` or `initiate_login`, call `.require_encrypted_id()`
+for the subject identifier or `.require_encrypted_assertion()` for the whole
+assertion. Chain both to put an `EncryptedID` inside an `EncryptedAssertion`.
+Then call `.post()`, `.simple_sign()` or `.artifact(delivery, store)`.
 
 These requirements add to the IdP policy and `NameIDPolicy`. If the SP has no
 usable key, issuance fails. Do not retry with weaker requirements.

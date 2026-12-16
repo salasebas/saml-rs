@@ -19,6 +19,7 @@ use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::XmlLimits;
 
 mod aggregate;
+mod certificates;
 
 pub use aggregate::MetadataAggregate;
 

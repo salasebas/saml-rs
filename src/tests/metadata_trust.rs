@@ -328,6 +328,12 @@ fn metadata_trust_accepts_signed_sp_descriptor_with_pinned_certificate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let cert = CertificatePem::new(CERT);
     let signed = sign_root_metadata(sp_metadata_xml())?;
+    let peer = SpDescriptor::from_signed_metadata(
+        "https://sp.example.com/metadata",
+        &signed,
+        std::slice::from_ref(&cert),
+    )?;
+    assert_eq!(peer.signed_metadata_xml(), Some(signed.as_str()));
     let descriptor = SpDescriptor::from_metadata_xml(
         EntityId::try_new("https://sp.example.com/metadata")?,
         &signed,

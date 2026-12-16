@@ -111,9 +111,15 @@
 mod artifact;
 mod clock;
 mod idp;
+mod login;
+mod login_artifact;
+mod login_config;
+mod login_response;
+mod logout;
 mod name_id_management;
 mod options;
 mod peer;
+mod peer_name_id;
 mod request_initiation;
 mod requested_subject;
 mod response_acs;
@@ -124,11 +130,17 @@ mod sso_outcome;
 use crate::error::SamlError;
 
 pub use idp::IdentityProvider;
+pub use login::{FinishLogin, IdentityProviderPeer, Login};
+pub use login_artifact::ResolveArtifact;
+pub use login_config::{IdentityProviderBuilder, ServiceProviderBuilder};
+pub use login_response::{LoginResponse, ReceiveLogin, ServiceProviderPeer};
+pub use logout::{FinishLogout, Logout, ReceiveLogout, RespondLogout};
 pub use name_id_management::NameIdManagementRedirectReceipt;
 pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,
     RespondSlo, RespondSso, StartNameIdManagement, StartSlo, StartSso,
 };
+pub use peer_name_id::ManageNameId;
 pub use request_initiation::RequestInitiation;
 pub use response_acs::SsoAssertionLocation;
 pub use sp::ServiceProvider;

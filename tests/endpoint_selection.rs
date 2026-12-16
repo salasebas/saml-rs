@@ -631,6 +631,11 @@ fn start_sso_sends_to_an_http_sso_endpoint_when_none_is_https_unless_https_is_re
         xml.contains(&format!(r#"Destination="{PLAIN_IDP_SSO}""#)),
         "{xml}"
     );
+    let (_, descriptor) = descriptors(&sp, &idp)?;
+    assert!(matches!(
+        sp.identity_provider(&descriptor).login().require_https().post(),
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https")
+    ));
     match started_sso_destination(&sp, &idp, StartSso::post().require_https()) {
         Err(error) => match error.downcast_ref::<SamlError>() {
             Some(SamlError::ProtocolProfile(message)) if message.contains("https") => Ok(()),

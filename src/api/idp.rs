@@ -7,8 +7,8 @@ use crate::flow::{MessageAuthentication, Peer};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::model::{
     later_request_version, repeats_name_id_policy, AuthnRequest, EndpointUrl, ReadAuthnRequest,
-    Received, Refusal, RefusedAuthnRequest, RelayState, ReplayKey, RequestAge,
-    RequestVersionMismatch, SamlValidationContext, SsoResponse,
+    Received, Refusal, RefusedAuthnRequest, RelayState, RequestAge, RequestVersionMismatch,
+    SamlValidationContext, SsoResponse,
 };
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
@@ -27,10 +27,11 @@ pub(super) enum ResponseTransport<'a> {
     Artifact(ArtifactDelivery, &'a mut dyn ArtifactStore),
 }
 
+#[derive(Debug)]
 pub(super) enum SsoResponseTo<'a> {
-    Request(&'a Received<AuthnRequest>, &'a SsoOutcome),
+    Request(&'a Received<AuthnRequest>, SsoOutcome),
     Refusal(&'a RefusedAuthnRequest),
-    Unsolicited(&'a SsoOutcome),
+    Unsolicited(SsoOutcome),
 }
 
 /// A SAML identity provider built from an [`IdpConfig`].
@@ -353,8 +354,7 @@ impl IdentityProvider {
             });
         }
         if authentication == MessageAuthentication::Authenticated {
-            validation
-                .check_and_store_message_replay(ReplayKey::AuthnRequest(authn.id().clone()))?;
+            validation.check_and_store_authn_request(&authn)?;
         }
         Ok(Received::new(
             authn,
@@ -615,7 +615,7 @@ impl IdentityProvider {
     ) -> Result<Outbound<SsoResponse>, SamlError> {
         self.issue_sso(
             sp,
-            SsoResponseTo::Request(request, &outcome.into()),
+            SsoResponseTo::Request(request, outcome.into()),
             options.delivered(ResponseTransport::Browser),
         )
     }
@@ -776,7 +776,7 @@ impl IdentityProvider {
     ) -> Result<Outbound<SsoResponse>, SamlError> {
         self.issue_sso(
             sp,
-            SsoResponseTo::Unsolicited(&outcome.into()),
+            SsoResponseTo::Unsolicited(outcome.into()),
             options.delivered(ResponseTransport::Browser),
         )
     }
@@ -787,19 +787,15 @@ impl IdentityProvider {
         response_to: SsoResponseTo<'_>,
         options: RespondSso<ResponseTransport<'_>>,
     ) -> Result<Outbound<SsoResponse>, SamlError> {
-        let refusal_outcome;
         let (request, received_relay_state, outcome) = match response_to {
             SsoResponseTo::Request(request, outcome) => {
                 (Some(request.message()), request.relay_state(), outcome)
             }
-            SsoResponseTo::Refusal(refusal) => {
-                refusal_outcome = SsoOutcome::Failure(refusal.status.clone());
-                (
-                    Some(&refusal.request),
-                    refusal.relay_state.as_ref(),
-                    &refusal_outcome,
-                )
-            }
+            SsoResponseTo::Refusal(refusal) => (
+                Some(&refusal.request),
+                refusal.relay_state.as_ref(),
+                SsoOutcome::Failure(refusal.status.clone()),
+            ),
             SsoResponseTo::Unsolicited(outcome) => (None, None, outcome),
         };
         let OutcomeParts {
@@ -837,7 +833,7 @@ impl IdentityProvider {
             &peer_sp.metadata,
             request,
             binding,
-            ResponseContent::from(outcome),
+            ResponseContent::from(&outcome),
         )?;
         let in_response_to = request.map(|request| request.id().as_str());
         let overrides = LoginResponseOverrides {

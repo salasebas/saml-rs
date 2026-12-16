@@ -194,6 +194,11 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
     let idp = idp(IDP_SLO_HTTPS, IdpValidationPolicy::default())?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
 
+    let peer = idp.service_provider(&sp_descriptor);
+    assert!(matches!(
+        peer.logout(&subject_without_session()).require_https().post(),
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https")
+    ));
     match idp.start_slo(
         &sp_descriptor,
         &subject_without_session(),
@@ -230,6 +235,10 @@ fn session_authority_keeps_expiration_and_does_not_gain_participant_duties(
         Inbound::post(post_input(&participant_started.outbound)?),
         validation(),
     )?;
+    assert!(matches!(
+        peer.respond_logout(&received_by_authority, &Status::success()).require_https().post(),
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https")
+    ));
     match idp.respond_slo(
         &sp_descriptor,
         &received_by_authority,
