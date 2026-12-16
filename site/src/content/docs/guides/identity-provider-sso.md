@@ -354,6 +354,27 @@ If your deployment uses a scope such as `UGent.be`, call `IdpConfigBuilder::allo
 
 `NameId::generate_transient()` returns a new opaque value on every call. For a persistent identifier, call `NameId::generate_persistent()` once for a principal and service provider, store the value, and pass it to `NameId::persistent(stored)` on later responses. Do not issue a stored value for another principal. When several processes can handle the first sign-in of the same principal, store the value under a uniqueness constraint on the principal and service provider, and issue the stored value. `NameId::new` takes any value and `with_format` takes any format, but a persistent or transient value longer than 256 characters is rejected when the response is generated. `with_name_qualifier`, `with_sp_name_qualifier`, and `with_sp_provided_id` set the qualifier attributes. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
 
+### Keep persistent identifiers when you replace Shibboleth IdP
+
+Before you switch issuers or retire the old generator, record which identifier each SP uses to find an account. [Shibboleth SP 3.6.1's attribute map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/configs/attribute-map.xml#L44-L52) calls both the subject's persistent `NameID` and the `NameID` inside `eduPersonTargetedID` by the local name `persistent-id`. Capture each separately. They can have different values and qualifiers.
+
+For each source, index the mapping by a permanent principal ID, the issuing IdP entity ID, and the SP or affiliation entity ID. Check the [Shibboleth IdP 5.3.0 generator configuration](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-nameid-system.xml#L27-L91) and your local overrides.
+
+- For stored IDs, export the active rows. In the default `shibpid` table, match `localEntity`, `peerEntity`, and `localId` to the issuer, recipient, and source attribute. Verify the principal against your directory. Preserve `persistentId` and any `peerProvidedId`. Keep deactivated IDs reserved. A stored ID can start as a computed value, so prefer the current row over a fresh computation.
+- For computed IDs, run the old generator for every existing principal and recipient and save the outputs. Use the original source attribute, entity IDs, salt selection, exceptions, digest, and encoding. If you cannot enumerate every pair, keep the old lookup available until you can distinguish a new account from a missing mapping.
+
+Freeze changes during the export or replay changes through the switch. Check that each active key has one value and that no value identifies two principals for the same issuer and recipient. Stop on conflicts or missing links. Generate a new value only for a confirmed new mapping.
+
+Rebuild each persistent `NameID` with `NameId::persistent`. Preserve case and the original qualifier presence where [Core §8.3.7](../reference/conformance/identifiers.md#issued-name-identifiers) permits it.
+
+- Set `with_name_qualifier` to the original creator. You can omit it only when the context identifies that creator. If a different IdP now issues the assertion, name the original creator explicitly.
+- Set `with_sp_name_qualifier` to the original SP or affiliation. Omit it only for a message solely for the SP it would name.
+- Use `with_sp_provided_id` for the latest alternative ID the SP or affiliation registered. Omit it if there is none.
+
+Before issuing a shared persistent identifier, verify that the requesting SP belongs to the named affiliation. If you cannot establish membership, pass `SsoOutcome::Failure`. The crate does not check membership.
+
+Before switching traffic, compare each old identifier with its replacement and [check the SP's account lookup](service-provider-sso.md#check-account-links-before-you-replace-shibboleth-sp). If the issuer or qualifiers change, agree on an explicit account mapping with the SP first.
+
 ### Send `eduPersonTargetedID`
 
 `eduPersonTargetedID` is deprecated in favor of `pairwise-id`, but some service providers still identify accounts by it. Its value is a persistent `NameID` element inside the `AttributeValue`. Shibboleth SP 3 reads only that form. Build the value from a `NameId` with `AttributeValue::from`:

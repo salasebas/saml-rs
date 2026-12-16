@@ -102,6 +102,54 @@ Before you use an identifier, call `session.scoped_attribute_violations()` with 
 
 The paired [identity provider guide](identity-provider-sso.md) publishes an HTTP-POST SSO endpoint. For another IdP, match the request binding to a `SingleSignOnService` in its metadata. Use `StartSso::redirect()` for HTTP-Redirect or `StartSso::simple_sign()` for HTTP-POST-SimpleSign. All three constructors enforce the producer rules in [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
+## Check account links before you replace Shibboleth SP
+
+For a returning user, compare the old application's account key with the account that a fresh, accepted `SsoSession` selects. Check the assertion issuer separately. Repeat the check for each issuer and SP, including two users with similar identifiers.
+
+Inspect `session.name_id()` and the nested `NameID` in [`eduPersonTargetedID`](identity-provider-sso.md#send-edupersontargetedid) separately. Match the latter by its OID and configured format, require one value, and read it with `AttributeValue::name_id()`. Compare each with its own saved identifier. If the two sources point to different accounts, stop the migration for that user.
+
+[Shibboleth SP 3.6.1's decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/NameIDAttributeDecoder.cpp#L201-L211) can fill absent qualifiers with the asserting and relying parties. Its shipped map uses `NameQualifier!SPNameQualifier!value` for both sources. Check your deployed formatter and filters before you reproduce that key. Keep the original fields for comparison.
+
+Rust equality on `NameId` compares stored fields. `strongly_matches` collapses XML whitespace in the format URI and treats an omitted format as `unspecified`. It compares the value and all three qualifier fields exactly. It neither fills absent qualifiers nor checks the issuer.
+
+```rust
+use saml_rs::{NameId, NameIdFormat};
+
+let omitted = NameId::new("A7");
+let explicit = NameId::new("A7").with_format(NameIdFormat::Unspecified);
+assert_ne!(omitted, explicit);
+assert!(omitted.strongly_matches(&explicit));
+assert!(!omitted.strongly_matches(&explicit.with_name_qualifier("https://idp.example")));
+```
+
+### Store subject and pairwise identifiers
+
+If you migrate to a [subject identifier attribute](../reference/conformance/identifiers.md#subject-identifier-attributes), link it to the existing account while you can still verify the old identifier. Select the required kind in the issuer's configuration. Reject a missing required value. Never switch kinds because one is absent.
+
+This example requires both during a parallel run. Supply the configured issuer and its allowed scopes. Check the original spelling before you fold ASCII case for storage.
+
+```rust
+use saml_rs::constants::attribute_name::{PAIRWISE_ID, SUBJECT_ID};
+use saml_rs::{AttributeScopePolicy, EntityId, PairwiseId, SsoSession, SubjectId};
+
+fn account_keys(
+	session: &SsoSession,
+	issuer: &EntityId,
+	scopes: &[&str],
+) -> Result<(String, String), Box<dyn std::error::Error>> {
+	let policy = AttributeScopePolicy::Explicit { issuer, scopes };
+	let violations = session.scoped_attribute_violations(&[SUBJECT_ID, PAIRWISE_ID], policy)?;
+	if !violations.is_empty() {
+		return Err("unauthorized or malformed scope".into());
+	}
+	let subject: SubjectId = session.subject_id()?.ok_or("missing subject-id")?;
+	let pairwise: PairwiseId = session.pairwise_id()?.ok_or("missing pairwise-id")?;
+	Ok((subject.as_str().to_ascii_lowercase(), pairwise.as_str().to_ascii_lowercase()))
+}
+```
+
+Store each result under a unique constraint on the exact issuer, identifier kind, and folded value. Include the relying party for `pairwise-id` if several SPs share a database. Keep the original spelling separately. Before import, group existing rows by the new key. For example, `A7@example.org` and `a7@example.org` collide within one kind and issuer at one SP. If a key maps to different accounts, block the import and verify ownership. Enforce the same check in a transaction on each new link. Never fold a persistent `NameID` this way.
+
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
 If Shibboleth logs that the intended destination did not match the recipient endpoint, compare the two URLs in the IdP log. For HTTP-Redirect, `start_sso` copies the full `SingleSignOnService` location into `Destination` and keeps any existing query parameters before `SAMLRequest`.
@@ -151,6 +199,23 @@ let groups = names
 `load_attribute_names` reads the names you stored for that identity provider. Keep the names per identity provider. A `Name` and `NameFormat` pair is unambiguous within one deployment, and another identity provider can use the same plain name for different data.
 
 Read only the attributes you configured. Do not copy an attribute with another `Name` into your fields, because the identity provider chooses that name. When a field your application needs is missing, refuse the login. The other attributes stay in `session.attributes()`.
+
+### Translate Shibboleth attribute-map.xml rules
+
+For each trusted issuer, copy the SAML `name` and `nameFormat` into the mapping above. Use the local `id` and aliases to find the application field. Reproduce any decoder and filter rules before using the values. A local `id` or a `FriendlyName` alone cannot identify the incoming attribute.
+
+When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L328-L347), Shibboleth treats the legacy `nameFormat="urn:mace:shibboleth:1.0:attributeNamespace:uri"` as an omitted rule format. Translate that rule as a URI rule, including its fallback. This alias applies only to the configuration.
+
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L516-L543) selects a rule for each incoming SAML 2.0 attribute. Translate the rules for the same exact `Name` as follows.
+
+| Incoming `NameFormat` | Shibboleth rule | Format for `get_by_name_and_format` |
+| --- | --- | --- |
+| URI | Omitted or URI | `AttributeNameFormat::Uri` |
+| Omitted or unspecified | Explicit unspecified first. Only if that rule is absent, use the omitted or URI rule. | `AttributeNameFormat::Unspecified` |
+| Basic | Basic only | `AttributeNameFormat::Basic` |
+| Custom URI | Same custom URI only | `AttributeNameFormat::Custom(uri)` |
+
+For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. The Rust lookup returns the first matching attribute. For a single-valued field, inspect all matching attributes and reject ambiguous values before account lookup.
 
 ## Cap the application session
 
