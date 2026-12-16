@@ -41,6 +41,7 @@ impl ArtifactResolutionServiceEndpoint {
 #[derive(Debug, Clone)]
 pub struct IdpMetadata {
     inner: Metadata,
+    error_url: Option<String>,
     artifact_resolution_roles: Vec<Value>,
 }
 
@@ -139,8 +140,21 @@ impl IdpMetadata {
         );
         Ok(Self {
             inner,
+            error_url: roles
+                .iter()
+                .filter_map(|role| role.attr("errorURL"))
+                .map(crate::xml::any_uri::collapse_whitespace)
+                .find(|url| !url.is_empty()),
             artifact_resolution_roles,
         })
+    }
+
+    /// First nonblank `errorURL` on a selected SAML 2.0 `IDPSSODescriptor`,
+    /// in document order, with `xs:anyURI` whitespace collapsed.
+    /// Parsing neither authenticates metadata nor checks
+    /// whether the URL is safe to display.
+    pub fn error_url(&self) -> Option<&str> {
+        self.error_url.as_deref()
     }
 
     /// `WantAuthnRequestsSigned` flag.
@@ -306,4 +320,36 @@ fn required_artifact_attribute(value: &Value, name: &str) -> Result<String, Saml
         .get_str(&name.to_ascii_lowercase())
         .map(str::to_string)
         .ok_or_else(|| SamlError::Invalid(format!("ArtifactResolutionService is missing {name}")))
+}
+
+/// Error categories from the [REFEDS errorURL profile §2.2](https://refeds.org/specifications/errorurl-v1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RefedsErrorCode {
+    /// The SP lacks attributes needed to identify or personalize for the user.
+    IdentificationFailure,
+    /// The authentication did not meet the SP's requirements.
+    AuthenticationFailure,
+    /// The IdP can help resolve an access policy failure.
+    AuthorizationFailure,
+    /// The user or IdP can remedy another problem.
+    OtherError,
+}
+
+impl RefedsErrorCode {
+    /// Replace every literal `ERRORURL_CODE` in an IdP's `errorURL`.
+    ///
+    /// Ordinary URLs, percent escapes and optional placeholders stay intact.
+    /// This adds no user or session data. Check the resulting destination
+    /// against your link policy and escape it for the output context.
+    #[must_use]
+    pub fn expand(self, error_url: &str) -> String {
+        let code = match self {
+            Self::IdentificationFailure => "IDENTIFICATION_FAILURE",
+            Self::AuthenticationFailure => "AUTHENTICATION_FAILURE",
+            Self::AuthorizationFailure => "AUTHORIZATION_FAILURE",
+            Self::OtherError => "OTHER_ERROR",
+        };
+        error_url.replace("ERRORURL_CODE", code)
+    }
 }
