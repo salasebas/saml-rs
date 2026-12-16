@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+npx --yes pnpm@11.6.0 install --frozen-lockfile
+node_modules/.bin/tsc
+node_modules/.bin/playwright install --only-shell chromium "$@"

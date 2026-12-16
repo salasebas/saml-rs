@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
+  testMatch: "keycloak.spec.ts",
   use: { baseURL: "http://localhost:3000" },
   webServer: [
     {
@@ -9,7 +10,7 @@ export default defineConfig({
       stdout: "pipe",
     },
     {
-      command: "docker compose -f ../compose.yaml up",
+      command: "docker compose -f ../axum-sp/compose.yaml up",
       url: "http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor",
       timeout: 180_000,
       stdout: "pipe",

@@ -8,18 +8,41 @@ creates the request and verifies the response independently.
 Run this unpublished example only on your own machine. Anyone with the
 repository has the signing keys. The account buttons perform no authentication.
 
-## Start both processes
+## Install the Ruby dependencies
 
 Use the repository's Rust toolchain and Ruby with RubyGems. The walkthrough
 uses Ruby 3.4.9. Run these commands from the repository root.
 
-1. Install the two gems in your Ruby environment.
+```sh
+gem install ruby-saml:1.18.1 webrick:1.9.2
+```
 
-   ```sh
-   gem install ruby-saml:1.18.1 webrick:1.9.2
-   ```
+## Test both decisions in Chromium
 
-2. Pipe the SP metadata into the identity provider (IdP). Use only the
+Install Bash and Node.js 24 with npm. Leave ports 3100 and 3101 free.
+Run the check from the repository root.
+
+```sh
+examples/axum-idp/check-ruby
+```
+
+The command installs the locked dependencies in `examples/e2e/` and downloads
+Chromium to the Playwright cache. On Linux, add `--with-deps` to install
+Chromium's system dependencies. This can require root privileges.
+
+Playwright starts both servers and checks the NameID and mail attribute
+that Ruby reads for Alice. A fresh browser context declines the next login.
+Ruby must return HTTP 403 and report `Responder => RequestDenied`.
+The tests run one at a time because each server stores one pending login.
+Playwright stops both servers on exit. The dependencies and browser stay
+cached for the next run.
+
+This check runs locally. Adding it to CI would require Ruby, the two gems,
+a Rust build, and Chromium. It needs no Docker service or external account.
+
+## Start both processes manually
+
+1. Pipe the SP metadata into the identity provider (IdP). Use only the
    output of the local script. The IdP checks the entity ID but trusts
    the supplied certificate and assertion consumer service (ACS) URL.
 
@@ -27,7 +50,7 @@ uses Ruby 3.4.9. Run these commands from the repository root.
    ruby examples/axum-idp/sp.rb metadata | cargo run -p axum-idp
    ```
 
-3. After you see `IdP ready`, start the SP in a second terminal. It reads
+2. After you see `IdP ready`, start the SP in a second terminal. It reads
    the [IdP metadata](http://127.0.0.1:3101/metadata) once at startup.
 
    ```sh
