@@ -309,6 +309,14 @@ impl<'a> SamlValidationContext<'a> {
         }
     }
 
+    /// Validate at `now` with [`ReplayPolicy::RequireCache`] and the defaults of [`Self::new`].
+    ///
+    /// For messages without an expiry, set [`Self::with_replay_retention`]
+    /// when the operation requires it.
+    pub fn with_cache(now: SystemTime, cache: &'a mut dyn ReplayCache) -> Self {
+        Self::new(now, ReplayPolicy::RequireCache(cache))
+    }
+
     /// Replace the context clock skew, including [`ClockSkew::strict`].
     pub fn with_clock_skew(mut self, clock_skew: ClockSkew) -> Self {
         self.clock_skew = clock_skew;

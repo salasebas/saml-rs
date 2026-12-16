@@ -60,7 +60,7 @@ fn configure(
     pins: &[CertificatePem],
 ) -> Result<(ServiceProvider, IdpDescriptor), SamlError> {
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-        .acs("https://sp.example.com/acs")
+        .acs_post("https://sp.example.com/acs")
         .build()?;
 
     let idp = IdpDescriptor::from_signed_metadata(
@@ -169,7 +169,7 @@ before use.
 ### Production settings
 
 - **Validation preset.** `ServiceProvider::builder` starts on Recommended.
-  Use `SpConfig::builder` to customize individual checks. See
+  Call `.into_config_builder()?` before `.build()?` to customize individual checks. See
   [validation presets](https://samlrs.vercel.app/next/explanation/validation-presets/).
 - **Metadata trust.** `from_signed_metadata` uses `RequireSignature` to pin the certificate that signs the
   IdP metadata. See

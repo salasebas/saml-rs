@@ -28,7 +28,7 @@ Accept a browser login. You already have an identity provider, an assertion cons
 #     form_fields: Vec<FormField>,
 # ) -> Result<(), SamlError> {
 let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-	.acs("https://sp.example.com/acs")
+	.acs_post("https://sp.example.com/acs")
 	.credentials(credentials)
 	.build()?;
 
@@ -113,24 +113,48 @@ before redirecting the browser to `location`. Send the URL unchanged with
 the headers from `started.outbound.headers()`. Use `finish_login` on return
 as in [Calls](#calls).
 
-Before `.redirect()` or `.post()`, add `.force_authentication()` to ask the IdP
-for a fresh login or `.relay_state(state)` to send a `RelayState`. If you
-enforce an age limit, check `authn_instant()` on the accepted authentication statements.
+Add `.force_authentication()` to ask for a fresh login or `.passive()` to
+prevent a login prompt. With both, the IdP must authenticate the user
+again without a prompt or refuse the login. To enforce an age limit, check
+`authn_instant()` on the accepted authentication statements.
+Use `.relay_state(state)` to send a `RelayState`.
 
-If your partner selects an ACS by index, publish the same index in the
-metadata the IdP imports. Use `SpConfig::builder` for multiple endpoints. This SP keeps POST at index 0 and requests a
-dedicated SimpleSign endpoint at index 7.
+To require a specific authentication context, give the IdP the references
+you accept. This example assumes both parties use the REFEDS MFA profile.
 
 ```rust
-# use saml_rs::{AcsEndpoint, Credentials, EntityId, IdpDescriptor, SamlError, ServiceProvider, SpConfig};
+# use saml_rs::{AuthnContextComparison, AuthnContextReference, IdpDescriptor, RequestedAuthnContext, SamlError, ServiceProvider};
+# fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
+let mfa = AuthnContextReference::class("https://refeds.org/profile/mfa")?;
+let required = RequestedAuthnContext::try_new(AuthnContextComparison::Exact, [mfa])?;
+let started = sp.identity_provider(idp)
+	.login()
+	.require_exact_authn_context(required)
+	.redirect()?;
+# Ok(()) }
+```
+
+The pending request keeps the references. `finish_login` returns
+`SamlError::AuthnContextMismatch` if no validated authentication statement
+in the selected assertion matches one. Before you enable this check, upgrade
+every instance that reads [stored requests](../reference/features.md#serialize-pending-snapshots-with-serde).
+
+Use `.attribute_consuming_service_index(index)` to select the set of
+attributes you want. Publish the mapping with
+`SpConfigBuilder::attribute_consuming_service` in the metadata the IdP trusts.
+
+Use `.acs_index(index)` to select the response endpoint. This SP keeps
+its POST endpoint and adds a SimpleSign endpoint at index 7.
+
+```rust
+# use saml_rs::{AcsEndpoint, Credentials, IdpDescriptor, SamlError, ServiceProvider};
 # fn indexed(idp: &IdpDescriptor, credentials: Credentials) -> Result<(), SamlError> {
-let config = SpConfig::builder(
-    EntityId::try_new("https://sp.example.com/metadata")?,
-    AcsEndpoint::post("https://sp.example.com/acs")?.with_index(0),
-)
-.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
-.credentials(credentials)
-.build()?;
+let config = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.credentials(credentials)
+	.into_config_builder()?
+	.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
+	.build()?;
 let sp = ServiceProvider::new(config);
 let started = sp.identity_provider(idp).login().acs_index(7).redirect()?;
 # Ok(()) }

@@ -82,7 +82,9 @@ a binding, call `receive_sso` with
 destination validation returns `SamlError::RecipientEndpointAmbiguous`.
 
 The example publishes only an HTTP-POST login endpoint. For SimpleSign requests,
-use `IdpConfig::builder` with `SsoEndpoint::simple_sign` before calling
+call `.into_config_builder()?` on the builder and add an endpoint with
+`.sso_endpoint(SsoEndpoint::simple_sign(url)?)`. Pass the result of `.build()?`
+to `IdentityProvider::new` before calling
 `app.receive_login(max_age).simple_sign(fields, cache)?`. To answer with
 `app.respond_login(&request, assertion).simple_sign()?`, the SP must advertise
 a matching `AcsEndpoint::simple_sign`.
@@ -98,26 +100,24 @@ If the user starts at the IdP, call `app.initiate_login(assertion).post()?`
 after authentication. Confirm that the SP allows unsolicited logins.
 Use `respond_login` when you have a request to answer.
 
-If authentication fails, send an error status without an assertion. The following example uses `respond_sso` to set the delivery options.
+If authentication fails, send an error status without an assertion.
+Only include a `status_message` safe to show the SP and browser.
 
 ```rust
 # use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status,
-#     SubordinateStatusCode,
+#     AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome, Status,
 # };
 # fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoOutcome::Failure(Status::responder()),
-    RespondSso::post(),
-)?;
+let response = idp.service_provider(&sp)
+	.respond_login(&request, SsoOutcome::Failure(Status::responder()))
+	.status_message("Sign-in cancelled.")
+	.post()?;
 # Ok(()) }
 ```
 
 A failure with the top-level `Success` status is rejected with `SamlError::Invalid`, because a successful response carries an assertion.
 
-The response carries the exact `RelayState` that arrived with the request. `RespondSso::relay_state` sets one only for an unsolicited response or for a request that carried none.
+The response carries the exact `RelayState` that arrived with the request. `LoginResponse::relay_state` sets one only for an unsolicited response or for a request that carried none.
 
 A successful response carries an authentication statement. An IdP that advertises Single Logout includes its session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
@@ -268,7 +268,7 @@ Build the context of the second call as you built the first, with the stored tim
 let first = idp.receive_sso(
     &sp,
     Inbound::post(fields.clone()),
-    SamlValidationContext::new(received_at, ReplayPolicy::RequireCache(&mut cache))
+    SamlValidationContext::with_cache(received_at, &mut cache)
         .with_replay_retention(retention),
 )?;
 session.store(login_id, StoredRequest { fields, received_at });
@@ -297,10 +297,10 @@ When `NameIDPolicy` requests `encrypted`, pass the identifier in its actual form
 To encrypt subject identifiers for every SP, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers`.
 
 For one response, choose the requirements from your agreement with the SP.
-Use `RespondSso::post().require_encrypted_id()` for the subject identifier or
-`RespondSso::post().require_encrypted_assertion()` for the whole assertion.
-Chain both methods to put an `EncryptedID` inside an `EncryptedAssertion`.
-The same methods work with SimpleSign and HTTP-Artifact.
+After `respond_login` or `initiate_login`, call `.require_encrypted_id()`
+for the subject identifier or `.require_encrypted_assertion()` for the whole
+assertion. Chain both to put an `EncryptedID` inside an `EncryptedAssertion`.
+Then call `.post()`, `.simple_sign()` or `.artifact(delivery, store)`.
 
 These requirements add to the IdP policy and `NameIDPolicy`. If the SP has no
 usable key, issuance fails. Do not retry with weaker requirements.

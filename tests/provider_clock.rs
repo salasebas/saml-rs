@@ -9,14 +9,15 @@ use std::time::{Duration, SystemTime};
 use url::Url;
 
 use saml_rs::{
-    AcsEndpoint, ArtifactResolutionService, AuthnRequestRefusalReason,
-    AuthnRequestValidationPolicy, EndpointUrl, EntityId, ForceAuthn, IdentifierEncryptionPolicy,
-    IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound,
-    IssuedArtifacts, LogoutSubject, ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange,
-    NameIdFormat, NameIdManagementReceipt, RelayState, ReplayKey, ReplayPolicy, RequestAgePolicy,
-    RespondSlo, RespondSso, SamlError, SamlValidationContext, ServiceProvider, SessionIndex,
-    SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, SsoResponseBinding, StartSlo, StartSso, Status, TimeWindowField,
+    AcsEndpoint, ArtifactResolutionService, AuthnContextComparison, AuthnContextReference,
+    AuthnRequestRefusalReason, AuthnRequestValidationPolicy, EndpointUrl, EntityId, ForceAuthn,
+    IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy,
+    InMemoryReplayCache, Inbound, IsPassive, IssuedArtifacts, LogoutSubject, ManageNameIdService,
+    MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat, NameIdManagementReceipt, RelayState,
+    ReplayKey, ReplayPolicy, RequestAgePolicy, RequestedAuthnContext, RespondSlo, RespondSso,
+    SamlError, SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapChannel,
+    SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding,
+    StartSlo, StartSso, Status, TimeWindowField,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -126,7 +127,7 @@ fn sso_completes_when_both_providers_and_every_context_read_one_pinned_clock(
         &idp_descriptor,
         &started.pending,
         Inbound::post(response.post_form()?.fields().to_vec()),
-        SamlValidationContext::new(pinned(), ReplayPolicy::RequireCache(&mut cache)),
+        SamlValidationContext::with_cache(pinned(), &mut cache),
     )?;
 
     assert_eq!(session.name_id(), Some(&principal()));
@@ -281,9 +282,14 @@ fn post_login_preserves_options_through_receive_and_respond_sso(
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let provider = sp.identity_provider(&idp_descriptor);
     let state = RelayState::try_new("login-42")?;
+    let class = AuthnContextReference::class("https://refeds.org/profile/mfa")?;
+    let required = RequestedAuthnContext::try_new(AuthnContextComparison::Exact, [class.clone()])?;
     let started = provider
         .login()
         .force_authentication()
+        .passive()
+        .require_exact_authn_context(required.clone())
+        .attribute_consuming_service_index(7)
         .relay_state(state.clone())
         .acs_index(2)
         .post()?;
@@ -293,11 +299,21 @@ fn post_login_preserves_options_through_receive_and_respond_sso(
         context(),
     )?;
     assert_eq!(request.message().force_authn(), Some(ForceAuthn::Required));
+    assert_eq!(request.message().passive(), Some(IsPassive::Required));
+    assert_eq!(request.message().requested_authn_context(), Some(&required));
+    assert_eq!(
+        started.pending.required_authn_context(),
+        Some(required.references())
+    );
+    assert_eq!(
+        request.message().attribute_consuming_service_index(),
+        Some(7)
+    );
     assert_eq!(request.message().acs_index(), Some(2));
     let response = idp.respond_sso(
         &sp_descriptor,
         &request,
-        SsoAssertion::new(principal(), pinned()),
+        SsoAssertion::new(principal(), pinned()).authn_context(class),
         RespondSso::post(),
     )?;
     let form = response.post_form()?;
@@ -324,6 +340,7 @@ fn post_login_failure_reaches_finish_sso_with_the_original_status(
     let status = Status::responder();
     let response = app
         .respond_login(&request, SsoOutcome::Failure(status.clone()))
+        .status_message("Sign-in cancelled.")
         .post()?;
     let result = sp.finish_sso(
         &idp_descriptor,
@@ -331,9 +348,14 @@ fn post_login_failure_reaches_finish_sso_with_the_original_status(
         Inbound::post(response.post_form()?.fields().to_vec()),
         context(),
     );
-    assert!(
-        matches!(result, Err(SamlError::StatusNotSuccess { status: received, .. }) if received == status)
-    );
+    assert!(matches!(
+        result,
+        Err(SamlError::StatusNotSuccess {
+            status: received,
+            status_message: Some(message),
+            ..
+        }) if received == status && message.as_str() == "Sign-in cancelled."
+    ));
     Ok(())
 }
 

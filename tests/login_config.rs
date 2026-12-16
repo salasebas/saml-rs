@@ -18,7 +18,7 @@ fn service_provider_requires_an_assertion_consumer() {
 #[test]
 fn service_provider_requires_crypto_for_its_default_response_policy() {
     assert!(matches!(
-        ServiceProvider::builder(SP).acs("https://sp.example.com/acs").build(),
+        ServiceProvider::builder(SP).acs_post("https://sp.example.com/acs").build(),
         Err(SamlError::Unsupported(message)) if message.contains("crypto provider")
     ));
 }
@@ -56,16 +56,21 @@ fn identity_provider_publishes_both_bindings_logout_and_signing_certificate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::constants::{Binding, CertUse};
     use saml_rs::metadata::IdpMetadata;
+    use saml_rs::SloEndpoint;
 
     let post = "https://idp.example.com/post";
     let redirect = "https://idp.example.com/redirect";
     let slo = "https://idp.example.com/logout";
-    let idp = IdentityProvider::builder(IDP)
+    let post_logout = "https://idp.example.com/logout/post";
+    let config = IdentityProvider::builder(IDP)
         .sso_redirect(redirect)
         .sso_post(post)
-        .slo(slo)
+        .slo_redirect(slo)
         .credentials(common::signing_credentials())
+        .into_config_builder()?
+        .slo_endpoint(SloEndpoint::post(post_logout)?)
         .build()?;
+    let idp = IdentityProvider::new(config);
     let metadata = IdpMetadata::from_xml(idp.metadata_xml())?;
     assert_eq!(
         metadata
@@ -78,6 +83,10 @@ fn identity_provider_publishes_both_bindings_logout_and_signing_certificate(
         Some(post)
     );
     let role = metadata.as_metadata();
+    assert_eq!(
+        role.single_logout_location(Binding::Post).as_deref(),
+        Some(post_logout)
+    );
     assert_eq!(
         role.single_logout_location(Binding::Redirect).as_deref(),
         Some(slo)
@@ -93,7 +102,7 @@ fn signed_sp_import_rejects_unsigned_metadata() -> Result<(), Box<dyn std::error
 
     let cert = CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer"));
     let sp = ServiceProvider::builder(SP)
-        .acs("https://sp.example.com/acs")
+        .acs_post("https://sp.example.com/acs")
         .build()?;
     assert!(matches!(
         SpDescriptor::from_signed_metadata(SP, sp.metadata_xml(), &[cert]),
@@ -108,14 +117,19 @@ fn service_provider_publishes_post_acs_redirect_logout_and_signing_certificate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::constants::{Binding, CertUse};
     use saml_rs::metadata::SpMetadata;
+    use saml_rs::SloEndpoint;
 
     let acs = "https://sp.example.com/acs";
     let slo = "https://sp.example.com/logout";
-    let sp = ServiceProvider::builder(SP)
-        .acs(acs)
-        .slo(slo)
+    let post_logout = "https://sp.example.com/logout/post";
+    let config = ServiceProvider::builder(SP)
+        .acs_post(acs)
+        .slo_redirect(slo)
         .credentials(common::signing_credentials())
+        .into_config_builder()?
+        .slo_endpoint(SloEndpoint::post(post_logout)?)
         .build()?;
+    let sp = ServiceProvider::new(config);
     let metadata = SpMetadata::from_xml(sp.metadata_xml())?;
     assert_eq!(
         metadata
@@ -124,6 +138,10 @@ fn service_provider_publishes_post_acs_redirect_logout_and_signing_certificate(
         Some(acs)
     );
     let role = metadata.as_metadata();
+    assert_eq!(
+        role.single_logout_location(Binding::Post).as_deref(),
+        Some(post_logout)
+    );
     assert_eq!(
         role.single_logout_location(Binding::Redirect).as_deref(),
         Some(slo)

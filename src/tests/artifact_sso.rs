@@ -1302,17 +1302,29 @@ fn response_encryption_applies_inside_the_artifact() -> Result<(), Box<dyn std::
     )?;
     let (pending, request) = requested(&parties, None)?;
     let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
-    let response = parties.idp.respond_sso_artifact(
-        &parties.sp_metadata,
-        &request,
-        SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::artifact(ArtifactDelivery::redirect(0))
+    let assertion = || SsoAssertion::new(principal(), SystemTime::now());
+    let delivery = ArtifactDelivery::redirect(0);
+    for response in [
+        parties.idp.respond_sso_artifact(
+            &parties.sp_metadata,
+            &request,
+            assertion(),
+            RespondSso::artifact(delivery)
+                .require_encrypted_id()
+                .require_encrypted_assertion(),
+            &mut issued,
+        )?,
+        parties
+            .idp
+            .service_provider(&parties.sp_metadata)
+            .respond_login(&request, assertion())
             .require_encrypted_id()
-            .require_encrypted_assertion(),
-        &mut issued,
-    )?;
-    let session = follow_redirect_and_finish(&parties, &pending, &response, &mut issued)?;
-    assert_eq!(session.name_id(), Some(&principal()));
+            .require_encrypted_assertion()
+            .artifact(delivery, &mut issued)?,
+    ] {
+        let session = follow_redirect_and_finish(&parties, &pending, &response, &mut issued)?;
+        assert_eq!(session.name_id(), Some(&principal()));
+    }
     Ok(())
 }
 

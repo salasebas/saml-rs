@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::artifact::{Artifact, ArtifactResolution, ArtifactResolveSigning};
-use crate::model::{ReplayCache, ReplayPolicy, SamlValidationContext};
+use crate::model::{ReplayCache, SamlValidationContext};
 use crate::soap::SoapChannel;
 
 use super::{IdentityProviderPeer, SamlError};
@@ -78,7 +78,7 @@ impl ResolveArtifact<'_> {
         signing: ArtifactResolveSigning,
     ) -> Result<ArtifactResolution, SamlError> {
         let now = self.peer.sp.now();
-        let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(cache))
+        let validation = SamlValidationContext::with_cache(now, cache)
             .with_replay_retention(self.replay_retention);
         self.peer.sp.prepare_artifact_resolution(
             self.peer.idp,

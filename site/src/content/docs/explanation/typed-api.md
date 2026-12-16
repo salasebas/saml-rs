@@ -13,7 +13,7 @@ The pair borrows both values. It stores no HTTP connection, session or cache.
 | Task | Select a peer first | Use the explicit operations when you need |
 | --- | --- | --- |
 | [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | A custom recipient URL or clock skew |
-| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or per-response encryption requirements |
+| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or a custom receiving URL |
 | IdP-initiated login | `initiate_login` and `accept_unsolicited_login` | A resolver that selects the IdP from locally trusted metadata |
 | [Resolve an artifact](../guides/service-provider-sso.md#resolve-an-http-artifact-response) | `resolve_artifact`, then `finish_login` | An independently supplied validation instant or access to the raw protocol message |
 | [Single Logout](../guides/single-logout.md) | `logout`, `receive_logout`, `respond_logout` and `finish_logout` | Asynchronous logout or a separately stored SP logout subject |
@@ -26,11 +26,15 @@ your callback needs a custom `SamlValidationContext`.
 
 ## Choose what to configure once
 
-Use `ServiceProvider::builder` for one POST assertion consumer. Use
-`IdentityProvider::builder` for POST or Redirect login endpoints. Both
-accept credentials and a Redirect logout URL. Use `SpConfig::builder` or
-`IdpConfig::builder` for indexed endpoints, additional bindings, metadata
-extensions, or [validation policies](../guides/validation-preset.md).
+Use `ServiceProvider::builder` with `acs_post` for an HTTP-POST assertion
+consumer. Use `IdentityProvider::builder` with `sso_post` or `sso_redirect`
+for login endpoints. Both accept credentials and a `slo_redirect` URL.
+
+For more bindings or [validation policies](../guides/validation-preset.md),
+call `.into_config_builder()?` after setting the required endpoints. It
+keeps your credentials and URLs. Finish with `.build()?` and pass the
+configuration to `ServiceProvider::new` or `IdentityProvider::new`. To start
+with a different binding, use `SpConfig::builder` or `IdpConfig::builder`.
 
 For a signed entity descriptor, pass the expected ID and independent
 signing certificates to `from_signed_metadata`. For a federation, import
@@ -45,7 +49,9 @@ Save pending requests with the browser session. Pass all received form
 fields, including duplicates, or the original Redirect query. Use the
 provider clock for login and keep a shared replay cache. Logout takes
 an explicit validation context because the application chooses the
-receiving URL, replay retention and expiry policy.
+receiving URL, replay retention and expiry policy. Use
+`SamlValidationContext::with_cache(now, cache)` to supply the validation
+instant and require a replay cache.
 
 The application authenticates users, sends HTTP messages and describes
 the actual protections of a SOAP channel. Select a binding-specific

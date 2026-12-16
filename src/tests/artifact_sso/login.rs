@@ -114,6 +114,9 @@ fn a_login_refusal_by_artifact_returns_the_correlated_denial(
         .idp
         .service_provider(&parties.sp_metadata)
         .respond_login_refusal(&refusal)
+        .require_encrypted_assertion()
+        .require_encrypted_id()
+        .status_message("Request expired.")
         .artifact(ArtifactDelivery::redirect(0), &mut issued)?;
     let delivered = delivered_by(&response)?;
     let resolved = resolve(&parties, &delivered, &mut issued)?;
@@ -124,8 +127,12 @@ fn a_login_refusal_by_artifact_returns_the_correlated_denial(
     );
     assert!(matches!(
         result,
-        Err(SamlError::StatusNotSuccess { status, .. })
-            if status == Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
+        Err(SamlError::StatusNotSuccess {
+            status,
+            status_message: Some(message),
+            ..
+        }) if message.as_str() == "Request expired."
+            && status == Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
     ));
     Ok(())
 }

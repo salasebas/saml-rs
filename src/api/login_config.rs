@@ -1,7 +1,7 @@
 use crate::browser::{AcsEndpoint, EndpointUrl, SloEndpoint, SsoEndpoint, SsoRequestBinding};
 use crate::config::{
-    CertificatePem, Credentials, EntityId, IdpConfig, IdpDescriptor, MetadataTrustPolicy, SpConfig,
-    SpDescriptor,
+    CertificatePem, Credentials, EntityId, IdpConfig, IdpConfigBuilder, IdpDescriptor,
+    MetadataTrustPolicy, SpConfig, SpConfigBuilder, SpDescriptor,
 };
 
 use super::{IdentityProvider, SamlError, ServiceProvider};
@@ -19,10 +19,10 @@ pub struct ServiceProviderBuilder {
 impl ServiceProvider {
     /// Start a service provider with the defaults of [`SpConfig::builder`].
     ///
-    /// Set the required [assertion consumer URL](ServiceProviderBuilder::acs) before you build.
+    /// Set the required [assertion consumer URL](ServiceProviderBuilder::acs_post) before you build.
     /// Without [signing credentials](ServiceProviderBuilder::credentials), requests
     /// go out unsigned even when the IdP requests a signature.
-    /// For other bindings or policy settings, pass a [`SpConfig`] to [`Self::new`].
+    /// For more settings, continue with [`ServiceProviderBuilder::into_config_builder`].
     pub fn builder(entity_id: impl Into<String>) -> ServiceProviderBuilder {
         ServiceProviderBuilder {
             entity_id: entity_id.into(),
@@ -35,7 +35,7 @@ impl ServiceProvider {
 
 impl ServiceProviderBuilder {
     /// Set the URL that receives SAML responses over HTTP-POST.
-    pub fn acs(mut self, url: impl Into<String>) -> Self {
+    pub fn acs_post(mut self, url: impl Into<String>) -> Self {
         self.acs = Some(url.into());
         self
     }
@@ -43,7 +43,7 @@ impl ServiceProviderBuilder {
     /// Set the single logout URL for HTTP-Redirect.
     ///
     /// To send logout messages, supply a signing key with [`Self::credentials`].
-    pub fn slo(mut self, url: impl Into<String>) -> Self {
+    pub fn slo_redirect(mut self, url: impl Into<String>) -> Self {
         self.slo = Some(url.into());
         self
     }
@@ -54,16 +54,16 @@ impl ServiceProviderBuilder {
         self
     }
 
-    /// Validate the configuration and create the service provider.
+    /// Continue with the configured endpoints and credentials on a typed builder.
+    ///
+    /// Call [`SpConfigBuilder::build`] to validate the complete configuration,
+    /// then pass it to [`ServiceProvider::new`].
     ///
     /// # Errors
     ///
     /// Returns [`SamlError::Invalid`] if the assertion consumer URL is missing.
-    /// Invalid entity IDs and URLs also fail validation. Without a crypto
-    /// provider, the [default response signature policy](crate::ResponseSignaturePolicy::RequireForEncryptedCbc)
-    /// causes [`SamlError::Unsupported`], even without signing credentials.
-    /// See [`crate::SpConfigBuilder::build`] for credential checks.
-    pub fn build(self) -> Result<ServiceProvider, SamlError> {
+    /// Invalid entity IDs and endpoint URLs also fail here.
+    pub fn into_config_builder(self) -> Result<SpConfigBuilder, SamlError> {
         let entity_id = EntityId::try_new(self.entity_id)?;
         let acs = self
             .acs
@@ -73,7 +73,18 @@ impl ServiceProviderBuilder {
         if let Some(url) = self.slo {
             config = config.slo_endpoint(SloEndpoint::redirect(url)?);
         }
-        Ok(ServiceProvider::new(config.build()?))
+        Ok(config)
+    }
+
+    /// Validate the configuration and create the service provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::into_config_builder`] and [`SpConfigBuilder::build`].
+    /// Without a crypto provider, the [default response signature policy](crate::ResponseSignaturePolicy::RequireForEncryptedCbc)
+    /// causes [`SamlError::Unsupported`], even without signing credentials.
+    pub fn build(self) -> Result<ServiceProvider, SamlError> {
+        Ok(ServiceProvider::new(self.into_config_builder()?.build()?))
     }
 }
 
@@ -97,7 +108,7 @@ impl IdentityProvider {
     /// to specify the URL that received the request.
     /// Without [signing credentials](IdentityProviderBuilder::credentials),
     /// you can receive login requests but cannot issue signed responses.
-    /// For other bindings or policy settings, pass an [`IdpConfig`] to [`Self::new`].
+    /// For more settings, continue with [`IdentityProviderBuilder::into_config_builder`].
     pub fn builder(entity_id: impl Into<String>) -> IdentityProviderBuilder {
         IdentityProviderBuilder {
             entity_id: entity_id.into(),
@@ -124,7 +135,7 @@ impl IdentityProviderBuilder {
     /// Set the single logout URL for HTTP-Redirect.
     ///
     /// To send logout messages, supply a signing key with [`Self::credentials`].
-    pub fn slo(mut self, url: impl Into<String>) -> Self {
+    pub fn slo_redirect(mut self, url: impl Into<String>) -> Self {
         self.slo = Some(url.into());
         self
     }
@@ -135,16 +146,16 @@ impl IdentityProviderBuilder {
         self
     }
 
-    /// Validate the configuration and create the identity provider.
+    /// Continue with the configured endpoints and credentials on a typed builder.
+    ///
+    /// Call [`IdpConfigBuilder::build`] to validate the complete configuration,
+    /// then pass it to [`IdentityProvider::new`].
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] if no login endpoint was supplied.
-    /// Invalid entity IDs and URLs also fail validation. Without a crypto
-    /// provider, the builder skips key validation and checks the Base64 encoding
-    /// of certificates it publishes in metadata.
-    /// See [`crate::IdpConfigBuilder::build`] for crypto provider requirements.
-    pub fn build(self) -> Result<IdentityProvider, SamlError> {
+    /// Returns [`SamlError::Invalid`] if the builder has no login endpoint.
+    /// Invalid entity IDs and endpoint URLs also fail here.
+    pub fn into_config_builder(self) -> Result<IdpConfigBuilder, SamlError> {
         let entity_id = EntityId::try_new(self.entity_id)?;
         let mut endpoints = self.sso.into_iter().map(|(binding, url)| {
             EndpointUrl::try_new(url).map(|url| SsoEndpoint::new(binding, url))
@@ -160,7 +171,18 @@ impl IdentityProviderBuilder {
         if let Some(url) = self.slo {
             config = config.slo_endpoint(SloEndpoint::redirect(url)?);
         }
-        Ok(IdentityProvider::new(config.build()?))
+        Ok(config)
+    }
+
+    /// Validate the configuration and create the identity provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::into_config_builder`] and [`IdpConfigBuilder::build`].
+    /// Without a crypto provider, the builder skips key validation and
+    /// checks the Base64 encoding of certificates it publishes in metadata.
+    pub fn build(self) -> Result<IdentityProvider, SamlError> {
+        Ok(IdentityProvider::new(self.into_config_builder()?.build()?))
     }
 }
 

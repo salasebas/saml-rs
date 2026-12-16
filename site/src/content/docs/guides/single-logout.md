@@ -9,7 +9,7 @@ Select the peer with `sp.identity_provider(&idp)` or `idp.service_provider(&sp)`
 
 ## Separate browser routes
 
-By default, both roles receive requests and responses at the same URL. To keep separate routes, pass an endpoint like this to `slo_endpoint` on either builder.
+By default, both roles receive requests and responses at the same URL. To keep separate routes, pass an endpoint like this to `slo_endpoint` on `SpConfigBuilder` or `IdpConfigBuilder`.
 
 ```rust
 # use saml_rs::{SamlError, SloEndpoint};
@@ -24,7 +24,7 @@ Publish the updated metadata. Route requests at `Location` to `receive_logout` a
 
 ## Service provider
 
-For HTTP-POST, configure `SpConfigBuilder::slo_endpoint` with `SloEndpoint::post`. For HTTP-Redirect, use `ServiceProvider::builder` with `.slo(url)`.
+For HTTP-POST, configure `SpConfigBuilder::slo_endpoint` with `SloEndpoint::post`. For HTTP-Redirect, use `ServiceProvider::builder` with `.slo_redirect(url)`.
 
 1. Select the IdP that issued the assertion and choose its logout binding.
 2. Store `logout.pending` with the browser session and send `logout.outbound` to the browser.

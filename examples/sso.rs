@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         || Credentials::signing(CertificatePem::new(cert), PrivateKeyPem::new(privkey));
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-        .acs("https://sp.example.com/acs")
+        .acs_post("https://sp.example.com/acs")
         .credentials(credentials())
         .build()?;
     let idp = IdentityProvider::builder("https://idp.example.com/metadata")

@@ -26,7 +26,7 @@
 //! #     replay_cache: &mut dyn saml_rs::ReplayCache,
 //! # ) -> Result<(), saml_rs::SamlError> {
 //! let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-//!     .acs("https://sp.example.com/acs")
+//!     .acs_post("https://sp.example.com/acs")
 //!     .build()?;
 //! let idp = IdpDescriptor::from_signed_metadata(
 //!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,

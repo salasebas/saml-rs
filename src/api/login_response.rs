@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use crate::artifact::ArtifactStore;
-use crate::browser::{ArtifactDelivery, FormField, Inbound, Outbound};
+use crate::browser::{ArtifactDelivery, FormField, Inbound, Outbound, SsoResponseBinding};
 use crate::config::SpDescriptor;
 use crate::model::{
-    AuthnRequest, Received, RefusedAuthnRequest, RelayState, ReplayCache, ReplayPolicy,
-    SamlValidationContext, SsoResponse,
+    AuthnRequest, Received, RefusedAuthnRequest, RelayState, ReplayCache, SamlValidationContext,
+    SsoResponse,
 };
 
 use super::idp::{ResponseTransport, SsoResponseTo};
@@ -73,7 +73,7 @@ impl<'a> ServiceProviderPeer<'a> {
         LoginResponse {
             peer: self,
             response_to,
-            relay_state: None,
+            options: RespondSso::post(),
         }
     }
 }
@@ -134,9 +134,8 @@ impl ReceiveLogin<'_> {
         input: Inbound<AuthnRequest>,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        let validation =
-            SamlValidationContext::new(self.peer.idp.now(), ReplayPolicy::RequireCache(cache))
-                .for_login_request(self.max_age);
+        let validation = SamlValidationContext::with_cache(self.peer.idp.now(), cache)
+            .for_login_request(self.max_age);
         self.peer.idp.receive_sso(self.peer.sp, input, validation)
     }
 }
@@ -147,7 +146,7 @@ impl ReceiveLogin<'_> {
 pub struct LoginResponse<'a> {
     peer: ServiceProviderPeer<'a>,
     response_to: SsoResponseTo<'a>,
-    relay_state: Option<RelayState>,
+    options: RespondSso,
 }
 
 impl LoginResponse<'_> {
@@ -156,7 +155,34 @@ impl LoginResponse<'_> {
     /// If the request carried a value, the response must return it unchanged.
     /// Setting a value here then fails issuance with [`SamlError::ProtocolProfile`].
     pub fn relay_state(mut self, state: RelayState) -> Self {
-        self.relay_state = Some(state);
+        self.options = self.options.relay_state(state);
+        self
+    }
+
+    /// Require an `EncryptedAssertion` for a successful login.
+    ///
+    /// This preserves any requirement to encrypt the subject identifier.
+    /// Without a usable SP key, [issuance fails](RespondSso::require_encrypted_assertion).
+    pub fn require_encrypted_assertion(mut self) -> Self {
+        self.options = self.options.require_encrypted_assertion();
+        self
+    }
+
+    /// Require an `EncryptedID` in the subject, even inside an encrypted assertion.
+    ///
+    /// Without a usable SP key, [issuance fails](RespondSso::require_encrypted_id).
+    /// Error responses carry no assertion and need no encryption key.
+    pub fn require_encrypted_id(mut self) -> Self {
+        self.options = self.options.require_encrypted_id();
+        self
+    }
+
+    /// Set a plain-text diagnostic for a failed login or a refused request.
+    ///
+    /// Use text safe to show the SP and browser. An empty string clears
+    /// the message. See [`RespondSso::status_message`] for text restrictions.
+    pub fn status_message(mut self, message: impl Into<String>) -> Self {
+        self.options = self.options.status_message(message);
         self
     }
 
@@ -167,7 +193,7 @@ impl LoginResponse<'_> {
     /// Returns the errors of [`IdentityProvider::respond_sso`],
     /// [`IdentityProvider::respond_sso_refusal`], or [`IdentityProvider::initiate_sso`].
     pub fn post(self) -> Result<Outbound<SsoResponse>, SamlError> {
-        self.issue(RespondSso::post().delivered(ResponseTransport::Browser))
+        self.issue(SsoResponseBinding::Post, ResponseTransport::Browser)
     }
 
     /// Issue an HTTP-POST-SimpleSign response.
@@ -176,7 +202,7 @@ impl LoginResponse<'_> {
     ///
     /// Returns the errors of [`Self::post`] for HTTP-POST-SimpleSign.
     pub fn simple_sign(self) -> Result<Outbound<SsoResponse>, SamlError> {
-        self.issue(RespondSso::simple_sign().delivered(ResponseTransport::Browser))
+        self.issue(SsoResponseBinding::SimpleSign, ResponseTransport::Browser)
     }
 
     /// Store the response and return the browser action that delivers its artifact.
@@ -193,16 +219,19 @@ impl LoginResponse<'_> {
         mut issued: &mut (impl ArtifactStore + ?Sized),
     ) -> Result<Outbound<SsoResponse>, SamlError> {
         let transport = ResponseTransport::Artifact(delivery, &mut issued);
-        self.issue(RespondSso::artifact(delivery).delivered(transport))
+        self.issue(SsoResponseBinding::Artifact, transport)
     }
 
     fn issue(
-        self,
-        mut options: RespondSso<ResponseTransport<'_>>,
+        mut self,
+        binding: SsoResponseBinding,
+        transport: ResponseTransport<'_>,
     ) -> Result<Outbound<SsoResponse>, SamlError> {
-        options.relay_state = self.relay_state;
-        self.peer
-            .idp
-            .issue_sso(self.peer.sp, self.response_to, options)
+        self.options.binding = binding;
+        self.peer.idp.issue_sso(
+            self.peer.sp,
+            self.response_to,
+            self.options.delivered(transport),
+        )
     }
 }

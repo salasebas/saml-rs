@@ -5,11 +5,11 @@ use crate::browser::{
 };
 use crate::config::IdpDescriptor;
 use crate::model::{
-    AuthnRequest, OutstandingLogout, RelayState, ReplayCache, ReplayPolicy, SamlValidationContext,
-    SsoResponse, SsoSession,
+    AuthnRequest, OutstandingLogout, RelayState, ReplayCache, RequestedAuthnContext,
+    SamlValidationContext, SsoResponse, SsoSession,
 };
 
-use super::{ForceAuthn, RequestInitiation, SamlError, ServiceProvider, StartSso};
+use super::{ForceAuthn, IsPassive, RequestInitiation, SamlError, ServiceProvider, StartSso};
 
 /// A service provider paired with one identity provider.
 #[derive(Debug, Clone, Copy)]
@@ -83,6 +83,27 @@ impl<'a> Login<'a> {
         self
     }
 
+    /// Set `IsPassive` to require authentication without user interaction.
+    ///
+    /// With [`Self::force_authentication`], the IdP must authenticate the user
+    /// again without prompting them.
+    pub fn passive(mut self) -> Self {
+        self.options = self.options.passive(IsPassive::Required);
+        self
+    }
+
+    /// Request these contexts and require an exact match when you finish login.
+    ///
+    /// Starting login returns [`SamlError::Invalid`] if the comparison is not
+    /// [`crate::AuthnContextComparison::Exact`] or you call this method twice.
+    /// The pending request stores the required references. See
+    /// [`StartSso::require_exact_authn_context`] before sharing snapshots
+    /// across releases.
+    pub fn require_exact_authn_context(mut self, context: RequestedAuthnContext) -> Self {
+        self.options = self.options.require_exact_authn_context(context);
+        self
+    }
+
     /// Require HTTPS for the IdP's login endpoint.
     ///
     /// By default, [endpoint selection](StartSso::require_https) prefers HTTPS
@@ -101,6 +122,16 @@ impl<'a> Login<'a> {
     /// Set the index of the assertion consumer that should receive the response.
     pub fn acs_index(mut self, index: u16) -> Self {
         self.options = self.options.acs_index(index);
+        self
+    }
+
+    /// Set `AttributeConsumingServiceIndex` to request a set of attributes.
+    ///
+    /// The IdP needs a trusted mapping for this index. You can publish one
+    /// with [`crate::SpConfigBuilder::attribute_consuming_service`].
+    /// This choice is independent of [`Self::acs_index`].
+    pub fn attribute_consuming_service_index(mut self, index: u16) -> Self {
+        self.options = self.options.attribute_consuming_service_index(index);
         self
     }
 
@@ -230,7 +261,7 @@ impl<'a> FinishLogin<'a> {
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
         let IdentityProviderPeer { sp, idp } = self.peer;
-        let validation = SamlValidationContext::new(sp.now(), ReplayPolicy::RequireCache(cache));
+        let validation = SamlValidationContext::with_cache(sp.now(), cache);
         match self.correlation {
             Correlation::Pending(pending) => sp.finish_sso_with_outstanding_logout(
                 idp,
