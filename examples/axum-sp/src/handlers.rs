@@ -57,10 +57,11 @@ pub(crate) async fn login(State(app): App, RawQuery(query): RawQuery) -> Result<
         .map_err(|error| internal(OPERATION, error))?;
     let mut response = redirect(OPERATION, location)?;
     add_headers(OPERATION, &mut response, started.outbound.headers())?;
+    let secret = random_token(OPERATION)?;
     append_cookie(
         OPERATION,
         &mut response,
-        cookie::PENDING_LOGIN.set(&relay_state, PENDING_LIFETIME),
+        cookie::pending_login(&relay_state).set(&secret, PENDING_LIFETIME),
     )?;
 
     let now = app.now();
@@ -69,8 +70,8 @@ pub(crate) async fn login(State(app): App, RawQuery(query): RawQuery) -> Result<
         request_id = started.pending.request_id().as_str(),
         outcome = "sent"
     );
-    app.pending_logins.insert(
-        relay_state,
+    app.stores.pending_logins.insert(
+        format!("{relay_state}:{secret}"),
         PendingLogin {
             pending: started.pending,
             return_url,
@@ -93,19 +94,22 @@ pub(crate) async fn acs(
         .collect();
     let input = Inbound::post(fields);
     let relay_state = pending_key(OPERATION, &input)?;
-    if cookie::PENDING_LOGIN.read(&headers) != Some(relay_state.as_str()) {
-        return Err(bad_request(
-            OPERATION,
-            "the pending-login cookie is missing or differs from RelayState",
-        ));
+    let key = relay_state.as_str();
+    if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(bad_request(OPERATION, "invalid login RelayState"));
     }
+    let cookie = cookie::pending_login(key);
+    let secret = cookie
+        .read(&headers)
+        .ok_or_else(|| bad_request(OPERATION, "missing pending-login cookie"))?;
     let now = app.now();
     let PendingLogin {
         pending,
         return_url,
     } = app
+        .stores
         .pending_logins
-        .take_live(relay_state.as_str(), now)?
+        .take_live(&format!("{key}:{secret}"), now)?
         .ok_or_else(|| bad_request(OPERATION, "no live pending login has this RelayState"))?;
     let request_id = pending.request_id().as_str();
 
@@ -136,8 +140,9 @@ pub(crate) async fn acs(
         &mut response,
         cookie::SESSION.set(&session_id, session_lifetime),
     )?;
-    append_cookie(OPERATION, &mut response, cookie::PENDING_LOGIN.clear())?;
-    app.sessions
+    append_cookie(OPERATION, &mut response, cookie.clear())?;
+    app.stores
+        .sessions
         .insert(session_id, logout_subject, deadline, now)?;
     info!(
         operation = OPERATION,
@@ -151,7 +156,7 @@ pub(crate) async fn acs(
 
 pub(crate) async fn home(State(app): App, headers: HeaderMap) -> Result<Response, Failure> {
     let session = match cookie::SESSION.read(&headers) {
-        Some(session_id) => app.sessions.get_live(session_id, app.now())?,
+        Some(session_id) => app.stores.sessions.get_live(session_id, app.now())?,
         None => None,
     };
     let Some(logout_subject) = session else {
@@ -185,7 +190,7 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
     }
     let now = app.now();
     let session = match cookie::SESSION.read(&headers) {
-        Some(session_id) => app.sessions.take_live(session_id, now)?,
+        Some(session_id) => app.stores.sessions.take_live(session_id, now)?,
         None => None,
     };
     let Some(logout_subject) = session else {
@@ -215,7 +220,8 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
         request_id = started.pending.request_id().as_str(),
         outcome = "sent"
     );
-    app.pending_logouts
+    app.stores
+        .pending_logouts
         .insert(relay_state, started.pending, now + PENDING_LIFETIME, now)?;
     Ok(response)
 }
@@ -227,6 +233,7 @@ pub(crate) async fn slo(State(app): App, RawQuery(query): RawQuery) -> Result<Re
     let relay_state = pending_key(OPERATION, &input)?;
     let now = app.now();
     let pending = app
+        .stores
         .pending_logouts
         .take_live(relay_state.as_str(), now)?
         .ok_or_else(|| bad_request(OPERATION, "no live pending logout has this RelayState"))?;

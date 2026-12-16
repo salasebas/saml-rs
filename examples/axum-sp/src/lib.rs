@@ -84,7 +84,22 @@ pub fn router(
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
 ) -> Result<Router, SamlError> {
-    let state = AppState::new(config, clock, replay_cache)?;
+    router_with_stores(config, clock, replay_cache, Arc::default())
+}
+
+/// Build another instance with the same in-process pending requests and sessions.
+/// Use the same configuration, clock and replay cache on every instance.
+///
+/// # Errors
+///
+/// Returns the same configuration errors as [`router`].
+pub fn router_with_stores(
+    config: Config,
+    clock: Clock,
+    replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    stores: Arc<Stores>,
+) -> Result<Router, SamlError> {
+    let state = AppState::new(config, clock, replay_cache, stores)?;
     Ok(Router::new()
         .route(paths::METADATA, get(handlers::metadata))
         .route(paths::LOGIN, get(handlers::login))
@@ -102,6 +117,12 @@ struct AppState {
     max_session_lifetime: Duration,
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    stores: Arc<Stores>,
+}
+
+/// Pending requests and application sessions for one SP.
+#[derive(Default)]
+pub struct Stores {
     pending_logins: Store<handlers::PendingLogin>,
     pending_logouts: Store<PendingLogoutRequest>,
     sessions: Store<LogoutSubject>,
@@ -112,6 +133,7 @@ impl AppState {
         config: Config,
         clock: Clock,
         replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+        stores: Arc<Stores>,
     ) -> Result<Self, SamlError> {
         let url = |path: &str| -> Result<String, SamlError> {
             config
@@ -150,9 +172,7 @@ impl AppState {
             max_session_lifetime: config.max_session_lifetime,
             clock,
             replay_cache,
-            pending_logins: Store::default(),
-            pending_logouts: Store::default(),
-            sessions: Store::default(),
+            stores,
         })
     }
 

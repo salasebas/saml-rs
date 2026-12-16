@@ -51,6 +51,7 @@ const IDP_PRIVATE_KEY: &str = include_str!("../keys/keycloak-realm-key.pem");
 /// the clock its handlers read.
 struct Harness {
     router: Router,
+    replica: Router,
     idp: IdentityProvider,
     sp_descriptor: SpDescriptor,
     start: SystemTime,
@@ -88,20 +89,26 @@ impl Harness {
             .validation(idp_validation)
             .build()?,
         );
-        let router = axum_sp::router(
-            Config {
-                public_base_url: Url::parse(SP_BASE_URL)?,
-                idp_entity_id: IDP_ENTITY_ID.to_owned(),
-                idp_metadata_xml: idp.metadata_xml().to_owned(),
-                sp_signing_credential: X509Credential::new(
-                    CertificatePem::new(SP_CERTIFICATE),
-                    PrivateKeyPem::new(SP_PRIVATE_KEY),
-                ),
-                max_session_lifetime: MAX_SESSION_LIFETIME,
-            },
-            Arc::new(clock),
-            Arc::clone(&replay_cache),
-        )?;
+        let stores = Arc::default();
+        let build = || -> TestResult<Router> {
+            Ok(axum_sp::router_with_stores(
+                Config {
+                    public_base_url: Url::parse(SP_BASE_URL)?,
+                    idp_entity_id: IDP_ENTITY_ID.to_owned(),
+                    idp_metadata_xml: idp.metadata_xml().to_owned(),
+                    sp_signing_credential: X509Credential::new(
+                        CertificatePem::new(SP_CERTIFICATE),
+                        PrivateKeyPem::new(SP_PRIVATE_KEY),
+                    ),
+                    max_session_lifetime: MAX_SESSION_LIFETIME,
+                },
+                Arc::new(clock.clone()),
+                Arc::clone(&replay_cache),
+                Arc::clone(&stores),
+            )?)
+        };
+        let router = build()?;
+        let replica = build()?;
 
         let metadata = router
             .clone()
@@ -116,6 +123,7 @@ impl Harness {
 
         Ok(Self {
             router,
+            replica,
             idp,
             sp_descriptor,
             start,
@@ -195,7 +203,11 @@ impl Harness {
         };
         let response = self.get(&path, None).await?;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        let pending_cookie = set_cookie(&response, "saml_pending").ok_or("no pending cookie")?;
+        let pending_cookie = pending_cookie_header(&response)?
+            .split_once(';')
+            .ok_or("missing attributes")?
+            .0
+            .to_owned();
         let location = Url::parse(location(&response)?)?;
         let request = self.idp.receive_sso(
             &self.sp_descriptor,
@@ -303,6 +315,14 @@ fn query_value(url: &Url, name: &str) -> Option<String> {
         .find_map(|(key, value)| (key == name).then(|| value.into_owned()))
 }
 
+fn pending_cookie_header(response: &Response<Body>) -> TestResult<&str> {
+    Ok(response
+        .headers()
+        .get(header::SET_COOKIE)
+        .ok_or("no pending cookie")?
+        .to_str()?)
+}
+
 /// The `name=value` pair of a `Set-Cookie` that stores a non-empty value.
 fn set_cookie(response: &Response<Body>, name: &str) -> Option<String> {
     set_cookie_header(response, name).and_then(|cookie| cookie.split(';').next().map(str::to_owned))
@@ -345,7 +365,7 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
     assert_eq!(location(&unauthenticated)?, paths::LOGIN);
 
     let login = harness.get(paths::LOGIN, None).await?;
-    let pending_cookie = set_cookie_header(&login, "saml_pending").ok_or("no pending cookie")?;
+    let pending_cookie = pending_cookie_header(&login)?;
     let attributes: Vec<&str> = pending_cookie.split("; ").skip(1).collect();
     assert_eq!(
         attributes,
@@ -407,8 +427,9 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
     );
     assert_eq!(set_cookie(&without_cookie, "sp_session"), None);
 
+    let other = harness.start_login(None).await?;
     let other_browser = harness
-        .post(paths::ACS, &fields, Some("saml_pending=another-browser"))
+        .post(paths::ACS, &fields, Some(&other.pending_cookie))
         .await?;
     assert!(
         other_browser.status().is_client_error(),
@@ -416,6 +437,19 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
         other_browser.status()
     );
     assert_eq!(set_cookie(&other_browser, "sp_session"), None);
+
+    let (name, _) = login
+        .pending_cookie
+        .split_once('=')
+        .ok_or("invalid cookie")?;
+    let forged = format!("{name}={}", field(&fields, "RelayState")?);
+    assert_eq!(
+        harness
+            .post(paths::ACS, &fields, Some(&forged))
+            .await?
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
 
     let mut duplicate = fields.clone();
     duplicate.push(("RelayState".into(), "other".into()));
@@ -433,10 +467,11 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
 }
 
 #[tokio::test]
-async fn pending_state_finishes_one_login() -> TestResult {
-    let harness = Harness::new().await?;
+async fn pending_state_finishes_once_across_instances() -> TestResult {
+    let mut harness = Harness::new().await?;
     let login = harness.start_login(None).await?;
     let first = harness.respond(&login, alice(harness.start))?;
+    std::mem::swap(&mut harness.router, &mut harness.replica);
     let finished = harness
         .post(paths::ACS, &first, Some(&login.pending_cookie))
         .await?;
@@ -445,6 +480,7 @@ async fn pending_state_finishes_one_login() -> TestResult {
     // A second response to the same request carries a new assertion ID, so
     // only the used-up pending entry can refuse it.
     let second = harness.respond(&login, alice(harness.start))?;
+    std::mem::swap(&mut harness.router, &mut harness.replica);
     let again = harness
         .post(paths::ACS, &second, Some(&login.pending_cookie))
         .await?;
@@ -514,15 +550,20 @@ async fn a_pending_login_expires() -> TestResult {
 #[tokio::test]
 async fn an_unsolicited_response_creates_no_session() -> TestResult {
     let harness = Harness::new().await?;
+    let state = "a".repeat(64);
     let response = harness.idp.initiate_sso(
         &harness.sp_descriptor,
         alice(harness.start),
-        RespondSso::post().relay_state(RelayState::try_new("unsolicited")?),
+        RespondSso::post().relay_state(RelayState::try_new(state.as_str())?),
     )?;
     let fields = form_pairs(response.post_form()?.fields());
 
     let posted = harness
-        .post(paths::ACS, &fields, Some("saml_pending=unsolicited"))
+        .post(
+            paths::ACS,
+            &fields,
+            Some(&format!("saml_pending_{state}=unsolicited")),
+        )
         .await?;
 
     assert!(posted.status().is_client_error(), "{}", posted.status());
@@ -710,4 +751,37 @@ fn second_service_provider() -> TestResult<ServiceProvider> {
         .credentials(credentials(SP_CERTIFICATE, SP_PRIVATE_KEY))
         .build()?,
     ))
+}
+#[tokio::test]
+async fn two_tabs_finish_in_reverse_order() -> TestResult {
+    let harness = Harness::new().await?;
+    let first = harness.start_login(Some("/first")).await?;
+    let second = harness.start_login(Some("/second")).await?;
+    let mut cookies = std::collections::BTreeMap::new();
+    for login in [&first, &second] {
+        let (name, value) = login
+            .pending_cookie
+            .split_once('=')
+            .ok_or("invalid cookie")?;
+        cookies.insert(name.to_owned(), value.to_owned());
+    }
+    for (login, path) in [(&second, "/second"), (&first, "/first")] {
+        let header = cookies
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let fields = harness.respond(login, alice(harness.start))?;
+        let response = harness.post(paths::ACS, &fields, Some(&header)).await?;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
+        assert_eq!(location(&response)?, format!("{SP_ORIGIN}{path}"));
+        for cookie in response.headers().get_all(header::SET_COOKIE) {
+            let (name, value) = cookie.to_str()?.split_once('=').ok_or("invalid cookie")?;
+            if value.starts_with(';') {
+                cookies.remove(name);
+            }
+        }
+    }
+    assert!(cookies.is_empty());
+    Ok(())
 }
