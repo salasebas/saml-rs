@@ -61,10 +61,12 @@ pub enum MetadataTrustPolicy<'a> {
     /// content, is not an XML signature element. Metadata without a signature
     /// is rejected with [`SamlError::SignatureMissing`], and a root signature that
     /// no pinned certificate verifies with
-    /// [`SamlError::SignatureVerification`]. A signature that uses MD5 or
-    /// RIPEMD-160 as its signature or digest algorithm is rejected with
-    /// [`SamlError::AlgorithmUnsupported`], as is a signature whose algorithm
-    /// the crypto provider does not implement. A pinned RSA certificate
+    /// [`SamlError::SignatureVerification`]. A root signature that uses MD5,
+    /// RIPEMD-160, or an algorithm the provider does not implement returns
+    /// [`SamlError::AlgorithmUnsupported`]. For a member signature, an
+    /// unsupported signature or digest algorithm excludes that member.
+    /// See [`crate::MetadataAggregate::excluded_entity_ids`].
+    /// A pinned RSA certificate
     /// shorter than 2048 bits is not used to verify.
     /// See `docs/conformance/metadata-and-replay.md`.
     RequireSignature {

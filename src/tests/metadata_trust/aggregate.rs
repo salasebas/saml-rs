@@ -250,6 +250,11 @@ fn federation_checks_signed_members_without_losing_unsigned_peers(
         matches!(import(&unnamed), Err(SamlError::MissingMetadata(name)) if name == "entityID")
     );
 
+    let blank = sign_root_metadata(&group.replace(IDP, " &#x9;"))?;
+    assert!(matches!(import(&blank), Err(SamlError::MissingMetadata(name)) if name == "entityID"));
+    let nonbreaking = sign_root_metadata(&group.replace(IDP, "&#xA0;"))?;
+    assert_eq!(import(&nonbreaking)?.excluded_entity_ids(), ["\u{a0}"]);
+
     let duplicate = sign_root_metadata(&group.replace("/sso", "/changed").replace(SP, IDP))?;
     assert!(matches!(
         import(&duplicate)?.sp_descriptor(&idp_id),

@@ -1,6 +1,6 @@
 use crate::constants::{namespace, transform_algorithm};
 use crate::error::SamlError;
-use crate::xml::dom::Node;
+use crate::xml::dom::{is_xml_whitespace_char, Node};
 use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub(super) fn import_signatures<'a>(
             }
             if qualified
                 .attr("entityID")
-                .is_none_or(|id| id.trim().is_empty())
+                .is_none_or(|id| id.chars().all(is_xml_whitespace_char))
             {
                 return Err(SamlError::MissingMetadata("entityID".into()));
             }
