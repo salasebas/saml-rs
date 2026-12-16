@@ -71,7 +71,7 @@ Redirect query to saml-rs, which rejects invalid UTF-8 in SAML parameters.
 INFO operation="start_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="sent"
 INFO operation="finish_sso" request_id="_38ad91db2d9518826956cb4eed3fd95aa12cad1b" outcome="signed_in" issuer="http://127.0.0.1:8080/realms/saml-rs" assertion_id="ID_c14bcc9b-5952-4f62-a8c4-d5d8735e3488"
 WARN operation="start_sso" outcome="error" error=MissingMetadata("SingleSignOnService")
-WARN operation="finish_sso" outcome="bad_request" reason="the pending-login cookie is missing or differs from RelayState"
+WARN operation="finish_sso" outcome="bad_request" reason="missing pending-login cookie"
 ```
 
 The request ID is the `AuthnRequest` or `LogoutRequest` ID. Keycloak returns it
@@ -112,7 +112,7 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | Check | Owner |
 | --- | --- |
 | Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_sso` and `finish_slo` in `saml-rs` |
-| The pending login belongs to the browser that started it | The `saml_pending` cookie, which holds the RelayState and must match the posted RelayState |
+| The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `saml_pending_<RelayState>` |
 | A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |
 | One replay cache for every ACS request | `main.rs` builds one `InMemoryReplayCache` and passes it to `router` |
@@ -121,6 +121,28 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | A session ends at the maximum lifetime, or at an earlier `SessionNotOnOrAfter` | The ACS handler in `src/handlers.rs` |
 | TLS, and limits on how many logins one client may start | The deployment |
 
-Pending requests, sessions, and the replay cache live in one process and are
-lost on restart. To run several processes, keep them in storage that every
-process shares, and implement `ReplayCache` on it.
+## Concurrent logins and replicas
+
+Each login sets its own cookie so two tabs can return in either order, even
+when both start without cookies. The ACS consumes only the matching request
+and redirects to its saved URL. Both tabs share `sp_session`. The last session
+cookie the browser accepts determines which account it uses.
+
+Limit login starts per client. Abandoned attempts leave cookies for up to ten
+minutes and can exhaust browser cookie or request header limits.
+
+The demo loses all state on restart. Within one process, pass the same
+`Arc<Stores>` and replay cache to `router_with_stores` for each router.
+Across processes, use the same SP configuration, synchronize clocks and
+provide shared storage for three purposes.
+
+- **Pending requests.** Store the request snapshot, expiry and return URL
+  under the RelayState and cookie secret. Protect the record against changes.
+  Atomically remove and return a live match once, even if validation later
+  fails. Restore it with `PendingAuthnRequest::from_snapshot` and call
+  `finish_sso`. Share pending logouts by RelayState with the same expiry
+  and single-use rules.
+- **Replay protection.** Implement `ReplayCache` with atomic checks and
+  writes across replicas. Retain each key until its replay deadline.
+- **Application sessions.** Let every replica resolve the session ID, enforce
+  its deadline and see logout immediately.

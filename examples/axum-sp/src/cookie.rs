@@ -1,28 +1,26 @@
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use axum::http::{header, header::InvalidHeaderValue, HeaderMap, HeaderValue};
 
 use crate::paths;
 
-/// Carries the RelayState of a started login to the assertion consumer.
-///
-/// The ACS request is a cross-site POST from the identity provider, and
-/// browsers send only a `SameSite=None` cookie with it.
-pub(crate) const PENDING_LOGIN: CookieSpec = CookieSpec {
-    name: "saml_pending",
-    path: paths::ACS,
-    same_site: "None",
-};
+pub(crate) fn pending_login(relay_state: &str) -> CookieSpec {
+    CookieSpec {
+        name: Cow::Owned(format!("saml_pending_{relay_state}")),
+        path: paths::ACS,
+        same_site: "None",
+    }
+}
 
 /// Carries the session ID.
 pub(crate) const SESSION: CookieSpec = CookieSpec {
-    name: "sp_session",
+    name: Cow::Borrowed("sp_session"),
     path: "/",
     same_site: "Lax",
 };
 
 pub(crate) struct CookieSpec {
-    name: &'static str,
+    name: Cow<'static, str>,
     path: &'static str,
     same_site: &'static str,
 }
