@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "examples/axum-sp/**"
+      - "examples/e2e/**"
       - ".github/workflows/axum-sp.yml"
 
 permissions:

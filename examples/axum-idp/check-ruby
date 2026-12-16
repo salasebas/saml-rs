@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../e2e"
+
+./prepare "$@"
+cargo build --locked -p axum-idp
+node_modules/.bin/playwright test --config ruby.config.ts

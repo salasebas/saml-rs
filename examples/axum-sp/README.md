@@ -37,7 +37,7 @@ Install Docker Compose, Bash and Node.js 24 with npm. Leave ports 3000 and
 examples/axum-sp/check-keycloak
 ```
 
-The command installs the locked test dependencies under `e2e/` and downloads
+The command installs the locked dependencies in `examples/e2e/` and downloads
 Chromium to the Playwright cache. On Linux, add `--with-deps` to install
 Chromium's system dependencies. This can require root privileges.
 
@@ -48,7 +48,8 @@ sees the Keycloak password prompt again in the same browser session.
 The command streams both service logs and stops the services on exit.
 
 The **Axum SP with Keycloak** workflow runs this command on pull requests
-that change this example or the workflow. You can also run it from Actions.
+that change this example, `examples/e2e/`, or the workflow. You can also run
+it from Actions.
 
 ## Sign in through Keycloak
 
