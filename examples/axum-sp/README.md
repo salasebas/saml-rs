@@ -15,6 +15,19 @@ The tests need no network, Docker, or Keycloak. An `IdentityProvider` from
 cargo test -p axum-sp
 ```
 
+## Mount SAML routes in an existing app
+
+[Merge `saml_routes()`](src/lib.rs) before calling `with_state` so both routers
+share `Arc<AppState>`. Keep login and `POST /saml/acs` outside the session guard.
+
+`GET /login` redirects to the IdP. `GET /login/post` serves a form that posts
+the signed request. If you set a CSP, allow `PostForm::AUTO_SUBMIT_SCRIPT_HASH`
+in `script-src` and the IdP origin in `form-action`.
+
+After `finish_sso` succeeds, the [ACS](src/handlers.rs) creates the session
+that protects `/`. To use your own sessions, map the identity to a local account
+in the ACS, issue a session and keep the logout subject for Single Logout.
+
 ## Sign in through Keycloak
 
 You need Docker. Run these commands from the repository root.
@@ -123,26 +136,16 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 
 ## Concurrent logins and replicas
 
-Each login sets its own cookie so two tabs can return in either order, even
-when both start without cookies. The ACS consumes only the matching request
-and redirects to its saved URL. Both tabs share `sp_session`. The last session
-cookie the browser accepts determines which account it uses.
+Each login has its own cookie and return URL. Tabs share the last
+`sp_session` the browser accepts. Rate-limit logins to keep abandoned
+cookies from exceeding browser or header limits.
 
-Limit login starts per client. Abandoned attempts leave cookies for up to ten
-minutes and can exhaust browser cookie or request header limits.
+The demo loses state on restart. In one process, pass the same `Arc<Stores>`
+and replay cache to `router_with_stores`. For multiple processes, use one SP
+configuration, synchronize clocks and share state.
 
-The demo loses all state on restart. Within one process, pass the same
-`Arc<Stores>` and replay cache to `router_with_stores` for each router.
-Across processes, use the same SP configuration, synchronize clocks and
-provide shared storage for three purposes.
-
-- **Pending requests.** Store the request snapshot, expiry and return URL
-  under the RelayState and cookie secret. Protect the record against changes.
-  Atomically remove and return a live match once, even if validation later
-  fails. Restore it with `PendingAuthnRequest::from_snapshot` and call
-  `finish_sso`. Share pending logouts by RelayState with the same expiry
-  and single-use rules.
-- **Replay protection.** Implement `ReplayCache` with atomic checks and
-  writes across replicas. Retain each key until its replay deadline.
-- **Application sessions.** Let every replica resolve the session ID, enforce
-  its deadline and see logout immediately.
+- Consume each live pending request atomically, even if validation fails.
+  Protect snapshots and return URLs against tampering. Look up logins by
+  RelayState and cookie secret, and logouts by RelayState alone.
+- Check and insert replay keys atomically. Keep each until its deadline.
+- Enforce session expiry and logout on every replica.
