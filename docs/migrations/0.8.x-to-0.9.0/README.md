@@ -5,6 +5,14 @@ Start with [compile errors](compile-errors.md) to look up an old import,
 method, or type. Then check the flows you use. Some messages that your
 application accepted before now fail validation or require a SAML reply.
 
+## Check redistribution terms
+
+`saml-rs` and `opensaml` now use [MPL-2.0](../../../LICENSE). If you distribute
+binaries, tell recipients how to obtain the covered source, including your
+changes to covered files. Preserve the [prior MIT notice](../../../LICENSE-MIT).
+Separate files containing no MPL code can keep their own license. See
+[Mozilla's distribution FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).
+
 ## If you use samlet or samlify
 
 Both crates stopped at 0.8.3. Switch to `saml-rs` first. Keep your dependency

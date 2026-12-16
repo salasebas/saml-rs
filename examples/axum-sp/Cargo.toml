@@ -3,7 +3,7 @@ name = "axum-sp"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.88"
-license = "MIT"
+license = "MPL-2.0"
 publish = false
 description = "Runnable Axum service provider on the typed saml-rs API."
 

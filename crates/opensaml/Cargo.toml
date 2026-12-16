@@ -3,7 +3,7 @@ name = "opensaml"
 version = "0.8.0"
 edition = "2021"
 rust-version = "1.88"
-license = "MIT"
+license = "MPL-2.0"
 repository = "https://github.com/salasebas/saml-rs"
 homepage = "https://github.com/salasebas/saml-rs"
 readme = "README.md"
@@ -16,6 +16,7 @@ include = [
     "/tests/**",
     "/README.md",
     "/LICENSE",
+    "/LICENSE-MIT",
 ]
 
 [package.metadata.docs.rs]
