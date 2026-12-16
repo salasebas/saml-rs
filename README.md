@@ -67,7 +67,7 @@ fn finish(
 | To build on `main` | Start here |
 | --- | --- |
 | A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
-| An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) |
+| An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) · [Axum and ruby-saml example](examples/axum-idp/README.md) |
 | Single Logout | [Logout guide](https://samlrs.pages.dev/next/guides/single-logout/) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |
 
