@@ -21,13 +21,13 @@ pub(crate) use authn_request::AuthnRequestPreferences;
 use authn_request::{render_default_authn_request_xml, AuthnRequestXml};
 
 #[derive(Debug, Clone)]
-pub struct Engine {
+pub(crate) struct Engine {
     pub setting: EntitySetting,
     pub metadata: SpMetadata,
 }
 
 #[derive(Default)]
-pub struct LoginRequestOptions<'a> {
+pub(crate) struct LoginRequestOptions<'a> {
     pub relay_state: Option<&'a str>,
     pub force_authn: Option<bool>,
     pub assertion_consumer_service_index: Option<u16>,
@@ -68,7 +68,7 @@ impl<'a> LoginResponseParseOptions<'a> {
 }
 
 impl Engine {
-    pub fn from_metadata(xml: &str, setting: EntitySetting) -> Result<Self, SamlError> {
+    pub(crate) fn from_metadata(xml: &str, setting: EntitySetting) -> Result<Self, SamlError> {
         Ok(Self::from_parsed_metadata(
             SpMetadata::from_xml(xml)?,
             setting,
@@ -90,14 +90,14 @@ impl Engine {
         Self { setting, metadata }
     }
 
-    pub fn from_config(
+    pub(crate) fn from_config(
         config: &SpMetadataInput,
         setting: EntitySetting,
     ) -> Result<Self, SamlError> {
         Self::from_metadata(&generate_sp_metadata(config)?, setting)
     }
 
-    pub fn metadata_xml(&self) -> &str {
+    pub(crate) fn metadata_xml(&self) -> &str {
         self.metadata.as_metadata().metadata_xml()
     }
 

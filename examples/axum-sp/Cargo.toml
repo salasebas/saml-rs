@@ -30,6 +30,7 @@ tower = { version = "0.5", features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+unreachable_pub = "warn"
 
 [lints.clippy]
 disallowed_methods = "allow"

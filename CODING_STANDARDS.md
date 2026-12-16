@@ -12,9 +12,8 @@ policy go in the pull request or in `docs/`. A claimed rule is a row in
 
 ## Modules
 
-Make new modules private and export the public API explicitly from the crate
-root. Put new behaviour in a focused module instead of a large module listed in
-[the module map](docs/module-map.md).
+Make new modules private. Put new behaviour in a focused module instead of a
+large module listed in [the module map](docs/module-map.md).
 
 Parse and build XML with the local DOM, extractor, metadata, or binding
 helpers, not with string search.

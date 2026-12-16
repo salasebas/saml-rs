@@ -1,5 +1,5 @@
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Value {
+pub(crate) enum Value {
     #[default]
     Null,
     Str(String),
@@ -8,7 +8,7 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn get(&self, path: &str) -> Option<&Value> {
+    pub(crate) fn get(&self, path: &str) -> Option<&Value> {
         let mut current = self;
         for segment in path.split('.') {
             let Value::Object(entries) = current else {
@@ -19,11 +19,11 @@ impl Value {
         Some(current)
     }
 
-    pub fn get_str(&self, path: &str) -> Option<&str> {
+    pub(crate) fn get_str(&self, path: &str) -> Option<&str> {
         self.get(path).and_then(Value::as_str)
     }
 
-    pub fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
             Value::Null | Value::Array(_) | Value::Object(_) => None,
@@ -35,7 +35,7 @@ impl Value {
         matches!(self, Value::Null)
     }
 
-    pub fn insert(&mut self, key: &str, value: Value) {
+    pub(crate) fn insert(&mut self, key: &str, value: Value) {
         if let Value::Object(entries) = self {
             if let Some(slot) = entries.iter_mut().find(|(k, _)| k == key) {
                 slot.1 = value;

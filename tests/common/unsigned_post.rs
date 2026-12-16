@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use saml_rs::{FormField, Outbound};
 
-pub fn unsigned_post_fields<Message>(
+pub(crate) fn unsigned_post_fields<Message>(
     outbound: &Outbound<Message>,
     field_name: &str,
 ) -> Result<Vec<FormField>, Box<dyn std::error::Error>> {

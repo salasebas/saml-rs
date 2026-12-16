@@ -43,6 +43,7 @@ saml-rs = { path = "../..", version = "0.8.0", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
+unreachable_pub = "warn"
 
 [lints.rustdoc]
 broken_intra_doc_links = "deny"

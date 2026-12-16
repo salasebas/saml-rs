@@ -1,4 +1,4 @@
-pub fn without_response_signature(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub(crate) fn without_response_signature(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
     let doc = roxmltree::Document::parse(xml)?;
     let signature = doc
         .root_element()

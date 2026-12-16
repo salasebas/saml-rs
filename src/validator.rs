@@ -111,7 +111,7 @@ pub(crate) fn conditions_time_window(extracted: &Value) -> Result<TimeWindow<'_>
     }
 }
 
-pub fn check_status(
+pub(crate) fn check_status(
     content: &str,
     parser_type: ParserType,
     limits: XmlLimits,

@@ -161,7 +161,7 @@ pub(crate) use element::{Node, QualifiedElement};
 use namespaces::{NamespaceName, Scopes};
 
 #[derive(Debug, Clone)]
-pub struct Document {
+pub(crate) struct Document {
     pub root: Node,
 }
 
