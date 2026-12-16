@@ -1,0 +1,24 @@
+name: Axum SP with Keycloak
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/axum-sp/**"
+      - ".github/workflows/axum-sp.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  keycloak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: examples/axum-sp/check-keycloak --with-deps

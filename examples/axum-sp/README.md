@@ -6,7 +6,7 @@ through a local Keycloak, then logs the user out. It uses only the typed
 
 The package is not published, and the `saml-rs` crate does not include it.
 
-## Run the tests
+## Run the in-process tests
 
 The tests need no network, Docker, or Keycloak. An `IdentityProvider` from
 `saml-rs` answers the requests in the same process:
@@ -27,6 +27,28 @@ in `script-src` and the IdP origin in `form-action`.
 After `finish_sso` succeeds, the [ACS](src/handlers.rs) creates the session
 that protects `/`. To use your own sessions, map the identity to a local account
 in the ACS, issue a session and keep the logout subject for Single Logout.
+
+## Test both login bindings with Keycloak
+
+Install Docker Compose, Bash and Node.js 24 with npm. Leave ports 3000 and
+8080 free. From the repository root, run
+
+```sh
+examples/axum-sp/check-keycloak
+```
+
+The command installs the locked test dependencies under `e2e/` and downloads
+Chromium to the Playwright cache. On Linux, add `--with-deps` to install
+Chromium's system dependencies. This can require root privileges.
+
+Playwright starts the example and Keycloak 26.6.0 with the committed realm.
+It checks that `/` sends Alice to Keycloak by HTTP-Redirect and `/login/post`
+by HTTP-POST. In each case Alice reaches the protected page, signs out and
+sees the Keycloak password prompt again in the same browser session.
+The command streams both service logs and stops the services on exit.
+
+The **Axum SP with Keycloak** workflow runs this command on pull requests
+that change this example or the workflow. You can also run it from Actions.
 
 ## Sign in through Keycloak
 
