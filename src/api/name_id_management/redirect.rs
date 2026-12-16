@@ -467,14 +467,9 @@ impl IdentityProvider {
 
     /// Answer a received `ManageNameIDRequest` over HTTP-Redirect.
     ///
-    /// The response is signed and carries the RelayState of the request.
-    /// `status` is what the response reports. Pass [`Status::success`] after
-    /// applying the change. For an identifier this identity provider does not
-    /// recognize, pass an error status:
-    /// [`Status::requester`] or [`Status::responder`], optionally with
-    /// [`SubordinateStatusCode::unknown_principal`](crate::SubordinateStatusCode::unknown_principal).
-    /// The service provider's endpoint is chosen as in
-    /// [`ServiceProvider::respond_name_id_management_redirect`].
+    /// Pass [`Status::success`] after applying the change or an error for an unknown identifier.
+    /// See [`ServiceProvider::respond_name_id_management_redirect`] for status codes,
+    /// signing, RelayState and endpoint selection.
     ///
     /// # Errors
     ///

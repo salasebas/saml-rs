@@ -1212,8 +1212,7 @@ fn identity_provider_does_not_write_a_name_id_format_that_is_not_an_absolute_uri
 #[test]
 fn identity_provider_writes_xml_markup_in_a_name_id_format_as_character_data(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // XLink escaping maps `<`, `"`, and `>` to %3C, %22, and %3E, so the value
-    // is an absolute URI reference. The XML writer escapes the markup.
+    // XLink escapes `<`, `"` and `>` as %3C, %22 and %3E, making this an absolute URI reference.
     let name_id =
         NameId::new("subject-1").with_format(NameIdFormat::Custom("urn:example:a<b\"c>&d".into()));
     let exchange = exchange(

@@ -6,25 +6,10 @@
 //! [integration guides](https://samlrs.vercel.app) for complete flows.
 //! The documented modules and crate-root re-exports form the supported API.
 //!
-//! ```
-//! use saml_rs::{AcsEndpoint, EntityId, SpConfig};
-//!
-//! # fn main() -> Result<(), saml_rs::SamlError> {
-//! # if cfg!(not(crypto)) { return Ok(()); }
-//! let config = SpConfig::builder(
-//!     EntityId::try_new("https://sp.example.com/metadata")?,
-//!     AcsEndpoint::post("https://sp.example.com/acs")?,
-//! ).build()?;
-//!
-//! assert_eq!(config.entity_id().as_str(), "https://sp.example.com/metadata");
-//! # Ok(()) }
-//! ```
-//!
 //! # SP-initiated SSO
 //!
-//! [`ServiceProvider::start_sso`] creates the browser action and [`PendingAuthnRequest`].
-//! Store the pending value and pass it back to [`ServiceProvider::finish_sso`] when the
-//! ACS endpoint receives the SAML response.
+//! Store the [`PendingAuthnRequest`] from [`ServiceProvider::start_sso`] and pass it
+//! to [`ServiceProvider::finish_sso`] when the assertion consumer receives the response.
 //!
 //! Pin the metadata signer independently of the document. Use
 //! [`MetadataTrustPolicy::Unverified`] only for metadata authenticated elsewhere.
@@ -80,48 +65,28 @@
 //!
 //! # Other flows
 //!
-//! - For IdP-initiated SSO, opt in with [`ServiceProvider::accept_unsolicited_sso`].
-//! - To answer a login request, see the [`IdentityProvider`] example.
-//!   Write the [common domain cookie](IdentityProvider::common_domain_cookie) separately.
-//! - For logout, see [`LogoutSubject`]. Both roles support HTTP-Redirect, HTTP-POST,
-//!   HTTP-POST-SimpleSign and SOAP. See [`ServiceProvider::receive_slo`] for
-//!   authentication and expiry rules.
-//! - For HTTP-Artifact responses, use [`IdentityProvider::respond_sso_artifact`] or
-//!   [`IdentityProvider::initiate_sso_artifact`]. Resolve the [`DeliveredArtifact`]
-//!   with [`ServiceProvider::resolve_artifact`] over SOAP, then pass [`Inbound::artifact`]
-//!   to the SSO method.
-//! - Both roles support [name identifier management over HTTP-Redirect](ServiceProvider::start_name_id_management_redirect).
-//!   Only the IdP supports [SOAP name identifier management](IdentityProvider::start_name_id_management).
+//! - For unsolicited logins, use [`ServiceProvider::accept_unsolicited_sso`].
+//! - To answer a login request, see [`IdentityProvider`]. Write the
+//!   [common domain cookie](IdentityProvider::common_domain_cookie) separately.
+//! - For browser or SOAP logout, see [`LogoutSubject`] and [`ServiceProvider::receive_slo`].
+//! - For [HTTP-Artifact responses](IdentityProvider::respond_sso_artifact), use
+//!   [`ServiceProvider::resolve_artifact`] over SOAP, then pass [`Inbound::artifact`] to SSO.
+//! - Both roles can [change identifiers over HTTP-Redirect](ServiceProvider::start_name_id_management_redirect).
+//!   Only the IdP can [do so over SOAP](IdentityProvider::start_name_id_management).
 //!
-//! Artifact resolution and name identifier management do not imply conformance
+//! See [profile coverage](https://samlrs.vercel.app/next/reference/coverage/) for
+//! supported bindings and exclusions. The crate does not claim conformance
 //! to the IdP or SP operational mode.
-//!
-//! ## Unsupported profiles
-//!
-//! - HTTP-Artifact delivery of an `<AuthnRequest>` or a logout message
-//! - SOAP name identifier management at the service provider
-//! - SAML query protocols
-//! - Name identifier mapping
-//! - Other SOAP profiles
-//! - Metadata federation
-//! - Enhanced Client/Proxy SSO and its PAOS binding
 //!
 //! # Cargo features
 //!
-//! XML cryptography (XML-DSig sign/verify with anti-wrapping, XML-Enc, detached
-//! message signatures) is delegated to `bergshamra`. The default
-//! `crypto-bergshamra` feature selects RustCrypto; applications
-//! can instead select `crypto-aws-lc` or `crypto-fips` with default features
-//! disabled. Configure assertion, `<EncryptedID>`, and `<EncryptedAttribute>`
-//! encryption and RSA-v1.5 key-transport decryption through
-//! [`XmlEncryptionPolicy`].
-//! Disable default features to build the crypto-free protocol layer; crypto
-//! operations then fail closed with [`SamlError::Unsupported`].
+//! The default `crypto-bergshamra` feature selects RustCrypto. Disable defaults
+//! to select `crypto-aws-lc` or `crypto-fips`. Without a provider, cryptographic
+//! operations return [`SamlError::Unsupported`]. See [`XmlEncryptionPolicy`] for
+//! encryption and RSA-v1.5 key transport.
 //!
-//! The `serde` feature, off by default, implements `Serialize` and
-//! `Deserialize` for [`PendingAuthnRequestSnapshot`],
-//! [`PendingLogoutRequestSnapshot`], and [`PendingManageNameIdRequestSnapshot`],
-//! so you can keep pending state in a session store as JSON.
+//! Enable `serde` to serialize and deserialize [`PendingAuthnRequestSnapshot`],
+//! [`PendingLogoutRequestSnapshot`] and [`PendingManageNameIdRequestSnapshot`].
 
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), warn(clippy::wildcard_enum_match_arm))]

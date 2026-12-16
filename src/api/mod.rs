@@ -31,9 +31,8 @@
 //! let _ = idp.start_sso(&peer, StartSso::post());
 //! ```
 //!
-//! An HTTP-Artifact response is issued with `respond_sso_artifact`, which
-//! stores it. `respond_sso` does not take those options, and
-//! `respond_sso_artifact` does not take HTTP-POST options.
+//! `respond_sso_artifact` stores the response and takes `RespondSso<ArtifactDelivery>`.
+//! `respond_sso` takes `RespondSso<MessageDelivery>`.
 //!
 //! ```compile_fail
 //! use saml_rs::{
