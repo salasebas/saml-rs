@@ -10,6 +10,12 @@ its artifact, and `IdentityProvider::answer_artifact_resolve` answers the
 this exchange, of [Single Logout](single-logout.md#soap-binding), and of
 [name identifier management](name-id-management.md).
 
+For HTTP 500 in any of these exchanges, call `SoapBodyElement::from_envelope`
+and then `fault_code()`. A SOAP fault yields a standard code or an extension
+with its namespace and local name. Another payload yields `None`. Malformed
+fault fields return an error. For HTTP 200, pass the original envelope to
+`ArtifactResolution::finish`, `StartedNameIdManagement::finish`, or `finish_slo`.
+
 Normative text is Core §3.5, Bindings §3.2 and §3.6, Profiles §5 and
 §4.1.4.4, and Metadata §2.4.2, as corrected by
 [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/),
@@ -79,7 +85,7 @@ reads the request and answers it.
 | SOAP over HTTP, with the `text/xml` media type and the cache headers | Bindings §3.2.3, §3.2.3.2, SOAP 1.1 §6 | Supported | Supported |
 | `SOAPAction` with the OASIS URI | Bindings §3.2.3 | Supported | Supported |
 | A SAML status for a SAML-domain error, a SOAP fault for a SOAP processing failure, and HTTP 403 for a refused exchange | Bindings §3.2.2.1, §3.2.3.3, E19 | — | Supported |
-| The fault code of a received SOAP fault | SOAP 1.1 §4.4 | Not supported | — |
+| The fault code of a received SOAP fault | SOAP 1.1 §4.4 | Supported | — |
 | Header entries in a sent message | Bindings §3.2.2.2, SOAP 1.1 §4.2 | Not supported | Not supported |
 | Header entries in a received message, by `actor` and `mustUnderstand` | Bindings §3.2.2.2, SOAP 1.1 §4.2 | Supported | Supported |
 
@@ -392,6 +398,8 @@ Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`
 | Treat a local `mustUnderstand="true"` as mandatory | SOAP 1.1 specifies `0` and `1`, and skipping `true` would silently ignore processing the sender asked for. | SOAP 1.1 §4.2.3 | Always |
 | Read a local `mustUnderstand` after trimming space, tab, carriage return, and line feed, and treat a value that is not an `xs:boolean`, such as `yes` or `&#xA0;1`, as optional | SOAP 1.1 gives the receiver no rule for such a value, and Bindings §3.2.2.2 lets SOAP software add headers the SAML sender does not control, so the message is still processed. | SOAP 1.1 §4.2.3, Bindings §3.2.2.2 | Always |
 | Report every other envelope failure, including an XML limit, with the `Client` fault code | SOAP 1.1 §4.4.1 gives `Client` to a message that must change before a resend, and no code fits a limit better. | SOAP 1.1 §4.4.1 | Always |
+| Recognize only a SOAP 1.1 `Fault` body entry. Require unqualified `faultcode` and `faultstring`, then optional `faultactor` and `detail` in schema order. Accept `xml:lang` on `faultstring` | The envelope schema and WS-I give the reader one unambiguous field layout. SOAP §4.4 alone permits additional qualified children. | SOAP 1.1 §4.4, envelope schema `Fault`, WS-I BP 1.1 R1107, R1000, R1001, R1016 | `SoapBodyElement::fault_code` in `src/soap/fault.rs` |
+| Resolve the `faultcode` QName in its own scope. Keep every name other than the four SOAP codes as an extension | A peer can define codes in another namespace or add a dotted suffix. Matching the local name alone could misidentify the fault. | SOAP 1.1 §4.4, §4.4.1, XML Schema Part 2 §3.2.18 | `SoapBodyElement::fault_code` |
 
 ### Identity provider and service provider: `Artifact`
 
@@ -444,8 +452,3 @@ it does not claim.
 - Header entries, such as WS-Security, in a sent SOAP message, at both roles.
   Optional, Bindings §3.2.2.2, SOAP 1.1 §4.2. Received header entries follow the
   [SOAP envelope rules](#soap-envelope-rules).
-- The fault code of a SOAP fault that the requester receives. SOAP 1.1 §4.4.
-  `ArtifactResolution::finish`, `StartedNameIdManagement::finish`, and
-  `finish_slo` refuse a body that is not the expected SAML response, and
-  `SoapBodyElement::from_envelope` returns the `Fault` element for the caller
-  to read.
