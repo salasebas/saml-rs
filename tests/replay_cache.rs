@@ -153,3 +153,24 @@ fn a_poisoned_mutex_refuses_cache_access() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn duplicate_last_assertion_leaves_the_other_session_keys_available() -> TestResult {
+    let mut cache = InMemoryReplayCache::with_clock(|| at(0));
+    let response = ReplayKey::ResponseId(MessageId::try_new("_response")?);
+    cache.check_and_store(key("_seen")?, at(20))?;
+    assert!(matches!(
+        cache.check_and_store_sso(
+            (response.clone(), at(10)),
+            vec![(key("_first")?, at(30)), (key("_seen")?, at(30))],
+        ),
+        Err(SamlError::ReplayDetected { key }) if key == "assertion_id:_seen"
+    ));
+    cache.check_and_store(response, at(10))?;
+    cache.check_and_store(key("_first")?, at(30))?;
+    assert!(matches!(
+        cache.check_and_store(key("_seen")?, at(30)),
+        Err(SamlError::ReplayDetected { .. })
+    ));
+    Ok(())
+}

@@ -13,7 +13,8 @@ use saml_rs::error::{SubjectConfirmationReason, TimeWindowField};
 use saml_rs::flow::{flow, FlowOptions, FlowResult, HttpRequest};
 use saml_rs::util::Value;
 use saml_rs::{
-    AuthnRequest, ClockSkew, ReplayPolicy, SamlError, SamlValidationContext, SsoSession,
+    AuthnRequest, ClockSkew, InMemoryReplayCache, ReplayCache, ReplayPolicy, SamlError,
+    SamlValidationContext, SsoSession,
 };
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
@@ -712,7 +713,7 @@ fn typed_validation_context_duplicate_response_id_replay_returns_semantic_error(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let session = sso_session()?;
     let now = instant("2026-07-04T12:05:00Z")?;
-    let mut cache = RecordingReplayCache::default();
+    let mut cache = InMemoryReplayCache::with_clock(move || now);
     {
         let mut validation =
             SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache));
@@ -746,6 +747,7 @@ fn typed_validation_context_duplicate_assertion_id_replay_returns_semantic_error
     match second.check_and_store_replay(&mut validation) {
         Err(SamlError::ReplayDetected { key }) => {
             assert_eq!(key, "assertion_id:_assertion123");
+            assert!(!cache.seen.contains_key("response_id:_response456"));
             Ok(())
         }
         other => Err(format!("expected ReplayDetected, got {other:?}").into()),
@@ -972,4 +974,24 @@ fn typed_validation_context_replay_without_expiration_fails_closed(
         }
         other => Err(format!("expected ReplayExpiration failure, got {other:?}").into()),
     }
+}
+
+#[test]
+fn shared_cache_refuses_a_session_without_reserving_either_key(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let now = instant("2026-07-04T12:05:00Z")?;
+    let cache =
+        std::sync::Mutex::new(InMemoryReplayCache::with_clock(move || now).with_max_entries(1));
+    let mut shared = &cache;
+    let session = sso_session()?;
+    let mut validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut shared));
+    assert!(matches!(
+        session.check_and_store_replay(&mut validation),
+        Err(SamlError::Invalid(_))
+    ));
+    shared.check_and_store(
+        session.replay_keys().remove(0),
+        now + Duration::from_secs(60),
+    )?;
+    Ok(())
 }

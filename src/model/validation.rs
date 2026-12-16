@@ -162,6 +162,31 @@ pub trait ReplayCache {
     /// duplicate keys. They may also return storage-specific failures mapped
     /// to [`SamlError`] if cache access fails.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError>;
+
+    /// Check and store the response and assertion keys for one SSO session.
+    ///
+    /// Each key has its own expiration time. The default checks the session
+    /// assertion first, then the other assertions, then the response. A replay
+    /// of the session assertion therefore leaves no new response key.
+    ///
+    /// Override this method to commit all keys in one transaction. With the
+    /// default implementation, a later failure leaves earlier writes in place.
+    /// [`super::InMemoryReplayCache`] commits all keys together.
+    ///
+    /// # Errors
+    ///
+    /// Return [`SamlError::ReplayDetected`] for a duplicate key or the storage
+    /// error if the cache cannot record the session.
+    fn check_and_store_sso(
+        &mut self,
+        response: (ReplayKey, SystemTime),
+        assertions: Vec<(ReplayKey, SystemTime)>,
+    ) -> Result<(), SamlError> {
+        for (key, expires_at) in assertions {
+            self.check_and_store(key, expires_at)?;
+        }
+        self.check_and_store(response.0, response.1)
+    }
 }
 
 /// Replay behavior for typed inbound browser flows.
