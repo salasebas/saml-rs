@@ -82,6 +82,7 @@ export const sidebar = [
 						label: 'Artifact resolution',
 						slug: 'reference/conformance/artifact-resolution',
 					},
+					{ label: 'Attribute query', slug: 'reference/conformance/attribute-query' },
 					{
 						label: 'XML schema validation',
 						slug: 'reference/conformance/xml-schema-validation',

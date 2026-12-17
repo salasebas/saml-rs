@@ -1,6 +1,8 @@
 //! SAML metadata parsing and shared SP/IdP metadata accessors.
 
 mod algorithms;
+mod authority;
+pub use authority::AttributeAuthority;
 mod attribute_services;
 mod attribute_services_read;
 mod bound_extensions;

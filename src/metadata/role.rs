@@ -192,7 +192,7 @@ fn is_sso_descriptor(node: &dom::Node) -> bool {
     node.local_name.contains("SSODescriptor")
 }
 
-fn lists_saml2(descriptor: &SamlElement) -> bool {
+pub(super) fn lists_saml2(descriptor: &SamlElement) -> bool {
     descriptor
         .attr("protocolSupportEnumeration")
         .is_some_and(|protocols| {

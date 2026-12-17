@@ -102,6 +102,9 @@ compile_error!(
 mod api;
 mod artifact;
 mod assertion_acceptance;
+mod attribute_query;
+pub use attribute_query::AttributeQuery;
+pub use metadata::AttributeAuthority;
 mod binding;
 pub mod browser;
 pub mod config;

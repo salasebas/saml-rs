@@ -111,7 +111,7 @@ pub enum MetadataTrustPolicy<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(not(crypto), allow(dead_code))]
-pub(super) enum AppliedMetadataTrust {
+pub(crate) enum AppliedMetadataTrust {
     Unverified,
     SignedByPinnedCertificates {
         signed_metadata_xml: Arc<str>,
@@ -138,7 +138,7 @@ pub(super) fn parse_peer_metadata(
     Ok((parsed, trust))
 }
 
-pub(super) fn ensure_metadata_trust(
+pub(crate) fn ensure_metadata_trust(
     xml: &str,
     trust: MetadataTrustPolicy<'_>,
     limits: XmlLimits,

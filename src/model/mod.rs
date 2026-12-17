@@ -33,11 +33,12 @@ pub(crate) use authn_statement::earliest_authn_session_expiration;
 pub(crate) use extract::authn_statement_not_on_or_after_values;
 pub(crate) use subject::{
     is_name_id_format, validate_issued_name_id, validate_name_id_format, validate_name_id_strings,
+    ENCRYPTED_FORMAT,
 };
 pub(crate) use subject_identifier::{check_issued_subject_identifiers, is_subject_identifier};
 
 pub use attribute_scope::{AttributeScopePolicy, ScopedAttributeViolation};
-pub(crate) use attribute_value::{attribute_values, StructuredValues};
+pub(crate) use attribute_value::{attribute_values, received_name_id, StructuredValues};
 pub use attribute_value::{AttributeValue, StructuredValue};
 pub use attributes::{Attribute, AttributeNameFormat, Attributes};
 pub use audience_restriction::AudienceRestriction;

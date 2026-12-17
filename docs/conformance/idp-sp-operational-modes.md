@@ -46,7 +46,7 @@ Table 4 gives those of the SAML authorities and the requester.
 | SAML Authentication Authority | 4 | Not implemented | [3 of 3](#saml-authorities-and-requester) |
 | SAML Attribute Authority | 4 | Not implemented | 3 of 3 |
 | SAML Authorization Decision Authority | 4 | Not implemented | 3 of 3 |
-| SAML Requester | 4 | Not implemented | No cell is `MUST`. The crate sends none of the five requests |
+| SAML Requester | 4 | [AttributeQuery](attribute-query.md) | No cell is `MUST`. One of five requests has partial support |
 
 <a id="metadata"></a>
 
@@ -198,7 +198,7 @@ with `StartSso::require_subject`. The requested `Subject` is optional
 The crate neither reads nor writes the identifier in a `SubjectConfirmation`
 (Core §2.4.1.1) or an assertion in `Advice` or `Evidence`. Section 3.4 adds
 no requirements for those elements or for unimplemented exchanges such as
-authentication, attribute, and authorization decision queries, requests for
+authentication and authorization decision queries, requests for
 assertions by identifier, the SAML URI binding, and name identifier mapping.
 
 <a id="soap-and-uri-security-models"></a>
@@ -243,7 +243,7 @@ the item names one role.
 - Request for Assertion by Identifier and the SAML URI Binding. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
-  modes, and the attribute profiles other than Basic, in the tables below.
+  modes except the attribute query requester, and the attribute profiles other than Basic, in the tables below.
 
 <a id="extended-authority-and-requester-modes"></a>
 
@@ -265,7 +265,7 @@ use the Assertion Query/Request profile (Profiles §6) over SOAP.
 | Feature | Authentication Authority | Attribute Authority | Authorization Decision Authority | Requester | Identity provider | Service provider |
 | --- | --- | --- | --- | --- | --- | --- |
 | Authentication Query, SOAP (Core §3.3.2.2) | `MUST` | N/A | N/A | `OPTIONAL` | Not supported | Not supported |
-| Attribute Query, SOAP (Core §3.3.2.3) | N/A | `MUST` | N/A | `OPTIONAL` | Not supported | Not supported |
+| Attribute Query, SOAP (Core §3.3.2.3) | N/A | `MUST` | N/A | `OPTIONAL` | Not supported | [Partial](attribute-query.md) |
 | Authorization Decision Query, SOAP (Core §3.3.2.4) | N/A | N/A | `MUST` | `OPTIONAL` | Not supported | Not supported |
 | Request for Assertion by Identifier, SOAP (Core §3.3.1) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Not supported | Not supported |
 | SAML URI Binding (Bindings §3.7) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Not supported | Not supported |

@@ -4,6 +4,10 @@ export const pages = {
 		description:
 			'Rules for issuing, resolving, and answering artifacts over SOAP, including how the SP can sign an artifact resolution request.',
 	},
+	'attribute-query.md': {
+		title: 'Attribute query',
+		description: 'Request one attribute from an authority over SOAP after login.',
+	},
 	'browser-bindings.md': {
 		title: 'Browser bindings',
 		description:
