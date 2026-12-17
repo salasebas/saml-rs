@@ -36,13 +36,15 @@ For a one-time check of a requested NameID and bearer confirmation, see
 [ruby-saml over Redirect](ruby-saml/subject.md).
 
 Run these checks from a checkout when changing the relevant Rust output,
-peer settings or dependencies. Cargo skips the ignored tests. The
+peer settings or dependencies. Cargo skips the ignored tests.
+The ITfoxtec recipe adds a temporary test. The
 Laravel example generates a response only. The peer programs here add
 no files to the crate.
 
 | Consumer and commands | What requires a live peer | Setup |
 | --- | --- | --- |
 | [crewjam/saml v0.6.3 SP and IdP](crewjam/README.md) | Verify signed SimpleSign requests and responses with each peer as sender. | Go 1.25 or later |
+| [saml-rs SP with ITfoxtec 4.23.1](itfoxtec/README.md) | Sign both responses for fresh request IDs and compare login with and without a SOAP header. | Docker |
 | [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the Rust IdP's encrypted assertion and read the attributes. Share one image and Maven descriptor with the selection check. | Docker |
 | [Shibboleth SP 3.5.0](shibboleth/README.md) | Resolve a Rust login artifact at the indexed SOAP service and retry it with and without the SP replay cache. | Docker |
 | [Scaler Tech Laravel SAML2 2.7.2 and OneLogin PHP 4.6.0 SP](laravel/README.md) | Observe rejection or loss of format distinctions for repeated names at the ACS. Keep the Rust producer under `examples`. | Docker with Composer |
