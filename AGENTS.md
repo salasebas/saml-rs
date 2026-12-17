@@ -28,7 +28,7 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   instead of following or defending it.
 - Code, rustdoc, and tests describe current behaviour. In the same change,
   `rg` each name and behaviour that you change and update every dependent:
-  rustdoc, `README.md`, `docs/`, `examples/`, and the crates in `crates/`.
+  rustdoc, `README.md`, `docs/`, `site/`, `examples/`, and the crates in `crates/`.
   Migration guides describe past releases.
 - When callers must change code, handle a new error or refusal, or extend an
   exhaustive `match`, mark the pull request title breaking with `!` and add a
