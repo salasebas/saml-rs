@@ -96,3 +96,37 @@ A production application needs HTTPS, private signing keys, trusted
 metadata, user authentication, and a policy for releasing attributes.
 Bind decisions to authenticated sessions, store pending requests and
 replay records across workers, and enforce session expiry and logout.
+
+## Verify a Nextcloud session with separate SP URLs
+
+Use Bash, Docker, an authenticated GitHub CLI, curl, jq, OpenSSL, shasum,
+tar, and xmllint. Leave ports 3100 and 3101 free. Run the check from the
+repository root with the public test keys under `tests/fixtures/key`.
+
+```sh
+examples/axum-idp/check-nextcloud
+```
+
+The check starts Nextcloud 33.0.12 with SQLite and installs
+[SSO & SAML authentication 8.6.0](https://apps.nextcloud.com/apps/user_saml).
+[Nextcloud's settings](https://github.com/nextcloud/user_saml/blob/v8.6.0/lib/SAMLSettings.php#L154-L180)
+default the SP entity ID to the metadata route. The check sets it to
+the ID that Axum expects. Nextcloud still publishes its own assertion
+consumer service (ACS) route in the metadata.
+
+Nextcloud signs a login request. Axum verifies the request and signs
+Carol's response. The check reads both URLs from the assertion before
+it submits the form. [Nextcloud's ACS](https://github.com/nextcloud/user_saml/blob/v8.6.0/lib/Controller/SAMLController.php#L336-L381)
+checks the response against the request ID and reads the attributes.
+The check queries the current user with the same session cookie.
+
+Expect these values. Nextcloud maps `mail` to the user ID. Carol's NameID
+is `carol@example.com`, so the two identifiers give different results.
+
+```text
+Audience=http://127.0.0.1:3100/metadata Recipient=http://127.0.0.1:3100/apps/user_saml/saml/acs
+carol.work@example.com
+```
+
+The check requires the `user_saml` backend. It stops Axum and removes
+the container, its anonymous volumes, and the temporary files on exit.

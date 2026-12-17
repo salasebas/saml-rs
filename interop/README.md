@@ -57,7 +57,10 @@ no files to the crate.
 | [Keycloak 26.8.3 IdP](keycloak_slo/README.md) | Check a signed SOAP logout reply against the current request and a previous one. | Docker, jq, curl and Python 3.10+ |
 
 The [Axum SP](../examples/axum-sp/README.md) and [Axum IdP](../examples/axum-idp/README.md)
-trials exercise routes and application mapping. Keep their setup with those
+trials exercise routes and application mapping.
+The [Nextcloud trial](../examples/axum-idp/README.md#verify-a-nextcloud-session-with-separate-sp-urls)
+checks the URLs in the signed response and the account behind the session.
+Keep their setup with those
 examples. Cargo already omits the nested packages. The Keycloak copies
 let the extracted crate run without either example.
 
