@@ -1,4 +1,8 @@
 export const pages = {
+	'approved-errata.md': {
+		title: 'Approved Errata 05 by correction',
+		description: 'The affected roles, bindings, implementation limits and tests for each approved SAML correction.',
+	},
 	'artifact-resolution.md': {
 		title: 'Artifact resolution',
 		description:

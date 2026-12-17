@@ -48,6 +48,7 @@ export const sidebar = [
 				label: 'Conformance',
 				items: [
 					{ label: 'How to read them', slug: 'reference/conformance' },
+					{ label: 'Approved Errata 05', slug: 'reference/conformance/approved-errata' },
 					{
 						label: 'IdP and SP operational modes',
 						slug: 'reference/conformance/idp-sp-operational-modes',
