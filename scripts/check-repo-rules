@@ -150,4 +150,20 @@ if [[ -n $base ]]; then
   fi
 fi
 
+link='\]\(([^)]+)\)'
+for page in SECURITY.md docs/security-controls.md; do
+  directory=$(dirname "$page")
+  while IFS= read -r line; do
+    while [[ $line =~ $link ]]; do
+      target=${BASH_REMATCH[1]}
+      line=${line#*"${BASH_REMATCH[0]}"}
+      [[ $target == https://* ]] && continue
+      if [[ ! -f $directory/${target%%#*} ]]; then
+        printf '%s: missing link target %s\n' "$page" "$target" >&2
+        failed=1
+      fi
+    done
+  done < "$page"
+done
+
 exit "$failed"

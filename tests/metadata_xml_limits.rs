@@ -107,6 +107,22 @@ fn policy_constructors_reject_metadata_one_byte_over_a_lowered_byte_limit() -> T
 }
 
 #[test]
+fn metadata_constructors_reject_a_doctype() -> TestResult {
+    let metadata = dual_role_metadata(0);
+    for (constructor, result) in default_constructors(&metadata) {
+        result.map_err(|error| format!("{constructor}: {error}"))?;
+    }
+    let declared = format!("<!DOCTYPE EntityDescriptor>{metadata}");
+    for (constructor, result) in default_constructors(&declared) {
+        assert!(
+            matches!(&result, Err(SamlError::Xml { message, .. }) if message == "DOCTYPE is not allowed"),
+            "{constructor}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn metadata_constructors_reject_a_malformed_xml_declaration() -> TestResult {
     let metadata = dual_role_metadata(0);
     for (constructor, result) in default_constructors(&format!(
