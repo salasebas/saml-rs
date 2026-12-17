@@ -1,6 +1,7 @@
 # SAML security controls
 
 Use the [security policy](../SECURITY.md) to report suspected vulnerabilities privately.
+See the [internal audit results](internal-audit.md) for the checks run with live peers.
 See the [proposed independent review scope](security-review.md) for the pinned test baseline.
 The tables cover the default build. Each control links to its rules or implementation.
 The last column links to tests that exercise the control.
