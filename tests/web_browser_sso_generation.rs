@@ -2,6 +2,8 @@
 
 #[path = "web_browser_sso_generation/assertion_prefix.rs"]
 mod assertion_prefix;
+#[path = "web_browser_sso_generation/assertion_uri.rs"]
+mod assertion_uri;
 mod common;
 #[path = "web_browser_sso_generation/name_id_policy.rs"]
 mod name_id_policy;

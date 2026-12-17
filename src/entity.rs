@@ -234,7 +234,7 @@ pub(crate) fn issue_instant_at(now: SystemTime) -> Result<String, SamlError> {
     issue_time(now).map(format_saml_utc_date_time)
 }
 
-fn issue_time(now: SystemTime) -> Result<time::OffsetDateTime, SamlError> {
+pub(crate) fn issue_time(now: SystemTime) -> Result<time::OffsetDateTime, SamlError> {
     offset_datetime_from_system_time(now)
         .ok()
         .filter(|instant| (1..=9999).contains(&instant.year()))

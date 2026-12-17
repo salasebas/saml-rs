@@ -137,11 +137,12 @@ mod tests;
 
 pub use api::{
     FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
-    IdentityProviderPeer, IsPassive, Login, LoginResponse, Logout, ManageNameId, MessageDelivery,
-    NameIdManagementRedirectReceipt, ReceiveLogin, ReceiveLogout, ReceiveNameIdManagement,
-    RequestInitiation, ResolveArtifact, RespondLogout, RespondNameIdManagement, RespondSlo,
-    RespondSso, ServiceProvider, ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion,
-    SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
+    IdentityProviderPeer, IsPassive, IssuedAssertion, Login, LoginResponse, Logout, ManageNameId,
+    MessageDelivery, NameIdManagementRedirectReceipt, ReceiveLogin, ReceiveLogout,
+    ReceiveNameIdManagement, RequestInitiation, ResolveArtifact, RespondLogout,
+    RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider, ServiceProviderBuilder,
+    ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
+    StartSlo, StartSso,
 };
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,

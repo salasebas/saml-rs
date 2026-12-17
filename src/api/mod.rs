@@ -109,6 +109,7 @@
 //! ```
 
 mod artifact;
+mod assertion_uri;
 mod clock;
 mod idp;
 mod login;
@@ -129,6 +130,7 @@ mod sso_outcome;
 
 use crate::error::SamlError;
 
+pub use assertion_uri::IssuedAssertion;
 pub use idp::IdentityProvider;
 pub use login::{FinishLogin, IdentityProviderPeer, Login};
 pub use login_artifact::ResolveArtifact;
