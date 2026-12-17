@@ -1,4 +1,4 @@
-# How to reproduce the external Redirect captures
+# How to reproduce the external SAML captures
 
 This guide reproduces the producer path and wire shape, not the exact
 committed bytes. Shibboleth generates a fresh key, message ID, timestamp,
@@ -281,3 +281,57 @@ docker run --rm \
 
 The part after `?` in the single emitted URL is the committed
 `logout-request.query`.
+
+## Keycloak 26.8.3
+
+Keycloak [caches SP encryption certificates](https://github.com/keycloak/keycloak/blob/26.8.3/docs/documentation/server_admin/topics/clients/saml/proc-creating-saml-client.adoc#L105-L115)
+when it reads them from metadata. An SP may still receive assertions encrypted
+for its previous certificate after it publishes a replacement. These captures
+select each certificate directly to reproduce both states without relying on
+cache timing.
+
+From the repository root, copy `examples/axum-sp/keycloak/realm.json` to
+`saml-rs-realm.json` in a temporary directory. For each capture, set these
+string attributes on the first client in the copy.
+
+- Set `saml_idp_initiated_sso_url_name` to `rotation` and `saml.encrypt` to `true`.
+- Set `saml.encryption.certificate` to the output of
+  `openssl x509 -in "$cert" -outform DER | openssl base64 -A`.
+  For `old`, use `tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer`.
+  For `new`, use `tests/fixtures/interop/keycloak-26.8.3/sp-cert.pem`.
+
+Capture both certificates with the default settings. Repeat with these
+extra client attributes for the `sha512` files.
+
+```json
+{
+  "saml.encryption.keyAlgorithm": "http://www.w3.org/2009/xmlenc11#rsa-oaep",
+  "saml.encryption.digestMethod": "http://www.w3.org/2001/04/xmlenc#sha512",
+  "saml.encryption.maskGenerationFunction": "http://www.w3.org/2009/xmlenc11#mgf1sha512"
+}
+```
+
+Start a fresh container for each capture from the temporary directory.
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -v "$PWD/saml-rs-realm.json:/opt/keycloak/data/import/saml-rs-realm.json:ro" \
+  quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222 \
+  start-dev --import-realm --hostname=http://127.0.0.1:8080
+```
+
+Open <http://127.0.0.1:8080/realms/saml-rs/protocol/saml/clients/rotation>
+in a fresh private window. Sign in as `alice` with `alice-password`. In the
+network inspector, read the HTML response to the login POST before the
+automatic submission to the SP. The SP need not be running. Base64-decode
+the hidden `SAMLResponse` value without reformatting the XML. Save it under
+`tests/fixtures/interop/keycloak-26.8.3/` as `default-old.xml`, `default-new.xml`,
+`sha512-old.xml` or `sha512-new.xml`. Stop the container. Each run changes
+the timestamps, identifiers, ciphertext and signatures.
+
+Run `cargo test --locked -p saml-rs --test conformance_algorithms keycloak`.
+Both profiles used AES-256-GCM and RSA-OAEP 1.1. The default used SHA-256
+and MGF1-SHA-256. The override used SHA-512 and MGF1-SHA-512. With both
+keys the SP recovered `alice@example.com` from all four captures. With only
+the replacement key it recovered the same subject from both new captures
+and rejected both old captures during decryption.
