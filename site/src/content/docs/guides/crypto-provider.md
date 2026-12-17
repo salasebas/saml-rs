@@ -17,9 +17,14 @@ If your application uses RustCrypto and commits `Cargo.lock`, check that it reso
 
 ## Sign messages with an external key
 
-Use `Credentials::with_rsa_sha256_signer` with the certificate for the
-external key. Pass a synchronous callback that signs the supplied bytes
-with RSA PKCS#1 v1.5 and SHA-256 and returns the raw signature. For example,
+With a crypto provider, use `Credentials::rsa_sha256_signer(certificate, sign)`
+to sign messages with an external key. To replace the message signer on
+existing credentials, use `credentials.with_rsa_sha256_signer(certificate, sign)`.
+Metadata signing and decryption require separate PEM credentials.
+
+Pass the certificate for the external key and a synchronous callback.
+The callback signs the supplied bytes with RSA PKCS#1 v1.5 and SHA-256
+and returns the raw signature. For example,
 with a [Kryptering PKCS#11 signer](https://docs.rs/kryptering/0.8.3/kryptering/pkcs11/struct.Pkcs11Signer.html),
 pass `move |bytes| signer.sign(bytes)` with `kryptering::Signer` in scope.
 Your application opens the token session and selects the key. The

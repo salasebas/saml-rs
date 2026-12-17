@@ -119,8 +119,9 @@ impl fmt::Debug for HmacSecret {
 
 /// Secret-bearing and certificate material for local SAML operations.
 ///
-/// Start with [`Credentials::signing`] for an unencrypted signing key or
-/// add credentials to [`Credentials::default`] with the `with_*` methods.
+/// Use [`Credentials::signing`] for an unencrypted PEM key. With a crypto
+/// provider, use `Credentials::rsa_sha256_signer` for an external signing key.
+/// You can also add credentials to [`Credentials::default`] with the `with_*` methods.
 ///
 /// # Examples
 ///
@@ -154,6 +155,22 @@ enum MessageSigningKey {
 }
 
 impl Credentials {
+    /// Create credentials for message signing with an external RSA-SHA256 key.
+    ///
+    /// Pass the key's certificate and a synchronous callback that returns the
+    /// raw RSA PKCS#1 v1.5 signature over the supplied bytes using SHA-256.
+    /// Metadata signing and decryption require separate PEM credentials.
+    ///
+    /// See [`Self::with_rsa_sha256_signer`] for the callback requirements
+    /// and how to replace the signer on existing credentials.
+    #[cfg(crypto)]
+    pub fn rsa_sha256_signer<E: std::error::Error + Send + Sync + 'static>(
+        certificate: CertificatePem,
+        sign: impl Fn(&[u8]) -> Result<Vec<u8>, E> + Send + Sync + std::panic::RefUnwindSafe + 'static,
+    ) -> Self {
+        Self::default().with_rsa_sha256_signer(certificate, sign)
+    }
+
     /// Replace the message signing key with an external RSA-SHA256 signer.
     ///
     /// Sign the supplied bytes with RSASSA-PKCS1-v1_5 and SHA-256. Return raw

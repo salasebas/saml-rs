@@ -10,8 +10,9 @@ HTTP-POST-SimpleSign use `SigAlg`. Encryption covers `EncryptedAssertion`,
 
 <a id="external-signing"></a>
 
-With a crypto provider, `Credentials::with_rsa_sha256_signer` delegates
-message signing to the caller. The callback signs canonicalized `SignedInfo`
+With a crypto provider, `Credentials::rsa_sha256_signer` and
+`Credentials::with_rsa_sha256_signer` delegate message signing to the caller.
+The callback signs canonicalized `SignedInfo`
 for XML or the binding-specific bytes for Redirect and SimpleSign. Core
 §5.4, Bindings §3.4.4.1 and CS-01 §2.5 leave key storage to the signer.
 The builder requires RSA-SHA256 and an RSA certificate of at least 2048
@@ -438,7 +439,7 @@ Code: `src/config/algorithms.rs`, `src/crypto/sign.rs`, `src/binding/signed_mess
 | Reject a non-HMAC method, `Custom` included, that needs a key of another family than the signing key, such as RSA-SHA256 with an EC key, in the SP and IdP config builders | No build signs with that key and method, and `build()` already loads the certificate, so it reports the mistake at startup instead of at the first signed message, such as every SSO response after a key rotation. | — | Always |
 | Reject `SignatureAlgorithm::Ed25519` on `crypto-fips` in the SP and IdP config builders | No released version has this variant, so the refusal breaks no existing configuration and reports the mistake when the config is built instead of at the first signed message. | — | Always |
 | Accept a method that the crypto provider does not recognize or does not sign with, such as a mistyped `Custom` URI or RSA-SHA1 on `crypto-aws-lc`. The first signed message fails when it is created | Released versions build these configurations. | — | PEM and HMAC credentials |
-| Require the RSA-SHA256 method and an RSA certificate of at least 2048 bits for external signing. Verify each signature before sending | The callback accepts only the bytes to sign, so the method must be fixed. The private key stays outside the crate and can change after configuration. | XMLDSig §6.4.2 | `Credentials::with_rsa_sha256_signer` |
+| Require the RSA-SHA256 method and an RSA certificate of at least 2048 bits for external signing. Verify each signature before sending | The callback accepts only the bytes to sign, so the method must be fixed. The private key stays outside the crate and can change after configuration. | XMLDSig §6.4.2 | `Credentials::rsa_sha256_signer`, `Credentials::with_rsa_sha256_signer` |
 
 The signer collects prefixes only from `xsi:type` values. In caller XML
 such as `StartSso::extension`, a QName in text or another attribute value
