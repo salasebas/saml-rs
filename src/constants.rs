@@ -32,6 +32,14 @@ pub enum Binding {
 }
 
 impl Binding {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Redirect,
+        Self::Post,
+        Self::SimpleSign,
+        Self::Artifact,
+        Self::Soap,
+    ];
+
     /// Full binding URN.
     pub const fn urn(self) -> &'static str {
         match self {
@@ -69,15 +77,7 @@ impl Binding {
 
     /// Resolve from a full binding URN.
     pub fn from_urn(urn: &str) -> Option<Self> {
-        [
-            Binding::Redirect,
-            Binding::Post,
-            Binding::SimpleSign,
-            Binding::Artifact,
-            Binding::Soap,
-        ]
-        .into_iter()
-        .find(|b| b.urn() == urn)
+        Self::ALL.into_iter().find(|b| b.urn() == urn)
     }
 }
 

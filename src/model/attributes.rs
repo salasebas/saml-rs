@@ -483,7 +483,7 @@ fn is_blank(value: &str) -> bool {
     value.chars().all(is_xml_whitespace_char)
 }
 
-/// The attributes of an assertion, in order.
+/// An ordered collection of attributes, including those advertised by an IdP role.
 ///
 /// # Examples
 ///

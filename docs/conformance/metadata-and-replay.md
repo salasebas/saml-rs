@@ -157,7 +157,8 @@ container. Each localized field except logos allows one value per language.
 
 Use `roles()` on a descriptor or parsed role metadata to read each selected
 SAML 2.0 role in document order. Each role has `description()` and `ui_info()`.
-IdP roles also have `disco_hints()`. A missing container gives an empty value.
+IdP roles also have `disco_hints()`, `error_url()` and `advertised_attributes()`.
+A missing support URL gives `None`. A missing container gives an empty value.
 An error in one field leaves other fields and roles readable.
 Foreign extension children remain in the original XML
 but the typed values omit them. The crate limits positive logo dimensions
@@ -380,10 +381,10 @@ policy and role selection as the single-entity import.
 | Read UI information from selected role extensions and discovery hints from IdP role extensions only | Optional | MDUI §2.1, §2.2 | `ui_info()`, `disco_hints()` |
 | Support IPv4 and IPv6 CIDR blocks | Mandatory | MDUI §2.2.2 | `disco_hints()` |
 | Read one description per selected SAML 2.0 role in document order, including empty descriptions. Keep entity and role organizations and contacts separate | Optional | Metadata §2.4.1 | `roles()` and `role_descriptions()` on `SpMetadata`, `IdpMetadata`, `SpDescriptor` and `IdpDescriptor` |
-| Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `IdpMetadata::advertised_attributes`, `IdpDescriptor::advertised_attributes` |
+| Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `advertised_attributes()` on `IdpRole`, `IdpMetadata` and `IdpDescriptor` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read the entity's `AdditionalMetadataLocation` pairs in document order with XML whitespace collapsed in both URIs | Optional | Metadata §2.3.2.3, XML Schema Part 2 §4.3.6 | `additional_metadata_locations()` on `Metadata`, `SpDescriptor` and `IdpDescriptor` |
-| Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `IdpMetadata::error_url`, `IdpDescriptor::error_url` |
+| Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `error_url()` on `IdpRole`, `IdpMetadata` and `IdpDescriptor` |
 | Replace all literal `ERRORURL_CODE` occurrences with a defined code. Leave optional placeholders unchanged | Optional | [REFEDS errorURL 1.0 §§2.1–2.3](https://refeds.org/specifications/errorurl-v1) | `RefedsErrorCode::expand` |
 
 ### Metadata consumer: keys

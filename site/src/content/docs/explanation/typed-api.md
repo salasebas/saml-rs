@@ -74,6 +74,11 @@ when you replace the descriptor.
 For other exchanges, `with_peer_signing` on a configuration applies the
 selection to the entire provider. Dedicate that provider to one peer and role.
 
+Use `credentials.signing_certificate()` to inspect the certificate configured
+for message signing with a PEM key or an external signer. During rotation,
+`additional_signing_certificates()` lists the other published certificates.
+These can be present even when the signing key is absent.
+
 ## Import signed metadata
 
 Obtain the publisher's signing certificates independently of the XML.
@@ -91,7 +96,17 @@ To inspect the selected role's certificates, call
 `x509_certificates` on its descriptor. Certificates listed by the peer
 do not establish trust in the metadata publisher.
 
+For each role in `idp.roles()`, read `role.ui_info()?` and `role.error_url()`
+together. Check the destination before displaying a support link. Use
+`role.advertised_attributes()?.by_name("role")` to inspect that role's
+declarations. They describe capabilities. Read the user's actual attributes
+from the verified session.
+
 ## Inspect published endpoints
+
+`SsoRequestBinding::iter()`, `SsoResponseBinding::iter()` and
+`LogoutBinding::iter()` list the bindings the library supports for each
+operation. Check local endpoints and peer metadata separately.
 
 Use `idp.single_sign_on_locations(binding)` to list login URLs. On either
 descriptor, `single_logout_services(binding)` keeps each request URL with

@@ -84,6 +84,20 @@ fn descriptors_read_entity_id_with_xml_schema_whitespace_collapsed(
 }
 
 #[test]
+fn typed_binding_iterators_list_each_binding_for_the_operation_once() {
+    use Binding::{Artifact, Post, Redirect, SimpleSign, Soap};
+    assert!(SsoRequestBinding::iter()
+        .map(Binding::from)
+        .eq([Redirect, Post, SimpleSign, Artifact]));
+    assert!(SsoResponseBinding::iter()
+        .map(Binding::from)
+        .eq([Post, SimpleSign, Artifact]));
+    assert!(LogoutBinding::iter()
+        .map(Binding::from)
+        .eq([Redirect, Post, SimpleSign, Soap]));
+}
+
+#[test]
 fn peer_endpoints_keep_their_role_direction_and_indexed_default(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let idp = IdpDescriptor::from_metadata_xml(

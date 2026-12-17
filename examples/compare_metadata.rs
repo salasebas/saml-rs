@@ -78,12 +78,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut lines = Vec::new();
     let verified = if role == "idp" {
         let peer = IdpDescriptor::from_metadata_xml(expected, &xml, trust)?;
-        for binding in [
-            SsoRequestBinding::Redirect,
-            SsoRequestBinding::Post,
-            SsoRequestBinding::SimpleSign,
-            SsoRequestBinding::Artifact,
-        ] {
+        for binding in SsoRequestBinding::iter() {
             for location in peer.single_sign_on_locations(binding) {
                 lines.push(format!("SSO {binding:?} {:?}", location?.as_str()));
             }
@@ -98,11 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         peer.signed_metadata_xml().is_some()
     } else {
         let peer = SpDescriptor::from_metadata_xml(expected, &xml, trust)?;
-        for binding in [
-            SsoResponseBinding::Post,
-            SsoResponseBinding::SimpleSign,
-            SsoResponseBinding::Artifact,
-        ] {
+        for binding in SsoResponseBinding::iter() {
             if let Some(url) = peer.assertion_consumer_location(binding)? {
                 lines.push(format!("default ACS {binding:?} {:?}", url.as_str()));
             }
@@ -137,12 +128,7 @@ where
     let display = |url: Option<EndpointUrl>| {
         url.map_or_else(|| "absent".to_owned(), |url| format!("{:?}", url.as_str()))
     };
-    for binding in [
-        LogoutBinding::Redirect,
-        LogoutBinding::Post,
-        LogoutBinding::SimpleSign,
-        LogoutBinding::Soap,
-    ] {
+    for binding in LogoutBinding::iter() {
         for service in services(binding) {
             let service = service?;
             lines.push(format!(

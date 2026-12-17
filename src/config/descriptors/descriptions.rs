@@ -5,8 +5,9 @@ use crate::{AdditionalMetadataLocation, RoleDescription, SamlError};
 impl IdpDescriptor {
     /// Selected SAML 2.0 IdP roles in document order, including empty roles.
     ///
-    /// Read each role's description, UI information and discovery hints independently.
-    /// A malformed extension affects only the accessor that reads it.
+    /// Read each role's description, UI information, discovery hints, support URL
+    /// and advertised attributes independently. Malformed data affects only
+    /// the accessor that reads it.
     pub fn roles(&self) -> &[IdpRole] {
         self.metadata().roles()
     }

@@ -680,6 +680,27 @@ fn xml_encryption_policy_defaults_to_plaintext_assertions() {
 }
 
 #[test]
+fn signing_certificate_tracks_the_message_key_across_rollover() {
+    use saml_rs::CertificatePem;
+
+    let next = CertificatePem::new(include_str!("fixtures/key/idp/cert.cer"));
+    let current = CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer"));
+    let published = Credentials::default().with_additional_signing_certificate(next.clone());
+    assert_eq!(published.signing_certificate(), None);
+    let local = signing_credentials().with_additional_signing_certificate(next.clone());
+    assert_eq!(local.signing_certificate(), Some(&current));
+    #[cfg(crypto)]
+    {
+        let external = signing_credentials()
+            .with_additional_signing_certificate(current.clone())
+            .with_rsa_sha256_signer(next.clone(), |_| Err(std::io::Error::other("offline")));
+        assert_eq!(external.signing_certificate(), Some(&next));
+        assert_eq!(external.additional_signing_certificates(), [current]);
+        assert!(external.signing_credential().is_none());
+    }
+}
+
+#[test]
 fn local_keys_keep_their_place_in_decryption_order_only() {
     use saml_rs::{CertificatePem, PrivateKeyPem, X509Credential};
 

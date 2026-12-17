@@ -356,15 +356,10 @@ impl Metadata {
     /// Bindings for which a `SingleLogoutService` endpoint declares a
     /// non-empty `Location`.
     pub fn single_logout_bindings(&self) -> Vec<Binding> {
-        [
-            Binding::Redirect,
-            Binding::Post,
-            Binding::SimpleSign,
-            Binding::Soap,
-        ]
-        .into_iter()
-        .filter(|b| self.single_logout_location(*b).is_some())
-        .collect()
+        crate::LogoutBinding::iter()
+            .map(Binding::from)
+            .filter(|b| self.single_logout_location(*b).is_some())
+            .collect()
     }
 }
 
