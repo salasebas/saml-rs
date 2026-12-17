@@ -97,6 +97,7 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
             .iter()
             .map(ManageNameIdService::to_raw)
             .collect(),
+        name_id_mapping_service: metadata.name_id_mapping_service().cloned(),
         lifetime: metadata.lifetime(),
         organization: metadata.organization().cloned(),
         contacts: metadata.contacts().to_vec(),

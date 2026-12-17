@@ -7,6 +7,7 @@ use crate::config::validate_entity_id_syntax;
 use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
 use crate::metadata::description::{validate_description, write_description};
+use crate::metadata::endpoints::{endpoint_location, mapping_location};
 use crate::metadata::entity_attributes::{validate_entity_attributes, write_entity_attributes};
 use crate::metadata::lifetime::{LifetimeAttributes, MetadataLifetime, DEFAULT_LIFETIME};
 use crate::metadata::write::MetadataWriter;
@@ -153,6 +154,8 @@ pub struct IdpMetadataInput {
     pub name_id_formats: Vec<String>,
     /// `SingleSignOnService` endpoints (required by SAML).
     pub single_sign_on_services: Vec<Endpoint>,
+    /// SOAP `NameIDMappingService`. Use an HTTPS URL without credentials or a fragment.
+    pub name_id_mapping_service: Option<crate::EndpointUrl>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
     /// `ArtifactResolutionService` endpoints. Each binding is SOAP.
@@ -360,15 +363,6 @@ fn write_name_id_formats(w: &mut MetadataWriter, formats: &[String]) -> Result<(
         w.text_element("NameIDFormat", format);
     }
     Ok(())
-}
-
-fn endpoint_location<'a>(name: &str, location: &'a str) -> Result<&'a str, SamlError> {
-    if !is_absolute_uri_reference(location) {
-        return Err(SamlError::Invalid(format!(
-            "{name} Location must be an absolute URI reference"
-        )));
-    }
-    Ok(location)
 }
 
 fn write_logout_services(w: &mut MetadataWriter, endpoints: &[Endpoint]) -> Result<(), SamlError> {
@@ -658,6 +652,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 ///
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `SingleSignOnService` endpoint.
+/// Returns [`SamlError::Invalid`] for a mapping endpoint without HTTPS or with credentials or a fragment.
 /// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
 /// URI or binding requirements of [`Endpoint::response_location`].
 /// Returns [`SamlError::Invalid`] for an algorithm URI that is not absolute,
@@ -760,6 +755,15 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_endpoints(w, "SingleSignOnService", &cfg.single_sign_on_services)?;
+    if let Some(location) = &cfg.name_id_mapping_service {
+        w.empty(
+            "NameIDMappingService",
+            &[
+                ("Binding", Binding::Soap.urn()),
+                ("Location", mapping_location(location)?),
+            ],
+        );
+    }
     for attribute in &cfg.advertised_attributes {
         super::entity_attributes::validate_attribute(attribute)?;
         super::entity_attributes::write_attribute(w, "saml:Attribute", attribute, None)?;

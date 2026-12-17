@@ -3,6 +3,13 @@ use crate::constants::Binding;
 use crate::metadata::{ArtifactResolutionServiceEndpoint, Metadata, SingleLogoutService};
 use crate::{EndpointUrl, LogoutBinding, SamlError, SsoRequestBinding};
 
+impl super::IdpMetadataConfig {
+    /// SOAP mapping endpoint, if the IdP publishes one.
+    pub fn name_id_mapping_service(&self) -> Option<&EndpointUrl> {
+        self.name_id_mapping_service.as_ref()
+    }
+}
+
 impl IdpDescriptor {
     /// All non-empty SSO locations for `binding` in document order, including repeats.
     ///

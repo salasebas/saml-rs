@@ -29,7 +29,7 @@ impl ServiceProvider {
         SamlValidationContext::with_cache(self.now(), cache)
     }
 
-    /// Select the identity provider for login, logout, artifact resolution, and identifier changes.
+    /// Select the identity provider for login, logout, artifact resolution, identifier changes and mapping.
     pub fn identity_provider<'a>(&'a self, idp: &'a IdpDescriptor) -> IdentityProviderPeer<'a> {
         IdentityProviderPeer { sp: self, idp }
     }

@@ -62,7 +62,7 @@
 //!   [`RespondManageNameId`], and [`FinishManageNameId`]. Both roles support HTTP-Redirect.
 //!   Only the IdP supports SOAP, which finishes with [`StartedNameIdManagement::finish`].
 //! - To translate a persistent identifier for another SP, use
-//!   [`ServiceProviderPeer::answer_name_id_mapping`].
+//!   [`IdentityProviderPeer::start_name_id_mapping`] and [`ServiceProviderPeer::answer_name_id_mapping`].
 //!
 //! See [profile coverage](https://samlrs.pages.dev/next/reference/coverage/) for
 //! supported bindings and exclusions. The crate does not claim conformance
@@ -157,7 +157,7 @@ pub use api::{
     ResolveArtifact, ResolveLoginRequest, ResolveUnsolicitedLogin, RespondLogout,
     RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider, ServiceProviderBuilder,
     ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
-    StartSlo, StartSso,
+    StartSlo, StartSso, StartedNameIdMapping,
 };
 pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
 #[cfg(crypto)]

@@ -897,3 +897,59 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
     ));
     Ok(())
 }
+
+#[test]
+fn name_id_mapping_forwards_standalone_ciphertext_to_the_target_only() -> TestResult {
+    let endpoint = EndpointUrl::try_new("https://idp.example.com/map")?;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::redirect("https://idp.example.com/sso")?,
+        )
+        .name_id_mapping_service(endpoint.clone())
+        .build()?,
+    );
+    let sp = sp()?;
+    let requester = sp_descriptor(&sp)?;
+    let target_id = EntityId::try_new("https://target.example.com/metadata")?;
+    let target = SpDescriptor::from_metadata_xml(
+        target_id.clone(),
+        &sp_with(IDP_ENCRYPTION_CERT, IDP_DECRYPTION_KEY)?
+            .metadata_xml()
+            .replace(SP_ENTITY_ID, target_id.as_str()),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let descriptor = idp_descriptor(&idp)?;
+    let provider = sp.identity_provider(&descriptor);
+    let pending = provider.start_name_id_mapping("source-alice", &target_id)?;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let response = idp.service_provider(&requester).answer_name_id_mapping(
+        &target,
+        pending.request().envelope(),
+        channel,
+        validation().with_recipient_endpoint(endpoint),
+        |mapping| {
+            (mapping.source_id == "source-alice" && mapping.target == &target_id)
+                .then(|| "target-alice".to_owned())
+        },
+    )?;
+    let encrypted = pending.finish(response.envelope(), channel)?;
+    assert!(!encrypted.contains("target-alice"));
+    let forwarded = format!("<Subject>{encrypted}</Subject>");
+    let decrypt = |pem: &str| {
+        let keys = crate::crypto::keys::load_decryption_keys(pem, None, &[])?;
+        crate::crypto::enc::decrypt_root_child(
+            &forwarded,
+            crate::crypto::enc::MAPPED_NAME_ID,
+            &keys,
+            Default::default(),
+            Default::default(),
+        )
+    };
+    assert!(decrypt(IDP_DECRYPTION_KEY)?.contains(">target-alice</"));
+    assert!(matches!(
+        decrypt(SP_DECRYPTION_KEY),
+        Err(SamlError::Crypto { .. })
+    ));
+    Ok(())
+}

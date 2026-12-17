@@ -53,6 +53,7 @@ pub struct IdpRole {
     advertised_attributes: Vec<SamlElement>,
     description: DescriptionElements,
     single_sign_on_services: Value,
+    name_id_mapping_services: Value,
     artifact_resolution_services: Value,
 }
 
@@ -63,6 +64,7 @@ impl std::fmt::Debug for IdpRole {
             .field("advertised_attributes", &self.advertised_attributes)
             .field("description", &self.description)
             .field("single_sign_on_services", &self.single_sign_on_services)
+            .field("name_id_mapping_services", &self.name_id_mapping_services)
             .field(
                 "artifact_resolution_services",
                 &self.artifact_resolution_services,
@@ -267,6 +269,11 @@ impl IdpMetadata {
                     "SingleSignOnService",
                     &["Binding", "Location"],
                 ),
+                name_id_mapping_services: super::endpoints::role_endpoints(
+                    &role,
+                    "NameIDMappingService",
+                    &["Binding", "Location", "ResponseLocation"],
+                ),
                 artifact_resolution_services: super::endpoints::role_endpoints(
                     &role,
                     "ArtifactResolutionService",
@@ -341,6 +348,33 @@ impl IdpMetadata {
             binding,
             super::EndpointDirection::Request,
         )
+    }
+
+    pub(crate) fn name_id_mapping_service(&self) -> Result<crate::EndpointUrl, SamlError> {
+        let mut services = self
+            .roles
+            .iter()
+            .flat_map(|role| as_object_list(&role.name_id_mapping_services))
+            .filter(|service| service.get_str("binding") == Some(Binding::Soap.urn()));
+        let service = services
+            .next()
+            .ok_or_else(|| SamlError::MissingMetadata("SOAP NameIDMappingService".into()))?;
+        if services.next().is_some() {
+            return Err(SamlError::Invalid(
+                "multiple SOAP NameIDMappingService endpoints".into(),
+            ));
+        }
+        if service.get_str("responseLocation").is_some() {
+            return Err(SamlError::Invalid(
+                "NameIDMappingService forbids ResponseLocation".into(),
+            ));
+        }
+        let location = service
+            .get_str("location")
+            .ok_or_else(|| SamlError::Invalid("NameIDMappingService has no Location".into()))?;
+        let endpoint = crate::EndpointUrl::try_new(location)?;
+        super::endpoints::mapping_location(&endpoint)?;
+        Ok(endpoint)
     }
 
     /// `ArtifactResolutionService` endpoints of every selected
@@ -504,5 +538,59 @@ impl RefedsErrorCode {
             Self::OtherError => "OTHER_ERROR",
         };
         error_url.replace("ERRORURL_CODE", code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mapping(roles: &[&str]) -> Result<crate::EndpointUrl, SamlError> {
+        let descriptors = roles.iter().map(|services| format!(
+            r#"<IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+            <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp/login"/>
+            {services}</IDPSSODescriptor>"#
+        )).collect::<String>();
+        IdpMetadata::from_xml(&format!(
+            r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp">{descriptors}</EntityDescriptor>"#
+        ))?.name_id_mapping_service()
+    }
+
+    #[test]
+    fn name_id_mapping_requires_one_soap_service_across_roles(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let soap = r#"<NameIDMappingService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://idp/map"/>"#;
+        let post = r#"<NameIDMappingService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp/post"/>"#;
+        assert_eq!(mapping(&[post, soap])?.as_str(), "https://idp/map");
+        assert!(matches!(
+            mapping(&[post]),
+            Err(SamlError::MissingMetadata(_))
+        ));
+        assert!(matches!(mapping(&[soap, soap]), Err(SamlError::Invalid(_))));
+        assert!(matches!(
+            mapping(&[&soap.repeat(2)]),
+            Err(SamlError::Invalid(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn name_id_mapping_rejects_invalid_soap_services() {
+        for attributes in [
+            "",
+            r#"Location="https://idp/map" ResponseLocation="""#,
+            r#"Location="http://idp/map""#,
+            r#"Location="https://idp/[map]""#,
+            r#"Location="https://user@idp/map""#,
+            r#"Location="https://idp/map#fragment""#,
+        ] {
+            let service = format!(
+                r#"<NameIDMappingService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" {attributes}/>"#
+            );
+            assert!(
+                matches!(mapping(&[&service]), Err(SamlError::Invalid(_))),
+                "{attributes}"
+            );
+        }
     }
 }
