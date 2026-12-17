@@ -529,3 +529,65 @@ fn counts_namespace_names_written_with_a_reference_before_calling_the_resolver()
     assert!(!called);
     Ok(())
 }
+
+#[test]
+fn each_connection_accepts_only_its_own_unsolicited_post() -> TestResult {
+    use saml_rs::{InMemoryReplayCache, ReplayPolicy, SamlValidationContext};
+    use std::time::Duration;
+
+    let captured = || SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_465_800);
+    let connection = |name: &str, issuer: &str, credentials| -> TestResult<_> {
+        let base = format!("https://service.example.com/saml2/{name}");
+        let sp = ServiceProvider::new(
+            SpConfig::builder(
+                EntityId::try_new(format!("{base}/metadata"))?,
+                AcsEndpoint::post(format!("{base}/acs"))?,
+            )
+            .build()?,
+        )
+        .with_clock(captured);
+        let peer = descriptor(&identity_provider(issuer, credentials)?, issuer)?;
+        Ok((sp, peer, format!("{base}/acs")))
+    };
+    let first = connection("first", FIRST_IDP, signing_credentials())?;
+    let second = connection("second", SECOND_IDP, second_credentials())?;
+    for (xml, (sp, peer, acs), (other_sp, other_peer, other_acs)) in [
+        (
+            include_bytes!("fixtures/interop/pysaml2-7.5.4/first.xml").as_slice(),
+            &first,
+            &second,
+        ),
+        (
+            include_bytes!("fixtures/interop/pysaml2-7.5.4/second.xml").as_slice(),
+            &second,
+            &first,
+        ),
+    ] {
+        let mut cache = InMemoryReplayCache::with_clock(captured);
+        let mut accept = |receiver: &ServiceProvider, trusted: &IdpDescriptor| {
+            receiver.accept_unsolicited_sso(
+                trusted,
+                Inbound::post(vec![FormField::new("SAMLResponse", STANDARD.encode(xml))]),
+                SamlValidationContext::new(captured(), ReplayPolicy::RequireCache(&mut cache)),
+            )
+        };
+        let crossed = accept(other_sp, other_peer);
+        assert!(
+            matches!(
+                crossed,
+                Err(SamlError::SignatureVerification {
+                    reason: saml_rs::SignatureVerificationReason::XmlSignature,
+                    ..
+                })
+            ),
+            "{crossed:?}"
+        );
+        let misrouted = accept(other_sp, peer);
+        assert!(
+            matches!(&misrouted, Err(SamlError::DestinationMismatch { expected, actual: Some(actual), .. }) if expected == other_acs && actual == acs),
+            "{misrouted:?}"
+        );
+        assert_eq!(accept(sp, peer)?.issuer(), peer.entity_id());
+    }
+    Ok(())
+}
