@@ -124,6 +124,23 @@ impl IdentityProvider {
         self.engine().metadata_xml()
     }
 
+    /// Sign a copy of [`Self::metadata_xml`] with the publisher's RSA key.
+    ///
+    /// Give peers the publisher certificate through a trusted channel. The
+    /// credential does not change the role's message keys or signing policy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Unsupported`] without a crypto provider. Fails if
+    /// the key is shorter than 2048 bits, the certificate does not match,
+    /// or RSA-SHA256 signing fails.
+    pub fn signed_metadata_xml(
+        &self,
+        publisher: &crate::X509Credential,
+    ) -> Result<String, SamlError> {
+        crate::metadata::sign_generated_metadata(self.metadata_xml(), publisher)
+    }
+
     pub(crate) fn engine(&self) -> &idp::Engine {
         &self.config.engine
     }

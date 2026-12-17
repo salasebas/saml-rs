@@ -93,6 +93,10 @@ pub(crate) fn check_verification_key(
         }
         XmlSignatureProfile::AllowWeakAlgorithms => "the crypto provider verifies with",
     };
+    check_rsa_key_size(key, required_by)
+}
+
+pub(super) fn check_rsa_key_size(key: &Key, required_by: &str) -> Result<(), SamlError> {
     match rsa_modulus_bits(key)? {
         Some(bits) if bits < MIN_RSA_KEY_BITS => Err(SamlError::crypto(format!(
             "{bits}-bit RSA key is shorter than the {MIN_RSA_KEY_BITS} bits {required_by}"

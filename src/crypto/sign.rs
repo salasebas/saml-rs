@@ -192,6 +192,23 @@ pub(crate) fn sign_saml_xml(
     )
 }
 
+pub(crate) fn sign_metadata(
+    xml: &str,
+    publisher: &crate::X509Credential,
+) -> Result<String, SamlError> {
+    let key = super::keys::check_credential(publisher, "metadata signing credential")?;
+    super::signature_profile::check_rsa_key_size(&key, "metadata signing requires")?;
+    embed_signature(
+        xml,
+        true,
+        &key,
+        Some(publisher.certificate().as_str()),
+        crate::constants::signature_algorithm::RSA_SHA256,
+        &[],
+        "ds",
+    )
+}
+
 fn embed_signature(
     xml: &str,
     sign_message: bool,

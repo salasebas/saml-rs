@@ -149,3 +149,72 @@ fn service_provider_publishes_post_acs_redirect_logout_and_signing_certificate(
     assert_eq!(role.x509_certificates(CertUse::Signing).len(), 1);
     Ok(())
 }
+
+#[cfg(crypto)]
+#[test]
+fn publisher_signature_authenticates_both_roles_endpoints() -> Result<(), Box<dyn std::error::Error>>
+{
+    use saml_rs::{
+        CertificatePem, EndpointUrl, IdpDescriptor, PrivateKeyPem, SpDescriptor, SsoRequestBinding,
+        SsoResponseBinding, X509Credential,
+    };
+
+    let pins = [CertificatePem::new(include_str!(
+        "fixtures/key/idp/cert.cer"
+    ))];
+    let publisher = X509Credential::new(
+        pins[0].clone(),
+        PrivateKeyPem::new(include_str!(
+            "fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+        )),
+    );
+    let acs = "https://sp.example.com/acs";
+    let sso = "https://idp.example.com/sso";
+    let sp = ServiceProvider::builder(SP)
+        .acs_post(acs)
+        .credentials(common::signing_credentials())
+        .build()?;
+    let idp = IdentityProvider::builder(IDP).sso_post(sso).build()?;
+    let sp_xml = sp.signed_metadata_xml(&publisher)?;
+    let idp_xml = idp.signed_metadata_xml(&publisher)?;
+    let peer = SpDescriptor::from_signed_metadata(SP, &sp_xml, &pins)?;
+    assert_eq!(
+        peer.assertion_consumer_location(SsoResponseBinding::Post)?,
+        Some(EndpointUrl::try_new(acs)?)
+    );
+    let peer = IdpDescriptor::from_signed_metadata(IDP, &idp_xml, &pins)?;
+    assert_eq!(
+        peer.single_sign_on_location(SsoRequestBinding::Post)?,
+        Some(EndpointUrl::try_new(sso)?)
+    );
+    assert!(matches!(
+        IdpDescriptor::from_signed_metadata(
+            IDP,
+            &idp_xml.replace(sso, "https://other.example.com/sso"),
+            &pins
+        ),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    assert!(matches!(
+        SpDescriptor::from_signed_metadata(SP, sp.metadata_xml(), &pins),
+        Err(SamlError::SignatureMissing)
+    ));
+    Ok(())
+}
+
+#[cfg(all(feature = "crypto-rustcrypto", feature = "crypto-legacy-algorithms"))]
+#[test]
+fn metadata_signing_rejects_short_rsa_keys_even_with_legacy_algorithms(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{CertificatePem, PrivateKeyPem, X509Credential};
+    let publisher = X509Credential::new(
+        CertificatePem::new(include_str!("fixtures/key/rsa1024/cert.pem")),
+        PrivateKeyPem::new(include_str!("fixtures/key/rsa1024/privkey.pkcs8.pem")),
+    );
+    let idp = IdentityProvider::builder(IDP)
+        .sso_post("https://idp.example.com/sso")
+        .build()?;
+    assert!(matches!(idp.signed_metadata_xml(&publisher),
+        Err(SamlError::Crypto { message, .. }) if message.contains("1024-bit RSA key")));
+    Ok(())
+}

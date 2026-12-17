@@ -76,7 +76,7 @@ descriptor imports and `MetadataAggregate`.
 | `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1 | Not supported | Not supported |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
 | `cacheDuration` and caching by it | Metadata §2.3.2, §4.3.1, E94 | Supported | Not supported |
-| Signature on the document root | Metadata §3, §4.3.3.2 | Not supported | Supported |
+| Signature on the document root | Metadata §3, §4.3.3.2 | Supported | Supported |
 | Signature on a member `EntityDescriptor` in a signed aggregate | Metadata §2.3.2, §3 | Not supported | Supported |
 | Signature on a nested group, role, or affiliation | Metadata §3 | Not supported | Not supported |
 | Publication and resolution at the well-known location | Metadata §4.1 | Not supported | Not supported |
@@ -133,6 +133,10 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Sign the root when no other context authenticates the metadata | Recommended | Metadata §3 | `ServiceProvider::signed_metadata_xml`, `IdentityProvider::signed_metadata_xml`. Supply the publisher credential explicitly. `metadata_xml` stays unsigned for authenticated channels |
+| Put an enveloped signature first in `EntityDescriptor` with one reference to its generated `ID` | Mandatory | Metadata §2.3.2, §3.1.1, §3.1.2 | `signed_metadata_xml` |
+| Use exclusive canonicalization for `SignedInfo` and the reference, with only the enveloped signature and exclusive canonicalization transforms | Recommended | Metadata §3.1.3, §3.1.4 | `signed_metadata_xml` |
+| Require at least 2048 bits for the RSA signing key | Mandatory | XML Signature 1.1 §6.4.2 | `signed_metadata_xml` |
 | Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
@@ -578,10 +582,6 @@ session. The application's `OneTimeUse` duties still apply to those values.
 
 ## Not supported
 
-- Signing at least the root element of published metadata. Recommended,
-  Metadata §3, when no other context authenticates the document. The
-  application signs the XML that `metadata_xml` returns, or delivers it over
-  an authenticated channel.
 - Publication at, and resolution from, the well-known location or DNS.
   Optional, Metadata §4.1 and §4.2. Resolving the entity ID that a received
   message names would make the server fetch a URL that an unauthenticated
