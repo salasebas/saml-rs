@@ -25,6 +25,7 @@ pub struct StartSso {
     pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
+    pub(super) omit_name_id_policy: bool,
     pub(super) sp_name_qualifier: Option<EntityId>,
     pub(super) authn_context: AuthnContextSelection,
     pub(super) extensions: Vec<ExtensionElement>,
@@ -63,6 +64,7 @@ impl StartSso {
             attribute_consuming_service_index: None,
             passive: None,
             provider_name: None,
+            omit_name_id_policy: false,
             sp_name_qualifier: None,
             authn_context: AuthnContextSelection::None,
             extensions: Vec::new(),
@@ -122,6 +124,18 @@ impl StartSso {
     /// spaces, tabs, carriage returns, and line feeds.
     pub fn provider_name(mut self, provider_name: impl Into<String>) -> Self {
         self.provider_name = Some(provider_name.into());
+        self
+    }
+
+    /// Omit the entire `NameIDPolicy` for this login, including `AllowCreate`.
+    ///
+    /// By default the request includes a policy even without a configured format.
+    /// Omission leaves metadata and response validation unchanged. The IdP may
+    /// refuse a first login if it needs permission to create an identifier.
+    /// Combining this with [`Self::sp_name_qualifier`] makes
+    /// [`start_sso`](crate::ServiceProvider::start_sso) return [`SamlError::Invalid`](crate::SamlError::Invalid).
+    pub fn omit_name_id_policy(mut self) -> Self {
+        self.omit_name_id_policy = true;
         self
     }
 

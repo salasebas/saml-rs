@@ -48,7 +48,7 @@ sign with. Its identity provider issues no `Response`, success or error.
 | Requested `Subject` | Core §3.4.1, Profiles §4.1.4.1 | Not supported |
 | `NameIDPolicy` with `Format`, `SPNameQualifier`, and `AllowCreate` | Core §3.4.1.1, E14 | Supported |
 | `NameIDPolicy` without `Format` | Core §3.4.1.1 | Supported |
-| An `AuthnRequest` without `NameIDPolicy` | Core §3.4.1 | Not supported |
+| An `AuthnRequest` without `NameIDPolicy` | Core §3.4.1 | Supported |
 | `Conditions` | Core §3.4.1 | Not supported |
 | `RequestedAuthnContext` | Core §3.3.2.2.1, §3.4.1, E45 | Supported |
 | `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount` | Core §3.4.1.2 | Not supported |
@@ -141,7 +141,8 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Unless the requested format is transient, write `AllowCreate="true"`, also when no format is requested. `NameIdCreationPolicy::DoNotAllowCreate` writes `false` instead | Recommended | Core §3.4.1.1, E14 | `SpValidationPolicy::name_id_creation` |
+| Omit the entire `NameIDPolicy`, including `AllowCreate`, for one login. Metadata and response validation stay unchanged | Optional | Core §3.4.1, §3.4.1.1, E14 | `StartSso::omit_name_id_policy` |
+| Write `AllowCreate="true"` in a policy with no format or a non-transient format. `NameIdCreationPolicy::DoNotAllowCreate` writes `false` instead | Recommended | Core §3.4.1.1, E14 | `SpValidationPolicy::name_id_creation` |
 | Omit `AllowCreate` when the `NameIDPolicy` format is transient | Mandatory | Core §3.4.1.1, E14 | Always |
 | Write the requested SP or affiliation as `NameIDPolicy@SPNameQualifier`. Omit it by default | Optional | Core §3.4.1.1, `NameIDPolicyType` | `StartSso::sp_name_qualifier` |
 
@@ -348,8 +349,9 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | Write `Destination` on an unsigned request too | Without it, the identity provider cannot discard a request that reaches an endpoint other than the one the service provider chose. | Core §3.2.1 | Always |
 | Send the request to the first identity provider `SingleSignOnService` for the binding with an `https` `Location` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.1.3.3 | Always |
 | When no `SingleSignOnService` for the binding has an `https` `Location`, send the request to the first one, even an `http` one | Login keeps working with an identity provider that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS. | Profiles §4.1.3.3 | `StartSso::require_https` |
-| Request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15 | `SpConfigBuilder::name_id_format`, `SpConfigBuilder::name_id_formats` |
+| When sending a policy, request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15 | `SpConfigBuilder::name_id_format`, `SpConfigBuilder::name_id_formats` |
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
+| Reject a request that combines `StartSso::omit_name_id_policy` and `StartSso::sp_name_qualifier` | Only `NameIDPolicy` can carry the requested qualifier. Sending the request would silently discard it. | Core §3.4.1.1, `NameIDPolicyType` | Always |
 | Return an error when a qualifier is set and the requested format is `entity` | No issued entity identifier can satisfy both request conditions. | Core §8.3.6, E15 | Always |
 | Write `AssertionConsumerServiceURL` and `ProtocolBinding` from the default endpoint of the response binding, unless an index is set | The request then names its endpoint explicitly. | Core §3.4.1 | `StartSso::acs_index` |
 | Sign the request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` and the service provider has the key of its signature algorithm. Send it unsigned otherwise, and publish `AuthnRequestsSigned="false"` | E7 lets that identity provider refuse an unsigned request. Without a key, the request still reaches an identity provider that accepts unsigned ones. The Shibboleth SP 3.6.1 default does the same ([`AbstractHandler.cpp`](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/AbstractHandler.cpp#L529-L598)). | Profiles §4.1.3.3, §4.1.4.1, Metadata §2.4.3, §2.4.4, E7 | `AuthnRequestSigningPolicy::Sign`, `AuthnRequestSigningPolicy::DoNotSign` |
@@ -500,7 +502,7 @@ these duties only where a row names a check.
 | Service provider: reveal as little of the original request as possible in `StartSso::relay_state` unless the deployment needs no such privacy protection | Recommended | Profiles §4.1.3.1 |
 | Make the HTTP exchanges that carry the request over TLS: the service provider serves its redirect or form over `https`, and the identity provider publishes an `https` `SingleSignOnService` | Recommended | Profiles §4.1.3.3 |
 | Make the HTTP requests that deliver the `Response` or its artifact over TLS: the service provider publishes `https` `AssertionConsumerService` locations, and the identity provider serves its form or redirect over `https` | Recommended | Profiles §4.1.3.5, E93 |
-| In a saml2int deployment, leave the NameID format unset and keep `SpValidationPolicy::name_id_creation` at `NameIdCreationPolicy::AllowCreate`. The `NameIDPolicy` that `start_sso` writes must carry `AllowCreate="true"` and no `Format` | Mandatory | [saml2int SDP-SP04](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html#_request_content) |
+| In a saml2int deployment, omit `NameIDPolicy` with `StartSso::omit_name_id_policy` as recommended, or send it with `AllowCreate="true"` and no `Format` by keeping the default creation policy and leaving the format unset | Mandatory | [saml2int SDP-SP04](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html#_request_content) |
 | When `AuthnRequest::force_authn` is true, authenticate the principal directly. When `ForceAuthn` and `IsPassive` are both true, do not freshly authenticate unless the `IsPassive` constraints can be met | Mandatory | Core §3.4.1 |
 | When `AuthnRequest::passive` is true, do not let the identity provider or the user agent visibly take control of the user interface | Mandatory | Core §3.4.1 |
 | Evaluate the references of `AuthnRequest::requested_authn_context` as an ordered set, with the first reference most preferred | Mandatory | Core §3.3.2.2.1, E45 |

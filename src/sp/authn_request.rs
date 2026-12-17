@@ -11,6 +11,7 @@ use crate::xml::write::{Prefixes, XmlWriter};
 pub(crate) struct AuthnRequestPreferences<'a> {
     pub(crate) is_passive: Option<bool>,
     pub(crate) provider_name: Option<&'a str>,
+    pub(crate) omit_name_id_policy: bool,
     pub(crate) sp_name_qualifier: Option<&'a str>,
     pub(crate) attribute_consuming_service_index: Option<u16>,
     pub(crate) requested_authn_context: Option<&'a RequestedAuthnContext>,
@@ -28,6 +29,11 @@ impl AuthnRequestPreferences<'_> {
             }
         }
         if let Some(qualifier) = self.sp_name_qualifier {
+            if self.omit_name_id_policy {
+                return Err(SamlError::Invalid(
+                    "SPNameQualifier requires NameIDPolicy".into(),
+                ));
+            }
             validate_entity_id_syntax(qualifier)?;
             if is_name_id_format(name_id_format, name_id_format::ENTITY) {
                 return Err(SamlError::Invalid(
@@ -68,6 +74,7 @@ pub(super) struct AuthnRequestXml<'a> {
     pub(super) extensions: &'a [ExtensionElement],
     pub(super) issuer: &'a str,
     pub(super) name_id_format: Option<&'a str>,
+    pub(super) omit_name_id_policy: bool,
     pub(super) sp_name_qualifier: Option<&'a str>,
     pub(super) allow_create: bool,
 }
@@ -86,20 +93,6 @@ pub(super) fn render_default_authn_request_xml(
     let attribute_consuming_service_index = input
         .attribute_consuming_service_index
         .map(|value| value.to_string());
-    let allow_create = (!is_name_id_format(input.name_id_format, name_id_format::TRANSIENT))
-        .then_some(if input.allow_create { "true" } else { "false" });
-
-    let mut name_id_policy_attrs = Vec::new();
-    if let Some(format) = input.name_id_format {
-        name_id_policy_attrs.push(("Format", format));
-    }
-    if let Some(qualifier) = input.sp_name_qualifier {
-        name_id_policy_attrs.push(("SPNameQualifier", qualifier));
-    }
-    if let Some(allow_create) = allow_create {
-        name_id_policy_attrs.push(("AllowCreate", allow_create));
-    }
-
     let xmlns_protocol = prefixes.xmlns_protocol();
     let xmlns_assertion = prefixes.xmlns_assertion();
     let mut attrs = Vec::with_capacity(8);
@@ -151,7 +144,23 @@ pub(super) fn render_default_authn_request_xml(
         }
         writer.end(&name);
     }
-    writer.empty(&prefixes.protocol("NameIDPolicy"), &name_id_policy_attrs);
+    if !input.omit_name_id_policy {
+        let allow_create = (!is_name_id_format(input.name_id_format, name_id_format::TRANSIENT))
+            .then_some(if input.allow_create { "true" } else { "false" });
+
+        let mut name_id_policy_attrs = Vec::new();
+        if let Some(format) = input.name_id_format {
+            name_id_policy_attrs.push(("Format", format));
+        }
+        if let Some(qualifier) = input.sp_name_qualifier {
+            name_id_policy_attrs.push(("SPNameQualifier", qualifier));
+        }
+        if let Some(allow_create) = allow_create {
+            name_id_policy_attrs.push(("AllowCreate", allow_create));
+        }
+
+        writer.empty(&prefixes.protocol("NameIDPolicy"), &name_id_policy_attrs);
+    }
     if let Some(context) = input.requested_authn_context {
         writer.start(
             &prefixes.protocol("RequestedAuthnContext"),

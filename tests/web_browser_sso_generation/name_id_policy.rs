@@ -190,3 +190,64 @@ fn persistent_authn_request_allows_identifier_creation_unless_disabled(
     }
     Ok(())
 }
+
+#[test]
+fn signed_login_without_name_id_policy_accepts_an_idp_selected_format(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            AcsEndpoint::post(SP_ACS)?.with_default(),
+        )
+        .name_id_format(NameIdFormat::Persistent)
+        .credentials(signing_credentials())
+        .validation(signing_sp_validation())
+        .build()?,
+    );
+    let idp = idp_with(signed_authn_request_idp_validation(), false)?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post().omit_name_id_policy())?;
+    let received = idp.receive_sso(
+        &sp_descriptor,
+        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+        validation(),
+    )?;
+    assert!(received.message().name_id_policy().is_none());
+    let principal = NameId::generate_transient();
+    let response = idp.respond_sso(
+        &sp_descriptor,
+        &received,
+        SsoAssertion::new(principal.clone(), SystemTime::now()),
+        RespondSso::post(),
+    )?;
+    let session = sp.finish_sso(
+        &idp_descriptor,
+        &started.pending,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    assert_eq!(session.name_id(), Some(&principal));
+    Ok(())
+}
+
+#[test]
+fn omitting_name_id_policy_conflicts_with_a_qualifier_in_either_order(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default(), false)?;
+    let (_, descriptor) = descriptors(&sp, &idp)?;
+    let qualifier = EntityId::try_new(AFFILIATION)?;
+    for options in [
+        StartSso::redirect()
+            .omit_name_id_policy()
+            .sp_name_qualifier(qualifier.clone()),
+        StartSso::redirect()
+            .sp_name_qualifier(qualifier)
+            .omit_name_id_policy(),
+    ] {
+        assert!(
+            matches!(sp.start_sso(&descriptor, options), Err(SamlError::Invalid(message)) if message.contains("SPNameQualifier"))
+        );
+    }
+    Ok(())
+}
