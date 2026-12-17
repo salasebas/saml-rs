@@ -11,6 +11,13 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.8
+exceptions = [
+    { crate = "saml-rs", allow = ["MPL-2.0"] },
+    { crate = "opensaml", allow = ["MPL-2.0"] },
+    { crate = "markdown-doctests", allow = ["MPL-2.0"] },
+    { crate = "axum-sp", allow = ["MPL-2.0"] },
+    { crate = "axum-idp", allow = ["MPL-2.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

@@ -1,5 +1,8 @@
 # Contributing
 
+Contributions to the workspace use [MPL-2.0](LICENSE). Preserve existing
+copyright and license notices, including [LICENSE-MIT](LICENSE-MIT).
+
 ## How to set up
 
 Install [cargo-nextest](https://nexte.st/) and
