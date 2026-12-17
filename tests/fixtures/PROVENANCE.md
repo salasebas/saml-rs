@@ -256,6 +256,24 @@ each `KeyName`. The [generator](interop/itfoxtec-4.23.1/README.md) follows
 the [ASP.NET Core sample](https://github.com/ITfoxtec/ITfoxtec.Identity.Saml2/blob/4.23.1/test/TestWebAppCore/Controllers/MetadataController.cs#L34-L57)
 and supplies separate signing and encryption certificates.
 
+## IdP-initiated HTTP-POST signatures
+
+[Reproduce the four POST captures](interop/POST.md) from the Axum example
+IdPs. In both directories, `response.xml` has one signature on the response.
+`both.xml` adds a separate signature on the assertion. Each file contains
+the decoded `SAMLResponse` field, with RSA-SHA256 signatures and SHA-256
+digests. The accounts and service providers are synthetic.
+
+- `interop/shibboleth-5.3.0/` comes from Shibboleth IdP 5.3.0 with OpenSAML
+  Java 5.3.0. The installer generated the key. `idp.xml` keeps the entity ID,
+  public signing certificate, and POST SSO endpoint.
+- `interop/simplesamlphp-2.5.2/` uses SimpleSAMLphp 2.5.2 and the Axum
+  example's [IdP metadata](interop/simplesamlphp-2.5.2/idp.xml)
+  and test signing key.
+
+[The integration test](../external_sso_post.rs) validates all four messages
+at 2026-12-17 00:04:40 UTC, inside their five-minute validity windows.
+
 ## External SLO HTTP-Redirect fixtures
 
 The fixtures under `tests/fixtures/interop/` are immutable interoperability

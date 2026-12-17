@@ -1,0 +1,29 @@
+<md:EntityDescriptor entityID="https://localhost:8447/idp" xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:mdui="urn:oasis:names:tc:SAML:metadata:ui" xmlns:shibmd="urn:mace:shibboleth:metadata:1.0" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+    <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>
+MIIEGjCCAoKgAwIBAgIUfMpunNPBmxaYdRKziEqyDds+ejkwDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIxNjIzMzAwNFoXDTQ2MTIx
+NjIzMzAwNFowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBojANBgkqhkiG9w0BAQEF
+AAOCAY8AMIIBigKCAYEAzCni7/qwwAvTWPmdyixlhm2IlgZ47r5oR4C34FzkcP6A
+V0FdRMDcoAEbAAlS1yf2y28TZbl7Q7xBsQVinvFAVEByUfXO6Eqg+ERk9pCW9Au5
+1neWPZoLREV7dOSppL77j2ylTA5W/PU0YEO7ZVylm0UfDVE6o7dEOfCqxcdQyXNZ
+ytuSDRmXR1pPg1UWzkMSvQUm50HJFLiYdtQ5QEHN9kr9KEENIh4H9MxCvuYLWIae
+PeHMeBFY8rlA0vIr39/Ez79wy3Or6rosBpXgr91y3xZRiR4vbbe4Y3n6opLkN8Jz
+94ZtTgrH6JrVjAXQ+cl4igCEGHYPyepcHSbifRu3DeHcx9uB8u7S0xKW7CEI48xZ
+zcpK1AKBDXc5+u/hZ64GSe+z/5BmDDDZ4QeeJ6lTCLaFwG40uvcYAPobbS+wldW6
+EPjCUl9xRBteTFXfvLI84JjCZaq3zBy50V7MIohKwbwE+a3puB12pVHSR1D019Zs
+9zLJQJGfi5u3OBNX+lbPAgMBAAGjZDBiMB0GA1UdDgQWBBQhLhQV1TpnwlffpYEh
+KAPZApEwGjA2BgNVHREELzAtgglsb2NhbGhvc3SGIGh0dHBzOi8vbG9jYWxob3N0
+L2lkcC9zaGliYm9sZXRoMAkGA1UdEwQCMAAwDQYJKoZIhvcNAQELBQADggGBAGM9
+GrlI72jAXGSA9GAg77glKXpz3Gt7foSW27OOell9FJ7gdKUbjJntJ12luPIkrh3x
+Dk0o6xUCa5TAtQZiPgEUvbIfdLxJwSuWNQWu8xmh1tbA86BQtlYxCvs4miWmkeIJ
+0MhGwdR9t8WsiJeojOzhxVSdBrjfiQ1Jaf5OLiWX4UqPSM95MLhbmU4PvBov1moW
+vC3xkphtpF9UxgI4cz+O2gJIrvwioOjReD80FG42ToKJyLd+qb1fMFNMq9aa2X7A
+XnnhaGBnJQRadMacONeVjbeIUsV+pJEspx77ZYPYvCxUpW5iaz1c+Dm9b9kYMzCG
+c2cq7RfR+udMoO/eOUjhr0BledVggPExUiFa+uv+ttQlbdi07s2RwSjmzWL3Vuup
+OEdumCl0GOug0nmTAC8kcamWD5iTojuPTvgNhnwwk1S0YqrRWQZLyy4/j8Nh6ebH
+VUQODSTsONOZP8Ot6oEZ38xqH6GC/BoevMMWrRQQzTNSh0EWGr+cjt6EMbZ0fQ==
+        </ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>
+        <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://localhost:8447/idp/profile/SAML2/POST/SSO" />
+    </md:IDPSSODescriptor>
+</md:EntityDescriptor>
