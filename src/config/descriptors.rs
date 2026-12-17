@@ -117,6 +117,7 @@ pub struct SpMetadataConfig {
     pub(super) request_initiator: Option<EndpointUrl>,
     pub(super) attribute_consuming_services: Vec<crate::metadata::AttributeConsumingService>,
     pub(super) acs_endpoints: Vec<AcsEndpoint>,
+    pub(super) artifact_resolution_services: Vec<ArtifactResolutionService>,
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
     pub(super) lifetime: Option<MetadataLifetime>,
     pub(super) organization: Option<crate::metadata::Organization>,
@@ -131,6 +132,11 @@ pub struct SpMetadataConfig {
 }
 
 impl SpMetadataConfig {
+    /// Published SOAP endpoints for request artifacts.
+    pub fn artifact_resolution_services(&self) -> &[ArtifactResolutionService] {
+        &self.artifact_resolution_services
+    }
+
     /// External discovery configuration, if enabled.
     pub fn discovery_service(&self) -> Option<&crate::DiscoveryService> {
         self.discovery_service.as_ref()
@@ -144,6 +150,7 @@ impl SpMetadataConfig {
             discovery_service: None,
             request_initiator: None,
             attribute_consuming_services: Vec::new(),
+            artifact_resolution_services: Vec::new(),
             manage_name_id_services: Vec::new(),
             lifetime: None,
             organization: None,

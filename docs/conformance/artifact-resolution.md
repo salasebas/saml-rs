@@ -1,5 +1,8 @@
 # Artifact resolution over SOAP
 
+For [request artifacts](web-browser-sso-artifact.md#request-artifacts), the SP
+issues and answers. The IdP resolves and validates the request.
+
 `IdentityProvider::issue_artifact` stores a SAML protocol message and returns
 its artifact. The service provider prepares an `ArtifactResolve` request with
 `ServiceProvider::resolve_artifact` or `resolve_artifact_with_signed_request`.
@@ -43,13 +46,15 @@ on other channels or if the request declares a later major version.
 
 ### Artifact exchange
 
-A status covers the role's part in the feature: the identity provider issues
-and answers, and the service provider resolves.
+For an `AuthnRequest`, the SP issues and answers and the IdP resolves.
+For a `Response`, the IdP issues and answers and the SP resolves.
+The signed SOAP exchange without mutual channel authentication applies only
+to artifacts issued by the IdP.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
 | `ArtifactResolve` from the service provider and `ArtifactResponse` from the identity provider, over SOAP | Profiles §5.3, Core §3.5.1, §3.5.2, Bindings §3.2 | Supported | Supported |
-| `ArtifactResolve` from the identity provider for an artifact that the service provider issued | Profiles §5.3, Core §3.5 | Not supported | Not supported |
+| `ArtifactResolve` from the identity provider for an artifact that the service provider issued | Profiles §5.3, Core §3.5 | Supported | Supported |
 | Type `0x0004` artifact | Bindings §3.6.4.2, E4 | Supported | Supported |
 | `EndpointIndex` that selects an indexed `ArtifactResolutionService` | Bindings §3.6.4.2, Profiles §5.5, E2 | Supported | Supported |
 | A SAML protocol request or response as the resolved message | Core §3.5, §3.5.2 | Supported | Supported |
@@ -62,12 +67,15 @@ and answers, and the service provider resolves.
 | `Success` without the message, for an artifact that is not released | Core §3.5.3, Bindings §3.6.6 | Supported | Supported |
 | `Requester` with `RequestDenied` for a request whose signature does not verify, and `VersionMismatch` for a newer request version | Bindings §3.6.6, Core §4.1.3 | Supported | Supported |
 | `Requester` for a malformed request, and `Responder` for a request signature that the identity provider cannot verify | Core §3.2.1, §3.2.2.2, Profiles §5.3.2 | Supported | Supported |
-| Release to any presenter, for a message that any party may consume | Core §3.5.3 | Not supported | — |
-| Single use enforced by the artifact issuer | Core §3.5.3, Bindings §3.6.5.2 | Supported | — |
-| Single use enforced by the artifact receiver | Bindings §3.6.5.2 | — | Supported |
-| Time limit on the use of an artifact | Core §3.5.3 | Supported | — |
+| Release to any presenter, for a message that any party may consume | Core §3.5.3 | Not supported | Not supported |
+| Single use enforced by the artifact issuer | Core §3.5.3, Bindings §3.6.5.2 | Supported | Supported |
+| Single use enforced by the artifact receiver | Bindings §3.6.5.2 | Supported | Supported |
+| Time limit on the use of an artifact | Core §3.5.3 | Supported | Supported |
 
-A `SoapChannel` that attests mutual authentication and integrity
+Request artifacts require mutual authentication, integrity and confidentiality
+on the channel. Both parties verify any present SOAP signature.
+
+For IdP-issued artifacts, a `SoapChannel` that attests mutual authentication and integrity
 authenticates both parties. On any other channel, a signature on each message
 does. The service provider also requires a channel that attests
 confidentiality for every artifact. The [library policies](#library-policies)
@@ -438,9 +446,6 @@ describes.
 lists the exchanges that saml-rs does not implement and the operational modes
 it does not claim.
 
-- An artifact that the service provider issues and the identity provider
-  resolves, at both roles. Optional, Bindings §3.6, Profiles §5. The service
-  provider sends its requests and logout messages by value.
 - Release of an artifact to any presenter, for a message that any party may
   consume. Optional, Core §3.5.3. `issue_artifact` ties every message to the
   service provider it is given.

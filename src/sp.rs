@@ -182,7 +182,8 @@ impl Engine {
                 relay_state.as_deref(),
             )?,
             Binding::Post | Binding::SimpleSign => encode_base64(xml.as_bytes()),
-            Binding::Artifact | Binding::Soap => {
+            Binding::Artifact => xml,
+            Binding::Soap => {
                 return Err(SamlError::UnsupportedBinding { binding });
             }
         };
@@ -234,7 +235,12 @@ impl Engine {
                 )?;
                 (encode_base64(signed.as_bytes()), None, None)
             }
-            Binding::Artifact | Binding::Soap => {
+            Binding::Artifact => (
+                crate::binding::sign_soap_message(&self.setting, xml)?,
+                None,
+                None,
+            ),
+            Binding::Soap => {
                 return Err(SamlError::UnsupportedBinding { binding });
             }
         };

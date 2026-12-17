@@ -15,11 +15,14 @@ pub enum SsoRequestBinding {
     Post,
     /// HTTP-POST-SimpleSign binding.
     SimpleSign,
+    /// HTTP-Artifact with SOAP resolution.
+    Artifact,
 }
 
 impl From<SsoRequestBinding> for Binding {
     fn from(value: SsoRequestBinding) -> Self {
         match value {
+            SsoRequestBinding::Artifact => Binding::Artifact,
             SsoRequestBinding::Redirect => Binding::Redirect,
             SsoRequestBinding::Post => Binding::Post,
             SsoRequestBinding::SimpleSign => Binding::SimpleSign,
@@ -35,9 +38,8 @@ impl TryFrom<Binding> for SsoRequestBinding {
             Binding::Redirect => Ok(Self::Redirect),
             Binding::Post => Ok(Self::Post),
             Binding::SimpleSign => Ok(Self::SimpleSign),
-            binding @ (Binding::Artifact | Binding::Soap) => {
-                Err(SamlError::UnsupportedBinding { binding })
-            }
+            Binding::Artifact => Ok(Self::Artifact),
+            binding @ Binding::Soap => Err(SamlError::UnsupportedBinding { binding }),
         }
     }
 }

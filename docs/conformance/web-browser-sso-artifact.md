@@ -1,4 +1,4 @@
-# Web Browser SSO response over HTTP-Artifact
+# Web Browser SSO over HTTP-Artifact
 
 `IdentityProvider::respond_sso_artifact`, `respond_sso_refusal_artifact`, and
 `initiate_sso_artifact` store a `Response` and return a browser action that
@@ -23,7 +23,8 @@ and its acceptance follows the HTTP-POST rows of
 
 The statuses hold on builds with a crypto provider. A build without one
 writes no Web SSO `Response` at the identity provider, so it delivers no
-artifact. Its service provider verifies no XML signature, so it establishes
+response artifact. Unsigned requests work over a protected SOAP channel.
+Its service provider verifies no XML signature, so it establishes
 no session, reports the status of an unsigned error `Response`, and refuses
 a signed one.
 
@@ -38,7 +39,7 @@ a signed one.
 | XML signature on the `Response` or on each assertion | Profiles §4.1.3.5, E93 | Supported | Supported |
 | Namespace names in the resolved `Response` compared after normalizing the declaration value | Namespaces in XML 1.0 §2.3 | — | Supported |
 | Successful `Response` without an XML signature, protected by the artifact resolution channel | Profiles §4.1.3.5, §4.1.4.4, E93 | Not supported | Not supported |
-| `AuthnRequest` by artifact, with its `RelayState` | Profiles §4.1.3.3, Bindings §3.6.3.1 | Not supported | Not supported |
+| `AuthnRequest` by artifact, with its `RelayState` | Profiles §4.1.3.3, Bindings §3.6.3.1 | Supported | Supported |
 | HTTP-Artifact `AssertionConsumerService` in service provider metadata | Bindings §3.6.7, E2 | Supported | Supported |
 | `ArtifactResolutionService` in identity provider metadata | Profiles §4.1.6, Bindings §3.6.7, E2 | Supported | Supported |
 
@@ -168,15 +169,54 @@ failures use no HTTP error status. It also covers safe URL schemes for
 `RelayState`, integrity checks on values the application sets, and the
 extra check before associating sensitive state with a value.
 
+## Request artifacts
+
+Code: `src/api/request_artifact.rs`, `src/artifact.rs`, `src/artifact/resolution.rs`, `src/api/idp.rs`
+
+Use this optional binding when the browser should carry a handle instead
+of the request XML. The SP must accept a SOAP callback from the IdP.
+[Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2SessionInitiator.cpp#L214-L225)
+puts Artifact last unless `outgoingBindings` overrides the order.
+[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/saml2/binding/impl/SAML2ArtifactEncoder.cpp#L164-L215)
+stores the message for the recipient.
+[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/saml2/sso-artifact-beans.xml#L24-L39)
+uses OpenSAML's SOAP decoder with the SP role.
+
+1. Publish `SsoEndpoint::artifact` at the IdP and an indexed SOAP service
+   with `SpConfigBuilder::artifact_resolution_service` (Profiles §4.1.6, E2).
+2. Call `start_sso_artifact` with `StartSso::artifact` and the SP's index.
+   Save the pending request. Send the redirect or form with its cache headers.
+   Keep one short-lived `IssuedRequestArtifacts` per SP. Route each index
+   to its issuing process and serialize access to its store.
+3. Read `DeliveredArtifact` at the IdP. Match its source against exactly one
+   trusted `SpDescriptor::artifact_source_id`. Call `resolve_request_artifact`.
+   POST its request to the selected endpoint. Authenticate the selected SP
+   and the intended IdP, protect integrity and confidentiality, and attest
+   only what the connection provides.
+4. At the SP, call `answer_artifact_resolve` with the authenticated IdP and
+   actual URL. Send the [SOAP reply](artifact-resolution.md#application-duties).
+   Only the intended IdP can obtain the XML, once (Core §3.5.3).
+5. Pass that reply to `RequestArtifactResolution::finish`. The IdP checks
+   correlation, issuer, payload type and the usual SSO request rules.
+   Pass the result to `respond_sso`. The response binding is independent.
+   Protect `RelayState` separately because it travels through the browser.
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Check that a present `Destination` identifies the receiving SSO endpoint and reject a mismatch | Mandatory | Core §3.2.1 | `RequestArtifactResolution::finish` |
+| Accept an `AuthnRequest` without `Destination` | Optional | Core §3.2.1, Bindings §3.6.5.2, E59 | `RequestArtifactResolution::finish` |
+
+[OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPArtifactDecoder.java#L645-L650)
+also permits omission.
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Use the receiving URL supplied by the caller if published for HTTP-Artifact. Without a URL, require a single published endpoint for that binding | The SOAP callback goes to the SP. It cannot identify which IdP endpoint received the browser request. | Profiles §4.1.3.3, E59 | `SamlValidationContext::with_recipient_endpoint` |
+| Require mutual authentication, integrity and confidentiality for request resolution | The SP releases to one IdP and the request can identify a user. The channel authenticates the sender even for unsigned XML. Required XML signatures still apply. | Profiles §4.1.3.3, §5.3, Core §3.5.3 | Always |
+| Require one SOAP endpoint at the supplied index across selected SP roles | Each process may have a separate store. Another endpoint may not hold the request. Check indexes at resolution so unused services do not change metadata import. | Bindings §3.6.4.2, Metadata §2.2.3 | `resolve_request_artifact` |
+
 ## Not supported
 
-- An `AuthnRequest` by HTTP-Artifact, at the service provider and the identity
-  provider, with the `RelayState` that accompanies its artifact. Optional,
-  Profiles §4.1.3.3, Bindings §3.6. `start_sso` sends the request by
-  HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign, and `receive_sso` reads
-  those bindings, as
-  [exchanges not implemented](idp-sp-operational-modes.md#exchanges-not-implemented)
-  also lists.
 - A successful `Response` without an XML signature, protected only by the
   artifact resolution channel. Optional, Profiles §4.1.3.5, §4.1.4.4, E93.
   The identity provider always signs the `Response`. The service provider

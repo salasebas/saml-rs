@@ -67,7 +67,7 @@ descriptor imports and `MetadataAggregate`.
 | `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Supported |
 | `SingleLogoutService`, `ManageNameIDService`, and `NameIDFormat` in an SSO role | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `IDPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
-| `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Not supported | Not supported |
+| `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
 | `AuthnAuthorityDescriptor` and `PDPDescriptor` | Metadata §2.4.5 and §2.4.6 | Not supported | Not supported |
 | `AttributeAuthorityDescriptor` | Metadata §2.4.7 | Not supported | [Partial](attribute-query.md#partial-support) |
 | `AffiliationDescriptor` | Metadata §2.5 | Not supported | Not supported |
@@ -230,14 +230,14 @@ Code: `src/metadata/ui.rs`, `src/metadata/generate.rs`, `src/metadata/descriptio
 | Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
-| Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `Organization`, `ContactPerson`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
+| Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `Organization`, `ContactPerson`, `ArtifactResolutionService`, `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
 | Advertise attributes the IdP can include in SSO assertions after its SSO endpoints. These declarations leave the attributes issued to users unchanged | Optional | Metadata §2.4.3 | `IdpMetadataInput::advertised_attributes`, `IdpConfigBuilder::advertised_attributes` |
 | Publish `AttributeConsumingService` entries after the assertion consumer endpoints, in input order. The request index can also refer to a service registered elsewhere | Optional | Metadata §2.4.4, Core §3.4.1 | `SpMetadataInput::attribute_consuming_services`, `SpConfigBuilder::attribute_consuming_service` |
 | Give each service a unique index, at least one language-qualified human-readable name and at least one named requested attribute. Set `isDefault` to true on at most one service | Mandatory | Metadata §2.4.4 to §2.4.4.2, E87, E88 | Always |
 | Preserve explicit false and omitted flags. Write localized descriptions, requested text values, `FriendlyName` and `NameFormat` when supplied. An omitted format means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `AttributeConsumingService`, `RequestedAttribute` |
 | Write at least one `SingleSignOnService` in an `IDPSSODescriptor` and one `AssertionConsumerService` in an `SPSSODescriptor` | Mandatory | `IDPSSODescriptorType`, `SPSSODescriptorType`, Metadata §2.4.3, §2.4.4 | Always |
 | Write an absolute URI reference as each endpoint's `Location` | Mandatory | Metadata §2.2.2, Core §1.3.2 | Always |
-| Write a unique `index` on each `AssertionConsumerService`, and on each `ArtifactResolutionService` of an `IDPSSODescriptor` | Mandatory | Metadata §2.2.3 | Always |
+| Write a unique `index` on each `AssertionConsumerService`, and on each `ArtifactResolutionService` of either SSO role | Mandatory | Metadata §2.2.3 | Always |
 | Write `isDefault` only on indexed endpoints. The generator supports the flag on `AssertionConsumerService` | Mandatory | Metadata §2.2.2, §2.2.3 | `Endpoint::is_default` |
 | Write each `NameIDFormat` as an absolute URI reference | Mandatory | Metadata §2.4.2, Core §1.3.2 | Always |
 | Write `errorURL` on the SSO role descriptor | Optional | Metadata §2.4.1 | `error_url` on `SpConfigBuilder` and `IdpConfigBuilder` |
@@ -522,7 +522,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Refuse a `SingleLogoutService` response URL outside HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign | These bindings carry browser logout responses. SOAP returns the reply on the request exchange. | Bindings §3.2.3.4, Metadata §2.2.2 | Always |
 | Give an `AssertionConsumerService` without an explicit index its position as `index`, or the smallest unused value when an explicit index holds that position | Metadata §2.2.3 leaves the values open, and positions keep the numbers that peers stored until the caller sets an index. | Metadata §2.2.3 | `Endpoint::index` |
 | Take each endpoint that `SpConfigBuilder` and `IdpConfigBuilder` publish as an `EndpointUrl`, an absolute HTTP or HTTPS URL. The generators take any absolute URI reference as the location of an `Endpoint` | Every binding the builders publish delivers its message to the endpoint in an HTTP request, so a peer could send nothing to an endpoint with another scheme. | Metadata §2.2.2 | Always |
-| Publish an `ArtifactResolutionService` with an `EndpointUrl` and the SOAP binding | Artifact resolution uses a synchronous binding, and SOAP over HTTP is the one the crate implements for it. | Metadata §2.2.2, Bindings §3.6 | `IdpConfigBuilder::artifact_resolution_service` |
+| Publish an `ArtifactResolutionService` with an `EndpointUrl` and the SOAP binding | Artifact resolution uses a synchronous binding, and SOAP over HTTP is the one the crate implements for it. | Metadata §2.2.2, Bindings §3.6 | `IdpConfigBuilder::artifact_resolution_service`, `SpConfigBuilder::artifact_resolution_service` |
 | Write `validUntil` in UTC truncated to whole seconds, and refuse one outside the years 0001 to 9999 | Truncation never extends the validity the caller chose, and the import reads only four-digit years. | Metadata §2.3.2, XML Schema 1.0 Part 2 §3.2.7 | `MetadataLifetime` |
 | Refuse duplicate entity IDs when writing a group | `MetadataAggregate` cannot select an unambiguous member for that ID. | Metadata §2.3.1 | `generate_metadata_aggregate` |
 | Write `cacheDuration="PT86400S"` on the root when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.1, §2.3.2, E94 | `generate_metadata_aggregate` or `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |

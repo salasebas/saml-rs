@@ -1,14 +1,5 @@
 //! Typed high-level API contract for `saml-rs`.
 //!
-//! Artifact binding is not part of the high-level browser SSO request binding
-//! contract.
-//!
-//! ```compile_fail
-//! use saml_rs::SsoRequestBinding;
-//!
-//! let binding = SsoRequestBinding::Artifact;
-//! ```
-//!
 //! ```compile_fail
 //! use saml_rs::{
 //!     AuthnRequest, NameId, Received, RespondSso, ServiceProvider, SpDescriptor, SsoAssertion,
@@ -111,6 +102,8 @@
 mod artifact;
 mod assertion_uri;
 mod attribute_query;
+mod request_artifact;
+pub use request_artifact::{IssuedRequestArtifacts, RequestArtifactResolution};
 mod clock;
 mod idp;
 mod login;

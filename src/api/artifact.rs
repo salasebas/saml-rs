@@ -386,10 +386,9 @@ impl IdentityProvider {
         channel: SoapChannel,
     ) -> Result<AnsweredArtifact, SamlError> {
         let now = self.now();
-        presenter.ensure_valid_at(now)?;
         artifact::answer(
-            self.engine(),
-            presenter,
+            artifact::Issuer::Idp(self.engine()),
+            crate::flow::Peer::from_sp(presenter, now)?,
             request_envelope,
             received_at,
             issued,
@@ -532,10 +531,16 @@ impl ServiceProvider {
         signing: ArtifactResolveSigning,
         issued_at: impl FnOnce() -> std::time::SystemTime,
     ) -> Result<ArtifactResolution, SamlError> {
-        identity_provider.ensure_valid_at(validation.now())?;
+        let peer = crate::flow::Peer::from_idp(identity_provider, validation.now())?;
         artifact::resolve(
-            self.engine(),
-            identity_provider,
+            artifact::Requester {
+                metadata: self.engine().metadata.as_metadata(),
+                setting: &self.engine().setting,
+                destination: identity_provider
+                    .metadata()
+                    .artifact_resolve_destination(artifact.endpoint_index()),
+            },
+            peer,
             artifact,
             channel,
             &mut validation,

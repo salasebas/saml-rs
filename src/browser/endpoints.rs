@@ -33,6 +33,18 @@ impl SsoEndpoint {
         ))
     }
 
+    /// Receive request artifacts at this SSO endpoint.
+    ///
+    /// # Errors
+    ///
+    /// Returns the validation errors of [`EndpointUrl::try_new`].
+    pub fn artifact(url: impl Into<String>) -> Result<Self, SamlError> {
+        Ok(Self::new(
+            SsoRequestBinding::Artifact,
+            EndpointUrl::try_new(url)?,
+        ))
+    }
+
     /// Create an HTTP-POST SSO endpoint.
     ///
     /// # Errors

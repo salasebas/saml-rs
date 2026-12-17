@@ -46,6 +46,7 @@ pub struct SpMetadata {
 pub struct SpRole {
     description: DescriptionElements,
     endpoints: Value,
+    artifact_services: Value,
     attribute_services: Vec<SamlElement>,
 }
 
@@ -73,6 +74,35 @@ impl SpMetadata {
     /// Selected SAML 2.0 SP roles in document order, including roles without descriptions.
     pub fn roles(&self) -> &[SpRole] {
         &self.roles
+    }
+
+    pub(crate) fn artifact_resolution_services(
+        &self,
+    ) -> Result<Vec<super::ArtifactResolutionServiceEndpoint>, SamlError> {
+        let mut endpoints = Vec::new();
+        for role in &self.roles {
+            endpoints.extend(super::idp::role_artifact_resolution_endpoints(
+                &role.artifact_services,
+            )?);
+        }
+        Ok(endpoints)
+    }
+
+    pub(crate) fn artifact_resolution_service(
+        &self,
+        index: u16,
+    ) -> Result<Option<super::ArtifactResolutionServiceEndpoint>, SamlError> {
+        let mut matches = self
+            .artifact_resolution_services()?
+            .into_iter()
+            .filter(|s| s.index() == index);
+        let service = matches.next();
+        if matches.next().is_some() {
+            return Err(SamlError::Invalid(format!(
+                "ambiguous SP ArtifactResolutionService index {index}"
+            )));
+        }
+        Ok(service)
     }
 
     /// One description per selected SAML 2.0 SP role in document order.
@@ -161,6 +191,11 @@ impl SpMetadata {
             .into_iter()
             .map(|mut role| SpRole {
                 description: DescriptionElements::from_descriptor(&role),
+                artifact_services: super::endpoints::role_endpoints(
+                    &role,
+                    "ArtifactResolutionService",
+                    &["Binding", "Location", "index"],
+                ),
                 endpoints: super::endpoints::role_endpoints(
                     &role,
                     "AssertionConsumerService",

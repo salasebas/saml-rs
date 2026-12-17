@@ -228,8 +228,6 @@ the item names one role.
 - Enhanced Client/Proxy SSO over PAOS, at the identity provider, the service
   provider, and the enhanced client. `MUST` in every column of Table 2.
   [ECP was removed](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/0.8.x-to-0.9.0/compile-errors.md#remove-ecp-and-paos).
-- `<AuthnRequest>` over HTTP-Artifact. Optional, Bindings §3.6, and no mode
-  of Table 2 requires it.
 - Single Logout over HTTP-Artifact. Optional, Profiles §4.4.3.1, §4.4.3.4,
   and no mode of Table 2 requires it.
 - Name identifier management over HTTP-POST and HTTP-Artifact. Optional,

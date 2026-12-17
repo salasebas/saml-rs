@@ -255,7 +255,7 @@ impl<'a> Login<'a> {
     }
 
     fn start(mut self, binding: SsoRequestBinding) -> Result<Started<AuthnRequest>, SamlError> {
-        self.options.binding = binding;
+        self.options.delivery = super::options::RequestDelivery::Browser(binding);
         let IdentityProviderPeer { sp, idp } = self.peer;
         match self.link {
             Some(link) => link.start_sso(sp, idp, self.options),

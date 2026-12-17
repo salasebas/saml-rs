@@ -206,6 +206,12 @@ impl SpConfigBuilder {
         self
     }
 
+    /// Publish a SOAP endpoint for resolving request artifacts.
+    pub fn artifact_resolution_service(mut self, service: ArtifactResolutionService) -> Self {
+        self.metadata.artifact_resolution_services.push(service);
+        self
+    }
+
     /// Append an HTTP-Redirect `ManageNameIDService` endpoint at `location`.
     ///
     /// This turns on name identifier management over HTTP-Redirect for this

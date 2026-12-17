@@ -147,7 +147,7 @@ The signature method applies to embedded signatures and detached `SigAlg`
 values on the bindings each flow supports. For example, a SimpleSign
 response carries a detached signature and an embedded assertion signature.
 
-- `AuthnRequest` uses HTTP-POST, HTTP-Redirect, or HTTP-POST-SimpleSign.
+- `AuthnRequest` uses HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, or HTTP-Artifact.
 - Responses and assertions use HTTP-POST, HTTP-POST-SimpleSign, or artifact
   delivery.
 - Logout messages use HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, or SOAP.
@@ -291,7 +291,7 @@ Code: `src/crypto/sign.rs`, `src/binding/signed_message.rs`, `src/binding/signin
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Canonicalize `SignedInfo` with exclusive canonicalization, which Core §5.4.3 recommends with or without comments. The signer writes the form without comments | Recommended | Core §5.4.3, E83 | Always |
-| Sign with the enveloped-signature and exclusive canonicalization reference transforms by default. The setting covers embedded `AuthnRequest` signatures, responses from `respond_sso` and `initiate_sso`, and HTTP-POST logout messages | Recommended | Core §5.4.3, §5.4.4 | `AlgorithmPolicy::signed_reference_transforms` |
+| Sign with the enveloped-signature and exclusive canonicalization reference transforms by default. The setting covers HTTP-POST `AuthnRequest` signatures, responses from `respond_sso` and `initiate_sso`, and HTTP-POST logout messages | Recommended | Core §5.4.3, §5.4.4 | `AlgorithmPolicy::signed_reference_transforms` |
 | Sign with RSA-SHA256, RSA-SHA384, or RSA-SHA512 | Optional | E50 | `SignatureAlgorithm::RsaSha256` (default), `RsaSha384`, `RsaSha512` |
 | Sign with ECDSA-SHA256, ECDSA-SHA384, or ECDSA-SHA512 and an EC key | Optional | E50, E81, RFC 9231 §2.3.6 | `SignatureAlgorithm::EcdsaSha256`, `EcdsaSha384`, `EcdsaSha512` |
 | Sign with Ed25519 and an Ed25519 key | Optional | E50, E81, RFC 9231 §2.3.12 | `SignatureAlgorithm::Ed25519` |
@@ -432,7 +432,7 @@ Code: `src/config/algorithms.rs`, `src/crypto/sign.rs`, `src/binding/signed_mess
 | Sign with RSA-SHA256 and a SHA-256 reference digest by default | saml2int SDP-ALG01 lists RSA-SHA256, every crypto provider signs it, and it needs neither SHA-1 nor an EC key. | E50, saml2int SDP-ALG01 | `AlgorithmPolicy::default()` |
 | Generate a SHA-1 signature (RSAwithSHA1, DSAwithSHA1, HMAC-SHA1) only when the caller selects it | Conformance §4.1 requires SHA-1 to be implemented, not used, and saml2int SDP-ALG01 calls SHA-1 weakening. | Conformance §4.1, E50 | `SignatureAlgorithm::RsaSha1`, `DsaSha1`, `HmacSha1` |
 | Use SHA-256 for the reference digest of an embedded signature outside the built-in digest mapping | SHA-256 is the existing reference digest default and works independently of the signature method. | XMLDSig §4.4.2, §4.4.3.5 | ECDSA, Ed25519, and unmapped `Custom` methods |
-| Sign `respond_sso_artifact`, `initiate_sso_artifact`, the SOAP `ArtifactResolve` and `ArtifactResponse`, SOAP logout messages, and SOAP name identifier management messages with the enveloped-signature and exclusive canonicalization transforms only | Canonical XML would put the SOAP envelope's namespace declarations into the digest of a verifier that checks in place. | — | Always |
+| Sign `start_sso_artifact`, `respond_sso_artifact`, `initiate_sso_artifact`, the SOAP `ArtifactResolve` and `ArtifactResponse`, SOAP logout messages, and SOAP name identifier management messages with the enveloped-signature and exclusive canonicalization transforms only | Canonical XML would put the SOAP envelope's namespace declarations into the digest of a verifier that checks in place. | — | Always |
 | Name the prefix of each `xsi:type` value in the signed element in the `InclusiveNamespaces` `PrefixList` of each exclusive canonicalization transform, and `#default` for an unprefixed value. Write no `InclusiveNamespaces` when the signed element has no `xsi:type` value | Exclusive canonicalization signs a declaration only where a name uses its prefix, so anyone who holds the message could otherwise rebind the prefix of a signed type and keep the signature valid. | Core §5.4.3, Excl-C14N §1.3 | Always |
 | Refuse to sign with exclusive canonicalization an element with an `xsi:type` prefix that holds U+1680 OGHAM SPACE MARK, an XML name character | Bergshamra splits a `PrefixList` at Unicode whitespace, so it would leave that prefix's declarations out of the digest that the list claims to cover. | Excl-C14N §4 | Always |
 | Reject a non-empty `signed_reference_transforms` that does not start with the enveloped-signature transform, in the SP and IdP config builders | The signer fails on that transform after a canonicalization transform, so the builders refuse the order before the first message. | XMLDSig §6.6.4 | Always |

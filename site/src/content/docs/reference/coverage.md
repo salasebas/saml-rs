@@ -9,7 +9,7 @@ A service provider (SP) requests sign-in. An identity provider (IdP) issues the 
 
 | Exchange | Sender | Binding |
 | --- | --- | --- |
-| [Sign-in request](../guides/service-provider-sso.md) | SP | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign |
+| [Sign-in request](../guides/service-provider-sso.md) | SP | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact |
 | [Sign-in response](../guides/identity-provider-sso.md) | IdP | HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact |
 | [Single Logout](../guides/single-logout.md) | Either role | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, SOAP |
 | [Change or terminate a NameID](../guides/name-id-management.md) | Either role | HTTP-Redirect. The IdP also supports SOAP |
@@ -18,7 +18,7 @@ A service provider (SP) requests sign-in. An identity provider (IdP) issues the 
 
 The application handles HTTP transport for each exchange.
 
-- **Artifact resolution.** The SP calls `resolve_artifact`. The IdP answers with `answer_artifact_resolve`. To establish a session, `finish_sso` requires a signature on the [response or each assertion](conformance/web-browser-sso-artifact.md#service-provider-receipt).
+- **Artifact resolution.** For [request artifacts](conformance/web-browser-sso-artifact.md#request-artifacts), the IdP calls `resolve_request_artifact` and the SP answers over confidential, mutually authenticated SOAP. For response artifacts, the SP calls `resolve_artifact`. The IdP answers with `answer_artifact_resolve`. To establish a session, `finish_sso` requires a signature on the [response or each assertion](conformance/web-browser-sso-artifact.md#service-provider-receipt).
 - **Single Logout.** Both roles can initiate logout and answer requests.
 - **NameID management.** Only `IdentityProvider` can initiate or answer SOAP requests.
 - **[NameID mapping](conformance/name-id-mapping.md).** The IdP selects the authenticated requester with `idp.service_provider(&requester)` and calls `answer_name_id_mapping` with the target SP.
@@ -41,7 +41,7 @@ The IdP creates the [discovery cookie](conformance/identity-provider-discovery.m
 
 ## Unsupported profiles
 
-- HTTP-Artifact for sign-in requests or logout messages.
+- HTTP-Artifact for logout messages.
 - NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
 - Authentication and authorization decision queries, and the attribute authority role.
 - Requests by assertion ID over SOAP, the URI requester role, and NameID mapping at the SP.

@@ -372,7 +372,7 @@ fn indexed_service(
     Ok(service)
 }
 
-fn role_artifact_resolution_endpoints(
+pub(super) fn role_artifact_resolution_endpoints(
     services: &Value,
 ) -> Result<Vec<ArtifactResolutionServiceEndpoint>, SamlError> {
     let mut endpoints = Vec::new();

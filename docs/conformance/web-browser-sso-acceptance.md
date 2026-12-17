@@ -4,6 +4,8 @@
 
 `IdentityProvider::receive_sso` and `receive_sso_with_resolver` accept an
 `AuthnRequest` over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
+[`RequestArtifactResolution::finish`](web-browser-sso-artifact.md#request-artifacts)
+accepts a request over HTTP-Artifact.
 `ServiceProvider::finish_sso` and `accept_unsolicited_sso` accept a `Response`
 over HTTP-POST or HTTP-POST-SimpleSign. The same bindings apply to
 `finish_sso_with_outstanding_logout` and
@@ -112,7 +114,7 @@ applying a logout to an assertion that arrives later.
 | --- | --- | --- |
 | `AuthnRequest` by HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign | Profiles §4.1.3.3, Bindings §3.4, §3.5, CS-01 §2.4 | Supported |
 | Selection of a configured SP by the direct `Issuer` of an `AuthnRequest` | Profiles §4.1.4.1, Core §8.3.6 | Supported |
-| `AuthnRequest` by HTTP-Artifact | Profiles §4.1.3.3, Bindings §3.6 | Not supported |
+| `AuthnRequest` by HTTP-Artifact | Profiles §4.1.3.3, Bindings §3.6 | Supported |
 | `RelayState` with the request | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported |
 | Unsigned `AuthnRequest` | Profiles §4.1.4.1 | Supported |
 | XML signature on the request | Profiles §4.1.4.1, Core §3.2.1 | Supported |
@@ -741,9 +743,7 @@ decisions are in
   a requested `Subject` is Optional, Core §3.4.1. An `EncryptedID` that
   carries a `BaseID` or an `Assertion` is Optional, Core §2.2.4.
 - Service provider: a successful `Response` by HTTP-Artifact without an XML
-  signature. Optional, Profiles §4.1.3.5, §4.1.4.4, E93. Identity provider:
-  an `AuthnRequest` by HTTP-Artifact. Optional, Profiles §4.1.3.3, Bindings
-  §3.6. The [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported)
+  signature. Optional, Profiles §4.1.3.5, §4.1.4.4, E93. The [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported)
   record says what each side does instead.
 - Identity provider: reading request `Conditions`. Optional, Core §3.4.1.
 - Identity provider: proxying the request. Optional, Core §3.4.1.5.

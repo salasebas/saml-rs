@@ -398,6 +398,14 @@ impl<'a> ReceivedMessage<'a> {
         })
     }
 
+    pub(crate) fn resolved_request(request: &'a HttpRequest, xml: String) -> Self {
+        Self {
+            request,
+            binding: Binding::Artifact,
+            xml,
+        }
+    }
+
     pub(crate) fn binding(&self) -> Binding {
         self.binding
     }

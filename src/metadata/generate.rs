@@ -97,6 +97,8 @@ pub struct SpMetadataInput {
     pub name_id_formats: Vec<String>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
+    /// SOAP services for resolving request artifacts.
+    pub artifact_resolution_services: Vec<crate::ArtifactResolutionService>,
     /// Registered SAMLDS callback at index 1. None omits the extension.
     pub discovery_response: Option<String>,
     /// GET endpoint for Request Initiation. None omits the extension.
@@ -528,6 +530,7 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, when two
+/// `ArtifactResolutionService` endpoints share an index, when two
 /// `AssertionConsumerService` endpoints set the same [`Endpoint::index`], or
 /// when there are more of them than `unsignedShort` indexes. Also returns [`SamlError::Invalid`] for an
 /// incomplete organization, an invalid XML Schema language tag, a contact with
@@ -634,6 +637,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         &cfg.encryption_keys,
     )?;
     cfg.role_description.write(w)?;
+    write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
