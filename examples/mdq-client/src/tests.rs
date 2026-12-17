@@ -1,13 +1,5 @@
 use super::*;
-use axum::{
-    http::{HeaderMap, Uri},
-    routing::get,
-    Router,
-};
-use saml_rs::{
-    IdentityProvider, IdpConfig, MetadataLifetime, PrivateKeyPem, SsoEndpoint, X509Credential,
-};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use axum::{routing::get, Router};
 
 const ENTITY: &str = "https://connect.eduid.se/sunet";
 const CERT: &str = include_str!("../../../tests/fixtures/key/idp/cert.cer");
@@ -19,8 +11,20 @@ async fn serve(app: Router) -> Result<String> {
     Ok(base)
 }
 
+#[cfg(any(
+    feature = "crypto-bergshamra",
+    feature = "crypto-rustcrypto",
+    feature = "crypto-aws-lc",
+    feature = "crypto-fips"
+))]
 #[tokio::test]
 async fn reuses_only_cacheable_signed_responses() -> Result<()> {
+    use axum::http::{HeaderMap, Uri};
+    use saml_rs::{
+        IdentityProvider, IdpConfig, MetadataLifetime, PrivateKeyPem, SsoEndpoint, X509Credential,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     let client = client_builder().build()?;
     let pins = [CertificatePem::new(CERT)];
     let signer = X509Credential::new(
