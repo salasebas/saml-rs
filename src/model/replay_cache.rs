@@ -126,9 +126,7 @@ impl ReplayCache for InMemoryReplayCache {
     ) -> Result<(), SamlError> {
         let now = (self.clock)();
         if expires_at <= now {
-            return Err(SamlError::TimeWindowInvalid {
-                field: crate::TimeWindowField::ReplayExpiration,
-            });
+            return Err(SamlError::replay_expired());
         }
         self.store_at(&[(key, expires_at)], now)
     }

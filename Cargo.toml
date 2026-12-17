@@ -28,6 +28,7 @@ resolver = "2"
 members = [
     "crates/opensaml",
     "crates/markdown-doctests",
+    "crates/saml-rs-axum",
     "examples/axum-idp",
     "examples/axum-sp",
 ]

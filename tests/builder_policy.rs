@@ -621,6 +621,7 @@ fn sp_builder_requires_the_key_of_the_signature_method_when_authn_requests_are_s
         ),
         (signing_credentials(), custom_hmac, "hmac_secret"),
     ] {
+        assert!(!credentials.has_signing_key_for(&algorithms.signature));
         let result = SpConfig::builder(
             EntityId::try_new("https://sp.example.com/metadata")?,
             AcsEndpoint::post("https://sp.example.com/acs")?,
@@ -650,6 +651,22 @@ fn sp_builder_without_signature_requirements_needs_no_credentials(
 
     assert_eq!(config.validation(), &sp_validation_without_crypto());
     assert_eq!(config.credentials(), &Credentials::default());
+    Ok(())
+}
+
+#[test]
+fn signing_key_availability_depends_on_the_selected_credential_and_provider(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rsa = signing_credentials();
+    let hmac = Credentials::default().with_hmac_secret(saml_rs::HmacSecret::try_new([42; 32])?);
+    let method =
+        SignatureAlgorithm::Custom("http://www.w3.org/2001/04/xmldsig-more#hmac-sha256".into());
+    assert_eq!(
+        rsa.has_signing_key_for(&SignatureAlgorithm::RsaSha256),
+        cfg!(crypto)
+    );
+    assert_eq!(hmac.has_signing_key_for(&method), cfg!(crypto));
+    assert!(!hmac.has_signing_key_for(&SignatureAlgorithm::RsaSha256));
     Ok(())
 }
 

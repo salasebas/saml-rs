@@ -27,16 +27,11 @@ impl SpConfigBuilder {
             assertion_signature_required(validation.assertion_signatures);
         setting.require_audience_restriction = audience_restriction_required(validation.audience);
         setting.want_message_signed = response_signature_required(validation.response_signatures);
-        #[cfg(crypto)]
-        let has_signing_key = super::builders::missing_signing_key(
-            &self.credentials,
-            self.algorithms.signature.as_uri(),
-        )
-        .is_none();
-        #[cfg(not(crypto))]
-        let has_signing_key = false;
         setting.sign_authn_request_when_idp_wants =
-            signs_authn_request_when_idp_wants(validation.authn_request_signing) && has_signing_key;
+            signs_authn_request_when_idp_wants(validation.authn_request_signing)
+                && self
+                    .credentials
+                    .has_signing_key_for(&self.algorithms.signature);
         setting.xml_signatures = validation.xml_signatures;
         setting.want_encrypted_cbc_response_signed =
             encrypted_cbc_response_signature_required(validation.response_signatures);

@@ -1,11 +1,12 @@
 import { defineConfig } from "@playwright/test";
+import { axumSpCommand } from "./axum-sp.js";
 
 export default defineConfig({
   testMatch: "shibboleth.spec.ts",
   use: { baseURL: "http://localhost:3047", ignoreHTTPSErrors: true },
   webServer: [
     {
-      command: "cargo run --locked -p axum-sp",
+      command: axumSpCommand,
       env: {
         SP_PUBLIC_BASE_URL: "http://localhost:3047",
         LISTEN_ADDRESS: "127.0.0.1:3047",

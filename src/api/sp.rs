@@ -186,7 +186,11 @@ impl ServiceProvider {
         self
     }
 
-    pub(super) fn now(&self) -> SystemTime {
+    /// Read this provider's [configured clock](Self::with_clock).
+    ///
+    /// Use it to build a [validation context](SamlValidationContext::with_cache)
+    /// or set a pending request deadline on the same clock as outgoing messages.
+    pub fn now(&self) -> SystemTime {
         self.clock.now()
     }
 
