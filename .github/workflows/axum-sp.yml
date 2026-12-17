@@ -4,14 +4,48 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - "crates/saml-rs-axum/**"
+      - "examples/axum-idp/check-nextcloud"
       - "examples/axum-sp/**"
       - "examples/e2e/**"
+      - "scripts/check-axum-redis"
+      - "Cargo.lock"
       - ".github/workflows/axum-sp.yml"
 
 permissions:
   contents: read
 
 jobs:
+  adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install Redis and xmllint
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes redis-server redis-tools libxml2-utils
+      - run: cargo clippy --locked -p saml-rs-axum -p axum-sp --features saml-rs-axum/redis,axum-sp/adapter --all-targets -- -D warnings
+      - run: cargo test --locked -p saml-rs-axum --all-targets
+      - run: cargo test --locked -p saml-rs-axum --features redis --doc
+      - run: RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --locked -p saml-rs-axum --features redis --no-deps
+      - run: cargo test --locked -p axum-sp --features adapter --test flow
+      - run: scripts/check-axum-redis
+      - name: Verify a Nextcloud session with the Axum IdP
+        run: examples/axum-idp/check-nextcloud
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAML_RS_AXUM_ADAPTER: "1"
+
   keycloak:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -23,3 +57,7 @@ jobs:
         with:
           node-version: 24
       - run: examples/axum-sp/check-keycloak --with-deps
+      - run: examples/axum-sp/check-keycloak
+        env:
+          SAML_RS_AXUM_ADAPTER: "1"
+      - run: cargo test --locked -p saml-rs-axum --test login a_cross_site_post -- --ignored

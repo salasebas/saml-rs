@@ -2,14 +2,45 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-cargo build --locked -p axum-idp
 work=$(mktemp -d)
+cloud=
+idp_pid=
+tls_pid=
 cleanup() {
-    if [[ -n ${idp_pid:-} ]]; then kill "$idp_pid" || true; fi
-    if [[ -n ${cloud:-} ]]; then docker rm -fv "$cloud" >/dev/null; fi
+    if [[ -n $idp_pid ]]; then kill "$idp_pid" || true; fi
+    if [[ -n $tls_pid ]]; then kill "$tls_pid" || true; fi
+    if [[ -n $cloud ]]; then docker rm -fv "$cloud" >/dev/null; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'echo "Nextcloud check failed at line $LINENO" >&2' ERR
+
+target=$(cargo metadata --locked --no-deps --format-version 1 | jq -er .target_directory)
+adapter=${SAML_RS_AXUM_ADAPTER:-0}
+if [[ $adapter == 1 ]]; then
+    cargo build --locked -p saml-rs-axum --example nextcloud
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+        -addext subjectAltName=IP:127.0.0.1 -keyout "$work/key" -out "$work/cert"
+    node examples/e2e/nextcloud-tls.ts "$work/key" "$work/cert" >"$work/urls" &
+    tls_pid=$!
+    for _ in {1..100}; do
+        if [[ -s $work/urls ]]; then break; fi
+        kill -0 "$tls_pid"
+        sleep 0.05
+    done
+    read -r base idp <"$work/urls"
+    server=("$target/debug/examples/nextcloud" "$base" "$idp")
+    web() { curl -q --noproxy '*' --proto '=https' --cacert "$work/cert" --max-time 30 "$@"; }
+elif [[ $adapter == 0 ]]; then
+    cargo build --locked -p axum-idp
+    base=http://127.0.0.1:3100
+    idp=http://127.0.0.1:3101
+    server=("$target/debug/axum-idp")
+    web() { curl -q --noproxy '*' --max-time 30 "$@"; }
+else
+    echo "SAML_RS_AXUM_ADAPTER must be 0 or 1" >&2
+    exit 1
+fi
 
 archive=user_saml-v8.6.0.tar.gz
 gh release download v8.6.0 -R nextcloud-releases/user_saml -p "$archive" -D "$work"
@@ -17,16 +48,19 @@ echo "1055ffd687bed20d1cd45a8694ceb9478bbdb8d0ebf87863a45b860d07d9bb3c  $work/$a
     shasum -a 256 -c -
 tar -xzf "$work/$archive" -C "$work"
 
-base=http://127.0.0.1:3100
 saml=$base/apps/user_saml/saml
 cloud=$(docker run -d -p 127.0.0.1:3100:80 -e SQLITE_DATABASE=nc \
     -e NEXTCLOUD_ADMIN_USER=admin -e NEXTCLOUD_ADMIN_PASSWORD="$(openssl rand -hex 16)" \
     nextcloud:33-apache@sha256:c16ee8a9b79aaa688dc8516ca4d145d221ba52c42d66a14f134c1270c9c0e110)
-curl -fs --retry 60 --retry-delay 2 --retry-all-errors "$base/status.php" >/dev/null
+web -fs --retry 60 --retry-delay 2 --retry-all-errors "$base/status.php" >/dev/null
 docker cp "$work/user_saml" "$cloud:/var/www/html/custom_apps/"
 occ() { docker exec -u www-data "$cloud" php occ "$@"; }
 occ app:enable user_saml
 occ config:system:set trusted_domains 1 --value=127.0.0.1
+if [[ $adapter == 1 ]]; then
+    occ config:system:set overwriteprotocol --value=https
+    occ config:system:set overwritehost --value="${base#https://}"
+fi
 occ config:app:set user_saml type --value=saml
 occ saml:config:create
 occ saml:config:set 1 --general-uid_mapping=mail \
@@ -35,31 +69,56 @@ occ saml:config:set 1 --general-uid_mapping=mail \
     --sp-x509cert="$(cat tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer)" \
     --sp-privateKey="$(cat tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem)" \
     --security-authnRequestsSigned=1 \
-    --idp-entityId=http://127.0.0.1:3101/metadata \
-    --idp-singleSignOnService.url=http://127.0.0.1:3101/sso \
+    --idp-entityId="$idp/metadata" \
+    --idp-singleSignOnService.url="$idp/sso" \
     --idp-x509cert="$(cat tests/fixtures/key/idp/cert.cer)"
 
-curl -fsS --retry 10 --retry-delay 1 --retry-all-errors \
+docker exec "$cloud" apache2ctl -k graceful
+web -fsS --retry 10 --retry-delay 1 --retry-all-errors \
     -o "$work/metadata" "$base/index.php/apps/user_saml/saml/metadata"
-target=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
-"$target/debug/axum-idp" <"$work/metadata" &
+umask 077
+"${server[@]}" <"$work/metadata" >"$work/session" &
 idp_pid=$!
-curl -fs --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3101/metadata >/dev/null
+web -fs --retry 10 --retry-all-errors --retry-delay 1 "$idp/metadata" >/dev/null
 kill -0 "$idp_pid"
 
 cd "$work"
-curl -fsSL -c cookies "$base/index.php/apps/user_saml/saml/login" >login
-token=$(sed -n 's/.*name="token" value="\([^"]*\)".*/\1/p' login)
-curl -fsS -d "choice=carol&token=$token" http://127.0.0.1:3101/decision >form
+user="$base/ocs/v2.php/cloud/user?format=json"
+login_url="$base/index.php/apps/user_saml/saml/login"
+if [[ $adapter == 1 ]]; then
+    start_login() {
+        request=$(web -fsS -c cookies -o /dev/null -w '%{redirect_url}' "$login_url")
+        if [[ $request != "$idp/sso?"* ]]; then
+            echo "Unexpected login destination ${request%%\?*}" >&2
+            exit 1
+        fi
+    }
+    start_login
+    denied=$(web -sS -o /dev/null -w '%{http_code}' "$request")
+    anonymous=$(web -sS -b cookies -H 'OCS-APIRequest: true' -o /dev/null -w '%{http_code}' "$user")
+    echo "Anonymous IdP=$denied Nextcloud=$anonymous"
+    [[ $denied == 403 && $anonymous == 401 ]]
+    start_login
+    web -fsS -H @session "$request" >form
+    replay=$(web -sS -H @session -o replay -w '%{http_code}' "$request")
+    [[ $replay == 200 && $(<replay) == "SAML request failed" ]]
+else
+    web -fsSL -c cookies "$login_url" >login
+    token=$(sed -n 's/.*name="token" value="\([^"]*\)".*/\1/p' login)
+    web -fsS -d "choice=carol&token=$token" "$idp/decision" >form
+fi
+[[ $(xmllint --xpath 'string(//*[local-name()="form"]/@action)' form) == "$saml/acs" ]]
 response=$(xmllint --xpath 'string(//*[@name="SAMLResponse"]/@value)' form)
 relay=$(xmllint --xpath 'string(//*[@name="RelayState"]/@value)' form)
 printf '%s' "$response" | openssl base64 -d -A >response.xml
 audience=$(xmllint --xpath 'string(//*[local-name()="Audience"])' response.xml)
 recipient=$(xmllint --xpath 'string(//*[local-name()="SubjectConfirmationData"]/@Recipient)' response.xml)
+subject=$(xmllint --xpath 'string(//*[local-name()="Subject"]/*[local-name()="NameID"])' response.xml)
 echo "Audience=$audience Recipient=$recipient"
+[[ $subject == carol@example.com ]]
 [[ $audience == "$base/metadata" && $recipient == "$saml/acs" ]]
 
-curl -fsS -b cookies -c cookies --data-urlencode "SAMLResponse=$response" \
+web -fsS -b cookies -c cookies --data-urlencode "SAMLResponse=$response" \
     --data-urlencode "RelayState=$relay" "$saml/acs" >/dev/null
-curl -fsS -b cookies -H 'OCS-APIRequest: true' "$base/ocs/v2.php/cloud/user?format=json" |
+web -fsS -b cookies -H 'OCS-APIRequest: true' "$user" |
     jq -er '.ocs.data | select(.backend == "user_saml" and .id == "carol.work@example.com") | .id'

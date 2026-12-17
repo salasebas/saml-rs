@@ -9,14 +9,16 @@ description = "Runnable Axum service provider on the typed saml-rs API."
 
 [features]
 default = ["crypto-bergshamra"]
-crypto-bergshamra = ["dep:bergshamra", "saml-rs/crypto-bergshamra"]
-crypto-rustcrypto = ["dep:bergshamra", "saml-rs/crypto-rustcrypto"]
-crypto-aws-lc = ["dep:bergshamra", "saml-rs/crypto-aws-lc"]
-crypto-fips = ["dep:bergshamra", "saml-rs/crypto-fips"]
+crypto-bergshamra = ["dep:bergshamra", "saml-rs/crypto-bergshamra", "saml-rs-axum?/crypto-bergshamra"]
+crypto-rustcrypto = ["dep:bergshamra", "saml-rs/crypto-rustcrypto", "saml-rs-axum?/crypto-rustcrypto"]
+crypto-aws-lc = ["dep:bergshamra", "saml-rs/crypto-aws-lc", "saml-rs-axum?/crypto-aws-lc"]
+crypto-fips = ["dep:bergshamra", "saml-rs/crypto-fips", "saml-rs-axum?/crypto-fips"]
+adapter = ["dep:saml-rs-axum"]
 
 [dependencies]
 bergshamra = { version = "0.12.3", optional = true, default-features = false }
 saml-rs = { path = "../..", default-features = false }
+saml-rs-axum = { path = "../../crates/saml-rs-axum", default-features = false, optional = true }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 getrandom = "0.4"
 roxmltree = "0.21"

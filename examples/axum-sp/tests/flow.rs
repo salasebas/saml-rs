@@ -67,6 +67,21 @@ struct StartedLogin {
 
 impl Harness {
     async fn new() -> TestResult<Self> {
+        let stores = Arc::default();
+        Self::serving(|config, clock, replay| {
+            Ok(axum_sp::router_with_stores(
+                config,
+                clock,
+                replay,
+                Arc::clone(&stores),
+            )?)
+        })
+        .await
+    }
+
+    async fn serving(
+        mount: impl Fn(Config, axum_sp::Clock, Arc<Mutex<InMemoryReplayCache>>) -> TestResult<Router>,
+    ) -> TestResult<Self> {
         let start_seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let start = UNIX_EPOCH + Duration::from_secs(start_seconds);
         let clock_seconds = Arc::new(AtomicU64::new(start_seconds));
@@ -90,9 +105,8 @@ impl Harness {
             .validation(idp_validation)
             .build()?,
         );
-        let stores = Arc::default();
         let build = || -> TestResult<Router> {
-            Ok(axum_sp::router_with_stores(
+            mount(
                 Config {
                     public_base_url: Url::parse(SP_BASE_URL)?,
                     idp_entity_id: IDP_ENTITY_ID.to_owned(),
@@ -105,8 +119,7 @@ impl Harness {
                 },
                 Arc::new(clock.clone()),
                 Arc::clone(&replay_cache),
-                Arc::clone(&stores),
-            )?)
+            )
         };
         let router = build()?;
         let replica = build()?;
@@ -356,6 +369,48 @@ fn decoded_response(fields: &[(String, String)]) -> TestResult<String> {
     Ok(String::from_utf8(
         STANDARD.decode(field(fields, "SAMLResponse")?)?,
     )?)
+}
+
+#[tokio::test]
+#[cfg(feature = "adapter")]
+async fn adapter_revokes_the_matching_account_and_denies_its_late_response() -> TestResult {
+    let harness = Harness::serving(|config, clock, replay| {
+        Ok(axum_sp::adapter_router(config, clock, replay)?)
+    })
+    .await?;
+    let signed_in = harness.sign_in(alice(harness.start)).await?;
+    let another = harness.sign_in(alice(harness.start)).await?;
+    let bob = SsoAssertion::new(NameId::email_address("bob@example.com"), harness.start);
+    let other = harness.sign_in(bob).await?;
+    let pending = harness.start_login(None).await?;
+    let fields = harness.respond(&pending, alice(harness.start))?;
+    let peer = harness.idp.service_provider(&harness.sp_descriptor);
+    let logout = peer
+        .logout(&LogoutSubject::new(NameId::email_address(NAME_ID)))
+        .redirect()?;
+    let request = Url::parse(logout.outbound.redirect_url()?)?;
+    let reply = harness
+        .get(&request[url::Position::BeforePath..], None)
+        .await?;
+    assert_eq!(reply.status(), StatusCode::SEE_OTHER);
+    let response = Url::parse(location(&reply)?)?;
+    peer.finish_logout(
+        &logout.pending,
+        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
+    )
+    .redirect(response.query().ok_or("missing logout response")?)?;
+    for session in [signed_in, another] {
+        assert_eq!(harness.protected_page(&session).await?, None);
+    }
+    assert!(harness.protected_page(&other).await?.is_some());
+    let late = harness
+        .post(paths::ACS, &fields, Some(&pending.pending_cookie))
+        .await?;
+    assert_eq!(late.status(), StatusCode::OK);
+    assert!(late.headers().contains_key("x-request-id"));
+    assert!(!late.headers().contains_key(header::LOCATION));
+    assert_eq!(set_cookie(&late, "sp_session"), None);
+    Ok(())
 }
 
 #[tokio::test]

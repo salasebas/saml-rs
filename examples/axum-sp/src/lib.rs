@@ -4,6 +4,10 @@
 //! service, a protected page, and SP-initiated Single Logout. Pending
 //! requests and sessions stay in server memory; cookies carry only random IDs.
 
+#[cfg(feature = "adapter")]
+mod adapter;
+#[cfg(feature = "adapter")]
+pub use adapter::router as adapter_router;
 mod cookie;
 mod handlers;
 mod return_url;
@@ -25,7 +29,7 @@ use axum::{
 use saml_rs::{
     AuthnRequestSigningPolicy, Credentials, EndpointUrl, EntityId, IdpDescriptor,
     InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
-    ServiceProvider, SpValidationPolicy, X509Credential,
+    ServiceProvider, ServiceProviderBuilder, SpValidationPolicy, X509Credential,
 };
 use url::Url;
 
@@ -156,42 +160,47 @@ pub struct Stores {
     sessions: Store<Session>,
 }
 
+fn sp_builder(
+    base: &Url,
+    credential: X509Credential,
+) -> Result<(ServiceProviderBuilder, EndpointUrl), SamlError> {
+    let url = |path: &str| -> Result<String, SamlError> {
+        base.join(path)
+            .map(String::from)
+            .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
+    };
+    let mut validation = SpValidationPolicy::default();
+    validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+    let acs = EndpointUrl::try_new(url(paths::ACS)?)?;
+    let builder = ServiceProvider::builder(url(paths::METADATA)?)
+        .slo_redirect(url(paths::SLO)?)
+        .credentials(Credentials::default().with_signing_credential(credential))
+        .validation(validation);
+    Ok((builder, acs))
+}
+
+fn idp_descriptor(entity_id: String, xml: &str) -> Result<IdpDescriptor, SamlError> {
+    IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(entity_id)?,
+        xml,
+        MetadataTrustPolicy::Unverified,
+    )
+}
+
 impl AppState {
     fn new(
         config: Config,
         clock: Clock,
         replay_cache: Arc<Mutex<InMemoryReplayCache>>,
         stores: Arc<Stores>,
-        build: impl FnOnce(
-            saml_rs::ServiceProviderBuilder,
-            &EndpointUrl,
-        ) -> Result<ServiceProvider, SamlError>,
+        build: impl FnOnce(ServiceProviderBuilder, &EndpointUrl) -> Result<ServiceProvider, SamlError>,
     ) -> Result<Self, SamlError> {
-        let url = |path: &str| -> Result<String, SamlError> {
-            config
-                .public_base_url
-                .join(path)
-                .map(String::from)
-                .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
-        };
-        let mut validation = SpValidationPolicy::default();
-        validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-        let acs = EndpointUrl::try_new(url(paths::ACS)?)?;
-        let builder = ServiceProvider::builder(url(paths::METADATA)?)
-            .slo_redirect(url(paths::SLO)?)
-            .credentials(
-                Credentials::default().with_signing_credential(config.sp_signing_credential),
-            )
-            .validation(validation);
+        let (builder, acs) = sp_builder(&config.public_base_url, config.sp_signing_credential)?;
         let sp = build(builder, &acs)?.with_clock({
             let clock = Arc::clone(&clock);
             move || clock()
         });
-        let idp = IdpDescriptor::from_metadata_xml(
-            EntityId::try_new(config.idp_entity_id)?,
-            &config.idp_metadata_xml,
-            MetadataTrustPolicy::Unverified,
-        )?;
+        let idp = idp_descriptor(config.idp_entity_id, &config.idp_metadata_xml)?;
         Ok(Self {
             sp,
             acs,

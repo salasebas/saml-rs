@@ -1,9 +1,9 @@
 # Axum service provider example
 
 `axum-sp` is a service provider that signs a user in to a protected page
-through a local Keycloak, then logs the user out. Each handler selects the
-configured IdP with `sp.identity_provider(&idp)` for `login`, `finish_login`,
-`logout_subject`, or `finish_logout`.
+through a local Keycloak, then logs the user out. By default, the handlers
+select the configured IdP with `sp.identity_provider(&idp)` for `login`,
+`finish_login`, `logout_subject`, or `finish_logout`.
 
 The package is not published, and the `saml-rs` crate does not include it.
 
@@ -32,6 +32,33 @@ on both the response and assertion, checks the pending minimum level and
 applies the [SPID fixture rules](../../interop/spid/README.md#strict-acs-with-a-public-login)
 before opening a session. For example, a signed response with an unsigned
 assertion previously opened a session and now returns 403 in strict mode.
+
+## Try the adapter with the same application
+
+Leave `SPID_LEVEL` unset because the SPID router takes precedence.
+Enable `adapter` to use the [unpublished Axum crate](../../crates/saml-rs-axum/README.md).
+The [alternative router](src/adapter.rs) keeps the application's URLs, keys,
+explicit request signing policy, session store and account page. It calls
+`Saml::from_config` and registers each handler at the existing path.
+
+```sh
+cargo test -p axum-sp --features adapter
+cargo run -p axum-sp --features adapter
+```
+
+The adapter manages a browser cookie per attempt for both login and logout.
+The application revokes matching sessions on a signed IdP logout and saves
+active logout records. It checks them again under the same lock before
+issuing a session. The [flow test](tests/flow.rs) covers two sessions for one
+account, another account and a login response that arrives after logout.
+
+To run any of the four browser checks with this router, set
+`SAML_RS_AXUM_ADAPTER=1`. For example, run the following with ports 3000 and
+8080 free.
+
+```sh
+SAML_RS_AXUM_ADAPTER=1 examples/axum-sp/check-keycloak
+```
 
 ## Mount SAML routes in an existing app
 
@@ -77,9 +104,12 @@ by HTTP-POST. In each case Alice reaches the protected page, signs out and
 sees the Keycloak password prompt again in the same browser session.
 The command streams both service logs and stops the services on exit.
 
-The **Axum SP with Keycloak** workflow runs this command on pull requests
-that change this example, `examples/e2e/`, or the workflow. You can also run
-it from Actions.
+The **Axum SP with Keycloak** workflow checks both routers, Redis storage,
+and a cross-site session continuation in Chromium. It also verifies an
+[IdP login with Nextcloud](../axum-idp/README.md#run-the-same-check-with-the-axum-adapter).
+It runs on pull requests that change this example, `examples/e2e/`, the
+adapter, the Nextcloud or Redis check, `Cargo.lock`, or the workflow.
+You can also run it from Actions.
 
 ## Sign in through Keycloak
 
@@ -122,7 +152,7 @@ cookie that `http://localhost` sets. If your browser drops it, sign-in fails
 with `Bad request.` at `/saml/acs`. Serve the service provider over HTTPS
 instead.
 
-## Read the log
+## Read the standalone router's log
 
 Each SAML step logs the operation and outcome. The request ID appears once
 the handler has a request. If RelayState extraction fails, the handler logs
@@ -173,7 +203,7 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
   > examples/axum-sp/keycloak/idp-metadata.xml
 ```
 
-## Where each check lives
+## Where the standalone router checks each request
 
 | Check | Owner |
 | --- | --- |
@@ -199,9 +229,10 @@ and replay cache to `router_with_stores`. For multiple processes, use one SP
 configuration, synchronize clocks and share state.
 
 - Consume each live pending request atomically, even if validation fails.
-  The logout handler uses `ReplayPolicy::NoCache` because it consumes the
-  pending request once.
-  Protect snapshots and return URLs against tampering. Look up logins by
-  RelayState and cookie secret, and logouts by RelayState alone.
+  The standalone logout handler uses `ReplayPolicy::NoCache` because it
+  consumes the pending request once.
+  Protect snapshots and return URLs against tampering. The standalone router
+  looks up logins by RelayState and cookie secret, and logouts by RelayState
+  alone. The adapter uses both values for each flow.
 - Check and insert replay keys atomically. Keep each until its deadline.
 - Enforce session expiry and logout on every replica.

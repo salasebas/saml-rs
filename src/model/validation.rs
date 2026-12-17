@@ -194,8 +194,8 @@ pub trait ReplayCache {
     ///
     /// # Errors
     ///
-    /// For an elapsed deadline, return [`SamlError::TimeWindowInvalid`] with
-    /// [`TimeWindowField::ReplayExpiration`]. Otherwise, return
+    /// For an elapsed deadline, return [`SamlError::replay_expired()`], which
+    /// reports [`TimeWindowField::ReplayExpiration`]. Otherwise, return
     /// [`SamlError::ReplayDetected`] for a live duplicate.
     /// The default returns [`SamlError::Unsupported`].
     fn check_and_store_live(

@@ -13,14 +13,16 @@ use axum::{
 use saml_rs::{
     AttributeNameFormat, AuthnRequest, HttpHeader, Inbound, Login, OutboundDelivery,
     PendingAuthnRequest, PostForm, RelayState, ReplayPolicy, SamlError, SamlValidationContext,
-    Started,
+    SsoSession, Started,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
 
 use crate::{
-    cookie, paths, return_url::same_origin_return_url, store::StoreUnavailable, AppState, Session,
-    PENDING_LIFETIME,
+    cookie, paths,
+    return_url::same_origin_return_url,
+    store::{Store, StoreUnavailable},
+    AppState, Session, PENDING_LIFETIME,
 };
 
 type App = State<Arc<AppState>>;
@@ -145,6 +147,33 @@ pub(crate) async fn acs(
             .check(&sso, now)
             .map_err(|error| refused(OPERATION, request_id, error))?;
     }
+    let mut response = issue_session(
+        &app.stores.sessions,
+        &sso,
+        now,
+        app.max_session_lifetime,
+        redirect(OPERATION, return_url.as_str())?,
+    )?;
+    append_cookie(OPERATION, &mut response, cookie.clear())?;
+    info!(
+        operation = OPERATION,
+        request_id,
+        outcome = "signed_in",
+        issuer = sso.issuer().as_str(),
+        assertion_id = sso.assertion_id().as_str()
+    );
+    Ok(response)
+}
+
+pub(crate) fn issue_session(
+    sessions: &Store<Session>,
+    sso: &SsoSession,
+    now: SystemTime,
+    max_lifetime: Duration,
+    mut response: Response,
+) -> Result<Response, Failure> {
+    const OPERATION: &str = "finish_sso";
+    let request_id = sso.in_response_to().ok_or(Failure::Refused)?.as_str();
     let Some(logout_subject) = sso.logout_subject() else {
         return Err(refused(
             OPERATION,
@@ -152,7 +181,7 @@ pub(crate) async fn acs(
             "the assertion has no NameID, which this application shows and logs out",
         ));
     };
-    let deadline = session_deadline(now, app.max_session_lifetime, sso.session_not_on_or_after())
+    let deadline = session_deadline(now, max_lifetime, sso.session_not_on_or_after())
         .map_err(|error| refused(OPERATION, request_id, error))?;
 
     let session_lifetime = deadline
@@ -173,29 +202,26 @@ pub(crate) async fn acs(
         mail,
     };
     let session_id = random_token(OPERATION)?;
-    let mut response = redirect(OPERATION, return_url.as_str())?;
     append_cookie(
         OPERATION,
         &mut response,
         cookie::SESSION.set(&session_id, session_lifetime),
     )?;
-    append_cookie(OPERATION, &mut response, cookie.clear())?;
-    app.stores
-        .sessions
-        .insert(session_id, session, deadline, now)?;
-    info!(
-        operation = OPERATION,
-        request_id,
-        outcome = "signed_in",
-        issuer = sso.issuer().as_str(),
-        assertion_id = sso.assertion_id().as_str()
-    );
+    sessions.insert(session_id, session, deadline, now)?;
     Ok(response)
 }
 
 pub(crate) async fn home(State(app): App, headers: HeaderMap) -> Result<Response, Failure> {
-    let session = match cookie::SESSION.read(&headers) {
-        Some(session_id) => app.stores.sessions.get_live(session_id, app.now())?,
+    account(&app.stores.sessions, app.now(), &headers)
+}
+
+pub(crate) fn account(
+    sessions: &Store<Session>,
+    now: SystemTime,
+    headers: &HeaderMap,
+) -> Result<Response, Failure> {
+    let session = match cookie::SESSION.read(headers) {
+        Some(session_id) => sessions.get_live(session_id, now)?,
         None => None,
     };
     let Some(Session {
@@ -297,11 +323,15 @@ pub(crate) async fn slo(State(app): App, RawQuery(query): RawQuery) -> Result<Re
         .inbound(input)
         .map_err(|error| refused(OPERATION, request_id, error))?;
     info!(operation = OPERATION, request_id, outcome = "signed_out");
-    Ok(Html(
+    Ok(signed_out())
+}
+
+pub(crate) fn signed_out() -> Response {
+    Html(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Signed out</title>\n\
          <p>Signed out.</p>\n<p><a href=\"/\">Sign in again</a></p>\n",
     )
-    .into_response())
+    .into_response()
 }
 
 /// A refused request. The handler that refuses it logs why.
@@ -409,7 +439,7 @@ fn session_deadline(
     Ok(session_not_on_or_after.map_or(lifetime_end, |idp_end| lifetime_end.min(idp_end)))
 }
 
-fn query_value(query: &str, name: &str) -> Option<String> {
+pub(crate) fn query_value(query: &str, name: &str) -> Option<String> {
     form_urlencoded::parse(query.as_bytes())
         .find_map(|(key, value)| (key == name).then(|| value.into_owned()))
 }

@@ -106,6 +106,7 @@ fn principal() -> NameId {
 fn sso_completes_when_both_providers_and_every_context_read_one_pinned_clock(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;
+    assert_eq!(sp.now(), pinned());
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
     let received = idp.receive_sso(

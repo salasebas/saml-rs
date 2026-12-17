@@ -1,11 +1,12 @@
 import { defineConfig } from "@playwright/test";
+import { axumSpCommand } from "./axum-sp.js";
 
 export default defineConfig({
   testMatch: "keycloak.spec.ts",
   use: { baseURL: "http://localhost:3000" },
   webServer: [
     {
-      command: "cargo run --locked -p axum-sp",
+      command: axumSpCommand,
       url: "http://127.0.0.1:3000/saml/metadata",
       stdout: "pipe",
     },

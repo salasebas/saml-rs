@@ -71,7 +71,7 @@ The IdP echoes `RelayState` unchanged. Set `LoginResponse::relay_state` only if 
 To allow no skew, call `app.receive_login(max_age).clock_skew(ClockSkew::strict())`.
 The replay deadline includes the configured tolerance for late requests.
 
-Use `InMemoryReplayCache` for one process. For a shared store, implement `ReplayCache::check_and_store_live`. In one transaction, reject expired deadlines and duplicates, then store the authenticated request ID until the deadline. The default implementation returns `SamlError::Unsupported`.
+Use `InMemoryReplayCache` for one process. For a shared store, implement `ReplayCache::check_and_store_live`. In one transaction, reject expired deadlines and duplicates, then store the authenticated request ID until the deadline. Return `SamlError::replay_expired()` if the store's clock has reached the deadline. The default implementation returns `SamlError::Unsupported`.
 
 ### Report a failed login
 
