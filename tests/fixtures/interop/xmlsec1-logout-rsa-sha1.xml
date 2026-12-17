@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_logout" Version="2.0" IssueInstant="2025-01-01T00:00:00Z" Destination="https://sp/slo">
+  <saml:Issuer>https://idp.example.com/metadata</saml:Issuer>
+  <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+    <ds:SignedInfo>
+      <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+      <ds:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>
+      <ds:Reference URI="#_logout">
+        <ds:Transforms>
+          <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+          <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+        </ds:Transforms>
+        <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+        <ds:DigestValue>gvVGVIgMa2QQqIlgsHXxaOgD1vMzlhcJh9di22Wak98=</ds:DigestValue>
+      </ds:Reference>
+    </ds:SignedInfo>
+    <ds:SignatureValue>R6eHlCaVQ47kl1JHhUHLZuO7mM6UXz2ULaNMi2pu9Se/kwhQM+ETvnBImV8I9Yxd
+L1WfxNH//wuppD5+giC4PzfS19ptJBcdiVtkIozeR+nmSnTn7gCb4gjsOTomKS/H
+KX92ZaBuVsJxbaCAevGLIGY5QfqCfA+8bLgfq/oN9+WuDacZywaGWraEclzXU4gv
+MqZghWBtgNeYL0vWOguBi6QzVyOkIF6TNIP7glqD5ePORIkCz2leLin04vbcEq9r
+Lr8u3OYj63fHu7FaakL6RBByxIQXX49D3wsLmIXMNNSCCQi+Tt3NRVW/pxJYeo4S
+QOd6ScqJ2gw2WENolWVR+pY=</ds:SignatureValue>
+  </ds:Signature>
+  <saml:NameID>user@example.com</saml:NameID>
+</samlp:LogoutRequest>
