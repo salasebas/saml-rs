@@ -35,6 +35,7 @@ pub use scope::MetadataScope;
 pub use sp::SpMetadata;
 pub(crate) use sp::{AcsMetadataEndpoint, DefaultMarking};
 pub(crate) use validity::{MetadataValidity, RootValidUntil};
+pub(crate) use write::sign_generated_metadata;
 
 use key_certificates::KeyCertificates;
 use role::SigningFlags;

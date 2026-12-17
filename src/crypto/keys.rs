@@ -58,7 +58,7 @@ pub(crate) fn check_credentials(
     Ok(())
 }
 
-fn check_credential(credential: &X509Credential, name: &str) -> Result<Key, SamlError> {
+pub(super) fn check_credential(credential: &X509Credential, name: &str) -> Result<Key, SamlError> {
     super::provider::ensure_crypto_provider_initialized()?;
     let key = load_pem_auto(
         credential.key().as_str().as_bytes(),

@@ -61,3 +61,31 @@ fn element<'a>(name: &'a str, attrs: &[(&'a str, &'a str)]) -> BytesStart<'a> {
     }
     elem
 }
+
+pub(crate) fn sign_generated_metadata(
+    xml: &str,
+    publisher: &crate::X509Credential,
+) -> Result<String, crate::SamlError> {
+    #[cfg(crypto)]
+    {
+        let mut reader = quick_xml::Reader::from_str(xml);
+        let Event::Start(mut root) = reader.read_event().map_err(crate::error::xml_err)? else {
+            return Err(crate::SamlError::xml("expected generated EntityDescriptor"));
+        };
+        root.push_attribute(("ID", crate::entity::generate_id().as_str()));
+        let mut writer = MetadataWriter::new();
+        writer.write(Event::Start(root));
+        writer
+            .inner
+            .get_mut()
+            .extend_from_slice(reader.into_inner());
+        crate::crypto::sign::sign_metadata(&writer.finish(), publisher)
+    }
+    #[cfg(not(crypto))]
+    {
+        let _ = (xml, publisher);
+        Err(crate::SamlError::Unsupported(
+            "metadata signing requires a crypto provider feature".into(),
+        ))
+    }
+}
