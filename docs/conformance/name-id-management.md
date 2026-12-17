@@ -62,8 +62,8 @@ A status covers the role's part in the feature: sending, receiving, or both.
 | `ManageNameIDService` endpoints of the peer's metadata, `ResponseLocation` included | Profiles §4.5.3.1, §4.5.3.2, §4.5.5, Metadata §2.4.2, E41 | Supported | Supported |
 
 [Metadata documents](metadata-and-replay.md#metadata-documents) has the
-support for publishing `ManageNameIDService`, which the generators write
-without `ResponseLocation`.
+publication rules for `ManageNameIDService` and its optional
+HTTP-Redirect response URL.
 
 ### Requests
 
@@ -123,7 +123,7 @@ limit.
 
 ### Identity provider and service provider: `ManageNameIDService` endpoints
 
-Code: `src/config/descriptors.rs`, `src/config/builders.rs`, `src/metadata/generate.rs`, `src/metadata/mod.rs`, `src/api/peer.rs`
+Code: `src/config/descriptors/endpoints.rs`, `src/config/builders/management.rs`, `src/metadata/generate.rs`, `src/metadata/mod.rs`, `src/api/peer.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

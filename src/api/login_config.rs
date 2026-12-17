@@ -132,7 +132,7 @@ pub struct ServiceProviderBuilder {
     discovery_service: Option<DiscoveryService>,
     request_initiator: Option<EndpointUrl>,
     attribute_consuming_services: Vec<AttributeConsumingService>,
-    manage_name_id_services: Vec<EndpointUrl>,
+    manage_name_id_services: Vec<ManageNameIdService>,
 }
 
 impl ServiceProvider {
@@ -194,7 +194,22 @@ impl ServiceProviderBuilder {
 
     /// Append an HTTP-Redirect endpoint for name identifier management.
     pub fn manage_name_id_redirect_service(mut self, location: EndpointUrl) -> Self {
-        self.manage_name_id_services.push(location);
+        self.manage_name_id_services
+            .push(ManageNameIdService::redirect(location));
+        self
+    }
+
+    /// Append an HTTP-Redirect name identifier management service with separate URLs.
+    pub fn manage_name_id_redirect_service_with_response_location(
+        mut self,
+        location: EndpointUrl,
+        response_location: EndpointUrl,
+    ) -> Self {
+        self.manage_name_id_services
+            .push(ManageNameIdService::redirect_with_response_location(
+                location,
+                response_location,
+            ));
         self
     }
 
@@ -227,8 +242,8 @@ impl ServiceProviderBuilder {
         for service in self.attribute_consuming_services {
             config = config.attribute_consuming_service(service);
         }
-        for location in self.manage_name_id_services {
-            config = config.manage_name_id_redirect_service(location);
+        for service in self.manage_name_id_services {
+            config = config.manage_name_id_service(service);
         }
         Self::apply_options(self.options, config)
     }

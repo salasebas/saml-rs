@@ -18,6 +18,28 @@ Publish each provider's HTTPS endpoint in metadata.
 - On the SP, use `SpConfigBuilder::manage_name_id_redirect_service`.
 - On the IdP, pass `ManageNameIdService::redirect` to `IdpConfigBuilder::manage_name_id_service`.
 
+By default, each provider receives requests and responses at the same URL.
+To receive responses on a separate route, replace the single-URL registration
+with the corresponding call below. Calling both methods adds two endpoints.
+
+```rust
+# use saml_rs::{EndpointUrl, IdpConfigBuilder, ManageNameIdService, SamlError, SpConfigBuilder};
+# fn routes(sp: SpConfigBuilder, idp: IdpConfigBuilder) -> Result<(SpConfigBuilder, IdpConfigBuilder), SamlError> {
+let sp = sp.manage_name_id_redirect_service_with_response_location(
+    EndpointUrl::try_new("https://sp.example.com/manage")?,
+    EndpointUrl::try_new("https://sp.example.com/reply")?,
+);
+let idp = idp.manage_name_id_service(ManageNameIdService::redirect_with_response_location(
+    EndpointUrl::try_new("https://idp.example.com/manage")?,
+    EndpointUrl::try_new("https://idp.example.com/reply")?,
+));
+# Ok((sp, idp)) }
+```
+
+Publish the updated metadata. Route requests at `Location` to
+`receive_name_id_management` and responses at `ResponseLocation` to
+`finish_name_id_management`. SOAP replies use the original exchange.
+
 For each redirect request, save `snapshot` and the proposed change in the
 server-side session. Then redirect the browser to `location`.
 

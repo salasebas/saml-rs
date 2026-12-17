@@ -2,6 +2,8 @@
 //! Errata 05 E8, E12, E14, and E55.
 #![cfg(crypto)]
 
+mod response_location;
+
 use super::common;
 
 use super::replay_cache;

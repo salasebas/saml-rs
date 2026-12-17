@@ -1,3 +1,4 @@
+mod management;
 #[cfg(crypto)]
 mod signing;
 mod ui;
@@ -16,7 +17,7 @@ use crate::xml::write::validate_tag_prefixes;
 use super::algorithms::{NameIdFormat, TransformAlgorithm};
 use super::credentials::Credentials;
 use super::descriptors::{
-    ArtifactResolutionService, EntityId, IdpMetadataConfig, ManageNameIdService, SpMetadataConfig,
+    ArtifactResolutionService, EntityId, IdpMetadataConfig, SpMetadataConfig,
 };
 #[cfg(not(crypto))]
 use super::policies::{
@@ -209,18 +210,6 @@ impl SpConfigBuilder {
     /// Publish a SOAP endpoint for resolving request artifacts.
     pub fn artifact_resolution_service(mut self, service: ArtifactResolutionService) -> Self {
         self.metadata.artifact_resolution_services.push(service);
-        self
-    }
-
-    /// Append an HTTP-Redirect `ManageNameIDService` endpoint at `location`.
-    ///
-    /// This turns on name identifier management over HTTP-Redirect for this
-    /// service provider. saml-rs does not implement SOAP name identifier
-    /// management for a service provider.
-    pub fn manage_name_id_redirect_service(mut self, location: EndpointUrl) -> Self {
-        self.metadata
-            .manage_name_id_services
-            .push(ManageNameIdService::redirect(location));
         self
     }
 
@@ -599,19 +588,6 @@ impl IdpConfigBuilder {
     /// Append a SOAP `ArtifactResolutionService` endpoint.
     pub fn artifact_resolution_service(mut self, service: ArtifactResolutionService) -> Self {
         self.metadata.artifact_resolution_services.push(service);
-        self
-    }
-
-    /// Append a SOAP or HTTP-Redirect `ManageNameIDService` endpoint.
-    ///
-    /// This turns on name identifier management over that binding.
-    /// [`IdentityProvider::start_name_id_management`](crate::IdentityProvider::start_name_id_management)
-    /// and
-    /// [`IdentityProvider::receive_name_id_management`](crate::IdentityProvider::receive_name_id_management)
-    /// fail without a SOAP endpoint, and the `_redirect` operations without an
-    /// HTTP-Redirect one.
-    pub fn manage_name_id_service(mut self, service: ManageNameIdService) -> Self {
-        self.metadata.manage_name_id_services.push(service);
         self
     }
 
