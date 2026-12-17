@@ -84,7 +84,8 @@ impl Attribute {
     ///
     /// The values are kept in order. An attribute without values writes no
     /// `AttributeValue`. The identity provider writes [`AttributeValue::Text`]
-    /// and [`AttributeValue::NameId`] values, and the metadata generators
+    /// and [`AttributeValue::NameId`] values. To write [`AttributeValue::Null`],
+    /// call [`crate::SsoAssertion::allow_null_attribute_values`]. The metadata generators
     /// write only [`AttributeValue::Text`] values.
     pub fn new(name: impl Into<String>, values: impl IntoIterator<Item = AttributeValue>) -> Self {
         Self {
@@ -178,7 +179,10 @@ impl Attribute {
             )
     }
 
-    pub(crate) fn check_writable(&self) -> Result<(), SamlError> {
+    pub(crate) fn check_writable(
+        &self,
+        allow_null_attribute_values: bool,
+    ) -> Result<(), SamlError> {
         if is_blank(&self.name) {
             return Err(SamlError::Invalid(
                 "attribute Name must contain a non-whitespace character".into(),
@@ -204,9 +208,10 @@ impl Attribute {
                     validate_name_id_format(format)?;
                     validate_issued_name_id(format, name_id.value(), name_id.into())?;
                 }
+                AttributeValue::Null if allow_null_attribute_values => {}
                 AttributeValue::Null | AttributeValue::Structured(_) => {
                     return Err(SamlError::Invalid(format!(
-                        "attribute `{}` has a value that is not text or a NameID, and only those values are written",
+                        "attribute `{}` has a value that is not text or a NameID and cannot be written",
                         self.name
                     )));
                 }

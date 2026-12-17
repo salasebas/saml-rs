@@ -357,6 +357,12 @@ A `Basic` name that is not an XML name is rejected.
 
 The response carries only the attributes that you pass. Choose them for each service provider before you call `SsoAssertion::attributes`. Pass no attributes to a service provider that your release rules do not name.
 
+If the service provider distinguishes a null value from empty text, call
+`SsoAssertion::allow_null_attribute_values()` on that assertion. The IdP
+then writes `AttributeValue::Null` as an empty element with `xsi:nil="true"`.
+By default, a null value stops issuance. An empty string still produces one
+empty element, and `Attribute::new("role", [])` produces no value elements.
+
 An SP can request attributes by sending an `AttributeConsumingServiceIndex`. To read the request, pass the SP descriptor you used at receipt and the binding you plan to use for the response. The lookup uses the role that publishes the response endpoint.
 
 ```rust

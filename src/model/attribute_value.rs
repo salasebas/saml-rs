@@ -15,7 +15,8 @@ const XML_SCHEMA_INSTANCE_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-in
 
 /// A SAML attribute value: the content of one `AttributeValue`.
 ///
-/// An identity provider writes [`Self::Text`] and [`Self::NameId`] values. A
+/// An identity provider writes [`Self::Text`] and [`Self::NameId`] values.
+/// [`crate::SsoAssertion::allow_null_attribute_values`] also enables [`Self::Null`]. A
 /// service provider, and a reader of metadata entity attributes, reads each
 /// received `AttributeValue` as exactly one variant. A null value never reads as the
 /// empty string, and element content never reads as text.
