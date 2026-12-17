@@ -110,13 +110,36 @@ in [Artifact resolution](artifact-resolution.md).
 
 ## Partial support
 
+### Metadata Query Protocol
+
+`MdqResolver` implements the single-entity lookup in the
+[MDQ draft §3.2.1](https://datatracker.ietf.org/doc/html/draft-young-md-query-26#section-3.2.1)
+and the [SAML profile draft](https://datatracker.ietf.org/doc/html/draft-young-md-query-saml-25).
+It encodes the original entity ID as one path segment under `entities/`.
+The application sends the GET with `Accept: application/samlmetadata+xml`,
+checks the HTTP response and limits redirects, response size and lookup volume.
+
+Each resolver binds one federation base URL, entity ID and set of signing
+certificates. Import requires a single matching `EntityDescriptor`, a pinned
+root signature and a root `validUntil` within the caller's maximum lifetime
+(saml2int SDP-MD03). These are local trust requirements. For example,
+[UK federation](https://www.ukfederation.org.uk/content/Documents/MDQ)
+publishes a separate MDQ signing key.
+
+The resolver keeps one verified descriptor per role until its
+[`refresh_at` deadline](#metadata-validity) (Metadata §4.3.1, E94).
+A failed fetch or import never extends that deadline. The application
+owns eviction, retries and any caching of HTTP errors. Transformed
+identifiers and aggregate responses are outside this subset.
+
 ### Cache duration
 
 - **Supported:** IdP and SP descriptors calculate a [refresh deadline](#metadata-validity)
   from the original retrieval time. Calendar years and months use UTC.
 - **Not supported:** fractions finer than one nanosecond, calendar calculations
   outside the supported date range, or deadlines the platform cannot represent
-  exactly. In these cases `refresh_at` returns an error. Import still succeeds
+  exactly. In these cases `refresh_at` returns an error. `MdqResolver` rejects
+  the response because it cannot schedule a refresh. Direct descriptor import succeeds
   if the document passes the other checks.
 
 ### Encryption methods

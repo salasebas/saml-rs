@@ -917,3 +917,28 @@ fn require_signature_does_not_verify_with_a_1024_bit_rsa_key(
         other => Err(format!("expected signature verification failure, got {other:?}").into()),
     }
 }
+
+#[test]
+fn mdq_refuses_a_signed_group_even_with_one_matching_member(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = entities_document(Some("_group1"), "").replacen(
+        "<EntitiesDescriptor ",
+        r#"<EntitiesDescriptor validUntil="2030-01-01T00:00:00Z" "#,
+        1,
+    );
+    let signed = sign_root_metadata(&xml)?;
+    let pins = [CertificatePem::new(CERT)];
+    let mut query = saml_rs::MdqResolver::new(
+        "https://fed.example",
+        EntityId::try_new("https://idp.example.com/metadata")?,
+        &pins,
+        Duration::from_secs(600),
+    )?;
+    let now = UNIX_EPOCH + Duration::from_secs(1_893_456_000 - 60);
+    import_idp(&signed, trust(&pins))?.require_root_valid_until(now, Duration::from_secs(600))?;
+    assert!(matches!(
+        query.import_idp(&signed, now),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

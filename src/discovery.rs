@@ -269,25 +269,7 @@ fn encode_cookie_value(entity_ids: &[String]) -> String {
         }
         raw.push_str(&STANDARD.encode(entity_id.as_bytes()));
     }
-    encode_percent(&raw)
-}
-
-fn encode_percent(raw: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut encoded = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if matches!(
-            byte,
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~'
-        ) {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push('%');
-            encoded.push(char::from(HEX[(byte >> 4) as usize]));
-            encoded.push(char::from(HEX[(byte & 0x0f) as usize]));
-        }
-    }
-    encoded
+    crate::binding::encode_percent(&raw)
 }
 
 #[derive(Clone, Copy)]

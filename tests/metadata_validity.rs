@@ -775,3 +775,95 @@ fn a_deadline_must_be_exact_on_the_callers_platform() -> Result<(), Box<dyn std:
     }
     Ok(())
 }
+
+#[test]
+fn mdq_binds_the_request_to_one_path_segment() -> Result<(), SamlError> {
+    let query = |id: &str| {
+        saml_rs::MdqResolver::new(
+            "https://fed.example/mdq/",
+            EntityId::try_new(id)?,
+            &[],
+            Duration::from_secs(600),
+        )
+    };
+    assert_eq!(
+        query("https://sp.example/a%2F+b c?q#é")?.request_url(),
+        "https://fed.example/mdq/entities/https%3A%2F%2Fsp.example%2Fa%252F%2Bb%20c%3Fq%23%C3%A9"
+    );
+    for id in [".", ".."] {
+        assert!(matches!(query(id), Err(SamlError::Invalid(_))));
+    }
+    Ok(())
+}
+
+#[test]
+fn mdq_reuses_only_verified_fresh_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{CertificatePem, MdqResolver, PrivateKeyPem, X509Credential};
+    let pins = [CertificatePem::new(include_str!(
+        "fixtures/key/idp/cert.cer"
+    ))];
+    let publisher = X509Credential::new(
+        pins[0].clone(),
+        PrivateKeyPem::new(include_str!(
+            "fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+        )),
+    );
+    let now = whole_seconds_from_now(0)?;
+    let expires = now + Duration::from_secs(600);
+    let resolver = |id| {
+        MdqResolver::new(
+            "https://fed.example",
+            EntityId::try_new(id)?,
+            &pins,
+            Duration::from_secs(600),
+        )
+    };
+    let mut query = resolver(IDP_ENTITY_ID)?;
+    let peer = idp(Some(MetadataLifetime::ValidUntilAndCacheDuration {
+        valid_until: expires,
+        cache_duration: Duration::from_secs(60),
+    }))?;
+    let xml = peer.signed_metadata_xml(&publisher)?;
+    assert!(matches!(
+        resolver("https://other.example")?.import_idp(&xml, now),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        query.import_idp(peer.metadata_xml(), now),
+        Err(SamlError::SignatureMissing)
+    ));
+    assert!(query.cached_idp(now).is_none());
+    query.import_idp(&xml, now)?;
+    let later = now + Duration::from_secs(59);
+    assert!(matches!(
+        query.import_idp(
+            &xml.replace("idp.example.com/sso", "other.example.com/sso"),
+            later
+        ),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    assert!(query.cached_idp(later).is_some());
+    assert!(query.cached_sp(later).is_none());
+    assert!(query.cached_idp(now + Duration::from_secs(60)).is_none());
+    assert!(is_valid_until_error(&query.import_idp(&xml, expires)));
+    let immediate = idp(Some(MetadataLifetime::ValidUntilAndCacheDuration {
+        valid_until: expires,
+        cache_duration: Duration::ZERO,
+    }))?
+    .signed_metadata_xml(&publisher)?;
+    query.import_idp(&immediate, now)?;
+    assert!(query.cached_idp(now).is_none());
+    let mut service = resolver(SP_ENTITY_ID)?;
+    let xml = sp(Some(MetadataLifetime::ValidUntil(expires)))?.signed_metadata_xml(&publisher)?;
+    service.import_sp(&xml, now)?;
+    assert!(service.cached_sp(later).is_some());
+    assert!(service.cached_sp(expires).is_none());
+    assert!(matches!(
+        service.import_sp(&xml, now - Duration::from_secs(1)),
+        Err(SamlError::MetadataRootValidUntilRefused {
+            reason: saml_rs::RootValidUntilReason::BeyondMaxValidity,
+            ..
+        })
+    ));
+    Ok(())
+}
