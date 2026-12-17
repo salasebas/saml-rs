@@ -76,7 +76,7 @@ descriptor imports and `MetadataAggregate`.
 | `errorURL` on an IdP role | Metadata §2.4.1 | Supported | Supported |
 | `errorURL` on an SP role | Metadata §2.4.1 | Supported | Not supported |
 | `ResponseLocation` on a browser `SingleLogoutService` | Metadata §2.2.2, E41 | Supported | Supported |
-| `ResponseLocation` on a `ManageNameIDService` | Metadata §2.2.2, E41 | Not supported | Supported |
+| `ResponseLocation` on an HTTP-Redirect `ManageNameIDService` | Metadata §2.2.2, E41 | Supported | Supported |
 | `index` on an `AssertionConsumerService` and an `ArtifactResolutionService`, and `isDefault="true"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Supported | Supported |
 | `isDefault="false"` on an `AssertionConsumerService` | Metadata §2.2.3, E37 | Not supported | Supported |
 | `KeyDescriptor` with an X.509 certificate and a `use` of `signing` or `encryption` | Metadata §2.4.1.1, E62, E68 | Supported | Supported |
@@ -260,6 +260,7 @@ Code: `src/metadata/ui.rs`, `src/metadata/generate.rs`, `src/metadata/descriptio
 | Include `urn:oasis:names:tc:SAML:2.0:protocol` in `protocolSupportEnumeration` on both `IDPSSODescriptor` and `SPSSODescriptor` | Mandatory | Metadata §2.4.1 | Always |
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
+| Publish a separate absolute `ResponseLocation` on an HTTP-Redirect `ManageNameIDService`. The logout field has no effect here | Optional | Metadata §2.2.2, E41 | `ManageNameIdService::redirect_with_response_location`, `SpConfigBuilder::manage_name_id_redirect_service_with_response_location`, `Endpoint::manage_name_id_response_location` |
 | Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `Organization`, `ContactPerson`, `ArtifactResolutionService`, `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
 | Advertise attributes the IdP can include in SSO assertions after its SSO endpoints. These declarations leave the attributes issued to users unchanged | Optional | Metadata §2.4.3 | `IdpMetadataInput::advertised_attributes`, `IdpConfigBuilder::advertised_attributes` |
 | Publish `AttributeConsumingService` entries after the assertion consumer endpoints, in input order. The request index can also refer to a service registered elsewhere | Optional | Metadata §2.4.4, Core §3.4.1 | `SpMetadataInput::attribute_consuming_services`, `SpConfigBuilder::attribute_consuming_service` |

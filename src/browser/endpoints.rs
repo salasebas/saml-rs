@@ -88,6 +88,7 @@ impl SsoEndpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
             response_location: None,
+            manage_name_id_response_location: None,
             index: None,
             is_default: false,
         }
@@ -197,6 +198,7 @@ impl AcsEndpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
             response_location: None,
+            manage_name_id_response_location: None,
             index: self.index,
             is_default: self.is_default,
         }
@@ -327,6 +329,7 @@ impl SloEndpoint {
             binding: Binding::from(self.binding),
             location: self.url.as_str().to_string(),
             response_location: self.response_location().map(|url| url.as_str().to_owned()),
+            manage_name_id_response_location: None,
             index: None,
             is_default: false,
         }

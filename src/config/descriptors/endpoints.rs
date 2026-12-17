@@ -1,7 +1,7 @@
 use super::{IdpDescriptor, SpDescriptor};
 use crate::constants::Binding;
 use crate::metadata::{ArtifactResolutionServiceEndpoint, Metadata, SingleLogoutService};
-use crate::{EndpointUrl, LogoutBinding, SamlError, SsoRequestBinding};
+use crate::{EndpointUrl, LogoutBinding, NameIdManagementBinding, SamlError, SsoRequestBinding};
 
 impl super::IdpMetadataConfig {
     /// SOAP mapping endpoint, if the IdP publishes one.
@@ -112,4 +112,74 @@ pub(super) fn endpoint_url(
             error
         }
     })
+}
+
+/// `ManageNameIDService` published by an identity or service provider.
+///
+/// Publishing one turns on name identifier management for that binding.
+/// Without it, the provider neither sends nor accepts `ManageNameIDRequest`
+/// on that binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManageNameIdService {
+    binding: NameIdManagementBinding,
+    location: EndpointUrl,
+    response_location: Option<EndpointUrl>,
+}
+
+impl ManageNameIdService {
+    /// Publish a SOAP name identifier management endpoint.
+    ///
+    /// Only an identity provider publishes it:
+    /// [`SpConfigBuilder::manage_name_id_redirect_service`](crate::SpConfigBuilder::manage_name_id_redirect_service)
+    /// publishes an HTTP-Redirect endpoint.
+    pub fn soap(location: EndpointUrl) -> Self {
+        Self {
+            binding: NameIdManagementBinding::Soap,
+            location,
+            response_location: None,
+        }
+    }
+
+    /// Publish an HTTP-Redirect name identifier management endpoint.
+    pub fn redirect(location: EndpointUrl) -> Self {
+        Self {
+            binding: NameIdManagementBinding::Redirect,
+            location,
+            response_location: None,
+        }
+    }
+
+    /// Publish separate HTTP-Redirect request and response URLs.
+    pub fn redirect_with_response_location(
+        location: EndpointUrl,
+        response_location: EndpointUrl,
+    ) -> Self {
+        Self {
+            response_location: Some(response_location),
+            ..Self::redirect(location)
+        }
+    }
+
+    /// Separate HTTP-Redirect response URL, if configured.
+    pub fn response_location(&self) -> Option<&EndpointUrl> {
+        self.response_location.as_ref()
+    }
+
+    /// Endpoint binding.
+    pub fn binding(&self) -> NameIdManagementBinding {
+        self.binding
+    }
+
+    /// Endpoint location.
+    pub fn location(&self) -> &EndpointUrl {
+        &self.location
+    }
+
+    pub(crate) fn to_raw(&self) -> crate::metadata::Endpoint {
+        let mut endpoint =
+            crate::metadata::Endpoint::new(Binding::from(self.binding), self.location.as_str());
+        endpoint.manage_name_id_response_location =
+            self.response_location().map(|url| url.as_str().to_owned());
+        endpoint
+    }
 }

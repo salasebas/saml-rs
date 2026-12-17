@@ -1,10 +1,8 @@
 use std::time::{Duration, SystemTime};
 
 use crate::browser::{
-    AcsEndpoint, LogoutBinding, NameIdManagementBinding, SloEndpoint, SsoEndpoint,
-    SsoRequestBinding, SsoResponseBinding,
+    AcsEndpoint, LogoutBinding, SloEndpoint, SsoEndpoint, SsoRequestBinding, SsoResponseBinding,
 };
-use crate::constants::Binding;
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::idp;
@@ -24,6 +22,7 @@ mod entity_id;
 mod name_id;
 
 pub use aggregate::MetadataAggregate;
+pub use endpoints::ManageNameIdService;
 pub(crate) use entity_id::validate_entity_id_syntax;
 pub use entity_id::EntityId;
 pub use name_id::NameIdFormatSelection;
@@ -49,53 +48,6 @@ impl ArtifactResolutionService {
     /// Endpoint location.
     pub fn location(&self) -> &EndpointUrl {
         &self.location
-    }
-}
-
-/// `ManageNameIDService` published by an identity or service provider.
-///
-/// Publishing one turns on name identifier management for that binding.
-/// Without it, the provider neither sends nor accepts `ManageNameIDRequest`
-/// on that binding.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ManageNameIdService {
-    binding: NameIdManagementBinding,
-    location: EndpointUrl,
-}
-
-impl ManageNameIdService {
-    /// Publish a SOAP name identifier management endpoint.
-    ///
-    /// Only an identity provider publishes it:
-    /// [`SpConfigBuilder::manage_name_id_redirect_service`](crate::SpConfigBuilder::manage_name_id_redirect_service)
-    /// publishes an HTTP-Redirect endpoint.
-    pub fn soap(location: EndpointUrl) -> Self {
-        Self {
-            binding: NameIdManagementBinding::Soap,
-            location,
-        }
-    }
-
-    /// Publish an HTTP-Redirect name identifier management endpoint.
-    pub fn redirect(location: EndpointUrl) -> Self {
-        Self {
-            binding: NameIdManagementBinding::Redirect,
-            location,
-        }
-    }
-
-    /// Endpoint binding.
-    pub fn binding(&self) -> NameIdManagementBinding {
-        self.binding
-    }
-
-    /// Endpoint location.
-    pub fn location(&self) -> &EndpointUrl {
-        &self.location
-    }
-
-    pub(crate) fn to_raw(&self) -> crate::metadata::Endpoint {
-        crate::metadata::Endpoint::new(Binding::from(self.binding), self.location.as_str())
     }
 }
 
