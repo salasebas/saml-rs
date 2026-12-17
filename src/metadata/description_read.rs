@@ -8,12 +8,12 @@ use super::description::{
 };
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct EntityDescription {
+pub(super) struct DescriptionElements {
     organizations: Vec<SamlElement>,
     contacts: Vec<SamlElement>,
 }
 
-impl EntityDescription {
+impl DescriptionElements {
     pub(super) fn read(
         xml: &str,
         entity: Option<&Node>,
@@ -39,6 +39,10 @@ impl EntityDescription {
         if !element.is(namespace::METADATA, "EntityDescriptor") {
             return Self::default();
         }
+        Self::from_descriptor(element)
+    }
+
+    pub(super) fn from_descriptor(element: &SamlElement) -> Self {
         let mut description = Self::default();
         for child in &element.children {
             if child.is(namespace::METADATA, "Organization") {
@@ -50,14 +54,21 @@ impl EntityDescription {
         description
     }
 
-    pub(super) fn organization(&self) -> Result<Option<Organization>, SamlError> {
+    pub(super) fn role_description(&self) -> Result<super::RoleDescription, SamlError> {
+        Ok(super::RoleDescription {
+            organization: self.organization("role")?,
+            contacts: self.contacts()?,
+        })
+    }
+
+    pub(super) fn organization(&self, scope: &str) -> Result<Option<Organization>, SamlError> {
         let element = match self.organizations.as_slice() {
             [] => return Ok(None),
             [element] => element,
             _ => {
-                return Err(SamlError::Invalid(
-                    "multiple entity-level Organizations".into(),
-                ))
+                return Err(SamlError::Invalid(format!(
+                    "multiple {scope}-level Organizations"
+                )))
             }
         };
         Ok(Some(Organization {

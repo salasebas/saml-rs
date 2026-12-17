@@ -176,7 +176,7 @@ pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;
 pub use metadata::{
     ContactPerson, ContactType, EntityAttributes, LocalizedValue, MetadataLifetime, MetadataScope,
-    Organization, SubjectIdRequirement,
+    Organization, RoleDescription, SubjectIdRequirement,
 };
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::description_read::DescriptionElements;
 use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
 use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
@@ -41,6 +42,7 @@ impl ArtifactResolutionServiceEndpoint {
 #[derive(Debug, Clone)]
 pub struct IdpMetadata {
     inner: Metadata,
+    descriptions: Vec<DescriptionElements>,
     error_url: Option<String>,
     artifact_resolution_roles: Vec<Value>,
     advertised_attributes: Vec<SamlElement>,
@@ -74,6 +76,20 @@ impl IdpMetadata {
     /// qualified `regexp` attribute.
     pub fn scopes(&self) -> Result<Vec<super::MetadataScope>, SamlError> {
         super::scope::read_scopes(&self.inner.scope_elements)
+    }
+
+    /// One description per selected SAML 2.0 IdP role in document order.
+    /// A role without its own details has an empty description.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for multiple organizations on one role,
+    /// missing `xml:lang` or a missing or unknown `contactType`.
+    pub fn role_descriptions(&self) -> Result<Vec<super::RoleDescription>, SamlError> {
+        self.descriptions
+            .iter()
+            .map(DescriptionElements::role_description)
+            .collect()
     }
 
     /// Borrow shared metadata fields selected from this SAML 2.0 role.
@@ -157,6 +173,10 @@ impl IdpMetadata {
         );
         Ok(Self {
             inner,
+            descriptions: roles
+                .iter()
+                .map(DescriptionElements::from_descriptor)
+                .collect(),
             error_url: roles
                 .iter()
                 .filter_map(|role| role.attr("errorURL"))

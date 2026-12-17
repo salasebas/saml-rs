@@ -7,7 +7,7 @@ use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::{dom, XmlLimits};
 
-use super::description_read::EntityDescription;
+use super::description_read::DescriptionElements;
 use super::role::{self, SelectedDescriptors, SsoDescriptorRole};
 use super::validity::LifetimeBounds;
 use super::{bound_extensions, endpoints, KeyCertificates, Metadata};
@@ -56,7 +56,7 @@ fn collect_entity_descriptors<'a>(
 pub(crate) struct ParsedMetadata {
     xml: Arc<str>,
     descriptors: SelectedDescriptors,
-    description: EntityDescription,
+    description: DescriptionElements,
     bound_extensions: Vec<SamlElement>,
 }
 
@@ -90,7 +90,7 @@ impl ParsedMetadata {
         Ok(Self {
             xml: Arc::from(xml),
             descriptors,
-            description: EntityDescription::read(xml, entity, limits)?,
+            description: DescriptionElements::read(xml, entity, limits)?,
             bound_extensions: bound_extensions::read(xml, &roots, entity, limits)?,
         })
     }
@@ -109,7 +109,7 @@ impl ParsedMetadata {
         Ok(Self {
             xml: Arc::clone(xml),
             descriptors,
-            description: EntityDescription::from_entity(member),
+            description: DescriptionElements::from_entity(member),
             bound_extensions: bound_extensions::from_path(path),
         })
     }

@@ -18,6 +18,7 @@ use crate::xml::XmlLimits;
 mod aggregate;
 mod certificates;
 mod deadlines;
+mod descriptions;
 mod entity_id;
 
 pub use aggregate::MetadataAggregate;
@@ -115,6 +116,7 @@ pub struct SpMetadataConfig {
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
     pub(super) lifetime: Option<MetadataLifetime>,
     pub(super) organization: Option<crate::metadata::Organization>,
+    pub(super) role_description: crate::RoleDescription,
     pub(super) contacts: Vec<crate::metadata::ContactPerson>,
     pub(super) error_url: Option<String>,
     pub(super) entity_algorithm_preferences: crate::metadata::AlgorithmPreferences,
@@ -133,6 +135,7 @@ impl SpMetadataConfig {
             manage_name_id_services: Vec::new(),
             lifetime: None,
             organization: None,
+            role_description: crate::RoleDescription::default(),
             contacts: Vec::new(),
             error_url: None,
             entity_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
@@ -181,6 +184,11 @@ impl SpMetadataConfig {
         self.organization.as_ref()
     }
 
+    /// Organization and contacts published on the SSO role.
+    pub fn role_description(&self) -> &crate::RoleDescription {
+        &self.role_description
+    }
+
     /// Entity-level contacts, in publication order.
     pub fn contacts(&self) -> &[crate::metadata::ContactPerson] {
         &self.contacts
@@ -220,6 +228,7 @@ pub struct IdpMetadataConfig {
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
     pub(super) lifetime: Option<MetadataLifetime>,
     pub(super) organization: Option<crate::metadata::Organization>,
+    pub(super) role_description: crate::RoleDescription,
     pub(super) contacts: Vec<crate::metadata::ContactPerson>,
     pub(super) error_url: Option<String>,
     pub(super) entity_algorithm_preferences: crate::metadata::AlgorithmPreferences,
@@ -240,6 +249,7 @@ impl IdpMetadataConfig {
             manage_name_id_services: Vec::new(),
             lifetime: None,
             organization: None,
+            role_description: crate::RoleDescription::default(),
             contacts: Vec::new(),
             error_url: None,
             entity_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
@@ -284,6 +294,11 @@ impl IdpMetadataConfig {
     /// Entity-level organization. `None` writes no `Organization`.
     pub fn organization(&self) -> Option<&crate::metadata::Organization> {
         self.organization.as_ref()
+    }
+
+    /// Organization and contacts published on the SSO role.
+    pub fn role_description(&self) -> &crate::RoleDescription {
+        &self.role_description
     }
 
     /// Entity-level contacts, in publication order.
@@ -455,25 +470,6 @@ impl IdpDescriptor {
     /// after optional [`RefedsErrorCode::expand`](crate::metadata::RefedsErrorCode::expand).
     pub fn error_url(&self) -> Option<&str> {
         self.metadata().error_url()
-    }
-
-    /// Entity-level organization in the imported metadata.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SamlError::Invalid`] for multiple organizations or a localized
-    /// value without `xml:lang`.
-    pub fn organization(&self) -> Result<Option<crate::metadata::Organization>, SamlError> {
-        self.raw_metadata().organization()
-    }
-
-    /// Entity-level contacts in document order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SamlError::Invalid`] for a missing or unknown `contactType`.
-    pub fn contacts(&self) -> Result<Vec<crate::metadata::ContactPerson>, SamlError> {
-        self.raw_metadata().contacts()
     }
 
     /// Read the entity and selected roles' algorithm declarations.
@@ -774,25 +770,6 @@ impl SpDescriptor {
     /// Name identifier formats advertised by this peer's SAML 2.0 role, in document order.
     pub fn name_id_formats(&self) -> Vec<NameIdFormat> {
         self.raw_metadata().name_id_formats()
-    }
-
-    /// Entity-level organization in the imported metadata.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SamlError::Invalid`] for multiple organizations or a localized
-    /// value without `xml:lang`.
-    pub fn organization(&self) -> Result<Option<crate::metadata::Organization>, SamlError> {
-        self.raw_metadata().organization()
-    }
-
-    /// Entity-level contacts in document order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SamlError::Invalid`] for a missing or unknown `contactType`.
-    pub fn contacts(&self) -> Result<Vec<crate::metadata::ContactPerson>, SamlError> {
-        self.raw_metadata().contacts()
     }
 
     /// Read the entity and selected roles' algorithm declarations.

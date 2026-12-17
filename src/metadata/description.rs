@@ -30,7 +30,26 @@ impl LocalizedValue {
     }
 }
 
-/// Organization responsible for an entity.
+/// Organization and contacts declared on one SSO role.
+/// An empty description leaves both elements out of generated metadata.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RoleDescription {
+    /// The organization responsible for this role.
+    pub organization: Option<Organization>,
+    /// Contacts for this role in document order.
+    pub contacts: Vec<ContactPerson>,
+}
+
+impl RoleDescription {
+    pub(super) fn write(&self, writer: &mut MetadataWriter) -> Result<(), SamlError> {
+        validate_description(self.organization.as_ref(), &self.contacts, None)?;
+        write_description(writer, self.organization.as_ref(), &self.contacts);
+        Ok(())
+    }
+}
+
+/// Organization responsible for an entity or an SSO role.
 ///
 /// Generation requires at least one entry in each list. Start from
 /// [`Default`](Default::default) and assign each list.
@@ -77,7 +96,7 @@ impl ContactType {
     }
 }
 
-/// Contact responsible for an entity.
+/// Contact responsible for an entity or an SSO role.
 ///
 /// Start from [`Self::new`] and assign the details you set. Generation
 /// requires at least one detail: a company, a given name, a surname, an email

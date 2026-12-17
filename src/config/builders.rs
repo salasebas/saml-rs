@@ -228,6 +228,12 @@ impl SpConfigBuilder {
         self
     }
 
+    /// Set the organization and contacts on the SSO role only.
+    pub fn role_description(mut self, description: crate::RoleDescription) -> Self {
+        self.metadata.role_description = description;
+        self
+    }
+
     /// Set the entity-level organization.
     pub fn organization(mut self, organization: crate::metadata::Organization) -> Self {
         self.metadata.organization = Some(organization);
@@ -588,6 +594,12 @@ impl IdpConfigBuilder {
     /// Append advertised NameID formats, in iteration order.
     pub fn name_id_formats(mut self, formats: impl IntoIterator<Item = NameIdFormat>) -> Self {
         self.metadata.name_id_formats.extend(formats);
+        self
+    }
+
+    /// Set the organization and contacts on the SSO role only.
+    pub fn role_description(mut self, description: crate::RoleDescription) -> Self {
+        self.metadata.role_description = description;
         self
     }
 
