@@ -12,9 +12,10 @@ use saml_rs::metadata::{
     SpMetadata, SpMetadataInput,
 };
 use saml_rs::{
-    AcsEndpoint, ContactPerson, ContactType, EntityId, IdentityProvider, IdpConfig, IdpDescriptor,
-    LocalizedValue, MetadataLifetime, MetadataTrustPolicy, Organization, SamlError,
-    ServiceProvider, SpConfig, SpDescriptor, SsoEndpoint,
+    AcsEndpoint, AdditionalMetadataLocation, ContactPerson, ContactType, EntityId,
+    IdentityProvider, IdpConfig, IdpDescriptor, LocalizedValue, MetadataLifetime,
+    MetadataTrustPolicy, Organization, SamlError, ServiceProvider, SpConfig, SpDescriptor,
+    SsoEndpoint,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -111,6 +112,20 @@ fn raw_metadata_writes_descriptions_after_roles() -> TestResult {
 
 #[test]
 fn typed_builders_publish_the_same_descriptions() -> TestResult {
+    let locations = vec![
+        AdditionalMetadataLocation::new("urn:example:c", "urn:example:second"),
+        AdditionalMetadataLocation::new("urn:example:z&b", "https://other.invalid/?a=1&b=2"),
+        AdditionalMetadataLocation::new("urn:example:c", "urn:example:second"),
+        AdditionalMetadataLocation::new("urn:example:last", "urn:example:final"),
+    ];
+    let suffix = concat!(
+        r#"<AdditionalMetadataLocation namespace="urn:example:c">urn:example:second</AdditionalMetadataLocation>"#,
+        r#"<AdditionalMetadataLocation namespace="urn:example:z&amp;b">https://other.invalid/?a=1&amp;b=2</AdditionalMetadataLocation>"#,
+        r#"<AdditionalMetadataLocation namespace="urn:example:c">urn:example:second</AdditionalMetadataLocation>"#,
+        r#"<AdditionalMetadataLocation namespace="urn:example:last">urn:example:final</AdditionalMetadataLocation>"#,
+        "</EntityDescriptor>"
+    );
+    let expected = |xml: &str| xml.trim_end().replace("</EntityDescriptor>", suffix);
     let sp = SpConfig::builder(
         EntityId::try_new("https://sp.example.com/metadata")?,
         AcsEndpoint::post("https://sp.example.com/acs")?,
@@ -118,6 +133,7 @@ fn typed_builders_publish_the_same_descriptions() -> TestResult {
     .organization(organization())
     .error_url(ERROR_URL)
     .metadata_lifetime(MetadataLifetime::CacheDuration(Duration::from_secs(3600)))
+    .additional_metadata_locations(locations.clone())
     .contacts(contacts())
     .validation(sp_validation_without_crypto());
     let idp = IdpConfig::builder(
@@ -128,11 +144,12 @@ fn typed_builders_publish_the_same_descriptions() -> TestResult {
     .organization(organization())
     .error_url(ERROR_URL)
     .metadata_lifetime(MetadataLifetime::CacheDuration(Duration::from_secs(3600)))
+    .additional_metadata_locations(locations.clone())
     .contacts(contacts());
     let sp = ServiceProvider::new(sp.build()?);
     let idp = IdentityProvider::new(idp.build()?);
-    assert_eq!(sp.metadata_xml(), SP_XML.trim_end());
-    assert_eq!(idp.metadata_xml(), IDP_XML.trim_end());
+    assert_eq!(sp.metadata_xml(), expected(SP_XML));
+    assert_eq!(idp.metadata_xml(), expected(IDP_XML));
     let sp_peer = SpDescriptor::from_metadata_xml(
         EntityId::try_new("https://sp.example.com/metadata")?,
         sp.metadata_xml(),
@@ -143,9 +160,79 @@ fn typed_builders_publish_the_same_descriptions() -> TestResult {
         idp.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
+    assert_eq!(sp_peer.additional_metadata_locations()?, locations);
+    assert_eq!(idp_peer.additional_metadata_locations()?, locations);
     assert_eq!(sp_peer.organization()?, Some(organization()));
     assert_eq!(idp_peer.contacts()?, contacts());
     assert_eq!(idp_peer.error_url(), Some(ERROR_URL));
+    Ok(())
+}
+
+#[test]
+fn locations_without_contacts_are_scoped_to_the_entity() -> TestResult {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:example:peer">
+        <Extensions><AdditionalMetadataLocation namespace="urn:wrong">urn:nested</AdditionalMetadataLocation></Extensions>
+        <AdditionalMetadataLocation xmlns="urn:foreign"/>
+        <AdditionalMetadataLocation namespace=" urn:example:root ">
+            urn:example:document
+        </AdditionalMetadataLocation>
+    </EntityDescriptor>"#;
+    assert_eq!(
+        Metadata::parse(xml)?.additional_metadata_locations()?,
+        [AdditionalMetadataLocation::new(
+            "urn:example:root",
+            "urn:example:document"
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn aggregate_locations_belong_only_to_the_selected_entity() -> TestResult {
+    let idp = IDP_XML.replace("</EntityDescriptor>",
+        r#"<AdditionalMetadataLocation namespace="urn:root">urn:doc</AdditionalMetadataLocation></EntityDescriptor>"#);
+    let xml = format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">{SP_XML}{idp}</EntitiesDescriptor>"#
+    );
+    let aggregate = saml_rs::MetadataAggregate::from_xml(
+        &xml,
+        MetadataTrustPolicy::Unverified,
+        Default::default(),
+    )?;
+    let sp = aggregate.sp_descriptor(&EntityId::try_new("https://sp.example.com/metadata")?)?;
+    let idp = aggregate.idp_descriptor(&EntityId::try_new("https://idp.example.com/metadata")?)?;
+    assert!(sp.additional_metadata_locations()?.is_empty());
+    assert_eq!(
+        idp.additional_metadata_locations()?,
+        [AdditionalMetadataLocation::new("urn:root", "urn:doc")]
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_locations_fail_only_when_read_or_published() -> TestResult {
+    for element in [
+        r#"<AdditionalMetadataLocation xmlns:f="urn:foreign" f:namespace="urn:a">urn:b</AdditionalMetadataLocation>"#,
+        r#"<AdditionalMetadataLocation namespace="urn:a">urn:b<extra/></AdditionalMetadataLocation>"#,
+        r#"<AdditionalMetadataLocation namespace="urn:a">relative</AdditionalMetadataLocation>"#,
+    ] {
+        let xml = IDP_XML.replace(
+            "</EntityDescriptor>",
+            &format!("{element}</EntityDescriptor>"),
+        );
+        let parsed = IdpMetadata::from_xml(&xml)?;
+        assert!(
+            matches!(parsed.as_metadata().additional_metadata_locations(),
+            Err(SamlError::Invalid(message)) if message.contains("AdditionalMetadataLocation"))
+        );
+    }
+    for (namespace, location) in [("relative", "urn:b"), ("urn:a", "relative")] {
+        let mut cfg = raw_sp();
+        cfg.additional_metadata_locations =
+            vec![AdditionalMetadataLocation::new(namespace, location)];
+        assert!(matches!(generate_sp_metadata(&cfg),
+            Err(SamlError::Invalid(message)) if message.contains("AdditionalMetadataLocation")));
+    }
     Ok(())
 }
 

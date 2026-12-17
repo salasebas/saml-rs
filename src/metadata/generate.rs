@@ -113,6 +113,8 @@ pub struct SpMetadataInput {
     pub contacts: Vec<crate::metadata::ContactPerson>,
     /// Organization and contacts for the SSO role only.
     pub role_description: super::RoleDescription,
+    /// Additional metadata documents, in publication order. Empty omits them.
+    pub additional_metadata_locations: Vec<super::AdditionalMetadataLocation>,
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
@@ -159,6 +161,8 @@ pub struct IdpMetadataInput {
     pub contacts: Vec<crate::metadata::ContactPerson>,
     /// Organization and contacts for the SSO role only.
     pub role_description: super::RoleDescription,
+    /// Additional metadata documents, in publication order. Empty omits them.
+    pub additional_metadata_locations: Vec<super::AdditionalMetadataLocation>,
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
@@ -181,17 +185,26 @@ pub struct IdpMetadataInput {
     pub allow_uppercase_scopes: bool,
 }
 
+struct Description<'a> {
+    organization: Option<&'a Organization>,
+    contacts: &'a [ContactPerson],
+    locations: &'a [super::AdditionalMetadataLocation],
+    error_url: Option<&'a str>,
+}
+
 fn generate_entity_descriptor(
     entity_id: &str,
     lifetime: Option<MetadataLifetime>,
-    organization: Option<&Organization>,
-    contacts: &[ContactPerson],
-    error_url: Option<&str>,
+    description: Description<'_>,
     extensions: (&[Attribute], &super::AlgorithmPreferences),
     write_role: impl FnOnce(&mut MetadataWriter) -> Result<(), SamlError>,
 ) -> Result<String, SamlError> {
     validate_entity_id_syntax(entity_id)?;
-    validate_description(organization, contacts, error_url)?;
+    validate_description(
+        description.organization,
+        description.contacts,
+        description.error_url,
+    )?;
     let (entity_attributes, preferences) = extensions;
     validate_entity_attributes(entity_attributes)?;
     let lifetime = LifetimeAttributes::new(lifetime)?;
@@ -211,7 +224,15 @@ fn generate_entity_descriptor(
         w.end("Extensions");
     }
     write_role(&mut w)?;
-    write_description(&mut w, organization, contacts);
+    write_description(&mut w, description.organization, description.contacts);
+    for reference in description.locations {
+        reference.validate()?;
+        w.text_element_with_attrs(
+            "AdditionalMetadataLocation",
+            &[("namespace", &reference.namespace)],
+            &reference.location,
+        );
+    }
     w.end("EntityDescriptor");
     Ok(w.finish())
 }
@@ -457,7 +478,8 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for an empty certificate and
 /// [`SamlError::Base64`] for malformed base64 in a certificate.
-/// Returns [`SamlError::Invalid`] for an encryption algorithm that is not an absolute URI reference.
+/// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
+/// an additional metadata location is not an absolute URI reference.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
     if cfg.assertion_consumer_services.is_empty() {
         return Err(SamlError::MissingMetadata(
@@ -467,9 +489,12 @@ pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> 
     generate_entity_descriptor(
         &cfg.entity_id,
         cfg.lifetime,
-        cfg.organization.as_ref(),
-        &cfg.contacts,
-        cfg.error_url.as_deref(),
+        Description {
+            organization: cfg.organization.as_ref(),
+            contacts: &cfg.contacts,
+            locations: &cfg.additional_metadata_locations,
+            error_url: cfg.error_url.as_deref(),
+        },
         (&cfg.entity_attributes, &cfg.entity_algorithm_preferences),
         |w| write_sp_role(w, cfg),
     )
@@ -556,7 +581,8 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// certificate. A literal scope with uppercase ASCII letters also returns this
 /// error unless [`IdpMetadataInput::allow_uppercase_scopes`] is set.
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.
-/// Returns [`SamlError::Invalid`] for an encryption algorithm that is not an absolute URI reference.
+/// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
+/// an additional metadata location is not an absolute URI reference.
 pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError> {
     if cfg.single_sign_on_services.is_empty() {
         return Err(SamlError::MissingMetadata(
@@ -566,9 +592,12 @@ pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError
     generate_entity_descriptor(
         &cfg.entity_id,
         cfg.lifetime,
-        cfg.organization.as_ref(),
-        &cfg.contacts,
-        cfg.error_url.as_deref(),
+        Description {
+            organization: cfg.organization.as_ref(),
+            contacts: &cfg.contacts,
+            locations: &cfg.additional_metadata_locations,
+            error_url: cfg.error_url.as_deref(),
+        },
         (&cfg.entity_attributes, &cfg.entity_algorithm_preferences),
         |w| write_idp_role(w, cfg),
     )
