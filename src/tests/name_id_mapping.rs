@@ -283,18 +283,32 @@ fn mapping_verifies_a_present_signature_before_lookup() -> TestResult {
     let debug = lookup.ok_or("valid signed request did not reach the store")?;
     assert!(!debug.contains("abc"));
     assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
-    let tampered = request.envelope().replace(">abc<", ">xyz<");
-    assert!(matches!(
-        idp.answer_name_id_mapping(
-            &requester,
-            &target,
-            &tampered,
-            channel,
-            validation()?,
-            |_| unreachable!()
-        ),
-        Err(SamlError::SignatureVerification { .. })
-    ));
+    let encrypted = sign_saml_xml(
+        ENCRYPTED,
+        true,
+        &read_private_key(key, None)?,
+        cert,
+        saml_rs::constants::signature_algorithm::RSA_SHA256,
+        &[],
+        None,
+    )?;
+    let encrypted = SoapRequest::try_new(EndpointUrl::try_new(ENDPOINT)?, &encrypted)?;
+    for tampered in [
+        request.envelope().replace(">abc<", ">xyz<"),
+        encrypted.envelope().replace("aes128-gcm", "unknown"),
+    ] {
+        assert!(matches!(
+            idp.answer_name_id_mapping(
+                &requester,
+                &target,
+                &tampered,
+                channel,
+                validation()?,
+                |_| unreachable!()
+            ),
+            Err(SamlError::SignatureVerification { .. })
+        ));
+    }
     Ok(())
 }
 
@@ -320,6 +334,146 @@ fn mapping_checks_version_before_consulting_the_store() -> TestResult {
             response.envelope().contains("status:RequestVersionTooHigh"),
             major
         );
+    }
+    Ok(())
+}
+
+const ENCRYPTED: &str = include_str!("../../tests/fixtures/interop/xmlsec1-mapping.xml");
+
+#[cfg(not(crypto))]
+#[test]
+fn mapping_cannot_resolve_encrypted_input_without_crypto() -> TestResult {
+    let request = SoapRequest::try_new(EndpointUrl::try_new(ENDPOINT)?, ENCRYPTED)?;
+    let reply = idp()?.answer_name_id_mapping(
+        &peer(REQUESTER, "")?,
+        &peer(TARGET, "")?,
+        request.envelope(),
+        SoapChannel::mutually_authenticated_confidential(),
+        validation()?,
+        |_| unreachable!(),
+    )?;
+    assert!(reply.envelope().contains("status:InvalidNameIDPolicy"));
+    Ok(())
+}
+
+#[cfg(all(crypto, not(feature = "crypto-fips")))]
+#[test]
+fn mapping_validates_the_encrypted_source_before_lookup() -> TestResult {
+    use saml_rs::{CertificatePem, Credentials, PrivateKeyPem, X509Credential, XmlPolicy};
+    let configured =
+        |cert: &str, key: &str, xml| -> Result<_, SamlError> {
+            Ok(IdentityProvider::new(
+                IdpConfig::builder(
+                    EntityId::try_new("https://idp.example.org")?,
+                    SsoEndpoint::redirect("https://idp.example.org/sso")?,
+                )
+                .credentials(Credentials::default().with_decryption_credential(
+                    X509Credential::new(CertificatePem::new(cert), PrivateKeyPem::new(key)),
+                ))
+                .xml(xml)
+                .build()?,
+            ))
+        };
+    let cert = include_str!("../../tests/fixtures/key/idp/cert.cer");
+    let key = include_str!("../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem");
+    let receiver = configured(cert, key, XmlPolicy::default())?;
+    let sp_cert = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+    let sp_key = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
+    let wrong = configured(sp_cert, sp_key, XmlPolicy::default())?;
+
+    let strict = configured(
+        cert,
+        key,
+        XmlPolicy {
+            schema_validator: Some(|xml| {
+                if xml.contains("source-alice") {
+                    Err("rejected source".into())
+                } else {
+                    Ok(())
+                }
+            }),
+            ..XmlPolicy::default()
+        },
+    )?;
+    let xml = ENCRYPTED;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let request = SoapRequest::try_new(EndpointUrl::try_new(ENDPOINT)?, xml)?;
+    let entity = EntityId::try_new(TARGET)?;
+    let carrier = saml_rs::ServiceProvider::new(
+        saml_rs::SpConfig::builder(
+            entity.clone(),
+            saml_rs::AcsEndpoint::post("https://carrier.example.org/acs")?,
+        )
+        .credentials(
+            Credentials::default().with_decryption_credential(X509Credential::new(
+                CertificatePem::new(sp_cert),
+                PrivateKeyPem::new(sp_key),
+            )),
+        )
+        .build()?,
+    );
+    let target = SpDescriptor::from_metadata_xml(
+        entity,
+        carrier.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let mut limited = XmlPolicy::default();
+    limited.encryption.max_decryption_work = 0;
+    assert!(matches!(
+        configured(cert, key, limited)?.answer_name_id_mapping(
+            &peer(REQUESTER, "")?,
+            &target,
+            request.envelope(),
+            channel,
+            validation()?,
+            |_| unreachable!()
+        ),
+        Err(SamlError::LimitExceeded {
+            limit: saml_rs::ResourceLimit::DecryptionWork,
+            ..
+        })
+    ));
+    let reply = receiver.answer_name_id_mapping(
+        &peer(REQUESTER, "")?,
+        &target,
+        request.envelope(),
+        channel,
+        validation()?,
+        |mapping| {
+            assert_eq!(mapping.source_id, "source-alice");
+            Some("target-alice".into())
+        },
+    )?;
+    assert!(reply.envelope().contains("status:Success"));
+    assert!(reply.envelope().contains("EncryptedID"));
+    assert!(!reply.envelope().contains("target-alice"));
+    assert!(!reply.envelope().contains("source-alice"));
+    let other = "https://other.example.org";
+    for (idp, from, input) in [
+        (&wrong, REQUESTER, xml.to_owned()),
+        (&strict, REQUESTER, xml.to_owned()),
+        (&receiver, other, xml.replace(REQUESTER, other)),
+        (&receiver, REQUESTER, xml.replace("aes128-gcm", "unknown")),
+        (
+            &receiver,
+            REQUESTER,
+            xml.replace(
+                "</xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>",
+                "</xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>AAAA",
+            ),
+        ),
+    ] {
+        let request = SoapRequest::try_new(EndpointUrl::try_new(ENDPOINT)?, &input)?;
+        let denied = idp.answer_name_id_mapping(
+            &peer(from, "")?,
+            &target,
+            request.envelope(),
+            channel,
+            validation()?,
+            |_| unreachable!(),
+        )?;
+        assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
+        assert!(!denied.envelope().contains("source-alice"));
     }
     Ok(())
 }

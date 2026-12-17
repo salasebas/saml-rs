@@ -1,0 +1,18 @@
+<p:NameIDMappingRequest xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol"
+    xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" ID="_map" Version="2.0"
+    IssueInstant="1970-01-01T00:00:00Z" Destination="https://idp.example.org/map">
+    <a:Issuer>https://shop.example.org</a:Issuer>
+    <a:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" Type="http://www.w3.org/2001/04/xmlenc#Element"><xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes128-gcm"/><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/><ds:KeyInfo><ds:KeyName>idp</ds:KeyName></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>j3/ZSWqbgXBwi4qfP/FEcd9FHHwJcloJ9aR46GVd+9pbjU88I8DyRBO2tmBJEKIJ
+9IDnJ9f25PbmnFEWuGL2g1nFLpnkRxwEqb5o8kO9CLiBdtI+694F0KFK3JRcvaLb
+rLZH8vyZgb9QAR+e0C1Yp9pM3MrEiEq/cLOAul0rbDdiFLk3EamhtsGiX+ZpgwWq
+vVhsYTu/jzW0aRYLVuRhKBlKtilMU2eZ1JQUd31BKkCmERk/vCbw81S0/OfzUW0Y
+JoUoVl+WoWisPxEmgP8iub07IjvKAcBRzKSpt1wMJtWpVkN11Zi3wqv9BncctiGE
+e1HG4EQnu307FjD+ag3OSw==</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo><xenc:CipherData><xenc:CipherValue>PS4XLN694GW1Xrfh79TOrQq/5dr7Z9S/1PIIk+B7Q5fjVqUyiPaAR4+f8SdUtItG
+DtVbldgz3jSkPqLmnRvJ+EyluwXW9jnpryzgn7njmSnYE4qGoivB+9x8GnW6AVJr
+TJCPSeyaUb8DSh1Hamjc6mo79GuTucBSG7Ol6x96iYQJeNkLN+aA+jduQUBJNmAh
+J3aW1fz94zlijyXlRaC9qyR/bKlFWDKYJ0/RulU/x1PHTBRCLvYCjrXv/51J+Gr9
+vWkS3o6BI+zjR5AP9co6zA/39xEnRuGuC3O86+lYmGe9oI3TBqcU8jmUumzVV2aC
+Vu076K+3XeMyF+h45LE=</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></a:EncryptedID>
+    <p:NameIDPolicy Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+        SPNameQualifier="https://carrier.example.org"/>
+</p:NameIDMappingRequest>
