@@ -1,3 +1,5 @@
+#[cfg(crypto)]
+mod signing;
 mod ui;
 use std::time::Duration;
 
@@ -31,8 +33,8 @@ use crate::model::{AuthnContextStrengths, EndpointUrl};
 /// Typed Service Provider configuration.
 ///
 /// Build it with [`SpConfig::builder`]. A built config has passed every check
-/// in [`SpConfigBuilder::build`], holds the metadata `build` generated, and
-/// cannot be changed afterwards.
+/// in [`SpConfigBuilder::build`] and holds the generated metadata.
+/// With crypto enabled, use `with_peer_signing` to select methods for one peer.
 ///
 /// # Examples
 ///
@@ -422,8 +424,8 @@ impl SpConfigBuilder {
 /// Typed Identity Provider configuration.
 ///
 /// Build it with [`IdpConfig::builder`]. A built config has passed every check
-/// in [`IdpConfigBuilder::build`], holds the metadata `build` generated, and
-/// cannot be changed afterwards.
+/// in [`IdpConfigBuilder::build`] and holds the generated metadata.
+/// With crypto enabled, use `with_peer_signing` to select methods for one peer.
 ///
 /// # Examples
 ///

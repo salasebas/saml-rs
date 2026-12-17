@@ -16,7 +16,7 @@ use crate::constants::{
 /// fails with [`crate::SamlError::Crypto`] when it is created.
 ///
 /// The crypto backend must support the [`Self::Custom`] URI to sign a
-/// message. For embedded XML signatures, `saml-rs` selects the reference
+/// message. By default, embedded signatures select the reference
 /// digest by algorithm URI. RSA-SHA1, DSA-SHA1, and HMAC-SHA1 use SHA-1.
 /// RSA-SHA384 uses SHA-384, and RSA-SHA512 uses SHA-512. Every other URI,
 /// including the ECDSA variants and [`Self::Ed25519`], uses SHA-256. A
@@ -79,14 +79,14 @@ impl SignatureAlgorithm {
     }
 }
 
-/// Digest algorithm for XML Encryption 1.1 RSA-OAEP key transport.
+/// Digest algorithm for RSA-OAEP key transport or XML signature references.
 ///
 /// Pass a value in [`KeyEncryptionAlgorithm::RsaOaep`] to select the OAEP
 /// digest. XML Encryption carries the algorithm in a `ds:DigestMethod` child
 /// of `xenc:EncryptionMethod`.
 ///
-/// `DigestAlgorithm` does not select the reference digest of an XML signature.
-/// [`SignatureAlgorithm`] decides that digest, and no option changes it.
+/// With crypto enabled, `SpConfig::with_peer_signing` and `IdpConfig::with_peer_signing`
+/// select a SHA-2 reference digest independently.
 ///
 /// With a crypto provider, config builders reject values the provider does not
 /// support, including an unsupported [`Self::Custom`] URI.

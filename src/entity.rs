@@ -18,6 +18,8 @@ pub(crate) struct EntitySetting {
     pub request_signature_algorithm: String,
     #[cfg(crypto)]
     pub peer_encryption_methods: crate::PeerEncryptionMethods,
+    #[cfg(crypto)]
+    pub reference_digest: Option<DigestAlgorithm>,
     pub data_encryption_algorithm: String,
     pub key_encryption_algorithm: String,
     pub(crate) rsa_oaep_parameters: Option<(DigestAlgorithm, MaskGenerationFunction)>,
@@ -141,6 +143,8 @@ impl Default for EntitySetting {
             request_signature_algorithm: signature_algorithm::RSA_SHA256.to_string(),
             #[cfg(crypto)]
             peer_encryption_methods: crate::PeerEncryptionMethods::default(),
+            #[cfg(crypto)]
+            reference_digest: None,
             data_encryption_algorithm: data_encryption_algorithm::AES_256_CBC.to_string(),
             key_encryption_algorithm: key_encryption_algorithm::RSA_OAEP_MGF1P.to_string(),
             rsa_oaep_parameters: None,
