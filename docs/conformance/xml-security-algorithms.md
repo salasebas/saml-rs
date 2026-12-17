@@ -35,7 +35,8 @@ Bindings §3.4.4.1 and the HTTP-POST-SimpleSign
 [1.1](https://www.w3.org/TR/xmlenc-core1/) define the algorithms, and
 [Exclusive XML Canonicalization 1.0](https://www.w3.org/TR/xml-exc-c14n/)
 (Excl-C14N) defines the `InclusiveNamespaces` `PrefixList`. This record
-claims neither operational mode, and Conformance §5 (TLS) is not in it.
+claims neither operational mode. The [application owns transport](idp-sp-operational-modes.md#application-duties)
+under Conformance §5, regardless of the XML crypto provider.
 
 <a id="builds-without-a-crypto-provider"></a>
 
@@ -97,6 +98,12 @@ its peer.
 ## Partial support
 
 ### Signature algorithms by build
+
+E50 requires implementation of the §4 minimums. Peers can agree on
+additional algorithms without changing that requirement. For example,
+the default RSA-SHA256 signature cannot satisfy a peer that requires
+RSAwithSHA1. DSAwithSHA1 is recommended in §4.1 but mandatory for
+HTTP-Redirect under Bindings §3.4.4.1.
 
 - **Supported:** RustCrypto with `crypto-legacy-algorithms`, which the
   default build enables, signs and verifies every Conformance §4.1
@@ -239,6 +246,13 @@ the same names in the xmlsec namespace
   can fail to verify.
 
 ### Encryption algorithms by provider
+
+Only RustCrypto with `crypto-legacy-algorithms` covers both §4.1 and §4.2
+minimums. Without that feature RustCrypto still covers the mandatory
+§4.1 set but loses Triple DES and RSA-v1.5. The
+[SSO round trip](../../tests/conformance_algorithms.rs#L851)
+exercises each §4.2 cipher with each key transport after the SP opts
+into RSA-v1.5 decryption.
 
 The [default build](#provider-supported-set) includes
 `crypto-legacy-algorithms`, which cells marked Legacy require.
@@ -606,15 +620,36 @@ Shibboleth SP 3.6.1 does so when peer metadata lists no `EncryptionMethod`.
   any signature, as the
   [reference and coverage policies](#reference-and-coverage-processing) say.
 
+### Not implemented in the encrypter
+
+E43 recommends a `ReferenceList` with a `DataReference` back to the
+corresponding `EncryptedData`. The [encryption template](../../src/crypto/enc/encrypt.rs#L165)
+embeds the key without that back reference. Recipients must be able to
+process the embedded key directly.
+
 ### Not implemented in the decrypter
+
+Both roles pass one encrypted wrapper to Bergshamra. Its
+[ID lookup](https://docs.rs/bergshamra-enc/0.12.3/src/bergshamra_enc/decrypt.rs.html#201-220)
+can reach a sibling key inside that wrapper. Extending lookup to the
+whole response could take a key from outside a signed assertion.
+Revisit the scope if a peer sends such a reference and the receiver
+can establish signature coverage for both the data and the key.
+
+OpenSAML Java 5.3.0 illustrates the distinction. Its SAML
+`Encrypter.java` (lines 153 and 478 to 575) defaults to peer keys.
+It links one key by `RetrievalMethod` and several by `CarriedKeyName`.
+`AbstractEncryptAction.java` (line 87) defaults to inline keys.
+For several recipients, a peer that needs named keys or a later
+reference would need support in Bergshamra.
 
 - A `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the
   message. The decrypter receives only the encrypted element. Mandatory,
   XML Encryption 1.0 §3.5, E43.
-- A `ds:RetrievalMethod` after the first one whose reference resolves. An
-  element whose content key is wrapped for several recipients this way
-  decrypts only when this entity's key is named first. Recommended, E43,
-  XML Encryption 1.0 §3.5.2.
+- A `ds:RetrievalMethod` after the first one whose reference resolves.
+  Bergshamra returns that key's decryption result even on failure.
+  XML Encryption 1.0 §3.5.2 permits several references to the same
+  content key. E43 recommends the first key the recipient understands.
 - A `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName`, the
   E43 form for several recipients. Recommended, XML Encryption 1.0 §3.5,
   E43.
