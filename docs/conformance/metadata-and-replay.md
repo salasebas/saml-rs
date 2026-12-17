@@ -1,14 +1,14 @@
 # Metadata and replay
 
-`generate_sp_metadata` and `generate_idp_metadata` write the metadata of the
-crate's own role, and `SpConfigBuilder::build` and `IdpConfigBuilder::build`
-call them. `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`,
-and `MetadataAggregate::from_xml` import a peer's metadata under a
-caller-chosen `MetadataTrustPolicy`. With `ReplayPolicy::RequireCache` in the
-`SamlValidationContext`, a typed receive operation refuses a repeat of each
-message, assertion, or artifact key that the replay rows below store, and
-neither policy is part of the
-[role validation defaults](https://samlrs.pages.dev/explanation/validation-presets/).
+`SpConfigBuilder::build` calls `generate_sp_metadata` to write SP metadata.
+`IdpConfigBuilder::build` calls `generate_idp_metadata` for the IdP.
+
+Choose a `MetadataTrustPolicy` when importing peer metadata with
+`IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`, or
+`MetadataAggregate::from_xml`. Set `ReplayPolicy::RequireCache` in
+`SamlValidationContext` to reject repeated message, assertion, and artifact
+keys. The [role validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
+set neither policy.
 
 Normative text is [SAML Metadata 2.0](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf)
 and its [schema](https://docs.oasis-open.org/security/saml/v2.0/saml-schema-metadata-2.0.xsd),
@@ -31,11 +31,9 @@ rows name their requirement. The key rows cite
 
 <a id="signature-on-the-document-root"></a>
 
-The statuses hold on builds with a crypto provider. A build without one
-completes no import under a signature-requiring `MetadataTrustPolicy`, so
-only `MetadataTrustPolicy::Unverified` imports metadata. Its service
-provider verifies no XML signature, so it accepts no successful SSO response
-and stores no bearer assertion `ID`.
+The statuses apply to builds with a crypto provider. Without one, only
+`MetadataTrustPolicy::Unverified` permits imports. The SP cannot verify XML
+signatures, accept successful SSO responses, or store bearer assertion IDs.
 
 ## Support
 
@@ -360,8 +358,8 @@ Code: `src/metadata/validity.rs`, `src/metadata/refresh.rs`, `src/config/descrip
 
 Code: `src/metadata/entity_attributes.rs`, `src/metadata/registration_info.rs`, `src/metadata/bound_extensions.rs`, `src/metadata/scope.rs`, `src/metadata/role.rs`, `src/model/attribute_value.rs`
 
-These rows do not claim saml2int. Releasing attributes by entity category is
-the application's.
+These rules make no saml2int claim. The application decides which
+attributes to release by entity category.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -385,9 +383,10 @@ For the use of scope declarations after login, see
 Code: `src/model/validation.rs`, `src/model/sso.rs`, `src/assertion_acceptance.rs`
 
 With `ReplayPolicy::RequireCache`, receive operations store message,
-assertion, and artifact keys in the caller's `ReplayCache` and refuse a
-repeated key. `ReplayPolicy::NoCache` skips only that storage, and the
-signature, issuer, correlation, destination, and time checks still run.
+assertion, and artifact keys in the caller's `ReplayCache` and reject
+duplicates. `ReplayPolicy::NoCache` prevents SSO acceptance over HTTP-POST.
+Where the binding permits it, `NoCache` skips storage but keeps signature,
+issuer, correlation, destination, and time checks.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -482,8 +481,8 @@ Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `
 | Reject a message signed with a key that only the peer's other role publishes | Metadata §2.4.1 gives each role the keys the entity uses in that role, so when the two roles run in separate deployments with separate keys, one deployment's key does not authenticate the other's messages. | Metadata §2.4.1 | Always |
 | Ignore a `KeyDescriptor` whose `use` is neither value | `KeyTypes` defines no other purpose, so such a key authorizes neither use, and the rest of the role stays usable. | Metadata §2.4.1.1, `KeyTypes` | Always |
 | Accept a `KeyDescriptor` that carries a prefixed attribute named `use`, and read its purpose from the unqualified `use` alone. With no unqualified `use`, the key serves both uses, including a key marked `md:use="encryption"` | The key purposes then match those of consumers that read only the unqualified attribute, and the metadata's author chooses its keys either way. | `KeyDescriptorType`, E62 | Always |
-| Find the validation key of a `ds:X509Data` of several certificates, in any order, as the one public key that issued no certificate of another public key and that the certificates of every other public key reach through the certificates they issued | XML Signature §4.4.4 orders no certificate and names no way to find the key, and each link of a chain is a certificate that its issuer signed. | XML Signature §4.4.4 | Always |
-| Refuse at import a `ds:X509Data` of several certificates in which no public key, or more than one, is that key | An entity certificate and its issuer, or a certificate outside the chain, cannot then be told apart, and trusting both would let the issuer sign for the peer or read what is encrypted to it. | XML Signature §4.4.4, Metadata IOP §2.5.1 | Always |
+| Select the unique public key in a multi-certificate `ds:X509Data` that issued no certificate for another key and that every other key reaches through issuer links. Ignore certificate order | XML Signature §4.4.4 specifies neither certificate order nor a selection method. Each issuer signs the next certificate in the chain. | XML Signature §4.4.4 | Always |
+| Reject a multi-certificate `ds:X509Data` at import if no key or several keys qualify | Trusting an issuer or an unrelated key as the peer's key could let its holder sign for the peer or decrypt the peer's messages. | XML Signature §4.4.4, Metadata IOP §2.5.1 | Always |
 | Refuse at import a `ds:X509Data` of several certificates when one of them does not load | The certificate that does not load can be the entity certificate, and without it the issuer would become the key. | XML Signature §4.4.4 | Always |
 | Refuse at import a `ds:X509Data` of more than 8 certificates | Finding the key can require checking every pair of certificates. The limit bounds that work. | — | Always |
 | With a crypto provider, refuse more than 32 certificates in distinct multi-certificate `ds:X509Data` groups across the selected roles per import or aggregate lookup | The total bounds pairwise issuer checks even when a peer publishes many groups. Import reuses the selected key for identical certificate texts in the same order. Single-certificate groups need no issuer checks. | Metadata §2.4.1.1, E68 | Always |
@@ -616,9 +615,10 @@ records link here for their messages.
 | Refuse to store a message without a derived deadline when `with_replay_retention` is unset or zero | The library has no acceptance deadline for such a message, so a default retention could expire while the message is still accepted. | — | `SamlValidationContext::with_replay_retention` |
 
 `finish_slo` and `finish_name_id_management_redirect` borrow the pending
-request, so using each pending request once is the caller's storage duty. A
-store that removes it before the call needs no cache for the response, and a
-store that can return it again, such as a client-side session, needs one.
+request. The application must use each pending request once. If the store
+removes the request before the call, the response needs no cache. If the
+store can return the request again, as a client-side session can, cache
+the response ID.
 
 <a id="onetimeuse-application-duties"></a>
 
@@ -648,14 +648,15 @@ session. The application's `OneTimeUse` duties still apply to those values.
 
 ## Not supported
 
-- Publication at, and resolution from, the well-known location or DNS.
-  Optional, Metadata §4.1 and §4.2. Resolving the entity ID that a received
-  message names would make the server fetch a URL that an unauthenticated
-  sender chose. Metadata §4.3.3 leaves trust in the fetched document to its
-  signature, a signed DNS zone, or TLS, and none of them shows admission to
-  the caller's federation. The crate makes no network request: the
-  application serves the XML that `metadata_xml` returns, fetches a peer's
-  document from a source it trusts, and passes it to a descriptor import.
+- Publication and resolution through the well-known location or DNS
+  (optional, Metadata §4.1 and §4.2). Resolving an incoming entity ID
+  could let an unauthenticated sender choose the URL the server fetches.
+  Metadata §4.3.3 allows a signature, a signed DNS zone, or TLS to establish
+  trust in the document. None establishes federation membership.
+
+  The crate makes no network requests. The application serves the XML
+  from `metadata_xml`, fetches peer metadata from a trusted source, and
+  passes the document to a descriptor import.
 - Trust processing for Metadata §4 publication and resolution: document
   integrity at the publisher (Mandatory, Metadata §4.3.3), a signature on
   each published document (Recommended, Metadata §4.3.3.2), validation of a

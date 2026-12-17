@@ -1,9 +1,9 @@
 ---
 title: "Crypto provider"
-description: "Pick the provider before the first release build. Keep the default unless you need AWS-LC or FIPS."
+description: "Choose RustCrypto, AWS-LC, or FIPS and check the provider at startup."
 ---
 
-Pick the provider before the first release build. Keep the default unless you need AWS-LC or FIPS.
+Keep RustCrypto unless you need [AWS-LC or FIPS](#aws-lc-and-fips).
 
 ## Default
 
@@ -11,15 +11,13 @@ Pick the provider before the first release build. Keep the default unless you ne
 cargo add saml-rs
 ```
 
-`crypto-bergshamra` selects RustCrypto together with bergshamra's legacy-algorithm, post-quantum, and PKCS#11 capabilities. `saml-rs` initialises that provider before the first crypto operation.
+The default `crypto-bergshamra` feature enables RustCrypto, legacy algorithms, post-quantum algorithms, and PKCS#11.
 
-If your application uses RustCrypto and commits `Cargo.lock`, check that it resolves [`ecdsa`](https://rustsec.org/advisories/RUSTSEC-2026-0675.html) to at least 0.17.1 and [`p521`](https://rustsec.org/advisories/RUSTSEC-2026-0662.html) to at least 0.14.1. Updating the library's lockfile does not update yours.
+If you commit `Cargo.lock`, check your application's lockfile for [`ecdsa` 0.17.1 or later](https://rustsec.org/advisories/RUSTSEC-2026-0675.html) and [`p521` 0.14.1 or later](https://rustsec.org/advisories/RUSTSEC-2026-0662.html). Updating the library's lockfile leaves yours unchanged.
 
 ## Check at startup
 
-Call `initialize_crypto_provider` when a bad provider should fail before the first SAML operation.
-
-With `crypto-fips`, this also initialises the provider that `tsp-ltv` uses to verify certificate chains. It can use a different version of Kryptering from Bergshamra, with its own FIPS state.
+By default, `saml-rs` initialises the provider before its first crypto operation. To catch failures before accepting traffic, call `initialize_crypto_provider` at startup.
 
 ```rust
 fn startup() -> Result<(), saml_rs::SamlError> {
@@ -32,20 +30,38 @@ fn startup() -> Result<(), saml_rs::SamlError> {
 }
 ```
 
-Initialisation, attestation, and key-import failures return `SamlError::Crypto`, and so does signing or encrypting with an algorithm the provider does not implement. A received signature that does not verify and uses such an algorithm returns `SamlError::AlgorithmUnsupported`, the error that a signature outside the `XmlSignatureProfile` returns.
+With `crypto-fips`, this call also initialises the certificate verifier in `tsp-ltv`. It may use a different version of Kryptering with separate FIPS state.
+
+| Error | Cause |
+| --- | --- |
+| `SamlError::Crypto` | Initialisation, attestation, or key import failed, or the provider lacks the requested signing or encryption algorithm. |
+| `SamlError::AlgorithmUnsupported` | The provider or `XmlSignatureProfile` excludes the received signature algorithm. |
 
 ## AWS-LC and FIPS
 
-Turn the default features off and enable exactly one of `crypto-rustcrypto`, `crypto-aws-lc`, or `crypto-fips`. Combinations fail at compile time. `--all-features` does not apply.
+On Linux x86_64 or aarch64, disable default features and select one provider. The repository tests both options on Linux x86_64.
 
-RustCrypto with `crypto-legacy-algorithms`, which the default build enables, implements every algorithm that Conformance §4.1 and §4.2 require, and both SHA-1 `SigAlg` methods that HTTP-Redirect and HTTP-POST-SimpleSign require. `crypto-rustcrypto` without `crypto-legacy-algorithms` lacks DSA-SHA1, Triple DES, and RSA-v1.5. [Signature algorithms by build](../reference/conformance/xml-security-algorithms.md#signature-algorithms-by-build) and [encryption algorithms by provider](../reference/conformance/xml-security-algorithms.md#encryption-algorithms-by-provider) list what each build implements.
+For AWS-LC, run
 
-Bergshamra supports AWS-LC and FIPS on Linux x86_64 and aarch64. The provider tests in this repository run on Linux x86_64.
+```sh
+cargo add saml-rs --no-default-features --features crypto-aws-lc
+```
 
-`crypto-fips` means the selected AWS-LC provider attested FIPS mode. It does not certify the binary or the deployment. In a `crypto-fips` build, a successful `initialize_crypto_provider` reports `CryptoFipsStatus::Active`.
+For AWS-LC in FIPS mode, run
 
-FIPS rejects algorithms outside its approved set, including SHA-1 `RSA_OAEP_MGF1P` key transport and both signing and verifying `RSA_SHA1`. Non-FIPS AWS-LC still verifies inbound RSA-SHA1 Redirect and XML-DSig signatures. AWS-LC covers a narrower set than RustCrypto. The table is bergshamra's [provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.0/docs/provider-capabilities.md).
+```sh
+cargo add saml-rs --no-default-features --features crypto-fips
+```
+
+Enabling multiple providers, including with `--all-features`, fails at compile time.
+
+With `crypto-fips`, successful initialisation reports `CryptoFipsStatus::Active`. This attests to the provider's FIPS mode. Certification of your binary or deployment is separate.
+
+FIPS rejects SHA-1 `RSA_OAEP_MGF1P` key transport and `RSA_SHA1` signing and verification. Outside FIPS mode, AWS-LC can verify RSA-SHA1 Redirect and XML-DSig signatures.
+
+Check [signature](../reference/conformance/xml-security-algorithms.md#signature-algorithms-by-build) and [encryption](../reference/conformance/xml-security-algorithms.md#encryption-algorithms-by-provider) support before switching. The default build supports all algorithms required by Conformance §4.1 and §4.2 and both SHA-1 `SigAlg` methods for HTTP-Redirect and HTTP-POST-SimpleSign. RustCrypto alone lacks DSA-SHA1, Triple DES, and RSA-v1.5.
 
 ## Next
 
-The flag list is [Cargo features](../reference/features.md). What the signature adapter already turns on is [XML signatures](../explanation/xml-signature-recommendations.md).
+- [Cargo features](../reference/features.md)
+- [XML signatures](../explanation/xml-signature-recommendations.md)

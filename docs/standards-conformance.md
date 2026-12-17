@@ -1,23 +1,21 @@
 # Standards conformance
 
-How `saml-rs` reads the OASIS SAML specifications. The
-[conformance index](conformance/README.md) lists the records, and the
-[record template](conformance/TEMPLATE.md) says what each record section holds.
+Use the [conformance index](conformance/README.md) to find the record for
+an exchange. Follow the [record template](conformance/TEMPLATE.md) to add one.
 
 ## Find the rule
 
-Use the sources in this order:
+Consult these sources in order.
 
 1. **SAML.** The [SAML 2.0 specifications](https://docs.oasis-open.org/security/saml/v2.0/)
    with [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/).
    A schema takes precedence over its listing in prose. A binding or profile
    can narrow or add to Core. For an extension, use its approved publication
    in the [post-2.0 index](https://docs.oasis-open.org/security/saml/Post2.0/).
-   A draft of an extension sets no rule. A record cites a later draft of that
-   extension next to the approved section only to read text that the approved
-   publication leaves unclear, and names it as a draft.
-2. **Underlying standards,** where the SAML binding or profile leaves a point
-   open: [SOAP 1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/),
+   Drafts set no rules. Cite a later draft only to clarify ambiguous approved
+   text. Label it as a draft and cite the approved section alongside it.
+2. **Underlying standards.** Where the SAML binding or profile leaves a point
+   open, consult [SOAP 1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/),
    [XML](https://www.w3.org/TR/xml/),
    [XML Namespaces](https://www.w3.org/TR/xml-names/),
    [XML Schema](https://www.w3.org/XML/Schema),
@@ -54,59 +52,50 @@ Use the sources in this order:
    | node-saml | SP | SSO and logout in many Node.js applications |
    | Spring Security | SP | What its own code decides on top of OpenSAML Java, such as whether it signs an `AuthnRequest` |
 
-Read local copies: `scripts/fetch-saml-sources` puts the SAML texts in
-`~/.cache/saml-rs/specs`, and each reference at its latest release tag in
+Run `scripts/fetch-saml-sources` to read local copies. The script stores SAML
+texts in `~/.cache/saml-rs/specs` and each reference at its latest release tag in
 `~/.cache/saml-rs/implementations/<name>@<version>`.
 
-A keyword in the SAML text decides. Where the text is unclear, compare the
-designs and state the count in the pull request, such as "4 of 6 designs
-reject it". Count only the designs that implement the flow, role, and binding
-in question. Projects whose behaviour on the point comes from the same code or
-design count once: the Shibboleth IdP and SP with OpenSAML, Spring Security
-with OpenSAML, SimpleSAMLphp with simplesamlphp/saml2, and python3-saml with
-ruby-saml. When two of them differ on the point, count each.
+SAML keywords take precedence. If the text is unclear, report the comparison
+in the pull request, for example, "4 of 6 designs reject it". Count only
+designs that implement the relevant flow, role, and binding.
 
-Follow OpenSAML's default behaviour. Take another behaviour only when most of
-the other designs take it and the pull request says why OpenSAML's behaviour
-is wrong or does not fit this crate. When OpenSAML does not implement the
-flow, take the behaviour most of the other designs take. When they split
-evenly, ask a council of three independent reviews, each from a different
-model provider, and take the option most of them support.
+Count projects with shared code or design once unless their behaviour differs
+on this point. This applies to OpenSAML with the Shibboleth IdP, Shibboleth SP,
+and Spring Security, SimpleSAMLphp with simplesamlphp/saml2, and python3-saml
+with ruby-saml.
 
-None of these steps makes an uncertain reading a new rejection, and a change
-to existing behaviour still needs the direction that
-[`AGENTS.md`](../AGENTS.md) asks for.
+- Follow OpenSAML's default unless most other designs agree on an alternative
+  and the pull request explains why OpenSAML is wrong or unsuitable here.
+- If OpenSAML lacks the flow, follow the majority of the other designs.
+  For an even split, request three independent reviews from different model
+  providers. Follow the majority of reviewers.
+
+An uncertain reading cannot justify a new rejection. Before changing existing
+behaviour, seek direction as [`AGENTS.md`](../AGENTS.md) requires.
 
 ## Classify the rule
 
-Name the actor (producer, receiver, identity provider, service provider,
-metadata publisher or consumer), the direction (generate, accept, validate),
-the condition, and the scope (Core, a profile, a binding, a message type). A
-keyword alone does not classify a rule.
+Identify the actor, direction, condition, and scope of each rule. For example,
+a producer's `MUST` alone does not require the receiver to reject other forms.
+Rejection needs a schema, processing rule, binding, profile, or conformance
+requirement that makes the input invalid or directs the receiver to reject it.
 
-A rule for one actor creates none for another. A producer `MUST` does not make
-a receiver reject the other forms. A receiver rejects only when a schema, a
-processing rule, a binding, a profile, or a conformance requirement makes the
-input invalid or tells the receiver to reject it. When a rule's condition
-holds, apply the rule: a receiver still compares an optional `Destination`
-that is present.
+Apply a conditional rule whenever its condition holds. For example,
+`Destination` can be optional and still require comparison when present.
 
 ## Implement the level
 
-The levels follow the RFC 2119 keywords, as Conformance §1.2 applies them:
+Conformance §1.2 applies the RFC 2119 keywords. The Mandatory and Recommended
+levels include negated keywords. See [Depart from a requirement](#depart-from-a-requirement)
+for exceptions to these two levels.
 
-- **Mandatory** (`MUST`, `REQUIRED`, `SHALL`, and their negations): enforced
-  whenever the condition holds, with no option to disable it, apart from the
-  cases in [Depart from a requirement](#depart-from-a-requirement). A required
-  rejection returns an explicit `SamlError`.
-- **Recommended** (`SHOULD`, `RECOMMENDED`, and their negations): on by
-  default, apart from the cases in
-  [Depart from a requirement](#depart-from-a-requirement). A deviation is a narrowly named option whose rustdoc states the
-  interoperability or security consequence.
-- **Optional** (`MAY`, `OPTIONAL`): an intentional API, option, or feature.
-- **Library policy**: behaviour the standard leaves open, a rule stricter than
-  the standard, or a resource limit. It is never presented as an OASIS
-  requirement.
+| Level | Keywords | Implementation |
+| --- | --- | --- |
+| Mandatory | `MUST`, `REQUIRED`, `SHALL` | Enforce whenever the condition holds. Provide no switch to disable the rule. Return an explicit `SamlError` for a required rejection. |
+| Recommended | `SHOULD`, `RECOMMENDED` | Enable by default. Give each deviation a narrowly named option. Document its interoperability or security consequences in rustdoc. |
+| Optional | `MAY`, `OPTIONAL` | Provide an explicit API, option, or feature. |
+| Library policy | None | Label stricter rules, resource limits, and choices the standard leaves open as library policy. Never attribute them to OASIS. |
 
 Core §1.1 uses the schema documents and normative text to define the syntax
 of assertions and protocol messages. The documents take precedence over
@@ -121,10 +110,9 @@ sets the level of a read or rejection. Use the clause that names the check
 or tells the receiver how to process the input. Without one, the choice is
 library policy, as in [typed receive operations](conformance/xml-schema-validation.md#receiver-typed-receive-operations).
 
-The sentence of Core §3.2.1 on a request that a
-responder deems invalid is not such a clause. It sets the `Requester` status of
-the answer, and leaves that judgement to the responder. When it is unclear
-whether a clause sets the level, report the level as an open question.
+Core §3.2.1 requires a `Requester` status when a responder deems a request
+invalid. The responder decides whether the request is invalid. If a clause
+leaves the level unclear, report the level as an open question.
 
 In Web Browser SSO, a check that a clause names with `MUST` makes the service
 provider's rejection of the assertion it relies on Mandatory. These checks
@@ -132,17 +120,16 @@ include the signature (Profiles §4.1.4.3, Core §2.3.3), the bearer `Recipient`
 `NotOnOrAfter`, and `InResponseTo` (Profiles §4.1.4.3, E26), the `Conditions`
 (Core §2.5.1.1), and replay (Profiles §4.1.4.5). The `MUST` in Profiles
 §4.1.4.3 to verify that the assertion is "valid in other respects" names no
-check. A defect that only a schema type or a `[Required]` listing states takes
-the level of "SHOULD be discarded" in Profiles §4.1.4.3: Recommended.
+check. If only a schema type or a `[Required]` listing identifies a defect,
+rejection is Recommended under "SHOULD be discarded" in Profiles §4.1.4.3.
 
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.
 
 ## Depart from a requirement
 
-A departure makes the crate refuse, or turn off by default, a feature that a
-Mandatory or Recommended requirement tells it to support. Make one only when
-both of these hold:
+A departure means refusing or disabling by default a feature whose support is
+Mandatory or Recommended. Both conditions must hold.
 
 - The feature exposes callers to a risk grounded in a primary source or a
   concrete attack. No other check in the crate or a dependency stops the
@@ -166,7 +153,7 @@ asks. When no option restores the feature and its record has a **Support**
 row for it, add the **Not supported** item that
 [Rows and notes](#rows-and-notes) describes for an unsafe feature.
 
-These are not departures, and they need neither condition:
+The following cases fall outside this policy and require neither condition.
 
 - An option that a caller selects to refuse a required feature in their own
   deployment, such as `XmlSignatureProfile::StrictRsaSha2`.
@@ -187,23 +174,19 @@ These are not departures, and they need neither condition:
 
 ### Statuses
 
-A status describes the builds with a crypto provider (`crypto-rustcrypto`,
-`crypto-aws-lc`, or `crypto-fips`):
+A status covers builds with `crypto-rustcrypto`, `crypto-aws-lc`, or `crypto-fips`.
 
-- `Supported`: the crate implements the feature for this actor on every such
-  build, for every form that the row names, and meets every Mandatory rule for
-  it.
-- `Partial`: part is missing. A Mandatory rule is unmet, a binding or a form of
-  the message is missing, or a build with a provider lacks it.
-- `Not supported`: the crate does not implement the feature and claims nothing
-  about it.
-- `—`: the specification gives this actor no part in the feature.
+| Status | Meaning for this actor |
+| --- | --- |
+| `Supported` | Every provider build supports all forms in the row and meets every Mandatory rule for them. |
+| `Partial` | A Mandatory rule is unmet, a binding or message form is missing, or a provider build lacks the feature. |
+| `Not supported` | The crate neither implements the feature nor claims support for it. |
+| `—` | The specification gives this actor no part in the feature. |
 
-A build without a crypto provider makes no cell `Partial`. The record
-describes that build in one paragraph before **Support**. An application duty
-never makes a feature `Partial`. A record whose behaviour no specification
-defines, such as a callback the crate offers, has no **Support** section, and
-its rows are library policies.
+Describe builds without a crypto provider in one paragraph before **Support**.
+Neither those builds nor application duties make a feature `Partial`.
+For behaviour outside any specification, such as a callback, omit **Support**
+and classify every row as library policy.
 
 ### Rows and notes
 
@@ -213,10 +196,8 @@ its rows are library policies.
   that returns them, not in a record.
 - A policy with no known reason says `Reason not recorded.` Report that row as
   an open question instead of extending or defending it.
-- A feature that the crate leaves out because supporting it would be unsafe
-  gets a **Not supported** item that states the risk and what the crate does
-  with the input instead, so that nobody adds it without answering that
-  risk.
+- For each feature omitted as unsafe, add a **Not supported** item.
+  State the risk and how the crate handles the input.
 - A note gives no reason for an implementation choice and does not restate a
   row, its section, or the rustdoc. It links primary sources and code, not
   issues or pull requests.
@@ -239,8 +220,8 @@ blockers there.
 
 A feature cell takes the status of the owning record's row for the message on
 that binding. It drops to `Partial` only when a form of the message that a
-Mandatory rule requires of the role is `Partial` or `Not supported`. Two gaps
-lower no cell:
+Mandatory rule requires of the role is `Partial` or `Not supported`. The
+following gaps leave the cell unchanged.
 
 - An algorithm that some builds with a crypto provider lack, such as a
   `SigAlg` method of Bindings §3.4.4.1. One row outside the matrix holds it.

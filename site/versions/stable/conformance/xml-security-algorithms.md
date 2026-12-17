@@ -163,10 +163,10 @@ their URIs.
 
 ### Provider-supported set
 
-The default build is `crypto-bergshamra`: RustCrypto with
-`crypto-legacy-algorithms` and `crypto-post-quantum`. A row marked Legacy
-needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
-`crypto-post-quantum`.
+The default `crypto-bergshamra` build enables RustCrypto,
+`crypto-legacy-algorithms`, `crypto-post-quantum`, and `crypto-pkcs11`.
+Rows marked Legacy require `crypto-legacy-algorithms`. Rows marked
+Post-quantum require `crypto-post-quantum`.
 
 - **Supported:** each build verifies the algorithms that the tables mark for
   it.
@@ -225,10 +225,9 @@ the same names in the xmlsec namespace
 
 ### Encryption algorithms by provider
 
-The default build is `crypto-bergshamra`: RustCrypto with
-`crypto-legacy-algorithms`. A cell marked Legacy needs
-`crypto-legacy-algorithms`. Each listed algorithm encrypts and decrypts
-unless its row or cell says otherwise.
+The default build includes `crypto-legacy-algorithms`, which cells marked
+Legacy require. Each listed algorithm encrypts and decrypts unless its row
+or cell says otherwise.
 
 - **Supported:** RustCrypto with `crypto-legacy-algorithms` encrypts and
   decrypts all five Conformance §4.2 algorithms: Triple DES, AES-128,

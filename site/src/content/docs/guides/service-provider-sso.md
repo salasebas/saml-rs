@@ -1,16 +1,22 @@
 ---
 title: "Service provider"
-description: "Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential."
+description: "Start a browser login, verify the response, and link the user to a local account."
 ---
 
-Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential.
+To sign users in through an identity provider (IdP), configure your service provider (SP)
+with a signing credential and an HTTP-POST assertion consumer service (ACS).
+Get the IdP's metadata signing certificate from a trusted source independent of the metadata.
 
 ## Calls
 
-1. Configure a single HTTP-POST assertion consumer service (ACS).
-2. Verify the IdP metadata with a certificate you trust independently of the metadata.
-3. Store `started.pending` with the browser session and send `started.outbound` to the browser.
-4. On return, load the pending request and pass every form field, including duplicates, to `post`.
+The example combines two HTTP handlers. Supply the session store, browser
+response, and [replay cache](#replay) in your application.
+
+1. In the login handler, verify the IdP metadata and call `provider.login().post()?`.
+2. Save the pending request snapshot in the browser's server-side session before you send `started.outbound`.
+3. At the ACS, restore the snapshot for that browser. Stop if the pending request is missing or expired.
+4. Pass every decoded form field, including duplicates, to `finish_login(&pending).post(...)`.
+5. Use the returned session to [identify the account](#identify-the-account) and [limit its lifetime](#cap-the-application-session).
 
 ```rust
 # use saml_rs::{
@@ -50,47 +56,30 @@ let name_id = session.name_id().map(NameId::value);
 # Ok(()) }
 ```
 
-By default, the SP prefers HTTPS and accepts HTTP if the IdP has no HTTPS login URL for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
+The SP prefers HTTPS but accepts HTTP if the IdP offers no HTTPS endpoint
+for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
 
-`finish_login` uses the SP clock, the default clock skew, and the ACS in the pending request. Reuse the replay cache across requests.
+`finish_login` uses the SP clock, five minutes of clock skew, and the pending ACS.
+For zero skew, set `ClockSkew::strict()` in a custom context. To override the receiving URL or validation context, use [`finish_sso`](#receive-post-and-simplesign-forms).
 
-To set the receiving URL or supply a different `SamlValidationContext`, call [`finish_sso`](#receive-post-and-simplesign-forms).
+### Restore the pending request
 
-On a route configured for IdP-initiated login, use
-`provider.accept_unsolicited_login().post(form_fields, cache)?`.
-If a pending request is missing or expired on the SP-initiated route, stop
-the login. Never retry a failed response as an unsolicited login.
+The SP trusts the snapshot to identify the request. If the browser carries the
+snapshot, authenticate it before use. Enable [`serde`](../reference/features.md#serialize-pending-snapshots-with-serde)
+to store snapshots as JSON.
 
-With the `serde` feature, the snapshot serializes to JSON for your session store. The SP trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
+If you use `RelayState` to locate a pending login on a POST-only route, treat
+it as an unverified key. Never use it as an identity or return URL.
 
-On this POST-only route, if you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
+1. Build `let input = Inbound::post(form_fields);`.
+2. Compare `input.unverified_relay_state()?` with the pending-login cookie before you remove the record.
+3. Pass the same `input` to `finish_sso`.
 
-`session.name_id()` is `None` when the assertion `Subject` has only confirmations. Identify the principal from its attributes then. Such a session has no `logout_subject()`, so it cannot start Single Logout, and an `OutstandingLogout` does not apply to it.
+### Accept an IdP-initiated login
 
-If your identity provider assigns a stable `NameID` to each account, store the full identifier and the assertion issuer. Within the same service provider, compare both on later logins:
-
-```rust
-use saml_rs::{EntityId, NameId, SsoSession};
-
-fn matches_account(session: &SsoSession, issuer: &EntityId, stored: &NameId) -> bool {
-    session.issuer() == issuer
-        && session.name_id().is_some_and(|id| id.strongly_matches(stored))
-}
-```
-
-`NameId::strongly_matches` treats an omitted `Format` as `unspecified`. Unlike OpenSAML Java's two-argument `areNameIDsEquivalent`, it also compares `SPProvidedID`. If you migrate stored account keys, check that they preserve all three qualifiers. For [Single Logout](single-logout.md), use `matches_sp_session` to include the session indexes.
-
-To sign in again as a known account, use `provider.login().require_subject(stored.clone()).post()?` with the stable `NameId` you stored for that IdP. The request carries the identifier in plaintext and omits `NameIDPolicy`. Use this only with an IdP that accepts a requested `Subject`. HTTP-Redirect exposes the identifier in the URL. If the user switches accounts or the assertion lacks the identifier, finishing login returns `SamlError::ProtocolProfile`. Keep the [pending snapshot](../reference/features.md#serialize-pending-snapshots-with-serde) in trusted storage.
-
-Without a requested subject or a configured NameID format, `start_sso` requests none, and the identity provider chooses the format of `session.name_id()`. When your account mapping needs one format, set it with `SpConfigBuilder::name_id_format`, such as `NameIdFormat::Persistent`. When `NameIDPolicy` requests the persistent format, the identity provider must issue a persistent identifier or refuse the login.
-
-For saml2int, use `StartSso::redirect().omit_name_id_policy()` as SDP-SP04 recommends. The identity provider can then choose a different format for this login, even if you advertise a format in metadata. You cannot combine it with `StartSso::sp_name_qualifier`. If you send `NameIDPolicy`, leave the format unset and keep the default `NameIdCreationPolicy::AllowCreate` so the policy carries `AllowCreate="true"` without `Format`. See the [SSO generation duties](../reference/conformance/web-browser-sso-generation.md#application-duties).
-
-`session.attributes()` holds the attributes of the assertion. SAML identifies an attribute by its `Name` and `NameFormat` together. `get_by_name_and_format(name, &format)` finds the attribute with both, and reads a missing `NameFormat` as `AttributeNameFormat::Unspecified`. `first_value("mail")` returns the first value of the first attribute named `mail`, whatever its format, and `AttributeValue::as_str` returns its text. A value is `AttributeValue::Text`, `AttributeValue::Null` for an `xsi:nil` value, `AttributeValue::NameId` for a `NameID` such as an `eduPersonTargetedID`, or `AttributeValue::Structured` with the XML of other element content. Match the variant before you use a value as an account key. For a `NameId` value, which `AttributeValue::name_id()` also returns, compare the whole `NameId`, qualifiers included, and key the account on `session.issuer()` with it. `Attribute::name_format()` is the attribute's `AttributeNameFormat`, and is `None` when the identity provider sent no `NameFormat`. `Attribute::friendly_name()` is its `FriendlyName`, and `get_by_friendly_name("mail")` finds the first attribute with that label. The identity provider chooses the label, and two attributes can share it, so use the label for display only. A persistent or transient name identifier is reported as it was sent. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
-
-`session.subject_id()` and `session.pairwise_id()` return the `subject-id` and `pairwise-id` attributes as a `SubjectId` and a `PairwiseId`. Each returns `None` when the assertion does not have the attribute, and `SamlError::ProtocolProfile` when the value is malformed. Two identifiers that differ only in case are equal. Another identity provider can send the same `pairwise-id` value for another subject, so key an account on the issuer together with the value.
-
-Before you use an identifier, call `session.scoped_attribute_violations()` with the attribute's SAML name and an issuer-specific policy. With local configuration, pass `AttributeScopePolicy::Explicit` with the configured issuer and allowed scopes. For federation metadata, import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it in `AttributeScopePolicy::RegistrationAuthority`. Pin the trusted authority's certificate independently of the IdP. The policy compares literal scopes case-sensitively and reports each value to discard or reject before account lookup. See [scoped attributes](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
+Use `provider.accept_unsolicited_login().post(form_fields, cache)?` only on a
+route configured for IdP-initiated login. Never retry a failed response as an
+unsolicited login.
 
 ## Choose the request binding and the response ACS
 
@@ -114,6 +103,8 @@ let location = started.outbound.redirect_url()?;
 before redirecting the browser to `location`. Send the URL unchanged with
 the headers from `started.outbound.headers()`. Use `finish_login` on return
 as in [Calls](#calls).
+
+### Set authentication requirements
 
 Add `.force_authentication()` to ask for a fresh login or `.passive()` to
 prevent a login prompt. With both, the IdP must authenticate the user
@@ -140,6 +131,26 @@ The pending request keeps the references. `finish_login` returns
 `SamlError::AuthnContextMismatch` if no validated authentication statement
 in the selected assertion matches one. Before you enable this check, upgrade
 every instance that reads [stored requests](../reference/features.md#serialize-pending-snapshots-with-serde).
+
+### Request a specific account or identifier format
+
+To require a known account, use `provider.login().require_subject(stored.clone()).post()?`
+with the stable `NameId` for this IdP. Confirm that the IdP accepts a requested
+`Subject`. The request sends the identifier in plaintext and omits `NameIDPolicy`.
+HTTP-Redirect exposes the identifier in the URL. If the assertion omits the
+identifier or names another account, login fails with `SamlError::ProtocolProfile`.
+
+Otherwise, the IdP chooses the format unless you set `SpConfigBuilder::name_id_format`.
+If you request `NameIdFormat::Persistent`, the IdP must issue a persistent
+identifier or refuse login.
+
+For saml2int, follow [SDP-SP04](../reference/conformance/web-browser-sso-generation.md#application-duties)
+and use `StartSso::redirect().omit_name_id_policy()`. The IdP can choose a
+different format from the one in metadata. This option conflicts with
+`StartSso::sp_name_qualifier`. If you send `NameIDPolicy`, leave `Format` unset
+and keep `NameIdCreationPolicy::AllowCreate` to send `AllowCreate="true"`.
+
+### Select attributes and the response endpoint
 
 Use `.attribute_consuming_service_index(index)` to select the set of
 attributes you want. Publish the mapping with
@@ -243,11 +254,136 @@ the actual HTTP connection with `SoapChannel`. Use `.soap()` for mutual
 authentication, integrity and confidentiality. Use `.signed_soap()` to sign
 the request over a confidential channel. See the [resolution checks](../reference/conformance/artifact-resolution.md).
 
+## Identify the account
+
+If the IdP assigns a stable `NameID`, store the full identifier and assertion
+issuer. Compare both on later logins to the same SP.
+
+```rust
+use saml_rs::{EntityId, NameId, SsoSession};
+
+fn matches_account(session: &SsoSession, issuer: &EntityId, stored: &NameId) -> bool {
+    session.issuer() == issuer
+        && session.name_id().is_some_and(|id| id.strongly_matches(stored))
+}
+```
+
+`strongly_matches` treats an omitted format as `unspecified` and checks all
+three qualifiers, including `SPProvidedID`. For [Single Logout](single-logout.md),
+use `matches_sp_session` to check session indexes too.
+
+If the subject contains only confirmations, `session.name_id()` returns `None`.
+Use [configured attributes](#map-attribute-names-to-your-fields) to identify
+the user. Without a `logout_subject()`, the session cannot start Single Logout
+and no `OutstandingLogout` applies.
+
+### Verify scoped identifiers
+
+Before account lookup, pass the SAML attribute names and the issuer's policy
+to `session.scoped_attribute_violations()`. Discard or reject each reported
+value. Check literal scopes case-sensitively before you normalize identifiers.
+
+- For local configuration, use `AttributeScopePolicy::Explicit` with the issuer and allowed scopes.
+- For federation metadata, pin the registration authority's certificate independently of the IdP. Import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it to `AttributeScopePolicy::RegistrationAuthority`.
+
+Read `session.subject_id()?` or `session.pairwise_id()?` for the configured
+kind. Both return `None` for an absent attribute and `SamlError::ProtocolProfile`
+for malformed values. Compare identifiers without regard to case and include
+the issuer in the [account key](#store-subject-and-pairwise-identifiers).
+See [scoped attributes](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
+
+## Map attribute names to your fields
+
+Configure each field by issuer, `Name`, and `NameFormat`. For example, one IdP
+might send email as `urn:oid:0.9.2342.19200300.100.1.3` with the URI format.
+Another might use `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
+or `email`.
+
+```rust
+# use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
+# fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
+# fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
+#     unimplemented!()
+# }
+struct AttributeName {
+    name: String,
+    name_format: AttributeNameFormat,
+}
+
+struct IdpAttributeNames {
+    email: AttributeName,
+    groups: Option<AttributeName>,
+}
+
+let names = load_attribute_names(session.issuer())?;
+let email = session.attributes()
+    .single_text(&names.email.name, &names.email.name_format)?
+    .filter(|value| !value.is_empty())
+    .ok_or("the identity provider sent no email address")?;
+let groups = match names.groups {
+    Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
+    None => None,
+};
+# Ok(()) }
+```
+
+Reject a login if a required field is missing. Ignore unconfigured names.
+Choose the lookup that matches the field.
+
+| Field | Method on `session.attributes()` | Checks |
+| --- | --- | --- |
+| Email | `single_text` | Requires one text value if present. The example also rejects missing and empty addresses. |
+| Groups | `text_values` | Rejects any non-text value. Returns `None` for a missing attribute and `Some(vec![])` for zero values. |
+| Other content | `get_by_name_and_format` | Matches an omitted format as `AttributeNameFormat::Unspecified`. Check each value's variant. |
+
+`AttributeValue` distinguishes `Text`, `Null` for `xsi:nil`, a nested `NameId`,
+and `Structured` XML. For a nested identifier, use `AttributeValue::name_id()`
+and compare the issuer and full [identifier](../reference/conformance/identifiers.md).
+
+Avoid `first_value("mail")` for account lookup. It ignores the format and
+additional values. Use `FriendlyName` only for display because labels can repeat.
+
+## Cap the application session
+
+Use the earlier of your local deadline and the IdP's earliest
+`SessionNotOnOrAfter`. The latter excludes clock skew. If the IdP omits it,
+keep your local deadline.
+
+```rust
+# fn expiry(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
+let expires_at = match session.session_not_on_or_after() {
+	Some(bound) => local_deadline.min(bound),
+	None => local_deadline,
+};
+# }
+```
+
+At or after `expires_at`, require a new login, even if you have yet to create
+the session. `session.not_on_or_after()` applies to the assertion's conditions.
+
+## Replay
+
+Use `ReplayPolicy::RequireCache` for POST and for SimpleSign without
+`Signature`. Reuse the cache across requests. If several nodes accept logins,
+share a store that records each identifier atomically. A duplicate, missing
+cache, or storage failure [blocks login](../reference/conformance/metadata-and-replay.md).
+
+## Signatures
+
+The builder uses `SpValidationPolicy::default()`. Set an individual field
+to require an assertion signature or select the RSA-SHA2 signature profile.
+See [Validation](validation-preset.md).
+
+`finish_sso` records embedded XML signature evidence on `verified_xml_signatures()`. `binding_signature_algorithm_uri()` is only the `SigAlg` of an HTTP-POST-SimpleSign signature, which travels next to the message instead of inside the XML.
+
 ## Check account links before you replace Shibboleth SP
 
-For a returning user, compare the old application's account key with the account that a fresh, accepted `SsoSession` selects. Check the assertion issuer separately. Repeat the check for each issuer and SP, including two users with similar identifiers.
+For each issuer and SP, test two returning users with similar identifiers.
 
-Inspect `session.name_id()` and the nested `NameID` in [`eduPersonTargetedID`](identity-provider-sso.md#send-edupersontargetedid) separately. Match the latter by its OID and configured format, require one value, and read it with `AttributeValue::name_id()`. Compare each with its own saved identifier. If the two sources point to different accounts, stop the migration for that user.
+1. Compare the account selected by a fresh `SsoSession` with the old account. Check the issuer separately.
+2. Compare `session.name_id()` with its saved identifier.
+3. Look up [`eduPersonTargetedID`](identity-provider-sso.md#send-edupersontargetedid) by OID and format. Require one value and compare `AttributeValue::name_id()` with its own saved identifier.
+4. If the sources select different accounts, stop the migration for that user.
 
 [Shibboleth SP 3.6.1's decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/NameIDAttributeDecoder.cpp#L201-L211) can fill absent qualifiers with the asserting and relying parties. Its shipped map uses `NameQualifier!SPNameQualifier!value` for both sources. Check your deployed formatter and filters before you reproduce that key. Keep the original fields for comparison.
 
@@ -289,59 +425,14 @@ fn account_keys(
 }
 ```
 
-Store each result under a unique constraint on the exact issuer, identifier kind, and folded value. Include the relying party for `pairwise-id` if several SPs share a database. Keep the original spelling separately. Before import, group existing rows by the new key. For example, `A7@example.org` and `a7@example.org` collide within one kind and issuer at one SP. If a key maps to different accounts, block the import and verify ownership. Enforce the same check in a transaction on each new link. Never fold a persistent `NameID` this way.
-
-## Troubleshoot a Redirect destination mismatch with Shibboleth
-
-If Shibboleth logs that the intended destination did not match the recipient endpoint, compare the two URLs in the IdP log. For HTTP-Redirect, `start_sso` copies the full `SingleSignOnService` location into `Destination` and keeps any existing query parameters before `SAMLRequest`.
-
-In a signed request to Shibboleth IdP 5.3.0 on Tomcat 11.0.30, the IdP compared `/idp/profile/SAML2/Redirect/SSO?binding=redirect` with the same URL without the query. It returned HTTP 400 before checking the signature. With `/idp/profile/SAML2/Redirect/SSO` in metadata, the IdP verified the signature and continued the login flow.
-
-If the path alone selects the correct service and tenant, ask the IdP operator to publish that URL, refresh your trusted metadata and start a new request. If routing depends on a query parameter, arrange a distinct path with the operator first. Keep destination validation enabled and send the [Redirect URL](../reference/conformance/browser-bindings.md#redirect-endpoint-query-policies) unchanged.
-
-## Map attribute names to your fields
-
-Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
-
-```rust
-# use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
-# fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
-# fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
-#     unimplemented!()
-# }
-struct AttributeName {
-    name: String,
-    name_format: AttributeNameFormat,
-}
-
-struct IdpAttributeNames {
-    email: AttributeName,
-    groups: Option<AttributeName>,
-}
-
-let names = load_attribute_names(session.issuer())?;
-let email = session.attributes()
-    .single_text(&names.email.name, &names.email.name_format)?
-    .filter(|value| !value.is_empty())
-    .ok_or("the identity provider sent no email address")?;
-let groups = match names.groups {
-    Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
-    None => None,
-};
-# Ok(()) }
-```
-
-`load_attribute_names` reads the mapping for this issuer. `single_text` returns
-`None` for a missing attribute and rejects ambiguous or non-text values.
-The example also rejects an empty email address. For groups, `text_values`
-returns `None` for a missing attribute and `Some(vec![])` for an attribute
-without values. It rejects the whole list if any value is not text.
-
-Read only the attributes you configured. Do not copy an attribute with another `Name` into your fields, because the identity provider chooses that name. When a field your application needs is missing, refuse the login. The other attributes stay in `session.attributes()`.
+1. Require a unique combination of exact issuer, identifier kind, and lowercase value. Include the SP for `pairwise-id` in a shared database.
+2. Keep the original spelling separately. Never lowercase a persistent `NameID`.
+3. Group rows by the new key before import. For example, `A7@example.org` and `a7@example.org` collide for the same issuer, kind, and SP.
+4. If a key selects different accounts, block the import and verify ownership. Check each new link in a transaction.
 
 ### Translate Shibboleth attribute-map.xml rules
 
-For each trusted issuer, copy the SAML `name` and `nameFormat` into the mapping above. Use the local `id` and aliases to find the application field. Reproduce any decoder and filter rules before using the values. A local `id` or a `FriendlyName` alone cannot identify the incoming attribute.
+For each trusted issuer, copy the SAML `name` and `nameFormat` into the [field mapping](#map-attribute-names-to-your-fields). Use the local `id` and aliases to find the application field. Reproduce any decoder and filter rules before using the values. A local `id` or a `FriendlyName` alone cannot identify the incoming attribute.
 
 When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/resolver/impl/XMLAttributeExtractor.cpp#L328-L347), Shibboleth treats the legacy `nameFormat="urn:mace:shibboleth:1.0:attributeNamespace:uri"` as an omitted rule format. Translate that rule as a URI rule, including its fallback. This alias applies only to the configuration.
 
@@ -356,34 +447,19 @@ When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shib
 
 For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. `get_by_name_and_format` returns the first matching attribute. For a single-valued field, use `single_text` and reject ambiguous mappings across formats before account lookup.
 
-## Cap the application session
+## Troubleshoot a Redirect destination mismatch with Shibboleth
 
-After SSO succeeds, set your local session's expiry to the earlier of your application's deadline and the deadline from `session.session_not_on_or_after()`. The method returns the earliest `SessionNotOnOrAfter` in the consumed assertion as a `SystemTime`, before validation clock skew. If the identity provider sent no deadline, use your application's deadline.
+Compare the destination and recipient URLs in the IdP log. `start_sso` uses
+the full `SingleSignOnService` URL for `Destination`, including any query
+parameters before `SAMLRequest`.
 
-```rust
-# fn expiry(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
-let expires_at = match session.session_not_on_or_after() {
-	Some(bound) => local_deadline.min(bound),
-	None => local_deadline,
-};
-# }
-```
+Shibboleth IdP 5.3.0 on Tomcat 11.0.30 returned HTTP 400 before signature
+verification for `/idp/profile/SAML2/Redirect/SSO?binding=redirect`.
+The same path without the query passed signature verification.
 
-`local_deadline` is a `SystemTime`. End the local session at `expires_at`, and require a new login after it. If `expires_at` has already passed, require a new login before you create a local session. Use `session.not_on_or_after()` for the assertion's `Conditions@NotOnOrAfter`.
-
-## Replay
-
-HTTP-POST SSO, and an HTTP-POST-SimpleSign response without `Signature`, require `ReplayPolicy::RequireCache`. Reuse the cache across requests. If several nodes accept logins, use shared storage that atomically records each identifier. A duplicate, a missing cache, or a storage failure prevents acceptance. The rules are in [Metadata and replay](../reference/conformance/metadata-and-replay.md).
-
-A new validation context allows five minutes of clock skew. Pass `ClockSkew::strict()` for zero skew.
-
-## Signatures
-
-The builder uses `SpValidationPolicy::default()`. Set an individual field
-to require an assertion signature or select the RSA-SHA2 signature profile.
-See [Validation](validation-preset.md).
-
-`finish_sso` records embedded XML signature evidence on `verified_xml_signatures()`. `binding_signature_algorithm_uri()` is only the `SigAlg` of an HTTP-POST-SimpleSign signature, which travels next to the message instead of inside the XML.
+1. If routing depends on the query, arrange a distinct path for the service and tenant.
+2. Ask the IdP operator to publish the URL without the query.
+3. Refresh trusted metadata and start a new login. Keep destination validation enabled and send the [Redirect URL](../reference/conformance/browser-bindings.md#redirect-endpoint-query-policies) unchanged.
 
 ## Next
 

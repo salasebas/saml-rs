@@ -2,17 +2,17 @@
 
 <a id="web-browser-sso-acceptance-rules"></a>
 
-`ServiceProvider::finish_sso`, `accept_unsolicited_sso`, and their
-outstanding-logout variants `finish_sso_with_outstanding_logout` and
-`accept_unsolicited_sso_with_outstanding_logout` accept a Web Browser SSO
-`Response` over HTTP-POST and HTTP-POST-SimpleSign, and
-`accept_unsolicited_sso_with_resolver` accepts one over HTTP-POST. The
-service provider rows apply to each of these operations on the bindings it
-accepts. `IdentityProvider::receive_sso` and `receive_sso_with_resolver` accept an `AuthnRequest` over
-HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign. `SpValidationPolicy` and
-`IdpValidationPolicy` select the options, and the
-[validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
-list their defaults.
+`IdentityProvider::receive_sso` and `receive_sso_with_resolver` accept an
+`AuthnRequest` over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
+`ServiceProvider::finish_sso` and `accept_unsolicited_sso` accept a `Response`
+over HTTP-POST or HTTP-POST-SimpleSign. The same bindings apply to
+`finish_sso_with_outstanding_logout` and
+`accept_unsolicited_sso_with_outstanding_logout`.
+
+`accept_unsolicited_sso_with_resolver` accepts only HTTP-POST. The service
+provider rules apply to each operation on the bindings it accepts.
+See [validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
+for the settings in `SpValidationPolicy` and `IdpValidationPolicy`.
 
 Normative text is Core 2.0, Profiles 2.0 §4.1, and Bindings 2.0 as corrected
 by [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/),
@@ -135,10 +135,9 @@ applying a logout to an assertion that arrives later.
 | `Conditions` in the request | Core §3.4.1 | Not supported |
 | `Scoping`, and proxying the request to another identity provider | Core §3.4.1.2, §3.4.1.5 | Not supported |
 
-`Consent` and caller extensions are in
-[common message fields](common-message-fields.md), and
-[SSO generation](web-browser-sso-generation.md#identity-provider-response)
-has how `respond_sso` answers the request.
+[Common message fields](common-message-fields.md) covers `Consent` and caller
+extensions. [SSO generation](web-browser-sso-generation.md#identity-provider-response)
+explains how `respond_sso` answers the request.
 
 ## Partial support
 
@@ -157,34 +156,33 @@ has how `respond_sso` answers the request.
 
 ### Error `Response` to a refused request
 
-- **Supported:** `receive_sso` returns refusal data for a request that
-  passed its signature, `Issuer`, and `Destination` checks and that the
-  identity provider refuses for its signature policy, a `Version` later than
-  `2.0`, a `ProtocolBinding` the `Response` cannot use, content it cannot
-  read, a repeated `NameIDPolicy`, or its age.
-  `respond_sso_refusal` and `respond_sso_refusal_artifact` build the error
-  `Response` and return the browser action that the application sends.
-- **Not supported:** an error `Response` to a request that fails a check made
-  before its signature is verified: the `XmlPolicy` schema check and the
-  protocol profile, which covers qualified attributes and elements in a
-  foreign namespace. Nor to an unsigned request of a later major version
-  that must be signed, or to a request whose `Version` is not
-  `major.minor`. Nor to a request whose `ID` is not an `xs:NCName`, which no
-  `Response` can name in `InResponseTo`.
-  Nor to a request whose signature does not verify: Core §3.2.1 recommends
-  an error but forbids relying on the content that names the requester and
-  the `ID` to answer. `receive_sso` returns the error, and the identity provider
-  application shows a local error page.
+- **Supported:** After checking the signature, `Issuer`, and `Destination`,
+  `receive_sso` can return `SamlError::AuthnRequestRefused`. Reasons include
+  a missing required signature, a `Version` later than `2.0`, an unsupported
+  response `ProtocolBinding`, unreadable content, a repeated `NameIDPolicy`,
+  or the request's age. Pass the refusal to `respond_sso_refusal` or
+  `respond_sso_refusal_artifact` to build the error `Response` and get the
+  browser action to send.
+- **Not supported:** The identity provider shows a local error page when
+  `receive_sso` cannot return refusal data. These cases include the following.
+
+  - The request fails the `XmlPolicy` schema check or the protocol profile
+    before signature verification. The profile checks qualified attributes
+    and elements in a foreign namespace.
+  - The `Version` lacks the `major.minor` form or the major version is below 2.
+  - An unsigned request declares a later major version and requires a signature.
+  - The `ID` is not an `xs:NCName`, so no `Response` can use it in `InResponseTo`.
+  - Signature verification fails. Core §3.2.1 recommends an error but forbids
+    relying on the request to identify the requester or the `ID` to answer.
 
 ### Requested `BaseID`
 
-- **Supported:** `receive_sso` accepts a requested `Subject` that holds a
-  `BaseID` and reports it as `RequestedSubjectIdentifier::BaseId`, and the
-  identity provider answers it with an error `Response`.
-- **Not supported:** a successful `Response`, whose assertion `Subject`
-  would need an identical `BaseID` (Core §3.3.4, §3.4.1.4), and the
-  identifier in the `BaseID`, as [identifiers](identifiers.md#not-supported)
-  records.
+- **Supported:** `receive_sso` reports a requested `Subject` with a `BaseID`
+  as `RequestedSubjectIdentifier::BaseId`. The identity provider returns an
+  error `Response`.
+- **Not supported:** A successful response requires the same `BaseID` in the
+  assertion's `Subject` under Core §3.3.4 and §3.4.1.4. The crate cannot read
+  the [identifier inside the `BaseID`](identifiers.md#not-supported).
 
 ### `AuthnContextDecl` by value
 
@@ -223,17 +221,14 @@ Code: `src/sp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`
 | Report each verified embedded signature that covers the `Response` or directly covers the selected assertion, including after SimpleSign verification or assertion decryption | Optional | Core §5.4, CS-01 §2.4 to §2.6 | `SsoSession::verified_xml_signatures` |
 | Write `WantAssertionsSigned="true"` in the generated service provider metadata | Optional | Metadata §2.4.4 | `AssertionSignaturePolicy::RequireSigned` |
 
-The record reads "each assertion" in E26 as each assertion that the service
-provider decrypts or uses. A service provider without a decryption key does
-neither with an `EncryptedAssertion`, as its encrypted-element policy below
-records.
+Here, "each assertion" in E26 means each assertion the service provider
+decrypts or uses. Without a decryption key, the service provider skips
+`EncryptedAssertion` under the encrypted-element policy below.
 
 [XML Signature and XML Encryption algorithms](xml-security-algorithms.md#inbound-xml-signature-verification)
-keeps the verifier rules of both roles: the
-[weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys)
-that `XmlSignatureProfile::AllowWeakAlgorithms` accepts again, and
-`XmlSignatureProfile::StrictRsaSha2`, which the default profile does not
-select.
+describes verification for both roles. `XmlSignatureProfile::AllowWeakAlgorithms`
+permits [weak algorithms and keys](xml-security-algorithms.md#weak-algorithms-and-keys).
+`XmlSignatureProfile::StrictRsaSha2` is opt-in.
 
 ### Service provider: encrypted elements
 
@@ -415,10 +410,9 @@ Code: `src/api/idp.rs`, `src/idp.rs`, `src/flow.rs`, `src/flow/embedded.rs`, `sr
 | Refuse a `ProtocolBinding` that is HTTP-Redirect, SOAP, or a URI other than HTTP-POST, HTTP-POST-SimpleSign, and HTTP-Artifact, because the `Response` cannot use it | Mandatory | Profiles §4.1.3.5, §4.1.4.1, Core §3.4.1 | Always |
 | Return no refusal data for a request whose present `Destination` names another location | Mandatory | Core §3.2.1 | Always |
 
-[XML Signature and XML Encryption algorithms](xml-security-algorithms.md#weak-algorithms-and-keys)
-keeps the weak algorithms and keys that the identity provider rejects in a
-request signature unless `XmlSignatureProfile::AllowWeakAlgorithms` accepts
-them.
+The identity provider rejects request signatures that use
+[weak algorithms or keys](xml-security-algorithms.md#weak-algorithms-and-keys)
+unless `XmlSignatureProfile::AllowWeakAlgorithms` permits them.
 
 ### Identity provider: `receive_sso` request fields
 
@@ -560,9 +554,8 @@ Code: `src/flow/response_issuer.rs`
 | --- | --- | --- | --- |
 | For IdP lookup, require one `Issuer` with an omitted or `entity` `Format` and no qualifier or child element | The SP needs one usable key to select the credentials, and only an unqualified entity `Issuer` is that key. | Core §2.2.5, §8.3.6, Profiles §4.1.4.2, E17 | Always |
 
-[Identifiers](identifiers.md#peer-entity-identifiers)
-keeps the policy that passes an `Issuer` that is not a URI, or is longer than
-1024 characters, to the resolver.
+The resolver receives the `Issuer` even if it exceeds 1024 characters or
+is not a URI. See [peer entity identifiers](identifiers.md#peer-entity-identifiers).
 
 ### Service provider: `SsoSession::scoped_attribute_violations`
 

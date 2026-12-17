@@ -1,10 +1,9 @@
 # IdP and SP operational modes
 
-SAML V2.0 Conformance names the operational modes that an implementation can
-claim, and its feature matrix gives each feature a level for each mode. This
-record sets `IdentityProvider` and `ServiceProvider` against those levels:
-which modes the crate plays, the status of each feature at each role, and
-what keeps each mode from being claimed. It claims no mode.
+The crate claims no SAML operational mode. The matrix compares
+`IdentityProvider` and `ServiceProvider` with the requirements for IdP,
+IdP Lite, SP, and SP Lite. [What blocks each mode](#what-blocks-each-mode)
+lists the gaps.
 
 Normative text is
 [Conformance Requirements](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf)
@@ -17,12 +16,12 @@ SAML URI Binding rows to Table 2. E42 sets to N/A the cells of an authority
 for another authority's query, and E50 makes the §4 and §5 algorithms a
 minimal set.
 
-An implementation of a mode implements every feature that the mode's column
-marks `MUST` and none that it marks `MUST NOT` (Conformance §1, §3.1), and
-§§3.3 to 5 add requirements for every relevant mode. Each cell combines the
-rows of the records in its Record column, as
+To claim a mode, an implementation must support every feature marked
+`MUST` and omit every feature marked `MUST NOT` in that column
+(Conformance §1, §3.1). Sections 3.3 to 5 add requirements for the relevant
+modes. The Record column links to the rules behind each status.
 [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#operational-mode-cells)
-describes, and those records hold the rules.
+explains how to combine those rules.
 
 The statuses hold on builds with a crypto provider. A build without one
 signs, verifies, encrypts, and decrypts nothing, so its identity provider
@@ -53,9 +52,8 @@ Table 4 gives those of the SAML authorities and the requester.
 
 ## Feature matrix
 
-The rows are Table 2 as corrected by E11, E25, and E29, and the level
-columns are the four modes that the crate plays. The ECP column of Table 2
-requires only Enhanced Client/Proxy SSO.
+The four level columns follow Table 2 with corrections E11, E25, and E29.
+The omitted ECP column requires only Enhanced Client/Proxy SSO.
 
 | Feature | IdP | IdP Lite | SP | SP Lite | Identity provider | Service provider | Record |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -85,20 +83,17 @@ variant. The flow records also cover the `AuthnRequest` over HTTP-POST and
 HTTP-POST-SimpleSign, the `Response` over HTTP-POST-SimpleSign, and Single
 Logout over HTTP-POST and HTTP-POST-SimpleSign.
 
-Metadata Structures (§3.6) asks a mode that elects it to make its metadata
-available to each peer that may depend on it, and to use a peer's metadata
-again when the cached copy has expired or is no longer valid, if a copy is
-available and policy, the operation, and the exchange permit it. The crate
-writes its own role's metadata and imports a peer's document, and the
-metadata record lists serving a document and fetching a fresh copy as not
-supported, so the cell is `Partial`.
+Modes that implement Metadata Structures (§3.6) must make their metadata
+available to peers that may depend on it. When cached metadata expires or
+becomes invalid, they must use fresh peer metadata if available and if
+policy, the operation, and the exchange permit it. Both roles have
+`Partial` support. The crate generates and imports metadata. The application
+serves its own document and fetches updates from peers.
 
 ## What blocks each mode
 
-Each list names the `MUST` features and requirements of the mode that its
-role does not support in full, and the `MUST NOT` features that the role
-supports. [All four modes](#all-four-modes) lists the algorithm requirements
-that the four modes share.
+The lists cover missing `MUST` features and implemented `MUST NOT` features.
+[All four modes](#all-four-modes) covers shared algorithm requirements.
 
 ### IdP
 
@@ -194,13 +189,17 @@ algorithms beyond the §4 set.
 
 The crate handles every Core §8.2 and §8.3 identifier natively, and
 `AttributeNameFormat::Custom` and `NameIdFormat::Custom` carry any other URI.
-§3.4 asks nothing where the crate neither writes nor reads the unencrypted
-element: the `Subject` of a service provider `AuthnRequest`, the identifier
-of a `SubjectConfirmation` (Core §2.4.1.1), and an assertion in `Advice` or
-`Evidence`. It also asks nothing of the messages that the crate does not
-implement: the authentication, attribute, and authorization decision queries,
-the request for an assertion by identifier, the SAML URI binding, and name
-identifier mapping.
+Conformance §3.4 requires the encrypted form only where a mode must process
+or generate the plaintext form. The SP can request a
+[plaintext `NameID`](web-browser-sso-generation.md#name-identifier-policy)
+with `StartSso::require_subject`. The requested `Subject` is optional
+(Core §3.4.1), so the SP need not generate an `EncryptedID` there.
+
+The crate neither reads nor writes the identifier in a `SubjectConfirmation`
+(Core §2.4.1.1) or an assertion in `Advice` or `Evidence`. Section 3.4 adds
+no requirements for those elements or for unimplemented exchanges such as
+authentication, attribute, and authorization decision queries, requests for
+assertions by identifier, the SAML URI binding, and name identifier mapping.
 
 <a id="soap-and-uri-security-models"></a>
 <a id="tls"></a>
@@ -280,10 +279,9 @@ them. Profiles §8.1 defines a fifth, Basic, which Table 1 does not list, and
 the [identifiers record](identifiers.md#attributes) owns its status. A message
 carries no indicator of the profile in use (Core §2.7.3.1, E49).
 
-For the other profiles, the identity provider writes their names with the
-`uri` format, but
-[no value type other than `xs:string`](identifiers.md#attribute-values-that-the-identity-provider-writes)
-and none of these XML attributes:
+For the other profiles, the identity provider writes attribute names with
+the `uri` format. It declares [only `xs:string`](identifiers.md#attribute-values-that-the-identity-provider-writes)
+for simple values and omits the following XML attributes.
 
 - `x500:Encoding` on `Attribute`, which the X.500/LDAP profile requires.
 - The XACML `DataType`.

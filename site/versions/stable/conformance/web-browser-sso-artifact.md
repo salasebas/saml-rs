@@ -1,13 +1,14 @@
 # Web Browser SSO response over HTTP-Artifact
 
 `IdentityProvider::respond_sso_artifact`, `respond_sso_refusal_artifact`, and
-`initiate_sso_artifact` store a Web Browser SSO `Response` and return the
-browser action that carries its artifact. At the service provider,
-`DeliveredArtifact` reads the artifact, and `finish_sso`, `accept_unsolicited_sso`,
-and their outstanding-logout variants accept the resolved `Response` through
-`Inbound::artifact`. The record covers the "Web SSO, `<Response>`, HTTP
-artifact" feature of Conformance Table 2, and for the service provider only
-sessions where an XML signature protects the response or each assertion.
+`initiate_sso_artifact` store a `Response` and return a browser action that
+carries its artifact. The service provider reads it with `DeliveredArtifact`.
+After resolution, `finish_sso`, `accept_unsolicited_sso`, and their
+outstanding-logout variants accept the `Response` through `Inbound::artifact`.
+
+For "Web SSO, `<Response>`, HTTP artifact" in Conformance Table 2, the service
+provider requires an XML signature on the response or on each assertion
+to establish a session.
 
 Normative text is [Bindings §3.6](https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf)
 and [Profiles §4.1](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf),
@@ -41,10 +42,10 @@ a signed one.
 | HTTP-Artifact `AssertionConsumerService` in service provider metadata | Bindings §3.6.7, E2 | Supported | Supported |
 | `ArtifactResolutionService` in identity provider metadata | Profiles §4.1.6, Bindings §3.6.7, E2 | Supported | Supported |
 
-The artifact format, the dereference over a mutually authenticated,
-integrity-protected, and confidential exchange (Profiles §4.1.4.4), the single
-use of the artifact, and its release only to the service provider the
-`Response` was issued to are in [Artifact resolution](artifact-resolution.md).
+[Artifact resolution](artifact-resolution.md) covers the artifact format,
+single use, and release only to the intended service provider. Profiles
+§4.1.4.4 requires mutual authentication, integrity, and confidentiality
+during resolution.
 
 ## Rules
 
@@ -52,7 +53,7 @@ use of the artifact, and its release only to the service provider the
 
 ### Identity provider: `respond_sso_artifact`, `respond_sso_refusal_artifact`, `initiate_sso_artifact`
 
-Code: `src/api/idp.rs`, `src/api/response_acs.rs`, `src/artifact.rs`, `src/browser/outbound.rs`, `src/binding/redirect.rs`, `src/idp.rs`, `src/api/options.rs`, `src/metadata/generate.rs`
+Code: `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/artifact.rs`, `src/browser/outbound.rs`, `src/binding/redirect.rs`, `src/idp.rs`, `src/api/options.rs`, `src/metadata/generate.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -67,14 +68,12 @@ Code: `src/api/idp.rs`, `src/api/response_acs.rs`, `src/artifact.rs`, `src/brows
 | Sign the `Response` when an `EncryptedAssertion` uses a CBC algorithm | Recommended | Profiles §4.1.3.5, E93 | Always |
 | Support error delivery by artifact when the user agent remains available and an acceptable response location exists | Recommended | Profiles §4.1.3.5, E85 | `SsoOutcome::Failure`, `respond_sso_refusal_artifact` |
 
-[Browser bindings](browser-bindings.md#sending-a-relaystate) keeps the rules
-that return a received `RelayState` unchanged, limit one the identity provider
-creates to 80 bytes, and refuse a form `RelayState` that the form cannot carry
-unchanged. It also keeps the cache headers that `Outbound::headers` returns
-with the artifact. [SSO generation](web-browser-sso-generation.md#identity-provider-response)
-keeps the rules for the `Response` content, such as an error without
-assertions and the refusal of `SsoOutcome::Failure` with a top-level `Success`
-status.
+[Browser bindings](browser-bindings.md#sending-a-relaystate) covers
+`Outbound::headers` and `RelayState`. The identity provider echoes a received
+value, limits a new value to 80 bytes, and rejects values a form cannot
+preserve. [SSO generation](web-browser-sso-generation.md#identity-provider-response)
+explains why error responses omit assertions and why `SsoOutcome::Failure`
+cannot have a top-level `Success` status.
 
 <a id="service-provider-receipt"></a>
 
@@ -96,9 +95,9 @@ with `Inbound::artifact`.
 | Accept an IdP-supplied `RelayState` on an unsolicited artifact response or when the request carried none | Optional | Bindings §3.6.3.1, Profiles §4.1.5 | Always |
 | Allow the service provider to refuse unsolicited responses | Recommended | Profiles §4.1.5, E90 | Do not call `accept_unsolicited_sso` |
 
-E59 leaves the `Destination` of the dereferenced message unspecified. The
-record reads the assertion consumer that received the artifact as the
-location that Core §3.2.2 compares a present `Destination` with.
+E59 leaves the resolved message's `Destination` unspecified. For the Core
+§3.2.2 check, the service provider compares any `Destination` with the
+assertion consumer URL that received the artifact.
 
 `DeliveredArtifact` decodes `SAMLart` by the shared
 [base64 rules](browser-bindings.md#base64), and
@@ -113,7 +112,7 @@ status other than `Success` establishes no session, under the shared
 
 ### Identity provider: `respond_sso_artifact`, `respond_sso_refusal_artifact`, `initiate_sso_artifact`
 
-Code: `src/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`
+Code: `src/artifact.rs`, `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -161,13 +160,13 @@ the caller passes a replay cache.
 | Service provider: designate a default location for the browser after `accept_unsolicited_sso` or `accept_unsolicited_sso_with_outstanding_logout` succeeds with `Inbound::artifact` | Recommended | Profiles §4.1.5 |
 | Protect the transmission of the artifact to and from the user agent with TLS | Recommended | Bindings §3.6.5.2, Profiles §4.1.3.5 |
 
-[SSO acceptance](web-browser-sso-acceptance.md#application-duties) covers the
-session duties after sign-in. [Browser bindings](browser-bindings.md#application-duties) covers the other
-duties of an artifact delivery: the HTTP 302 or 303 status of
-`Outbound::redirect_url`, the page of `PostForm::to_html_document` or an
-equivalent XHTML form, no HTTP error status for a SAML failure, safe URL schemes for a
-`RelayState`, no sensitive state attached to a `RelayState` without a further
-check, and the integrity of a `RelayState` the application sets.
+[SSO acceptance](web-browser-sso-acceptance.md#application-duties) covers
+session duties after sign-in. For delivery, [browser bindings](browser-bindings.md#application-duties)
+covers HTTP 302 or 303 redirects to `Outbound::redirect_url`, the use of
+`PostForm::to_html_document` or an equivalent XHTML form, and why SAML
+failures use no HTTP error status. It also covers safe URL schemes for
+`RelayState`, integrity checks on values the application sets, and the
+extra check before associating sensitive state with a value.
 
 ## Not supported
 

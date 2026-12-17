@@ -1,40 +1,30 @@
 ---
 title: "Cargo features"
-description: "The default feature turns signing and encryption on. Turn it off when you want messages without cryptography. The optional `serde` feature serializes pending snapshots."
+description: "Crypto providers, optional algorithms, and serialization of pending requests."
 ---
 
-The default feature turns signing and encryption on. Turn it off when you want messages without cryptography. The optional `serde` feature serializes pending snapshots.
+| Feature | Enables |
+| --- | --- |
+| `crypto-bergshamra` (default) | RustCrypto, legacy algorithms, post-quantum algorithms, and PKCS#11 |
+| `crypto-rustcrypto` | RustCrypto |
+| `crypto-aws-lc` | AWS-LC |
+| `crypto-fips` | AWS-LC in FIPS mode |
+| `crypto-legacy-algorithms` | Legacy algorithms, including DSA-SHA1, Triple DES, and RSA-v1.5 with RustCrypto |
+| `crypto-post-quantum` | Post-quantum algorithms |
+| `crypto-pkcs11` | PKCS#11 support |
+| `serde` | Serialization and deserialization of pending request snapshots |
 
-```toml
-[features]
-default = ["crypto-bergshamra"]
-crypto-bergshamra = [
-    "crypto-rustcrypto",
-    "crypto-legacy-algorithms",
-    "crypto-post-quantum",
-    "crypto-pkcs11",
-]
-crypto-rustcrypto = ["dep:bergshamra", "bergshamra/rustcrypto"]
-crypto-aws-lc = ["dep:bergshamra", "bergshamra/aws-lc"]
-crypto-fips = ["dep:bergshamra", "bergshamra/fips"]
-serde = ["dep:serde"]
-```
+Selecting multiple providers fails at compile time. [AWS-LC and FIPS](../guides/crypto-provider.md#aws-lc-and-fips) require `default-features = false`. The legacy, post-quantum, and PKCS#11 features extend a provider without selecting one.
 
-With `default-features = false`, the crate still builds messages, parses metadata, and extracts fields. Signing, verification, and encryption return `SamlError::Unsupported`.
+Without a provider, the crate builds messages, parses metadata, and extracts fields. Signing, verification, and encryption return `SamlError::Unsupported`.
 
-At most one of `crypto-rustcrypto`, `crypto-aws-lc`, and `crypto-fips` can be selected. Combinations are rejected at compile time. AWS-LC and FIPS are selected with the default features off.
+With `crypto-fips`, `KeyEncryptionAlgorithm::default()` uses XML Encryption 1.1 RSA-OAEP with SHA-256 for both the digest and MGF1. Encryption with `KeyEncryptionAlgorithm::RsaOaepMgf1p` fails.
 
-`crypto-legacy-algorithms`, `crypto-post-quantum`, and `crypto-pkcs11` forward bergshamra capabilities. They do not select a provider. The default `crypto-bergshamra` feature enables those capabilities together with RustCrypto. Without `crypto-legacy-algorithms`, a build lacks algorithms that Conformance §4 requires, as [Crypto provider](../guides/crypto-provider.md#aws-lc-and-fips) explains.
-
-Bergshamra supports AWS-LC and FIPS on Linux x86_64 and aarch64. This repository's provider tests run on Linux x86_64.
-
-`crypto-fips` means the selected AWS-LC provider attested FIPS mode. It does not certify the consuming binary or deployment. FIPS policy rejects algorithms outside its approved set, including SHA-1 `RSA_OAEP_MGF1P` key transport and both signing and verifying `RSA_SHA1`. With `crypto-fips`, `KeyEncryptionAlgorithm::default()` is XML Encryption 1.1 RSA-OAEP with SHA-256 and MGF1 with SHA-256, and a message that encrypts with `KeyEncryptionAlgorithm::RsaOaepMgf1p` fails. Non-FIPS AWS-LC still verifies inbound RSA-SHA1 Redirect and XML-DSig signatures.
-
-Custom algorithm URIs are listed in bergshamra's [provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.0/docs/provider-capabilities.md). How to select a provider is [Crypto provider](../guides/crypto-provider.md).
+See bergshamra's [provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.0/docs/provider-capabilities.md) for custom algorithm URIs.
 
 ## Serialize pending snapshots with `serde`
 
-The `serde` feature is off by default. It implements `Serialize` and `Deserialize` for the three pending snapshot types, and for no other type:
+The optional `serde` feature implements `Serialize` and `Deserialize` only for these snapshots.
 
 | Snapshot | Returned by |
 | --- | --- |
@@ -65,11 +55,11 @@ let pending = PendingAuthnRequest::from_snapshot(serde_json::from_str(&stored)?)
 # Ok(()) }
 ```
 
-`store`, `key`, and `started` come from your application. The block is the shape of the calls, not a file that compiles alone. Deserializing checks only the shape of the data. `from_snapshot` checks the values, as it does for a snapshot built with `new`.
+Your application supplies `store`, `key`, and `started`. Deserialization checks the data structure. `from_snapshot` validates the values, just as it does for snapshots built with `new`.
 
 ### Stored format
 
-A `PendingAuthnRequestSnapshot` in JSON:
+This JSON represents a `PendingAuthnRequestSnapshot`.
 
 ```json
 {
@@ -85,7 +75,7 @@ A `PendingAuthnRequestSnapshot` in JSON:
 }
 ```
 
-Each snapshot stores these fields:
+The fields depend on the request type.
 
 | Field | JSON value | Snapshots | On read |
 | --- | --- | --- | --- |
@@ -102,21 +92,19 @@ Each snapshot stores these fields:
 | `request_binding` | Binding short name | LogoutRequest | Required |
 | `not_on_or_after` | String or `null` | LogoutRequest | Optional, absent reads as `None` |
 
-The format follows these rules in JSON, and in any other format that stores field names:
+Serialization writes every field under its stable Rust name. Missing values appear as `null`, `false`, or `[]`. For bindings, `snapshot` writes the short name from `Binding::short_name` (`post`, `redirect`, `simpleSign`, `artifact`, or `soap`). `from_snapshot` also accepts a binding URN.
 
-1. Field names are stable. They are the Rust field names, and they are what your session store holds.
-2. Serializing writes every field. An absent optional value is written as `null`, `false`, or `[]`.
-3. Deserializing requires the fields marked Required. An optional field may be absent. It then reads as `None`, `false` for `acs_is_default`, or `[]` for the authentication context lists.
-4. Deserializing ignores a field this release does not know, so data written by a newer release still reads.
-5. A field that a later release adds is optional on read. When it is absent, the crate behaves as it did before the field existed.
-6. `snapshot` writes a binding as the short name that `Binding::short_name` returns: `post`, `redirect`, `simpleSign`, `artifact`, or `soap`. `from_snapshot` also reads a binding URN.
+For upgrades, use JSON or another format that stores field names. Readers ignore unknown fields. New fields are optional on read and default to the previous behaviour. Positional formats such as bincode and postcard can fail when fields change.
 
-A positional format, such as bincode or postcard, stores no field names. Rules 3 to 5 do not hold there: a stored snapshot stops reading when a release adds a field. Store snapshots in a format that stores field names when they must survive an upgrade.
-
-The stored form has no type tag, and one kind of snapshot can read as another: a LogoutRequest snapshot also reads as a ManageNameIDRequest snapshot. Store each kind of snapshot under its own key.
+Use a separate storage key for each snapshot type. Snapshots have no type tag, so a LogoutRequest snapshot can deserialize as a ManageNameIDRequest snapshot.
 
 ### Keep the stored snapshot unchanged
 
-The finish operation checks the response against the pending state you pass it: the request ID, the peer entity ID, the RelayState, and for SSO the binding of the assertion consumer service, its location when you supply no receiving URL, and any required authentication context. It trusts that state. The stored snapshot must come back unchanged and stay tied to the browser session that started the request. Keep it in server-side session storage. If the browser carries it, for example in a cookie, authenticate the value so that a changed snapshot is refused. A snapshot holds no key material.
+Keep each snapshot in the server-side session that started the request. If the browser carries the snapshot, authenticate it and reject changes. Snapshots contain no key material.
 
-During a rolling upgrade or rollback, an older release ignores `required_authn_context_class_refs` and `required_authn_context_decl_refs` when reading stored JSON and will finish the login without enforcing them. Upgrade every instance that can finish a login before enabling `StartSso::require_exact_authn_context`, and drain or invalidate pending step-up logins before rolling back.
+The finish operation trusts the snapshot when it checks the request ID, peer entity ID, and RelayState. For SSO, it also checks the assertion consumer service binding and any required authentication context. Without a receiving URL, it uses the stored service location.
+
+Older releases ignore `required_authn_context_class_refs` and `required_authn_context_decl_refs` in JSON. They can finish a login without enforcing either requirement.
+
+- Before enabling `StartSso::require_exact_authn_context`, upgrade every instance that can finish a login.
+- Before a rollback, finish or invalidate pending step-up logins.

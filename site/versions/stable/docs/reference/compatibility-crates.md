@@ -11,12 +11,12 @@ Use [`saml-rs`](https://crates.io/crates/saml-rs) for new projects.
 | [`samlet`](https://crates.io/crates/samlet/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlet/0.8.3) |
 | [`samlify`](https://crates.io/crates/samlify/0.8.3) | Last release 0.8.3 | [docs](https://docs.rs/samlify/0.8.3) |
 
-If you use `opensaml`, you can keep it. Replace the deprecated
+`opensaml` re-exports `saml-rs`. Replace its deprecated
 `OpenSamlError` type alias with `SamlError`.
 
 ## Switch from samlet or samlify
 
-Keep your dependency name in `Cargo.toml` and add `package = "saml-rs"`.
+In `Cargo.toml`, add `package = "saml-rs"` to your existing dependency.
 Preserve your version requirement and feature flags. For example, replace
 `samlet = "0.8"` with the following line under `[dependencies]`.
 
@@ -24,9 +24,9 @@ Preserve your version requirement and feature flags. For example, replace
 samlet = { package = "saml-rs", version = "0.8" }
 ```
 
-For `samlify`, use `samlify` as the key instead. Your existing Rust imports
+For `samlify`, keep `samlify` as the key. Your Rust imports
 keep working. Run `cargo check` before upgrading to a different minor version.
 
 ## Other projects
 
-These packages are separate from Shibboleth OpenSAML and from the Node.js samlify project. [`samael`](https://crates.io/crates/samael) is the other established Rust SAML crate. It commonly uses the native `xmlsec` stack.
+Shibboleth OpenSAML and the Node.js samlify package are separate projects. [`samael`](https://crates.io/crates/samael) is another Rust SAML crate that commonly uses the native `xmlsec` stack.

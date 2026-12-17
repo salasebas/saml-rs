@@ -1,12 +1,14 @@
 ---
 title: "Typed API"
-description: "Choose a local role and a peer, then select a browser or SOAP binding. Keep explicit control of validation, transport, and application state."
+description: "How providers, peer descriptors, and bindings fit together, and what your application stores between requests."
 ---
 
-A provider represents your application. A descriptor holds a peer's metadata.
-The same provider can work with several peers. Select one with
+A provider represents your application as a service provider (SP) or
+identity provider (IdP). A descriptor holds a peer's metadata.
+You can reuse one provider with several peers. Select a peer with
 `sp.identity_provider(&idp_descriptor)` or `idp.service_provider(&sp_descriptor)`.
-The pair borrows both values. It stores no HTTP connection, session or cache.
+The pair borrows both values. Your application manages HTTP connections,
+sessions, and caches.
 
 ## Choose a starting point
 
@@ -19,10 +21,10 @@ The pair borrows both values. It stores no HTTP connection, session or cache.
 | [Single Logout](../guides/single-logout.md) | `logout`, `receive_logout`, `respond_logout` and `finish_logout` | Asynchronous logout or a separately stored SP logout subject |
 | [Change an identifier](../guides/name-id-management.md) | `change_sp_provided_id`, `change_name_id` or `terminate_name_id` | The inbound request, refusal or completion operations |
 
-The binding determines the last call. For example, `login().redirect()`
-sends an authentication request by HTTP-Redirect. The response can still
-arrive by HTTP-POST. You can pass its pending request to `finish_sso` if
-your callback needs a custom `SamlValidationContext`.
+The last call selects the binding. For example, `login().redirect()`
+prepares an HTTP-Redirect request. Your application redirects the browser.
+The response can still arrive by HTTP-POST. If your callback needs a custom
+`SamlValidationContext`, pass the pending request to `finish_sso`.
 
 ## Choose what to configure once
 
@@ -45,13 +47,15 @@ do not establish trust in the metadata publisher.
 
 ## Keep application state between requests
 
-Save pending requests with the browser session. Pass all received form
-fields, including duplicates, or the original Redirect query. Use the
-provider clock for login and keep a shared replay cache. Logout takes
-an explicit validation context because the application chooses the
-receiving URL, replay retention and expiry policy. Use
-`SamlValidationContext::with_cache(now, cache)` to supply the validation
-instant and require a replay cache.
+Save pending requests with the browser session. For HTTP-POST, pass all
+form fields, including duplicates. For HTTP-Redirect, pass the original
+query string.
+
+`finish_login` uses the provider's clock and the replay cache you supply.
+Share the cache across instances. Logout takes an explicit validation
+context because your application chooses the receiving URL, replay retention,
+and expiry policy. `SamlValidationContext::with_cache(now, cache)` sets
+the validation time and requires the cache.
 
 The application authenticates users, sends HTTP messages and describes
 the actual protections of a SOAP channel. Select a binding-specific

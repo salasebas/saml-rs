@@ -1,36 +1,15 @@
 ---
 title: "Identity provider"
-description: "Issue a browser SSO response. You already have a service-provider peer, an SSO URL, and a signing credential."
+description: "Validate a browser login request, authenticate the user, and send a signed SSO response."
 ---
 
-Issue a browser SSO response. You already have a service-provider peer, an SSO URL, and a signing credential.
-
-## Share a login URL across service providers
-
-If several SPs use one URL, look up the issuer in a local map of trusted descriptors.
-The issuer is unauthenticated at lookup time. Never fetch metadata from that URL.
-
-```rust
-# use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor, SsoAssertion};
-# fn answer(idp: &IdentityProvider, trusted: &std::collections::HashMap<String, SpDescriptor>,
-# input: Inbound<AuthnRequest>, validation: SamlValidationContext<'_>, assertion: SsoAssertion) -> Result<(), SamlError> {
-let (sp, request) = idp.receive_sso_with_resolver(input, validation, |issuer| {
-    trusted.get(issuer)
-})?;
-let response = idp.respond_sso(sp, &request, assertion, RespondSso::post())?;
-# Ok(()) }
-```
-
-Keep the selected descriptor with the request across the login page.
-If both parties allow unsigned requests, check `request.authentication()` before relying on the request content.
-To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup closure as well.
+Use your identity provider (IdP) signing credentials, a login URL, and signed metadata for the service provider (SP). Trust the metadata signing certificate before you import the metadata.
 
 ## Calls
 
-1. Publish a login endpoint and configure signing credentials.
-2. Import the service provider metadata.
-3. Pass every POST field, including duplicates, to `receive_login(max_age).post`.
-4. Authenticate the user according to the request and pass the assertion to `respond_login`.
+For HTTP-POST, pass every decoded form field to `receive_login`, including duplicates. If both parties allow unsigned requests, check `request.authentication()` before trusting the contents.
+
+Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Replace the example email with the authenticated user's identifier. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
 
 ```rust
 # use std::time::{Duration, SystemTime};
@@ -67,41 +46,21 @@ let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
 ```
 
-Send `response` back through the browser to the service provider's assertion consumer service: return `response.post_form()?.to_html_document()` as `text/html; charset=utf-8` with the headers of `response.headers()`. The page submits itself, and a Content-Security-Policy that blocks inline scripts needs `PostForm::AUTO_SUBMIT_SCRIPT_HASH` in `script-src`. The identity provider writes the assertion `Subject` itself: the `NameId` of the `SsoAssertion` and one bearer `SubjectConfirmation`.
+Return `response.post_form()?.to_html_document()` as `text/html; charset=utf-8` with the headers from `response.headers()`. The browser submits the form to the SP's assertion consumer service (ACS). If your Content Security Policy blocks inline scripts, add `PostForm::AUTO_SUBMIT_SCRIPT_HASH` to `script-src`.
 
-`authenticated_at` is the `SystemTime` at which the user authenticated. For a fresh login, that is the time of the login. When you reuse an existing identity provider session, pass the time that session authenticated the user. It becomes the `AuthnInstant`, which a service provider can compare with its own limit on authentication age.
+The IdP writes the `NameId` and one bearer `SubjectConfirmation` into the assertion's `Subject`. It includes an authentication statement and, if it advertises Single Logout, a session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
 
-To receive HTTP-Redirect requests, add `.sso_redirect(url)` to the IdP builder.
-Pass the original query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`. Both bindings use the IdP clock. The example accepts requests up to five minutes old, plus the default five minutes of clock skew.
+The IdP echoes `RelayState` unchanged. Set `LoginResponse::relay_state` only if the request omitted it or the login was unsolicited.
 
-Use `InMemoryReplayCache` or implement `ReplayCache::check_and_store_live` in your shared store. In one transaction, check that the deadline is still in the future, reject a duplicate, and store the authenticated request ID until the deadline. The default trait method returns `SamlError::Unsupported`.
+### Reject replays
 
-Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
-a binding, call `receive_sso` with
-`validation.with_recipient_endpoint(receiving_url)`. Without that URL,
-destination validation returns `SamlError::RecipientEndpointAmbiguous`.
+`receive_login` uses the IdP clock. This example accepts requests up to five minutes old plus five minutes of default clock skew.
 
-The example publishes only an HTTP-POST login endpoint. For SimpleSign requests,
-call `.into_config_builder()?` on the builder and add an endpoint with
-`.sso_endpoint(SsoEndpoint::simple_sign(url)?)`. Pass the result of `.build()?`
-to `IdentityProvider::new` before calling
-`app.receive_login(max_age).simple_sign(fields, cache)?`. To answer with
-`app.respond_login(&request, assertion).simple_sign()?`, the SP must advertise
-a matching `AcsEndpoint::simple_sign`.
+Use `InMemoryReplayCache` for one process. For a shared store, implement `ReplayCache::check_and_store_live`. In one transaction, reject expired deadlines and duplicates, then store the authenticated request ID until the deadline. The default implementation returns `SamlError::Unsupported`.
 
-For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
-configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
-Use its index in the delivery settings. The SP must advertise an
-`AcsEndpoint::artifact`. Then call
-`app.respond_login(&request, assertion).artifact(delivery, store)?` and
-serve the resolution endpoint with `idp.answer_artifact_resolve`.
+### Report a failed login
 
-If the user starts at the IdP, call `app.initiate_login(assertion).post()?`
-after authentication. Confirm that the SP allows unsolicited logins.
-Use `respond_login` when you have a request to answer.
-
-If authentication fails, send an error status without an assertion.
-Only include a `status_message` safe to show the SP and browser.
+Send `SsoOutcome::Failure` without an assertion. Include only a `status_message` safe for the SP and browser to see. A top-level `Success` status here returns `SamlError::Invalid`.
 
 ```rust
 # use saml_rs::{
@@ -115,11 +74,55 @@ let response = idp.service_provider(&sp)
 # Ok(()) }
 ```
 
-A failure with the top-level `Success` status is rejected with `SamlError::Invalid`, because a successful response carries an assertion.
+### Start login at the IdP
 
-The response carries the exact `RelayState` that arrived with the request. `LoginResponse::relay_state` sets one only for an unsolicited response or for a request that carried none.
+Confirm that the SP accepts unsolicited logins. After authentication, call `app.initiate_login(assertion).post()?`. If you received a request, use `respond_login` instead.
 
-A successful response carries an authentication statement. An IdP that advertises Single Logout includes its session index. See [SSO generation](../reference/conformance/web-browser-sso-generation.md).
+## Choose a binding
+
+For HTTP-Redirect, add `.sso_redirect(url)` to the IdP builder. Pass the raw query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`.
+
+Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
+a binding, call `receive_sso` with
+`validation.with_recipient_endpoint(receiving_url)`. Without that URL,
+destination validation returns `SamlError::RecipientEndpointAmbiguous`.
+
+### HTTP-POST-SimpleSign
+
+1. Call `.into_config_builder()?` on the IdP builder.
+2. Add `.sso_endpoint(SsoEndpoint::simple_sign(url)?)`.
+3. Pass the result of `.build()?` to `IdentityProvider::new`.
+4. Receive the form with `app.receive_login(max_age).simple_sign(fields, cache)?`.
+
+To reply with `app.respond_login(&request, assertion).simple_sign()?`, check that the SP advertises `AcsEndpoint::simple_sign`.
+
+### HTTP-Artifact
+
+For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
+configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
+Use its index in the delivery settings. The SP must advertise an
+`AcsEndpoint::artifact`. Then call
+`app.respond_login(&request, assertion).artifact(delivery, store)?` and
+serve the resolution endpoint with `idp.answer_artifact_resolve`.
+
+## Share a login URL across service providers
+
+If several SPs use one URL, look up the issuer in a local map of trusted descriptors.
+The issuer is unauthenticated at lookup time. Never fetch metadata from that URL.
+
+```rust
+# use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor, SsoAssertion};
+# fn answer(idp: &IdentityProvider, trusted: &std::collections::HashMap<String, SpDescriptor>,
+# input: Inbound<AuthnRequest>, validation: SamlValidationContext<'_>, assertion: SsoAssertion) -> Result<(), SamlError> {
+let (sp, request) = idp.receive_sso_with_resolver(input, validation, |issuer| {
+    trusted.get(issuer)
+})?;
+let response = idp.respond_sso(sp, &request, assertion, RespondSso::post())?;
+# Ok(()) }
+```
+
+Keep the selected descriptor with the request across the login page.
+To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup closure as well.
 
 ## Receive a request or return a refusal
 
@@ -151,23 +154,15 @@ On a dedicated SimpleSign URL, use `Inbound::simple_sign(fields)` even
 without `Signature`. The POST signature rules then apply at the SimpleSign
 destination. Never retry a failed verification as POST.
 
-Here `send` returns the form and headers as in [Calls](#calls). This partner
-accepts POST refusals. Pass the same trusted SP descriptor to
-`respond_sso_refusal`. For example, a request for a Redirect response
-gets a correlated `UnsupportedBinding` error at the default POST ACS.
-If the library cannot deliver the refusal or returns any other receive
-error, show a local error. Never post to a URL copied from the request.
+Pass the same trusted SP descriptor to `respond_sso_refusal`. With the peer API, call `app.respond_login_refusal(&refusal).post()?`. Here the SP accepts POST refusals, and `send` returns the [form and headers](#calls). A request for a Redirect response gets `UnsupportedBinding` at the default POST ACS.
+
+If refusal delivery fails or you receive any other error, show a local error. Never post to a URL copied from the request.
 
 ## Decide whether to authenticate
 
-[Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86)
-lists POST, SimpleSign, then Artifact for outgoing SSO responses. If you
-support only the first two, check them in that order before login.
-An explicit `ProtocolBinding`, indexed ACS, or ACS URL constrains the
-choice. With no requested endpoint, the IdP uses the default ACS for
-the selected binding. The examples compile against saml-rs. The comparison
-uses Shibboleth's configuration. These examples have not been tested
-against a live provider.
+Check the ACS before login. The request can constrain the choice by `ProtocolBinding`, ACS index, or ACS URL. Otherwise, the IdP uses the default ACS for the selected binding.
+
+This example tries POST before SimpleSign, following [Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86). That configuration also lists Artifact last. The example has not been tested against a live provider.
 
 ```rust
 # use saml_rs::{AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status, SubordinateStatusCode, SsoAssertionLocation, SsoResponseBinding};
@@ -191,34 +186,24 @@ let response = idp.respond_sso(sp, request, outcome, options)?;
 # Ok(()) }
 ```
 
-Only the location check considers a second binding. If neither check
-succeeds, stop locally. For example, an Artifact-only ACS needs the
-[Artifact flow](../reference/conformance/web-browser-sso-artifact.md).
+Try a second binding only during the location check. If both checks fail, stop locally. An Artifact-only ACS needs the [Artifact flow](../reference/conformance/web-browser-sso-artifact.md).
 
-An unpublished selection gives the same result for every binding. Skip
-login and send only an error. This example uses the default POST ACS in
-trusted metadata for that error, including for a stale index. If the SP
-has no such ACS or `respond_sso` fails, show a local error. Do not resend.
+For an unpublished selection, including a stale index, skip login. This example sends an error to the default POST ACS in trusted metadata. If that ACS is missing or `respond_sso` fails, show a local error. Do not resend.
 
-For a published ACS, `authenticate` must apply the checks below. Keep the
-selected binding with the [request during login](#keep-the-request-while-the-user-signs-in).
-Use it again when you call `respond_sso`, which checks the metadata again.
+For a published ACS, [keep the binding with the request](#keep-the-request-while-the-user-signs-in). Use it when you call `respond_sso`, which checks the metadata again.
 
-The request can limit how you authenticate the user. `receive_sso` reads these limits, and your application applies them, because only your application knows its sessions, its login methods, and how strong each method is. Check them before you show a login page or reuse a session:
+### Apply the authentication requirements
 
-- When `request.message().force_authn()` is `Some(ForceAuthn::Required)`, authenticate the user again. Do not reuse the identity provider session.
-- When `request.message().passive()` is `Some(IsPassive::Required)`, show no login page. Reuse a session, or use a method without user interaction, such as a client certificate that the browser sends without a prompt. When both flags are required, only a method without user interaction can authenticate the user.
-- When `request.message().requested_authn_context()` is set, take its references in order, most preferred first. A reused session meets the request only when the context it was authenticated with meets it.
+Check `request.message()` before you show a login page or reuse a session.
 
-The comparison of the requested context decides which context meets it:
+- If `force_authn()` returns `Some(ForceAuthn::Required)`, authenticate again.
+- If `passive()` returns `Some(IsPassive::Required)`, avoid all user interaction. Reuse an eligible session or authenticate without a prompt. If both flags are required, authenticate again without a prompt.
+- If `requested_authn_context()` specifies contexts, consider them in preference order. A reused session must satisfy the same comparison.
 
 - With `AuthnContextComparison::Exact`, pass one of the requested references to `SsoAssertion::authn_context`. `respond_sso` rejects a success response with any other context.
 - With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. To have `respond_sso` reject a context that does not meet these comparisons, give your order to `IdpConfigBuilder::authn_context_strengths`.
 
-In `authenticate`, return `Ok(SsoOutcome::Success(assertion))` on success.
-If the user cannot sign in without interaction and the request requires
-`IsPassive`, return the failure below. The same `respond_sso` call sends
-either outcome with the options selected before login.
+Return `Ok(SsoOutcome::Success(assertion))` on success. If the SP requires passive login and you cannot authenticate without interaction, return `NoPassive`.
 
 ```rust
 # use saml_rs::{SamlError, SsoOutcome, Status, SubordinateStatusCode};
@@ -233,14 +218,14 @@ For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_co
 
 ## Keep the request while the user signs in
 
-A login page takes several HTTP requests, and `respond_sso` needs the `Received<AuthnRequest>` that `receive_sso` returned. That value is `Clone`, `Send`, and `Sync`, but it cannot be serialized. Keep it in one of two ways:
+`respond_sso` needs the original `Received<AuthnRequest>`. You can clone it and share it across threads, but you cannot serialize it. Keep the chosen response binding with the request.
 
-- **In server memory.** Store it under a random ID that a cookie carries, and take it out when you answer. Every request of one login must reach the same process, and a restart loses the logins in progress.
-- **As the message that arrived.** Store the binding, the raw input, and the time you passed to the first call in your server-side session store. The raw input is the query string for HTTP-Redirect, and every form field for HTTP-POST and HTTP-POST-SimpleSign. After the login, call `receive_sso` again with that input, and answer the request that it returns. Any node can make the second call.
+- **One process.** Store the request under a random ID carried in a cookie. Remove it when you answer. Route the whole login to that process. A restart loses pending logins.
+- **Several nodes.** Store the binding, receipt time, and raw query or all decoded form fields in a server-side session. After login, take the record once and call `receive_sso` again.
 
-This example assumes POST in both directions. If you support several response bindings, store the selected binding with the request and use it when you respond.
+Use `ReplayPolicy::NoCache` only for the second call with trusted server-side data. Never accept the stored time or fields from the browser. The first call already cached the signed request ID, so reusing the cache returns `SamlError::ReplayDetected`.
 
-Build the context of the second call as you built the first, with the stored time and `ReplayPolicy::NoCache`:
+Keep the same validation settings and original receipt time so a slow login does not exceed the request age limit. This example uses POST in both directions.
 
 ```rust
 # use std::time::{Duration, SystemTime};
@@ -284,38 +269,34 @@ let response = idp.respond_sso(&sp, &request, assertion, RespondSso::post())?;
 # Ok(()) }
 ```
 
-The first call stored the `ID` of a signed request in the cache, so a second call with the same cache returns `SamlError::ReplayDetected`. The stored time keeps a slow login inside the `RequestAgePolicy` window. Keep the stored input on the server, not in the browser, because the second call trusts the stored time and skips the replay cache. Take the stored input out when you answer, so that one request gets one response. The second call checks the request against the `sp` descriptor you pass then. When it returns `SamlError::AuthnRequestRefused`, send the refusal as you would after a first call. When it fails another way, for example because refreshed metadata no longer holds the key that signed the request, show a local error page.
+The second call checks the current SP descriptor. [Return a refusal](#receive-a-request-or-return-a-refusal) for `SamlError::AuthnRequestRefused`. For other errors, such as a key missing after metadata refresh, show a local error.
 
 ## Encrypted assertions
 
-The identity provider signs each SSO response it generates with `RespondSso::post()` or `RespondSso::artifact(delivery)`. `IdentityProvider::issue_artifact` stores the XML you supply without adding a signature. HTTP-POST-SimpleSign uses a detached signature. If the service provider sets `WantAssertionsSigned` to `true` or `1` in its metadata, the identity provider also signs each assertion before it encrypts the assertion. The response signature covers the ciphertext, as Approved Errata 05 E93 recommends for CBC.
+The IdP signs POST and Artifact responses. SimpleSign uses a detached signature. `IdentityProvider::issue_artifact` stores your XML without signing it.
 
-To encrypt assertions for every SP, set `XmlEncryptionPolicy::assertions` to `AssertionEncryptionPolicy::EncryptAssertions`.
+If SP metadata sets `WantAssertionsSigned` to `true` or `1`, the IdP also signs each assertion before encryption. The response signature covers the ciphertext, as Approved Errata 05 E93 recommends for CBC.
 
-When `NameIDPolicy` requests `encrypted`, pass the identifier in its actual format. The IdP uses the SP's encryption key to write an `EncryptedID` for that response. If the SP publishes no usable key, send `SsoOutcome::Failure` with an error status.
+Choose what to encrypt for all SPs or for one response.
 
-To encrypt subject identifiers for every SP, set `XmlEncryptionPolicy::identifiers` to `IdentifierEncryptionPolicy::EncryptIdentifiers`.
+| Encrypt | `XmlEncryptionPolicy` setting | After `respond_login` or `initiate_login` |
+| --- | --- | --- |
+| Assertion | `assertions` = `AssertionEncryptionPolicy::EncryptAssertions` | `.require_encrypted_assertion()` |
+| Subject identifier | `identifiers` = `IdentifierEncryptionPolicy::EncryptIdentifiers` | `.require_encrypted_id()` |
 
-For one response, choose the requirements from your agreement with the SP.
-After `respond_login` or `initiate_login`, call `.require_encrypted_id()`
-for the subject identifier or `.require_encrypted_assertion()` for the whole
-assertion. Chain both to put an `EncryptedID` inside an `EncryptedAssertion`.
-Then call `.post()`, `.simple_sign()` or `.artifact(delivery, store)`.
+Chain both calls for an `EncryptedID` inside an `EncryptedAssertion`. Finish with `.post()`, `.simple_sign()`, or `.artifact(delivery, store)`.
 
-These requirements add to the IdP policy and `NameIDPolicy`. If the SP has no
-usable key, issuance fails. Do not retry with weaker requirements.
+If `NameIDPolicy` requests `encrypted`, supply the identifier in its actual format. The IdP encrypts it with the SP key. Per-response requirements add to the IdP policy and `NameIDPolicy`. Without a usable key, send `SsoOutcome::Failure`. Never retry with weaker requirements.
 
 ## Attributes and name identifiers
 
-Use `request.message().name_id_policy()` to read the requested format. If the request names a specific standard format, supply an identifier in that format for the authenticated principal. When a requested `SPNameQualifier` applies, pass it with `with_sp_name_qualifier`.
+Read `request.message().name_id_policy()` and supply the requested standard format. Apply `SPNameQualifier` with `with_sp_name_qualifier`. If the request combines `entity` with `SPNameQualifier`, return a failure because entity identifiers cannot have qualifiers.
 
-If the request combines the `entity` format with `SPNameQualifier`, send a failure outcome. SAML requires entity identifiers to omit qualifiers.
+### Release attributes to an SP
 
-Pass the attributes with `SsoAssertion::attributes`. `with_name_format` sets an attribute's format: `Unspecified`, `Uri`, `Basic`, or `Custom` for another URI. An attribute without it has no `NameFormat`, which SAML reads as `Unspecified`.
+Configure each allowed field's `Name` and `NameFormat` per SP. Pass only those fields to `SsoAssertion::attributes`. Omit unmapped fields and send no attributes to an unlisted SP.
 
-`with_friendly_name` adds a `FriendlyName`, a readable label such as `mail` for an OID name. The service provider still identifies the attribute by its `Name` and `NameFormat`.
-
-Service providers can expect different names for the same field. Store the `Name` and `NameFormat` of each field you release to a service provider with that service provider's configuration. Release no attribute for a field that has no stored name, rather than writing your local field name as the `Name`.
+Use `with_name_format` for `Unspecified`, `Uri`, `Basic`, or a `Custom` URI. Omitting `NameFormat` means `Unspecified`. A `Basic` name must be an XML name. `with_friendly_name` adds a label such as `mail`. The SP still uses `Name` and `NameFormat` to identify the attribute.
 
 ```rust
 # use std::time::SystemTime;
@@ -353,17 +334,17 @@ let response = idp.respond_sso(
 # Ok(()) }
 ```
 
-A `Basic` name that is not an XML name is rejected.
-
-The response carries only the attributes that you pass. Choose them for each service provider before you call `SsoAssertion::attributes`. Pass no attributes to a service provider that your release rules do not name.
-
 If the service provider distinguishes a null value from empty text, call
 `SsoAssertion::allow_null_attribute_values()` on that assertion. The IdP
 then writes `AttributeValue::Null` as an empty element with `xsi:nil="true"`.
 By default, a null value stops issuance. An empty string still produces one
 empty element, and `Attribute::new("role", [])` produces no value elements.
 
-An SP can request attributes by sending an `AttributeConsumingServiceIndex`. To read the request, pass the SP descriptor you used at receipt and the binding you plan to use for the response. The lookup uses the role that publishes the response endpoint.
+### Read the SP's requested attributes
+
+Authenticate the metadata first. Treat unsigned requests as advice and enforce your release policy even for `isRequired` attributes.
+
+To resolve `AttributeConsumingServiceIndex`, pass the original SP descriptor and planned response binding. The lookup uses the role that publishes the response endpoint.
 
 ```rust
 # use saml_rs::{AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoResponseBinding};
@@ -378,9 +359,13 @@ let requested = match selection {
 # Ok(()) }
 ```
 
-This example uses the default only when the request omitted the index. `UnknownIndex` includes the index and any fallback service. You can check another trusted mapping instead. Authenticate the metadata before relying on it. Treat an unsigned request as advice. Apply your release policy even when the SP sets `isRequired`.
+This example uses the default only when the SP omits the index. For `UnknownIndex`, inspect the index and optional fallback service or consult another trusted mapping.
 
-A federation can tag a service provider with an entity category, such as REFEDS Research and Scholarship, in its metadata. `SpDescriptor::entity_attributes` reads the categories. In this example, `bundle` holds the attribute names that your federation releases for the category:
+### Apply federation release rules
+
+Trust entity categories only when the metadata source can vouch for them. An SP can claim any category in its own metadata. Import a federation aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`. Use `MetadataTrustPolicy::Unverified` only after authenticating the aggregate through another channel.
+
+For REFEDS Research and Scholarship, put the attribute names your federation allows in `bundle`.
 
 ```rust
 # use saml_rs::{Attribute, Attributes, SamlError, SpDescriptor};
@@ -398,11 +383,11 @@ let released: Attributes = user_attributes
 # Ok(()) }
 ```
 
-An entity category is a claim in the metadata. Act on it only when the metadata comes from a party that you trust to vouch for the category, such as your federation. Import the federation's aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`, or authenticate it through another channel before you import it with `MetadataTrustPolicy::Unverified`. A service provider can write any category into metadata that it signs or sends itself.
+For an aggregate such as eduGAIN, compare `sp.registration_authority()?` exactly with the trusted federation identifier before applying its rules. The same metadata trust requirement applies. `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` checks the signer without reading this value.
 
-In an interfederation aggregate such as eduGAIN, the metadata also names the federation that registered each service provider. `sp.registration_authority()?` returns that federation's identifier, so you can apply its release rules. Compare the value exactly. Like an entity category, it is a claim in the metadata, and the same trust applies. `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` checks who signed the metadata and does not read this value.
+### Issue `subject-id` and `pairwise-id`
 
-To identify the subject with the `subject-id` or `pairwise-id` attribute, create a `SubjectId` or `PairwiseId` from its `uniqueID@scope` text and add it with `Attribute::from`. `try_new` rejects text outside the profile's syntax. The IdP rejects a unique ID that mixes uppercase and lowercase letters. By default, it also rejects uppercase ASCII letters in the scope.
+Use `uniqueID@scope` syntax. `try_new` validates the syntax. The IdP rejects mixed case in the unique ID and, by default, uppercase ASCII in the scope.
 
 ```rust
 # use saml_rs::{Attribute, Attributes, PairwiseId, SamlError, SubjectId};
@@ -414,15 +399,23 @@ let attributes = Attributes::new([
 # Ok(()) }
 ```
 
-Give each subject one stable `pairwise-id` value for each service provider, and a different value for every other service provider. The `PairwiseId` documentation shows one way to derive `unique_id`.
+Keep `pairwise-id` stable for each subject and SP. Use a different value for every other SP. See `PairwiseId` for a derivation example.
 
-A service provider can name the identifier it needs with the `subject-id:req` entity attribute. Read it with `sp.entity_attributes()?.subject_id_requirement()?`, and send what it requires. If you cannot or will not meet the requirement, leave the identifier out or answer with a failure. A saml2int identity provider must read this requirement.
+Read `subject-id:req` with `sp.entity_attributes()?.subject_id_requirement()?`. This check is mandatory for saml2int IdPs. If you cannot meet the requirement, omit the identifier or return a failure.
 
-If you publish metadata for these identifiers, pass the scopes you issue to `IdpConfigBuilder::scopes`. For a saml2int deployment, list each scope as a `MetadataScope` with `regexp: false`. The scopes appear in the IdP role's `Extensions`. See [IdP scope declarations](../reference/conformance/metadata-and-replay.md#idp-scope-declarations).
+Publish scopes with `IdpConfigBuilder::scopes`. For saml2int, list each `MetadataScope` with `regexp: false`. See [IdP scope declarations](../reference/conformance/metadata-and-replay.md#idp-scope-declarations).
 
-If your deployment uses a scope such as `UGent.be`, call `IdpConfigBuilder::allow_uppercase_scopes()`. This lets you publish the literal scope and issue identifiers such as `alice@UGent.be`. Use the same case in both places because service providers compare literal scopes case-sensitively.
+For a scope such as `UGent.be`, call `IdpConfigBuilder::allow_uppercase_scopes()`. Match the case in metadata and identifiers such as `alice@UGent.be`. SPs compare literal scopes case-sensitively.
 
-`NameId::generate_transient()` returns a new opaque value on every call. For a persistent identifier, call `NameId::generate_persistent()` once for a principal and service provider, store the value, and pass it to `NameId::persistent(stored)` on later responses. Do not issue a stored value for another principal. When several processes can handle the first sign-in of the same principal, store the value under a uniqueness constraint on the principal and service provider, and issue the stored value. `NameId::new` takes any value and `with_format` takes any format, but a persistent or transient value longer than 256 characters is rejected when the response is generated. `with_name_qualifier`, `with_sp_name_qualifier`, and `with_sp_provided_id` set the qualifier attributes. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
+### Generate transient and persistent identifiers
+
+Use `NameId::generate_transient()` for a fresh opaque value. For a persistent ID, follow these steps.
+
+1. Call `NameId::generate_persistent()` once per principal and SP.
+2. Enforce uniqueness on that pair in storage. If concurrent logins race, issue the stored value.
+3. Reuse it with `NameId::persistent(stored)`. Never assign it to another principal.
+
+The IdP rejects transient and persistent values over 256 characters at issuance, even with `NameId::new` and `with_format`. See [SAML-defined identifiers](../reference/conformance/identifiers.md).
 
 ### Keep persistent identifiers when you replace Shibboleth IdP
 
@@ -447,7 +440,7 @@ Before switching traffic, compare each old identifier with its replacement and [
 
 ### Send `eduPersonTargetedID`
 
-`eduPersonTargetedID` is deprecated in favor of `pairwise-id`, but some service providers still identify accounts by it. Its value is a persistent `NameID` element inside the `AttributeValue`. Shibboleth SP 3 reads only that form. Build the value from a `NameId` with `AttributeValue::from`:
+Prefer `pairwise-id` for new integrations. If the SP still requires `eduPersonTargetedID`, put a persistent `NameID` inside `AttributeValue`. Shibboleth SP 3 reads only this form.
 
 ```rust
 # use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, NameId, SamlError};
@@ -466,7 +459,7 @@ let eptid = Attribute::new(
 
 For a new principal, create the value with `NameId::generate_persistent()` and store it for that principal and service provider.
 
-To keep account links after a move from another identity provider, send each principal the same `NameID` that the old identity provider sent:
+To preserve existing account links when you change IdPs, follow these steps.
 
 1. Copy each value from the old identity provider into your store, keyed by principal and service provider. [PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/eptid.py) keeps them in its `edu_person_targeted_id` database under `<SP entity ID>__<user ID>`, and each value is `<IdP entity ID>!<SP entity ID>!<hex digest>`. Send the value unchanged.
 2. Send the same `Format` and qualifiers that the old identity provider sent. PySAML2 sends the persistent format and no qualifiers by default, so build the `NameId` with `NameId::persistent(stored_value)` and add no qualifier. A service provider that compares the whole `NameID` then sees the identifier it stored. [Shibboleth SP 3.5.0](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/shibsp/attribute/NameIDAttributeDecoder.cpp) keys an account on `NameQualifier!SPNameQualifier!value` and, with its default attribute map, fills a missing qualifier with the entity IDs.
@@ -475,7 +468,7 @@ To keep account links after a move from another identity provider, send each pri
 
 ## Discovery cookie
 
-After authentication, ask the identity provider above for the `_saml_idp` cookie and write the header yourself. `respond_sso` does not write it. A service provider has no method that sets or reads it.
+After authentication, create the `_saml_idp` cookie and write the header yourself. `respond_sso` omits the header. The SP API neither reads nor sets this cookie.
 
 ```rust
 # use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider, SamlError};
@@ -491,4 +484,4 @@ Pass the common domain without a leading period. The cookie domain is `.example.
 
 ## Next
 
-The paired flow is [Service provider](service-provider-sso.md). A round trip that includes logout is [`examples/slo.rs`](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs).
+See the [service provider flow](service-provider-sso.md) or run the [logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs).

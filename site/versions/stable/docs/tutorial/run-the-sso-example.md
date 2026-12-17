@@ -1,45 +1,41 @@
 ---
 title: "Run the example"
-description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository."
+description: "Run a signed SSO exchange between a service provider and an identity provider in one process."
 ---
 
-You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository.
+The example logs in `alice@example.com`. It passes HTTP-POST form fields between a service provider (SP) and an identity provider (IdP) without opening a browser.
 
 ## Run it
 
-From a checkout of `v0.9.0`, run the example from the repository root with current stable Rust.
+Use the current stable Rust toolchain or [follow the Rust 1.89 steps](#run-on-rust-189). From the root of a `v0.9.0` checkout, run
 
 ```sh
 cargo run -p saml-rs --example sso
 ```
 
-The first build compiles the crate and bergshamra. The last line is:
+The program prints a new request ID on each run, then the request issuer. The last line shows the identity the SP accepted.
 
 ```text
 SP  <- authenticated   = alice@example.com
 ```
 
-The request id changes every run. The example does not open a browser. It posts the same fields a browser would.
-
 ### Run on Rust 1.89
 
-The checkout's `Cargo.lock` can pin dependencies that require newer Rust.
-Select Rust 1.89 before you run these commands. If you use rustup, set a
-toolchain override in the checkout with `rustup override set 1.89`.
+The checkout's `Cargo.lock` may pin dependencies that require newer Rust. Select Rust 1.89 with `rustup override set 1.89` if you use rustup.
+
+Resolve compatible dependencies and run the example. Keep the changes to `Cargo.lock` local.
 
 ```sh
 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update
 cargo run -p saml-rs --example sso
 ```
 
-`cargo update` rewrites the checkout's lockfile. Keep that change local.
-
 ## Replay storage and metadata trust
 
-The example imports unsigned metadata and keeps replay identifiers in memory for one run. In a deployment, pin the metadata signing certificate and share the replay cache across requests. See the [service provider guide](../guides/service-provider-sso.md).
+The example trusts unsigned metadata and keeps replay IDs in memory for one run. In production, pin the metadata signing certificate and share the replay cache across requests.
 
 ## Next
 
-- Accept the login in your application: [Service provider](../guides/service-provider-sso.md).
-- Issue the response yourself: [Identity provider](../guides/identity-provider-sso.md).
-- Source of this lesson: [`examples/sso.rs`](https://github.com/salasebas/saml-rs/blob/v0.9.0/examples/sso.rs).
+- [Accept a login as an SP](../guides/service-provider-sso.md).
+- [Issue a response as an IdP](../guides/identity-provider-sso.md).
+- [Read the example source](https://github.com/salasebas/saml-rs/blob/v0.9.0/examples/sso.rs).

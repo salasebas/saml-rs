@@ -1,25 +1,25 @@
 ---
 title: "Install"
-description: "Add the crate from crates.io. You need Rust 1.89 or newer."
+description: "Add saml-rs from crates.io with or without cryptography."
 ---
 
-Add the crate from crates.io to the package that runs the SAML flow. You need Rust 1.89 or newer.
+Use Rust 1.89 or newer. In the package that handles SAML, run
 
 ```sh
 cargo add saml-rs
 ```
 
-The default features turn signing and encryption on with RustCrypto.
+By default, `saml-rs` uses RustCrypto for signing, verification, and encryption.
 
-To build messages without cryptography:
+If you only need to build messages, parse metadata, or extract fields, you can omit cryptography.
 
 ```sh
 cargo add saml-rs --no-default-features
 ```
 
-Signing, verification, and encryption then return `SamlError::Unsupported`.
+Without a provider, signing, verification, and encryption return `SamlError::Unsupported`.
 
 ## Next
 
-- [Crypto provider](../guides/crypto-provider.md) if you need AWS-LC or FIPS.
-- [Cargo features](../reference/features.md) for the full flag list.
+- [Select AWS-LC or FIPS](../guides/crypto-provider.md).
+- [Check the available Cargo features](../reference/features.md).

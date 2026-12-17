@@ -1,54 +1,82 @@
 ---
 title: "XML signatures"
-description: "An XML signature protects the bytes a reference points at. It does not, by itself, say that the signer is the identity provider you trust, or that the assertion you are about..."
+description: "How saml-rs checks which XML a signature covers and which keys can authenticate a peer."
 ---
 
-An XML signature protects the bytes a reference points at. It does not, by itself, say that the signer is the identity provider you trust, or that the assertion you are about to read is the element that was signed.
-
-[bergshamra](https://crates.io/crates/bergshamra) is the library saml-rs uses for XML-DSig, XML-Enc, and canonicalisation. Its notes, and the demos in [secexample](https://github.com/kushaldas/secexample), name three attacks that show up in SAML.
+A valid XML signature authenticates the content its references cover.
+To trust an assertion, the SP must also trust the key and confirm that
+the signature covers the assertion it reads.
 
 ## Wrapping
 
-**Signature wrapping** moves a legitimately signed element and puts forged content where the application reads. The signature stays valid because the signed bytes did not change. secexample shows one SAML-shaped variant: a forged `Assertion` where the service provider reads, and the original assertion buried beside it.
+An attacker moves a signed assertion and puts a forged one where the SP
+expects it. The original signature can still verify. This is signature
+wrapping.
 
-Bergshamra rejects duplicate identifiers. Strict verification requires every same-document reference to land on the document element, an ancestor of the `Signature`, or a sibling of the `Signature`. After verification, the references say which nodes were covered. A service provider still has to consume one of those nodes.
+[bergshamra](https://crates.io/crates/bergshamra) rejects duplicate IDs.
+In strict mode, each reference within the document must point to the root,
+an ancestor of the `Signature`, or a sibling of the `Signature`.
+
+saml-rs goes further. To authenticate its parent, a signature must reference
+the parent's unqualified `ID`. A reference to a sibling cannot authenticate
+the parent. The verifier allows only the enveloped-signature transform
+followed by at most one supported canonicalization transform.
 
 ## Key injection
 
-**Key injection** puts the signer's public key inside `KeyInfo`. A verifier that trusts that inline key accepts a document the attacker signed with a key they just created. Bergshamra's trusted-keys mode ignores inline keys and uses only keys already loaded. For SAML, those keys are the ones you already decided to trust.
+An attacker can sign a document with a new key and include the public key
+in `KeyInfo`. A verifier that accepts that key lets the attacker choose
+whom to trust.
+
+saml-rs uses only configured keys. For SSO, these include signing keys
+from trusted peer metadata. Inline `KeyInfo` can affect which trusted key
+the verifier tries first. It cannot add a key.
 
 ## HMAC truncation
 
-**HMAC truncation** (CVE-2009-0217) uses `HMACOutputLength` to shrink an HMAC until it can be guessed. secexample sets a floor of 128 bits. Bergshamra's SAML note also suggests `trusted_keys_only`, `strict_verification`, and validating the identity-provider certificate chain when you drive `DsigContext` yourself.
+An attacker can use `HMACOutputLength` to request a MAC short enough to
+guess (CVE-2009-0217). For explicit truncation, saml-rs requires at least
+160 bits, or 192 bits for HMAC-SHA384 and 256 bits for HMAC-SHA512.
 
 ## Already on
 
-The typed verification path does not take a `DsigContext` from the application. It builds one with:
+saml-rs builds its own bergshamra `DsigContext` with three checks enabled.
 
-- `trusted_keys_only`, so the signature is checked against the certificate you pass in. For SSO that is the certificate declared in metadata, not an inline `KeyInfo` key.
-- `strict_verification` for Bergshamra's reference placement checks.
-- `require_reference_digests`, so a signature without local digest coverage does not count.
-- rejection of an `Assertion` or `Signature` nested under `SubjectConfirmationData`.
-- extraction limited to content a verified reference covered.
+- `trusted_keys_only` limits verification to trusted keys.
+- `strict_verification` checks where references point.
+- `require_reference_digests` requires digests for local references.
 
-The SAML verifier also requires a signature that authenticates an element to reference its parent by its unqualified `ID`. A reference to a sibling cannot authenticate that element. The only allowed transforms are the enveloped-signature transform followed by at most one supported canonicalization.
+For protocol responses, saml-rs also rejects an `Assertion` or `Signature`
+inside `SubjectConfirmationData`. It extracts authenticated content only
+from elements that verified references cover.
 
-The verifier requires at least 160 bits for explicit XML HMAC truncation,
-192 bits for HMAC-SHA384, and 256 bits for HMAC-SHA512.
-
-The same path calls `with_insecure(true)`. That flag skips X.509 chain building and certificate time checks only. Metadata certificates are pinned key material, so saml-rs does not ask bergshamra to validate them as a public CA chain. Signature, digest, reference, duplicate-ID, and wrapping checks stay on. Do not replace this adapter with `DsigContext::new_permissive()`.
-
-`MetadataTrustPolicy::Unverified` can still parse a signed document and does not record that signature as verified. A certificate inside a metadata `KeyDescriptor` is not a trust anchor. Errata 05 E69 says no trust follows from including one.
+saml-rs treats metadata certificates as pinned keys. Its
+`with_insecure(true)` setting skips X.509 chain and certificate validity
+period checks. Signature, digest, reference, duplicate ID, and wrapping
+checks still apply. Keep this configuration if you adapt the verifier.
+`DsigContext::new_permissive()` drops protections.
 
 ## Your choices
 
-The adapter does not pick your peer. The caller supplies trust anchors and replay storage.
+A certificate in a metadata `KeyDescriptor` cannot establish trust in the
+publisher (Approved Errata 05 E69). `MetadataTrustPolicy::Unverified`
+parses even signed metadata without marking the signature as verified.
+The examples use it for metadata they generate in the same process.
 
-- Import metadata with `MetadataTrustPolicy::RequireSignature` and the certificate you pinned out of band. The examples use `MetadataTrustPolicy::Unverified` for metadata they generate in the same process.
-- Pass `ReplayPolicy::RequireCache` with a cache you own on browser SSO.
-- Start from `SpValidationPolicy::default()`, then add `AssertionSignaturePolicy::RequireSigned` or `XmlSignatureProfile::StrictRsaSha2` only when you want that hardening.
-- Leave RSA-v1.5 key-transport decryption off unless a peer cannot send RSA-OAEP. See [Security](../reference/security.md).
+Your application chooses whom to trust and how to prevent replay.
 
-If you call bergshamra yourself, outside this crate, use the configuration secexample prints: trusted keys only, strict verification, and a minimum HMAC length. Inspect `VerifyResult` references before you read an assertion. Leave the raw-inline-key hatch off for untrusted XML. That direct use is a different API from `ServiceProvider::new`.
+- For signed metadata, use `MetadataTrustPolicy::RequireSignature` with a
+  certificate you obtained independently.
+- For browser SSO, supply a shared cache with `ReplayPolicy::RequireCache`.
+- To require a signature on the assertion or restrict algorithms to
+  RSA-SHA2, [configure validation](../guides/validation-preset.md).
+- Keep RSA-v1.5 key transport disabled unless a peer cannot use RSA-OAEP.
+  See [Security](../reference/security.md).
 
-The runnable demos are `cargo run` in [secexample](https://github.com/kushaldas/secexample). Bergshamra's SAML note is in the [bergshamra README](https://github.com/kushaldas/bergshamra#recommended-configuration-for-saml).
+If you use [bergshamra directly](https://github.com/kushaldas/bergshamra#recommended-configuration-for-saml),
+enable trusted keys only, strict verification, and a minimum HMAC length.
+Keep raw inline keys disabled for untrusted XML. Check the references in
+`VerifyResult` before reading an assertion.
+
+Run `cargo run` in [secexample](https://github.com/kushaldas/secexample)
+to see demonstrations of these attacks.

@@ -1,11 +1,11 @@
 ---
 title: "Upgrade"
-description: "Apply every guide from the minor version you run today up to the version you are installing. Skip a section when your integration does not use that API."
+description: Choose the migration guides for your installed version.
 ---
 
-Apply every guide from the minor version you run today up to the version you are installing. Skip a section when your integration does not use that API.
+Start with your installed minor version. Follow each guide in order until you reach the target version. Skip sections for APIs you do not use.
 
-The [changelog](https://github.com/salasebas/saml-rs/blob/main/CHANGELOG.md) lists the rest of each release, including compatible additions.
+The [changelog](https://github.com/salasebas/saml-rs/blob/main/CHANGELOG.md) lists compatible additions.
 
 - [0.2 to 0.3](upgrade/v0-2-to-v0-3.md)
 - [0.3 to 0.4](upgrade/v0-3-to-v0-4.md)

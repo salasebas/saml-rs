@@ -3,19 +3,22 @@ title: "Name identifier management"
 description: "Change the NameID issued by an IdP, update the SPProvidedID supplied by an SP, or end the identifier relationship."
 ---
 
-Use the current `NameId` with its format, qualifiers, and latest `SPProvidedID`.
-You cannot change or terminate a transient identifier.
+The SP can change its `SPProvidedID`. The IdP can replace the `NameID` value.
+Either provider can end the relationship. Transient identifiers support none of these operations.
 
-For HTTP-Redirect, configure both providers with signing credentials and publish
-their HTTPS endpoints in metadata. Use `SpConfigBuilder::manage_name_id_redirect_service`
-on the SP and `IdpConfigBuilder::manage_name_id_service` with
-`ManageNameIdService::redirect` on the IdP.
+Use the current `NameId`, including its format, qualifiers, and latest `SPProvidedID`.
+For HTTP-Redirect, configure signing credentials on both providers.
+Publish each provider's HTTPS endpoint in metadata.
+
+- On the SP, use `SpConfigBuilder::manage_name_id_redirect_service`.
+- On the IdP, pass `ManageNameIdService::redirect` to `IdpConfigBuilder::manage_name_id_service`.
+
+For each redirect request, save `snapshot` and the proposed change in the
+server-side session. Then redirect the browser to `location`.
 
 ## Change the SP's identifier
 
-Ask the IdP to include a new `SPProvidedID` with the same `NameID` in future
-assertions. Store the snapshot and the proposed change with the browser
-session on the server. Redirect the browser to `location`.
+Ask the IdP to include a new `SPProvidedID` the next time it issues the same `NameID`.
 
 ```rust
 # use saml_rs::{IdpDescriptor, NameId, SamlError, ServiceProvider};
@@ -34,13 +37,11 @@ role and use `redirect_with` as in the next example.
 
 ## Change the IdP's identifier
 
-To replace the `NameID` value and keep the format and qualifiers, start the
-exchange at the IdP. If the original identifier had no `Format`, pass
-`current.clone().with_format(NameIdFormat::Unspecified)` when preparing the identifier
-for a change or termination. Otherwise the IdP supplies its first configured
-format, which may be a different or transient identifier format.
+Keep the original format and qualifiers. If the original `NameID` had no `Format`,
+use `current.clone().with_format(NameIdFormat::Unspecified)` for changes and termination.
+Otherwise, the IdP fills in its first configured format, which could be transient.
 
-This example also refuses an HTTP endpoint.
+This request encrypts both identifiers and requires an HTTPS endpoint.
 
 ```rust
 # use saml_rs::{IdentityProvider, NameId, SamlError, SpDescriptor};
@@ -65,17 +66,18 @@ The saml-rs SP supports only HTTP-Redirect for this exchange.
 
 ## Verify the exchange
 
-On the receiving side, pass the raw query to
-`receive_name_id_management_redirect` with `Inbound::redirect` and your
-validation settings. For `NameIdManagementReceipt::Refused`, send the
-response from `refused.response()`. For `NameIdManagementReceipt::Request`,
-look up the identifier for the verified issuer and apply the change.
-Call `respond_name_id_management_redirect` with an error status for an
-unknown identifier. Report success only after you apply the change.
+For both messages, pass the raw query to `Inbound::redirect` without URL decoding.
+If you use a replay cache, set `SamlValidationContext::with_replay_retention` on both validation contexts.
 
-On the initiating side, restore the snapshot for the browser session.
-Pass the raw response query without URL decoding. If you use a replay cache,
-set `SamlValidationContext::with_replay_retention` for both messages.
+At the receiving provider, call `receive_name_id_management_redirect` and handle the result.
+
+- For `NameIdManagementReceipt::Refused(refused)`, send `refused.response()`.
+- For `NameIdManagementReceipt::Request(request)`, look up the identifier under the verified issuer.
+  If you recognize it, apply the change before reporting success.
+  Call `respond_name_id_management_redirect` with the outcome. For an unknown identifier, use an error status.
+
+At the initiating provider, restore the pending request from the browser session's snapshot.
+Verify the response before you mark the change as confirmed.
 
 ```rust
 # use saml_rs::{IdpDescriptor, PendingManageNameIdRequestSnapshot, SamlError, SamlValidationContext, ServiceProvider};
@@ -87,8 +89,7 @@ sp.finish_name_id_management_redirect(idp, &pending, Inbound::redirect(query), v
 # Ok(()) }
 ```
 
-The IdP uses the same method with the SP descriptor. Record the change as
-confirmed only after the method succeeds.
+If the IdP started the exchange, pass the SP descriptor to the same method.
 
 ## End the relationship
 

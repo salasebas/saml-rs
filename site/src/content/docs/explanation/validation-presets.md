@@ -1,32 +1,35 @@
 ---
 title: "Validation defaults"
-description: "How the SP and IdP validation defaults apply mandatory rules, recommendations, and library policies."
+description: "Which checks the SP and IdP enable by default and which choices belong to your application."
 ---
 
-The SP and IdP config builders start from `SpValidationPolicy::default()` and
-`IdpValidationPolicy::default()`, respectively. Change the field for the
-rule you need.
+The SP and IdP builders use `SpValidationPolicy::default()` and
+`IdpValidationPolicy::default()`. Each field controls a separate rule.
+For example, requiring a signature on the assertion leaves the set of
+accepted signature algorithms unchanged.
 
-Mandatory requirements apply whenever their conditions hold. Rules marked
-Recommended in the [conformance records](../reference/conformance.md) start
-enabled. A named option can relax a recommendation where the API offers one.
-Select optional capabilities explicitly. The SP default signs an
-`AuthnRequest` only for an identity provider that asks for it, when the SP has
-the key, as `AuthnRequestSigningPolicy::SignWhenIdpWants` describes.
+Mandatory rules apply whenever their conditions hold. The builders enable
+recommendations by default. The [conformance records](../reference/conformance.md)
+list the options for each flow and identify library policies.
 
-Select a signature directly on the assertion or the RSA-SHA2 signature
-profile by setting its own field. Both role defaults select
-`XmlSignatureProfile::ExcludeWeakAlgorithms`. It excludes MD5 and RIPEMD-160
-signature and digest algorithms and RSA keys shorter than 2048 bits.
-`AllowWeakAlgorithms` relaxes that library policy.
+The SP signs an `AuthnRequest` when the IdP sets `WantAuthnRequestsSigned`
+in metadata and the SP has the right key. Without the key, the default
+`AuthnRequestSigningPolicy::SignWhenIdpWants` sends an unsigned request.
+The IdP can refuse it.
 
-Metadata trust and replay storage are explicit caller choices.
-`MetadataTrustPolicy::RequireSignature` and
-`RequireSignatureAllowingInclusiveCanonicalization` apply the same algorithm
-exclusions to signed metadata. `RequireSignatureAllowingWeakAlgorithms`
-relaxes them.
+Both roles use `XmlSignatureProfile::ExcludeWeakAlgorithms`. It rejects
+MD5 and RIPEMD-160 signatures and digests, and RSA keys shorter than 2048
+bits. `AllowWeakAlgorithms` relaxes these checks.
 
-Earlier releases had a permissive `compatibility()` preset. Selecting it for unsigned logout also allowed weak signature algorithms and skipped audience evaluation. Browser logout now requires a verified signature, and the SP checks every present audience restriction. To keep an individual relaxation, such as allowing weak signature algorithms, see the [migration guide](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/0.8.x-to-0.9.0/compile-errors.md#replace-compatibility).
+Your application chooses how to trust metadata and where to store replay
+records. For signed metadata, `MetadataTrustPolicy::RequireSignature` and
+`RequireSignatureAllowingInclusiveCanonicalization` enforce the same
+algorithm restrictions. `RequireSignatureAllowingWeakAlgorithms` relaxes them.
+
+The old `compatibility()` preset allowed unsigned logout and weak signature
+algorithms and skipped audience checks. Browser logout now requires a
+verified signature. The SP checks every audience restriction it receives.
 
 See [Configure validation](../guides/validation-preset.md) for examples.
-See [0.6 to 0.7](../guides/upgrade/v0-6-to-v0-7.md) for the older presets.
+If you used an earlier preset, see [Replace `compatibility()`](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/0.8.x-to-0.9.0/compile-errors.md#replace-compatibility)
+or [Upgrade from 0.6 to 0.7](../guides/upgrade/v0-6-to-v0-7.md).

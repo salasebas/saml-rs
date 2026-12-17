@@ -1,25 +1,31 @@
 # Conformance
 
-The records cover specific exchanges and APIs. Each row gives the rule, level, source section, and controlling option. A library policy also gives its reason.
+Each record covers a specific role, flow, and binding. Rule rows list the
+requirement, its level, the source section, and any controlling option.
+Library policies also state the reason.
 
-Use [validation defaults](https://samlrs.pages.dev/explanation/validation-presets/) to find the role settings selected by `SpValidationPolicy::default()` and `IdpValidationPolicy::default()`. Each claim applies to the role, flow, and binding in its record.
+- [Validation defaults](https://samlrs.pages.dev/explanation/validation-presets/) lists the settings for `SpValidationPolicy::default()` and `IdpValidationPolicy::default()`.
+- [Standards conformance](https://github.com/salasebas/saml-rs/blob/v0.9.0/docs/standards-conformance.md#find-the-rule) explains how to apply the sources and [when the crate may depart from a requirement](https://github.com/salasebas/saml-rs/blob/v0.9.0/docs/standards-conformance.md#depart-from-a-requirement).
+- The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) apply to all supported SOAP exchanges.
 
-See [Standards conformance](https://github.com/salasebas/saml-rs/blob/v0.9.0/docs/standards-conformance.md#find-the-rule) for the normative sources and how to apply them, and [Depart from a requirement](https://github.com/salasebas/saml-rs/blob/v0.9.0/docs/standards-conformance.md#depart-from-a-requirement) for when the crate leaves a requirement unmet. The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) cover all supported SOAP exchanges.
+## Operations with a selected peer
 
-The same rules apply when you select a peer with `sp.identity_provider(&idp)` or
-`idp.service_provider(&sp)`. The table lists the underlying operations.
+If you select a peer with `sp.identity_provider(&idp)` or
+`idp.service_provider(&sp)`, the same rules apply.
 
-- The SP starts and finishes login with `login` and `finish_login`.
-  Only `accept_unsolicited_login` accepts an IdP-initiated login.
-  Both paths accept `outstanding_logouts` before the binding choice.
-- The IdP receives a request with `receive_login(max_age)`, then calls
+- The SP starts login with `login` and finishes it with `finish_login`.
+  For IdP-initiated login, use `accept_unsolicited_login`. Both acceptance
+  paths take `outstanding_logouts` before you choose a binding.
+- The IdP receives a request with `receive_login(max_age)` and answers with
   `respond_login` or `respond_login_refusal`. It starts an unsolicited login
   with `initiate_login`. See [request replay](metadata-and-replay.md#receive-operations-protocol-message-ids).
 - For HTTP-Artifact, the SP selects `soap` or `signed_soap` on `resolve_artifact`.
-  The response still goes through the login checks after resolution.
-- Both roles can start, receive, answer, and finish logout. They can also
-  request an identifier change or termination. Only the IdP can start a
-  name identifier change over SOAP.
+  The SP checks the login response after resolution.
+- Both roles can start, receive, answer, and finish logout. Both can request
+  an identifier change or termination over HTTP-Redirect. Only the IdP can
+  start the exchange over SOAP.
+
+## Records by operation
 
 | Record | Public entry points and scope |
 | --- | --- |

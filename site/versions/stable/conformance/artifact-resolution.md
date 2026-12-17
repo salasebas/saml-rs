@@ -1,14 +1,15 @@
 # Artifact resolution over SOAP
 
 `IdentityProvider::issue_artifact` stores a SAML protocol message and returns
-its artifact, and `IdentityProvider::answer_artifact_resolve` answers the
-`ArtifactResolve` that presents it. `ServiceProvider::resolve_artifact` and
-`resolve_artifact_with_signed_request` prepare that request, and
-`ArtifactResolution::finish` reads the message from the SOAP
-`ArtifactResponse`. `SoapRequest`, `SoapResponse`, `SoapFault`, and
-`SoapBodyElement::from_envelope` write and read the SOAP 1.1 envelopes of
-this exchange, of [Single Logout](single-logout.md#soap-binding), and of
-[name identifier management](name-id-management.md).
+its artifact. The service provider prepares an `ArtifactResolve` request with
+`ServiceProvider::resolve_artifact` or `resolve_artifact_with_signed_request`.
+`IdentityProvider::answer_artifact_resolve` answers the request.
+`ArtifactResolution::finish` reads the message from the SOAP `ArtifactResponse`.
+
+Artifact resolution, [Single Logout](single-logout.md#soap-binding), and
+[name identifier management](name-id-management.md) share the SOAP 1.1
+envelope APIs. `SoapRequest`, `SoapResponse`, and `SoapFault` write envelopes.
+`SoapBodyElement::from_envelope` reads them.
 
 For HTTP 500 in any of these exchanges, call `SoapBodyElement::from_envelope`
 and then `fault_code()`. A SOAP fault yields a standard code or an extension
@@ -30,14 +31,13 @@ and verify a present signature under their own `XmlSignatureProfile` and the
 `Consent`, `Extensions`, and `StatusDetail` are in
 [common message fields](common-message-fields.md).
 
-The statuses hold on builds with a crypto provider. A build without one
-neither signs nor verifies: `resolve_artifact_with_signed_request` returns
-`SamlError::Unsupported`, `ArtifactResolution::finish` returns it for a
-response that carries a signature, and `answer_artifact_resolve` answers a
-signed request with `Responder` on a `SoapChannel` that attests mutual
-authentication and integrity. It returns an error on any other channel, and
-when the request declares a later major version. Unsigned exchanges over a
-`SoapChannel` that attests mutual authentication and integrity complete.
+The tables assume a crypto provider. Without one, unsigned exchanges work
+when `SoapChannel` attests mutual authentication, integrity, and confidentiality.
+`resolve_artifact_with_signed_request` returns `SamlError::Unsupported`, as
+does `ArtifactResolution::finish` for a signed response.
+For a signed request, `answer_artifact_resolve` replies with `Responder` if
+the channel attests mutual authentication and integrity. It returns an error
+on other channels or if the request declares a later major version.
 
 ## Support
 
@@ -287,7 +287,7 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Resolve only an artifact whose `SourceID` is the SHA-1 of the selected identity provider's entity ID | SAML V2.0 metadata publishes no other `SourceID`, so another value names an issuer that the selected descriptor cannot be shown to be. | Bindings §3.6.4, §3.6.4.2 | Always |
-| Use the service at `EndpointIndex` only if it supports SOAP. If the index is unpublished, use the first SOAP service in document order only when one role publishes SOAP services | An outstanding artifact can outlive its index. This follows Shibboleth SP's first SOAP attempt without guessing the issuing role. | Bindings §3.6.4.2, Profiles §5.5 | Always |
+| If `SoapChannel` does not attest mutual authentication and integrity, require a signed request. `resolve_artifact` rejects such channels | Only a signature can then authenticate the requester. The artifact could refer to a Web SSO `<Response>`, which requires mutual authentication. | Bindings §3.6.4.2, Profiles §5.5 | Always |
 | Require `SoapChannel` to attest confidentiality for every artifact, not only for a `<Response>` | The artifact does not say which message it refers to, so the requester learns that only after the message has crossed the channel, and a Web SSO `<Response>` requires confidentiality. | Profiles §4.1.4.4 | Always |
 | Require a signed request when `SoapChannel` does not attest mutual authentication and integrity, so `resolve_artifact` refuses such a channel | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request. The artifact does not say which message it refers to, and a Web SSO `<Response>` requires mutual authentication. | Profiles §5.3.1, §5.4.1, §4.1.4.4 | `resolve_artifact_with_signed_request` |
 
@@ -304,15 +304,15 @@ tries each SOAP service in the role until one answers.
 
 Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/soap/authentication.rs`, `src/model/identifiers.rs`, `src/model/status.rs`
 
-| Policy | Reason | Section | Option |
-| --- | --- | --- | --- |
-| Require a signed request when `SoapChannel` does not attest mutual authentication and integrity, and return an error, with no answer, for an unsigned one | `SoapChannel` attests the presenter's authentication only as mutual authentication, so without it only the signature authenticates the presenter. The error sends nothing that the identity provider would sign for a caller it has not authenticated. Bindings §3.2.3.3 has a responder that refuses the exchange answer HTTP 403. | Profiles §5.3.1, §5.4.1, Bindings §3.2.3.3 | Always |
+| If `SoapChannel` does not attest mutual authentication and integrity, require a signed request. Return an error without a response for unsigned requests | Only a signature can then authenticate the presenter. The issuer avoids signing replies to unauthenticated callers. Bindings §3.2.3.3 specifies HTTP 403 for a refused exchange. | Section | Option |
+| On that channel, return the signature error without a response if verification fails or is unavailable | Without a verified signature, the presenter remains unauthenticated. | --- | --- |
+| Sign the `ArtifactResponse` before consuming the artifact unless `SoapChannel` attests mutual authentication and integrity | That channel already authenticates the issuer, so it needs no signing key or crypto provider. A signing failure leaves the artifact outstanding. | Profiles §5.3.1, §5.4.1, Bindings §3.2.3.3 | Always |
 | On such a channel, return the signature error, and no answer, for a request whose signature does not verify or cannot be verified | Only the signature authenticates the presenter on that channel, so a request whose signature fails comes from a caller the identity provider has not authenticated, as an unsigned one does. | Profiles §5.3.1, Core §3.2.1 | Always |
 | Sign the `ArtifactResponse` only when `SoapChannel` does not attest mutual authentication and integrity, and sign it before consuming the artifact | That channel already authenticates the identity provider, and an unsigned response also works on a build without a crypto provider or an identity provider without a signing key. A response that cannot be signed returns an error and keeps the artifact outstanding. | Profiles §5.3.2, §5.4.2 | `SoapChannel` |
 | Reject a SOAP body that holds anything but one `ArtifactResolve` | A `Body` without one `ArtifactResolve` does not identify the request to answer. | Bindings §3.2.2.1 | Always |
 | Reject a receiving URL that this identity provider does not publish as a SOAP `ArtifactResolutionService` | The URL is caller input, and the restriction keeps the handler from naming an endpoint this identity provider does not operate. | Core §3.2.1 | Always |
 | Treat a missing or different `Issuer`, or one with a `Format` other than omitted or `entity`, as an unauthorized presenter | The presenter check ties the request to the service provider the artifact was issued to. | Profiles §5.4.1, Bindings §3.6.6 | Always |
-| Require `SoapChannel` to attest confidentiality, too, before releasing any stored `<Response>`, whatever profile stored it | The issuer cannot tell from the element which profile produced it, and every `<Response>` can carry an assertion. | Profiles §4.1.4.4 | Always |
+| If `Destination` differs from the receiving URL and the signature verifies or is absent, return `Success` without the message | Core §3.2.1 requires discarding the request. Withholding the message leaves the request without effect and satisfies Bindings §3.6.6, which requires `Success` for every understood `ArtifactResolve`. Logout and name identifier management have no such rule. They return an error without a reply, as Core §3.2.1 permits. | Profiles §4.1.4.4 | Always |
 | Keep an outstanding artifact after withholding its message | The wrong presenter gets nothing either way. Keeping the artifact lets the intended recipient still resolve it within its lifetime, which reads the Core §3.5.3 one-time use as one resolution. OpenSAML Java 5.3.0 removes it first, which ends that recipient's sign-in. | Core §3.5.3 | Always |
 | Answer a request whose present `Destination` differs from the URL that received it, and whose signature verifies or is absent, with status `Success` and without the message | Core §3.2.1 has the recipient discard such a request, which the library reads as not acting on it. Bindings §3.6.6 requires `Success` for every `ArtifactResolve` the issuer understands, also when the message is not returned, so that answer acts on nothing. Logout and name identifier management have no such rule, and Core §3.2.1 allows a responder not to answer, so those operations return an error and send nothing. | Core §3.2.1, §3.5.3, Bindings §3.6.6 | `answer_artifact_resolve` `received_at` |
 | Release an outstanding artifact whose `EndpointIndex` this identity provider no longer publishes | The index tells the receiver where to send the request, and the presenter, the receiving URL, and the stored entry are checked without it. | Bindings §3.6.4.2, Core §3.5.3 | Always |
@@ -320,7 +320,7 @@ Code: `src/artifact.rs`, `src/artifact/store.rs`, `src/soap.rs`, `src/soap/authe
 | Treat a missing `Version` or one outside the `major.minor` form as malformed | The identity provider needs both numbers to select a response version and status. | Core §3.2.1, §4.1.3 | Always |
 | Treat a `2.0` request without a UTC `IssueInstant` as malformed | [Baseline receipt](xml-schema-validation.md#baseline-receipt) gives the reason. | `RequestAbstractType`, Core §1.3.3, §3.2.1 | Always |
 | Treat a `2.0` request with a missing `ID` or one that is not an `xs:NCName` as malformed and keep the artifact outstanding | A reply that releases the message must name the request in `InResponseTo`, an `xs:NCName`. | Core §3.2.1, §3.2.2, §3.5.3 | Always |
-| Treat a `2.0` request without a direct `samlp:Artifact` or with a second direct child named `Artifact` in any namespace as malformed | The request must identify one artifact to resolve. | `ArtifactResolveType`, Core §3.5.1 | Always |
+| For a later major version, if signature verification fails or is unavailable, return the error without a reply. Keep the artifact outstanding | Core §4.1.3.2 rules out `Requester` and `Responder` if the version is genuine. Core §3.2.1 forbids relying on the unverified `Version` to send `VersionMismatch`. | `ArtifactResolveType`, Core §3.5.1 | Always |
 | Treat a `2.0` request with a second direct `saml:Issuer` as malformed | The presenter check needs one unambiguous identity. | `RequestAbstractType`, Profiles §5.4.1 | Always |
 | Return the signature error, and no answer, for a request of a later major version whose present signature does not verify or cannot be verified, and keep the artifact outstanding | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §5.3.2 | Always |
 | Keep issued artifacts in the caller's `ArtifactStore`, whose `consume` succeeds for at most one concurrent caller. Nodes share one store, or each node publishes its own `ArtifactResolutionService` index | Any node behind one endpoint can then answer for an artifact that another node issued, and the message is still released once. | Core §3.5.3, Bindings §3.6.4.2, §3.6.5.2, Profiles §5.5 | `ArtifactStore`, `IdpConfigBuilder::artifact_resolution_service` |
