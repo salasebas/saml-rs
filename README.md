@@ -145,4 +145,4 @@ Patch upgrades require no code changes. After the [API overhaul](docs/migrations
 minor releases follow a [compatibility policy](CONTRIBUTING.md#compatibility-policy)
 until 1.0. Each breaking change has a migration guide.
 
-[Supported versions](SECURITY.md#supported-versions) · [Contributing](CONTRIBUTING.md)
+[Supported versions](SECURITY.md#supported-versions) · [Contributing](CONTRIBUTING.md) · [Benchmarks](benchmarks/README.md)
