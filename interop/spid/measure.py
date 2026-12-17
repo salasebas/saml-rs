@@ -1,5 +1,5 @@
-import os
 import logging
+import os
 import time
 from base64 import b64encode
 from collections import Counter
@@ -8,6 +8,7 @@ from typing import Any
 
 import requests
 from lxml import etree
+from public_sp import verify
 from spid_sp_test import AbstractSpidCheck
 from spid_sp_test.authn_request import SpidSpAuthnReqCheck, get_authn_request
 from spid_sp_test.metadata import SpidSpMetadataCheck
@@ -178,8 +179,6 @@ def main() -> None:
     req = Request(metadata=md.metadata, authn_request_url=LOGIN)
     req.load()
     if level := os.environ.get("SPID_LEVEL"):
-        from public_sp import verify
-
         verify(md.metadata, req.authn_request_decoded, level)
     req.test_profile_spid_sp()
     report("request", req.results)

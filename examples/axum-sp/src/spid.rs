@@ -3,8 +3,9 @@ use std::sync::{Arc, Mutex};
 use axum::{http::header, routing::get, Router};
 use saml_rs::{
     metadata::{AttributeConsumingService, RequestedAttribute},
-    AcsEndpoint, Attribute, ContactPerson, ContactType, EndpointUrl, InMemoryReplayCache,
-    LocalizedValue, Organization, SamlError, ServiceProvider, ServiceProviderBuilder,
+    AcsEndpoint, Attribute, AuthnContextComparison, AuthnContextReference, ContactPerson,
+    ContactType, EndpointUrl, InMemoryReplayCache, LocalizedValue, NameIdFormat, Organization,
+    RequestedAuthnContext, SamlError, ServiceProvider, ServiceProviderBuilder,
 };
 
 use crate::{handlers, paths, shared_routes, AppState, Clock, Config};
@@ -14,22 +15,42 @@ const EMAIL_SERVICE: u16 = 1;
 
 /// Build the local public SPID test fixture with POST login only.
 ///
+/// Set `level` to "1", "2", or "3". This requests a minimum level.
+/// The fixture does not enforce the returned level.
+///
 /// # Errors
 ///
-/// Returns an error for invalid SP or IdP configuration.
+/// Returns an error for an unknown level or invalid SP or IdP configuration.
 pub fn spid_router(
     config: Config,
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
-    _level: &str,
+    level: &str,
 ) -> Result<Router, SamlError> {
+    let force = match level {
+        "1" => false,
+        "2" | "3" => true,
+        _ => return Err(SamlError::Invalid("SPID_LEVEL must be 1, 2, or 3".into())),
+    };
+    let context = RequestedAuthnContext::try_new(
+        AuthnContextComparison::Minimum,
+        [AuthnContextReference::class(format!(
+            "https://www.spid.gov.it/SpidL{level}"
+        ))?],
+    )?;
     let state = AppState::new(config, clock, replay_cache, Arc::default(), provider)?;
     let metadata = public_metadata(state.sp.metadata_xml())?;
-    let login = get(|state, query| {
-        handlers::login(state, query, |login| {
+    let login = get(move |state, query| {
+        handlers::login(state, query, move |login| {
+            let login = if force {
+                login.force_authentication()
+            } else {
+                login
+            };
             login
                 .acs_index(POST_ACS)
                 .attribute_consuming_service_index(EMAIL_SERVICE)
+                .requested_authn_context(context)
                 .post()
         })
     });
@@ -64,7 +85,7 @@ fn provider(
         .push(LocalizedValue::new("it", "https://localhost/"));
     let mut contact = ContactPerson::new(ContactType::Other);
     contact.company = Some(name.into());
-    builder
+    let config = builder
         .organization(organization)
         .contact(contact)
         .acs_endpoint(
@@ -77,7 +98,10 @@ fn provider(
             LocalizedValue::new("it", "Posta elettronica"),
             RequestedAttribute::new(Attribute::new("email", [])),
         ))
-        .build()
+        .into_config_builder()?
+        .name_id_format(NameIdFormat::Transient)
+        .build()?;
+    Ok(ServiceProvider::new(config))
 }
 
 fn public_metadata(unsigned: &str) -> Result<String, SamlError> {

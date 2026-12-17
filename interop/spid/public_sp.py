@@ -59,3 +59,17 @@ def verify(metadata: bytes, request: bytes, level: str) -> None:
         or extensions.findtext(f"{SPID}Public") != ""
     ):
         raise ValueError("Missing public SPID contact extensions")
+    (policy,) = login.findall(f"{PROTOCOL}NameIDPolicy")
+    if (
+        policy.get("Format") != "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
+        or "AllowCreate" in policy.attrib
+    ):
+        raise ValueError("Expected transient NameID without AllowCreate")
+    (context,) = login.findall(f"{PROTOCOL}RequestedAuthnContext")
+    (reference,) = context.findall(f"{ASSERTION}AuthnContextClassRef")
+    if (reference.text, context.get("Comparison"), login.get("ForceAuthn")) != (
+        f"https://www.spid.gov.it/SpidL{level}",
+        "minimum",
+        None if level == "1" else "true",
+    ):
+        raise ValueError(f"Unexpected authentication policy for SpidL{level}")

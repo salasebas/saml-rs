@@ -7,15 +7,73 @@ interop/spid/check
 ```
 
 The command builds the unpublished [Axum SP](../../examples/axum-sp)
-with RustCrypto and runs the suite in a disposable container with only
+with RustCrypto and runs the suite in disposable containers with only
 loopback networking. It prints the totals and exits zero when the controls
-pass and every row matches [baseline.txt](baseline.txt). A difference,
+pass and the generic and public runs match their saved rows. A difference,
 an unexpected exception or a failed control stops the check. Review even
 improvements before replacing the baseline.
 
-## Results
+## Public SP fixture
 
-Measured at `1197be54e18819cab3409313a6e20dddd9425209` with
+After the generic run, the same command starts a separate Axum process for
+each level. To inspect one run, set `SPID_LEVEL` to `1`, `2`, or `3`.
+
+```sh
+image=$(docker build -q -f interop/spid/Dockerfile .)
+docker run --rm --network none -e SPID_LEVEL=2 "$image"
+```
+
+Without that variable, Axum uses the original routes and settings.
+With it, both login routes serve a POST form. The [fixture](../../examples/axum-sp/src/spid.rs)
+selects the default POST ACS at index 0 and the email attribute service at
+index 1. The [local checks](public_sp.py) resolve both indexes and verify
+the original request with xmlsec1 and the SP certificate. The generic
+controls exercise the same POST route at `https://localhost/saml/acs`.
+
+| Configuration | Metadata passed | Request passed |
+| --- | ---: | ---: |
+| Generic | 33/48 | 31/42 |
+| Indexed services | 44/56 | 31/41 |
+| Plus organization and contact | 68/75 | 31/41 |
+| Plus transient ID and SpidL1 | 69/76 | 42/47 |
+| Plus transient ID and SpidL2 or SpidL3 | 69/76 | 44/49 |
+
+The middle two rows record intermediate measurements. The command compares
+the final runs with [metadata](public-metadata.txt), [L1](request-l1.txt)
+and [L2 and L3](request-l2-l3.txt) row by row. No checks skipped or blocked
+in these two phases. The public runs stop before response generation.
+
+- Baseline metadata rows 28, 35 and 36 now pass. Eight new rows check the
+  attribute service. Three index checks replace five URL and binding checks.
+  Three checks replace the missing attribute index failure at request row 36.
+- Metadata rows 29, 37 to 39 and 46 no longer fail. The organization adds
+  11 rows. Email, contact type and extensions add eight net rows.
+- Request rows 38 to 42 no longer fail. The context adds six rows and L2
+  and L3 add two more for `ForceAuthn`. Metadata gains a transient format check.
+- Metadata rows 7 to 13 still fail on the missing signature. Request rows
+  16 to 20 still fail on the Issuer. The checker supplies no IDs for those
+  Issuer rows. The fixture does not enforce the returned authentication level.
+
+### Profile choices
+
+[AgID metadata](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/metadata.rst#L235-L329)
+requires the default ACS, Italian organization and one public contact of
+type `other`. The writer emits the company but has no contact extension
+field and requires a `mailto:` URI. The [checker](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/metadata_public.py#L123-L156)
+expects a bare mailbox. The fixture inserts that mailbox and the qualified
+`IPACode` and `Public` elements around the company in the unsigned descriptor.
+The organization and IPA code are synthetic. The offline check cannot
+confirm registration or a match to a production certificate.
+
+[AgID login rules](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/single-sign-on.rst#L45-L83)
+allow four comparisons and permit stronger authentication. The fixture
+uses `minimum` for all levels and forces authentication only above L1.
+The [transient policy](../../docs/conformance/web-browser-sso-generation.md)
+omits `AllowCreate` under Core §3.4.1.1 and erratum E14.
+
+## Generic baseline
+
+The [baseline](baseline.txt) was measured at `1197be54e18819cab3409313a6e20dddd9425209` with
 [italia/spid-sp-test 1.2.18](https://github.com/italia/spid-sp-test/tree/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8).
 This local public SP check does not certify a deployment.
 
