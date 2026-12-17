@@ -72,11 +72,11 @@ both roles, and SOAP at the identity provider.
 
 | Feature | Section | Identity provider sends | Identity provider receives | Service provider sends | Service provider receives |
 | --- | --- | --- | --- | --- | --- |
-| `NameID` of the identifier as both providers know it | Core §3.6.1, §3.6.3 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| `NameID` of the identifier as both providers know it | Core §3.6.1, §3.6.3 | Supported | Supported | Supported | Supported |
 | `NewID` from the identity provider, the new `NameID` value | Core §3.6.1, §3.6.3, E12, E55 | Supported | — | — | Supported |
 | `NewID` from the service provider, the new `SPProvidedID` | Core §3.6.1, §3.6.3, E55 | — | Supported | Supported | — |
 | `Terminate` | Core §3.6.1, §3.6.3, E8, E14, E55 | Supported | Supported | Supported | Supported |
-| `EncryptedID` in place of `NameID` | Core §3.6.1, §3.6.3, Conformance §3.4 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| `EncryptedID` in place of `NameID` | Core §3.6.1, §3.6.3, Conformance §3.4 | Supported | Supported | Supported | Supported |
 | `NewEncryptedID` in place of `NewID` | Core §3.6.1, §3.6.3, E12 | Supported | Supported | Supported | Supported |
 | `EncryptedID` with a plaintext `NewID`, or `NameID` with `NewEncryptedID` | Core §3.6.3 | Not supported | Supported | Not supported | Supported |
 
@@ -92,20 +92,6 @@ both roles, and SOAP at the identity provider.
 
 `Consent`, caller extensions, and `StatusDetail` are in
 [common message fields](common-message-fields.md).
-
-## Partial support
-
-### Service provider requests
-
-- **Supported:** `ServiceProvider::start_name_id_management_redirect` writes
-  the `NameID` of the `NameId` it is given and the new value as `NewID`, in
-  the clear or encrypted. It refuses a `Format` that is not an absolute URI
-  reference, and a `NameID` value or qualifier, or a `NewID`, that is empty or
-  holds only XML whitespace. A `NewID` becomes the `SPProvidedID` that the
-  identity provider sends from then on.
-- **Not supported:** it writes an `entity` `NameID` that breaks Core §8.3.6
-  unchanged, as [identifiers](identifiers.md#service-provider-requests)
-  records for both service provider requests.
 
 ## Rules
 
@@ -127,8 +113,9 @@ Code: `src/name_id_management/xml.rs`, `src/model/subject.rs`, `src/entity.rs`
 
 The identity provider's whitespace, length, and `entity` checks on its
 `NameID` and `NewID` are in [identifiers](identifiers.md#name-identifier-formats).
-A service provider refuses a blank `NameID` value, qualifier, or `NewID`, as
-its [identifier rule](identifiers.md#service-provider-name-id-strings) says.
+A service provider refuses a blank `NameID` value, qualifier, or `NewID`.
+For `entity`, it enforces the same URI, length and qualifier rules as the
+identity provider. See the [SP identifier rules](identifiers.md#service-provider-name-id-strings).
 It writes its `NameID` value and qualifiers otherwise unchanged, as the
 [service provider request policy](identifiers.md#service-provider-request-policy)
 records, and its `NewID` sets an `SPProvidedID`, which has no 256-character
@@ -323,6 +310,7 @@ Code: `src/name_id_management/xml.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Refuse an SP request to set `NewID` on an `entity` identifier, including with encryption | The IdP would have to include the new value as `SPProvidedID` on subsequent uses of the primary identifier, but the format forbids that attribute. The SP can still terminate the identifier. | Core §3.6.1, §3.6.3, §8.3.6, E55 | Always |
 | Write an identity provider `NameId` without a format with the first configured NameID format, if any, and a service provider one without `Format`. A caller passes any other established format, `Unspecified` for an omitted one | Responses and `LogoutRequest` write that `NameId` the same way. | Core §2.2.2, E60 | `NameId::with_format` |
 
 ### Identity provider and service provider: `ManageNameIDService` endpoints

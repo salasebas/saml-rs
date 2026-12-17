@@ -3590,7 +3590,7 @@ fn identity_provider_logout_request_writes_only_a_name_id_that_core_8_3_allows(
 
     for received in [
         NameId::new(over_limit).with_format(NameIdFormat::Persistent),
-        entity(PARTNER).with_name_qualifier(IDP_ENTITY_ID),
+        entity(PARTNER),
     ] {
         sp.start_slo(&idp_descriptor, &subject_for(received)?, StartSlo::post())?;
     }

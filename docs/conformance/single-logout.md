@@ -63,8 +63,8 @@ returns a received one unchanged.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| `NameID` as the principal identifier | Core §3.7.1, Profiles §4.4.4.1 | Supported | [Partial](#service-provider-nameid) |
-| `EncryptedID` as the principal identifier | Core §3.7.1, §6.1, Profiles §4.4.5, Conformance §3.4 | Supported | [Partial](#service-provider-nameid) |
+| `NameID` as the principal identifier | Core §3.7.1, Profiles §4.4.4.1 | Supported | Supported |
+| `EncryptedID` as the principal identifier | Core §3.7.1, §6.1, Profiles §4.4.5, Conformance §3.4 | Supported | Supported |
 | `BaseID` as the principal identifier | Core §2.2.1, §3.7.1 | [Partial](#baseid-principal-identifier) | [Partial](#baseid-principal-identifier) |
 | `SessionIndex` | Core §3.7.1, Profiles §4.4.4.1, E38 | Supported | Supported |
 | A request without `SessionIndex`, for all of the principal's sessions | Profiles §4.4.4.1, E38 | Supported | Supported |
@@ -102,17 +102,6 @@ provider sends it. `Consent`, caller extensions, and `StatusDetail` are in
 | A `LogoutRequest` to an upstream session authority that the identity provider proxied | Core §3.7.3.2 | Not supported | — |
 
 ## Partial support
-
-### Service provider `NameID`
-
-- **Supported:** `ServiceProvider::start_slo` writes the `NameID` of the
-  `NameId` it is given, in the clear or in an `EncryptedID`, and refuses a
-  value or qualifier with only XML whitespace. `SsoSession::logout_subject`
-  gives no subject for such a value, and keeps such a qualifier so that
-  `matches_sp_session` still matches the identity provider's request.
-- **Not supported:** an `entity` `NameID` that breaks Core §8.3.6 is written
-  unchanged, as [identifiers](identifiers.md#service-provider-requests)
-  records.
 
 ### `BaseID` principal identifier
 
@@ -172,6 +161,7 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`, `src/model/subject.rs`
 | --- | --- | --- | --- |
 | Omit `Format` when the `NameId` has none | Optional | Core §2.2.2, E60 | Always |
 | Reject a value or qualifier with only XML whitespace, under the [service provider request rule](identifiers.md#service-provider-name-id-strings) | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+| Require an unqualified `entity` identifier with an absolute URI reference of at most 1024 characters, including inside `EncryptedID` | Mandatory | Core §8.3.6, §1.3.2 | Always |
 | Include at least one `SessionIndex` | Mandatory | Profiles §4.4.4.1, E38 | Always |
 | Omit `NotOnOrAfter` | Optional | Core §3.7.1, §3.7.3.2 | Always |
 | Refuse the `global-timeout` and `sp-timeout` reasons, which only the session authority sends, after whitespace collapse, on ordinary and asynchronous logout | Mandatory | Core §3.7.3.2, E0 | Always |
@@ -383,7 +373,7 @@ Code: `src/api/slo.rs`, `src/logout/creation.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Send the `NameId` value and qualifiers unchanged, without the identity provider's length and `entity` checks | The request identifies the principal as the identity provider issued it, as the [service provider request policy](identifiers.md#service-provider-request-policy) records. | Profiles §4.4.4.1, Conformance §3.3 | Always |
+| Preserve persistent and transient values over 256 characters | The request identifies the principal as the identity provider issued it, as the [service provider request policy](identifiers.md#service-provider-request-policy) records. | Profiles §4.4.4.1, Conformance §3.3 | Always |
 
 ### Service provider: `start_async_slo`
 

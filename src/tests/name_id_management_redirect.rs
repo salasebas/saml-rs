@@ -760,7 +760,7 @@ fn identity_provider_does_not_send_a_new_persistent_value_longer_than_256_charac
 }
 
 #[test]
-fn only_the_identity_provider_applies_the_core_8_3_identifier_rules() -> TestResult {
+fn both_providers_reject_a_qualified_entity_in_management_requests() -> TestResult {
     let sp = sp()?;
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
@@ -776,9 +776,17 @@ fn only_the_identity_provider_applies_the_core_8_3_identifier_rules() -> TestRes
     );
     assert!(matches!(started, Err(SamlError::Invalid(_))), "{started:?}");
 
+    let started = sp.start_name_id_management_redirect(
+        &idp_peer,
+        &qualified_entity,
+        &NameIdChange::Terminate,
+        StartNameIdManagement::new(),
+    );
+    assert!(matches!(started, Err(SamlError::Invalid(_))), "{started:?}");
+
     for established in [
         NameId::new("a".repeat(257)).with_format(NameIdFormat::Persistent),
-        qualified_entity,
+        NameId::new("https://partner.example.org/metadata").with_format(NameIdFormat::Entity),
     ] {
         sp.start_name_id_management_redirect(
             &idp_peer,
@@ -1995,5 +2003,27 @@ fn a_request_out_of_schema_order_or_with_an_extra_element_is_answered_with_reque
         )?;
         assert_refused_as_malformed(received, &format!("{identifier}{change}"))?;
     }
+    Ok(())
+}
+
+#[test]
+fn only_the_idp_can_change_an_entity_identifier() -> TestResult {
+    let sp = sp()?;
+    let idp = idp()?;
+    let current = NameId::new("https://partner.example.org").with_format(NameIdFormat::Entity);
+    let change = NameIdChange::NewId("https://new.example.org".into());
+    idp.start_name_id_management_redirect(
+        &sp_descriptor(&sp)?,
+        &current,
+        &change,
+        StartNameIdManagement::new(),
+    )?;
+    let started = sp.start_name_id_management_redirect(
+        &idp_descriptor(&idp)?,
+        &current,
+        &change,
+        StartNameIdManagement::new(),
+    );
+    assert!(matches!(started, Err(SamlError::ProtocolProfile(_))));
     Ok(())
 }

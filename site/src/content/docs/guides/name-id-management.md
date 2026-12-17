@@ -6,6 +6,11 @@ description: "Change the NameID issued by an IdP, update the SPProvidedID suppli
 The SP can change its `SPProvidedID`. The IdP can replace the `NameID` value.
 Either provider can end the relationship. Transient identifiers support none of these operations.
 
+An `entity` identifier must be an absolute URI of at most 1024 characters
+with collapsed whitespace and no qualifiers. Only the IdP can change its
+value. The SP can terminate it, but trying to set an `SPProvidedID` returns
+`SamlError::ProtocolProfile` when you send the request.
+
 Use the current `NameId`, including its format, qualifiers, and latest `SPProvidedID`.
 For HTTP-Redirect, configure signing credentials on both providers.
 Publish each provider's HTTPS endpoint in metadata.

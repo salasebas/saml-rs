@@ -3,8 +3,8 @@ use crate::constants::{name_id_format, namespace};
 use crate::entity::issue_instant_at;
 use crate::error::SamlError;
 use crate::model::{
-    is_name_id_format, validate_issued_name_id, validate_name_id_format, validate_name_id_strings,
-    NameId, Status,
+    is_name_id_format, validate_established_name_id, validate_issued_name_id,
+    validate_name_id_format, NameId, Status,
 };
 use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::name::check_in_response_to;
@@ -70,11 +70,16 @@ pub(crate) fn render_request(
             }
         }
         Requester::ServiceProvider => {
-            validate_name_id_strings(name_id.value(), qualifiers)?;
+            validate_established_name_id(format, name_id.value(), qualifiers)?;
             match request.change {
                 NameIdChange::NewId(value) if value.chars().all(is_xml_whitespace_char) => {
                     return Err(SamlError::Invalid(
                         "a NewID must contain a character other than XML whitespace".into(),
+                    ));
+                }
+                NameIdChange::NewId(_) if is_name_id_format(format, name_id_format::ENTITY) => {
+                    return Err(SamlError::ProtocolProfile(
+                        "an entity NameID cannot carry the SPProvidedID a NewID would set".into(),
                     ));
                 }
                 NameIdChange::NewId(_) | NameIdChange::Terminate => {}
