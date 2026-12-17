@@ -22,13 +22,42 @@ The IdP accepts a plaintext persistent `NameID` and an explicit persistent
 encrypted input, `BaseID`, extensions or identifier creation. The deployment
 configures the endpoint outside [metadata](metadata-and-replay.md#metadata-documents).
 
-Core §3.8.3 allows an error when the IdP cannot supply an identifier.
-Profiles §7.3.2 requires a response even on error. The
+Invalid envelopes, authentication failures and malformed request headers can
+return local errors without a protocol response.
+
+### Refusals over SOAP
+
+When the application returns `None` for a denied mapping or an unknown
+subject, the IdP returns `Responder` with `InvalidNameIDPolicy` and no
+identifier. Core §3.8.3 permits that status. Profiles §7.3.2 requires a
+`NameIDMappingResponse` even on error. Bindings §3.2.2.1, as amended by
+Approved Errata 05 E19, recommends against SOAP fault codes for SAML errors.
+
+Omitting the identifier violates Core §3.8.2 and the
 [protocol schema](https://docs.oasis-open.org/security/saml/v2.0/saml-schema-protocol-2.0.xsd)
-requires a `NameID` or `EncryptedID` even then. The IdP omits both on
-refusal. A schema-validating peer can reject this response. Invalid envelopes,
-authentication failures and malformed request headers can return local errors
-without a protocol response.
+because the response must contain either `NameID` or `EncryptedID`. Neither
+element allows `xsi:nil`. An empty `NameID` passes the schema, but OpenSAML
+Java reads it as a present identifier. It does not identify the requested
+principal. Encrypting a placeholder has the same problem.
+
+The checks below used the SAML element from each SOAP response produced by
+`answer_name_id_mapping`. The two refusals gave the same result in each check.
+
+| Check | Success | Denied or unknown |
+| --- | --- | --- |
+| libxml2 2.9.13 with the OASIS protocol schema | Valid | Missing required identifier |
+| OpenSAML Java 5.3.0 default parser and unmarshaller | Read `EncryptedID` | Read the error status with both identifier fields unset |
+| OpenSAML Java 5.3.0 `SAMLSchemaBuilder` with `strict` false or true | Valid | Missing required identifier |
+
+OpenSAML C++ 3.3.2 also requires exactly one identifier in its schema
+validator. Source inspection found no mapping response consumer in
+Shibboleth SP 3.6.1 or IdP 5.3.0.
+
+A requester that requires schema validation can fail before it reads the
+status. Treat that failure as an invalid response. If the requester can
+read the status, authenticate the IdP and check the issuer and
+`InResponseTo` before reporting a refusal. Never forward an identifier on
+an error. Require `Success` and a single `EncryptedID` for a mapping.
 
 ## Rules
 
