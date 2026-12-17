@@ -473,14 +473,15 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
     let current_key = signing_credentials()
         .signing_credential()
         .ok_or("missing test key")?
-        .clone();
+        .clone()
+        .with_encryption_method("urn:obsolete");
+    assert_eq!(current_key.encryption_methods(), ["urn:obsolete"]);
     let overlap = signing_credentials()
         .with_local_decryption_credential(
             next_decryption_key().with_encryption_methods(vec!["urn:retired".into()]),
         )
         .with_decryption_credential(
             current_key
-                .with_encryption_method("urn:obsolete")
                 .with_encryption_methods(vec!["http://www.w3.org/2009/xmlenc11#aes256-gcm".into()])
                 .with_encryption_method("http://www.w3.org/2009/xmlenc11#aes128-gcm")
                 .with_encryption_method("http://www.w3.org/2009/xmlenc11#rsa-oaep"),
