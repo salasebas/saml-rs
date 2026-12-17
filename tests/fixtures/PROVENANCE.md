@@ -445,3 +445,14 @@ To capture fresh XML, use PySAML2 7.5.4 with xmlsec1 1.3.13 and the
 4. Save `str(response)` as `<key>.xml` before binding. Update the test clock
    to a Unix timestamp inside both assertions' validity windows. The committed
    captures use 2026-12-17 00:03:20 UTC for validation.
+
+## Keycloak encrypted POST responses
+
+[Keycloak 26.8.3](interop/keycloak-26.8.3/) produced four signed responses
+for the synthetic user Alice in the Axum SP example realm. Each response file
+contains the decoded `SAMLResponse` from an IdP-initiated POST form.
+The directory also holds byte-for-byte copies of the example files
+`examples/axum-sp/keycloak/idp-metadata.xml`, `examples/axum-sp/keys/sp-cert.pem`
+and `examples/axum-sp/keys/sp-key.pem`. Cargo excludes the nested example
+package. The previous key pair comes from `key/sp/`.
+See [how to reproduce the captures](interop/REPRODUCING.md#keycloak-2683).
