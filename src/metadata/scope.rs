@@ -4,7 +4,7 @@ use crate::error::SamlError;
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::{is_xml_char, xs_boolean};
 
-const NAMESPACE: &str = "urn:mace:shibboleth:metadata:1.0";
+pub(super) const NAMESPACE: &str = "urn:mace:shibboleth:metadata:1.0";
 
 /// A `shibmd:Scope` declaration in identity provider metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -63,10 +63,6 @@ pub(super) fn write_scopes(
     scopes: &[MetadataScope],
     allow_uppercase_scopes: bool,
 ) -> Result<(), SamlError> {
-    if scopes.is_empty() {
-        return Ok(());
-    }
-    w.start("Extensions", &[("xmlns:shibmd", NAMESPACE)]);
     for scope in scopes {
         if !scope.value.chars().all(is_xml_char) {
             return Err(SamlError::Invalid(
@@ -84,6 +80,5 @@ pub(super) fn write_scopes(
         let regexp = if scope.regexp { "true" } else { "false" };
         w.text_element_with_attrs("shibmd:Scope", &[("regexp", regexp)], &scope.value);
     }
-    w.end("Extensions");
     Ok(())
 }

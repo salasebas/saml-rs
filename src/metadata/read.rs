@@ -151,6 +151,7 @@ impl ParsedMetadata {
                 .collect()
         };
         let metadata = Metadata {
+            algorithm_support: descriptors.algorithm_support,
             xml: self.xml,
             meta,
             entity_id: descriptors.entity_id,

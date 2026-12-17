@@ -46,6 +46,7 @@ fn sp_metadata_round_trips() -> Result<(), Box<dyn std::error::Error>> {
         contacts: Vec::new(),
         error_url: None,
         entity_attributes: Vec::new(),
+        ..SpMetadataInput::default()
     };
     let xml = generate_sp_metadata(&cfg)?;
     let parsed = SpMetadata::from_xml(&xml)?;

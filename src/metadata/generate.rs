@@ -114,9 +114,13 @@ pub struct SpMetadataInput {
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
-    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
+    /// `mdattr:EntityAttributes`. Empty omits this element. Generation
     /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
+    /// Verification algorithms advertised on the entity. Empty lists omit the methods.
+    pub entity_algorithm_preferences: super::AlgorithmPreferences,
+    /// Verification algorithms advertised on the role. Empty lists omit the methods.
+    pub role_algorithm_preferences: super::AlgorithmPreferences,
 }
 
 /// IdP metadata generation input.
@@ -154,9 +158,13 @@ pub struct IdpMetadataInput {
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
-    /// `mdattr:EntityAttributes`. Empty writes no `Extensions`. Generation
+    /// `mdattr:EntityAttributes`. Empty omits this element. Generation
     /// refuses a value made from a [`crate::NameId`].
     pub entity_attributes: Vec<Attribute>,
+    /// Verification algorithms advertised on the entity. Empty lists omit the methods.
+    pub entity_algorithm_preferences: super::AlgorithmPreferences,
+    /// Verification algorithms advertised on the role. Empty lists omit the methods.
+    pub role_algorithm_preferences: super::AlgorithmPreferences,
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// By default, literal scopes (`regexp: false`) must be lowercase.
     pub scopes: Vec<super::MetadataScope>,
@@ -172,11 +180,12 @@ fn generate_entity_descriptor(
     organization: Option<&Organization>,
     contacts: &[ContactPerson],
     error_url: Option<&str>,
-    entity_attributes: &[Attribute],
+    extensions: (&[Attribute], &super::AlgorithmPreferences),
     write_role: impl FnOnce(&mut MetadataWriter) -> Result<(), SamlError>,
 ) -> Result<String, SamlError> {
     validate_entity_id_syntax(entity_id)?;
     validate_description(organization, contacts, error_url)?;
+    let (entity_attributes, preferences) = extensions;
     validate_entity_attributes(entity_attributes)?;
     let lifetime = LifetimeAttributes::new(lifetime)?;
     let mut attributes = vec![("entityID", entity_id)];
@@ -188,7 +197,12 @@ fn generate_entity_descriptor(
     ]);
     let mut w = MetadataWriter::new();
     w.start("EntityDescriptor", &attributes);
-    write_entity_attributes(&mut w, entity_attributes)?;
+    if !entity_attributes.is_empty() || !preferences.is_empty() {
+        w.start("Extensions", &[]);
+        write_entity_attributes(&mut w, entity_attributes)?;
+        preferences.write(&mut w)?;
+        w.end("Extensions");
+    }
     write_role(&mut w)?;
     write_description(&mut w, organization, contacts);
     w.end("EntityDescriptor");
@@ -415,6 +429,8 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// `AssertionConsumerService` endpoint.
 /// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
 /// URI or binding requirements of [`Endpoint::response_location`].
+/// Returns [`SamlError::Invalid`] for an algorithm URI that is not absolute,
+/// a zero key size, or a minimum above the maximum.
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, when two
@@ -447,7 +463,7 @@ pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> 
         cfg.organization.as_ref(),
         &cfg.contacts,
         cfg.error_url.as_deref(),
-        &cfg.entity_attributes,
+        (&cfg.entity_attributes, &cfg.entity_algorithm_preferences),
         |w| write_sp_role(w, cfg),
     )
 }
@@ -462,20 +478,23 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         role_attributes.push(("errorURL", error_url));
     }
     w.start("SPSSODescriptor", &role_attributes);
-    if let Some(location) = &cfg.request_initiator {
-        const INIT: &str = "urn:oasis:names:tc:SAML:profiles:SSO:request-init";
+    if cfg.request_initiator.is_some() || !cfg.role_algorithm_preferences.is_empty() {
         w.start("Extensions", &[]);
-        w.empty(
-            "init:RequestInitiator",
-            &[
-                ("xmlns:init", INIT),
-                ("Binding", INIT),
-                (
-                    "Location",
-                    endpoint_location("RequestInitiator", location.as_str())?,
-                ),
-            ],
-        );
+        cfg.role_algorithm_preferences.write(w)?;
+        if let Some(location) = &cfg.request_initiator {
+            const INIT: &str = "urn:oasis:names:tc:SAML:profiles:SSO:request-init";
+            w.empty(
+                "init:RequestInitiator",
+                &[
+                    ("xmlns:init", INIT),
+                    ("Binding", INIT),
+                    (
+                        "Location",
+                        endpoint_location("RequestInitiator", location.as_str())?,
+                    ),
+                ],
+            );
+        }
         w.end("Extensions");
     }
     write_key_descriptors(
@@ -506,6 +525,8 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// `SingleSignOnService` endpoint.
 /// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
 /// URI or binding requirements of [`Endpoint::response_location`].
+/// Returns [`SamlError::Invalid`] for an algorithm URI that is not absolute,
+/// a zero key size, or a minimum above the maximum.
 /// Returns [`SamlError::Invalid`] when the `entityID` is not an absolute URI
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, or when two
@@ -539,7 +560,7 @@ pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError
         cfg.organization.as_ref(),
         &cfg.contacts,
         cfg.error_url.as_deref(),
-        &cfg.entity_attributes,
+        (&cfg.entity_attributes, &cfg.entity_algorithm_preferences),
         |w| write_idp_role(w, cfg),
     )
 }
@@ -556,7 +577,16 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
         role_attributes.push(("errorURL", error_url));
     }
     w.start("IDPSSODescriptor", &role_attributes);
-    super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
+    if !cfg.scopes.is_empty() || !cfg.role_algorithm_preferences.is_empty() {
+        let shibmd = [("xmlns:shibmd", super::scope::NAMESPACE)];
+        w.start(
+            "Extensions",
+            if cfg.scopes.is_empty() { &[] } else { &shibmd },
+        );
+        cfg.role_algorithm_preferences.write(w)?;
+        super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
+        w.end("Extensions");
+    }
     write_key_descriptors(
         w,
         &cfg.signing_certs,
