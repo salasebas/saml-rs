@@ -361,6 +361,28 @@ let requested = match selection {
 
 This example uses the default only when the SP omits the index. For `UnknownIndex`, inspect the index and optional fallback service or consult another trusted mapping.
 
+### Limit authorized text values to the service's requests
+
+Choose the values you authorize for the recipient before filtering. Here the library may receive a role and an email address. The archive may receive only a role, even if both services request both attributes. An unknown SP gets no values.
+
+```rust
+# use saml_rs::{Attribute, Attributes, AttributeValue, SpDescriptor};
+# use saml_rs::metadata::AttributeConsumingService;
+# fn release(sp: &SpDescriptor, service: &AttributeConsumingService, role: &str, mail: &str) -> Option<Attributes> {
+let role = Attribute::new("role", [AttributeValue::new(role)]);
+let authorized = match sp.entity_id().as_str() {
+    "https://library.example.org" => vec![role, Attribute::new("mail", [AttributeValue::new(mail)])],
+    "https://archive.example.org" => vec![role],
+    _ => vec![],
+};
+service.filter_text_attributes(authorized)
+# }
+```
+
+On `Some(attributes)`, pass `attributes` to `SsoAssertion::attributes`. On `None`, decline the login because a required request has no authorized match. If only optional requests go unmatched, the result can be empty.
+
+Use this filter only when exact text comparison is enough. It drops non-text values and ignores XML types. Without the filter, the IdP sends the attributes you supply.
+
 ### Apply federation release rules
 
 Trust entity categories only when the metadata source can vouch for them. An SP can claim any category in its own metadata. Import a federation aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`. Use `MetadataTrustPolicy::Unverified` only after authenticating the aggregate through another channel.

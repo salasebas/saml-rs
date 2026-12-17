@@ -470,7 +470,9 @@ impl IdentityProvider {
     /// [`Received::authentication`] before relying on who sent the index.
     /// Your release policy decides which attributes to include, even when
     /// the SP marks one as required. An unknown index reports the metadata
-    /// default separately from an exact match.
+    /// default separately from an exact match. To narrow authorized text
+    /// values to the selected service's requests, use
+    /// [`crate::metadata::AttributeConsumingService::filter_text_attributes`].
     ///
     /// # Errors
     ///

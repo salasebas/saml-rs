@@ -6,7 +6,7 @@ use super::generate::bool_str;
 use super::write::MetadataWriter;
 use super::LocalizedValue;
 use crate::constants::namespace;
-use crate::{Attribute, SamlError};
+use crate::{Attribute, Attributes, SamlError};
 
 /// A service and the attributes it requests in SP metadata (Metadata §2.4.4.1).
 ///
@@ -44,6 +44,60 @@ pub struct AttributeConsumingService {
 }
 
 impl AttributeConsumingService {
+    /// Keep the text values this service requests from those you already
+    /// authorized for the recipient SP. Never pass an unfiltered user record.
+    /// Use authenticated metadata and the service selected for the response.
+    ///
+    /// Match by exact name and effective name format (omission means
+    /// unspecified). Ignore friendly names. A request without values accepts
+    /// any text. Otherwise compare text exactly, ignoring XML types. Use this
+    /// only where text alone identifies a value.
+    ///
+    /// Return `None` if any required request has no matching text value.
+    /// Otherwise preserve the authorized order and labels, dropping non-text
+    /// values and attributes with no matches. The result may be empty.
+    pub fn filter_text_attributes(
+        &self,
+        authorized: impl IntoIterator<Item = Attribute>,
+    ) -> Option<Attributes> {
+        let mut matched = vec![false; self.requested_attributes.len()];
+        let mut released = Vec::new();
+        for mut attribute in authorized {
+            let format = attribute.effective_name_format();
+            let requests: Vec<_> = self
+                .requested_attributes
+                .iter()
+                .enumerate()
+                .filter(|(_, request)| {
+                    request.attribute.name() == attribute.name()
+                        && request.attribute.effective_name_format() == format
+                })
+                .collect();
+            attribute.retain_values(|value| {
+                if value.as_str().is_none() {
+                    return false;
+                }
+                let mut keep = false;
+                for &(index, request) in &requests {
+                    let values = request.attribute.values();
+                    if values.is_empty() || values.contains(value) {
+                        matched[index] = true;
+                        keep = true;
+                    }
+                }
+                keep
+            });
+            if !attribute.values().is_empty() {
+                released.push(attribute);
+            }
+        }
+        self.requested_attributes
+            .iter()
+            .zip(matched)
+            .all(|(request, found)| found || request.is_required != Some(true))
+            .then(|| Attributes::new(released))
+    }
+
     /// Create a service without an explicit default flag.
     pub fn new(index: u16, name: LocalizedValue, attribute: RequestedAttribute) -> Self {
         Self {
