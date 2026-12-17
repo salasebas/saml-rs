@@ -147,6 +147,8 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
+#[cfg(crypto)]
+pub use api::{AssertionRetrieval, SigningIdentityProviderPeer, SigningServiceProviderPeer};
 pub use api::{AsyncLogout, AsyncLogoutSupport, ReceiveLogoutWithAsync};
 pub use api::{
     FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
@@ -160,8 +162,6 @@ pub use api::{
     StartSlo, StartSso, StartedNameIdMapping,
 };
 pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
-#[cfg(crypto)]
-pub use api::{SigningIdentityProviderPeer, SigningServiceProviderPeer};
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,
     ArtifactStore, ArtifactWithheld, IssuedArtifact, IssuedArtifacts, ResolvedProtocolMessage,

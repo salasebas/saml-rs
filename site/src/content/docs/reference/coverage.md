@@ -26,10 +26,65 @@ The application handles HTTP transport for each exchange.
 
 ## Assertion retrieval by URI
 
-An IdP can retain a signed assertion from a login response. Authenticate and
-authorize the SP before you select it with `idp.service_provider(&sp)`.
-Call [`app.resolve_assertion(&id, &issued)?`](conformance/assertion-uri.md)
-to retrieve the original XML. Retrieval must not start another login.
+Publish the HTTPS endpoint only when your IdP serves it. Keep each signed
+assertion in a private store for that issuer. Never replace an entry or reuse
+its ID. Delete it at the exclusive deadline, even if nobody requests it.
+
+```rust
+use saml_rs::{Credentials, EndpointUrl, IdentityProvider, IssuedAssertion,
+              Outbound, SamlError, SsoResponse};
+use std::collections::HashMap;
+use std::time::SystemTime;
+
+fn provider(keys: Credentials) -> Result<IdentityProvider, SamlError> {
+    IdentityProvider::builder("https://idp.example.org")
+        .sso_post("https://idp.example.org/login")
+        .credentials(keys)
+        .assertion_id_request_service(EndpointUrl::try_new("https://idp.example.org/get")?)
+        .build()
+}
+
+fn retain(store: &mut HashMap<String, IssuedAssertion>,
+          login: &Outbound<SsoResponse>, now: SystemTime) -> Result<(), SamlError> {
+    store.retain(|_, entry| now < entry.not_on_or_after());
+    if let Some(entry) = login.issued_assertion()? {
+        if now < entry.not_on_or_after() {
+            store.entry(entry.id().as_str().to_owned()).or_insert(entry);
+        }
+    }
+    Ok(())
+}
+```
+
+Schedule the same expiry sweep independently of login traffic. Authenticate
+and authorize the SP before lookup. Parse the raw query with
+`AssertionId::from_uri_query` and call
+[`idp.service_provider(&sp).resolve_assertion(&id, entry)?`](conformance/assertion-uri.md).
+Return 404 for a missing or withheld entry. On success send the XML unchanged
+with `entry.headers()`.
+
+At the SP, use a trusted IdP descriptor and the original login session.
+Supply a client that performs one mutually authenticated HTTPS GET, refuses
+redirects and non-200 responses, bounds download size and time, and returns
+the IdP identity authenticated by the channel. Keep URLs and bodies out of
+logs and caches.
+
+```rust
+use saml_rs::{EntityId, IdpDescriptor, ServiceProvider, SsoSession};
+
+fn retrieve(
+    sp: &ServiceProvider, idp: &IdpDescriptor, session: &SsoSession,
+    get: impl FnOnce(&str) -> Result<(String, EntityId), Box<dyn std::error::Error>>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let request = sp.identity_provider(idp).start_assertion_retrieval(session)?;
+    let (body, authenticated_idp) = get(request.url())?;
+    request.finish(&body, &authenticated_idp)?;
+    Ok(body)
+}
+```
+
+The SP accepts only the original standalone bytes with a valid assertion
+signature. Retrieval never creates or renews a session.
 
 ## Metadata and identifiers
 

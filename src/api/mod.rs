@@ -131,6 +131,8 @@ mod sso_outcome;
 
 use crate::error::SamlError;
 
+#[cfg(crypto)]
+pub use assertion_uri::AssertionRetrieval;
 pub use assertion_uri::IssuedAssertion;
 pub use attribute_query::{AttributeAuthorityPeer, BoundAttributeQuery};
 pub use idp::IdentityProvider;

@@ -599,6 +599,14 @@ impl IdpConfigBuilder {
         self
     }
 
+    /// Publish an `AssertionIDRequestService` for HTTP GET (Bindings §3.7).
+    /// Omitted by default. Use HTTPS without credentials, query or fragment.
+    /// The application authenticates the SP and serves [`crate::IssuedAssertion`]s.
+    pub fn assertion_id_request_service(mut self, location: EndpointUrl) -> Self {
+        self.metadata.assertion_id_request_service = Some(location);
+        self
+    }
+
     /// Append an advertised NameID format.
     pub fn name_id_format(mut self, format: NameIdFormat) -> Self {
         self.metadata.name_id_formats.push(format);

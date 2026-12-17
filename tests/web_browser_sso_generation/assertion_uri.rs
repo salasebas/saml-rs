@@ -224,3 +224,141 @@ fn assertion_uri_never_rounds_a_subsecond_deadline() -> Result<(), Box<dyn std::
     }
     Ok(())
 }
+
+#[test]
+fn assertion_uri_requester_verifies_the_original_and_current_peer(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let now = SystemTime::now();
+    let expired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let clock = expired.clone();
+    let sp = sp_with(signing_sp_validation())?.with_clock(move || {
+        if clock.load(std::sync::atomic::Ordering::Relaxed) {
+            now + Duration::from_secs(3600)
+        } else {
+            now
+        }
+    });
+    let idp = IdentityProvider::builder(IDP_ENTITY_ID)
+        .sso_post(IDP_SSO_POST)
+        .validation(signed_authn_request_idp_validation())
+        .credentials(signing_credentials())
+        .assertion_id_request_service(saml_rs::EndpointUrl::try_new(
+            "https://idp.example.com/assertions",
+        )?)
+        .build()?
+        .with_clock(move || now);
+    let (peer, issuer) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&issuer, StartSso::post())?;
+    let request = idp.receive_sso(
+        &peer,
+        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
+        validation(),
+    )?;
+    let response = idp
+        .service_provider(&peer)
+        .respond_login(&request, SsoAssertion::new(principal(), now))
+        .post()?;
+    let issued = response
+        .issued_assertion()?
+        .ok_or("missing signed assertion")?;
+    let session = sp.finish_sso(
+        &issuer,
+        &started.pending,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    let id = session.assertion_id();
+    let app = idp.service_provider(&peer);
+    let body = app.resolve_assertion(id, &issued)?.ok_or("missing body")?;
+    let selected = sp.identity_provider(&issuer);
+    let request = selected.start_assertion_retrieval(&session)?;
+    assert_eq!(
+        request.url(),
+        format!("https://idp.example.com/assertions?ID={id}")
+    );
+    assert_eq!(request.finish(body, issuer.entity_id())?, body);
+    assert!(matches!(
+        selected
+            .start_assertion_retrieval(&session)?
+            .finish(body, peer.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
+    let changed = body.replace("alice@example.com", "mallory@example.com");
+    assert!(matches!(
+        selected
+            .start_assertion_retrieval(&session)?
+            .finish(&changed, issuer.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
+    let second = app
+        .initiate_login(SsoAssertion::new(principal(), now))
+        .post()?
+        .issued_assertion()?
+        .ok_or("missing second assertion")?;
+    let different = app
+        .resolve_assertion(second.id(), &second)?
+        .ok_or("missing second body")?;
+    assert!(matches!(
+        selected
+            .start_assertion_retrieval(&session)?
+            .finish(different, issuer.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
+    let other = ServiceProvider::builder("https://other.example.com")
+        .acs_post(SP_ACS)
+        .build()?;
+    assert!(matches!(
+        other
+            .identity_provider(&issuer)
+            .start_assertion_retrieval(&session),
+        Err(SamlError::Invalid(_))
+    ));
+
+    let without_key = IdentityProvider::builder(IDP_ENTITY_ID)
+        .sso_post(IDP_SSO_POST)
+        .assertion_id_request_service(saml_rs::EndpointUrl::try_new(
+            "https://idp.example.com/assertions",
+        )?)
+        .build()?;
+    let (_, keyless) = descriptors(&sp, &without_key)?;
+    assert!(matches!(
+        sp.identity_provider(&keyless)
+            .start_assertion_retrieval(&session)?
+            .finish(body, issuer.entity_id()),
+        Err(SamlError::NoTrustedCertificate)
+    ));
+    let pending = selected.start_assertion_retrieval(&session)?;
+    expired.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(matches!(
+        pending.finish(body, issuer.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        selected.start_assertion_retrieval(&session),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn assertion_uri_rejects_unsafe_publication() -> Result<(), SamlError> {
+    assert!(!idp_with(IdpValidationPolicy::default(), false)?
+        .metadata_xml()
+        .contains("AssertionIDRequestService"));
+    for url in [
+        "http://idp/get",
+        "https://idp/get?",
+        "https://idp/get#fragment",
+        "https://user@idp/get",
+    ] {
+        let builder = IdentityProvider::builder(IDP_ENTITY_ID)
+            .sso_post(IDP_SSO_POST)
+            .credentials(signing_credentials())
+            .assertion_id_request_service(saml_rs::EndpointUrl::try_new(url)?);
+        assert!(
+            matches!(builder.build(), Err(SamlError::Invalid(_))),
+            "{url}"
+        );
+    }
+    Ok(())
+}

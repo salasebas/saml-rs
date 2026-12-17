@@ -28,7 +28,8 @@ accept `recipient_endpoint` and `clock_skew` before validation.
   The IdP answers with `answer_artifact_resolve`. The SP checks the login
   response after resolution.
 - For assertion retrieval, authenticate and authorize the SP before you select
-  it and call `resolve_assertion`. Retrieval creates no session.
+  it and call `resolve_assertion`. The SP calls `start_assertion_retrieval` on
+  the selected IdP and `finish` after GET. Retrieval creates no session.
 - For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
   The SP reads its clock at `query` and again at `finish`.
 - Both roles accept `.inbound(input)` on `receive_logout` and `finish_logout`.
@@ -63,7 +64,7 @@ The SP accepts only unsolicited HTTP-POST on this path.
 | [HTTP-Artifact request](web-browser-sso-artifact.md#request-artifacts) | `ServiceProvider::start_sso_artifact` and `answer_artifact_resolve`. `IdentityProvider::resolve_request_artifact` and `RequestArtifactResolution::finish` |
 | [HTTP-Artifact response](web-browser-sso-artifact.md) | `IdentityProvider::respond_sso_artifact`, `respond_sso_refusal_artifact`, and `initiate_sso_artifact`. `ServiceProvider::finish_sso`, `finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and `accept_unsolicited_sso_with_outstanding_logout` with `Inbound::artifact` |
 | [Attribute query](attribute-query.md) | `AttributeAuthority::from_signed_metadata`, `AttributeAuthority::from_metadata_xml`, `AttributeAuthority::query` and `AttributeQuery::finish` over SOAP |
-| [Assertion retrieval by URI](assertion-uri.md) | `Outbound::issued_assertion`, `AssertionId::from_uri_query` and `IdentityProvider::resolve_assertion` |
+| [Assertion retrieval by URI](assertion-uri.md) | `Outbound::issued_assertion`, `AssertionId::from_uri_query`, `IdentityProvider::resolve_assertion`, `IdentityProviderPeer::start_assertion_retrieval` and `AssertionRetrieval::finish` |
 | [Artifact resolution over SOAP](artifact-resolution.md) | `IdentityProvider::issue_artifact` and `answer_artifact_resolve`. `ServiceProvider::resolve_artifact`, `resolve_artifact_with_signed_request`, and `ArtifactResolution::finish` |
 | [Single Logout](single-logout.md) | `start_slo`, `receive_slo`, `respond_slo`, `respond_slo_refusal`, and `finish_slo` on both roles, over HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and [SOAP](single-logout.md#soap-binding). `ServiceProvider::async_slo_support`, `ServiceProvider::start_async_slo`, and `IdentityProvider::receive_slo_with_async` for [asynchronous logout](single-logout.md#asynchronous-single-logout) over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign |
 | [Name identifier management](name-id-management.md) | `IdentityProvider::start_name_id_management`, `receive_name_id_management`, and `respond_name_id_management`, and `StartedNameIdManagement::finish`, over SOAP. `start_name_id_management_redirect`, `receive_name_id_management_redirect`, `respond_name_id_management_redirect`, and `finish_name_id_management_redirect` on both roles |

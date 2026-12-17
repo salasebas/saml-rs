@@ -14,17 +14,33 @@ pub(super) fn endpoint_location<'a>(name: &str, location: &'a str) -> Result<&'a
     Ok(location)
 }
 
+pub(super) const URI_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:URI";
+
+pub(super) fn assertion_location(location: &crate::EndpointUrl) -> Result<&str, SamlError> {
+    let location = secure_location("AssertionIDRequestService", location)?;
+    if location.contains('?') {
+        return Err(SamlError::Invalid(
+            "AssertionIDRequestService forbids a query".into(),
+        ));
+    }
+    Ok(location)
+}
+
 pub(super) fn mapping_location(location: &crate::EndpointUrl) -> Result<&str, SamlError> {
-    let location = endpoint_location("NameIDMappingService", location.as_str())?;
+    secure_location("NameIDMappingService", location)
+}
+
+fn secure_location<'a>(name: &str, location: &'a crate::EndpointUrl) -> Result<&'a str, SamlError> {
+    let location = endpoint_location(name, location.as_str())?;
     let url = url::Url::parse(location).map_err(|e| SamlError::Invalid(e.to_string()))?;
     if url.scheme() != "https"
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
     {
-        return Err(SamlError::Invalid(
-            "NameIDMappingService requires HTTPS without credentials or a fragment".into(),
-        ));
+        return Err(SamlError::Invalid(format!(
+            "{name} requires HTTPS without credentials or a fragment"
+        )));
     }
     Ok(location)
 }

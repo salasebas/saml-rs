@@ -160,6 +160,8 @@ pub struct IdpMetadataInput {
     pub single_sign_on_services: Vec<Endpoint>,
     /// SOAP `NameIDMappingService`. Use an HTTPS URL without credentials or a fragment.
     pub name_id_mapping_service: Option<crate::EndpointUrl>,
+    /// HTTPS endpoint for the URI binding.
+    pub assertion_id_request_service: Option<crate::EndpointUrl>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
     /// `ArtifactResolutionService` endpoints. Each binding is SOAP.
@@ -778,6 +780,15 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
             &[
                 ("Binding", Binding::Soap.urn()),
                 ("Location", mapping_location(location)?),
+            ],
+        );
+    }
+    if let Some(location) = &cfg.assertion_id_request_service {
+        w.empty(
+            "AssertionIDRequestService",
+            &[
+                ("Binding", super::endpoints::URI_BINDING),
+                ("Location", super::endpoints::assertion_location(location)?),
             ],
         );
     }
