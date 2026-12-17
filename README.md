@@ -87,6 +87,9 @@ and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
   sets `WantAuthnRequestsSigned`, configure SP signing credentials.
+- On `main`, use `MdqResolver` for signed per-entity metadata from a
+  configured federation. Your application sends the HTTP request and limits
+  how many peers it retains. See [MDQ](docs/conformance/metadata-and-replay.md#metadata-query-protocol).
 - On `main`, pass the original fetch time to `peer.refresh_at(retrieved_at)?`
   to schedule a refresh. If the refresh fails, respect any expiry time
   that `peer.effective_valid_until()?` returns for the old copy.

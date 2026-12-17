@@ -119,6 +119,7 @@ mod flow;
 mod http_header;
 mod idp;
 mod logout;
+mod mdq;
 pub mod metadata;
 pub mod model;
 mod name_id_management;
@@ -176,6 +177,7 @@ pub use error::{
 };
 pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;
+pub use mdq::MdqResolver;
 pub use metadata::{
     AdditionalMetadataLocation, ContactPerson, ContactType, EntityAttributes, LocalizedValue,
     MetadataLifetime, MetadataScope, Organization, RoleDescription, SubjectIdRequirement,
