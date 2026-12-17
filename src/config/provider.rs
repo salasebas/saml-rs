@@ -1,7 +1,7 @@
 use crate::browser::{AcsEndpoint, SloEndpoint, SsoEndpoint};
 use crate::error::SamlError;
 use crate::idp;
-use crate::metadata::{IdpMetadataInput, SpMetadataInput};
+use crate::metadata::{EncryptionKey, IdpMetadataInput, SpMetadataInput};
 use crate::sp;
 
 use super::algorithms::name_id_format_uris;
@@ -29,7 +29,8 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
     SpMetadataInput {
         entity_id: config.entity_id.as_str().to_string(),
         signing_certs: signing_certificates(&config.credentials),
-        encrypt_certs: encryption_certificates(&config.credentials),
+        encrypt_certs: Vec::new(),
+        encryption_keys: encryption_keys(&config.credentials),
         authn_requests_signed: signs_every_authn_request(config.validation.authn_request_signing),
         want_assertions_signed: assertion_signature_required(
             config.validation.assertion_signatures,
@@ -65,7 +66,8 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
     IdpMetadataInput {
         entity_id: config.entity_id.as_str().to_string(),
         signing_certs: signing_certificates(&config.credentials),
-        encrypt_certs: encryption_certificates(&config.credentials),
+        encrypt_certs: Vec::new(),
+        encryption_keys: encryption_keys(&config.credentials),
         want_authn_requests_signed: authn_request_signature_required(
             config.validation.authn_request_signatures,
         ),
@@ -106,9 +108,14 @@ fn signing_certificates(credentials: &Credentials) -> Vec<String> {
         .collect()
 }
 
-fn encryption_certificates(credentials: &Credentials) -> Vec<String> {
+fn encryption_keys(credentials: &Credentials) -> Vec<EncryptionKey> {
     credentials
-        .encryption_certificates()
-        .map(|certificate| certificate.as_str().to_string())
+        .published_decryption_credentials()
+        .map(|key| {
+            EncryptionKey::new(
+                key.certificate().as_str(),
+                key.encryption_methods().to_vec(),
+            )
+        })
         .collect()
 }

@@ -470,7 +470,18 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
         sp_validation(),
         signing_credentials().with_decryption_credential(next_decryption_key()),
     )?;
-    let overlap = credentials().with_local_decryption_credential(next_decryption_key());
+    let current_key = signing_credentials()
+        .signing_credential()
+        .ok_or("missing test key")?
+        .clone();
+    let overlap = signing_credentials()
+        .with_local_decryption_credential(
+            next_decryption_key().with_encryption_methods(vec!["urn:retired".into()]),
+        )
+        .with_decryption_credential(
+            current_key
+                .with_encryption_methods(vec!["http://www.w3.org/2009/xmlenc11#aes256-gcm".into()]),
+        );
     let current = sp_with_credentials(encryption, sp_validation(), overlap.clone())?;
     let refreshed_peer = IdentityProvider::new(
         IdpConfig::builder(
@@ -493,6 +504,17 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
             .x509_certificates(CertUse::Encryption),
     ] {
         assert_eq!(published, [normalize_cert_string(CERT)]);
+    }
+
+    for xml in [current.metadata_xml(), refreshed_peer.metadata_xml()] {
+        let metadata = saml_rs::metadata::Metadata::parse(xml)?;
+        let keys = metadata.encryption_key_descriptors().collect::<Vec<_>>();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            keys[0].algorithms,
+            ["http://www.w3.org/2009/xmlenc11#aes256-gcm"]
+        );
+        assert_eq!(xml.matches("<EncryptionMethod ").count(), 1);
     }
 
     let retired = sp(encryption)?;

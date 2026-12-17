@@ -4,10 +4,42 @@ use crate::crypto::keys::CertificateChains;
 use crate::error::SamlError;
 use crate::xml::protocol_element::SamlElement;
 
+/// An encryption-capable X.509 `KeyDescriptor` in imported metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EncryptionKeyDescriptor<'a> {
+    /// All certificates in document order, including any issuers in a chain.
+    pub certificates: &'a [String],
+    /// Unqualified `Algorithm` values of direct metadata `EncryptionMethod`
+    /// children, in document order. Missing attributes are skipped. The
+    /// values are declarations, without validation or algorithm parameters.
+    pub algorithms: &'a [String],
+}
+
+#[derive(Debug, Clone)]
+struct EncryptionDescriptor {
+    certificates: std::ops::Range<usize>,
+    algorithms: Vec<String>,
+}
+
+impl super::Metadata {
+    /// X.509 descriptors with `use="encryption"` or omitted `use`, in
+    /// document order. The provider does not use these declarations to
+    /// select a key or negotiate algorithms.
+    pub fn encryption_key_descriptors(&self) -> impl Iterator<Item = EncryptionKeyDescriptor<'_>> {
+        let keys = &self.key_certificates;
+        keys.descriptors.iter().map(|key| EncryptionKeyDescriptor {
+            certificates: &keys.encryption[key.certificates.clone()],
+            algorithms: &key.algorithms,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct KeyCertificates {
     signing: Vec<String>,
     encryption: Vec<String>,
+    descriptors: Vec<EncryptionDescriptor>,
     #[cfg(crypto)]
     signing_keys: Vec<String>,
     #[cfg(crypto)]
@@ -29,6 +61,7 @@ impl KeyCertificates {
                     Some(use_) if use_ == CertUse::Encryption.as_str() => &[CertUse::Encryption],
                     Some(_) => continue,
                 };
+                let start = certificates.encryption.len();
                 for x509_data in key_infos(key_descriptor).flat_map(x509_data) {
                     let x509_certificates: Vec<&str> = x509_certificates(x509_data)
                         .map(|certificate| certificate.text.as_str())
@@ -53,6 +86,20 @@ impl KeyCertificates {
                             }
                         }
                     }
+                }
+                let end = certificates.encryption.len();
+                if start != end {
+                    let algorithms = key_descriptor
+                        .children
+                        .iter()
+                        .filter(|child| child.is(namespace::METADATA, "EncryptionMethod"))
+                        .filter_map(|child| child.attr("Algorithm"))
+                        .map(crate::xml::any_uri::collapse_whitespace)
+                        .collect();
+                    certificates.descriptors.push(EncryptionDescriptor {
+                        certificates: start..end,
+                        algorithms,
+                    });
                 }
             }
             #[cfg(crypto)]

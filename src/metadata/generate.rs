@@ -53,6 +53,28 @@ impl Endpoint {
     }
 }
 
+/// One encryption certificate and its advertised algorithm URIs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EncryptionKey {
+    /// PEM or bare base64-encoded DER.
+    pub certificate: String,
+    /// Algorithm URIs in preference order. Empty publishes no methods.
+    pub algorithms: Vec<String>,
+}
+
+impl EncryptionKey {
+    /// Advertise the data and key transport or agreement algorithms this
+    /// key can receive. The caller must check compatibility with the key
+    /// and local policy. Generation only checks URI syntax.
+    pub fn new(certificate: impl Into<String>, algorithms: Vec<String>) -> Self {
+        Self {
+            certificate: certificate.into(),
+            algorithms,
+        }
+    }
+}
+
 /// SP metadata generation input.
 ///
 /// Start from [`Default`](Default::default) and assign the fields you set.
@@ -65,6 +87,8 @@ pub struct SpMetadataInput {
     pub signing_certs: Vec<String>,
     /// Encryption X.509 certificates in PEM or as bare base64-encoded DER.
     pub encrypt_certs: Vec<String>,
+    /// Additional encryption descriptors, written after `encrypt_certs` in order.
+    pub encryption_keys: Vec<EncryptionKey>,
     /// `AuthnRequestsSigned`.
     pub authn_requests_signed: bool,
     /// `WantAssertionsSigned`.
@@ -107,6 +131,8 @@ pub struct IdpMetadataInput {
     pub signing_certs: Vec<String>,
     /// Encryption X.509 certificates in PEM or as bare base64-encoded DER.
     pub encrypt_certs: Vec<String>,
+    /// Additional encryption descriptors, written after `encrypt_certs` in order.
+    pub encryption_keys: Vec<EncryptionKey>,
     /// `WantAuthnRequestsSigned`.
     pub want_authn_requests_signed: bool,
     /// `<NameIDFormat>` values.
@@ -169,7 +195,12 @@ fn generate_entity_descriptor(
     Ok(w.finish())
 }
 
-fn write_key_descriptor(w: &mut MetadataWriter, use_: &str, cert: &str) -> Result<(), SamlError> {
+fn write_key_descriptor(
+    w: &mut MetadataWriter,
+    use_: &str,
+    cert: &str,
+    algorithms: &[String],
+) -> Result<(), SamlError> {
     let cert = normalize_cert_string(cert);
     if cert.is_empty() {
         return Err(SamlError::Invalid(format!("{use_} certificate is empty")));
@@ -183,6 +214,14 @@ fn write_key_descriptor(w: &mut MetadataWriter, use_: &str, cert: &str) -> Resul
     w.text_element("ds:X509Certificate", &cert);
     w.end("ds:X509Data");
     w.end("ds:KeyInfo");
+    for algorithm in algorithms {
+        if !is_absolute_uri_reference(algorithm) {
+            return Err(SamlError::Invalid(
+                "EncryptionMethod Algorithm must be an absolute URI reference".into(),
+            ));
+        }
+        w.empty("EncryptionMethod", &[("Algorithm", algorithm)]);
+    }
     w.end("KeyDescriptor");
     Ok(())
 }
@@ -191,12 +230,16 @@ fn write_key_descriptors(
     w: &mut MetadataWriter,
     signing: &[String],
     encrypt: &[String],
+    keys: &[EncryptionKey],
 ) -> Result<(), SamlError> {
     for cert in signing {
-        write_key_descriptor(w, "signing", cert)?;
+        write_key_descriptor(w, "signing", cert, &[])?;
     }
     for cert in encrypt {
-        write_key_descriptor(w, "encryption", cert)?;
+        write_key_descriptor(w, "encryption", cert, &[])?;
+    }
+    for key in keys {
+        write_key_descriptor(w, "encryption", &key.certificate, &key.algorithms)?;
     }
     Ok(())
 }
@@ -391,6 +434,7 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// that require different identifiers.
 /// Returns [`SamlError::Invalid`] for an empty certificate and
 /// [`SamlError::Base64`] for malformed base64 in a certificate.
+/// Returns [`SamlError::Invalid`] for an encryption algorithm that is not an absolute URI reference.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
     if cfg.assertion_consumer_services.is_empty() {
         return Err(SamlError::MissingMetadata(
@@ -434,7 +478,12 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         );
         w.end("Extensions");
     }
-    write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
+    write_key_descriptors(
+        w,
+        &cfg.signing_certs,
+        &cfg.encrypt_certs,
+        &cfg.encryption_keys,
+    )?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
@@ -477,6 +526,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// certificate. A literal scope with uppercase ASCII letters also returns this
 /// error unless [`IdpMetadataInput::allow_uppercase_scopes`] is set.
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.
+/// Returns [`SamlError::Invalid`] for an encryption algorithm that is not an absolute URI reference.
 pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError> {
     if cfg.single_sign_on_services.is_empty() {
         return Err(SamlError::MissingMetadata(
@@ -507,7 +557,12 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     }
     w.start("IDPSSODescriptor", &role_attributes);
     super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
-    write_key_descriptors(w, &cfg.signing_certs, &cfg.encrypt_certs)?;
+    write_key_descriptors(
+        w,
+        &cfg.signing_certs,
+        &cfg.encrypt_certs,
+        &cfg.encryption_keys,
+    )?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;

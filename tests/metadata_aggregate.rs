@@ -10,7 +10,7 @@ fn declared_certificates_belong_to_the_selected_entity_role_and_use(
         xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
         <EntityDescriptor entityID="other">
             <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                <KeyDescriptor><ds:KeyInfo><ds:X509Data><ds:X509Certificate>QUFB</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+                <KeyDescriptor><ds:KeyInfo><ds:X509Data><ds:X509Certificate>QUFB</ds:X509Certificate></ds:X509Data></ds:KeyInfo><EncryptionMethod Algorithm="urn:other"/></KeyDescriptor>
             </IDPSSODescriptor>
         </EntityDescriptor>
         <EntityDescriptor entityID="dual">
@@ -18,7 +18,7 @@ fn declared_certificates_belong_to_the_selected_entity_role_and_use(
                 <KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>QkJC</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
             </IDPSSODescriptor>
             <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-                <KeyDescriptor use="encryption"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>Q0ND</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+                <KeyDescriptor use="encryption"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>Q0ND</ds:X509Certificate></ds:X509Data></ds:KeyInfo><EncryptionMethod Algorithm="urn:dual"/></KeyDescriptor>
             </SPSSODescriptor>
         </EntityDescriptor>
     </EntitiesDescriptor>"#;
@@ -31,6 +31,17 @@ fn declared_certificates_belong_to_the_selected_entity_role_and_use(
     assert!(idp.x509_certificates(CertUse::Encryption).is_empty());
     assert_eq!(sp.x509_certificates(CertUse::Encryption), ["Q0ND"]);
     assert!(sp.x509_certificates(CertUse::Signing).is_empty());
+    assert!(idp.encryption_key_descriptors().next().is_none());
+    let keys = sp.encryption_key_descriptors().collect::<Vec<_>>();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].certificates, ["Q0ND"]);
+    assert_eq!(keys[0].algorithms, ["urn:dual"]);
+    let other = aggregate.idp_descriptor(&EntityId::try_new("other")?)?;
+    let shared = other
+        .encryption_key_descriptors()
+        .next()
+        .ok_or("missing shared key")?;
+    assert_eq!(shared.algorithms, ["urn:other"]);
     Ok(())
 }
 

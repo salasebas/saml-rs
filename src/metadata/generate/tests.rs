@@ -20,6 +20,7 @@ fn sp_metadata_round_trips() -> Result<(), Box<dyn std::error::Error>> {
         entity_id: "https://sp.example.com/metadata".into(),
         signing_certs: vec![SP_CERT.into()],
         encrypt_certs: vec![encryption_cert.clone()],
+        encryption_keys: Vec::new(),
         authn_requests_signed: true,
         want_assertions_signed: true,
         name_id_formats: vec![name_id_format::EMAIL_ADDRESS.to_string()],
