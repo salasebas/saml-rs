@@ -50,8 +50,9 @@
 //! - For browser or SOAP logout, see [`Logout`], [`ReceiveLogout`], [`RespondLogout`], and [`FinishLogout`].
 //! - For [HTTP-Artifact responses](LoginResponse::artifact), use
 //!   [`IdentityProviderPeer::resolve_artifact`] over SOAP, then [`FinishLogin::artifact`].
-//! - Both roles can [change identifiers over HTTP-Redirect](ManageNameId).
-//!   Only the IdP can [do so over SOAP](IdentityProvider::start_name_id_management).
+//! - For identifier changes and termination, see [`ManageNameId`], [`ReceiveManageNameId`],
+//!   [`RespondManageNameId`], and [`FinishManageNameId`]. Both roles support HTTP-Redirect.
+//!   Only the IdP supports SOAP, which finishes with [`StartedNameIdManagement::finish`].
 //!
 //! See [profile coverage](https://samlrs.pages.dev/next/reference/coverage/) for
 //! supported bindings and exclusions. The crate does not claim conformance
@@ -145,6 +146,7 @@ pub use api::{
     ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
     StartSlo, StartSso,
 };
+pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,
     ArtifactStore, ArtifactWithheld, IssuedArtifact, IssuedArtifacts, ResolvedProtocolMessage,

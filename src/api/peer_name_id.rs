@@ -1,10 +1,16 @@
-use crate::browser::Started;
+use crate::browser::{Inbound, Outbound, PendingManageNameIdRequest, Started};
 use crate::config::IdentifierEncryptionPolicy;
-use crate::model::NameId;
-use crate::name_id_management::{ManageNameIdRequest, NameIdChange, StartedNameIdManagement};
-use crate::soap::SoapChannel;
+use crate::model::{NameId, Received, RelayState, SamlValidationContext, Status};
+use crate::name_id_management::{
+    ManageNameIdRequest, ManageNameIdResponse, NameIdChange, NameIdManagementReceipt,
+    StartedNameIdManagement,
+};
+use crate::soap::{SoapChannel, SoapResponse};
 
-use super::{IdentityProviderPeer, SamlError, ServiceProviderPeer, StartNameIdManagement};
+use super::{
+    IdentityProviderPeer, NameIdManagementRedirectReceipt, ReceiveNameIdManagement,
+    RespondNameIdManagement, SamlError, ServiceProviderPeer, StartNameIdManagement,
+};
 
 /// A change to an established identifier, ready to send to the selected peer.
 ///
@@ -72,6 +78,43 @@ impl<'a> IdentityProviderPeer<'a> {
     pub fn terminate_name_id(self, current: &'a NameId) -> ManageNameId<'a, Self> {
         ManageNameId::new(self, current, NameIdChange::Terminate)
     }
+
+    /// Verify this IdP's request for a new `NameID` value or termination.
+    pub fn receive_name_id_management<'cache>(
+        self,
+        validation: SamlValidationContext<'cache>,
+    ) -> ReceiveManageNameId<'cache, Self> {
+        ReceiveManageNameId {
+            peer: self,
+            validation,
+        }
+    }
+
+    /// Report the outcome of this IdP's request with an explicit status.
+    pub fn respond_name_id_management(
+        self,
+        request: &'a Received<ManageNameIdRequest>,
+        status: &'a Status,
+    ) -> RespondManageNameId<'a, Self> {
+        RespondManageNameId {
+            peer: self,
+            request,
+            status,
+        }
+    }
+
+    /// Verify this IdP's HTTP-Redirect response against the pending request.
+    pub fn finish_name_id_management<'cache>(
+        self,
+        pending: &'a PendingManageNameIdRequest,
+        validation: SamlValidationContext<'cache>,
+    ) -> FinishManageNameId<'a, 'cache, Self> {
+        FinishManageNameId {
+            peer: self,
+            pending,
+            validation,
+        }
+    }
 }
 
 impl<'a> ServiceProviderPeer<'a> {
@@ -89,6 +132,43 @@ impl<'a> ServiceProviderPeer<'a> {
     /// To end the principal's sessions, send a logout request before termination.
     pub fn terminate_name_id(self, current: &'a NameId) -> ManageNameId<'a, Self> {
         ManageNameId::new(self, current, NameIdChange::Terminate)
+    }
+
+    /// Verify this SP's request for a new `SPProvidedID` or termination.
+    pub fn receive_name_id_management<'cache>(
+        self,
+        validation: SamlValidationContext<'cache>,
+    ) -> ReceiveManageNameId<'cache, Self> {
+        ReceiveManageNameId {
+            peer: self,
+            validation,
+        }
+    }
+
+    /// Report the outcome of this SP's request with an explicit status.
+    pub fn respond_name_id_management(
+        self,
+        request: &'a Received<ManageNameIdRequest>,
+        status: &'a Status,
+    ) -> RespondManageNameId<'a, Self> {
+        RespondManageNameId {
+            peer: self,
+            request,
+            status,
+        }
+    }
+
+    /// Verify this SP's HTTP-Redirect response against the pending request.
+    pub fn finish_name_id_management<'cache>(
+        self,
+        pending: &'a PendingManageNameIdRequest,
+        validation: SamlValidationContext<'cache>,
+    ) -> FinishManageNameId<'a, 'cache, Self> {
+        FinishManageNameId {
+            peer: self,
+            pending,
+            validation,
+        }
     }
 }
 
@@ -168,6 +248,243 @@ impl ManageNameId<'_, ServiceProviderPeer<'_>> {
             &self.change,
             encryption,
             channel,
+        )
+    }
+}
+
+/// Verify a `ManageNameIDRequest` and return the request or a ready-to-send refusal.
+///
+/// Only an IdP can receive this request over SOAP.
+///
+/// ```compile_fail,E0599
+/// use saml_rs::{IdentityProviderPeer, SamlValidationContext, SoapChannel};
+///
+/// fn receive(peer: IdentityProviderPeer<'_>, validation: SamlValidationContext<'_>, channel: SoapChannel) {
+///     let _ = peer.receive_name_id_management(validation).soap("<Envelope/>", channel);
+/// }
+/// ```
+#[derive(Debug)]
+#[must_use = "choose the binding that carried the ManageNameIDRequest"]
+pub struct ReceiveManageNameId<'cache, Peer> {
+    peer: Peer,
+    validation: SamlValidationContext<'cache>,
+}
+
+/// Answer a verified `ManageNameIDRequest` over the binding that carried it.
+///
+/// Pass [success](Status::success) only after applying the change.
+/// For an unknown identifier, send an error status.
+///
+/// Only an IdP can answer over SOAP.
+///
+/// ```compile_fail,E0599
+/// use saml_rs::{IdentityProviderPeer, ManageNameIdRequest, Received, Status};
+///
+/// fn answer(peer: IdentityProviderPeer<'_>, request: &Received<ManageNameIdRequest>) {
+///     let _ = peer.respond_name_id_management(request, &Status::requester()).soap();
+/// }
+/// ```
+#[derive(Debug)]
+#[must_use = "choose the binding to answer the ManageNameIDRequest"]
+pub struct RespondManageNameId<'a, Peer> {
+    peer: Peer,
+    request: &'a Received<ManageNameIdRequest>,
+    status: &'a Status,
+}
+
+/// Match a signed HTTP-Redirect response to the pending request.
+///
+/// For SOAP, use [`StartedNameIdManagement::finish`] on the original exchange.
+#[derive(Debug)]
+#[must_use = "verify the ManageNameIDResponse with redirect"]
+pub struct FinishManageNameId<'a, 'cache, Peer> {
+    peer: Peer,
+    pending: &'a PendingManageNameIdRequest,
+    validation: SamlValidationContext<'cache>,
+}
+
+impl ReceiveManageNameId<'_, IdentityProviderPeer<'_>> {
+    /// Verify a signed request. Prefer HTTPS for an automatic refusal.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect_with`] with [`ReceiveNameIdManagement::new`].
+    pub fn redirect(
+        self,
+        input: Inbound<ManageNameIdRequest>,
+    ) -> Result<NameIdManagementRedirectReceipt, SamlError> {
+        self.redirect_with(input, ReceiveNameIdManagement::new())
+    }
+
+    /// Verify a signed request with your endpoint policy for automatic refusals.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::ServiceProvider::receive_name_id_management_redirect`].
+    pub fn redirect_with(
+        self,
+        input: Inbound<ManageNameIdRequest>,
+        options: ReceiveNameIdManagement,
+    ) -> Result<NameIdManagementRedirectReceipt, SamlError> {
+        self.peer.sp.receive_name_id_management_redirect(
+            self.peer.idp,
+            input,
+            options,
+            self.validation,
+        )
+    }
+}
+
+impl RespondManageNameId<'_, IdentityProviderPeer<'_>> {
+    /// Sign the response and echo the request's `RelayState`. Prefer HTTPS.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect_with`] with [`RespondNameIdManagement::new`].
+    pub fn redirect(self) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
+        self.redirect_with(RespondNameIdManagement::new())
+    }
+
+    /// Sign the response with your endpoint policy for delivery to this IdP.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::ServiceProvider::respond_name_id_management_redirect`].
+    pub fn redirect_with(
+        self,
+        options: RespondNameIdManagement,
+    ) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
+        self.peer.sp.respond_name_id_management_redirect(
+            self.peer.idp,
+            self.request,
+            self.status,
+            options,
+        )
+    }
+}
+
+impl FinishManageNameId<'_, '_, IdentityProviderPeer<'_>> {
+    /// Confirm the change and return the response's `RelayState`, if present.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::ServiceProvider::finish_name_id_management_redirect`],
+    /// including [`SamlError::StatusNotSuccess`] for an authenticated refusal.
+    pub fn redirect(
+        self,
+        input: Inbound<ManageNameIdResponse>,
+    ) -> Result<Option<RelayState>, SamlError> {
+        self.peer.sp.finish_name_id_management_redirect(
+            self.peer.idp,
+            self.pending,
+            input,
+            self.validation,
+        )
+    }
+}
+
+impl ReceiveManageNameId<'_, ServiceProviderPeer<'_>> {
+    /// Verify a signed request. Prefer HTTPS for an automatic refusal.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect_with`] with [`ReceiveNameIdManagement::new`].
+    pub fn redirect(
+        self,
+        input: Inbound<ManageNameIdRequest>,
+    ) -> Result<NameIdManagementRedirectReceipt, SamlError> {
+        self.redirect_with(input, ReceiveNameIdManagement::new())
+    }
+
+    /// Verify a signed request with your endpoint policy for automatic refusals.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::IdentityProvider::receive_name_id_management_redirect`].
+    pub fn redirect_with(
+        self,
+        input: Inbound<ManageNameIdRequest>,
+        options: ReceiveNameIdManagement,
+    ) -> Result<NameIdManagementRedirectReceipt, SamlError> {
+        self.peer.idp.receive_name_id_management_redirect(
+            self.peer.sp,
+            input,
+            options,
+            self.validation,
+        )
+    }
+
+    /// Verify the SOAP envelope with the protection your HTTP server established.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::IdentityProvider::receive_name_id_management`].
+    pub fn soap(
+        self,
+        envelope: &str,
+        channel: SoapChannel,
+    ) -> Result<NameIdManagementReceipt, SamlError> {
+        self.peer
+            .idp
+            .receive_name_id_management(self.peer.sp, envelope, channel, self.validation)
+    }
+}
+
+impl RespondManageNameId<'_, ServiceProviderPeer<'_>> {
+    /// Sign the response and echo the request's `RelayState`. Prefer HTTPS.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::redirect_with`] with [`RespondNameIdManagement::new`].
+    pub fn redirect(self) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
+        self.redirect_with(RespondNameIdManagement::new())
+    }
+
+    /// Sign the response with your endpoint policy for delivery to this SP.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::IdentityProvider::respond_name_id_management_redirect`].
+    pub fn redirect_with(
+        self,
+        options: RespondNameIdManagement,
+    ) -> Result<Outbound<ManageNameIdResponse>, SamlError> {
+        self.peer.idp.respond_name_id_management_redirect(
+            self.peer.sp,
+            self.request,
+            self.status,
+            options,
+        )
+    }
+
+    /// Build the SOAP response to return on the request's HTTP exchange.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::IdentityProvider::respond_name_id_management`].
+    pub fn soap(self) -> Result<SoapResponse, SamlError> {
+        self.peer
+            .idp
+            .respond_name_id_management(self.peer.sp, self.request, self.status)
+    }
+}
+
+impl FinishManageNameId<'_, '_, ServiceProviderPeer<'_>> {
+    /// Confirm the change and return the response's `RelayState`, if present.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`crate::IdentityProvider::finish_name_id_management_redirect`],
+    /// including [`SamlError::StatusNotSuccess`] for an authenticated refusal.
+    pub fn redirect(
+        self,
+        input: Inbound<ManageNameIdResponse>,
+    ) -> Result<Option<RelayState>, SamlError> {
+        self.peer.idp.finish_name_id_management_redirect(
+            self.peer.sp,
+            self.pending,
+            input,
+            self.validation,
         )
     }
 }

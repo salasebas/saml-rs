@@ -232,6 +232,7 @@ fn identity_provider_changes_and_terminates_an_identifier_with_the_service_provi
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
     let peer = idp.service_provider(&sp_peer);
+    let responder = sp.identity_provider(&idp_peer);
     let current = alice();
     for (operation, change) in [
         (
@@ -245,23 +246,19 @@ fn identity_provider_changes_and_terminates_an_identifier_with_the_service_provi
             .redirect_with(StartNameIdManagement::new().relay_state(relay_state.clone()))?;
         assert!(started.outbound.redirect_url()?.starts_with(SP_MANAGE));
 
-        let request = request(sp.receive_name_id_management_redirect(
-            &idp_peer,
-            request_input(&started.outbound)?,
-            ReceiveNameIdManagement::new(),
-            validation(),
-        )?)?;
+        let request = request(
+            responder
+                .receive_name_id_management(validation())
+                .redirect(request_input(&started.outbound)?)?,
+        )?;
         assert_eq!(request.message().issuer().as_str(), IDP_ENTITY_ID);
         assert_eq!(request.message().name_id(), &alice());
         assert_eq!(request.message().change(), &change);
         assert_eq!(request.relay_state(), Some(&relay_state));
 
-        let response = sp.respond_name_id_management_redirect(
-            &idp_peer,
-            &request,
-            &Status::success(),
-            RespondNameIdManagement::new(),
-        )?;
+        let response = responder
+            .respond_name_id_management(&request, &Status::success())
+            .redirect()?;
         assert!(response.redirect_url()?.starts_with(IDP_MANAGE));
         assert_eq!(
             response.relay_state().map(saml_rs::RelayState::as_str),
@@ -269,19 +266,20 @@ fn identity_provider_changes_and_terminates_an_identifier_with_the_service_provi
         );
 
         let mut cache = RecordingReplayCache::default();
-        let relay_state_received = idp.finish_name_id_management_redirect(
-            &sp_peer,
-            &restored(&started.pending)?,
-            response_input(&response)?,
-            validation_with_cache(&mut cache),
-        )?;
+        let relay_state_received = peer
+            .finish_name_id_management(
+                &restored(&started.pending)?,
+                validation_with_cache(&mut cache),
+            )
+            .redirect(response_input(&response)?)?;
         assert_eq!(relay_state_received, Some(relay_state));
-        match idp.finish_name_id_management_redirect(
-            &sp_peer,
-            &restored(&started.pending)?,
-            response_input(&response)?,
-            validation_with_cache(&mut cache),
-        ) {
+        match peer
+            .finish_name_id_management(
+                &restored(&started.pending)?,
+                validation_with_cache(&mut cache),
+            )
+            .redirect(response_input(&response)?)
+        {
             Err(SamlError::ReplayDetected { key }) => {
                 assert_eq!(key.kind(), "manage_name_id_response_id");
             }
@@ -298,6 +296,7 @@ fn service_provider_changes_and_terminates_an_identifier_with_the_identity_provi
     let idp = idp()?;
     let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
     let peer = sp.identity_provider(&idp_peer);
+    let responder = idp.service_provider(&sp_peer);
     let current = alice();
     for (operation, change) in [
         (
@@ -309,18 +308,19 @@ fn service_provider_changes_and_terminates_an_identifier_with_the_identity_provi
         let started = operation.redirect()?;
         assert!(started.outbound.redirect_url()?.starts_with(IDP_MANAGE));
 
-        let request = request(idp.receive_name_id_management_redirect(
-            &sp_peer,
-            request_input(&started.outbound)?,
-            ReceiveNameIdManagement::new(),
-            validation(),
-        )?)?;
+        let request = request(
+            responder
+                .receive_name_id_management(validation())
+                .redirect(request_input(&started.outbound)?)?,
+        )?;
         assert_eq!(request.message().issuer().as_str(), SP_ENTITY_ID);
         assert_eq!(request.message().name_id(), &alice());
         assert_eq!(request.message().change(), &change);
         assert_eq!(request.relay_state(), None);
 
-        let soap_response = idp.respond_name_id_management(&sp_peer, &request, &Status::success());
+        let soap_response = responder
+            .respond_name_id_management(&request, &Status::success())
+            .soap();
         assert!(
             matches!(
                 soap_response,
@@ -332,20 +332,13 @@ fn service_provider_changes_and_terminates_an_identifier_with_the_identity_provi
             soap_response.err()
         );
 
-        let response = idp.respond_name_id_management_redirect(
-            &sp_peer,
-            &request,
-            &Status::success(),
-            RespondNameIdManagement::new(),
-        )?;
+        let response = responder
+            .respond_name_id_management(&request, &Status::success())
+            .redirect()?;
         assert!(response.redirect_url()?.starts_with(SP_MANAGE));
 
-        sp.finish_name_id_management_redirect(
-            &idp_peer,
-            &started.pending,
-            response_input(&response)?,
-            validation(),
-        )?;
+        peer.finish_name_id_management(&started.pending, validation())
+            .redirect(response_input(&response)?)?;
     }
     Ok(())
 }
@@ -594,55 +587,36 @@ fn requester_receives_an_error_status_for_an_unknown_principal() -> TestResult {
     let unknown_principal =
         Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal());
 
-    let started = idp.start_name_id_management_redirect(
-        &sp_peer,
-        &alice(),
-        &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
-    )?;
-    let received = request(sp.receive_name_id_management_redirect(
-        &idp_peer,
-        request_input(&started.outbound)?,
-        ReceiveNameIdManagement::new(),
-        validation(),
-    )?)?;
-    let response = sp.respond_name_id_management_redirect(
-        &idp_peer,
-        &received,
-        &unknown_principal,
-        RespondNameIdManagement::new(),
-    )?;
-    assert_unknown_principal(idp.finish_name_id_management_redirect(
-        &sp_peer,
-        &started.pending,
-        response_input(&response)?,
-        validation(),
-    ))?;
+    let app = idp.service_provider(&sp_peer);
+    let provider = sp.identity_provider(&idp_peer);
 
-    let started = sp.start_name_id_management_redirect(
-        &idp_peer,
-        &alice(),
-        &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
+    let started = app.terminate_name_id(&alice()).redirect()?;
+    let received = request(
+        provider
+            .receive_name_id_management(validation())
+            .redirect(request_input(&started.outbound)?)?,
     )?;
-    let received = request(idp.receive_name_id_management_redirect(
-        &sp_peer,
-        request_input(&started.outbound)?,
-        ReceiveNameIdManagement::new(),
-        validation(),
-    )?)?;
-    let response = idp.respond_name_id_management_redirect(
-        &sp_peer,
-        &received,
-        &unknown_principal,
-        RespondNameIdManagement::new(),
+    let response = provider
+        .respond_name_id_management(&received, &unknown_principal)
+        .redirect()?;
+    assert_unknown_principal(
+        app.finish_name_id_management(&started.pending, validation())
+            .redirect(response_input(&response)?),
     )?;
-    assert_unknown_principal(sp.finish_name_id_management_redirect(
-        &idp_peer,
-        &started.pending,
-        response_input(&response)?,
-        validation(),
-    ))
+
+    let started = provider.terminate_name_id(&alice()).redirect()?;
+    let received = request(
+        app.receive_name_id_management(validation())
+            .redirect(request_input(&started.outbound)?)?,
+    )?;
+    let response = app
+        .respond_name_id_management(&received, &unknown_principal)
+        .redirect()?;
+    assert_unknown_principal(
+        provider
+            .finish_name_id_management(&started.pending, validation())
+            .redirect(response_input(&response)?),
+    )
 }
 
 #[test]
@@ -1284,13 +1258,9 @@ fn a_signed_request_without_version_or_a_utc_issue_instant_is_answered_with_requ
 #[test]
 fn an_http_only_name_identifier_management_endpoint_is_used_unless_https_is_required() -> TestResult
 {
-    const HTTP_SP_METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com/metadata"><SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><ManageNameIDService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="http://sp.example.com/manage-name-id"/><AssertionConsumerService index="0" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs"/></SPSSODescriptor></EntityDescriptor>"#;
     let idp = idp()?;
-    let sp_peer = SpDescriptor::from_metadata_xml(
-        EntityId::try_new(SP_ENTITY_ID)?,
-        HTTP_SP_METADATA,
-        MetadataTrustPolicy::Unverified,
-    )?;
+    let sp = sp_with(&["http://sp.example.com/manage-name-id"])?;
+    let sp_peer = sp_descriptor(&sp)?;
     match idp.start_name_id_management_redirect(
         &sp_peer,
         &alice(),
@@ -1308,6 +1278,30 @@ fn an_http_only_name_identifier_management_endpoint_is_used_unless_https_is_requ
     )?;
     assert!(started
         .outbound
+        .redirect_url()?
+        .starts_with("http://sp.example.com/manage-name-id?"));
+
+    let started = sp
+        .identity_provider(&idp_descriptor(&idp)?)
+        .terminate_name_id(&alice())
+        .redirect()?;
+    let peer = idp.service_provider(&sp_peer);
+    let request = request(
+        peer.receive_name_id_management(validation())
+            .redirect(request_input(&started.outbound)?)?,
+    )?;
+    let status = Status::requester();
+    match peer
+        .respond_name_id_management(&request, &status)
+        .redirect_with(RespondNameIdManagement::new().require_https())
+    {
+        Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
+        other => return Err(format!("expected an https rejection, got {other:?}").into()),
+    }
+    let response = peer
+        .respond_name_id_management(&request, &status)
+        .redirect()?;
+    assert!(response
         .redirect_url()?
         .starts_with("http://sp.example.com/manage-name-id?"));
     Ok(())
@@ -1457,12 +1451,11 @@ fn error_status_is_reported_only_for_an_authenticated_matching_response() -> Tes
     }
 
     let other_request = signed_response_input(&sp_error_response_xml("_another_request"))?;
-    match idp.finish_name_id_management_redirect(
-        &sp_peer,
-        &started.pending,
-        other_request,
-        validation(),
-    ) {
+    match idp
+        .service_provider(&sp_peer)
+        .finish_name_id_management(&started.pending, validation())
+        .redirect(other_request)
+    {
         Err(SamlError::InResponseToMismatch { .. }) => {}
         other => return Err(format!("expected InResponseToMismatch, got {other:?}").into()),
     }

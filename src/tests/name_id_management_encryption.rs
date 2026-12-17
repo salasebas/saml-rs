@@ -729,22 +729,18 @@ fn the_answer_to_a_refused_request_goes_to_an_http_only_endpoint_unless_https_is
     let input =
         || -> Result<Inbound<ManageNameIdRequest>, SamlError> { request_input(&started.outbound) };
 
-    match sp.receive_name_id_management_redirect(
-        &http_idp_peer,
-        input()?,
-        ReceiveNameIdManagement::new().require_https(),
-        validation(),
-    ) {
+    let peer = sp.identity_provider(&http_idp_peer);
+    match peer
+        .receive_name_id_management(validation())
+        .redirect_with(input()?, ReceiveNameIdManagement::new().require_https())
+    {
         Err(SamlError::ProtocolProfile(message)) if message.contains("https") => {}
         other => return Err(format!("expected an https rejection, got {other:?}").into()),
     }
 
-    let NameIdManagementReceipt::Refused(refused) = sp.receive_name_id_management_redirect(
-        &http_idp_peer,
-        input()?,
-        ReceiveNameIdManagement::new(),
-        validation(),
-    )?
+    let NameIdManagementReceipt::Refused(refused) = peer
+        .receive_name_id_management(validation())
+        .redirect(input()?)?
     else {
         return Err("an identifier that does not decrypt was not refused".into());
     };
