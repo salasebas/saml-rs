@@ -15,6 +15,7 @@ pub(crate) enum SsoDescriptorRole {
 }
 
 pub(super) struct SelectedDescriptors {
+    pub(super) algorithm_support: Result<super::AlgorithmSupport, &'static str>,
     pub(super) namespaced: Vec<SamlElement>,
     pub(super) entity_id: Option<String>,
     pub(super) lifetime_bounds: LifetimeBounds,
@@ -119,6 +120,10 @@ impl SsoDescriptorRole {
             super::endpoints::check_indexed_endpoints(descriptor, indexed_endpoint)?;
         }
         Ok(SelectedDescriptors {
+            algorithm_support: super::AlgorithmSupport::read(
+                namespaced,
+                namespaced_descriptors.iter().copied(),
+            ),
             namespaced: namespaced_descriptors.into_iter().cloned().collect(),
             entity_id,
             lifetime_bounds,
@@ -128,6 +133,12 @@ impl SsoDescriptorRole {
     }
 
     fn untyped_descriptors(entity: &dom::Node, namespaced: &SamlElement) -> SelectedDescriptors {
+        let algorithm_support = super::AlgorithmSupport::read(
+            namespaced,
+            namespaced.children.iter().filter(|child| {
+                Self::ServiceProvider.matches(child) || Self::IdentityProvider.matches(child)
+            }),
+        );
         let namespaced = entity
             .children
             .iter()
@@ -136,6 +147,7 @@ impl SsoDescriptorRole {
             .map(|(_, descriptor)| descriptor.clone())
             .collect();
         SelectedDescriptors {
+            algorithm_support,
             namespaced,
             entity_id: entity.attr("entityID").map(str::to_owned),
             lifetime_bounds: LifetimeBounds::default(),
@@ -146,6 +158,7 @@ impl SsoDescriptorRole {
 
     fn no_descriptors() -> SelectedDescriptors {
         SelectedDescriptors {
+            algorithm_support: Ok(super::AlgorithmSupport::default()),
             namespaced: Vec::new(),
             entity_id: None,
             lifetime_bounds: LifetimeBounds::default(),

@@ -309,7 +309,6 @@ pub(super) fn write_entity_attributes(
     if attributes.is_empty() {
         return Ok(());
     }
-    writer.start("Extensions", &[]);
     writer.start(
         "mdattr:EntityAttributes",
         &[
@@ -321,7 +320,6 @@ pub(super) fn write_entity_attributes(
         write_attribute(writer, "saml:Attribute", attribute, None)?;
     }
     writer.end("mdattr:EntityAttributes");
-    writer.end("Extensions");
     Ok(())
 }
 

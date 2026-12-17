@@ -1,5 +1,6 @@
 //! SAML metadata parsing and shared SP/IdP metadata accessors.
 
+mod algorithms;
 mod attribute_services;
 mod attribute_services_read;
 mod bound_extensions;
@@ -20,6 +21,7 @@ mod sp;
 mod validity;
 mod write;
 
+pub use algorithms::{AlgorithmPreferences, AlgorithmSupport, SigningMethod};
 pub use attribute_services::{AttributeConsumingService, RequestedAttribute};
 pub use attribute_services_read::AttributeConsumingServiceSelection;
 pub use description::{ContactPerson, ContactType, LocalizedValue, Organization};
@@ -147,6 +149,7 @@ pub struct Metadata {
     signing_flags: SigningFlags,
     scope_elements: Vec<SamlElement>,
     description: description_read::EntityDescription,
+    algorithm_support: Result<AlgorithmSupport, &'static str>,
     bound_extensions: Vec<SamlElement>,
 }
 
@@ -196,6 +199,18 @@ impl Metadata {
 
     pub(crate) fn validity(&self) -> Result<MetadataValidity, SamlError> {
         MetadataValidity::from_bounds(&self.lifetime_bounds)
+    }
+
+    /// Read the entity and role declarations without selecting algorithms.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for missing or invalid algorithm URIs,
+    /// inverted key limits, or sizes outside the positive `u32` range.
+    pub fn algorithm_support(&self) -> Result<&AlgorithmSupport, SamlError> {
+        self.algorithm_support
+            .as_ref()
+            .map_err(|error| SamlError::Invalid((*error).into()))
     }
 
     /// The original metadata XML.

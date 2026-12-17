@@ -57,6 +57,8 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
         organization: metadata.organization().cloned(),
         contacts: metadata.contacts().to_vec(),
         error_url: metadata.error_url().map(str::to_string),
+        entity_algorithm_preferences: metadata.entity_algorithm_preferences().clone(),
+        role_algorithm_preferences: metadata.role_algorithm_preferences().clone(),
         entity_attributes: metadata.entity_attributes().to_vec(),
     }
 }
@@ -92,6 +94,8 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
         organization: metadata.organization().cloned(),
         contacts: metadata.contacts().to_vec(),
         error_url: metadata.error_url().map(str::to_string),
+        entity_algorithm_preferences: metadata.entity_algorithm_preferences().clone(),
+        role_algorithm_preferences: metadata.role_algorithm_preferences().clone(),
         entity_attributes: metadata.entity_attributes().to_vec(),
         scopes: metadata.scopes().to_vec(),
         allow_uppercase_scopes: metadata.allow_uppercase_scopes,

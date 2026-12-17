@@ -256,6 +256,24 @@ impl SpConfigBuilder {
         self
     }
 
+    /// Replace the verification algorithms advertised on the entity.
+    pub fn entity_algorithm_preferences(
+        mut self,
+        preferences: crate::metadata::AlgorithmPreferences,
+    ) -> Self {
+        self.metadata.entity_algorithm_preferences = preferences;
+        self
+    }
+
+    /// Replace the verification algorithms advertised on the role.
+    pub fn role_algorithm_preferences(
+        mut self,
+        preferences: crate::metadata::AlgorithmPreferences,
+    ) -> Self {
+        self.metadata.role_algorithm_preferences = preferences;
+        self
+    }
+
     /// Append an entity attribute, published in the entity's
     /// `mdattr:EntityAttributes`.
     ///
@@ -598,6 +616,24 @@ impl IdpConfigBuilder {
     /// [`Self::build`] rejects one that is not an absolute URI reference.
     pub fn error_url(mut self, error_url: impl Into<String>) -> Self {
         self.metadata.error_url = Some(error_url.into());
+        self
+    }
+
+    /// Replace the verification algorithms advertised on the entity.
+    pub fn entity_algorithm_preferences(
+        mut self,
+        preferences: crate::metadata::AlgorithmPreferences,
+    ) -> Self {
+        self.metadata.entity_algorithm_preferences = preferences;
+        self
+    }
+
+    /// Replace the verification algorithms advertised on the role.
+    pub fn role_algorithm_preferences(
+        mut self,
+        preferences: crate::metadata::AlgorithmPreferences,
+    ) -> Self {
+        self.metadata.role_algorithm_preferences = preferences;
         self
     }
 

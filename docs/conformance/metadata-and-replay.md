@@ -94,7 +94,7 @@ descriptor imports and `MetadataAggregate`.
 | `shibmd:Scope` | Subject Identifier §3.5.2 | Supported | Supported |
 | REFEDS security contact | REFEDS Security Contact | Supported | Supported |
 | `mdui:UIInfo` and `mdui:DiscoHints` | MDUI §2.1, §2.2 | Not supported | Not supported |
-| `alg:DigestMethod` and `alg:SigningMethod` | Algorithm Support §2.4 | Not supported | Not supported |
+| `alg:DigestMethod` and `alg:SigningMethod` | Algorithm Support §2.4, §2.5 | [Partial](#signature-and-digest-preferences) | [Partial](#signature-and-digest-preferences) |
 | `registrationAuthority` of `mdrpi:RegistrationInfo` | RPI §2.1 | Not supported | Supported |
 | `registrationInstant` and `mdrpi:RegistrationPolicy` of `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` | RPI §2.1 to §2.3 | Not supported | Not supported |
 
@@ -126,6 +126,18 @@ in [Artifact resolution](artifact-resolution.md).
   ensure each key transport or agreement algorithm fits the key.
 - **Not supported:** algorithm parameters, automatic publication of supported
   algorithms, and selection based on peer declarations.
+
+### Signature and digest preferences
+
+- **Supported:** SP and IdP metadata generators and readers preserve each list
+  in preference order, including unfamiliar algorithm URIs and signing key
+  size limits. `algorithm_support()` returns the entity and each selected
+  SAML 2.0 SSO role separately. An empty list gives no information.
+- **Not supported:** algorithm-specific child elements and automatic selection.
+  A consumer that signs for a known peer must consult its declarations and
+  give role declarations precedence over entity declarations without combining
+  them. It should choose the first mutually supported method that local policy
+  permits (Algorithm Support §2.5). The caller still selects the algorithms.
 
 ### Certificate chains in one X509Data
 
@@ -210,6 +222,16 @@ as `EntityAttributes::subject_id_requirement` reads them.
 | Reject a generated `NameFormat` that is not an absolute URI reference, a `basic` name that is not an XML name, a `uri` name that is not an absolute URI reference, a `Name`, `FriendlyName`, or nonempty value with no non-whitespace character, or text XML cannot carry | Mandatory | Core §1.3.1, §1.3.2, §8.2.2, §8.2.3 | Always |
 | Write `subject-id:req` with the `uri` `NameFormat` and exactly one value: `subject-id`, `pairwise-id`, `none`, or `any` | Mandatory | Subject Identifier §3.5.1, §4.2 | Always |
 | Omit `xsi:type` from the `subject-id:req` value | Recommended | Subject Identifier §3.5.1 | Always |
+
+#### Signature and digest declarations
+
+Code: `src/metadata/algorithms.rs`, `src/metadata/role.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Publish verification methods in the entity or role `Extensions`, or both | Recommended | Algorithm Support §2.4 | `entity_algorithm_preferences`, `role_algorithm_preferences` |
+| Identify each method by its `Algorithm` URI and list methods of each type in preference order | Mandatory | Algorithm Support §2.4 | Always |
+| Bound supported signing key sizes in bits | Optional | Algorithm Support §2.4 | `SigningMethod::min_key_size`, `SigningMethod::max_key_size` |
 
 #### IdP scope declarations
 
@@ -371,6 +393,15 @@ stored key. Artifact and name identifier management replay rows are in
 contract defines the result when an assertion deadline passes before storage.
 
 ## Library policies
+
+### Algorithm declarations
+
+Code: `src/metadata/algorithms.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Require absolute algorithm URIs and positive key sizes that fit in `u32`, with the minimum at most the maximum | A relative reference cannot identify the method independently of a base URI. A bounded integer represents practical key sizes without truncation. An inverted interval admits no key. | Algorithm Support §2.4 | Generation and `algorithm_support()` |
+| Report invalid declarations only when the caller reads them | An unused extension need not prevent import of the peer's endpoints and keys. | Algorithm Support §2.5 | `algorithm_support()` |
 
 <a id="generating-metadata"></a>
 
@@ -633,8 +664,7 @@ session. The application's `OneTimeUse` duties still apply to those values.
   one, and every policy ignores an unsigned one.
 - The generators omit `EncryptionMethod` unless the caller supplies methods.
   Algorithm Support §2.3 recommends advertising data encryption and key
-  transport or agreement algorithms for asymmetric keys. The generators
-  and import also omit `alg:DigestMethod` and `alg:SigningMethod` (§2.4).
+  transport or agreement algorithms for asymmetric keys.
   The crate uses `AlgorithmPolicy` without consulting peer preferences
   as §2.5 requires when the peer is known.
 - The login and discovery user interface elements `mdui:UIInfo` and
