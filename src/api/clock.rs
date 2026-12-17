@@ -1,18 +1,20 @@
 use std::fmt;
 use std::panic::{RefUnwindSafe, UnwindSafe};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::entity::system_time;
 
 type ClockFn = dyn Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnwindSafe;
 
-pub(super) struct ProviderClock(Box<ClockFn>);
+#[derive(Clone)]
+pub(super) struct ProviderClock(Arc<ClockFn>);
 
 impl ProviderClock {
     pub(super) fn new(
         clock: impl Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
     ) -> Self {
-        Self(Box::new(clock))
+        Self(Arc::new(clock))
     }
 
     pub(super) fn now(&self) -> SystemTime {

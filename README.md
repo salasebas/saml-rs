@@ -87,6 +87,8 @@ and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
   sets `WantAuthnRequestsSigned`, configure SP signing credentials.
+- On `main`, use [`signing_for_role`](docs/conformance/metadata-and-replay.md#signature-and-digest-preferences)
+  on a trusted peer to select login signing algorithms for one SSO role.
 - On `main`, use `MdqResolver` for signed per-entity metadata from a
   configured federation. Your application sends the HTTP request and limits
   how many peers it retains. See [MDQ](docs/conformance/metadata-and-replay.md#metadata-query-protocol).

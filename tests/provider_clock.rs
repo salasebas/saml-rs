@@ -136,6 +136,43 @@ fn sso_completes_when_both_providers_and_every_context_read_one_pinned_clock(
 }
 
 #[test]
+fn role_bound_signing_keeps_both_provider_clocks_through_login(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{DigestAlgorithm, SignatureAlgorithm};
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let provider = sp.identity_provider(&idp_descriptor);
+    let app = idp.service_provider(&sp_descriptor);
+    let signatures = &[SignatureAlgorithm::RsaSha512];
+    let digests = &[DigestAlgorithm::Sha384];
+    let started = provider
+        .signing_for_role(0, signatures, digests)?
+        .login()
+        .redirect()?;
+    let url = Url::parse(started.outbound.redirect_url()?)?;
+    assert!(url.query_pairs().any(|(name, value)| name == "SigAlg"
+        && value == "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"));
+    let mut requests = InMemoryReplayCache::with_clock(pinned);
+    let request = app
+        .receive_login(MAX_AGE)
+        .redirect(url.query().ok_or("missing query")?, &mut requests)?;
+    let response = app
+        .signing_for_role(0, signatures, digests)?
+        .respond_login(&request, SsoAssertion::new(principal(), pinned()))
+        .post()?;
+    let mut responses = InMemoryReplayCache::with_clock(pinned);
+    let session = provider
+        .finish_login(&started.pending)
+        .post(response.post_form()?.fields().to_vec(), &mut responses)?;
+    assert!(session
+        .verified_xml_signatures()
+        .iter()
+        .any(|s| s.algorithm_uri() == "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"));
+    assert_eq!(session.name_id(), Some(&principal()));
+    Ok(())
+}
+
+#[test]
 fn redirect_login_rejects_a_repeated_response_with_the_provider_clock(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;

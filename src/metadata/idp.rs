@@ -51,6 +51,7 @@ pub struct IdpMetadata {
 #[derive(Debug, Clone)]
 pub struct IdpRole {
     description: DescriptionElements,
+    single_sign_on_services: Value,
     artifact_resolution_services: Value,
 }
 
@@ -209,21 +210,18 @@ impl IdpMetadata {
     }
 
     pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
-        let (mut inner, roles) = parsed.into_metadata()?;
-        inner.meta.insert(
-            "singleSignOnService",
-            super::endpoints::roles_endpoints(
-                &roles,
-                "SingleSignOnService",
-                &["Binding", "Location"],
-            ),
-        );
+        let (inner, roles) = parsed.into_metadata()?;
         Ok(Self {
             inner,
             roles: roles
                 .iter()
                 .map(|role| IdpRole {
                     description: DescriptionElements::from_descriptor(role),
+                    single_sign_on_services: super::endpoints::role_endpoints(
+                        role,
+                        "SingleSignOnService",
+                        &["Binding", "Location"],
+                    ),
                     artifact_resolution_services: super::endpoints::role_endpoints(
                         role,
                         "ArtifactResolutionService",
@@ -270,16 +268,23 @@ impl IdpMetadata {
     /// the request to the first `https` location for `binding`, which can be
     /// a later one.
     pub fn single_sign_on_location(&self, binding: Binding) -> Option<String> {
-        super::first_published_location(
-            self.inner.meta.get("singleSignOnService"),
-            binding,
-            super::EndpointDirection::Request,
-        )
+        self.single_sign_on_services(binding)
+            .next()
+            .map(|endpoint| endpoint.location)
     }
 
     pub(crate) fn single_sign_on_service_locations(&self, binding: Binding) -> Vec<String> {
-        super::published_locations_for_binding(
-            self.inner.meta.get("singleSignOnService"),
+        self.single_sign_on_services(binding)
+            .map(|endpoint| endpoint.location)
+            .collect()
+    }
+
+    pub(crate) fn single_sign_on_services(
+        &self,
+        binding: Binding,
+    ) -> impl Iterator<Item = super::RoleLocation> + '_ {
+        super::role_locations(
+            self.roles.iter().map(|role| &role.single_sign_on_services),
             binding,
             super::EndpointDirection::Request,
         )

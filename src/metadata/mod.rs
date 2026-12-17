@@ -76,41 +76,18 @@ pub(crate) enum EndpointDirection {
 }
 
 fn published_locations(
-    value: Option<&Value>,
+    value: &Value,
     binding: Binding,
     direction: EndpointDirection,
 ) -> impl Iterator<Item = &str> {
-    value
+    as_object_list(value)
         .into_iter()
-        .flat_map(as_object_list)
         .filter(move |obj| obj.get_str("binding") == Some(binding.urn()))
         .filter_map(move |obj| match direction {
             EndpointDirection::Request => non_empty_location(obj.get_str("location")),
             EndpointDirection::Response => non_empty_location(obj.get_str("responseLocation"))
                 .or_else(|| non_empty_location(obj.get_str("location"))),
         })
-}
-
-pub(crate) fn published_locations_for_binding(
-    value: Option<&Value>,
-    binding: Binding,
-    direction: EndpointDirection,
-) -> Vec<String> {
-    let mut seen = HashSet::new();
-    published_locations(value, binding, direction)
-        .filter(|location| seen.insert(*location))
-        .map(str::to_string)
-        .collect()
-}
-
-pub(crate) fn first_published_location(
-    value: Option<&Value>,
-    binding: Binding,
-    direction: EndpointDirection,
-) -> Option<String> {
-    published_locations(value, binding, direction)
-        .next()
-        .map(str::to_string)
 }
 
 fn non_empty_location(value: Option<&str>) -> Option<&str> {
@@ -123,32 +100,29 @@ pub(crate) struct RoleLocation {
     pub(crate) role: usize,
 }
 
-fn role_locations(
-    roles: &[Value],
+fn role_locations<'a>(
+    roles: impl Iterator<Item = &'a Value> + 'a,
     binding: Binding,
     direction: EndpointDirection,
-) -> Vec<RoleLocation> {
+) -> impl Iterator<Item = RoleLocation> + 'a {
     let mut seen = HashSet::new();
     roles
-        .iter()
         .enumerate()
-        .flat_map(|(role, endpoints)| {
-            published_locations(Some(endpoints), binding, direction)
-                .map(move |location| (role, location))
+        .flat_map(move |(role, endpoints)| {
+            published_locations(endpoints, binding, direction).map(move |location| (role, location))
         })
-        .filter(|(_, location)| seen.insert(*location))
+        .filter(move |(_, location)| seen.insert(*location))
         .map(|(role, location)| RoleLocation {
             location: location.to_string(),
             role,
         })
-        .collect()
 }
 
 /// Parsed entity metadata (the base shared by SP and IdP).
 #[derive(Debug, Clone)]
 pub struct Metadata {
     xml: Arc<str>,
-    pub(crate) meta: Value,
+    meta: Value,
     entity_id: Option<String>,
     key_certificates: KeyCertificates,
     logout_services: Vec<endpoints::LogoutService>,
@@ -375,7 +349,7 @@ impl Metadata {
         binding: Binding,
         direction: EndpointDirection,
     ) -> Vec<RoleLocation> {
-        role_locations(&self.manage_name_id_service_roles, binding, direction)
+        role_locations(self.manage_name_id_service_roles.iter(), binding, direction).collect()
     }
 
     /// Bindings for which a `SingleLogoutService` endpoint declares a

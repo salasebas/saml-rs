@@ -123,13 +123,15 @@ impl Engine {
         let signs = self.metadata.authn_requests_signed()
             || (idp.metadata.want_authn_requests_signed()
                 && self.setting.sign_authn_request_when_idp_wants);
-        let destination = choose_peer_endpoint(
-            idp.metadata.single_sign_on_service_locations(binding),
-            String::as_str,
+        let endpoint = choose_peer_endpoint(
+            idp.metadata.single_sign_on_services(binding).collect(),
+            |endpoint| endpoint.location.as_str(),
             options.endpoint_transport,
             "Web Browser SSO",
             "SingleSignOnService",
         )?;
+        self.setting.check_login_signing_role(endpoint.role)?;
+        let destination = endpoint.location;
         let uses_acs_index = options.assertion_consumer_service_index.is_some();
         let response_binding = options.response_binding.unwrap_or(Binding::Post);
         let acs_url = if uses_acs_index || options.omit_acs_url {

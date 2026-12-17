@@ -78,8 +78,8 @@ pub(super) enum SsoResponseTo<'a> {
 /// ```
 #[derive(Debug)]
 pub struct IdentityProvider {
-    config: IdpConfig,
-    clock: ProviderClock,
+    pub(super) config: IdpConfig,
+    pub(super) clock: ProviderClock,
 }
 
 impl IdentityProvider {
@@ -857,6 +857,7 @@ impl IdentityProvider {
             binding,
             ResponseContent::from(&outcome),
         )?;
+        idp_setting.check_login_signing_role(acs.role)?;
         let in_response_to = request.map(|request| request.id().as_str());
         let overrides = LoginResponseOverrides {
             #[cfg(crypto)]

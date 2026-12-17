@@ -17,7 +17,7 @@ for XML or the binding-specific bytes for Redirect and SimpleSign. Core
 §5.4, Bindings §3.4.4.1 and CS-01 §2.5 leave key storage to the signer.
 The builder requires RSA-SHA256 and an RSA certificate of at least 2048
 bits per XML Signature 1.1 §6.4.2. The crate checks each returned signature
-against the certificate it publishes in metadata. With `with_peer_signing`,
+against the certificate it publishes in metadata. With `with_peer_signing` or `signing_for_role`,
 only RSA-SHA256 can match an external signer. The certificate supplies the
 key size and the peer can select a different SHA-2 reference digest.
 

@@ -50,6 +50,23 @@ lifetime, call `.into_config_builder()?` after adding the required endpoints.
 It keeps your settings and returns the same type of builder as
 `SpConfig::builder` or `IdpConfig::builder`.
 
+## Select signing algorithms for login
+
+With a crypto provider, call `peer.signing_for_role(index, signatures, digests)?`
+on a trusted peer. Use the zero-based index in the descriptor's `roles()`.
+The lists allow RSA SHA-2 signatures and SHA-2 reference digests. The peer's
+preferences determine the order when present. An external signer supports
+only RSA-SHA256. The SP's signing policy still decides whether to sign.
+
+Use the result for `login` on the SP or for `respond_login`,
+`respond_login_refusal` and `initiate_login` on the IdP. The binding still
+determines the endpoint. An endpoint in another role causes an error.
+Use the original peer to receive requests and finish login. Select again
+when you replace the descriptor.
+
+For other exchanges, `with_peer_signing` on a configuration applies the
+selection to the entire provider. Dedicate that provider to one peer and role.
+
 ## Import signed metadata
 
 Obtain the publisher's signing certificates independently of the XML.

@@ -122,6 +122,8 @@ mod name_id_management;
 mod options;
 mod peer;
 mod peer_name_id;
+#[cfg(crypto)]
+mod peer_signing;
 mod request_initiation;
 mod requested_subject;
 mod response_acs;
@@ -147,6 +149,8 @@ pub use options::{
 pub use peer_name_id::{
     FinishManageNameId, ManageNameId, ReceiveManageNameId, RespondManageNameId,
 };
+#[cfg(crypto)]
+pub use peer_signing::{SigningIdentityProviderPeer, SigningServiceProviderPeer};
 pub use request_initiation::RequestInitiation;
 pub use response_acs::SsoAssertionLocation;
 pub use sp::ServiceProvider;
