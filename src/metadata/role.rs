@@ -5,7 +5,7 @@ use crate::xml::dom::{self, XmlLimits};
 use crate::xml::protocol_element::{self, SamlElement};
 use crate::xml::xs_boolean;
 
-use super::validity::ValidUntilBounds;
+use super::validity::LifetimeBounds;
 
 #[derive(Clone, Copy)]
 pub(crate) enum SsoDescriptorRole {
@@ -17,7 +17,7 @@ pub(crate) enum SsoDescriptorRole {
 pub(super) struct SelectedDescriptors {
     pub(super) namespaced: Vec<SamlElement>,
     pub(super) entity_id: Option<String>,
-    pub(super) valid_until_bounds: ValidUntilBounds,
+    pub(super) lifetime_bounds: LifetimeBounds,
     pub(super) signing_flags: SigningFlags,
     pub(super) scope_elements: Vec<SamlElement>,
 }
@@ -58,19 +58,19 @@ impl SsoDescriptorRole {
         };
         let entity = entity.ok_or_else(|| SamlError::MissingMetadata(local_name.into()))?;
         let path = namespaced_path(&document, entity)?;
-        let valid_until_bounds = match self {
-            Self::Any => ValidUntilBounds::default(),
-            Self::ServiceProvider | Self::IdentityProvider => ValidUntilBounds::from_path(&path),
+        let lifetime_bounds = match self {
+            Self::Any => LifetimeBounds::default(),
+            Self::ServiceProvider | Self::IdentityProvider => LifetimeBounds::from_path(&path),
         };
         let namespaced = path.last().ok_or_else(missing_entity)?;
-        self.typed_descriptors(entity, namespaced, valid_until_bounds)
+        self.typed_descriptors(entity, namespaced, lifetime_bounds)
     }
 
     pub(super) fn typed_descriptors(
         self,
         entity: &dom::Node,
         namespaced: &SamlElement,
-        mut valid_until_bounds: ValidUntilBounds,
+        mut lifetime_bounds: LifetimeBounds,
     ) -> Result<SelectedDescriptors, SamlError> {
         let (local_name, indexed_endpoint) = match self {
             Self::Any => return Ok(Self::untyped_descriptors(entity, namespaced)),
@@ -109,7 +109,7 @@ impl SsoDescriptorRole {
                     Self::Any => {}
                 }
                 namespaced_descriptors.push(descriptor);
-                valid_until_bounds.push_role(descriptor);
+                lifetime_bounds.push(descriptor);
             }
         }
         if namespaced_descriptors.is_empty() {
@@ -121,7 +121,7 @@ impl SsoDescriptorRole {
         Ok(SelectedDescriptors {
             namespaced: namespaced_descriptors.into_iter().cloned().collect(),
             entity_id,
-            valid_until_bounds,
+            lifetime_bounds,
             signing_flags,
             scope_elements,
         })
@@ -138,7 +138,7 @@ impl SsoDescriptorRole {
         SelectedDescriptors {
             namespaced,
             entity_id: entity.attr("entityID").map(str::to_owned),
-            valid_until_bounds: ValidUntilBounds::default(),
+            lifetime_bounds: LifetimeBounds::default(),
             signing_flags: SigningFlags::default(),
             scope_elements: Vec::new(),
         }
@@ -148,7 +148,7 @@ impl SsoDescriptorRole {
         SelectedDescriptors {
             namespaced: Vec::new(),
             entity_id: None,
-            valid_until_bounds: ValidUntilBounds::default(),
+            lifetime_bounds: LifetimeBounds::default(),
             signing_flags: SigningFlags::default(),
             scope_elements: Vec::new(),
         }

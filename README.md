@@ -79,6 +79,9 @@ and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
   sets `WantAuthnRequestsSigned`, configure SP signing credentials.
+- Keep the time you fetched peer metadata. Use `peer.refresh_at(retrieved_at)?`
+  to plan the next fetch. If it fails, `peer.effective_valid_until()?` still
+  sets the limit on using the old copy.
 - Share a replay cache across all handlers. `InMemoryReplayCache` loses its
   state on restart. For multiple processes or persistent protection,
   [implement and test a shared cache](docs/test-replay-cache.md).

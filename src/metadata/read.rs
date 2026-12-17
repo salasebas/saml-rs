@@ -9,7 +9,7 @@ use crate::xml::{dom, XmlLimits};
 
 use super::description_read::EntityDescription;
 use super::role::{self, SelectedDescriptors, SsoDescriptorRole};
-use super::validity::ValidUntilBounds;
+use super::validity::LifetimeBounds;
 use super::{bound_extensions, endpoints, KeyCertificates, Metadata};
 
 const MULTIPLE_ENTITY_DESCRIPTORS: &str = "metadata has more than one EntityDescriptor";
@@ -105,7 +105,7 @@ impl ParsedMetadata {
         let entity_xml = &xml[member.start..member.end];
         let entity = dom::parse_fragment_with_limits(entity_xml, limits)?.root;
         let descriptors =
-            role.typed_descriptors(&entity, member, ValidUntilBounds::from_path(path))?;
+            role.typed_descriptors(&entity, member, LifetimeBounds::from_path(path))?;
         Ok(Self {
             xml: Arc::clone(xml),
             descriptors,
@@ -157,7 +157,7 @@ impl ParsedMetadata {
             key_certificates,
             logout_services: endpoints::logout_services(&descriptors.namespaced),
             manage_name_id_service_roles: role_services("ManageNameIDService"),
-            valid_until_bounds: descriptors.valid_until_bounds,
+            lifetime_bounds: descriptors.lifetime_bounds,
             signing_flags: descriptors.signing_flags,
             scope_elements: descriptors.scope_elements,
             description: self.description,

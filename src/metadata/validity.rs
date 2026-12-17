@@ -9,36 +9,34 @@ use crate::xml::parse_timezoned_date_time;
 use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct ValidUntilBounds {
+pub(super) struct LifetimeBounds {
     root: Option<String>,
-    bounds: Vec<String>,
+    valid_until: Vec<String>,
+    pub(super) cache_durations: Vec<String>,
 }
 
-impl ValidUntilBounds {
+impl LifetimeBounds {
     pub(super) fn from_path(path: &[&SamlElement]) -> Self {
-        Self {
-            root: path
-                .first()
-                .and_then(|root| group_valid_until(root))
-                .map(str::to_owned),
-            bounds: path
-                .iter()
-                .filter_map(|element| group_valid_until(element))
-                .map(str::to_owned)
-                .collect(),
+        let mut bounds = Self::default();
+        for (index, element) in path.iter().enumerate() {
+            if matches!(
+                element.local_name.as_str(),
+                "EntitiesDescriptor" | "EntityDescriptor"
+            ) {
+                if index == 0 {
+                    bounds.root = element.attr("validUntil").map(str::to_owned);
+                }
+                bounds.push(element);
+            }
         }
+        bounds
     }
 
-    pub(super) fn push_role(&mut self, descriptor: &SamlElement) {
-        self.bounds
+    pub(super) fn push(&mut self, descriptor: &SamlElement) {
+        self.cache_durations
+            .extend(descriptor.attr("cacheDuration").map(str::to_owned));
+        self.valid_until
             .extend(descriptor.attr("validUntil").map(str::to_owned));
-    }
-}
-
-fn group_valid_until(element: &SamlElement) -> Option<&str> {
-    match element.local_name.as_str() {
-        "EntitiesDescriptor" | "EntityDescriptor" => element.attr("validUntil"),
-        _ => None,
     }
 }
 
@@ -53,9 +51,9 @@ impl MetadataValidity {
         deadline(self.valid_until)
     }
 
-    pub(super) fn from_bounds(bounds: &ValidUntilBounds) -> Result<Self, SamlError> {
+    pub(super) fn from_bounds(bounds: &LifetimeBounds) -> Result<Self, SamlError> {
         let mut valid_until: Option<OffsetDateTime> = None;
-        for bound in &bounds.bounds {
+        for bound in &bounds.valid_until {
             let bound = parse_valid_until(bound)?;
             valid_until = Some(valid_until.map_or(bound, |earliest| earliest.min(bound)));
         }

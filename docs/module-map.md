@@ -23,7 +23,7 @@ This map lists the behaviour whose file name does not give it away.
 | Received SOAP fault codes | `src/soap/fault.rs` |
 | Selection of SAML 2.0 roles in peer metadata | `src/metadata/role.rs` |
 | Signature trust for imported metadata and selection of an entity in a signed aggregate | `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs` |
-| Effective metadata expiry from group, entity, and role bounds | `src/metadata/role.rs`, `src/metadata/validity.rs` |
+| Metadata refresh and expiry from group, entity, and role bounds | `src/metadata/refresh.rs`, `src/metadata/role.rs`, `src/metadata/validity.rs` |
 | Metadata extensions that an enclosing `EntitiesDescriptor` applies to its entities: entity attributes and the registrar | `src/metadata/bound_extensions.rs` |
 | Receiving endpoint, replay retention, and request age in the validation context | `src/model/validation.rs` |
 | Typed config to the internal `EntitySetting` | `src/config/entity_setting.rs` |

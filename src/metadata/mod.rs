@@ -12,6 +12,7 @@ mod idp;
 mod key_certificates;
 mod lifetime;
 mod read;
+mod refresh;
 mod registration_info;
 mod role;
 mod scope;
@@ -140,7 +141,7 @@ pub struct Metadata {
     key_certificates: KeyCertificates,
     logout_services: Vec<endpoints::LogoutService>,
     manage_name_id_service_roles: Vec<Value>,
-    valid_until_bounds: validity::ValidUntilBounds,
+    lifetime_bounds: validity::LifetimeBounds,
     signing_flags: SigningFlags,
     scope_elements: Vec<SamlElement>,
     description: description_read::EntityDescription,
@@ -192,7 +193,7 @@ impl Metadata {
     }
 
     pub(crate) fn validity(&self) -> Result<MetadataValidity, SamlError> {
-        MetadataValidity::from_bounds(&self.valid_until_bounds)
+        MetadataValidity::from_bounds(&self.lifetime_bounds)
     }
 
     /// The original metadata XML.

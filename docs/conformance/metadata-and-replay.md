@@ -75,7 +75,7 @@ descriptor imports and `MetadataAggregate`.
 | Other `ds:KeyInfo` content, such as `ds:KeyValue` or `ds:KeyName` | Metadata §2.4.1.1, E69 | Not supported | Not supported |
 | `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1 | Not supported | Not supported |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
-| `cacheDuration` and caching by it | Metadata §2.3.2, §4.3.1, E94 | Supported | Not supported |
+| `cacheDuration` | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.1, E76, E94 | Supported | [Partial](#cache-duration) |
 | Signature on the document root | Metadata §3, §4.3.3.2 | Supported | Supported |
 | Signature on a member `EntityDescriptor` in a signed aggregate | Metadata §2.3.2, §3 | Not supported | Supported |
 | Signature on a nested group, role, or affiliation | Metadata §3 | Not supported | Not supported |
@@ -109,6 +109,15 @@ Replay of a protocol message `ID` is library policy. Artifact single use is
 in [Artifact resolution](artifact-resolution.md).
 
 ## Partial support
+
+### Cache duration
+
+- **Supported:** IdP and SP descriptors calculate a [refresh deadline](#metadata-validity)
+  from the original retrieval time. Calendar years and months use UTC.
+- **Not supported:** fractions finer than one nanosecond, calendar calculations
+  outside the supported date range, or deadlines the platform cannot represent
+  exactly. In these cases `refresh_at` returns an error. Import still succeeds
+  if the document passes the other checks.
 
 ### Certificate chains in one X509Data
 
@@ -295,13 +304,14 @@ Code: `src/api/idp.rs`, `src/metadata/sp.rs`, `src/metadata/attribute_services_r
 
 ### Metadata consumer: validity
 
-Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptors.rs`
+Code: `src/metadata/validity.rs`, `src/metadata/refresh.rs`, `src/config/descriptors/deadlines.rs`, `src/metadata/role.rs`, `src/config/descriptors.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | For each role, take the earliest unqualified `validUntil` on the role, its entity, or any enclosing group. A prefixed attribute such as `ext:validUntil` does not set this limit | Mandatory | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.2, E76, E94, Namespaces in XML 1.0 §6.2 | Always |
 | Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
 | Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |
+| When caching metadata, compute the shortest unqualified `cacheDuration` across the selected roles, entity and enclosing groups from the original retrieval time | Mandatory | Metadata §4.3.1, E76, E94, XML Schema Part 2 §3.2.6 and Appendix E | `refresh_at` on both descriptors |
 | Keep using a descriptor whose `cacheDuration` has elapsed | Optional | E94 | Always |
 
 ### Metadata consumer: entity attributes and scopes
@@ -496,6 +506,8 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 | --- | --- | --- | --- |
 | Bound all roles of one kind by the earliest `validUntil` of them | The descriptor reads those roles together. | E76 | Always |
 | Report the document root deadline separately from the effective role deadline | Operators can alert before a selected peer expires even when the aggregate remains valid. | E76, E94 | `root_valid_until` on aggregates and descriptors, `effective_valid_until` on descriptors |
+| Cap the refresh deadline at the effective `validUntil` and treat nonpositive durations as due on retrieval | A caller can schedule an earlier fetch without extending validity. | E94 | `refresh_at` |
+| Return an error from `refresh_at` for malformed durations or deadlines the platform cannot represent exactly, including fractions finer than nanoseconds | Rounding up could delay a refresh. Import and expiry checks remain independent. | XML Schema Part 2 §3.2.6 | `refresh_at` |
 | Require an `xs:dateTime` value with an explicit timezone | A value that is not an `xs:dateTime` names no instant, and XML Schema 1.0 §3.2.7.4 leaves the order of a value without a timezone against an instant indeterminate, so neither decides the expiry. | XML Schema 1.0 Part 2 §3.2.7.1, §3.2.7.4 | Always |
 | Of schema-valid years, accept only local years 0001 to 9999, including after midnight rollover. Reject a leap second outside the last minute of a UTC month | The RFC 3339 parser the library uses reads four-digit years and accepts a leap second only in that minute. | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
 | Refuse metadata whose root element has no `validUntil`, or one more than a caller-chosen interval after the caller's time. A `validUntil` below the root does not count | It implements saml2int SDP-MD03, which bounds how long a captured document stays usable after a key revocation. | Metadata §2.3.1, §2.3.2, saml2int SDP-MD03 | `require_root_valid_until` on `MetadataAggregate`, `IdpDescriptor`, `SpDescriptor` |
@@ -567,6 +579,7 @@ session. The application's `OneTimeUse` duties still apply to those values.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| When caching peer metadata, store the copy and its original retrieval time. Base the next fetch on `cacheDuration`. After a failed refresh, pass the original time to `refresh_at` | Mandatory | Metadata §4.3.1, E94 |
 | Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
 | When publishing entity categories, use `http://macedir.org/entity-category` as the attribute `Name`. For category support, use `http://macedir.org/entity-category-support`. Set `AttributeNameFormat::Uri` for both and supply URI values | Mandatory | RFC 8409 §3.1, §4.1 |
 | Choose HTTP or HTTPS category and category support URIs that resolve to human-readable definitions | Recommended | RFC 8409 §3.1, §4.1 |
@@ -597,9 +610,6 @@ session. The application's `OneTimeUse` duties still apply to those values.
   Metadata §4.3.3.2), and server-authenticated TLS for retrieval
   (Recommended, Metadata §4, §4.3.3.3). The caller chooses a
   `MetadataTrustPolicy` for the document it fetched.
-- Caching peer metadata by its `cacheDuration`. Mandatory for a consumer that
-  caches, Metadata §4.3.1 as amended by E94. The application decides when to
-  fetch a fresh copy and import it again.
 - `saml:Assertion` in `mdattr:EntityAttributes`, at the publisher and the
   consumer. A relying party that reads one processes it by the Core rules
   (MDAttr §2.3). A publisher signs each one (MDAttr §2.4) and puts none in a
