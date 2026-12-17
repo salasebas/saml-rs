@@ -159,16 +159,20 @@ fn selecting_algorithms_does_not_enable_request_signing() -> TestResult {
 
 #[test]
 fn response_signing_checks_the_receiving_acs_role() -> TestResult {
-    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.org">
+    let xml = format!(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="urn:oasis:names:tc:SAML:metadata:algsupport" entityID="https://sp.example.org">
         <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://sp.example.org/artifact" index="0"/>
+          <Extensions><a:SigningMethod Algorithm="{RSA256}"/><a:DigestMethod Algorithm="{SHA256}"/></Extensions>
+          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://sp.example.org/artifact" index="5"/>
         </SPSSODescriptor>
         <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.org/post" index="1"/>
-        </SPSSODescriptor></EntityDescriptor>"#;
+          <Extensions><a:SigningMethod Algorithm="{RSA512}"/><a:DigestMethod Algorithm="{SHA384}"/></Extensions>
+          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.org/post" index="7"/>
+        </SPSSODescriptor></EntityDescriptor>"#
+    );
     let sp = SpDescriptor::from_metadata_xml(
         EntityId::try_new("https://sp.example.org")?,
-        xml,
+        &xml,
         MetadataTrustPolicy::Unverified,
     )?;
     let idp = saml_rs::IdentityProvider::new(
@@ -183,8 +187,8 @@ fn response_signing_checks_the_receiving_acs_role() -> TestResult {
     let bind = |role| {
         app.signing_for_role(
             role,
-            &[SignatureAlgorithm::RsaSha512],
-            &[DigestAlgorithm::Sha384],
+            &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512],
+            &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384],
         )
     };
     let assertion =
