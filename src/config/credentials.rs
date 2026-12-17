@@ -205,7 +205,12 @@ impl Credentials {
         }
     }
 
-    pub(crate) fn signing_certificate(&self) -> Option<&CertificatePem> {
+    /// Certificate configured for asymmetric message signing, including an external signer.
+    ///
+    /// Returns `None` without a signing key, even when
+    /// [`Self::additional_signing_certificates`] are published. HMAC uses
+    /// [`Self::hmac_secret`]. Metadata document signing uses a separate credential.
+    pub fn signing_certificate(&self) -> Option<&CertificatePem> {
         match self.signing.as_ref()? {
             MessageSigningKey::Pem(key) => Some(key.certificate()),
             #[cfg(crypto)]
@@ -293,6 +298,7 @@ impl Credentials {
     }
 
     /// The PEM signing credential. Returns `None` for an external signer.
+    /// Use [`Self::signing_certificate`] for either kind of signer.
     pub fn signing_credential(&self) -> Option<&X509Credential> {
         match self.signing.as_ref()? {
             MessageSigningKey::Pem(key) => Some(key),

@@ -14,7 +14,14 @@ const FEDERATION_EXPIRY: u64 = 1_924_992_000;
 
 #[test]
 fn signed_federation_import_selects_named_idp_and_sp() -> Result<(), Box<dyn std::error::Error>> {
-    let xml = sign_metadata_root(FEDERATION, &[])?;
+    let federation = FEDERATION.replace(
+        r#"Location="https://idp.example.com/sso"/>"#,
+        r#"Location="https://idp.example.com/sso"/>
+        <saml:Attribute Name="role">
+            <saml:AttributeValue><saml:Audience>urn:staff</saml:Audience></saml:AttributeValue>
+        </saml:Attribute>"#,
+    );
+    let xml = sign_metadata_root(&federation, &[])?;
     let aggregate = MetadataAggregate::from_xml(
         &xml,
         trust(&[CertificatePem::new(CERT)]),
@@ -48,6 +55,17 @@ fn signed_federation_import_selects_named_idp_and_sp() -> Result<(), Box<dyn std
     drop(aggregate);
 
     assert_eq!(idp.entity_id().as_str(), IDP);
+    let declarations = idp.roles()[0].advertised_attributes()?;
+    let [saml_rs::AttributeValue::Structured(value)] = declarations.as_slice()[0].values() else {
+        return Err("expected a structured declaration".into());
+    };
+    let fragment = roxmltree::Document::parse(value.xml())?;
+    let audience = fragment
+        .root_element()
+        .first_element_child()
+        .ok_or("missing audience")?;
+    assert!(audience.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "Audience")));
+    assert_eq!(audience.text(), Some("urn:staff"));
     assert_eq!(
         idp.single_sign_on_location(SsoRequestBinding::Post)?,
         Some(EndpointUrl::try_new("https://idp.example.com/sso")?)

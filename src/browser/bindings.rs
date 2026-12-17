@@ -19,6 +19,18 @@ pub enum SsoRequestBinding {
     Artifact,
 }
 
+impl SsoRequestBinding {
+    /// Iterate over the bindings the library supports for SSO requests.
+    ///
+    /// The order implies no preference. Check local configuration and peer
+    /// metadata separately for available endpoints.
+    pub fn iter() -> impl Iterator<Item = Self> {
+        Binding::ALL
+            .into_iter()
+            .filter_map(|binding| Self::try_from(binding).ok())
+    }
+}
+
 impl From<SsoRequestBinding> for Binding {
     fn from(value: SsoRequestBinding) -> Self {
         match value {
@@ -54,6 +66,18 @@ pub enum SsoResponseBinding {
     SimpleSign,
     /// HTTP-Artifact binding. The response is resolved over SOAP.
     Artifact,
+}
+
+impl SsoResponseBinding {
+    /// Iterate over the bindings the library supports for SSO responses.
+    ///
+    /// The order implies no preference. Check local configuration and peer
+    /// metadata separately for available endpoints.
+    pub fn iter() -> impl Iterator<Item = Self> {
+        Binding::ALL
+            .into_iter()
+            .filter_map(|binding| Self::try_from(binding).ok())
+    }
 }
 
 impl From<SsoResponseBinding> for Binding {
@@ -95,6 +119,18 @@ pub enum LogoutBinding {
     /// exchange that the deployment sends. Generated messages carry an XML
     /// signature and no RelayState.
     Soap,
+}
+
+impl LogoutBinding {
+    /// Iterate over the bindings the library supports for Single Logout.
+    ///
+    /// The order implies no preference. Check local configuration and peer
+    /// metadata separately for available endpoints.
+    pub fn iter() -> impl Iterator<Item = Self> {
+        Binding::ALL
+            .into_iter()
+            .filter_map(|binding| Self::try_from(binding).ok())
+    }
 }
 
 impl From<LogoutBinding> for Binding {

@@ -467,10 +467,15 @@ fn idp_support_url_comes_from_the_first_selected_role_that_supplies_one() -> Tes
         <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL=" https://idp.example.org/ERRORURL_CODE "/>
         <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://later.example.org"/>
     </EntityDescriptor>"#;
-    assert_eq!(
-        IdpMetadata::from_xml(xml)?.error_url(),
-        Some("https://idp.example.org/ERRORURL_CODE")
-    );
+    let idp = IdpMetadata::from_xml(xml)?;
+    let first = Some("https://idp.example.org/ERRORURL_CODE");
+    assert_eq!(idp.error_url(), first);
+    assert!(idp.roles().iter().map(|role| role.error_url()).eq([
+        None,
+        None,
+        first,
+        Some("https://later.example.org")
+    ]));
     Ok(())
 }
 

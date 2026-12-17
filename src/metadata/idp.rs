@@ -43,19 +43,59 @@ impl ArtifactResolutionServiceEndpoint {
 pub struct IdpMetadata {
     inner: Metadata,
     roles: Vec<IdpRole>,
-    error_url: Option<String>,
-    advertised_attributes: Vec<SamlElement>,
 }
 
 /// One selected SAML 2.0 `IDPSSODescriptor`. Each accessor reads its own data.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct IdpRole {
+    xml: Arc<str>,
+    error_url: Option<String>,
+    advertised_attributes: Vec<SamlElement>,
     description: DescriptionElements,
     single_sign_on_services: Value,
     artifact_resolution_services: Value,
 }
 
+impl std::fmt::Debug for IdpRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdpRole")
+            .field("error_url", &self.error_url)
+            .field("advertised_attributes", &self.advertised_attributes)
+            .field("description", &self.description)
+            .field("single_sign_on_services", &self.single_sign_on_services)
+            .field(
+                "artifact_resolution_services",
+                &self.artifact_resolution_services,
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 impl IdpRole {
+    /// This role's support URL with XML whitespace collapsed, or `None` if absent or blank.
+    ///
+    /// Use current metadata from a trusted source. Check the destination before
+    /// displaying a link, including after optional [`RefedsErrorCode::expand`].
+    pub fn error_url(&self) -> Option<&str> {
+        self.error_url.as_deref()
+    }
+
+    /// Attributes this role can include in SSO assertions, in document order.
+    ///
+    /// Repeated declarations stay separate. An advertised attribute does not
+    /// guarantee release to a user. Each call that reads structured XML values
+    /// scans the source document for inherited namespaces. To read all roles
+    /// in one pass, use [`IdpMetadata::advertised_attributes`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`IdpMetadata::advertised_attributes`] for
+    /// malformed declarations on this role only.
+    pub fn advertised_attributes(&self) -> Result<crate::Attributes, SamlError> {
+        super::entity_attributes::read_attributes(self.advertised_attributes.iter(), &self.xml)
+            .map(crate::Attributes::new)
+    }
+
     /// Organization and contacts declared on this role, without entity details.
     ///
     /// # Errors
@@ -101,7 +141,9 @@ impl IdpMetadata {
     /// Propagates errors reading structured attribute values.
     pub fn advertised_attributes(&self) -> Result<Vec<crate::Attribute>, SamlError> {
         super::entity_attributes::read_attributes(
-            self.advertised_attributes.iter(),
+            self.roles
+                .iter()
+                .flat_map(|role| &role.advertised_attributes),
             self.inner.metadata_xml(),
         )
     }
@@ -211,35 +253,32 @@ impl IdpMetadata {
 
     pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
         let (inner, roles) = parsed.into_metadata()?;
-        Ok(Self {
-            inner,
-            roles: roles
-                .iter()
-                .map(|role| IdpRole {
-                    description: DescriptionElements::from_descriptor(role),
-                    single_sign_on_services: super::endpoints::role_endpoints(
-                        role,
-                        "SingleSignOnService",
-                        &["Binding", "Location"],
-                    ),
-                    artifact_resolution_services: super::endpoints::role_endpoints(
-                        role,
-                        "ArtifactResolutionService",
-                        &["Binding", "Location", "index"],
-                    ),
-                })
-                .collect(),
-            error_url: roles
-                .iter()
-                .filter_map(|role| role.attr("errorURL"))
-                .map(crate::xml::any_uri::collapse_whitespace)
-                .find(|url| !url.is_empty()),
-            advertised_attributes: roles
-                .into_iter()
-                .flat_map(|mut role| std::mem::take(&mut role.children))
-                .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
-                .collect(),
-        })
+        let roles = roles
+            .into_iter()
+            .map(|mut role| IdpRole {
+                xml: Arc::clone(&inner.xml),
+                error_url: role
+                    .attr("errorURL")
+                    .map(crate::xml::any_uri::collapse_whitespace)
+                    .filter(|url| !url.is_empty()),
+                description: DescriptionElements::from_descriptor(&role),
+                single_sign_on_services: super::endpoints::role_endpoints(
+                    &role,
+                    "SingleSignOnService",
+                    &["Binding", "Location"],
+                ),
+                artifact_resolution_services: super::endpoints::role_endpoints(
+                    &role,
+                    "ArtifactResolutionService",
+                    &["Binding", "Location", "index"],
+                ),
+                advertised_attributes: std::mem::take(&mut role.children)
+                    .into_iter()
+                    .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
+                    .collect(),
+            })
+            .collect();
+        Ok(Self { inner, roles })
     }
 
     /// First nonblank `errorURL` on a selected SAML 2.0 `IDPSSODescriptor`,
@@ -247,7 +286,7 @@ impl IdpMetadata {
     /// Parsing neither authenticates metadata nor checks
     /// whether the URL is safe to display.
     pub fn error_url(&self) -> Option<&str> {
-        self.error_url.as_deref()
+        self.roles.iter().find_map(IdpRole::error_url)
     }
 
     /// `WantAuthnRequestsSigned` flag.
