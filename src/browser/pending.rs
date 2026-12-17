@@ -166,7 +166,8 @@ impl Pending<AuthnRequest> {
         &self.peer_entity_id
     }
 
-    /// Assertion consumer service the AuthnRequest asked for. The response
+    /// Local assertion consumer selected by index or by default for the
+    /// response binding, even if the request omits the ACS URL. The response
     /// must arrive on its binding. `finish_sso` expects its location unless
     /// the caller supplies the receiving URL with
     /// [`SamlValidationContext::with_recipient_endpoint`](crate::SamlValidationContext::with_recipient_endpoint).
@@ -480,14 +481,14 @@ pub struct PendingAuthnRequestSnapshot {
     pub relay_state: Option<String>,
     /// Entity ID of the identity provider the request went to.
     pub idp_entity_id: String,
-    /// Binding of the requested assertion consumer service.
+    /// Binding of the local assertion consumer service.
     pub acs_binding: String,
-    /// Location of the requested assertion consumer service.
+    /// Location of the local assertion consumer service.
     pub acs_url: String,
-    /// Index of the requested assertion consumer service, if it has one.
+    /// Index of the local assertion consumer service, if it has one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub acs_index: Option<u16>,
-    /// Whether the requested assertion consumer service is the default one.
+    /// Whether the local assertion consumer service is the default one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub acs_is_default: bool,
     /// Exact `<AuthnContextClassRef>` URIs required when finishing SSO, in

@@ -22,6 +22,7 @@ pub struct StartSso {
     pub(super) relay_state: Option<RelayState>,
     pub(super) force_authn: Option<ForceAuthn>,
     pub(super) acs_index: Option<u16>,
+    pub(super) omit_acs_url: bool,
     pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
@@ -61,6 +62,7 @@ impl StartSso {
             relay_state: None,
             force_authn: None,
             acs_index: None,
+            omit_acs_url: false,
             attribute_consuming_service_index: None,
             passive: None,
             provider_name: None,
@@ -205,6 +207,19 @@ impl StartSso {
             | AuthnContextSelection::RequiredExact(_)
             | AuthnContextSelection::Conflict => AuthnContextSelection::Conflict,
         };
+        self
+    }
+
+    /// Ask the IdP to use its registered default for the response binding.
+    ///
+    /// The request carries only `ProtocolBinding` unless [an index](Self::acs_index)
+    /// is set, in which case it carries only the index. The pending request
+    /// keeps the local default for the binding when no index is set. If the
+    /// IdP uses a different registered endpoint, pass the receiving URL to
+    /// [`crate::ServiceProvider::finish_sso`] with
+    /// [`crate::SamlValidationContext::with_recipient_endpoint`].
+    pub fn omit_acs_url(mut self) -> Self {
+        self.omit_acs_url = true;
         self
     }
 

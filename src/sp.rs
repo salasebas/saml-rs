@@ -31,6 +31,7 @@ pub(crate) struct LoginRequestOptions<'a> {
     pub relay_state: Option<&'a str>,
     pub force_authn: Option<bool>,
     pub assertion_consumer_service_index: Option<u16>,
+    pub omit_acs_url: bool,
     pub response_binding: Option<Binding>,
     pub endpoint_transport: PeerEndpointTransport,
 }
@@ -131,7 +132,7 @@ impl Engine {
         )?;
         let uses_acs_index = options.assertion_consumer_service_index.is_some();
         let response_binding = options.response_binding.unwrap_or(Binding::Post);
-        let acs_url = if uses_acs_index {
+        let acs_url = if uses_acs_index || options.omit_acs_url {
             None
         } else {
             Some(

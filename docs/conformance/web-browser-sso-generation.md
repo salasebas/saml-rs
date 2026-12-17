@@ -56,7 +56,8 @@ sign with. Its identity provider issues no `Response`, success or error.
 | `IsPassive` | Core §3.4.1 | Supported |
 | `AssertionConsumerServiceURL` with `ProtocolBinding` | Core §3.4.1 | Supported |
 | `AssertionConsumerServiceIndex` | Core §3.4.1 | Supported |
-| `AssertionConsumerServiceURL` without `ProtocolBinding`, `ProtocolBinding` without `AssertionConsumerServiceURL`, or none of the three endpoint attributes | Core §3.4.1 | Not supported |
+| `ProtocolBinding` alone | Core §3.4.1 | Supported |
+| `AssertionConsumerServiceURL` without `ProtocolBinding`, or none of the three endpoint attributes | Core §3.4.1 | Not supported |
 | `AttributeConsumingServiceIndex` | Core §3.4.1, Metadata §2.4.4.1 | Supported |
 | `ProviderName` | Core §3.4.1 | Supported |
 
@@ -136,6 +137,7 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Write `AssertionConsumerServiceIndex` in place of `AssertionConsumerServiceURL` and `ProtocolBinding` | Optional | Core §3.4.1 | `StartSso::acs_index` |
+| Request a response binding without naming an assertion consumer | Optional | Core §3.4.1, Profiles §4.1.3.5 | `StartSso::omit_acs_url` without an index |
 
 #### Name identifier policy
 
@@ -353,7 +355,7 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
 | Reject a request that combines `StartSso::omit_name_id_policy` and `StartSso::sp_name_qualifier` | Only `NameIDPolicy` can carry the requested qualifier. Sending the request would silently discard it. | Core §3.4.1.1, `NameIDPolicyType` | Always |
 | Return an error when a qualifier is set and the requested format is `entity` | No issued entity identifier can satisfy both request conditions. | Core §8.3.6, E15 | Always |
-| Write `AssertionConsumerServiceURL` and `ProtocolBinding` from the default endpoint of the response binding, unless an index is set | The request then names its endpoint explicitly. | Core §3.4.1 | `StartSso::acs_index` |
+| Write `AssertionConsumerServiceURL` and `ProtocolBinding` from the default endpoint of the response binding unless the caller selects an index or omits the URL | The request then names its endpoint explicitly. | Core §3.4.1 | `StartSso::acs_index` or `StartSso::omit_acs_url` |
 | Sign the request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` and the service provider has the key of its signature algorithm. Send it unsigned otherwise, and publish `AuthnRequestsSigned="false"` | E7 lets that identity provider refuse an unsigned request. Without a key, the request still reaches an identity provider that accepts unsigned ones. The Shibboleth SP 3.6.1 default does the same ([`AbstractHandler.cpp`](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/AbstractHandler.cpp#L529-L598)). | Profiles §4.1.3.3, §4.1.4.1, Metadata §2.4.3, §2.4.4, E7 | `AuthnRequestSigningPolicy::Sign`, `AuthnRequestSigningPolicy::DoNotSign` |
 
 [Browser bindings](browser-bindings.md#sending-relaystate-policies) keeps the

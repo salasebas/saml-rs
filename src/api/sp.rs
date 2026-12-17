@@ -306,6 +306,7 @@ impl ServiceProvider {
             relay_state: options.relay_state.as_ref().map(RelayState::as_str),
             force_authn: options.force_authn.map(ForceAuthn::as_bool),
             assertion_consumer_service_index: options.acs_index,
+            omit_acs_url: options.omit_acs_url,
             response_binding: Some(Binding::from(response_binding)),
             endpoint_transport: options.transport,
         };
@@ -364,9 +365,9 @@ impl ServiceProvider {
     /// A present `Destination` and the bearer `Recipient` must name the
     /// assertion consumer that received the response. Supply that URL with
     /// [`SamlValidationContext::with_recipient_endpoint`]; it must be published
-    /// for the pending request's binding, and it can differ from the location
-    /// [`PendingAuthnRequest::acs`] asked for. When omitted, the expected URL
-    /// is the requested assertion consumer. An application whose assertion
+    /// for the pending request's binding. Without that URL, validation uses
+    /// the location in [`PendingAuthnRequest::acs`], even when the request
+    /// omitted the ACS URL. An application whose assertion
     /// consumers differ in what they grant compares the location of
     /// [`PendingAuthnRequest::acs`] with its handler's URL itself.
     ///
