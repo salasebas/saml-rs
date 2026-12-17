@@ -1,0 +1,11 @@
+<SPConfig xmlns="urn:mace:shibboleth:3.0:native:sp:config">
+    <ApplicationDefaults entityID="https://localhost/sp" homeURL="https://localhost/private">
+        <Sessions handlerSSL="true" cookieProps="https">
+            <SSO>SAML2</SSO>
+        </Sessions>
+        <MetadataProvider type="XML" validate="true" path="idp.xml"/>
+        <CredentialResolver type="File" key="sp.key" certificate="sp.crt"/>
+    </ApplicationDefaults>
+    <SecurityPolicyProvider type="XML" path="security-policy.xml"/>
+    <ProtocolProvider type="XML" path="protocols.xml"/>
+</SPConfig>
