@@ -43,6 +43,9 @@ Consider alternatives to the proposed fix, including existing dependency
 APIs. Explain the strongest objection to your recommendation. Check prior
 decisions on the same proposal and identify what evidence has changed.
 
+Before changing a published API, follow the
+[compatibility policy](../../../CONTRIBUTING.md#compatibility-policy).
+
 For a use case the API cannot meet, weigh the benefit against complexity,
 maintenance, and security risks. Before a redesign or breaking change,
 consider an opt-in that preserves defaults. For implementation requests,
