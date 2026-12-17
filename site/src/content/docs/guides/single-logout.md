@@ -25,6 +25,10 @@ let endpoint = SloEndpoint::redirect("https://sp.example.com/logout/request")?
 
 Publish the updated metadata. Route requests at `Location` to `receive_logout` and responses at `ResponseLocation` to `finish_logout`. HTTP-POST and HTTP-POST-SimpleSign support the same option. SOAP replies stay on the original exchange.
 
+On either role, pass an existing `Inbound` to `.inbound(input)` on
+`receive_logout` or `finish_logout`. Use the validation context for the
+endpoint that received the message.
+
 ## Service provider
 
 Start with the `SsoSession` from sign-in. For HTTP-POST, pass `SloEndpoint::post`
@@ -70,7 +74,20 @@ The SP prefers the IdP's first HTTPS logout endpoint for the binding.
 If none uses HTTPS, it selects the first endpoint for that binding.
 To reject HTTP, use `provider.logout(&session).require_https().post()?`.
 To specify a reason, call `.reason(uri)` before choosing the binding.
-If you stored a `LogoutSubject` separately, use `start_slo` with `StartSlo`.
+
+### Start with a stored subject
+
+A `LogoutSubject` has no issuer. At sign-in, store `session.issuer()` alongside
+`session.logout_subject()`. Keep the full `NameID` and all session indexes.
+Select the IdP by that stored issuer before you call `logout_subject` or
+`async_logout`. Both require at least one session index.
+
+```rust
+# use saml_rs::{IdentityProviderPeer, LogoutSubject, RelayState, SamlError};
+# fn start(provider: IdentityProviderPeer<'_>, subject: LogoutSubject, state: RelayState) -> Result<(), SamlError> {
+let logout = provider.logout_subject(&subject).relay_state(state).redirect()?;
+# Ok(()) }
+```
 
 ### Store the pending request
 
@@ -82,32 +99,37 @@ If you index requests by `RelayState`, keep the original input for verification.
 
 1. Build `let input = Inbound::post(response_fields);` or use `Inbound::redirect(query)` with the raw query.
 2. Use `input.unverified_relay_state()?` only to look up the pending request.
-3. Pass the same `input` to `finish_slo` to verify the response and match it to the request.
+3. Call `provider.finish_logout(&pending, validation).inbound(input)?` to verify the same input and match it to the request.
 
 ### Let the IdP present the result
 
 With [asynchronous logout](https://docs.oasis-open.org/security/saml/Post2.0/saml-async-slo/v1.0/saml-async-slo-v1.0.html),
-the IdP shows the result to the user. Check `sp.async_slo_support(&idp, &options)?`
-with the `StartSlo` options you plan to use.
+the IdP shows the result to the user. Check `provider.async_logout_support()`
+with the same binding and HTTPS policy you plan to use for the request.
 
-- For `Some(true)`, call `sp.start_async_slo`.
+- For `Some(true)`, call `provider.async_logout(&subject)`.
 - For `Some(false)`, use ordinary logout.
 - For `None`, the metadata omits the attribute. Confirm support with the IdP before using asynchronous logout.
 
 ```rust
-# use saml_rs::{IdpDescriptor, ServiceProvider, SsoSession, StartSlo};
-# fn log_out(sp: ServiceProvider, idp: IdpDescriptor, session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
-let subject = session
-    .logout_subject()
-    .ok_or("session has no logout subject")?;
-let outbound = sp.start_async_slo(&idp, &subject, StartSlo::redirect())?;
+# use saml_rs::{IdentityProviderPeer, LogoutSubject, PendingLogoutRequestSnapshot, SamlError};
+# fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
+# fn log_out(provider: IdentityProviderPeer<'_>, subject: LogoutSubject) -> Result<(), SamlError> {
+let support = provider.async_logout_support().require_https().redirect()?;
+let outbound = if support == Some(true) {
+    provider.async_logout(&subject).require_https().redirect()?
+} else {
+    let logout = provider.logout_subject(&subject).require_https().redirect()?;
+    store_with_session(logout.pending.snapshot());
+    logout.outbound
+};
 let url = outbound.redirect_url()?;
 # Ok(()) }
 ```
 
 After you build the request, end the local session and redirect the browser to `url`.
-For `StartSlo::post()` or `StartSlo::simple_sign()`, return `outbound.post_form()?.to_html_document()`.
-There is no pending request or call to `finish_slo`.
+For `.post()` or `.simple_sign()`, return `outbound.post_form()?.to_html_document()`.
+Only the ordinary branch stores a pending request and calls `finish_logout` on return.
 
 ### Receive a logout from the IdP
 
@@ -202,9 +224,11 @@ If you reconstruct the request with `receive_logout`, use the original validatio
 
 ### Receive asynchronous logout
 
-Use `IdentityProvider::receive_slo_with_async` on an IdP endpoint that supports
+Use `receive_logout_with_async` on an IdP endpoint that supports
 asynchronous logout over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
-The method verifies the request before it looks for the extension.
+The method verifies the request before it looks for the extension. If you
+already have an `Inbound`, pass it to `.inbound(input)`. SOAP requests
+always require an ordinary response.
 
 ```rust
 # use saml_rs::{
@@ -227,19 +251,20 @@ The method verifies the request before it looks for the extension.
 #     request_fields: Vec<FormField>,
 #     validation: SamlValidationContext<'_>,
 # ) -> Result<HttpResponse, SamlError> {
-use saml_rs::{IdpLogoutAction, Inbound, RespondSlo, SamlError};
+use saml_rs::{IdpLogoutAction, SamlError};
 
-match idp.receive_slo_with_async(&sp, Inbound::post(request_fields), validation) {
+let app = idp.service_provider(&sp);
+match app.receive_logout_with_async(validation).post(request_fields) {
     Ok(IdpLogoutAction::CompleteLocally(request)) => {
         let outcome = end_sessions(request.issuer(), request.name_id(), request.session_indexes());
         render_logout_result(outcome)
     }
     Ok(IdpLogoutAction::Respond(request)) => {
         let status = logout_status_for(&request)?;
-        send_post(idp.respond_slo(&sp, &request, &status, RespondSlo::post())?)
+        send_post(app.respond_logout(&request, &status).post()?)
     }
     Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
-        send_post(idp.respond_slo_refusal(&sp, &refusal, RespondSlo::post())?)
+        send_post(app.respond_logout_refusal(&refusal).post()?)
     }
     Err(error) => render_logout_failure(error),
 }

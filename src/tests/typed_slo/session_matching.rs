@@ -123,11 +123,10 @@ fn authenticated_idp_logout_selects_the_sessions_named_by_the_request(
         ),
     ] {
         let started = idp.start_slo(&sp_descriptor, &request_subject, StartSlo::post())?;
-        let received = sp.receive_slo(
-            &idp_descriptor,
-            Inbound::post(post_fields(&started.outbound)?),
-            validation(),
-        )?;
+        let received = sp
+            .identity_provider(&idp_descriptor)
+            .receive_logout(validation())
+            .inbound(Inbound::post(post_fields(&started.outbound)?))?;
         let selected = received.matches_sp_session(stored_issuer, &stored_subject);
         assert_eq!(selected, expected, "{case}");
     }
@@ -207,6 +206,41 @@ fn provider_logout_sends_the_verified_session_only_to_its_issuer(
 }
 
 #[test]
+fn stored_subject_logout_reuses_the_input_after_relay_state_lookup(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let app = idp.service_provider(&sp_descriptor);
+    let provider = sp.identity_provider(&idp_descriptor);
+    let stored = super::qualified_subject()?.with_session_index(SessionIndex::try_new("_second")?);
+    let state = RelayState::try_new("saved-logout")?;
+    let started = provider
+        .logout_subject(&stored)
+        .relay_state(state.clone())
+        .redirect()?;
+    let input = super::logout_request_input(&started.outbound, LogoutBinding::Redirect)?;
+    let request = app.receive_logout(validation()).inbound(input)?;
+    assert_eq!(request.message().name_id(), Some(stored.name_id()));
+    assert_eq!(
+        request.message().session_indexes(),
+        stored.session_indexes()
+    );
+
+    let response = app.respond_logout(&request, &Status::success()).post()?;
+    let input = Inbound::post(post_fields(&response)?);
+    assert_eq!(input.unverified_relay_state()?.as_ref(), Some(&state));
+    let completed = provider
+        .finish_logout(&started.pending, validation())
+        .inbound(input)?;
+    assert_eq!(completed.relay_state(), Some(&state));
+    assert_eq!(
+        completed.response().in_response_to(),
+        Some(started.pending.request_id())
+    );
+    Ok(())
+}
+
+#[test]
 fn sp_logout_correlates_a_redirect_response_to_the_saved_session_request(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = facades()?;
@@ -268,18 +302,17 @@ fn idp_logout_accepts_a_signed_reply_on_another_browser_binding_once(
         .status_message("Session closed")
         .simple_sign()?;
     let mut cache = super::RecordingReplayCache::default();
-    let mut finish = || {
-        app.finish_logout(&started.pending, super::validation_with_cache(&mut cache))
-            .simple_sign(post_fields(&response)?)
-    };
-    let completed = finish()?;
+    let completed = app
+        .finish_logout(&started.pending, super::validation_with_cache(&mut cache))
+        .simple_sign(post_fields(&response)?)?;
     assert_eq!(completed.relay_state(), Some(&state));
     assert_eq!(
         completed.response().status_message(),
         Some("Session closed")
     );
     assert!(matches!(
-        finish(),
+        app.finish_logout(&started.pending, super::validation_with_cache(&mut cache))
+            .inbound(Inbound::simple_sign(post_fields(&response)?)),
         Err(SamlError::ReplayDetected { key: ReplayKey::LogoutResponse(id) })
             if &id == completed.response().id()
     ));

@@ -51,6 +51,7 @@
 //! - To answer a login request, see [`IdentityProvider::service_provider`]. Write the
 //!   [common domain cookie](IdentityProvider::common_domain_cookie) separately.
 //! - For browser or SOAP logout, see [`Logout`], [`ReceiveLogout`], [`RespondLogout`], and [`FinishLogout`].
+//! - For asynchronous browser logout, see [`AsyncLogoutSupport`], [`AsyncLogout`], and [`ReceiveLogoutWithAsync`].
 //! - For [HTTP-Artifact responses](LoginResponse::artifact), use
 //!   [`IdentityProviderPeer::resolve_artifact`] over SOAP, then [`FinishLogin::artifact`].
 //! - For identifier changes and termination, see [`ManageNameId`], [`ReceiveManageNameId`],
@@ -142,6 +143,7 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
+pub use api::{AsyncLogout, AsyncLogoutSupport, ReceiveLogoutWithAsync};
 pub use api::{
     FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
     IdentityProviderPeer, IsPassive, IssuedAssertion, IssuedRequestArtifacts, Login, LoginResponse,

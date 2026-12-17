@@ -30,7 +30,11 @@ accept `recipient_endpoint` and `clock_skew` before validation.
   it and call `resolve_assertion`. Retrieval creates no session.
 - For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
   The SP reads its clock at `query` and again at `finish`.
-- Both roles can start, receive, answer, and finish logout.
+- Both roles accept `.inbound(input)` on `receive_logout` and `finish_logout`.
+  The SP starts logout with `logout(&session)` or `logout_subject(&subject)`.
+  For [asynchronous logout](single-logout.md#asynchronous-single-logout), the SP
+  can check `async_logout_support` before calling `async_logout`. The IdP uses
+  `receive_logout_with_async` to handle both kinds of request.
 - For name identifier mapping, select the authenticated requester and pass the
   target SP to `answer_name_id_mapping`. Only the target can decrypt the result.
 - Both roles can change or terminate an identifier over HTTP-Redirect. Use

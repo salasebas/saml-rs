@@ -11,12 +11,23 @@ use super::{IdentityProviderPeer, RespondSlo, SamlError, ServiceProviderPeer, St
 impl<'a> IdentityProviderPeer<'a> {
     /// Start Single Logout for a session issued by this IdP.
     ///
-    /// Use [`ServiceProvider::start_slo`](crate::ServiceProvider::start_slo) for a
-    /// separately stored subject or [`ServiceProvider::start_async_slo`](crate::ServiceProvider::start_async_slo)
-    /// when the IdP will present the result to the user.
+    /// The SP checks the session issuer before it creates the request.
+    /// For a separately stored subject, use [`Self::logout_subject`].
     pub fn logout(self, session: &'a SsoSession) -> Logout<'a> {
         Logout {
             initiator: Initiator::Sp(self, session),
+            options: StartSlo::redirect(),
+        }
+    }
+
+    /// Start Single Logout with a subject saved at sign-in.
+    ///
+    /// A [`LogoutSubject`] has no issuer. Store [`SsoSession::issuer`] with
+    /// [`SsoSession::logout_subject`] and select that IdP for this request.
+    /// The subject must contain at least one session index.
+    pub fn logout_subject(self, subject: &'a LogoutSubject) -> Logout<'a> {
+        Logout {
+            initiator: Initiator::SpSubject(self, subject),
             options: StartSlo::redirect(),
         }
     }
@@ -79,8 +90,7 @@ impl<'a> ServiceProviderPeer<'a> {
 
     /// Verify a logout request from this SP with your [validation settings](ReceiveLogout).
     ///
-    /// To recognize asynchronous requests, use
-    /// [`IdentityProvider::receive_slo_with_async`](crate::IdentityProvider::receive_slo_with_async).
+    /// To recognize asynchronous requests, use [`Self::receive_logout_with_async`].
     pub fn receive_logout<'cache>(
         self,
         validation: SamlValidationContext<'cache>,
@@ -128,6 +138,7 @@ impl<'a> ServiceProviderPeer<'a> {
 #[derive(Debug)]
 enum Initiator<'a> {
     Sp(IdentityProviderPeer<'a>, &'a SsoSession),
+    SpSubject(IdentityProviderPeer<'a>, &'a LogoutSubject),
     Idp(ServiceProviderPeer<'a>, &'a LogoutSubject),
 }
 
@@ -215,6 +226,9 @@ impl Logout<'_> {
                 })?;
                 sp.start_slo(idp, &subject, self.options)
             }
+            Initiator::SpSubject(IdentityProviderPeer { sp, idp }, subject) => {
+                sp.start_slo(idp, subject, self.options)
+            }
             Initiator::Idp(ServiceProviderPeer { idp, sp }, subject) => {
                 idp.start_slo(sp, subject, self.options)
             }
@@ -252,7 +266,7 @@ impl ReceiveLogout<'_, '_> {
         self,
         raw_query: impl Into<String>,
     ) -> Result<Received<LogoutRequest>, SamlError> {
-        self.receive(Inbound::redirect(raw_query))
+        self.inbound(Inbound::redirect(raw_query))
     }
 
     /// Verify the HTTP-POST form fields, including duplicate names.
@@ -261,7 +275,7 @@ impl ReceiveLogout<'_, '_> {
     ///
     /// Applies the checks of [`Self::redirect`] to the HTTP-POST message.
     pub fn post(self, fields: Vec<FormField>) -> Result<Received<LogoutRequest>, SamlError> {
-        self.receive(Inbound::post(fields))
+        self.inbound(Inbound::post(fields))
     }
 
     /// Verify the HTTP-POST-SimpleSign form fields, including duplicate names.
@@ -270,7 +284,7 @@ impl ReceiveLogout<'_, '_> {
     ///
     /// Applies the checks of [`Self::redirect`] to the SimpleSign message.
     pub fn simple_sign(self, fields: Vec<FormField>) -> Result<Received<LogoutRequest>, SamlError> {
-        self.receive(Inbound::simple_sign(fields))
+        self.inbound(Inbound::simple_sign(fields))
     }
 
     /// Verify the request with the channel guarantees described by [`Inbound::soap`].
@@ -283,10 +297,19 @@ impl ReceiveLogout<'_, '_> {
         envelope: impl Into<String>,
         channel: SoapChannel,
     ) -> Result<Received<LogoutRequest>, SamlError> {
-        self.receive(Inbound::soap(envelope, channel))
+        self.inbound(Inbound::soap(envelope, channel))
     }
 
-    fn receive(self, input: Inbound<LogoutRequest>) -> Result<Received<LogoutRequest>, SamlError> {
+    /// Verify an existing logout request with the supplied validation context.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ServiceProvider::receive_slo`](crate::ServiceProvider::receive_slo)
+    /// or [`IdentityProvider::receive_slo`](crate::IdentityProvider::receive_slo) for the request binding.
+    pub fn inbound(
+        self,
+        input: Inbound<LogoutRequest>,
+    ) -> Result<Received<LogoutRequest>, SamlError> {
         match self.peer {
             LogoutPeer::Idp(IdentityProviderPeer { sp, idp }) => {
                 sp.receive_slo(idp, input, self.validation)
@@ -416,7 +439,7 @@ impl FinishLogout<'_, '_> {
     /// or [`IdentityProvider::finish_slo`](crate::IdentityProvider::finish_slo),
     /// including [`SamlError::StatusNotSuccess`] for an authenticated failure.
     pub fn redirect(self, raw_query: impl Into<String>) -> Result<LogoutCompleted, SamlError> {
-        self.finish(Inbound::redirect(raw_query))
+        self.inbound(Inbound::redirect(raw_query))
     }
 
     /// Verify the HTTP-POST form fields, including duplicate names.
@@ -425,7 +448,7 @@ impl FinishLogout<'_, '_> {
     ///
     /// Applies the checks of [`Self::redirect`] to the HTTP-POST response.
     pub fn post(self, fields: Vec<FormField>) -> Result<LogoutCompleted, SamlError> {
-        self.finish(Inbound::post(fields))
+        self.inbound(Inbound::post(fields))
     }
 
     /// Verify the HTTP-POST-SimpleSign form fields, including duplicate names.
@@ -434,7 +457,7 @@ impl FinishLogout<'_, '_> {
     ///
     /// Applies the checks of [`Self::redirect`] to the SimpleSign response.
     pub fn simple_sign(self, fields: Vec<FormField>) -> Result<LogoutCompleted, SamlError> {
-        self.finish(Inbound::simple_sign(fields))
+        self.inbound(Inbound::simple_sign(fields))
     }
 
     /// Verify the SOAP response on the exchange that sent the request.
@@ -448,10 +471,16 @@ impl FinishLogout<'_, '_> {
         envelope: impl Into<String>,
         channel: SoapChannel,
     ) -> Result<LogoutCompleted, SamlError> {
-        self.finish(Inbound::soap(envelope, channel))
+        self.inbound(Inbound::soap(envelope, channel))
     }
 
-    fn finish(self, input: Inbound<LogoutResponse>) -> Result<LogoutCompleted, SamlError> {
+    /// Verify the same input you used for [pending lookup](Inbound::unverified_relay_state).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ServiceProvider::finish_slo`](crate::ServiceProvider::finish_slo)
+    /// or [`IdentityProvider::finish_slo`](crate::IdentityProvider::finish_slo) for the response binding.
+    pub fn inbound(self, input: Inbound<LogoutResponse>) -> Result<LogoutCompleted, SamlError> {
         match self.peer {
             LogoutPeer::Idp(IdentityProviderPeer { sp, idp }) => {
                 sp.finish_slo(idp, self.pending, input, self.validation)
