@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime};
 use bergshamra::dsig::sign::{sign_enveloped_document, EnvelopedSignatureOptions};
 use bergshamra::keys::loader::load_rsa_private_pem;
 use bergshamra::{DsigContext, KeysManager};
+use saml_rs::constants::CertUse;
 use saml_rs::error::SignatureVerificationReason;
+use saml_rs::metadata::SpMetadata;
 use saml_rs::ResourceLimit;
 use saml_rs::{
     AcsEndpoint, ArtifactRelease, ArtifactResolutionService, CertificatePem, Credentials,
@@ -52,6 +54,33 @@ fn certificate_base64(pem: &str) -> String {
         .filter(|line| !line.trim_start().starts_with("-----"))
         .flat_map(str::split_whitespace)
         .collect()
+}
+
+#[test]
+fn itfoxtec_sp_certificates_follow_descriptor_use_even_with_swapped_key_names(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = include_str!("fixtures/interop/itfoxtec-4.23.1/sp.xml");
+    let signing = "<KeyName>6dxPF3TU/UrUOiai1p8OpEdxK+s=</KeyName>";
+    let encryption = "<KeyName>kOSt2HXuEPTaAq+coUmyYxeTjjc=</KeyName>";
+    let swapped = xml
+        .replace(signing, "<KeyName/>")
+        .replace(encryption, signing)
+        .replace("<KeyName/>", encryption);
+    assert_ne!(xml, swapped);
+
+    for input in [xml, &swapped] {
+        let sp = SpMetadata::from_xml(input)?;
+        let metadata = sp.as_metadata();
+        assert_eq!(
+            metadata.x509_certificates(CertUse::Signing),
+            [certificate_base64(OTHER_CERT)]
+        );
+        assert_eq!(
+            metadata.x509_certificates(CertUse::Encryption),
+            [certificate_base64(ENTITY_CERT)]
+        );
+    }
+    Ok(())
 }
 
 fn x509_data(certificates: &[&str]) -> String {
