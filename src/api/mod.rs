@@ -111,6 +111,7 @@ mod login_artifact;
 mod login_config;
 mod login_response;
 mod logout;
+mod logout_async;
 mod name_id_management;
 mod name_id_mapping;
 mod options;
@@ -135,6 +136,7 @@ pub use login_artifact::ResolveArtifact;
 pub use login_config::{IdentityProviderBuilder, ServiceProviderBuilder};
 pub use login_response::{LoginResponse, ReceiveLogin, ServiceProviderPeer};
 pub use logout::{FinishLogout, Logout, ReceiveLogout, RespondLogout};
+pub use logout_async::{AsyncLogout, AsyncLogoutSupport, ReceiveLogoutWithAsync};
 pub use name_id_management::NameIdManagementRedirectReceipt;
 pub use name_id_mapping::NameIdMappingRequest;
 pub use options::{

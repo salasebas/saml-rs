@@ -1,7 +1,8 @@
 use super::*;
 use saml_rs::xml::dom::parse_qualified_document;
 use saml_rs::{
-    CertificatePem, IdpLogoutAction, LogoutRequestRefusalReason, PrivateKeyPem, X509Credential,
+    CertificatePem, IdentifierEncryptionPolicy, IdpLogoutAction, LogoutRequestRefusalReason,
+    PrivateKeyPem, X509Credential,
 };
 
 const ASYNC_NAMESPACE: &str = "urn:oasis:names:tc:SAML:2.0:protocol:ext:async-slo";
@@ -12,17 +13,30 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
     let (sp, idp) = facades()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let subject = qualified_subject()?;
-    for (binding, children) in [
+    let provider = sp.identity_provider(&idp_descriptor);
+    let app = idp.service_provider(&sp_descriptor);
+    let state = RelayState::try_new("local-logout")?;
+    let reason = "urn:oasis:names:tc:SAML:2.0:logout:user";
+    let logout = || {
+        provider
+            .async_logout(&subject)
+            .reason(reason)
+            .relay_state(state.clone())
+    };
+    for (binding, outbound, children) in [
         (
             LogoutBinding::Redirect,
+            logout().redirect()?,
             &["Issuer", "Extensions", "NameID", "SessionIndex"][..],
         ),
         (
             LogoutBinding::SimpleSign,
+            logout().simple_sign()?,
             &["Issuer", "Extensions", "NameID", "SessionIndex"][..],
         ),
         (
             LogoutBinding::Post,
+            logout().post()?,
             &[
                 "Issuer",
                 "Signature",
@@ -36,11 +50,9 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
         let ordinary_xml = outbound_xml(&ordinary.outbound, "SAMLRequest")?;
         let ordinary_root = parse_document(&ordinary_xml, Default::default())?.root;
         assert!(ordinary_root.child_named("Extensions").is_none());
-        let IdpLogoutAction::Respond(request) = idp.receive_slo_with_async(
-            &sp_descriptor,
-            logout_request_input(&ordinary.outbound, binding)?,
-            validation(),
-        )?
+        let IdpLogoutAction::Respond(request) = app
+            .receive_logout_with_async(validation())
+            .inbound(logout_request_input(&ordinary.outbound, binding)?)?
         else {
             return Err(format!("ordinary {binding:?} logout requires a response").into());
         };
@@ -57,8 +69,6 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             validation(),
         )?;
 
-        let outbound =
-            sp.start_async_slo(&idp_descriptor, &subject, start_slo_for_binding(binding))?;
         let xml = outbound_xml(&outbound, "SAMLRequest")?;
         let root = parse_qualified_document(&xml, Default::default())?;
         assert_eq!(
@@ -90,17 +100,24 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             validation(),
         )?;
         assert_eq!(ordinary_receipt.message().id(), outbound.id());
+        assert_eq!(ordinary_receipt.relay_state(), Some(&state));
 
         let mut cache = RecordingReplayCache::default();
-        let IdpLogoutAction::CompleteLocally(request) = idp.receive_slo_with_async(
-            &sp_descriptor,
-            logout_request_input(&outbound, binding)?,
-            validation_with_cache(&mut cache),
-        )?
-        else {
+        let receive = app.receive_logout_with_async(validation_with_cache(&mut cache));
+        let action = match binding {
+            LogoutBinding::Redirect => {
+                let url = Url::parse(outbound.redirect_url()?)?;
+                receive.redirect(url.query().ok_or("missing logout query")?)
+            }
+            LogoutBinding::Post => receive.post(post_fields(&outbound)?),
+            LogoutBinding::SimpleSign => receive.simple_sign(post_fields(&outbound)?),
+            LogoutBinding::Soap => return Err("unexpected SOAP binding".into()),
+        }?;
+        let IdpLogoutAction::CompleteLocally(request) = action else {
             return Err(format!("asynchronous {binding:?} logout must finish locally").into());
         };
         assert_eq!(request.id(), outbound.id());
+        assert_eq!(request.reason(), Some(reason));
         assert_eq!(request.issuer().as_str(), SP_ENTITY_ID);
         assert_eq!(request.name_id(), Some(subject.name_id()));
         assert_eq!(request.session_indexes(), subject.session_indexes());
@@ -113,6 +130,22 @@ fn async_slo_routes_a_signed_sp_request_to_local_completion(
             Err(SamlError::ReplayDetected { .. })
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn async_logout_requires_an_encryption_key_when_requested() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (sp, idp) = facades()?;
+    let (_, idp_descriptor) = descriptors(&sp, &idp)?;
+    let result = sp
+        .identity_provider(&idp_descriptor)
+        .async_logout(&subject()?)
+        .identifier_encryption(IdentifierEncryptionPolicy::EncryptIdentifiers)
+        .post();
+    assert!(
+        matches!(result, Err(SamlError::MissingMetadata(what)) if what == "encryption certificate")
+    );
     Ok(())
 }
 
@@ -336,11 +369,10 @@ fn async_slo_keeps_soap_on_the_ordinary_path() -> Result<(), Box<dyn std::error:
         ),
         1,
     );
-    let action = idp.receive_slo_with_async(
-        &sp_descriptor,
-        signed_logout_request_input(&xml, binding)?,
-        validation(),
-    )?;
+    let action = idp
+        .service_provider(&sp_descriptor)
+        .receive_logout_with_async(validation())
+        .inbound(signed_logout_request_input(&xml, binding)?)?;
     assert!(matches!(action, IdpLogoutAction::Respond(_)), "{binding:?}");
     Ok(())
 }
@@ -419,14 +451,21 @@ fn async_slo_support_follows_the_selected_request_endpoint(
         )
     };
     let idp = parse(&xml)?;
-    assert_eq!(
-        sp.async_slo_support(&idp, &StartSlo::redirect())?,
-        Some(true)
-    );
-    assert_eq!(sp.async_slo_support(&idp, &StartSlo::post())?, Some(false));
-    assert_eq!(sp.async_slo_support(&idp, &StartSlo::simple_sign())?, None);
+    let provider = sp.identity_provider(&idp);
+    assert_eq!(provider.async_logout_support().redirect()?, Some(true));
+    assert_eq!(provider.async_logout_support().post()?, Some(false));
+    assert_eq!(provider.async_logout_support().simple_sign()?, None);
+    let outbound = provider
+        .async_logout(&subject()?)
+        .require_https()
+        .redirect()?;
+    assert!(outbound.redirect_url()?.starts_with("https://idp/request?"));
     assert!(matches!(
-        sp.async_slo_support(&idp, &StartSlo::post().require_https()),
+        provider.async_logout_support().require_https().post(),
+        Err(SamlError::ProtocolProfile(_))
+    ));
+    assert!(matches!(
+        provider.async_logout(&subject()?).require_https().post(),
         Err(SamlError::ProtocolProfile(_))
     ));
     let invalid = parse(&xml.replace(" 1 ", "yes"))?;
