@@ -1,3 +1,4 @@
+mod ui;
 use std::time::Duration;
 
 use core::fmt;

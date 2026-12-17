@@ -627,3 +627,187 @@ fn selected_roles_keep_their_own_descriptions_in_document_order() -> TestResult 
     );
     Ok(())
 }
+
+#[test]
+fn ui_info_stays_with_the_selected_role() -> TestResult {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:u="urn:oasis:names:tc:SAML:metadata:ui" entityID="https://example.com">
+        <Extensions><u:UIInfo/></Extensions>
+        <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><u:UIInfo><u:DisplayName xml:lang="en">Library</u:DisplayName></u:UIInfo></Extensions>
+        </SPSSODescriptor>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:other"><Extensions><u:UIInfo/></Extensions></IDPSSODescriptor>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><UIInfo xmlns="urn:foreign"/></Extensions>
+        </IDPSSODescriptor>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><u:UIInfo><u:DisplayName xml:lang="es">Escuela</u:DisplayName></u:UIInfo></Extensions>
+        </IDPSSODescriptor>
+    </EntityDescriptor>"#;
+    assert_eq!(
+        SpMetadata::from_xml(xml)?.ui_info()?[0].display_names,
+        [LocalizedValue::new("en", "Library")]
+    );
+    let roles = IdpMetadata::from_xml(xml)?.ui_info()?;
+    assert_eq!(roles.len(), 2);
+    assert!(roles[0].display_names.is_empty());
+    assert_eq!(
+        roles[1].display_names,
+        [LocalizedValue::new("es", "Escuela")]
+    );
+    Ok(())
+}
+
+#[test]
+fn typed_publishers_exchange_localized_ui_and_idp_hints() -> TestResult {
+    let mut ui = saml_rs::UiInfo::default();
+    ui.display_names = vec![
+        LocalizedValue::new("en", "Books & <More>"),
+        LocalizedValue::new("es", "Libros"),
+    ];
+    ui.descriptions
+        .push(LocalizedValue::new("en", "University library"));
+    ui.keywords
+        .push(LocalizedValue::new("en", "books study+rooms"));
+    ui.information_urls
+        .push(LocalizedValue::new("en", "https://example.com/?a=1&b=2"));
+    ui.privacy_statement_urls
+        .push(LocalizedValue::new("es", "https://example.com/privacidad"));
+    ui.logos.push(saml_rs::Logo {
+        url: "https://example.com/logo.png".into(),
+        width: 120.try_into()?,
+        height: 60.try_into()?,
+        lang: Some("es".into()),
+    });
+    ui.logos.push(saml_rs::Logo {
+        url: "data:image/png;base64,YQ==".into(),
+        width: 16.try_into()?,
+        height: 16.try_into()?,
+        lang: None,
+    });
+    let mut hints = saml_rs::DiscoHints::default();
+    hints.ip_hints = vec!["192.0.2.0/24".into(), "2001:db8::/32".into()];
+    hints.domain_hints.push("example.com".into());
+    hints.geolocation_hints.push("geo:40.7,-74".into());
+    let entity = EntityId::try_new("https://example.com/metadata")?;
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            entity.clone(),
+            AcsEndpoint::post("https://example.com/acs")?,
+        )
+        .validation(sp_validation_without_crypto())
+        .ui_info(ui.clone())
+        .build()?,
+    );
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            entity.clone(),
+            SsoEndpoint::post("https://example.com/sso")?,
+        )
+        .ui_info(ui.clone())
+        .disco_hints(hints.clone())
+        .scopes([saml_rs::MetadataScope {
+            value: "example.com".into(),
+            regexp: false,
+        }])
+        .build()?,
+    );
+    assert!(sp.metadata_xml().contains(r#"<mdui:Logo width="120" height="60" xml:lang="es">https://example.com/logo.png</mdui:Logo>"#));
+    assert!(idp
+        .metadata_xml()
+        .contains("<mdui:IPHint>2001:db8::/32</mdui:IPHint>"));
+    assert_eq!(idp.metadata_xml().matches("<Extensions").count(), 1);
+    let sp = SpDescriptor::from_metadata_xml(
+        entity.clone(),
+        sp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let idp = IdpDescriptor::from_metadata_xml(
+        entity,
+        idp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert_eq!(sp.ui_info()?, [ui.clone()]);
+    assert_eq!(idp.ui_info()?, [ui]);
+    assert_eq!(idp.disco_hints()?, [hints]);
+    Ok(())
+}
+
+#[test]
+fn malformed_ui_fails_only_on_explicit_access() -> TestResult {
+    for content in [
+        "",
+        "<DisplayName>Missing language</DisplayName>",
+        r#"<DisplayName xml:lang="en">A</DisplayName><DisplayName xml:lang="EN">B</DisplayName>"#,
+        r#"<Logo width="0" height="16">https://example.com/logo</Logo>"#,
+        r#"<Description xml:lang="en"><b>HTML</b></Description>"#,
+        r#"<InformationURL xml:lang="en">javascript:alert(1)</InformationURL>"#,
+        r#"<DisplayName xml:lang="en">A</DisplayName></UIInfo><UIInfo xmlns="urn:oasis:names:tc:SAML:metadata:ui"><DisplayName xml:lang="es">B</DisplayName>"#,
+    ] {
+        let xml = format!(
+            r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://example.com">
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><UIInfo xmlns="urn:oasis:names:tc:SAML:metadata:ui">{content}</UIInfo></Extensions>
+        </IDPSSODescriptor></EntityDescriptor>"#
+        );
+        let peer = IdpMetadata::from_xml(&xml)?;
+        assert_eq!(
+            peer.role_descriptions()?,
+            [saml_rs::RoleDescription::default()]
+        );
+        assert!(
+            matches!(peer.ui_info(), Err(SamlError::Invalid(_))),
+            "{content}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn generators_reject_invalid_ui_and_discovery_values() {
+    let mut sp = raw_sp();
+    sp.ui_info
+        .display_names
+        .push(LocalizedValue::new("en", "bad\0text"));
+    assert!(matches!(
+        generate_sp_metadata(&sp),
+        Err(SamlError::Invalid(_))
+    ));
+    let mut idp = raw_idp();
+    idp.disco_hints.ip_hints.push("192.0.2.1/33".into());
+    assert!(matches!(
+        generate_idp_metadata(&idp),
+        Err(SamlError::Invalid(_))
+    ));
+}
+
+#[test]
+fn discovery_hints_can_stand_alone() -> TestResult {
+    let mut idp = raw_idp();
+    idp.disco_hints.domain_hints.push("school.example".into());
+    let xml = generate_idp_metadata(&idp)?;
+    assert!(!xml.contains("UIInfo"));
+    assert!(xml.contains("<mdui:DomainHint>school.example</mdui:DomainHint>"));
+    let malformed = xml.replace("school.example", "bad domain");
+    let peer = IdpMetadata::from_xml(&malformed)?;
+    assert_eq!(peer.ui_info()?, [saml_rs::UiInfo::default()]);
+    assert!(matches!(peer.disco_hints(), Err(SamlError::Invalid(_))));
+    Ok(())
+}
+
+#[test]
+fn publication_checks_xml_uri_syntax_before_url_parsing() -> TestResult {
+    for url in ["ht\ntps://example.com/logo", "https://example.com/%zz"] {
+        let mut sp = raw_sp();
+        sp.ui_info.logos.push(saml_rs::Logo {
+            url: url.into(),
+            width: 16.try_into()?,
+            height: 16.try_into()?,
+            lang: None,
+        });
+        assert!(
+            matches!(generate_sp_metadata(&sp), Err(SamlError::Invalid(_))),
+            "{url:?}"
+        );
+    }
+    Ok(())
+}

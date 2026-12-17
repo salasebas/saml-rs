@@ -23,7 +23,7 @@ The extension rows cite the
 the [SAML V2.0 Identity Assurance Profiles](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-assurance-profile.html),
 the [SAML V2.0 Subject Identifier Attributes Profile](https://docs.oasis-open.org/security/saml-subject-id-attr/v1.0/cs01/saml-subject-id-attr-v1.0-cs01.html),
 the [REFEDS Security Contact Metadata Extension](https://wiki.refeds.org/spaces/STAN/pages/44957728/Security%2BContact%2BMetadata%2BExtension%2BSchema),
-the [Login and Discovery User Interface](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-ui/v1.0/cs01/sstc-saml-metadata-ui-v1.0-cs01.pdf)
+the [Login and Discovery User Interface](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-ui/v1.0/sstc-saml-metadata-ui-v1.0.pdf)
 (MDUI), [Algorithm Support](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-metadata-algsupport-v1.0-cs01.pdf),
 and [Registration and Publication Information](https://docs.oasis-open.org/security/saml/Post2.0/saml-metadata-rpi/v1.0/cs01/saml-metadata-rpi-v1.0-cs01.pdf)
 (RPI) specifications. The [saml2int](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html)
@@ -98,7 +98,7 @@ descriptor imports and `MetadataAggregate`.
 | `subject-id:req` | Subject Identifier §3.5.1 | Supported | Supported |
 | `shibmd:Scope` | Subject Identifier §3.5.2 | Supported | Supported |
 | REFEDS security contact | REFEDS Security Contact | Supported | Supported |
-| `mdui:UIInfo` and `mdui:DiscoHints` | MDUI §2.1, §2.2 | Not supported | Not supported |
+| `mdui:UIInfo` and `mdui:DiscoHints` | MDUI §2.1, §2.2 | [Partial](#login-and-discovery-information) | [Partial](#login-and-discovery-information) |
 | `alg:DigestMethod` and `alg:SigningMethod` | Algorithm Support §2.4, §2.5 | [Partial](#signature-and-digest-preferences) | [Partial](#signature-and-digest-preferences) |
 | `registrationAuthority` of `mdrpi:RegistrationInfo` | RPI §2.1 | Not supported | Supported |
 | `registrationInstant` and `mdrpi:RegistrationPolicy` of `mdrpi:RegistrationInfo`, `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` | RPI §2.1 to §2.3 | Not supported | Not supported |
@@ -136,6 +136,24 @@ The resolver keeps one verified descriptor per role until its
 A failed fetch or import never extends that deadline. The application
 owns eviction, retries and any caching of HTTP errors. Transformed
 identifiers and aggregate responses are outside this subset.
+
+### Login and discovery information
+
+The SP and IdP builders and raw generators omit MDUI by default. Set
+`ui_info` to publish localized names, descriptions, keywords, information
+and privacy URLs, and logos. Only an IdP can publish `disco_hints` with IPv4
+or IPv6 CIDR blocks, domains and geographic URIs. Empty inputs omit the
+container. Each localized field except logos allows one value per language.
+
+The matching accessors return one value per selected SAML 2.0 role in
+document order. A missing container gives an empty value. Only the accessor
+reports malformed MDUI. Foreign extension children remain in the original XML
+but the typed values omit them. The crate limits positive logo dimensions
+to 32 bits and accepts only HTTP, HTTPS and data URLs for UI information.
+MDUI §2.3 discourages other schemes. Callers must sanitize values for display,
+decide which resources to load and treat discovery hints as suggestions.
+The crate checks the geographic URI scheme and leaves coordinate and DNS
+interpretation to the caller.
 
 ### Cache duration
 
@@ -186,13 +204,15 @@ identifiers and aggregate responses are outside this subset.
 
 ### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`, `generate_metadata_aggregate`
 
-Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/metadata/scope.rs`, `src/config/provider.rs`
+Code: `src/metadata/ui.rs`, `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/metadata/scope.rs`, `src/config/provider.rs`
 
 #### Roles, endpoints, and keys
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Group one or more `EntityDescriptor` elements in input order | Optional | Metadata §2.3.1 | `generate_metadata_aggregate` |
+| Write at most one nonempty `UIInfo` per role and one nonempty `DiscoHints` per IdP role inside role extensions | Mandatory | MDUI §2.1, §2.2 | `ui_info`, `disco_hints` |
+| Require distinct languages per localized field and positive logo dimensions. Logo language is optional. Support IPv4 and IPv6 CIDR blocks | Mandatory | MDUI §2.1.2 to §2.1.7, §2.2.2 | When publishing MDUI |
 | Sign the root when no other context authenticates the metadata | Recommended | Metadata §3 | `ServiceProvider::signed_metadata_xml`, `IdentityProvider::signed_metadata_xml`. Supply the publisher credential explicitly. `metadata_xml` stays unsigned for authenticated channels |
 | Put an enveloped signature first in `EntityDescriptor` with one reference to its generated `ID` | Mandatory | Metadata §2.3.2, §3.1.1, §3.1.2 | `signed_metadata_xml` |
 | Use exclusive canonicalization for `SignedInfo` and the reference, with only the enveloped signature and exclusive canonicalization transforms | Recommended | Metadata §3.1.3, §3.1.4 | `signed_metadata_xml` |
@@ -315,7 +335,7 @@ signature shares are in
 
 ### Metadata consumer: entities and roles
 
-Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/metadata/description_read.rs`, `src/metadata/description.rs`, `src/config/descriptors/aggregate.rs`
+Code: `src/metadata/ui.rs`, `src/metadata/read.rs`, `src/metadata/role.rs`, `src/metadata/description_read.rs`, `src/metadata/description.rs`, `src/config/descriptors/aggregate.rs`
 
 `SpMetadata`, `IdpMetadata`, and the descriptor imports built on them read
 only the role that the peer acts in. `Metadata::parse` has no role and reads
@@ -327,6 +347,8 @@ policy and role selection as the single-entity import.
 | --- | --- | --- | --- |
 | Count the members of a metadata group as its direct `md:EntityDescriptor` children and those of its direct `md:EntitiesDescriptor` groups. `Extensions` content adds none | Mandatory | Metadata §2.3.1, `EntitiesDescriptorType` | Always |
 | Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
+| Read UI information from selected role extensions and discovery hints from IdP role extensions only | Optional | MDUI §2.1, §2.2 | `ui_info()`, `disco_hints()` |
+| Support IPv4 and IPv6 CIDR blocks | Mandatory | MDUI §2.2.2 | `disco_hints()` |
 | Read one description per selected SAML 2.0 role in document order, including empty descriptions. Keep entity and role organizations and contacts separate | Optional | Metadata §2.4.1 | `role_descriptions()` on `SpMetadata`, `IdpMetadata`, `SpDescriptor` and `IdpDescriptor` |
 | Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `IdpMetadata::advertised_attributes`, `IdpDescriptor::advertised_attributes` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
@@ -442,6 +464,17 @@ Code: `src/metadata/attribute_services.rs`, `src/model/attributes.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Match the application's authorized text values by name, effective format and exact text, ignoring XML types. Return `None` if any required request has no match. Issuance applies no automatic filter | The SP can narrow what the application permits. The caller can decline login when the service would lack a required value. Use this only when text alone identifies a value | Metadata §2.4.4.2, Core §2.7.3.1, E89 | `AttributeConsumingService::filter_text_attributes` |
+
+### MDUI publication and import
+
+Code: `src/metadata/ui.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Restrict UI URLs to HTTP, HTTPS and data | Exclude script schemes before passing values to the application | MDUI §2.3 | Generation and `ui_info()` |
+| Limit positive pixel dimensions to `u32` | Represent practical sizes without truncation | MDUI §2.1.5 | Generation and `ui_info()` |
+| Reject empty or repeated containers, invalid language tags, duplicate languages per field except for logos, and missing or nonpositive logo dimensions | Keep role data unambiguous and avoid inventing a language or image size | MDUI §2.1, §2.2 | `ui_info()` and `disco_hints()` |
+| Validate imported MDUI on request | Unused display data does not affect SSO | MDUI §2.1, §2.2 | `ui_info()` and `disco_hints()` |
 
 ### Algorithm declarations
 
@@ -675,6 +708,8 @@ session. The application's `OneTimeUse` duties still apply to those values.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| Supply standalone descriptions. Sanitize and encode URLs for their display context and decide which resources to load | Mandatory | MDUI §2.1.3, §2.3 |
+| Ask the user to confirm an IdP suggested by discovery hints | Recommended | MDUI §2.2 |
 | When caching peer metadata, store the copy and its original retrieval time. Base the next fetch on `cacheDuration`. After a failed refresh, pass the original time to `refresh_at` | Mandatory | Metadata §4.3.1, E94 |
 | Set each `namespace` to the XML namespace of the referenced document's root element. When publishing at the well-known location, use `AdditionalMetadataLocation` to describe other entities | Mandatory | Metadata §2.3.2.3, §4.1.1 |
 | Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
@@ -724,9 +759,6 @@ session. The application's `OneTimeUse` duties still apply to those values.
   transport or agreement algorithms for asymmetric keys.
   The crate uses `AlgorithmPolicy` without consulting peer preferences
   as §2.5 requires when the peer is known.
-- The login and discovery user interface elements `mdui:UIInfo` and
-  `mdui:DiscoHints` (MDUI §2.1, §2.2), at the publisher and the consumer.
-  The generators write none of them, and import ignores them.
 - The registration and publication elements `mdrpi:RegistrationInfo`,
   `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` (RPI §2.1 to §2.3)
   at the publisher, and all of them except `registrationAuthority` at the

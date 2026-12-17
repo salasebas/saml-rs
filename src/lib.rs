@@ -179,8 +179,9 @@ pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;
 pub use mdq::MdqResolver;
 pub use metadata::{
-    AdditionalMetadataLocation, ContactPerson, ContactType, EntityAttributes, LocalizedValue,
-    MetadataLifetime, MetadataScope, Organization, RoleDescription, SubjectIdRequirement,
+    AdditionalMetadataLocation, ContactPerson, ContactType, DiscoHints, EntityAttributes,
+    LocalizedValue, Logo, MetadataLifetime, MetadataScope, Organization, RoleDescription,
+    SubjectIdRequirement, UiInfo,
 };
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,

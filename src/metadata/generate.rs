@@ -115,6 +115,8 @@ pub struct SpMetadataInput {
     pub contacts: Vec<crate::metadata::ContactPerson>,
     /// Organization and contacts for the SSO role only.
     pub role_description: super::RoleDescription,
+    /// Login and discovery information for this role.
+    pub ui_info: super::UiInfo,
     /// Additional metadata documents, in publication order. Empty omits them.
     pub additional_metadata_locations: Vec<super::AdditionalMetadataLocation>,
     /// Error information URI on the SSO role descriptor. `None` omits it.
@@ -163,6 +165,8 @@ pub struct IdpMetadataInput {
     pub contacts: Vec<crate::metadata::ContactPerson>,
     /// Organization and contacts for the SSO role only.
     pub role_description: super::RoleDescription,
+    /// Login and discovery information for this role.
+    pub ui_info: super::UiInfo,
     /// Additional metadata documents, in publication order. Empty omits them.
     pub additional_metadata_locations: Vec<super::AdditionalMetadataLocation>,
     /// Error information URI on the SSO role descriptor. `None` omits it.
@@ -178,6 +182,8 @@ pub struct IdpMetadataInput {
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// By default, literal scopes (`regexp: false`) must be lowercase.
     pub scopes: Vec<super::MetadataScope>,
+    /// Discovery suggestions for this IdP.
+    pub disco_hints: super::DiscoHints,
     /// Attributes the IdP can include in SSO assertions, in publication order.
     /// Each declaration may have zero or more text values.
     pub advertised_attributes: Vec<Attribute>,
@@ -540,6 +546,7 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// [`SamlError::Base64`] for malformed base64 in a certificate.
 /// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
 /// an additional metadata location is not an absolute URI reference.
+/// Returns [`SamlError::Invalid`] for invalid UI information.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
     let mut w = MetadataWriter::new();
     write_sp_descriptor(&mut w, cfg, cfg.lifetime.or(Some(DEFAULT_LIFETIME)))?;
@@ -584,9 +591,11 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     if cfg.discovery_response.is_some()
         || cfg.request_initiator.is_some()
         || !cfg.role_algorithm_preferences.is_empty()
+        || !cfg.ui_info.is_empty()
     {
         w.start("Extensions", &[]);
         cfg.role_algorithm_preferences.write(w)?;
+        cfg.ui_info.write(w)?;
         if let Some(location) = &cfg.discovery_response {
             const DS: &str = "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
             w.empty(
@@ -672,6 +681,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// Returns [`SamlError::Base64`] for malformed base64 in a certificate.
 /// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
 /// an additional metadata location is not an absolute URI reference.
+/// Returns [`SamlError::Invalid`] for invalid UI information or discovery hints.
 pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError> {
     let mut w = MetadataWriter::new();
     write_idp_descriptor(&mut w, cfg, cfg.lifetime.or(Some(DEFAULT_LIFETIME)))?;
@@ -718,13 +728,19 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
         role_attributes.push(("xmlns:saml", namespace::ASSERTION));
     }
     w.start("IDPSSODescriptor", &role_attributes);
-    if !cfg.scopes.is_empty() || !cfg.role_algorithm_preferences.is_empty() {
+    if !cfg.scopes.is_empty()
+        || !cfg.disco_hints.is_empty()
+        || !cfg.role_algorithm_preferences.is_empty()
+        || !cfg.ui_info.is_empty()
+    {
         let shibmd = [("xmlns:shibmd", super::scope::NAMESPACE)];
         w.start(
             "Extensions",
             if cfg.scopes.is_empty() { &[] } else { &shibmd },
         );
         cfg.role_algorithm_preferences.write(w)?;
+        cfg.ui_info.write(w)?;
+        cfg.disco_hints.write(w)?;
         super::scope::write_scopes(w, &cfg.scopes, cfg.allow_uppercase_scopes)?;
         w.end("Extensions");
     }

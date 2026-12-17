@@ -63,6 +63,7 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
         additional_metadata_locations: metadata.additional_metadata_locations().to_vec(),
         error_url: metadata.error_url().map(str::to_string),
         entity_algorithm_preferences: metadata.entity_algorithm_preferences().clone(),
+        ui_info: metadata.ui_info().clone(),
         role_algorithm_preferences: metadata.role_algorithm_preferences().clone(),
         entity_attributes: metadata.entity_attributes().to_vec(),
     }
@@ -102,8 +103,10 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
         additional_metadata_locations: metadata.additional_metadata_locations().to_vec(),
         error_url: metadata.error_url().map(str::to_string),
         entity_algorithm_preferences: metadata.entity_algorithm_preferences().clone(),
+        ui_info: metadata.ui_info().clone(),
         role_algorithm_preferences: metadata.role_algorithm_preferences().clone(),
         entity_attributes: metadata.entity_attributes().to_vec(),
+        disco_hints: metadata.disco_hints().clone(),
         scopes: metadata.scopes().to_vec(),
         advertised_attributes: metadata.advertised_attributes().to_vec(),
         allow_uppercase_scopes: metadata.allow_uppercase_scopes,

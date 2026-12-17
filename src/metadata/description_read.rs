@@ -11,6 +11,7 @@ use super::description::{
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct DescriptionElements {
+    pub(super) ui: Vec<SamlElement>,
     organizations: Vec<SamlElement>,
     contacts: Vec<SamlElement>,
     locations: Vec<SamlElement>,
@@ -56,7 +57,19 @@ impl DescriptionElements {
     pub(super) fn from_descriptor(element: &SamlElement) -> Self {
         let mut description = Self::default();
         for child in &element.children {
-            if child.is(namespace::METADATA, "Organization") {
+            if child.is(namespace::METADATA, "Extensions")
+                && !element.is(namespace::METADATA, "EntityDescriptor")
+            {
+                description.ui.extend(
+                    child
+                        .children
+                        .iter()
+                        .filter(|e| {
+                            e.is(super::ui::NS, "UIInfo") || e.is(super::ui::NS, "DiscoHints")
+                        })
+                        .cloned(),
+                );
+            } else if child.is(namespace::METADATA, "Organization") {
                 description.organizations.push(child.clone());
             } else if child.is(namespace::METADATA, "ContactPerson") {
                 description.contacts.push(child.clone());

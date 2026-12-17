@@ -18,6 +18,7 @@ mod registration_info;
 mod role;
 mod scope;
 mod sp;
+mod ui;
 mod validity;
 mod write;
 
@@ -42,6 +43,7 @@ pub(crate) use role::SsoDescriptorRole;
 pub use scope::MetadataScope;
 pub use sp::SpMetadata;
 pub(crate) use sp::{AcsMetadataEndpoint, DefaultMarking};
+pub use ui::{DiscoHints, Logo, UiInfo};
 pub(crate) use validity::{MetadataValidity, RootValidUntil};
 pub(crate) use write::sign_generated_metadata;
 
