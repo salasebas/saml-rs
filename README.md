@@ -113,7 +113,8 @@ and your peers' metadata.
   configured federation. For several peers, configure `MdqFederation` once
   and keep one `federation.resolver(entity)?` per peer.
   Your application sends the HTTP request and limits
-  how many peers it retains. See [MDQ](docs/conformance/metadata-and-replay.md#metadata-query-protocol).
+  how many peers it retains. See the [HTTPS example](examples/mdq-client/README.md) and
+  [MDQ trust rules](docs/conformance/metadata-and-replay.md#metadata-query-protocol).
 - On `main`, pass the original fetch time to `peer.deadlines(retrieved_at)?`.
   Schedule the next fetch at `refresh_at`. If the fetch fails, stop using
   the old copy at `effective_valid_until`. Either field can be `None`.

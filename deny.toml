@@ -17,6 +17,8 @@ exceptions = [
     { crate = "markdown-doctests", allow = ["MPL-2.0"] },
     { crate = "axum-sp", allow = ["MPL-2.0"] },
     { crate = "axum-idp", allow = ["MPL-2.0"] },
+    { crate = "mdq-client", allow = ["MPL-2.0"] },
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [bans]
