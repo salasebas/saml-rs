@@ -144,6 +144,25 @@ fn element<'a>(name: &'a str, attrs: &[(&'a str, &'a str)]) -> BytesStart<'a> {
     elem
 }
 
+pub(crate) fn write_name_id(
+    writer: &mut XmlWriter,
+    name: &str,
+    format: Option<&str>,
+    value: &str,
+    qualifiers: super::OutboundNameIdQualifiers<'_>,
+) {
+    let attrs: Vec<(&str, &str)> = [
+        ("NameQualifier", qualifiers.name_qualifier),
+        ("SPNameQualifier", qualifiers.sp_name_qualifier),
+        ("Format", format),
+        ("SPProvidedID", qualifiers.sp_provided_id),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| value.map(|value| (name, value)))
+    .collect();
+    writer.text_element(name, &attrs, value);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -234,7 +234,8 @@ impl ServiceProvider {
     /// `ProviderName` contains invalid XML characters or no non-whitespace
     /// character, the requested
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
-    /// the configured NameID format or [`StartSso::omit_name_id_policy`], or request creation fails
+    /// the configured NameID format, [`StartSso::omit_name_id_policy`] or
+    /// [`StartSso::require_subject`], the requested identifier is invalid, or request creation fails
     /// because required metadata, signing keys, or supported bindings are unavailable.
     /// Returns [`SamlError::SignedContentOnRedirect`] for
     /// [`StartSso::redirect`] when a [`StartSso::extension`] element holds an
@@ -317,6 +318,7 @@ impl ServiceProvider {
             &AuthnRequestPreferences {
                 is_passive: options.passive.map(super::IsPassive::as_bool),
                 provider_name: options.provider_name.as_deref(),
+                required_subject: options.required_subject.as_ref(),
                 omit_name_id_policy: options.omit_name_id_policy,
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
                 attribute_consuming_service_index: options.attribute_consuming_service_index,
@@ -330,6 +332,7 @@ impl ServiceProvider {
             options.relay_state,
             idp.entity_id().clone(),
             acs,
+            options.required_subject,
             if let AuthnContextSelection::RequiredExact(context) = options.authn_context {
                 Some(context.into_references())
             } else {
@@ -340,6 +343,9 @@ impl ServiceProvider {
     }
 
     /// Finish SP-initiated SSO using stored pending AuthnRequest state.
+    ///
+    /// With [`StartSso::require_subject`], a missing or different identifier
+    /// in the selected assertion returns [`SamlError::ProtocolProfile`].
     ///
     /// This accepts the response without applying an outstanding logout. Use
     /// [`Self::finish_sso_with_outstanding_logout`] to reject a later assertion
@@ -485,12 +491,7 @@ impl ServiceProvider {
         mut validation: SamlValidationContext<'_>,
     ) -> Result<SsoSession, SamlError> {
         let session = self.parsed_sso_session(idp, pending, input, &validation)?;
-        self.finish_validated_session(
-            session,
-            &mut validation,
-            &[],
-            pending.required_authn_context(),
-        )
+        self.finish_validated_session(session, &mut validation, &[], Some(pending))
     }
 
     /// Finish SP-initiated SSO and apply all outstanding logouts.
@@ -512,12 +513,7 @@ impl ServiceProvider {
         outstanding_logouts: &[OutstandingLogout],
     ) -> Result<SsoSession, SamlError> {
         let session = self.parsed_sso_session(idp, pending, input, &validation)?;
-        self.finish_validated_session(
-            session,
-            &mut validation,
-            outstanding_logouts,
-            pending.required_authn_context(),
-        )
+        self.finish_validated_session(session, &mut validation, outstanding_logouts, Some(pending))
     }
 
     /// Accept an IdP-initiated SSO response explicitly.
@@ -714,7 +710,7 @@ impl ServiceProvider {
         parsed: ParsedSsoSession,
         validation: &mut SamlValidationContext<'_>,
         outstanding_logouts: &[OutstandingLogout],
-        required_authn_context: Option<&[AuthnContextReference]>,
+        pending: Option<&PendingAuthnRequest>,
     ) -> Result<SsoSession, SamlError> {
         let session = &parsed.session;
         let mut matches_outstanding_logout = false;
@@ -724,8 +720,18 @@ impl ServiceProvider {
                 break;
             }
         }
-        if !matches_outstanding_logout {
-            ensure_required_authn_context(required_authn_context, session)?;
+        if let Some(pending) = pending.filter(|_| !matches_outstanding_logout) {
+            ensure_required_authn_context(pending.required_authn_context(), session)?;
+            if let Some(expected) = pending.required_subject() {
+                if !session
+                    .name_id()
+                    .is_some_and(|actual| expected.strongly_matches(actual))
+                {
+                    return Err(SamlError::ProtocolProfile(
+                        "the selected assertion must carry the requested subject NameID".into(),
+                    ));
+                }
+            }
         }
         parsed.check_and_store_replay(validation, self.engine().setting.xml_limits)?;
         if matches_outstanding_logout {

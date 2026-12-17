@@ -17,6 +17,7 @@ const AUTHN_REQUEST_JSON: &str = r#"{
   "acs_url": "https://sp.example.com/acs",
   "acs_index": null,
   "acs_is_default": false,
+  "required_subject": null,
   "required_authn_context_class_refs": [],
   "required_authn_context_decl_refs": []
 }"#;
@@ -171,6 +172,7 @@ fn pending_snapshot_serde_authn_request_writes_absent_optional_fields() -> Resul
       "acs_url": "https://sp.example.com/acs",
       "acs_index": null,
       "acs_is_default": false,
+      "required_subject": null,
       "required_authn_context_class_refs": [],
       "required_authn_context_decl_refs": []
     }"#;

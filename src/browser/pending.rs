@@ -8,7 +8,7 @@ use crate::constants::Binding;
 use crate::error::SamlError;
 use crate::model::{
     AuthnContextReference, AuthnContextReferenceKind, AuthnRequest, EndpointUrl, LogoutRequest,
-    MessageId, RelayState, SamlInstant,
+    MessageId, NameId, RelayState, SamlInstant,
 };
 use crate::name_id_management::ManageNameIdRequest;
 
@@ -28,6 +28,7 @@ pub trait PendingMessage: sealed::Sealed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthnPendingDetails {
     acs: AcsEndpoint,
+    required_subject: Option<NameId>,
     required_authn_context: Option<Vec<AuthnContextReference>>,
 }
 
@@ -65,7 +66,7 @@ impl PendingMessage for ManageNameIdRequest {
 ///
 /// The finish operation checks the response against the pending state you
 /// pass it: the request ID, the peer entity ID, the RelayState, and for SSO
-/// the assertion consumer service and any required authentication context. It
+/// the assertion consumer service the required subject and any required authentication context. It
 /// trusts that state, so the stored snapshot must come back unchanged and stay
 /// tied to the browser session that started the request. Keep it in
 /// server-side session storage. If the browser carries it, for example in a
@@ -147,6 +148,7 @@ impl Pending<AuthnRequest> {
         relay_state: Option<RelayState>,
         idp_entity_id: EntityId,
         acs: AcsEndpoint,
+        required_subject: Option<NameId>,
         required_authn_context: Option<Vec<AuthnContextReference>>,
     ) -> Self {
         Self::with_details(
@@ -155,6 +157,7 @@ impl Pending<AuthnRequest> {
             idp_entity_id,
             AuthnPendingDetails {
                 acs,
+                required_subject,
                 required_authn_context,
             },
         )
@@ -181,6 +184,11 @@ impl Pending<AuthnRequest> {
     /// [`StartSso::require_exact_authn_context`](crate::StartSso::require_exact_authn_context).
     pub fn required_authn_context(&self) -> Option<&[AuthnContextReference]> {
         self.details.required_authn_context.as_deref()
+    }
+
+    /// Identifier the selected assertion must carry, if required at login.
+    pub fn required_subject(&self) -> Option<&NameId> {
+        self.details.required_subject.as_ref()
     }
 
     /// Fields to store until the response arrives.
@@ -211,6 +219,7 @@ impl Pending<AuthnRequest> {
             acs_url: acs.location().as_str().to_string(),
             acs_index: acs.index(),
             acs_is_default: acs.is_default(),
+            required_subject: self.details.required_subject.clone(),
             required_authn_context_class_refs,
             required_authn_context_decl_refs,
         }
@@ -260,6 +269,9 @@ impl Pending<AuthnRequest> {
         if snapshot.acs_is_default {
             acs = acs.with_default();
         }
+        if let Some(subject) = &snapshot.required_subject {
+            subject.validate_requested_subject()?;
+        }
         let required_authn_context = snapshot_required_authn_context(
             snapshot.required_authn_context_class_refs,
             snapshot.required_authn_context_decl_refs,
@@ -269,6 +281,7 @@ impl Pending<AuthnRequest> {
             snapshot.relay_state.map(RelayState::try_new).transpose()?,
             EntityId::try_new(snapshot.idp_entity_id)?,
             acs,
+            snapshot.required_subject,
             required_authn_context,
         ))
     }
@@ -453,13 +466,14 @@ impl Pending<ManageNameIdRequest> {
 ///   "acs_url": "https://sp.example.com/acs",
 ///   "acs_index": null,
 ///   "acs_is_default": false,
+///   "required_subject": null,
 ///   "required_authn_context_class_refs": [],
 ///   "required_authn_context_decl_refs": []
 /// }
 /// ```
 ///
 /// Reading JSON requires `request_id`, `idp_entity_id`, `acs_binding`, and
-/// `acs_url`. A missing `relay_state` or `acs_index` reads as `None`, a
+/// `acs_url`. A missing `relay_state`, `acs_index` or `required_subject` reads as `None`, a
 /// missing `acs_is_default` reads as `false`, and a missing
 /// `required_authn_context_class_refs` or `required_authn_context_decl_refs`
 /// reads as an empty list. Unknown fields are ignored. Because an older
@@ -490,6 +504,9 @@ pub struct PendingAuthnRequestSnapshot {
     /// Whether the requested assertion consumer service is the default one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub acs_is_default: bool,
+    /// NameID required on return. Older readers ignore this field.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub required_subject: Option<NameId>,
     /// Exact `<AuthnContextClassRef>` URIs required when finishing SSO, in
     /// request order. Empty when none are required.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -504,7 +521,7 @@ impl PendingAuthnRequestSnapshot {
     /// Build a snapshot from the request ID, the identity-provider entity ID,
     /// and the binding and location of the assertion consumer service.
     ///
-    /// `relay_state` and `acs_index` start as `None`, `acs_is_default` starts
+    /// `relay_state`, `required_subject` and `acs_index` start as `None`, `acs_is_default` starts
     /// as `false`, and `required_authn_context_class_refs` and
     /// `required_authn_context_decl_refs` start empty. Assign them to match
     /// the request. `new` does not check the values.
@@ -523,6 +540,7 @@ impl PendingAuthnRequestSnapshot {
             acs_url: acs_url.into(),
             acs_index: None,
             acs_is_default: false,
+            required_subject: None,
             required_authn_context_class_refs: Vec::new(),
             required_authn_context_decl_refs: Vec::new(),
         }

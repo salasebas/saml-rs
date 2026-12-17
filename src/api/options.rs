@@ -1,6 +1,8 @@
 use crate::browser::{ArtifactDelivery, LogoutBinding, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{EntityId, IdentifierEncryptionPolicy};
-use crate::model::{ExtensionElement, PeerEndpointTransport, RelayState, RequestedAuthnContext};
+use crate::model::{
+    ExtensionElement, NameId, PeerEndpointTransport, RelayState, RequestedAuthnContext,
+};
 
 pub use crate::model::{ForceAuthn, IsPassive};
 
@@ -25,6 +27,7 @@ pub struct StartSso {
     pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
+    pub(super) required_subject: Option<NameId>,
     pub(super) omit_name_id_policy: bool,
     pub(super) sp_name_qualifier: Option<EntityId>,
     pub(super) authn_context: AuthnContextSelection,
@@ -64,6 +67,7 @@ impl StartSso {
             attribute_consuming_service_index: None,
             passive: None,
             provider_name: None,
+            required_subject: None,
             omit_name_id_policy: false,
             sp_name_qualifier: None,
             authn_context: AuthnContextSelection::None,
@@ -124,6 +128,25 @@ impl StartSso {
     /// spaces, tabs, carriage returns, and line feeds.
     pub fn provider_name(mut self, provider_name: impl Into<String>) -> Self {
         self.provider_name = Some(provider_name.into());
+        self
+    }
+
+    /// Request a known account and require its exact identifier on return.
+    ///
+    /// Sends a plaintext `Subject` with this `NameID` and omits `NameIDPolicy`
+    /// so the IdP cannot substitute another format. Do not combine this with
+    /// [`Self::sp_name_qualifier`]. Put qualifiers on the identifier itself.
+    /// Use a stable identifier from a trusted source. Some IdPs reject a
+    /// requested subject. HTTP-Redirect exposes it in the URL.
+    /// Starting login rejects a transient identifier or the special
+    /// `encrypted` policy format with [`crate::SamlError::Invalid`].
+    ///
+    /// [`ServiceProvider::finish_sso`](crate::ServiceProvider::finish_sso)
+    /// requires [`NameId::strongly_matches`]. Upgrade all consumers of pending
+    /// requests before enabling this option. Older versions ignore it.
+    pub fn require_subject(mut self, subject: NameId) -> Self {
+        self.required_subject = Some(subject);
+        self.omit_name_id_policy = true;
         self
     }
 
