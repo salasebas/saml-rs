@@ -953,3 +953,24 @@ fn name_id_mapping_forwards_standalone_ciphertext_to_the_target_only() -> TestRe
     ));
     Ok(())
 }
+
+#[test]
+fn service_provider_refuses_to_encrypt_a_qualified_entity() -> TestResult {
+    let sp = sp()?;
+    let peer = idp_descriptor(&idp()?)?;
+    let entity = NameId::new("https://partner.example.org").with_format(NameIdFormat::Entity);
+    let start = |name_id: &NameId| {
+        sp.start_name_id_management_redirect(&peer, name_id, &NameIdChange::Terminate, encrypted())
+    };
+    let started = start(&entity)?;
+    assert!(matches!(
+        start(&NameId::new("relative").with_format(NameIdFormat::Entity)),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(redirect_message_xml(&started.outbound)?.contains("EncryptedID"));
+    assert!(matches!(
+        start(&entity.with_sp_provided_id("partner-7")),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

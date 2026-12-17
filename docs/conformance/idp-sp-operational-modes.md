@@ -38,8 +38,8 @@ Table 4 gives those of the SAML authorities and the requester.
 | --- | --- | --- | --- |
 | IdP | 2 | `IdentityProvider` | [1 of 14](#idp), and the [algorithms](#all-four-modes) on some builds |
 | IdP Lite | 2 | `IdentityProvider` | [1 of 8](#idp-lite), and the algorithms on some builds. 4 `MUST NOT` features to leave off |
-| SP | 2 | `ServiceProvider` | [4 of 11](#sp), §3.3 and §3.4, and the algorithms on some builds |
-| SP Lite | 2 | `ServiceProvider` | [2 of 7](#sp-lite), §3.3 and §3.4, and the algorithms on some builds. 2 `MUST NOT` features to leave off |
+| SP | 2 | `ServiceProvider` | [1 of 11](#sp), and the algorithms on some builds |
+| SP Lite | 2 | `ServiceProvider` | [1 of 7](#sp-lite), and the algorithms on some builds. 2 `MUST NOT` features to leave off |
 | IdP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
 | SP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of SP |
 | ECP | 2 | Not implemented | [1 of 1](#exchanges-not-implemented): Enhanced Client/Proxy SSO |
@@ -64,12 +64,12 @@ The omitted ECP column requires only Enhanced Client/Proxy SSO.
 | Enhanced Client/Proxy SSO, PAOS | `MUST` | `MUST` | `MUST` | `MUST` | Not supported | Not supported | [Exchanges not implemented](#exchanges-not-implemented) |
 | Name Identifier Management (IdP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
 | Name Identifier Management (IdP-Initiated), SOAP | `MUST` | `MUST NOT` | `OPTIONAL` | `MUST NOT` | Supported | Not supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
-| Name Identifier Management (SP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Partial | [Name identifier management](name-id-management.md#requests) |
+| Name Identifier Management (SP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Supported | [Name identifier management](name-id-management.md#requests) |
 | Name Identifier Management (SP-Initiated), SOAP | `MUST` | `MUST NOT` | `OPTIONAL` | `MUST NOT` | Supported | Not supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
 | Single Logout (IdP-initiated), HTTP redirect | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Single Logout](single-logout.md#messages-and-bindings) |
 | Single Logout (IdP-initiated), SOAP | `MUST` | `OPTIONAL` | `MUST` | `OPTIONAL` | Supported | Supported | [Single Logout](single-logout.md#messages-and-bindings) |
-| Single Logout (SP-initiated), HTTP redirect | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Partial | [Single Logout](single-logout.md#logout-requests) |
-| Single Logout (SP-initiated), SOAP | `MUST` | `OPTIONAL` | `MUST` | `OPTIONAL` | Supported | Partial | [Single Logout](single-logout.md#logout-requests) |
+| Single Logout (SP-initiated), HTTP redirect | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Single Logout](single-logout.md#logout-requests) |
+| Single Logout (SP-initiated), SOAP | `MUST` | `OPTIONAL` | `MUST` | `OPTIONAL` | Supported | Supported | [Single Logout](single-logout.md#logout-requests) |
 | Identity Provider Discovery (cookie) | `MUST` | `MUST` | `OPTIONAL` | `OPTIONAL` | Supported | Not supported | [Identity Provider Discovery](identity-provider-discovery.md#common-domain-cookie) |
 | Metadata Structures | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Partial | Partial | [Metadata documents](metadata-and-replay.md#metadata-documents), [not supported](metadata-and-replay.md#not-supported) |
 | Metadata Interoperation | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Not supported | Not supported | [Metadata documents](metadata-and-replay.md#metadata-documents) |
@@ -113,27 +113,10 @@ The lists cover missing `MUST` features and implemented `MUST NOT` features.
 ### SP
 
 - Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
-- Name Identifier Management (SP-Initiated), HTTP Redirect: Partial. The
-  service provider writes an `entity` `NameID` that breaks Core §8.3.6 into
-  its `ManageNameIDRequest` unchanged, as
-  [service provider requests](name-id-management.md#service-provider-requests)
-  records.
-- Single Logout (SP-initiated), HTTP redirect, and Single Logout
-  (SP-initiated), SOAP: Partial. The service provider writes such a `NameID`
-  into its `LogoutRequest` unchanged, as
-  [service provider `NameID`](single-logout.md#service-provider-nameid)
-  records.
-- Every name identifier format, §3.3: Partial, for that `entity` `NameID`, as
-  [identifiers](identifiers.md#service-provider-requests) records.
-- `EncryptedID` in a `LogoutRequest` and in a `ManageNameIDRequest`, §3.4:
-  Partial, because it carries that `NameID`.
 
 ### SP Lite
 
 - Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
-- Single Logout (SP-initiated), HTTP redirect: Partial, as for SP.
-- Every name identifier format, §3.3, and `EncryptedID` in a
-  `LogoutRequest`, §3.4: Partial, as for SP.
 - Name Identifier Management (IdP-Initiated), HTTP Redirect, and Name
   Identifier Management (SP-Initiated), HTTP Redirect, are `MUST NOT`, and the
   service provider supports both. Configure no `ManageNameIDService` with
@@ -174,12 +157,12 @@ algorithms beyond the §4 set.
 | Requirement | Level | Section | Identity provider | Service provider | Record |
 | --- | --- | --- | --- | --- | --- |
 | Create and process every attribute name format of Core §8.2 | `MUST` | Conformance §3.3 | Supported | Supported | [Attributes](identifiers.md#attributes) |
-| Create and process every name identifier format of Core §8.3 | `MUST` | Conformance §3.3 | Supported | Partial | [Name identifiers](identifiers.md#name-identifiers) |
+| Create and process every name identifier format of Core §8.3 | `MUST` | Conformance §3.3 | Supported | Supported | [Name identifiers](identifiers.md#name-identifiers) |
 | The processing rules of persistent and transient identifiers, Core §8.3.7 and §8.3.8 | `MUST` | Conformance §3.3 | Supported | Supported | [Name identifier formats](identifiers.md#name-identifier-formats), [duties](identifiers.md#application-duties) |
 | `EncryptedAssertion` in a `Response`, and `EncryptedID` and `EncryptedAttribute` in its assertions | `MUST` | Conformance §3.4 | Supported | Supported | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-assertions-and-statements) |
 | `EncryptedID` in the requested `Subject` of an `AuthnRequest` | `MUST` | Conformance §3.4 | Supported | — | [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest), [CBC integrity restriction for unauthenticated requests](web-browser-sso-acceptance.md#identity-provider-requested-subject-1) |
-| `EncryptedID` in a `LogoutRequest` | `MUST` | Conformance §3.4 | Supported | Partial | [Logout requests](single-logout.md#logout-requests) |
-| `EncryptedID` and `NewEncryptedID` in a `ManageNameIDRequest` | `MUST` | Conformance §3.4 | Supported | Partial | [Requests](name-id-management.md#requests) |
+| `EncryptedID` in a `LogoutRequest` | `MUST` | Conformance §3.4 | Supported | Supported | [Logout requests](single-logout.md#logout-requests) |
+| `EncryptedID` and `NewEncryptedID` in a `ManageNameIDRequest` | `MUST` | Conformance §3.4 | Supported | Supported | [Requests](name-id-management.md#requests) |
 | SHA-1 digest, HMAC-SHA1, and RSAwithSHA1 | `MUST` | Conformance §4.1 | Partial | Partial | [Signature algorithms by build](xml-security-algorithms.md#signature-algorithms-by-build) |
 | Canonical XML 1.0 without comments, and the enveloped-signature transform | `MUST` | Conformance §4.1 | Supported | Supported | [XML Signature](xml-security-algorithms.md#xml-signature) |
 | DSAwithSHA1 | `RECOMMENDED` | Conformance §4.1 | Partial | Partial | [Signature algorithms by build](xml-security-algorithms.md#signature-algorithms-by-build) |

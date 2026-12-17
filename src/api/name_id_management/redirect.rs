@@ -44,8 +44,9 @@ impl ServiceProvider {
     /// first: a `LogoutRequest` must not follow the termination.
     /// See [`NameIdChange`](crate::NameIdChange) for duties after the exchange.
     ///
-    /// `name_id` is sent as the identity provider issued it, without the length
-    /// and `entity` checks the identity provider applies.
+    /// An `entity` identifier must be an absolute URI reference of at most
+    /// 1024 characters with collapsed whitespace. It must omit `NameQualifier`,
+    /// `SPNameQualifier`, and `SPProvidedID`. The SP can only terminate it.
     ///
     /// The request goes to the identity provider's first HTTP-Redirect
     /// `ManageNameIDService` with an `https` `Location`, or to the first one
@@ -59,14 +60,16 @@ impl ServiceProvider {
     ///
     /// Returns [`SamlError::MissingMetadata`] when this service provider or
     /// the identity provider publishes no HTTP-Redirect `ManageNameIDService`.
-    /// Returns [`SamlError::ProtocolProfile`] for a transient identifier.
+    /// Returns [`SamlError::ProtocolProfile`] for a transient identifier or
+    /// for [`NameIdChange::NewId`] with an `entity` identifier.
     /// When no identity-provider endpoint is `https` and
     /// [`StartNameIdManagement::require_https`] is selected, the first
     /// endpoint decides the error: [`SamlError::ProtocolProfile`] for a
     /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
     /// a URL.
     /// Returns [`SamlError::Invalid`] when the NameID format is not an
-    /// absolute URI reference, when the `name_id` value, `NameQualifier`,
+    /// absolute URI reference, when an `entity` identifier breaks the rules above,
+    /// when the `name_id` value, `NameQualifier`,
     /// `SPNameQualifier`, or `SPProvidedID`, or a [`NameIdChange::NewId`]
     /// value, is empty or made only of XML whitespace, or when no endpoint is
     /// `https` and the first is not an `http` or `https` URL. With

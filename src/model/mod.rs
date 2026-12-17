@@ -32,8 +32,8 @@ pub(crate) use authn::{later_request_version, repeats_name_id_policy, ReadAuthnR
 pub(crate) use authn_statement::earliest_authn_session_expiration;
 pub(crate) use extract::authn_statement_not_on_or_after_values;
 pub(crate) use subject::{
-    is_name_id_format, validate_issued_name_id, validate_name_id_format, validate_name_id_strings,
-    ENCRYPTED_FORMAT,
+    is_name_id_format, validate_established_name_id, validate_issued_name_id,
+    validate_name_id_format, ENCRYPTED_FORMAT,
 };
 pub(crate) use subject_identifier::{check_issued_subject_identifiers, is_subject_identifier};
 

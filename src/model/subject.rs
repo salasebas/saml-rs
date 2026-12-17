@@ -45,12 +45,12 @@ pub(crate) fn validate_issued_name_id(
     value: &str,
     qualifiers: OutboundNameIdQualifiers<'_>,
 ) -> Result<(), SamlError> {
-    validate_name_id_strings(value, qualifiers)?;
-    validate_issued_name_id_length(format_uri, value)?;
-    validate_issued_entity_name_id(format_uri, value, qualifiers)
+    validate_established_name_id(format_uri, value, qualifiers)?;
+    validate_issued_name_id_length(format_uri, value)
 }
 
-pub(crate) fn validate_name_id_strings(
+pub(crate) fn validate_established_name_id(
+    format_uri: Option<&str>,
     value: &str,
     qualifiers: OutboundNameIdQualifiers<'_>,
 ) -> Result<(), SamlError> {
@@ -67,19 +67,11 @@ pub(crate) fn validate_name_id_strings(
     ]
     .into_iter()
     .find(|(_, text)| text.is_some_and(|text| text.chars().all(dom::is_xml_whitespace_char)));
-    match blank {
-        Some((name, _)) => Err(SamlError::Invalid(format!(
+    if let Some((name, _)) = blank {
+        return Err(SamlError::Invalid(format!(
             "a {name} must contain a character other than XML whitespace"
-        ))),
-        None => Ok(()),
+        )));
     }
-}
-
-fn validate_issued_entity_name_id(
-    format_uri: Option<&str>,
-    value: &str,
-    qualifiers: OutboundNameIdQualifiers<'_>,
-) -> Result<(), SamlError> {
     if !is_name_id_format(format_uri, name_id_format::ENTITY) {
         return Ok(());
     }
@@ -89,11 +81,6 @@ fn validate_issued_entity_name_id(
                 .into(),
         ));
     }
-    let OutboundNameIdQualifiers {
-        name_qualifier,
-        sp_name_qualifier,
-        sp_provided_id,
-    } = qualifiers;
     if name_qualifier.is_some() || sp_name_qualifier.is_some() || sp_provided_id.is_some() {
         return Err(SamlError::Invalid(
             "an entity NameID must omit NameQualifier, SPNameQualifier, and SPProvidedID".into(),
@@ -121,8 +108,9 @@ fn validate_issued_entity_name_id(
 /// characters with collapsed whitespace, and an `entity` `NameId` with any
 /// qualifier. A service provider applies the persistent length and `entity`
 /// checks to a requested subject and rejects transient identifiers there.
-/// It skips the length and `entity` checks in a `LogoutRequest` or
-/// `ManageNameIDRequest`. A message that writes the `NameId`
+/// In a `LogoutRequest` or `ManageNameIDRequest`, it applies the same
+/// `entity` checks but preserves persistent and transient values longer
+/// than 256 characters where permitted. A message that writes the `NameId`
 /// rejects a format that is not an absolute URI reference.
 ///
 /// # Examples

@@ -90,6 +90,11 @@ A `LogoutSubject` has no issuer. For reusable assertions, store `session.issuer(
 Select the IdP by that stored issuer before you call `logout_subject` or
 `async_logout`. Both require at least one session index.
 
+For `entity`, the SP requires an absolute URI of at most 1024 characters
+with collapsed whitespace and no qualifiers. If the IdP issued an invalid
+identifier, keep it intact for incoming logout requests. End the local
+session and arrange logout at the IdP separately.
+
 ```rust
 # use saml_rs::{IdentityProviderPeer, LogoutSubject, RelayState, SamlError};
 # fn start(provider: IdentityProviderPeer<'_>, subject: LogoutSubject, state: RelayState) -> Result<(), SamlError> {

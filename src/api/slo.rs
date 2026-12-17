@@ -33,8 +33,8 @@ impl ServiceProvider {
     /// that several identity providers established, call it once for each
     /// provider with the subject from that provider's session.
     ///
-    /// The subject `NameId` is sent as the identity provider issued it, without
-    /// the length and `entity` checks the identity provider applies. A value or
+    /// An `entity` identifier must be an absolute URI reference of at most
+    /// 1024 characters with collapsed whitespace and no qualifiers. A value or
     /// qualifier made only of XML whitespace is refused.
     /// [`SsoSession::logout_subject`](crate::SsoSession::logout_subject) gives
     /// no subject for such a value, and keeps such a qualifier for matching
@@ -53,7 +53,9 @@ impl ServiceProvider {
     /// Returns [`SamlError::Invalid`] when [`StartSlo::reason`] holds a
     /// timeout reason reserved for the session authority, or when the
     /// subject `NameId` value, `NameQualifier`, `SPNameQualifier`, or
-    /// `SPProvidedID` is empty or made only of XML whitespace.
+    /// `SPProvidedID` is empty or made only of XML whitespace. The same error
+    /// applies if an `entity` identifier violates the URI or length rule above
+    /// or has any of these three attributes.
     /// The participant must supply a `SessionIndex`. When no browser endpoint
     /// for the binding is `https` and [`StartSlo::require_https`] is
     /// selected, the first endpoint decides the error:

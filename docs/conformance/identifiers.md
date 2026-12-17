@@ -82,15 +82,15 @@ Both roles read and write name identifiers in `LogoutRequest` and
 
 | Feature | Section | Identity provider writes | Identity provider reads | Service provider writes | Service provider reads |
 | --- | --- | --- | --- | --- | --- |
-| `NameID` | Core §2.2.3 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
-| `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` | Core §2.2.2 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| `NameID` | Core §2.2.3 | Supported | Supported | Supported | Supported |
+| `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` | Core §2.2.2 | Supported | Supported | Supported | Supported |
 | An omitted `Format`, which means `unspecified` | Core §2.2.2, E60 | Supported | Supported | Supported | Supported |
 | The `unspecified`, `emailAddress`, `X509SubjectName`, `WindowsDomainQualifiedName`, and `kerberos` formats | Conformance §3.3, Core §8.3.1 to §8.3.5 | Supported | Supported | Supported | Supported |
-| The `entity` format | Conformance §3.3, Core §8.3.6 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| The `entity` format | Conformance §3.3, Core §8.3.6 | Supported | Supported | Supported | Supported |
 | The `persistent` format | Conformance §3.3, Core §8.3.7 | Supported | Supported | Supported | Supported |
 | The `transient` format | Conformance §3.3, Core §8.3.8 | Supported | Supported | Supported | Supported |
 | Another `Format` URI | Core §2.2.2 | Supported | Supported | Supported | Supported |
-| `EncryptedID` that carries a `NameID` | Core §2.2.4 | Supported | Supported | [Partial](#service-provider-requests) | Supported |
+| `EncryptedID` that carries a `NameID` | Core §2.2.4 | Supported | Supported | Supported | Supported |
 | The identifier in a `BaseID` | Core §2.2.1 | Not supported | Not supported | Not supported | Not supported |
 | The identifier in an `EncryptedID` that carries a `BaseID` or an `Assertion` | Core §2.2.4 | Not supported | Not supported | Not supported | Not supported |
 
@@ -121,21 +121,6 @@ Both roles read and write name identifiers in `LogoutRequest` and
   discards namespace bindings for the content of an
   `xs:QName`. Two values of `p:member` read alike even if `p` refers to
   different namespaces.
-
-### Service provider requests
-
-- **Supported:** an `AuthnRequest` can request a plaintext `NameID` with
-  qualifiers through [`StartSso::require_subject`](web-browser-sso-generation.md#name-identifier-policy).
-  It cannot request a transient identifier or send an `EncryptedID`.
-  A service provider `LogoutRequest` or `ManageNameIDRequest`
-  writes the `NameID` of the `NameId` it is given, in the clear or in an
-  `EncryptedID`. It refuses a `Format` that is not an absolute URI reference,
-  and a value, qualifier, or `NewID` that holds only XML whitespace.
-- **Not supported:** a `LogoutRequest` or `ManageNameIDRequest` writes an
-  `entity` `NameID` that breaks Core §8.3.6
-  unchanged, in the clear or in an `EncryptedID`. The
-  [service provider policy](#service-provider-request-policy) gives the
-  reason.
 
 ## Rules
 
@@ -275,6 +260,7 @@ Code: `src/model/subject.rs`, `src/logout/creation.rs`, `src/name_id_management/
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace, also in a `NameId` taken from an accepted assertion | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
+| Before signing or encryption, reject an `entity` `NameID` that has `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` or whose value is not an absolute URI reference of at most 1024 characters | Mandatory | Core §8.3.6, §1.3.2 | Always |
 
 [`SsoSession::logout_subject`](single-logout.md#logout-subject) returns
 `None` for an empty `NameID` or one containing only XML whitespace.
@@ -394,12 +380,13 @@ Code: `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Write a persistent `NameID` value over 256 characters, a transient one in a `LogoutRequest`, and an `entity` `NameID` that breaks Core §8.3.6, unchanged | A `LogoutRequest` must repeat the identifier the identity provider issued, identical under Core §3.3.4, and a `ManageNameIDRequest` must name it as both providers know it, so a session accepted with such an identifier can still be logged out or managed. | Conformance §3.3, Core §3.3.4, §3.6.1, §8.3.6, Profiles §4.4.4.1 | Always |
+| Reject an `entity` value that `anyURI` whitespace collapse would change | Changing the value would break strong matching against the issued identifier. The SP applies the same whitespace rule as the IdP. | Core §3.3.4, §8.3.6 | Always |
+| Write a persistent value over 256 characters unchanged, and do the same for a transient value in a `LogoutRequest` | A `LogoutRequest` must repeat the identifier the identity provider issued, identical under Core §3.3.4, and a `ManageNameIDRequest` must name it as both providers know it, so a session accepted with such an identifier can still be logged out or managed. | Conformance §3.3, Core §3.3.4, §3.6.1, §8.3.7, §8.3.8, Profiles §4.4.4.1 | Always |
 
 In a `LogoutRequest`, [Shibboleth SP 3.6.1](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAML2LogoutInitiator.cpp#L528-L562),
 the [SimpleSAMLphp 2.5.5 service provider](https://github.com/simplesamlphp/simplesamlphp/blob/v2.5.5/modules/saml/src/Auth/Source/SP.php#L1076-L1102),
 and [PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1093-L1160)
-also send the session's `NameID` without these format checks, and PySAML2 writes the
+also send the session's `NameID` without these value checks, and PySAML2 writes the
 [`ManageNameIDRequest` `NameID`](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1278-L1330)
 it is given the same way.
 [simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/XML/saml/NameID.php#L60-L67)
@@ -473,7 +460,6 @@ The crate has no identifier store or log.
 | Identity provider: for a persistent or pairwise transient `NameId`, omit `NameQualifier` only when context identifies its creator, and `SPNameQualifier` only in a message solely for the service provider it would name | Optional | Core §8.3.7, §8.3.8 |
 | Identity provider: set the `SPProvidedID` of a persistent `NameId` to the alternative identifier that the service provider or affiliation most recently set, with `NameId::with_sp_provided_id`, and set none if no such identifier exists | Mandatory | Core §8.3.7, §3.6.3, E55 |
 | Identity provider: bind a `subject-id` or `pairwise-id` value to one subject and never reassign it. For a pairwise value, keep it stable within each relying party, vary it across relying parties, and prevent mapping to a non-pairwise identifier | Mandatory | Subject Identifier §3.3.2, §3.4.2 |
-| Service provider: omit `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` on an `entity`-format `NameId` that it builds for a `LogoutRequest` or a `ManageNameIDRequest`, which write every qualifier they are given | Mandatory | Core §8.3.6 |
 | Service provider: treat a transient value as opaque and temporary | Recommended | Core §8.3.8 |
 | Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
 | Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::check_attribute_scopes` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |

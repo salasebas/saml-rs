@@ -10,3 +10,8 @@ binaries, tell recipients how to obtain the covered source, including your
 changes to covered files. Preserve the [prior MIT notice](../../../LICENSE-MIT).
 Separate files containing no MPL code can keep their own license. See
 [Mozilla's distribution FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).
+
+## Service provider requests
+
+[Send an entity NameID without qualifiers](entity-name-id.md) for logout and
+name identifier management.

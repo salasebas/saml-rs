@@ -357,11 +357,10 @@ impl SsoSession {
     ///
     /// The subject keeps every qualifier as received, so that
     /// [`Received::matches_sp_session`](crate::Received::matches_sp_session)
-    /// matches the identity provider's request for the session. A
-    /// `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` made only of XML
-    /// whitespace is kept too, and
+    /// matches the identity provider's request for the session.
     /// [`ServiceProvider::start_slo`](crate::ServiceProvider::start_slo)
-    /// refuses to send it: end such a session locally.
+    /// refuses an invalid `entity` identifier or a qualifier made only of
+    /// XML whitespace. End such a session locally.
     ///
     /// # Examples
     ///

@@ -64,6 +64,7 @@ impl<'a, Peer> ManageNameId<'a, Peer> {
 
 impl<'a> IdentityProviderPeer<'a> {
     /// Ask the IdP to include the new `SPProvidedID` with this `NameID`.
+    /// Sending this request fails for `entity` identifiers, which forbid that attribute.
     pub fn change_sp_provided_id(
         self,
         current: &'a NameId,
