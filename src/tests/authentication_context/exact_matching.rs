@@ -82,6 +82,22 @@ fn require_exact_authn_context_validates_start_sso_options(
         ));
     }
 
+    let provider = sp.identity_provider(&idp_descriptor);
+    for login in [
+        provider
+            .login()
+            .requested_authn_context(password.clone())
+            .require_exact_authn_context(exact.clone()),
+        provider
+            .login()
+            .require_exact_authn_context(exact.clone())
+            .requested_authn_context(password.clone()),
+    ] {
+        assert!(
+            matches!(login.post(), Err(SamlError::Invalid(reason)) if reason.contains("require_exact_authn_context"))
+        );
+    }
+
     let required = StartSso::post().require_exact_authn_context(exact.clone());
     let requested = StartSso::post().requested_authn_context(password.clone());
     for options in [

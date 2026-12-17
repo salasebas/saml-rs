@@ -385,7 +385,8 @@ impl<'a> From<&'a NameId> for OutboundNameIdQualifiers<'a> {
 ///
 /// [`crate::AuthnRequest::name_id_policy`] returns it. A service provider uses
 /// [`crate::SpConfig`] for format and creation, and
-/// [`crate::StartSso::sp_name_qualifier`] for the outbound qualifier.
+/// [`crate::Login::sp_name_qualifier`] or [`crate::StartSso::sp_name_qualifier`]
+/// for the outbound qualifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NameIdPolicy {
     format: Option<NameIdFormat>,

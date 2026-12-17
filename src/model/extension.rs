@@ -43,7 +43,7 @@ const SAML_DEFINED_NAMESPACES: &[&str] = &[
 
 /// A standalone XML element for an outbound AuthnRequest's `<Extensions>`.
 ///
-/// Add it to a request with [`StartSso::extension`](crate::StartSso::extension).
+/// Add it to a request with [`crate::Login::extension`] or [`crate::StartSso::extension`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionElement(String);
 
