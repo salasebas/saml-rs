@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?><p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol" Destination="https://sp.example.com/acs/post" ID="_response_editor" IssueInstant="2026-12-17T00:05:25.000Z" Version="2.0" xmlns="urn:oasis:names:tc:SAML:2.0:assertion"><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://idp.example.com/metadata</Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+<ds:SignedInfo>
+<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+<ds:Reference URI="#_response_editor">
+<ds:Transforms>
+<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+</ds:Transforms>
+<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+<ds:DigestValue>4d6DGQQ7Fvgar1mXdv6ZcSZ1CgBomGP4rM/Fmd2mE4Y=</ds:DigestValue>
+</ds:Reference>
+</ds:SignedInfo>
+<ds:SignatureValue>
+n3KXwigs2rok62GtjXVvQd3Uqwvx2ebWSdRvLiJkV5kjEwrWPHlVHVXmRrgNuSXFU7IVonnKzgIG&#13;
+sQ8aHBwEchzhv2hUYNTDZFJlLGESuG6hsEx1GFwXPNQ6FkLj7fq8klf5j3ajRN+DYP+HRktJTEpE&#13;
+5t46+VjQWNwouudbMi99QS73HmK+/gn6+HYjMq8bvllfzvi9M2Zhg2oCf3jSoepU0rivUWoYs3n8&#13;
+66ZewBuXfzPN1SzzqWJlSk1o7Ysnq60hWmu2FwwOuRmiht1Pi4t6PCfT6lzi00Z+3fuzW+YjnoZh&#13;
+muGoDH4Ck6Xg6RG/gVhhfayL3Pmi+hR26/ubCtk=
+</ds:SignatureValue>
+</ds:Signature><p:Status xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol"><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status><Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="_editor" IssueInstant="2026-12-17T00:05:25Z" Version="2.0">
+  <Issuer>https://idp.example.com/metadata</Issuer>
+  <Subject>
+    <NameID>alice@example.com</NameID>
+    <SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
+      <SubjectConfirmationData NotOnOrAfter="2026-12-17T00:10:25Z" Recipient="https://sp.example.com/acs/post"/>
+    </SubjectConfirmation>
+  </Subject>
+  <Conditions NotOnOrAfter="2026-12-17T00:10:25Z">
+    <AudienceRestriction><Audience>https://sp.example.com/metadata</Audience></AudienceRestriction>
+  </Conditions>
+  <AuthnStatement AuthnInstant="2026-12-17T00:05:25Z" SessionIndex="session-editor">
+    <AuthnContext>
+      <AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</AuthnContextClassRef>
+    </AuthnContext>
+  </AuthnStatement>
+  <AttributeStatement>
+    <Attribute Name="role"><AttributeValue>editor</AttributeValue></Attribute>
+  </AttributeStatement>
+</Assertion><Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="_reader" IssueInstant="2026-12-17T00:05:25Z" Version="2.0">
+  <Issuer>https://idp.example.com/metadata</Issuer>
+  <Subject>
+    <NameID>alice@example.com</NameID>
+    <SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
+      <SubjectConfirmationData NotOnOrAfter="2026-12-17T00:10:25Z" Recipient="https://sp.example.com/acs/post"/>
+    </SubjectConfirmation>
+  </Subject>
+  <Conditions NotOnOrAfter="2026-12-17T00:10:25Z">
+    <AudienceRestriction><Audience>https://sp.example.com/metadata</Audience></AudienceRestriction>
+  </Conditions>
+  <AuthnStatement AuthnInstant="2026-12-17T00:05:25Z" SessionIndex="session-reader">
+    <AuthnContext>
+      <AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</AuthnContextClassRef>
+    </AuthnContext>
+  </AuthnStatement>
+  <AttributeStatement>
+    <Attribute Name="role"><AttributeValue>reader</AttributeValue></Attribute>
+  </AttributeStatement>
+</Assertion></p:Response>
