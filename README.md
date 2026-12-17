@@ -38,7 +38,14 @@ in one process. Use the latest stable Rust or follow the
 cargo run -p saml-rs --example sso
 ```
 
-The SP prints `alice@example.com` after it verifies the response.
+The SP verifies the response and prints the NameID, required mail address,
+and optional roles. Try a denied login and [Single Logout](examples/slo.rs)
+with a stored subject.
+
+```sh
+cargo run -p saml-rs --example sso -- --deny
+cargo run -p saml-rs --example slo
+```
 
 To use the unreleased API in your project, [install from `main`](https://samlrs.pages.dev/next/start/install/).
 The SP handlers below redirect the browser to the IdP and accept a POST
@@ -47,30 +54,43 @@ response. In both handlers, select the same trusted IdP with
 
 ```rust
 use saml_rs::{
-    AuthnRequest, FormField, IdentityProviderPeer, PendingAuthnRequest,
-    ReplayCache, SamlError, SsoSession, Started,
+    AuthnRequest, EndpointUrl, IdentityProviderPeer, Inbound, PendingAuthnRequest,
+    RelayState, ReplayCache, SamlError, SsoResponse, SsoSession, Started,
 };
 
-fn login(idp: IdentityProviderPeer<'_>) -> Result<Started<AuthnRequest>, SamlError> {
-    idp.login().redirect()
+fn login(
+    idp: IdentityProviderPeer<'_>,
+    state: RelayState,
+) -> Result<Started<AuthnRequest>, SamlError> {
+    idp.login().relay_state(state).redirect()
 }
 
 fn finish(
     idp: IdentityProviderPeer<'_>,
     pending: PendingAuthnRequest,
-    form: Vec<FormField>,
+    acs: EndpointUrl,
+    input: Inbound<SsoResponse>,
     cache: &mut dyn ReplayCache,
 ) -> Result<SsoSession, SamlError> {
-    idp.finish_login(&pending).post(form, cache)
+    idp.finish_login(&pending).recipient_endpoint(acs).inbound(input, cache)
 }
 ```
 
-1. Call `login` and save `started.pending` in the server-side session for this browser.
+1. Generate a random `RelayState` for each login. Save `started.pending` under
+   that key in the browser's server-side session.
 2. Redirect the browser to `started.outbound.redirect_url()?` with `started.outbound.headers()`.
-3. At the assertion consumer service, take the pending request from that session.
-   If the request is missing or expired, stop the login.
-4. Pass every POST field, including duplicates, to `finish`. On success,
-   read the verified identity from `session.name_id()` or `session.attributes()`.
+3. At the POST assertion consumer service (ACS), build `Inbound::post_pairs(pairs)`
+   with every field, including duplicates. Use `input.unverified_relay_state()?`
+   only to take the live request for this browser. Stop if the lookup fails.
+4. Pass the same input and the route's configured public URL to `finish`.
+   On success, [map the verified attributes](https://samlrs.pages.dev/next/guides/service-provider-sso/#map-attribute-names-to-your-fields)
+   for immediate use. If `session.is_one_time_use()` is true, do not retain
+   the assertion or its contents. Otherwise, save `session.issuer()` with
+   `session.logout_subject()` for logout.
+
+For the example IdP's Basic attributes, read `mail` with `require_text` and
+all optional roles with `text_values`. If you use first-match lookups, see
+[how to choose an attribute match](docs/migrations/0.9.x-to-0.10.0/attribute-lookups.md).
 
 | To build on `main` | Start here |
 | --- | --- |

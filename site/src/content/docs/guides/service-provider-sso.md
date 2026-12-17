@@ -12,29 +12,32 @@ Get the IdP's metadata signing certificate from a trusted source independent of 
 The example combines two HTTP handlers. Supply the session store, browser
 response, and [replay cache](#replay) in your application.
 
-1. In the login handler, verify the IdP metadata and call `provider.login().post()?`.
-2. Save the pending request snapshot in the browser's server-side session before you send `started.outbound`.
-3. At the ACS, restore the snapshot for that browser. Stop if the pending request is missing or expired.
-4. Pass every decoded form field, including duplicates, to `finish_login(&pending).post(...)`.
-5. Use the returned session to [identify the account](#identify-the-account) and [limit its lifetime](#cap-the-application-session).
+1. Verify the IdP metadata. Generate a random `RelayState` for each login.
+2. Save the pending request in the browser's server-side session before you send the form.
+3. At the POST ACS, keep every field, including duplicates. Use the unverified
+   `RelayState` only to find the pending request for that browser.
+4. Pass the same input and the configured public URL of the receiving route to the SP.
+5. Use the verified session to [identify the account](#identify-the-account) and [limit its lifetime](#cap-the-application-session).
 
 ```rust
 # use saml_rs::{
-#     CertificatePem, Credentials, FormField, IdpDescriptor, PendingAuthnRequest,
-#     PendingAuthnRequestSnapshot, ReplayCache, SamlError, ServiceProvider,
+#     AttributeNameFormat, CertificatePem, Credentials, EndpointUrl, IdpDescriptor, Inbound,
+#     PendingAuthnRequest, PendingAuthnRequestSnapshot, RelayState, ReplayCache, ServiceProvider,
 # };
-# fn store_with_session(snapshot: PendingAuthnRequestSnapshot) {}
+# fn store_with_session(state: &RelayState, snapshot: PendingAuthnRequestSnapshot) {}
 # fn send_to_browser<Message>(outbound: saml_rs::Outbound<Message>) {}
-# fn load_snapshot() -> PendingAuthnRequestSnapshot { unimplemented!() }
+# fn take_live_for_browser(key: &RelayState) -> Option<PendingAuthnRequestSnapshot> { unimplemented!() }
 # fn sign_in(
 #     credentials: Credentials,
 #     idp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
 #     mut replay_cache: impl ReplayCache,
-#     form_fields: Vec<FormField>,
-# ) -> Result<(), SamlError> {
+#     state: RelayState,
+#     pairs: Vec<(String, String)>,
+# ) -> Result<(), Box<dyn std::error::Error>> {
+let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
 let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-	.acs_post("https://sp.example.com/acs")
+	.acs_post(acs.as_str())
 	.credentials(credentials)
 	.build()?;
 
@@ -45,17 +48,34 @@ let idp = IdpDescriptor::from_signed_metadata(
 )?;
 
 let provider = sp.identity_provider(&idp);
-let started = provider.login().post()?;
-store_with_session(started.pending.snapshot());
+let started = provider.login().relay_state(state.clone()).post()?;
+store_with_session(&state, started.pending.snapshot());
 send_to_browser(started.outbound);
 
-let pending = PendingAuthnRequest::from_snapshot(load_snapshot())?;
-let session = provider.finish_login(&pending).post(form_fields, &mut replay_cache)?;
+let input = Inbound::post_pairs(pairs);
+let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
+let snapshot = take_live_for_browser(&key).ok_or("no live login for this browser")?;
+let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
+let session = provider.finish_login(&pending)
+	.recipient_endpoint(acs)
+	.inbound(input, &mut replay_cache)?;
 
+let fields = session.attributes().in_format(&AttributeNameFormat::Basic);
+let mail = fields.require_text("mail")?;
+if mail.is_empty() {
+	return Err("empty mail attribute".into());
+}
+let roles = fields.text_values("role")?;
 let display_id = session.name_id_value();
 let indexes = session.session_indexes();
 # Ok(()) }
 ```
+
+Implement `take_live_for_browser` as an atomic removal after you check the
+browser cookie. The [Axum example](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/src/handlers.rs)
+uses a separate cookie secret for each login. The [paired IdP](identity-provider-sso.md#calls)
+sends one mail address and optional roles in the Basic format.
+[Configure the names and formats](#map-attribute-names-to-your-fields) for your IdP.
 
 The SP prefers HTTPS but accepts HTTP if the IdP offers no HTTPS endpoint
 for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
@@ -76,7 +96,7 @@ it as an unverified key. Never use it as an identity or return URL.
 
 1. Build `let input = Inbound::post_pairs(pairs);` from all decoded name and value pairs.
 2. Use `input.unverified_relay_state()?` to look up the pending login. Check the browser cookie before you remove the record.
-3. Pass the same input to `provider.finish_login(&pending).inbound(input, cache)?`.
+3. Verify the same input at the receiving URL as in [Calls](#calls).
 
 ### Accept an IdP-initiated login
 
@@ -309,9 +329,13 @@ the request over a confidential channel. See the [resolution checks](../referenc
 
 ## Identify the account
 
+Check `session.is_one_time_use()` before storing any assertion data. If it
+returns `true`, [use the assertion immediately](../reference/conformance/metadata-and-replay.md#onetimeuse-application-duties).
+Do not save the assertion or its contents for later use.
+
 Use `session.name_id_value()` for display. It omits the format and qualifiers.
-If the IdP assigns a stable `NameID`, store the full identifier and assertion
-issuer. Compare both on later logins to the same SP.
+For a reusable assertion with a stable `NameID`, store the full identifier
+and assertion issuer. Compare both on later logins to the same SP.
 
 ```rust
 use saml_rs::{EntityId, NameId, SsoSession};
@@ -539,7 +563,7 @@ For example, if the map has only a rule for the mail OID with no format, configu
 
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
-Compare the destination and recipient URLs in the IdP log. `start_sso` uses
+Compare the destination and recipient URLs in the IdP log. `provider.login().redirect()` uses
 the full `SingleSignOnService` URL for `Destination`, including any query
 parameters before `SAMLRequest`.
 

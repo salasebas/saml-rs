@@ -9,12 +9,13 @@ Use your identity provider (IdP) signing credentials, a login URL, and signed me
 
 For HTTP-POST, pass every decoded form field to `receive_login`, including duplicates. If both parties allow unsigned requests, check `request.authentication()` before trusting the contents.
 
-Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Replace the example email with the user's verified address. `NameId::email_address` sets the format without verifying ownership. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
+Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Use the user's verified mail address and release only roles the SP may receive. `NameId::email_address` sets the format without verifying ownership. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
 
 ```rust
 # use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     CertificatePem, Credentials, FormField, IdentityProvider, NameId,
+#     Attribute, AttributeNameFormat, Attributes, CertificatePem, Credentials,
+#     EndpointUrl, FormField, IdentityProvider, NameId,
 #     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
 # fn answer(
@@ -25,9 +26,10 @@ Before you issue the assertion, [check the request and authenticate the user](#d
 #     mut replay_cache: impl ReplayCache,
 #     authenticated_at: SystemTime,
 # ) -> Result<(), SamlError> {
+let login_url = EndpointUrl::try_new("https://idp.example.com/sso")?;
 let idp = IdentityProvider::builder("https://idp.example.com/metadata")
     .credentials(credentials)
-    .sso_post("https://idp.example.com/sso")
+    .sso_post(login_url.as_str())
     .build()?;
 
 let sp = SpDescriptor::from_signed_metadata(
@@ -38,13 +40,24 @@ let sp = SpDescriptor::from_signed_metadata(
 
 let app = idp.service_provider(&sp);
 let max_age = Duration::from_secs(300);
-let request = app.receive_login(max_age).post(request_fields, &mut replay_cache)?;
+let request = app.receive_login(max_age)
+	.recipient_endpoint(login_url)
+	.post(request_fields, &mut replay_cache)?;
 
 let name_id = NameId::email_address("alice@example.com");
-let assertion = SsoAssertion::new(name_id, authenticated_at);
+let assertion = SsoAssertion::new(name_id, authenticated_at)
+	.attributes(Attributes::new([
+		Attribute::text("mail", ["alice.work@example.com"])
+			.with_name_format(AttributeNameFormat::Basic),
+		Attribute::text("role", ["reader", "editor"])
+			.with_name_format(AttributeNameFormat::Basic),
+	]));
 let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
 ```
+
+The [paired SP](service-provider-sso.md#calls) requires one nonempty `mail` value.
+Omit `role` if you have no roles to release.
 
 Return `response.post_form()?.to_html_document()` as `text/html; charset=utf-8` with the headers from `response.headers()`. The browser submits the form to the SP's assertion consumer service (ACS). If your Content Security Policy blocks inline scripts, add `PostForm::AUTO_SUBMIT_SCRIPT_HASH` to `script-src`.
 
@@ -75,6 +88,11 @@ let response = idp.service_provider(&sp)
 	.post()?;
 # Ok(()) }
 ```
+
+The SP can read the status with `error.status()` for diagnostics. An error
+response can be unsigned and omit `InResponseTo`. Never create a session
+from an error response. Run the
+[denied login example](../tutorial/run-the-sso-example.md#decline-a-login) to see the result.
 
 For another error status, use `SsoOutcome::Failure`. A top-level `Success` status here returns `SamlError::Invalid`. If validation refused the request, [return the original refusal](#receive-a-request-or-return-a-refusal).
 

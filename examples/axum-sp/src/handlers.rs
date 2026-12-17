@@ -11,8 +11,9 @@ use axum::{
     Form,
 };
 use saml_rs::{
-    AttributeNameFormat, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest, PostForm,
-    RelayState, ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
+    AttributeNameFormat, AuthnRequest, HttpHeader, Inbound, Login, OutboundDelivery,
+    PendingAuthnRequest, PostForm, RelayState, ReplayPolicy, SamlError, SamlValidationContext,
+    Started,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
@@ -40,7 +41,7 @@ pub(crate) async fn metadata(State(app): App) -> Response {
 pub(crate) async fn login(
     State(app): App,
     RawQuery(query): RawQuery,
-    options: StartSso,
+    send: impl FnOnce(Login<'_>) -> Result<Started<AuthnRequest>, SamlError>,
 ) -> Result<Response, Failure> {
     const OPERATION: &str = "start_sso";
     let requested = query
@@ -48,13 +49,10 @@ pub(crate) async fn login(
         .and_then(|query| query_value(query, "return"));
     let return_url = same_origin_return_url(&app.public_base_url, requested.as_deref());
     let relay_state = random_token(OPERATION)?;
-    let options = options.relay_state(
+    let login = app.sp.identity_provider(&app.idp).login().relay_state(
         RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
     );
-    let started = app
-        .sp
-        .start_sso(&app.idp, options)
-        .map_err(|error| internal(OPERATION, error))?;
+    let started = send(login).map_err(|error| internal(OPERATION, error))?;
     let mut response = match started.outbound.delivery() {
         OutboundDelivery::Redirect(location) => redirect(OPERATION, location)?,
         OutboundDelivery::PostForm(form) => {
@@ -131,6 +129,7 @@ pub(crate) async fn acs(
         .sp
         .identity_provider(&app.idp)
         .finish_login(&pending)
+        .recipient_endpoint(app.acs.clone())
         .inbound(input, &mut replay_cache)
         .map_err(|error| refused(OPERATION, request_id, error))?;
     let Some(logout_subject) = sso.logout_subject() else {
@@ -149,10 +148,9 @@ pub(crate) async fn acs(
 
     let mail = sso
         .attributes()
-        .get_by_name_and_format(
-            "urn:oid:0.9.2342.19200300.100.1.3",
-            &AttributeNameFormat::Uri,
-        )
+        .in_format(&AttributeNameFormat::Uri)
+        .get("urn:oid:0.9.2342.19200300.100.1.3")
+        .map_err(|error| refused(OPERATION, request_id, error))?
         .into_iter()
         .flat_map(|attribute| attribute.values())
         .filter_map(|value| value.as_str().map(str::to_owned))
@@ -235,12 +233,15 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
     };
 
     let relay_state = random_token(OPERATION)?;
-    let options = StartSlo::redirect().relay_state(
-        RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
-    );
     let started = app
         .sp
-        .start_slo(&app.idp, &logout_subject, options)
+        .identity_provider(&app.idp)
+        .logout_subject(&logout_subject)
+        .relay_state(
+            RelayState::try_new(relay_state.as_str())
+                .map_err(|error| internal(OPERATION, error))?,
+        )
+        .redirect()
         .map_err(|error| internal(OPERATION, error))?;
     let location = started
         .outbound
@@ -275,12 +276,12 @@ pub(crate) async fn slo(State(app): App, RawQuery(query): RawQuery) -> Result<Re
     let request_id = pending.request_id().as_str();
 
     app.sp
-        .finish_slo(
-            &app.idp,
+        .identity_provider(&app.idp)
+        .finish_logout(
             &pending,
-            input,
             SamlValidationContext::new(now, ReplayPolicy::NoCache),
         )
+        .inbound(input)
         .map_err(|error| refused(OPERATION, request_id, error))?;
     info!(operation = OPERATION, request_id, outcome = "signed_out");
     Ok(Html(

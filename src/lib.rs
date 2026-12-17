@@ -9,8 +9,9 @@
 //! # SP-initiated SSO
 //!
 //! Select an IdP with [`ServiceProvider::identity_provider`]. Keep the [`PendingAuthnRequest`]
-//! in the browser's server-side session. For custom options or validation, use
-//! [`ServiceProvider::start_sso`] and [`ServiceProvider::finish_sso`].
+//! in the browser's server-side session. Configure the request on [`Login`] and
+//! the receiving URL on [`FinishLogin`]. For a custom [`SamlValidationContext`],
+//! use [`ServiceProvider::finish_sso`].
 //!
 //! Pin the metadata signer independently of the document. Use
 //! [`MetadataTrustPolicy::Unverified`] only for metadata authenticated elsewhere.
@@ -18,15 +19,16 @@
 //! [`SamlValidationContext::with_replay_retention`] when timestamps give no expiry.
 //!
 //! ```no_run
-//! use saml_rs::{FormField, IdpDescriptor, ServiceProvider};
+//! use saml_rs::{EndpointUrl, FormField, IdpDescriptor, ServiceProvider};
 //! # fn run(
 //! #     idp_metadata_xml: &str,
 //! #     trusted_metadata_signers: &[saml_rs::CertificatePem],
 //! #     form_fields: Vec<FormField>,
 //! #     replay_cache: &mut dyn saml_rs::ReplayCache,
 //! # ) -> Result<(), saml_rs::SamlError> {
+//! let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
 //! let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-//!     .acs_post("https://sp.example.com/acs")
+//!     .acs_post(acs.as_str())
 //!     .build()?;
 //! let idp = IdpDescriptor::from_signed_metadata(
 //!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,
@@ -36,7 +38,9 @@
 //! let redirect_url = started.outbound.redirect_url()?;
 //! # let _ = redirect_url;
 //!
-//! let session = provider.finish_login(&started.pending).post(form_fields, replay_cache)?;
+//! let session = provider.finish_login(&started.pending)
+//!     .recipient_endpoint(acs)
+//!     .post(form_fields, replay_cache)?;
 //! let display_id = session.name_id_value();
 //! # let _ = display_id;
 //! # Ok(()) }

@@ -132,7 +132,7 @@ fn only_a_unique_configured_selection_can_resume_login() -> TestResult {
     let id = sp.discovery_response(query)?.ok_or("missing selection")?;
     let selected = sp.discovered_idp(query, &peers)?.ok_or("missing IdP")?;
     assert_eq!(selected.entity_id(), &id);
-    let login = sp.start_sso(&selected, saml_rs::StartSso::post())?;
+    let login = sp.identity_provider(&selected).login().post()?;
     assert_eq!(
         login.outbound.post_form()?.action().as_str(),
         "https://idp.example.org/sso"

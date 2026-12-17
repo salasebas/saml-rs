@@ -22,13 +22,12 @@ use axum::{
 use axum_sp::{paths, Config, PENDING_LIFETIME};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use saml_rs::{
-    AcsEndpoint, AssertionId, Attribute, AttributeNameFormat, AttributeValue, Attributes,
-    AuthnRequest, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound,
-    LogoutSubject, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received, RelayState,
-    ReplayCache, ReplayKey, ReplayPolicy, RespondSlo, RespondSso, SamlValidationContext,
-    ServiceProvider, SessionIndex, SloEndpoint, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint,
-    StartSlo, Status, X509Credential,
+    AssertionId, Attribute, AttributeNameFormat, Attributes, AuthnRequest,
+    AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId, IdentityProvider,
+    IdpConfig, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound, LogoutSubject,
+    MetadataTrustPolicy, NameId, PrivateKeyPem, Received, RelayState, ReplayCache, ReplayKey,
+    ReplayPolicy, RespondSlo, RespondSso, SamlValidationContext, ServiceProvider, SessionIndex,
+    SloEndpoint, SpDescriptor, SsoAssertion, SsoEndpoint, StartSlo, Status, X509Credential,
 };
 use tower::ServiceExt as _;
 use url::{form_urlencoded, Url};
@@ -260,17 +259,14 @@ impl Harness {
 }
 
 fn credentials(certificate: &str, private_key: &str) -> Credentials {
-    Credentials::default().with_signing_credential(X509Credential::new(
+    Credentials::signing(
         CertificatePem::new(certificate),
         PrivateKeyPem::new(private_key),
-    ))
+    )
 }
 
 fn alice(authn_instant: SystemTime) -> SsoAssertion {
-    SsoAssertion::new(
-        NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress),
-        authn_instant,
-    )
+    SsoAssertion::new(NameId::email_address(NAME_ID), authn_instant)
 }
 
 fn form_pairs(fields: &[saml_rs::FormField]) -> Vec<(String, String)> {
@@ -386,8 +382,8 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
 
     let oid = "urn:oid:0.9.2342.19200300.100.1.3";
     let assertion = alice(harness.start).attributes(Attributes::new([
-        Attribute::new(oid, [AttributeValue::new("other@example.com")]),
-        Attribute::new(oid, [AttributeValue::new("alice<work>@example.com")])
+        Attribute::text(oid, ["other@example.com"]),
+        Attribute::text(oid, ["alice<work>@example.com"])
             .with_name_format(AttributeNameFormat::Uri),
     ]));
     let session_cookie = harness.sign_in(assertion).await?;
@@ -695,7 +691,7 @@ async fn logout_ends_the_session_and_correlates_the_response() -> TestResult {
             harness.idp.metadata_xml(),
             MetadataTrustPolicy::Unverified,
         )?,
-        &LogoutSubject::new(NameId::new(NAME_ID).with_format(NameIdFormat::EmailAddress))
+        &LogoutSubject::new(NameId::email_address(NAME_ID))
             .with_session_index(SessionIndex::try_new("another-session")?),
         StartSlo::redirect().relay_state(RelayState::try_new(relay_state)?),
     )?;
@@ -755,15 +751,11 @@ async fn logout_posted_from_another_origin_changes_nothing() -> TestResult {
 /// Another service provider with the application's entity ID and keys, as an
 /// earlier process of the same deployment would be.
 fn second_service_provider() -> TestResult<ServiceProvider> {
-    Ok(ServiceProvider::new(
-        SpConfig::builder(
-            EntityId::try_new(SP_ENTITY_ID)?,
-            AcsEndpoint::post("https://sp.example.test/saml/acs")?,
-        )
-        .slo_endpoint(SloEndpoint::redirect("https://sp.example.test/saml/slo")?)
+    Ok(ServiceProvider::builder(SP_ENTITY_ID)
+        .acs_post("https://sp.example.test/saml/acs")
+        .slo_redirect("https://sp.example.test/saml/slo")
         .credentials(credentials(SP_CERTIFICATE, SP_PRIVATE_KEY))
-        .build()?,
-    ))
+        .build()?)
 }
 #[tokio::test]
 async fn two_tabs_finish_in_reverse_order() -> TestResult {

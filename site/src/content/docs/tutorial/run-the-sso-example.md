@@ -16,15 +16,17 @@ checkout. For [Rust 1.89](#run-on-rust-189), use the commands below instead.
 cargo run -p saml-rs --example sso
 ```
 
-The SP prints a new request ID on each run. Check the last two lines.
+The SP prints a new request ID on each run. Check the last four lines.
 
 ```text
 IdP <- request issuer  = https://sp.example.com/metadata
 SP  <- authenticated   = alice@example.com
+SP  <- mail            = alice.work@example.com
+SP  <- roles           = reader, editor
 ```
 
 The IdP identifies the SP that sent the request. The SP verifies the
-response and prints the user's `NameID`.
+response and prints the user's `NameID`, required mail address, and optional roles.
 
 ### Run on Rust 1.89
 
@@ -35,6 +37,20 @@ root. Keep the changes to `Cargo.lock` local.
 ```sh
 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.89 update
 cargo +1.89 run -p saml-rs --example sso
+```
+
+## Decline a login
+
+Run the same example with the IdP set to decline the request.
+
+```sh
+cargo run -p saml-rs --example sso -- --deny
+```
+
+The SP reports the status without creating a session. Check the last line.
+
+```text
+SP  <- login denied    = RequestDenied
 ```
 
 ## Replay storage and metadata trust

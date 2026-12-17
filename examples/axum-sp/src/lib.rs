@@ -20,9 +20,9 @@ use axum::{
     Router,
 };
 use saml_rs::{
-    AcsEndpoint, AuthnRequestSigningPolicy, Credentials, EntityId, IdpDescriptor,
+    AuthnRequestSigningPolicy, Credentials, EndpointUrl, EntityId, IdpDescriptor,
     InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
-    ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, StartSso, X509Credential,
+    ServiceProvider, SpValidationPolicy, X509Credential,
 };
 use url::Url;
 
@@ -111,11 +111,11 @@ fn saml_routes() -> Router<Arc<AppState>> {
         .route(paths::METADATA, get(handlers::metadata))
         .route(
             paths::LOGIN,
-            get(|state, query| handlers::login(state, query, StartSso::redirect())),
+            get(|state, query| handlers::login(state, query, |login| login.redirect())),
         )
         .route(
             paths::LOGIN_POST,
-            get(|state, query| handlers::login(state, query, StartSso::post())),
+            get(|state, query| handlers::login(state, query, |login| login.post())),
         )
         .route(paths::ACS, post(handlers::acs))
         .route(paths::LOGOUT, post(handlers::logout))
@@ -130,6 +130,7 @@ struct Session {
 
 struct AppState {
     sp: ServiceProvider,
+    acs: EndpointUrl,
     idp: IdpDescriptor,
     public_base_url: Url,
     max_session_lifetime: Duration,
@@ -162,22 +163,19 @@ impl AppState {
         };
         let mut validation = SpValidationPolicy::default();
         validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-        let sp = ServiceProvider::new(
-            SpConfig::builder(
-                EntityId::try_new(url(paths::METADATA)?)?,
-                AcsEndpoint::post(url(paths::ACS)?)?,
-            )
-            .slo_endpoint(SloEndpoint::redirect(url(paths::SLO)?)?)
+        let acs = EndpointUrl::try_new(url(paths::ACS)?)?;
+        let sp = ServiceProvider::builder(url(paths::METADATA)?)
+            .acs_post(acs.as_str())
+            .slo_redirect(url(paths::SLO)?)
             .credentials(
                 Credentials::default().with_signing_credential(config.sp_signing_credential),
             )
             .validation(validation)
-            .build()?,
-        )
-        .with_clock({
-            let clock = Arc::clone(&clock);
-            move || clock()
-        });
+            .build()?
+            .with_clock({
+                let clock = Arc::clone(&clock);
+                move || clock()
+            });
         let idp = IdpDescriptor::from_metadata_xml(
             EntityId::try_new(config.idp_entity_id)?,
             &config.idp_metadata_xml,
@@ -185,6 +183,7 @@ impl AppState {
         )?;
         Ok(Self {
             sp,
+            acs,
             idp,
             public_base_url: config.public_base_url,
             max_session_lifetime: config.max_session_lifetime,

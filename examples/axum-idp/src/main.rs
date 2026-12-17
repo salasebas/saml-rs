@@ -13,9 +13,9 @@ use axum::{
     Form, Router,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId, IdentityProvider,
-    InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received,
-    SpDescriptor, SsoAssertion, SsoOutcome,
+    Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EndpointUrl, EntityId,
+    IdentityProvider, InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat,
+    PrivateKeyPem, Received, SpDescriptor, SsoAssertion, SsoOutcome,
 };
 
 const MAX_AGE: Duration = Duration::from_secs(300);
@@ -26,6 +26,7 @@ const MIGRATION_SP: &str = "http://127.0.0.1:35100/metadata";
 struct Demo {
     migration: bool,
     idp: IdentityProvider,
+    login_url: EndpointUrl,
     sp: SpDescriptor,
     replay: InMemoryReplayCache,
     pending: Option<Pending>,
@@ -59,8 +60,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &xml,
         MetadataTrustPolicy::Unverified,
     )?;
+    let login_url = EndpointUrl::try_new(format!("http://127.0.0.1:{port}/sso"))?;
     let idp = IdentityProvider::builder(idp_id)
-        .sso_redirect(format!("http://127.0.0.1:{port}/sso"))
+        .sso_redirect(login_url.as_str())
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
@@ -78,6 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/decision", post(decide))
         .with_state(Arc::new(Mutex::new(Demo {
             idp,
+            login_url,
             sp,
             migration,
             replay: InMemoryReplayCache::new(),
@@ -97,6 +100,7 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let Demo {
         migration,
         idp,
+        login_url,
         sp,
         replay,
         pending,
@@ -104,6 +108,7 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let request = idp
         .service_provider(sp)
         .receive_login(MAX_AGE)
+        .recipient_endpoint(login_url.clone())
         .redirect(query.ok_or(StatusCode::BAD_REQUEST)?, replay)
         .map_err(|err| {
             eprintln!("{err}");
