@@ -27,6 +27,18 @@ impl<T> Default for Store<T> {
 }
 
 impl<T> Store<T> {
+    #[cfg(feature = "adapter")]
+    pub(crate) fn remove_matching(
+        &self,
+        matches: impl Fn(&T) -> bool,
+    ) -> Result<(), StoreUnavailable> {
+        self.entries
+            .lock()
+            .map_err(lock_poisoned)?
+            .retain(|_, entry| !matches(&entry.value));
+        Ok(())
+    }
+
     /// Store `value` under `key` until `expires_at`, dropping expired entries.
     pub(crate) fn insert(
         &self,

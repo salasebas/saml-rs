@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { axumSpCommand } from "./axum-sp.js";
 
 const baseURL = "http://localhost:14980";
 
@@ -7,7 +8,7 @@ export default defineConfig({
   use: { baseURL },
   webServer: [
     {
-      command: "cargo run --locked -p axum-sp",
+      command: axumSpCommand,
       env: {
         LISTEN_ADDRESS: "127.0.0.1:14980",
         SP_PUBLIC_BASE_URL: baseURL,

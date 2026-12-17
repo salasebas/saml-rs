@@ -25,6 +25,7 @@
 | Metadata refresh and expiry from group, entity, and role bounds | `src/metadata/refresh.rs`, `src/metadata/role.rs`, `src/metadata/validity.rs` |
 | Entity attributes and registrar inherited from an enclosing `EntitiesDescriptor` | `src/metadata/bound_extensions.rs` |
 | Receiving endpoint, replay retention, and request age in the validation context | `src/model/validation.rs` |
+| Signing credential selection for a signature algorithm | `src/config/credentials.rs`, `src/config/builders.rs` |
 | Conversion of typed configuration to the internal `EntitySetting` | `src/config/entity_setting.rs` |
 | Conversion of typed configuration to the metadata generator input and the internal provider | `src/config/provider.rs` |
 | `EncryptedID` in the requested `Subject` of a received `AuthnRequest` | `src/api/requested_subject.rs` |
@@ -35,6 +36,12 @@ Put new behaviour in a focused file. Large modules to avoid extending include
 `src/metadata/mod.rs`, and `src/xml/profile.rs`.
 
 `crates/opensaml` re-exports `saml-rs`.
+
+The unpublished [Axum adapter](../crates/saml-rs-axum/README.md) keeps
+browser correlation in `src/pending.rs` and blocking work in `src/runtime.rs`
+under that crate. The application supplies the session and account policy.
+The [Axum SP example](../examples/axum-sp/src/adapter.rs) shows how to commit
+a login and revoke matching sessions under the same lock.
 
 The unpublished `crates/markdown-doctests` crate builds doctests from the README,
 the site docs except past upgrade guides, and the newest migration guide.

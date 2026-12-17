@@ -25,5 +25,15 @@ If your cache promises rollback, replace `duplicate(b, &session)` in
 `default_batch_failure` with `b.check_and_store(session, at(60))?;`.
 Both keys must be available.
 
+For signed login requests and logout with a maximum age, also implement
+`ReplayCache::check_and_store_live`. Check the store's clock in the same
+transaction as the write. If the supplied deadline has passed or equals
+the current time, return `SamlError::replay_expired()` without inserting
+or changing the key. This also applies when the key is already live.
+For a duplicate with a future deadline, return `SamlError::ReplayDetected`
+and preserve the original deadline.
+The [Redis tests](../crates/saml-rs-axum/tests/redis.rs) exercise these
+cases against the server's clock. See the [test setup](../crates/saml-rs-axum/README.md#run-the-checks).
+
 A pass covers only the order in which the clients ran. Test recovery and
 failover separately.

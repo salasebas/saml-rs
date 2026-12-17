@@ -1,0 +1,450 @@
+use std::{future::Future, sync::Arc};
+
+use axum::{
+    extract::{Request, State},
+    http::{header, HeaderMap, HeaderValue},
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post, MethodRouter},
+    Router,
+};
+use saml_rs::{
+    Inbound, LogoutBinding, LogoutRequest, LogoutResponse, LogoutSubject, OutstandingLogout,
+    PendingLogoutRequest, PendingLogoutRequestSnapshot, Received, RespondSlo, SamlError, StartSlo,
+    Status, SubordinateStatusCode,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    http::{self, MessageKind},
+    pending::Attempt,
+    Error, Saml,
+};
+
+/// The result of revoking the application's session.
+pub struct LocalLogout {
+    subject: Option<LogoutSubject>,
+    cookies: Vec<HeaderValue>,
+}
+
+impl LocalLogout {
+    /// Start Single Logout for a subject from the revoked session.
+    ///
+    /// Use the subject stored for this connection at login. Never accept a
+    /// subject or session index supplied by the browser.
+    /// Choose HTTP-POST to keep the subject out of the redirect URL.
+    pub fn federated(subject: LogoutSubject) -> Self {
+        Self {
+            subject: Some(subject),
+            cookies: Vec::new(),
+        }
+    }
+
+    /// Return to the application without contacting the identity provider.
+    ///
+    /// Use this when the session has expired or has no logout subject.
+    pub fn local() -> Self {
+        Self {
+            subject: None,
+            cookies: Vec::new(),
+        }
+    }
+
+    /// Append a `Set-Cookie` header that expires an application cookie.
+    ///
+    /// The header also reaches the browser if starting Single Logout fails.
+    #[must_use]
+    pub fn clear_cookie(mut self, cookie: HeaderValue) -> Self {
+        self.cookies.push(cookie);
+        self
+    }
+}
+
+/// An identity provider's authenticated logout request for one connection.
+pub struct VerifiedLogout {
+    connection: String,
+    request: Arc<Received<LogoutRequest>>,
+}
+
+impl VerifiedLogout {
+    /// The connection whose identity provider signed this request.
+    pub fn connection(&self) -> &str {
+        &self.connection
+    }
+
+    /// Use `matches_sp_session` to select the local sessions to revoke.
+    ///
+    /// Check each stored assertion issuer and logout subject on this
+    /// connection. A request without session indexes can match many sessions.
+    pub fn request(&self) -> &Received<LogoutRequest> {
+        &self.request
+    }
+
+    /// Build a record for checking assertions that arrive after logout.
+    ///
+    /// Store it with this connection's outstanding logouts. A request
+    /// without a readable `NameID` or a deadline yields `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the deadline cannot be represented.
+    pub fn outstanding_logout(&self) -> Result<Option<OutstandingLogout>, Error> {
+        let request = self.request.message();
+        let (Some(name_id), Some(deadline)) = (request.name_id(), request.not_on_or_after()) else {
+            return Ok(None);
+        };
+        Ok(Some(OutstandingLogout::try_new(
+            request.issuer().clone(),
+            name_id.clone(),
+            request.session_indexes().to_vec(),
+            deadline.clone(),
+        )?))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PendingLogout {
+    request: PendingLogoutRequestSnapshot,
+    return_to: String,
+}
+
+impl Saml {
+    /// Mount the local logout POST and the configured Single Logout service.
+    ///
+    /// `local` revokes the browser session before the adapter sends a request.
+    /// `revoke` handles only verified requests from the identity provider.
+    /// See [`Self::logout`] and [`Self::slo`] for each callback's contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection has no browser logout binding.
+    pub fn logout_routes<S, L, LF, R, RF>(&self, local: L, revoke: R) -> Result<Router<S>, Error>
+    where
+        S: Clone + Send + Sync + 'static,
+        L: FnOnce(State<S>, HeaderMap) -> LF + Clone + Send + Sync + 'static,
+        LF: Future<Output = Result<LocalLogout, Error>> + Send + 'static,
+        R: FnOnce(State<S>, VerifiedLogout) -> RF + Clone + Send + Sync + 'static,
+        RF: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        Ok(Router::new()
+            .route(&self.0.path("logout"), self.logout(local)?)
+            .route(&self.0.path("slo"), self.slo(revoke)?))
+    }
+
+    /// Handle a same-origin POST that ends the browser's local session.
+    ///
+    /// The adapter checks the single `Origin` header and the optional
+    /// `return_to` query parameter before calling `local`. The callback must
+    /// authenticate and revoke the session and return its [`LocalLogout`].
+    /// Local revocation stands even if the peer fails to complete logout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection has no browser logout binding.
+    pub fn logout<S, L, F>(&self, local: L) -> Result<MethodRouter<S>, Error>
+    where
+        S: Clone + Send + Sync + 'static,
+        L: FnOnce(State<S>, HeaderMap) -> F + Clone + Send + Sync + 'static,
+        F: Future<Output = Result<LocalLogout, Error>> + Send + 'static,
+    {
+        let options = match self.0.slo {
+            Some(LogoutBinding::Redirect) => StartSlo::redirect(),
+            Some(LogoutBinding::Post) => StartSlo::post(),
+            Some(LogoutBinding::SimpleSign) => StartSlo::simple_sign(),
+            _ => return Err(Error::Configuration("configure a browser logout binding")),
+        };
+        let app = self.clone();
+        Ok(post(move |state: State<S>, req: Request| async move {
+            let result = app
+                .local_logout(req, options, |headers| local(state, headers))
+                .await;
+            app.logout_response(result)
+        })
+        .fallback(http::method_not_allowed))
+    }
+
+    /// Handle signed logout requests and responses at the published `slo` path.
+    ///
+    /// A response requires a live, single-use attempt and its browser cookie.
+    /// A verified partial logout produces [`Error::PartialLogout`].
+    ///
+    /// A request requires no browser session. Revoke all sessions selected by
+    /// [`VerifiedLogout::request`] before returning `Ok(())`. Return success
+    /// when none match. An error sends a signed `Responder` status to the
+    /// identity provider. Report application errors in the callback.
+    /// Verification and revocation run together even if the client disconnects.
+    /// Set a deadline on any application I/O in `revoke`.
+    ///
+    /// For requests without `NotOnOrAfter`, the pending lifetime limits the
+    /// age of `IssueInstant`, subject to the configured clock skew. A custom
+    /// replay cache must implement [`saml_rs::ReplayCache::check_and_store_live`]
+    /// to receive these requests.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection has no browser logout binding.
+    pub fn slo<S, R, F>(&self, revoke: R) -> Result<MethodRouter<S>, Error>
+    where
+        S: Clone + Send + Sync + 'static,
+        R: FnOnce(State<S>, VerifiedLogout) -> F + Clone + Send + Sync + 'static,
+        F: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let binding = self
+            .0
+            .slo
+            .ok_or(Error::Configuration("configure a browser logout binding"))?;
+        let options = match binding {
+            LogoutBinding::Redirect => RespondSlo::redirect(),
+            LogoutBinding::Post => RespondSlo::post(),
+            LogoutBinding::SimpleSign => RespondSlo::simple_sign(),
+            _ => return Err(Error::Configuration("configure a browser logout binding")),
+        };
+        let app = self.clone();
+        let handler = move |state: State<S>, req: Request| async move {
+            let result = app
+                .receive_logout(req, binding, options, move |verified| {
+                    revoke(state, verified)
+                })
+                .await;
+            app.logout_response(result)
+        };
+        let route = if binding == LogoutBinding::Redirect {
+            get(handler).head(http::method_not_allowed)
+        } else {
+            post(handler)
+        };
+        Ok(route.fallback(http::method_not_allowed))
+    }
+
+    fn logout_response(&self, result: Result<Response, Error>) -> Response {
+        let mut response = result.unwrap_or_else(|error| self.0.failure(error));
+        http::no_store(&mut response);
+        response
+    }
+
+    async fn local_logout<F>(
+        &self,
+        req: Request,
+        options: StartSlo,
+        local: impl FnOnce(HeaderMap) -> F,
+    ) -> Result<Response, Error>
+    where
+        F: Future<Output = Result<LocalLogout, Error>>,
+    {
+        let mut origins = req.headers().get_all(header::ORIGIN).iter();
+        let expected = self.0.base.origin().ascii_serialization();
+        if origins.next().map(HeaderValue::as_bytes) != Some(expected.as_bytes())
+            || origins.next().is_some()
+        {
+            return Err(Error::Forbidden);
+        }
+        let return_to = http::query_return_to(&self.0.base, req.uri().query())?;
+        let revoked = local(req.into_parts().0.headers).await?;
+        let mut response = match revoked.subject {
+            Some(subject) => self
+                .start_logout(subject, options, return_to)
+                .await
+                .unwrap_or_else(|error| self.0.failure(error)),
+            None => Redirect::to(&return_to).into_response(),
+        };
+        for cookie in revoked.cookies {
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+        }
+        Ok(response)
+    }
+
+    async fn start_logout(
+        &self,
+        subject: LogoutSubject,
+        options: StartSlo,
+        return_to: String,
+    ) -> Result<Response, Error> {
+        let attempt = Attempt::new()?;
+        let options = options.relay_state(attempt.relay_state());
+        let app = self.clone();
+        let (request, mut response) = self
+            .0
+            .runtime
+            .run(move |_| {
+                let s = &app.0;
+                let options = if s.allow_loopback_http {
+                    options
+                } else {
+                    options.require_https()
+                };
+                let started = s.sp.start_slo(&s.idp, &subject, options)?;
+                http::check_outbound(&started.outbound, s.allow_loopback_http)?;
+                Ok((
+                    started.pending.snapshot(),
+                    http::outbound(&started.outbound)?,
+                ))
+            })
+            .await?;
+        let pending = PendingLogout { request, return_to };
+        attempt
+            .save(&self.0, "slo", &pending, &mut response)
+            .await?;
+        Ok(response)
+    }
+
+    async fn receive_logout<F>(
+        &self,
+        req: Request,
+        binding: LogoutBinding,
+        options: RespondSlo,
+        revoke: impl FnOnce(VerifiedLogout) -> F + Send + 'static,
+    ) -> Result<Response, Error>
+    where
+        F: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        http::ensure_path(&req, &self.0.path("slo"))?;
+        let headers = req.headers().clone();
+        match Message::read(req, binding, self.0.body_limit).await? {
+            Message::Request(input) => {
+                let app = self.clone();
+                tokio::spawn(async move { app.answer_logout(input, options, revoke).await })
+                    .await
+                    .map_err(|error| Error::Internal(Box::new(error)))?
+            }
+            Message::Response(input) => {
+                let relay = input.unverified_relay_state()?;
+                let attempt = Attempt::from_headers(&headers, relay.as_ref())?;
+                let pending = attempt.take(&self.0, "slo").await?;
+                let mut response = self
+                    .finish_logout(input, pending)
+                    .await
+                    .unwrap_or_else(|error| self.0.failure(error));
+                attempt.clear(&mut response);
+                Ok(response)
+            }
+        }
+    }
+
+    async fn finish_logout(
+        &self,
+        input: Inbound<LogoutResponse>,
+        pending: PendingLogout,
+    ) -> Result<Response, Error> {
+        let redirect = http::stored_return_to(&self.0.base, &pending.return_to)?;
+        let app = self.clone();
+        self.0
+            .runtime
+            .run(move |cache| {
+                let s = &app.0;
+                let request = PendingLogoutRequest::from_snapshot(pending.request)?;
+                let result =
+                    s.sp.finish_slo(&s.idp, &request, input, s.validation(cache, "slo")?);
+                let subordinate = match &result {
+                    Ok(completed) => completed.response().status().subordinate(),
+                    Err(error) => error.status().and_then(Status::subordinate),
+                };
+                if subordinate == Some(&SubordinateStatusCode::partial_logout()) {
+                    return Err(Error::PartialLogout);
+                }
+                result?;
+                Ok(())
+            })
+            .await?;
+        Ok(match &self.0.logout_page {
+            Some(render) => render(redirect),
+            None => redirect.into_response(),
+        })
+    }
+
+    async fn answer_logout<F>(
+        &self,
+        input: Inbound<LogoutRequest>,
+        options: RespondSlo,
+        revoke: impl FnOnce(VerifiedLogout) -> F,
+    ) -> Result<Response, Error>
+    where
+        F: Future<Output = Result<(), Error>>,
+    {
+        let app = self.clone();
+        let received = self
+            .0
+            .runtime
+            .run(move |cache| {
+                let s = &app.0;
+                let validation = s
+                    .validation(cache, "slo")?
+                    .with_logout_request_fallback_max_age(s.pending_lifetime);
+                match s.sp.receive_slo(&s.idp, input, validation) {
+                    Ok(request) => Ok(Ok(Arc::new(request))),
+                    Err(SamlError::LogoutRequestRefused { refusal, .. }) => Ok(Err(refusal)),
+                    Err(error) => Err(error.into()),
+                }
+            })
+            .await?;
+        let answer = match received {
+            Ok(request) => {
+                let verified = VerifiedLogout {
+                    connection: self.0.connection.clone(),
+                    request: Arc::clone(&request),
+                };
+                let status = match revoke(verified).await {
+                    Ok(()) => Status::success(),
+                    Err(_) => Status::responder(),
+                };
+                Ok((request, status))
+            }
+            Err(refusal) => Err(refusal),
+        };
+        let app = self.clone();
+        self.0
+            .runtime
+            .run(move |_| {
+                let s = &app.0;
+                let options = if s.allow_loopback_http {
+                    options
+                } else {
+                    options.require_https()
+                };
+                let response = match answer {
+                    Ok((request, status)) => {
+                        s.sp.respond_slo(&s.idp, &request, &status, options)?
+                    }
+                    Err(refusal) => s.sp.respond_slo_refusal(&s.idp, &refusal, options)?,
+                };
+                http::check_outbound(&response, s.allow_loopback_http)?;
+                http::outbound(&response)
+            })
+            .await
+    }
+}
+
+enum Message {
+    Request(Inbound<LogoutRequest>),
+    Response(Inbound<LogoutResponse>),
+}
+
+impl Message {
+    async fn read(req: Request, binding: LogoutBinding, limit: usize) -> Result<Self, Error> {
+        if binding == LogoutBinding::Redirect {
+            let query = req
+                .uri()
+                .query()
+                .ok_or(Error::Invalid("missing logout query"))?;
+            if query.len() > limit {
+                return Err(Error::TooLarge);
+            }
+            return Ok(match http::redirect_kind(query)? {
+                MessageKind::Request => Self::Request(Inbound::redirect(query)),
+                MessageKind::Response => Self::Response(Inbound::redirect(query)),
+            });
+        }
+        let (parts, body) = req.into_parts();
+        let fields = http::form_body(&parts.headers, body, limit).await?;
+        let kind = http::form_kind(binding.into(), &fields)?;
+        Ok(match (kind, binding) {
+            (MessageKind::Request, LogoutBinding::Post) => Self::Request(Inbound::post(fields)),
+            (MessageKind::Response, LogoutBinding::Post) => Self::Response(Inbound::post(fields)),
+            (MessageKind::Request, LogoutBinding::SimpleSign) => {
+                Self::Request(Inbound::simple_sign(fields))
+            }
+            (MessageKind::Response, LogoutBinding::SimpleSign) => {
+                Self::Response(Inbound::simple_sign(fields))
+            }
+            _ => return Err(Error::Configuration("unsupported logout binding")),
+        })
+    }
+}

@@ -855,6 +855,16 @@ impl SamlError {
         }
     }
 
+    /// Report that a replay key expired before the cache could record it.
+    ///
+    /// Return this from [`ReplayCache::check_and_store_live`](crate::ReplayCache::check_and_store_live)
+    /// when the store's clock has reached the deadline.
+    pub fn replay_expired() -> Self {
+        Self::TimeWindowInvalid {
+            field: TimeWindowField::ReplayExpiration,
+        }
+    }
+
     pub(crate) fn with_status_message(mut self, message: Option<StatusMessage>) -> Self {
         if let Self::StatusNotSuccess { status_message, .. } = &mut self {
             *status_message = message;

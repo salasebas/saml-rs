@@ -4,6 +4,10 @@
 //! service, a protected page, and SP-initiated Single Logout. Pending
 //! requests and sessions stay in server memory; cookies carry only random IDs.
 
+#[cfg(feature = "adapter")]
+mod adapter;
+#[cfg(feature = "adapter")]
+pub use adapter::router as adapter_router;
 mod cookie;
 mod handlers;
 mod return_url;
@@ -20,9 +24,9 @@ use axum::{
     Router,
 };
 use saml_rs::{
-    AcsEndpoint, AuthnRequestSigningPolicy, Credentials, EntityId, IdpDescriptor,
-    InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
-    ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, StartSso, X509Credential,
+    AuthnRequestSigningPolicy, Credentials, EntityId, IdpDescriptor, InMemoryReplayCache,
+    LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError, ServiceProvider, SpConfig,
+    SpValidationPolicy, StartSso, X509Credential,
 };
 use url::Url;
 
@@ -146,6 +150,33 @@ pub struct Stores {
     sessions: Store<Session>,
 }
 
+impl Config {
+    fn providers(&self) -> Result<(SpConfig, IdpDescriptor), SamlError> {
+        let url = |path: &str| -> Result<String, SamlError> {
+            self.public_base_url
+                .join(path)
+                .map(String::from)
+                .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
+        };
+        let mut validation = SpValidationPolicy::default();
+        validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+        let sp = ServiceProvider::builder(url(paths::METADATA)?)
+            .acs_post(url(paths::ACS)?)
+            .slo_redirect(url(paths::SLO)?)
+            .credentials(
+                Credentials::default().with_signing_credential(self.sp_signing_credential.clone()),
+            )
+            .validation(validation)
+            .build_config()?;
+        let idp = IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(self.idp_entity_id.as_str())?,
+            &self.idp_metadata_xml,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        Ok((sp, idp))
+    }
+}
+
 impl AppState {
     fn new(
         config: Config,
@@ -153,36 +184,11 @@ impl AppState {
         replay_cache: Arc<Mutex<InMemoryReplayCache>>,
         stores: Arc<Stores>,
     ) -> Result<Self, SamlError> {
-        let url = |path: &str| -> Result<String, SamlError> {
-            config
-                .public_base_url
-                .join(path)
-                .map(String::from)
-                .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
-        };
-        let mut validation = SpValidationPolicy::default();
-        validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-        let sp = ServiceProvider::new(
-            SpConfig::builder(
-                EntityId::try_new(url(paths::METADATA)?)?,
-                AcsEndpoint::post(url(paths::ACS)?)?,
-            )
-            .slo_endpoint(SloEndpoint::redirect(url(paths::SLO)?)?)
-            .credentials(
-                Credentials::default().with_signing_credential(config.sp_signing_credential),
-            )
-            .validation(validation)
-            .build()?,
-        )
-        .with_clock({
+        let (sp, idp) = config.providers()?;
+        let sp = ServiceProvider::new(sp).with_clock({
             let clock = Arc::clone(&clock);
             move || clock()
         });
-        let idp = IdpDescriptor::from_metadata_xml(
-            EntityId::try_new(config.idp_entity_id)?,
-            &config.idp_metadata_xml,
-            MetadataTrustPolicy::Unverified,
-        )?;
         Ok(Self {
             sp,
             idp,

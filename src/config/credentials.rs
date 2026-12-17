@@ -301,6 +301,26 @@ impl Credentials {
         }
     }
 
+    /// Whether these credentials contain the kind of key the signer selects.
+    ///
+    /// HMAC algorithms require a shared secret. For other algorithms this
+    /// checks for a signing credential, including an external RSA signer.
+    /// It does not load the key, call the signer, check the key type against
+    /// the algorithm, or establish provider support for a custom URI.
+    /// Returns `false` when built without a crypto provider.
+    #[must_use]
+    pub fn has_signing_key_for(&self, algorithm: &crate::SignatureAlgorithm) -> bool {
+        #[cfg(crypto)]
+        {
+            super::builders::missing_signing_key(self, algorithm.as_uri()).is_none()
+        }
+        #[cfg(not(crypto))]
+        {
+            let _ = algorithm;
+            false
+        }
+    }
+
     /// The additional signing certificates, in publication order.
     pub fn additional_signing_certificates(&self) -> &[CertificatePem] {
         &self.additional_signing_certificates

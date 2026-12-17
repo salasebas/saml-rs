@@ -1,0 +1,355 @@
+# SAML for Axum
+
+`saml-rs-axum` is an unpublished workspace crate for Axum 0.8 and Rust 1.89
+or newer. Use it from a checkout with the matching `saml-rs`. The adapter
+handles HTTP, browser correlation and replay storage. Your handler decides
+who can sign in and creates the application session.
+
+To try a complete login, start the [session example](examples/session.rs)
+and the demo IdP in separate terminals at the repository root.
+
+```sh
+cargo run --locked -p saml-rs-axum --example session
+```
+
+```sh
+curl -fsS http://127.0.0.1:35100/saml/metadata | cargo run --locked -p axum-idp -- --migration
+```
+
+Open <http://127.0.0.1:35100/saml/login> in Chromium and choose **Keep Alice**.
+The example uses `axum-login` and `tower-sessions`. It accepts the configured
+account, rotates the local session and enforces its deadline on each request.
+Choosing a different identifier with the same email fails. The keys and
+accounts are public test fixtures. Keep both servers on loopback.
+
+## Add login to an app
+
+Obtain the IdP entity ID and metadata publisher certificates through a
+trusted channel. Register the SP metadata with that IdP. The following app
+authorizes one preconfigured subject for the current request.
+
+```rust
+use axum::{extract::State, http::StatusCode, Router};
+use saml_rs::{CertificatePem, Credentials, IdpDescriptor, NameId};
+use saml_rs_axum::{Error, Saml, VerifiedLogin};
+
+fn app(
+	xml: &str,
+	publishers: &[CertificatePem],
+	keys: Credentials,
+	account: NameId,
+) -> Result<Router, Error> {
+	let idp = IdpDescriptor::from_signed_metadata(
+		"https://idp.example.org/metadata", xml, publishers,
+	)?;
+	let saml = Saml::builder("https://app.example.com/saml", idp)
+		.connection("staff")
+		.credentials(keys)
+		.in_memory()?;
+	Ok(Router::new().merge(saml.routes(signed_in)).with_state(account))
+}
+
+async fn signed_in(
+	State(account): State<NameId>,
+	login: VerifiedLogin,
+) -> Result<&'static str, StatusCode> {
+	if login.connection() != "staff" || login.session().name_id() != Some(&account) {
+		return Err(StatusCode::FORBIDDEN);
+	}
+	Ok("Account verified")
+}
+```
+
+| Route | Action |
+| --- | --- |
+| `GET /saml/metadata` | Publish SP metadata. This URL is the default entity ID. |
+| `GET /saml/login?return_to=/reports` | Save the attempt and redirect to the IdP. Select POST with `login_binding`. |
+| `POST /saml/acs` | Consume the correlated attempt, verify the response and pass the session to `signed_in`. |
+
+Set the public HTTPS mount in configuration, including any proxy prefix.
+Forward the configured paths unchanged. The adapter ignores forwarded host
+headers. Keep the login and callback paths outside the signed-in guard. Scope
+exceptions to your app's CSRF checks to the protocol callbacks.
+
+The handler runs only after verification, even if it takes no `VerifiedLogin`
+argument. It can extract your state, headers and middleware session. The adapter
+has already consumed the body. To keep the user signed in, rotate the local
+session ID and set its deadline to the earlier of your limit and the SAML
+session deadline, when present. Refuse a deadline that has passed. Send your
+cookie with `login.redirect()` to return the browser to its original local path.
+
+Use a trusted connection key, issuer and stable identifier including its
+qualifiers for account lookup. Some deployments identify users through
+attributes. Preserve attribute formats, repeated values and explicit nulls.
+Require an explicit local policy for membership and roles. A matching email
+alone cannot authorize account linking.
+
+## Keep existing routes or request fresh authentication
+
+Use `Saml::from_config(mount, config, idp)` for an existing `SpConfig`. The
+selected ACS for each enabled binding must match its public route. Supplying
+credentials alone leaves the core's signing policy in effect. To sign every
+AuthnRequest, configure `AuthnRequestSigningPolicy::Sign` as in the
+[existing SP](../../examples/axum-sp/src/lib.rs).
+
+To keep the private key outside the process, configure
+`Credentials::rsa_sha256_signer` for message signing. The synchronous
+callback runs on a blocking worker. Set a timeout on any call to an external
+service. Metadata signing and decryption need separate PEM credentials.
+
+Register `saml.acs(signed_in)` with `Router::route` at the POST ACS and serve
+`saml.metadata()` yourself. Start login in a route that checks the local
+session or invitation first. Use `saml.login().redirect().await` for a normal
+start. For an operation that requires fresh authentication, save an opaque
+operation ID and the original session ID on the server. Configure
+`AuthnRequestSigningPolicy::Sign` and require the IdP to verify the request.
+
+```rust
+use axum::response::Response;
+use saml_rs::{NameId, RequestedAuthnContext};
+use saml_rs_axum::{Error, Saml};
+
+async fn confirm(
+	saml: &Saml,
+	operation: String,
+	subject: NameId,
+	context: RequestedAuthnContext,
+) -> Result<Response, Error> {
+	saml.login()
+		.context_id(operation)
+		.return_to("/billing/continue")
+		.send(move |login| {
+			login.force_authentication()
+				.require_subject(subject)
+				.require_exact_authn_context(context)
+				.post()
+		})
+		.await
+}
+```
+
+Use POST to keep the subject out of the redirect URL. Choose constraints the
+IdP supports. If you already have a `StartSso`, pass it to
+`send_with_options`. The adapter replaces any supplied RelayState.
+
+`force_authentication()` asks the IdP to authenticate again. A new assertion
+can still report an older authentication. Before approving the operation,
+check `authn_instant()` on the accepted statement that meets your context
+policy. The [billing example](tests/login/continuation.rs) requires exactly
+one statement, rejects future times and requires authentication less than
+five minutes old. Its approval expires after one minute or when the
+authentication reaches five minutes, whichever comes first.
+
+A cross-site POST can arrive without the local `SameSite=Lax` session cookie.
+Check `login.context_id()` and the verified account at the ACS. Save a
+short-lived, single-use approval for that operation. Require the original
+session and account again on the top-level GET after the 303 redirect.
+That request can still be [cross-site](https://www.w3.org/TR/fetch-metadata/#redirects),
+so a `Strict` cookie may be absent. The [continuation tests](tests/login/continuation.rs)
+cover session loss, replacement, expiry, reuse and the browser exchange.
+
+## Connect more than one IdP
+
+Use one trusted descriptor and a separate mount for each connection. The
+application selects the connection before login. Use distinct stable keys
+even for two connections with the same issuer. By default the normalized
+mount URL, including its trailing slash, identifies the connection. Share
+pending and replay storage across replicas and connections.
+
+```rust
+use saml_rs::{IdpDescriptor, ReplayCache};
+use saml_rs_axum::{Error, PendingStore, Saml};
+
+fn connections(
+	staff: IdpDescriptor,
+	partners: IdpDescriptor,
+	pending: impl PendingStore + Clone + 'static,
+	replay: impl ReplayCache + Clone + Send + Sync + 'static,
+) -> Result<(Saml, Saml), Error> {
+	let staff = Saml::builder("https://app.example.com/saml/staff", staff)
+		.connection("staff")
+		.stores(pending.clone(), replay.clone())?;
+	let partners = Saml::builder("https://app.example.com/saml/partners", partners)
+		.connection("partners")
+		.stores(pending, replay)?;
+	Ok((staff, partners))
+}
+```
+
+Use `staff.routes(staff_login).merge(partners.routes(partner_login))` to
+give each connection a separate account policy.
+
+Call `saml.identity_provider().deadlines(retrieved_at)?` to get both deadlines.
+Fetch and authenticate new metadata at `refresh_at` when set. Stop using the
+old copy at `effective_valid_until` even if the refresh fails. Publish
+overlapping keys with `Credentials::with_additional_signing_certificate` before
+switching the active key. Replace the configured connection and keep its
+stores. Pending logins use the current trusted keys. To sign the SP metadata,
+pass a separate publisher credential to `sign_metadata` and distribute its
+certificate independently.
+
+## Choose storage and capacity
+
+`in_memory()` holds up to 4,096 pending attempts and 65,536 replay keys in
+one process. A full store refuses new entries. A restart loses both kinds of
+state. For multiple processes, use `stores` with a shared `PendingStore` and
+`ReplayCache`. Every clone must see the same keys. Configure the same clock
+source on every replica. Keep the stored snapshots private and protect them
+against modification. Upgrade every reader before relying on new fields in
+a snapshot.
+
+With the `redis` feature, `RedisStore` implements both interfaces. This
+example uses a single Redis 7 or newer primary. The third argument sets
+the pending capacity across all connections in the namespace.
+
+```rust
+#[cfg(feature = "redis")]
+fn shared(
+	idp: saml_rs::IdpDescriptor,
+	url: &str,
+) -> Result<saml_rs_axum::Saml, saml_rs_axum::Error> {
+	use saml_rs_axum::{RedisStore, Saml};
+
+	let store = RedisStore::new(url, "billing", 4096)?;
+	Saml::builder("https://app.example.com/saml", idp)
+		.stores(store.clone(), store)
+}
+```
+
+- Use a private Unix socket or a protected transport. The Redis feature
+  does not enable TLS. Pending records contain sensitive plaintext.
+- Synchronize the Redis and application clocks. Set `maxmemory-policy noeviction`
+  and configure durable writes. Eviction or failover that loses a live key
+  can permit replay. The adapter stops on storage failure. It never retries
+  an uncertain write or switches to local storage.
+- Grant the [documented commands](src/redis_store.rs) on every key in the
+  namespace. The Lua scripts use [Redis ACL checks](https://redis.io/docs/latest/develop/programmability/lua-api/#redisacl_check_cmdcommand-arg)
+  before modifying records. Each operation opens a connection. Run synchronous
+  replay calls on blocking workers, as the adapter does.
+- A custom cache for signed IdP requests and age-limited logout must implement
+  `check_and_store_live`. Return `SamlError::replay_expired()` at or after
+  the deadline. See [how to test a shared cache](../../docs/test-replay-cache.md).
+
+## Protect browser requests
+
+The adapter keeps the return URL and optional context ID on the server.
+The browser carries a random RelayState and a separate secret in a
+`__Host-` cookie with `Path=/`, `Secure`, `HttpOnly` and `SameSite=None`.
+[Cookie prefix rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes)
+prevent sibling domains from supplying that cookie in supporting browsers.
+Every path on the host receives it. Use a trusted host and exclude cookies
+and SAML messages from logs. The lookup key binds the secret and RelayState
+to the connection, mount, peer and callback.
+
+Each tab gets a separate attempt. The adapter checks the HTTP method, form
+fields and browser cookie before consuming the attempt. After that, a failed
+verification or application refusal requires a fresh start. The adapter
+clears that cookie and preserves the application's `Set-Cookie` headers.
+
+| Default | Adjustment |
+| --- | --- |
+| Ten minutes to finish an attempt | `pending_lifetime` |
+| Five minutes of clock skew | `clock_skew` |
+| One hour of fallback replay retention | `replay_retention`, longer than the IdP's artifact lifetime |
+| 2 MiB per request body or SOAP response | `body_limit` |
+| Eight simultaneous blocking operations per connection | `concurrency` |
+
+The adapter accepts up to 64 form fields. Rate-limit new attempts at the
+proxy or in Tower to bound abandoned cookies and per-client work. Enforce
+header limits and timeouts on the HTTP server too.
+
+Only the verified callback indicates success. A SAML refusal, bad signature
+or replay returns a generic failure page with HTTP 200, following the
+[browser binding rules](../../docs/conformance/browser-bindings.md#application-duties).
+Malformed HTTP input, a missing browser cookie, overload and storage failures
+have separate status codes. Error pages include the `no-store` directive and
+an `x-request-id` for diagnosis. Use `on_error` and `Error::status` to render
+your own page. Keep error sources private. Your application can still refuse
+an authenticated account with HTTP 403.
+
+## Add Single Logout
+
+Configure `slo(LogoutBinding::Redirect)`, POST or SimpleSign with signing
+credentials. Merge `saml.logout_routes(local, revoke)?` or register the two
+routes separately. The [existing application's handlers](../../examples/axum-sp/src/adapter.rs)
+show which decisions belong to the session store.
+
+1. `POST /saml/logout` checks a single same-origin `Origin` header. Authenticate
+   the local session and revoke it first. Return `LocalLogout::federated` with
+   the stored logout subject, or `LocalLogout::local()` if none applies.
+   Use `clear_cookie` to expire the session cookie even if peer logout fails.
+2. `/saml/slo` verifies the peer's response against the pending request and
+   browser cookie. `on_logout_complete` runs only after confirmed success.
+   A partial logout warns that other services can still have sessions.
+3. The same endpoint accepts signed IdP requests. In `revoke`, invalidate every
+   session selected by `matches_sp_session` on this connection. Persist
+   `outstanding_logout()` when present and provide active records through
+   `outstanding_logouts`. Serialize session creation with revocation and
+   recheck the records before committing the session. Set a deadline on
+   storage calls. A browser disconnect does not cancel this revocation.
+
+## Enable other flows
+
+| Need | Setup |
+| --- | --- |
+| IdP-initiated login | Enable `allow_unsolicited_login()` and mount `unsolicited_acs(handler)?` at `/saml/unsolicited`. Require a separate account policy. This route has no proof that this browser started login. RelayState cannot select the return path. |
+| Receive SimpleSign responses as an SP | Enable `allow_simple_sign()` and request `SsoResponseBinding::SimpleSign`. The dedicated callback is `/saml/simple-sign`. |
+| Send SimpleSign responses as an IdP | Call `Idp::allow_simple_sign_responses()` before mounting the routes. This applies to refusals too. An inbound SimpleSign endpoint only enables receiving requests. |
+| HTTP-Artifact responses | Supply `artifact(resolver)` and request `SsoResponseBinding::Artifact`. The adapter accepts GET or POST at `/saml/artifact` and verifies a signed SOAP response. |
+| Host an IdP | Give `Idp::new` a public HTTPS mount, `IdpConfig`, one trusted `SpDescriptor` and a shared replay cache. Use `idp.routes(handler)`. The handler authenticates the user, checks the request and calls `IdpLogin::accept` or `deny` once. |
+
+`routes` mounts the enabled solicited callbacks. Use `acs_for(binding, handler)?`
+to mount one without the default login route. For artifact resolution, the
+application must supply a confidential HTTPS transport. Verify the peer and
+hostname, restrict outbound addresses, disable redirects and retries, and
+return the streaming response. `Idp::with_artifacts` requires a shared
+single-use artifact store and a protected resolution endpoint. The
+[SOAP tests](tests/artifact.rs) connect two routers in process.
+
+The login routes support Redirect, POST and SimpleSign requests. To send an
+AuthnRequest by artifact, use the core's `ServiceProvider::start_sso_artifact`
+with a separate `IssuedRequestArtifacts` store and publish the SP's SOAP
+endpoint. The IdP resolves it with `IdentityProvider::resolve_request_artifact`.
+
+## Decide which integration to use
+
+The [standalone recipe](../../examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app)
+lets the host own each HTTP response, pending cookie, parser and storage
+call. The [adapter trial](../../examples/axum-sp/src/adapter.rs) uses the
+same SP configuration, local account page and session code. It removes the
+host's pending request lookup, signature dispatch, response form rendering
+and worker management. The host still implements account authorization,
+session expiry, atomic revocation and its own return parameter.
+
+Keep the crate private while collecting feedback from an independent host.
+The trial exercises a repository example. A release would require maintaining
+compatibility with Axum, the core's crypto features and stored snapshots,
+plus Redis when enabled. The core has no Axum dependency.
+
+## Run the checks
+
+Run the following commands at the repository root. The Redis script requires
+`redis-server` and `redis-cli` version 7 or newer. It starts a disposable
+server on a private Unix socket and checks restricted permissions with a
+second account.
+
+Use Node.js 24 with npm for the browser test. `examples/e2e/prepare`
+installs the pinned Playwright dependencies and Chromium. On Linux hosts
+missing browser libraries, run `examples/e2e/prepare --with-deps` in its
+place. Installing system packages can require root privileges.
+
+```sh
+cargo test --locked -p saml-rs-axum --all-targets
+cargo test --locked -p saml-rs-axum --features redis --doc
+scripts/check-axum-redis
+examples/e2e/prepare
+cargo test --locked -p saml-rs-axum --test login a_cross_site_post -- --ignored
+```
+
+To compare the existing app with and without the adapter, follow the
+[Keycloak instructions](../../examples/axum-sp/README.md#try-the-adapter-with-the-same-application).
+The same switch works with Shibboleth, PySAML2 and SimpleSAMLphp.
+
+The default provider is `crypto-bergshamra`. Disable default features on both
+crates to choose `crypto-rustcrypto`, `crypto-aws-lc` or `crypto-fips`. Select
+one provider for the entire dependency graph. The FIPS build requires Linux.
