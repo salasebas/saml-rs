@@ -405,7 +405,7 @@ pub(crate) struct SoapBody {
     pub(crate) local_name: String,
     pub(crate) namespace: String,
     pub(crate) xml: String,
-    message_start: usize,
+    pub(crate) message_start: usize,
 }
 
 pub(crate) fn has_signature(message: &SamlElement) -> bool {

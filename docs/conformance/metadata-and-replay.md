@@ -222,7 +222,8 @@ includes both. The [import test](../../tests/metadata_x509data_keys.rs#L60)
 swaps the names while keeping the signing and encryption keys distinct.
 
 The [attribute requester](attribute-query.md#partial-support) imports
-the authority's endpoint and lifetime without importing its role keys.
+the authority's endpoint, lifetime and signing certificates from the selected
+role. It selects keys and checks chain limits when a reply carries a signature.
 The caller supplies the pins for a signed metadata document separately.
 
 ### Certificate chains in one X509Data

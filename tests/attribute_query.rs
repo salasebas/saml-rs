@@ -338,6 +338,14 @@ fn pysaml2_over_mutual_tls() -> Result<(), Box<dyn std::error::Error>> {
     let reply = post(&dir, empty.request())?;
     assert!(empty.finish(&reply, channel)?.is_none());
 
+    let denied = sp
+        .attribute_authority(&aa)
+        .query(NameId::new("denied"), MAIL)?;
+    let reply = post(&dir, denied.request())?;
+    assert!(
+        matches!(denied.finish(&reply, channel), Err(SamlError::StatusNotSuccess { status, .. }) if status.top_level().as_uri() == "urn:oasis:names:tc:SAML:2.0:status:Responder")
+    );
+
     let now = SystemTime::now();
     let late = aa.query(
         EntityId::try_new("https://sp.example")?,

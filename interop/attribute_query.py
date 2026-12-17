@@ -13,6 +13,7 @@ from threading import Thread
 
 from saml2 import BINDING_SOAP
 from saml2.config import Config
+from saml2.samlp import STATUS_REQUEST_DENIED
 from saml2.server import Server
 from saml2.xmldsig import DIGEST_SHA256, SIG_RSA_SHA256
 
@@ -22,11 +23,20 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         query = aa.parse_attribute_query(body, BINDING_SOAP).message
         assert query.issuer.text == "https://sp.example"
-        assert query.subject.name_id.text in ("alice", "bob")
+        assert query.subject.name_id.text in ("alice", "bob", "denied")
         (attribute,) = query.attribute
         assert attribute.name == "urn:oid:0.9.2342.19200300.100.1.3"
         assert attribute.name_format == "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
-        if query.subject.name_id.text == "bob":
+        if query.subject.name_id.text == "denied":
+            response = aa.create_error_response(
+                query.id,
+                None,
+                (STATUS_REQUEST_DENIED, "Release denied"),
+                sign=True,
+                sign_alg=SIG_RSA_SHA256,
+                digest_alg=DIGEST_SHA256,
+            )
+        elif query.subject.name_id.text == "bob":
             response = aa._response(
                 query.id, sign=True, sign_alg=SIG_RSA_SHA256, digest_alg=DIGEST_SHA256
             )

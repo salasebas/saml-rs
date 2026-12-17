@@ -508,14 +508,10 @@ pub(crate) fn verify_present_signatures(
     Ok(signatures)
 }
 
-pub(crate) fn verify_soap_body_signature(
+fn soap_document(
     envelope: &str,
     message_start: usize,
-    id: &str,
-    metadata_certs: &[String],
-    hmac_secret: Option<&HmacSecret>,
-    profile: XmlSignatureProfile,
-) -> Result<(), SamlError> {
+) -> Result<(BergshamraDocument<'_>, BergshamraNodeId), SamlError> {
     let mut document = parse_document(envelope)?;
     let root = document
         .document_element()
@@ -548,6 +544,63 @@ pub(crate) fn verify_soap_body_signature(
     if duplicate_saml_id(ids).is_some() {
         return Err(SamlError::PotentialWrappingAttack);
     }
+    Ok((document, message))
+}
+
+pub(crate) fn verify_query_signatures(
+    envelope: &str,
+    message_start: usize,
+    response_id: Option<&str>,
+    assertion_id: Option<&str>,
+    keys: &[String],
+    profile: XmlSignatureProfile,
+) -> Result<(), SamlError> {
+    let (document, response) = soap_document(envelope, message_start)?;
+    let mut expected = Vec::new();
+    let mut require_signature = |parent, id| {
+        let signature = exactly_one_dsig_child(&document, parent, bergshamra_ns::node::SIGNATURE)
+            .ok_or_else(verified_content_not_covered)?;
+        enforce_message_signature_reference(&document, signature, id)?;
+        expected.push(signature);
+        Ok::<_, SamlError>(())
+    };
+    if let Some(id) = response_id {
+        require_signature(response, id)?;
+    }
+    if let Some(id) = assertion_id {
+        let assertion = document
+            .first_child_element_by_name_ns(
+                response,
+                crate::constants::namespace::ASSERTION,
+                "Assertion",
+            )
+            .ok_or_else(verified_content_not_covered)?;
+        require_signature(assertion, id)?;
+    }
+    if !document_signatures(&document).eq(expected.iter().copied()) {
+        return Err(SamlError::SignedReferenceMismatch);
+    }
+    super::provider::ensure_crypto_provider_initialized()?;
+    let context = metadata_verification_context(keys, None, profile)?;
+    let results = verify_all_signatures(&context, &document, envelope, profile, &mut 0)?;
+    if results.len() != expected.len() {
+        return Err(SamlError::SignedReferenceMismatch);
+    }
+    for (signature, result) in expected.into_iter().zip(results) {
+        check_soap_signature(&document, signature, result, profile)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_soap_body_signature(
+    envelope: &str,
+    message_start: usize,
+    id: &str,
+    metadata_certs: &[String],
+    hmac_secret: Option<&HmacSecret>,
+    profile: XmlSignatureProfile,
+) -> Result<(), SamlError> {
+    let (document, message) = soap_document(envelope, message_start)?;
     let signature = exactly_one_dsig_child(&document, message, bergshamra_ns::node::SIGNATURE)
         .filter(|&signature| document_signatures(&document).next() == Some(signature))
         .ok_or_else(verified_content_not_covered)?;
@@ -561,10 +614,28 @@ pub(crate) fn verify_soap_body_signature(
         Err(_) => return Err(failed_signature(&document, signature)?.into()),
     };
     enforce_hmac_truncation_minimum(&document, &mut result);
+    check_soap_signature(&document, signature, result, profile)
+}
+
+fn check_soap_signature(
+    document: &BergshamraDocument<'_>,
+    signature: BergshamraNodeId,
+    result: VerifyResult,
+    profile: XmlSignatureProfile,
+) -> Result<(), SamlError> {
     let references = match result {
-        VerifyResult::Valid { references, .. } => references,
+        VerifyResult::Valid {
+            signature_node,
+            references,
+            ..
+        } => {
+            if signature_node != signature {
+                return Err(SamlError::SignedReferenceMismatch);
+            }
+            references
+        }
         VerifyResult::Invalid { reason } => {
-            return Err(invalid_signature(&document, signature, &reason)?.into())
+            return Err(invalid_signature(document, signature, &reason)?.into())
         }
     };
     if references
@@ -575,7 +646,7 @@ pub(crate) fn verify_soap_body_signature(
             reason: SignatureVerificationReason::ReferenceDigest,
         });
     }
-    enforce_profile_on_verified_signature(&document, signature, &references, profile)
+    enforce_profile_on_verified_signature(document, signature, &references, profile)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

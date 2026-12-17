@@ -30,32 +30,40 @@ fn role(usage: &str, cert: &str, count: usize, path: &str) -> String {
     )
 }
 
+fn authority(roles: &str) -> Result<AttributeAuthority, SamlError> {
+    let metadata = format!(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://aa.example">{roles}</EntityDescriptor>"#
+    );
+    AttributeAuthority::from_metadata_xml(
+        EntityId::try_new("https://aa.example")?,
+        &metadata,
+        MetadataTrustPolicy::Unverified,
+    )
+}
+
+fn request_id(request: &saml_rs::SoapRequest) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = roxmltree::Document::parse(request.envelope())?;
+    Ok(doc
+        .descendants()
+        .find(|n| n.has_tag_name((PROTOCOL, "AttributeQuery")))
+        .and_then(|n| n.attribute("ID"))
+        .ok_or("missing ID")?
+        .to_owned())
+}
+
 fn signed_exchange(
     roles: &str,
     sign_assertion: bool,
     sign_response: bool,
     corrupt_assertion: bool,
 ) -> Result<(AttributeQuery, String), Box<dyn std::error::Error>> {
-    let metadata = format!(
-        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://aa.example">{roles}</EntityDescriptor>"#
-    );
-    let query = AttributeAuthority::from_metadata_xml(
-        EntityId::try_new("https://aa.example")?,
-        &metadata,
-        MetadataTrustPolicy::Unverified,
-    )?
-    .query(
+    let query = authority(roles)?.query(
         EntityId::try_new("https://sp.example")?,
         NameId::new("alice"),
         "urn:mail",
         NOW,
     )?;
-    let doc = roxmltree::Document::parse(query.request().envelope())?;
-    let id = doc
-        .descendants()
-        .find(|n| n.has_tag_name((PROTOCOL, "AttributeQuery")))
-        .and_then(|n| n.attribute("ID"))
-        .ok_or("missing ID")?;
+    let id = request_id(query.request())?;
     let mut xml = format!(
         r#"<p:Response xmlns:p="{PROTOCOL}" xmlns="{ASSERTION}" ID="_r" Version="2.0" IssueInstant="1970-01-01T00:00:00Z" InResponseTo="{id}">
 <Issuer>https://aa.example</Issuer><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>
@@ -156,5 +164,86 @@ fn enforces_chain_limits_only_for_signed_replies() -> Result<(), Box<dyn std::er
             maximum: 8
         })
     ));
+    Ok(())
+}
+
+#[cfg(feature = "crypto-rustcrypto")]
+#[test]
+fn applies_the_requesters_signature_profile() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::signature_algorithm::RSA_SHA1;
+    use saml_rs::{ServiceProvider, SpValidationPolicy, XmlSignatureProfile};
+    let aa = authority(&role("", CERT, 1, "query"))?;
+    let key = read_private_key(KEY, None)?;
+    let reply =
+        |request: &saml_rs::SoapRequest| -> Result<SoapResponse, Box<dyn std::error::Error>> {
+            let xml = empty_success(request)?;
+            Ok(SoapResponse::try_new(&sign_saml_xml(
+                &xml,
+                true,
+                &key,
+                CERT,
+                RSA_SHA1,
+                &[],
+                None,
+            )?)?)
+        };
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let direct = aa.query(
+        EntityId::try_new("https://sp.example")?,
+        NameId::new("alice"),
+        "urn:mail",
+        NOW,
+    )?;
+    let xml = reply(direct.request())?;
+    assert!(direct.finish(xml.envelope(), channel, NOW)?.is_none());
+    for strict in [false, true] {
+        let mut validation = SpValidationPolicy::default();
+        if strict {
+            validation.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
+        }
+        let sp = ServiceProvider::builder("https://sp.example")
+            .acs_post("https://sp.example/acs")
+            .validation(validation)
+            .build()?;
+        let query = sp
+            .attribute_authority(&aa)
+            .query(NameId::new("alice"), "urn:mail")?;
+        let xml = reply(query.request())?;
+        let result = query.finish(xml.envelope(), channel);
+        if strict {
+            assert!(matches!(result, Err(SamlError::AlgorithmUnsupported)));
+        } else {
+            assert!(result?.is_none());
+        }
+    }
+    Ok(())
+}
+
+fn empty_success(request: &saml_rs::SoapRequest) -> Result<String, Box<dyn std::error::Error>> {
+    let id = request_id(request)?;
+    Ok(format!(
+        r#"<p:Response xmlns:p="{PROTOCOL}" xmlns:saml="{ASSERTION}" ID="_r" Version="2.0" IssueInstant="1970-01-01T00:00:00Z" InResponseTo="{id}">
+<saml:Issuer>https://aa.example</saml:Issuer><p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status></p:Response>"#
+    ))
+}
+
+#[test]
+fn inclusive_signature_keeps_the_soap_body_language() -> Result<(), Box<dyn std::error::Error>> {
+    let aa = authority(&role("", CERT, 1, "query"))?;
+    let query = aa.query(
+        EntityId::try_new("https://sp.example")?,
+        NameId::new("alice"),
+        "urn:mail",
+        NOW,
+    )?;
+    let reply = SoapResponse::try_new(&empty_success(query.request())?)?;
+    let xml = super::artifact_sso::soap_signatures::sign_rsa(reply.envelope(), KEY)?;
+    assert!(query
+        .finish(
+            &xml,
+            SoapChannel::mutually_authenticated_confidential(),
+            NOW
+        )?
+        .is_none());
     Ok(())
 }

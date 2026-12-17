@@ -35,10 +35,12 @@ this subset.
 
 ## Verify a signed reply
 
-Use the same API for signed and unsigned replies. Both query entry points
-use `StrictRsaSha2` independently of the SP's browser settings. This limits
-the new SOAP signature support to RSA with SHA-2, the algorithm family
-tested with the authority. The SP supplies its clock and entity ID. Supply trusted metadata
+Use the same API for signed and unsigned replies. The SP applies
+`SpValidationPolicy::xml_signatures` to every signature in the SOAP body.
+The default and the standalone query use `ExcludeWeakAlgorithms`.
+Select `StrictRsaSha2` on the SP to require RSA with SHA-2.
+[Algorithm support](xml-security-algorithms.md#signature-algorithms-by-build)
+also depends on the crypto provider. Supply trusted metadata
 with the signing certificate on the role that advertises the SOAP endpoint.
 The [peer test](../../tests/attribute_query.rs) uses a local certificate
 from a private temporary directory and a curl helper that authenticates both
@@ -66,7 +68,7 @@ cargo test --locked --test attribute_query
 
 PySAML2 parses the request and signs the response with RSA-SHA256. The test
 checks the requested subject and name, two values, an unrelated request ID,
-expiry and an empty release over mutual TLS. For the empty release the peer
+expiry, an empty release and a signed Responder error over mutual TLS. For the empty release the peer
 uses PySAML2's response builder directly. Rust tests cover assertion-only
 and dual signatures, including an invalid inner signature under a valid
 response signature.
@@ -87,7 +89,7 @@ response signature.
 | --- | --- | --- | --- |
 | Require the authority to return the same NameID and qualifiers and the requested attribute name and format | Prevent substitution of another subject or attribute | Core §3.3.2.3, §3.3.4, E49 | Always |
 | Select the first HTTPS SOAP endpoint without credentials or a fragment. Check entity and role expiry at both ends | Avoid sending the identifier to a stale service or over cleartext | Metadata §2.4.7 | Always |
-| Verify every direct Response and Assertion signature with `StrictRsaSha2` and the selected role’s signing or unspecified-use X.509 keys | Bind each signature to its parent. A valid signature cannot excuse another invalid signature | Core §5.4, Metadata §2.4.1.1 | Always |
+| Verify every direct Response and Assertion signature with the selected role's signing or unspecified-use X.509 keys | Bind each signature to its parent. A valid signature cannot excuse another invalid signature | Core §5.4, Metadata §2.4.1.1 | Always |
 | Require mutual authentication, confidentiality and integrity | Protect the subject and authenticate the request and any unsigned response fields | Profiles §6.3 | Always |
 | Require the authority as assertion issuer and the requester in an audience restriction. Reject a response Destination | The requester trusts one authority and has no receiving URL on the synchronous channel | Profiles §6.4.2, Core §3.2.2 | Always |
 | Accept no confirmation, empty sender-vouches or one bearer confirmation for this requester and request. Check its time bounds without skew | The authenticated authority vouches for the subject. The requester cannot check address constraints | Profiles §§3.2, 3.3 | Always |
