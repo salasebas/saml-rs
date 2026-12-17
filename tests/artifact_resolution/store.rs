@@ -40,9 +40,7 @@ impl SerializedRow {
         let expires_at_unix_nanos = entry
             .expires_at()
             .duration_since(UNIX_EPOCH)
-            .map_err(|err| SamlError::ArtifactStoreUnavailable {
-                source: Box::new(err),
-            })?
+            .map_err(SamlError::artifact_store_unavailable)?
             .as_nanos();
         Ok(Self {
             service_provider: entry.service_provider().as_str().to_string(),
@@ -53,17 +51,17 @@ impl SerializedRow {
     }
 
     fn into_entry(self) -> Result<IssuedArtifact, SamlError> {
-        let service_provider =
-            EntityId::try_new(self.service_provider).map_err(|err| store_err(err.to_string()))?;
+        let service_provider = EntityId::try_new(self.service_provider)
+            .map_err(SamlError::artifact_store_unavailable)?;
         let required_channel = match self.required_channel {
             "authenticated" => ArtifactChannelRequirement::Authenticated,
             "confidential" => ArtifactChannelRequirement::Confidential,
             other => return Err(store_err(format!("unknown channel requirement {other}"))),
         };
         let secs = u64::try_from(self.expires_at_unix_nanos / 1_000_000_000)
-            .map_err(|err| store_err(err.to_string()))?;
+            .map_err(SamlError::artifact_store_unavailable)?;
         let nanos = u32::try_from(self.expires_at_unix_nanos % 1_000_000_000)
-            .map_err(|err| store_err(err.to_string()))?;
+            .map_err(SamlError::artifact_store_unavailable)?;
         let expires_at = UNIX_EPOCH + Duration::new(secs, nanos);
         Ok(IssuedArtifact::new(
             service_provider,
@@ -75,9 +73,7 @@ impl SerializedRow {
 }
 
 fn store_err(message: impl Into<String>) -> SamlError {
-    SamlError::ArtifactStoreUnavailable {
-        source: Box::new(io::Error::other(message.into())),
-    }
+    SamlError::artifact_store_unavailable(io::Error::other(message.into()))
 }
 
 type AfterLookupHook = Arc<dyn Fn() + Send + Sync>;

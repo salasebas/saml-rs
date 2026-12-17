@@ -2694,7 +2694,7 @@ fn typed_facade_finish_slo_returns_partial_logout_under_success(
         completed.response().status().top_level().as_uri(),
         saml_rs::constants::status_code::SUCCESS
     );
-    assert_eq!(completed.response().status(), &partial_logout);
+    assert_eq!(completed.status(), &partial_logout);
     Ok(())
 }
 
@@ -2778,13 +2778,14 @@ fn typed_facade_finish_slo_checks_in_response_to_before_error_status(
     snapshot.request_id = "_different_logout".to_string();
     let wrong_pending = PendingLogoutRequest::from_snapshot(snapshot)?;
 
-    match exchange.sp.finish_slo(
+    match &exchange.sp.finish_slo(
         &exchange.idp_descriptor,
         &wrong_pending,
         Inbound::post(post_fields(&response)?),
         validation(),
     ) {
-        Err(SamlError::InResponseToMismatch { expected, actual }) => {
+        Err(error @ SamlError::InResponseToMismatch { expected, actual }) => {
+            assert_eq!(error.status(), None);
             assert_eq!(expected.as_deref(), Some("_different_logout"));
             assert_eq!(
                 actual.as_deref(),

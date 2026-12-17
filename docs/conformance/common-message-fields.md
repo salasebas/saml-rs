@@ -43,7 +43,7 @@ Code: `src/model/status.rs`, `src/xml/status.rs`, `src/xml/write.rs`, `src/logou
 | Write and read a top-level `StatusCode` and at most one subordinate code. Ignore deeper codes in a received response | Every OASIS-defined status code is a top-level or second-level code. | Core §3.2.2.2 | Always |
 
 On `Success`, only `finish_slo` exposes the subordinate code. For example,
-`LogoutResponse::status` can report `PartialLogout`. The other operations
+`LogoutCompleted::status` can report `PartialLogout`. The other operations
 return these values on success.
 
 - `StartedNameIdManagement::finish` returns `()`.
@@ -51,8 +51,8 @@ return these values on success.
 - `finish_sso` returns a session.
 - `ArtifactResolution::finish` returns the enclosed protocol message.
 
-For a non-success status, the error carries the `Status` and any subordinate
-code.
+For a non-success status, `SamlError::status` returns the `Status` with
+any subordinate code.
 
 ## Not supported
 

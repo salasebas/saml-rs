@@ -621,6 +621,12 @@ impl LogoutCompleted {
         self.response.issuer()
     }
 
+    /// Borrow the response status, including a subordinate code such as
+    /// `PartialLogout` under `Success`.
+    pub fn status(&self) -> &Status {
+        self.response.status()
+    }
+
     /// LogoutResponse received by the completed exchange.
     pub fn response(&self) -> &LogoutResponse {
         &self.response

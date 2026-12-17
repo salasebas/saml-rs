@@ -141,9 +141,7 @@ impl ReplayCache for Sqlite<'_> {
         let now = self.clock.load(Ordering::SeqCst);
         let expires = expires_at
             .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(|source| SamlError::ReplayCacheUnavailable {
-                source: Box::new(source),
-            })?
+            .map_err(SamlError::replay_cache_unavailable)?
             .as_secs();
         let id = key.cache_key().replace('\'', "''");
         let sql = if matches!(key, ReplayKey::Assertion(_)) && expires <= now {
@@ -161,18 +159,16 @@ impl ReplayCache for Sqlite<'_> {
         };
         let changes = self
             .execute(&sql)
-            .map_err(|source| SamlError::ReplayCacheUnavailable {
-                source: Box::new(source),
-            })?;
+            .map_err(SamlError::replay_cache_unavailable)?;
         match changes.trim() {
-            "expired" => Err(SamlError::ReplayCacheUnavailable {
-                source: "assertion expired before storage".into(),
-            }),
+            "expired" => Err(SamlError::replay_cache_unavailable(
+                "assertion expired before storage",
+            )),
             "1" => Ok(()),
             "0" => Err(SamlError::ReplayDetected { key }),
-            _ => Err(SamlError::ReplayCacheUnavailable {
-                source: format!("unexpected changes: {changes:?}").into(),
-            }),
+            _ => Err(SamlError::replay_cache_unavailable(format!(
+                "unexpected changes: {changes:?}"
+            ))),
         }
     }
 }
