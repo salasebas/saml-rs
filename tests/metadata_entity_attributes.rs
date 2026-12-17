@@ -89,6 +89,10 @@ fn imported_sp_reads_the_attributes_of_its_entity_and_enclosing_groups() -> Test
 
     let attributes = sp_entity_attributes(&xml)?;
 
+    assert!(attributes.by_name(ENTITY_CATEGORY).eq(&[
+        uri_attribute(ENTITY_CATEGORY, &["https://federation.example.org/member"]),
+        uri_attribute(ENTITY_CATEGORY, &[RESEARCH_AND_SCHOLARSHIP]),
+    ]));
     assert_eq!(
         attributes.as_slice(),
         [
@@ -114,6 +118,45 @@ fn imported_sp_reads_the_attributes_of_its_entity_and_enclosing_groups() -> Test
         attributes.subject_id_requirement()?,
         Some(SubjectIdRequirement::PairwiseId)
     );
+    Ok(())
+}
+
+#[test]
+fn imported_idp_matches_names_and_display_labels_independently() -> TestResult {
+    let inherited = r#"<saml:Attribute Name="urn:example:role" FriendlyName="Role">
+        <saml:AttributeValue>staff</saml:AttributeValue>
+    </saml:Attribute>"#;
+    let local = r#"<saml:Attribute Name="Role"/>
+        <saml:Attribute Name="urn:example:role" FriendlyName="Role"
+            NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">
+            <saml:AttributeValue>admin</saml:AttributeValue>
+        </saml:Attribute>"#;
+    let xml = format!(
+        r#"<EntitiesDescriptor {NAMESPACES}>{}
+            <EntityDescriptor entityID="{IDP}">{}{IDP_ROLE}</EntityDescriptor>
+        </EntitiesDescriptor>"#,
+        extensions(inherited),
+        extensions(local),
+    );
+    let attributes = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(IDP)?,
+        &xml,
+        MetadataTrustPolicy::Unverified,
+    )?
+    .entity_attributes()?;
+
+    let expected = [
+        Attribute::new("urn:example:role", [AttributeValue::new("staff")])
+            .with_friendly_name("Role"),
+        Attribute::new("urn:example:role", [AttributeValue::new("admin")])
+            .with_name_format(AttributeNameFormat::Basic)
+            .with_friendly_name("Role"),
+    ];
+    assert!(attributes.by_name("urn:example:role").eq(&expected));
+    assert!(attributes.by_friendly_name("Role").eq(&expected));
+    assert!(attributes.by_name("Role").eq(&[Attribute::new("Role", [])]));
+    assert_eq!(attributes.by_name("role").next(), None);
+    assert_eq!(attributes.by_friendly_name("role").next(), None);
     Ok(())
 }
 
