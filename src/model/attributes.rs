@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::attribute_value::{attribute_values, AttributeValue, StructuredValues};
 use crate::config::NameIdFormat;
@@ -9,7 +10,7 @@ use crate::xml::any_uri::{
     collapse_whitespace, is_absolute_uri_reference, is_absolute_uri_reference_ascii,
 };
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::name::is_name;
+use crate::xml::name::{is_name, ExpandedName};
 use crate::xml::protocol_element::SamlElement;
 
 /// Classification of a SAML attribute name: the `NameFormat` of an
@@ -98,12 +99,35 @@ const INET_ORG_PERSON: &[(&str, &str)] = &[
 /// assert_eq!(mail.friendly_name(), Some("mail"));
 /// assert_eq!(mail.values().len(), 1);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Attribute {
     name: String,
     name_format: Option<AttributeNameFormat>,
     friendly_name: Option<String>,
     values: Vec<AttributeValue>,
+    declared_types: Vec<Option<Arc<ExpandedName>>>,
+}
+
+impl std::fmt::Debug for Attribute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attribute")
+            .field("name", &self.name)
+            .field("name_format", &self.name_format)
+            .field("friendly_name", &self.friendly_name)
+            .field("values", &self.values)
+            .finish()
+    }
+}
+
+impl Eq for Attribute {}
+
+impl PartialEq for Attribute {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.name_format == other.name_format
+            && self.friendly_name == other.friendly_name
+            && self.values == other.values
+    }
 }
 
 impl Attribute {
@@ -121,6 +145,7 @@ impl Attribute {
             name_format: None,
             friendly_name: None,
             values: values.into_iter().collect(),
+            declared_types: Vec::new(),
         }
     }
 
@@ -210,14 +235,28 @@ impl Attribute {
         name: &str,
         name_format: Option<&str>,
         friendly_name: Option<&str>,
-        values: Vec<AttributeValue>,
     ) -> Self {
         Self {
             name: name.to_string(),
             name_format: name_format.map(AttributeNameFormat::from_uri),
             friendly_name: friendly_name.map(str::to_string),
-            values,
+            values: Vec::new(),
+            declared_types: Vec::new(),
         }
+    }
+
+    pub(crate) fn read_values(
+        &mut self,
+        element: &SamlElement,
+        structured: &mut StructuredValues,
+    ) -> Result<(), SamlError> {
+        for child in attribute_values(element) {
+            let value = AttributeValue::received(child, structured)?;
+            self.declared_types
+                .push(value.as_str().and(child.xsi_type.clone()));
+            self.values.push(value);
+        }
+        Ok(())
     }
 
     /// Attribute name.
@@ -244,6 +283,21 @@ impl Attribute {
         &self.values
     }
 
+    /// Return the namespace URI and local name of the received `xsi:type`
+    /// for the text value at the zero-based index in [`Self::values`].
+    /// A name without a namespace has a `None` URI. Unknown types keep their names.
+    /// Missing, malformed or unbound names, non-text values, locally created
+    /// attributes and out-of-range indices return `None`.
+    ///
+    /// This is a decoding hint. Exclusive canonicalization can leave a prefix
+    /// used only in a value outside the signature. Never authorize by this
+    /// hint. Check the issuer, attribute name and format against local policy.
+    /// Equality and writers ignore the hint. No schema validation takes place.
+    pub fn declared_type(&self, index: usize) -> Option<(Option<&str>, &str)> {
+        let name = self.declared_types.get(index)?.as_ref()?;
+        Some((name.namespace.as_deref(), &name.local))
+    }
+
     pub(crate) fn effective_name_format(&self) -> String {
         collapse_whitespace(self.name_format().map_or(
             attribute_name_format::UNSPECIFIED,
@@ -251,8 +305,16 @@ impl Attribute {
         ))
     }
 
-    pub(crate) fn retain_values(&mut self, keep: impl FnMut(&AttributeValue) -> bool) {
-        self.values.retain(keep);
+    pub(crate) fn retain_values(&mut self, mut keep: impl FnMut(&AttributeValue) -> bool) {
+        let mut types = std::mem::take(&mut self.declared_types).into_iter();
+        self.values.retain(|value| {
+            let declared = types.next();
+            let retained = keep(value);
+            if let Some(name) = declared.filter(|_| retained) {
+                self.declared_types.push(name);
+            }
+            retained
+        });
     }
 
     pub(crate) fn matches_uri_name(&self, name: &str) -> bool {
@@ -615,27 +677,21 @@ impl Attributes {
                 )
             })?;
             let name_format = element.attr("NameFormat").map(collapse_whitespace);
-            let values = attribute_values(element)
-                .map(|value| AttributeValue::received(value, &mut structured))
-                .collect::<Result<Vec<_>, _>>()?;
             let identity = (
                 name,
                 name_format
                     .clone()
                     .unwrap_or_else(|| attribute_name_format::UNSPECIFIED.to_string()),
             );
-            match positions.get(&identity) {
-                Some(&position) => attributes[position].values.extend(values),
-                None => {
-                    positions.insert(identity, attributes.len());
-                    attributes.push(Attribute::received(
-                        name,
-                        name_format.as_deref(),
-                        element.attr("FriendlyName"),
-                        values,
-                    ));
-                }
-            }
+            let position = positions.entry(identity).or_insert_with(|| {
+                attributes.push(Attribute::received(
+                    name,
+                    name_format.as_deref(),
+                    element.attr("FriendlyName"),
+                ));
+                attributes.len() - 1
+            });
+            attributes[*position].read_values(element, &mut structured)?;
         }
         Ok(Self::new(attributes))
     }

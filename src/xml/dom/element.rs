@@ -17,6 +17,7 @@ use crate::xml::name::is_ncname;
 pub(crate) struct Element<N, A> {
     pub(crate) namespace: N,
     pub(crate) local_name: String,
+    pub(crate) xsi_type: Option<std::sync::Arc<crate::xml::name::ExpandedName>>,
     pub(crate) attrs: Vec<A>,
     pub(crate) children: Vec<Self>,
     pub(crate) text: String,
@@ -51,6 +52,7 @@ impl<N: Clone, A: Clone> Element<N, A> {
         Self {
             namespace: self.namespace.clone(),
             local_name: self.local_name.clone(),
+            xsi_type: self.xsi_type.clone(),
             attrs: self.attrs.clone(),
             children: Vec::with_capacity(self.children.len()),
             text: self.text.clone(),
@@ -149,6 +151,7 @@ pub(super) fn read_element<N, A>(
     let namespace = element_namespace(namespace, local_name.into_inner());
     let mut expanded_names: Vec<(&str, Resolved<'_>)> = Vec::with_capacity(attrs.len());
     let mut attributes = Vec::with_capacity(attrs.len());
+    let mut xsi_type = None;
     for (name, value) in attrs {
         if name.as_namespace_binding().is_some() {
             continue;
@@ -164,13 +167,20 @@ pub(super) fn read_element<N, A>(
                 name.into_inner()
             )));
         }
-        attributes.push(attribute(name, bound_namespace(&resolved, mode)?, value));
+        let attr_namespace = bound_namespace(&resolved, mode)?;
+        if local_name == "type"
+            && attr_namespace.as_deref() == Some("http://www.w3.org/2001/XMLSchema-instance")
+        {
+            xsi_type = scopes.expand_qname(&value);
+        }
+        attributes.push(attribute(name, attr_namespace, value));
         expanded_names.push((local_name, resolved));
     }
 
     Ok(Element {
         local_name: local_name.into_inner().to_owned(),
         namespace,
+        xsi_type,
         attrs: attributes,
         children: Vec::new(),
         text: String::new(),
