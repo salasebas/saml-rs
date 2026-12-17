@@ -43,7 +43,10 @@ no files to the crate.
 | [python3-saml 1.16.0 SP and Rust IdP](python_slo/README.md) | Initiate and answer Redirect logout on both sides during signing key overlap and after retirement. | uv with Python 3.14 |
 
 The [Axum SP](../examples/axum-sp/README.md) and [Axum IdP](../examples/axum-idp/README.md)
-trials exercise routes and application mapping. Keep their setup with those
+trials exercise routes and application mapping.
+The [Nextcloud trial](../examples/axum-idp/README.md#verify-a-nextcloud-session-with-separate-sp-urls)
+checks the URLs in the signed response and the account behind the session.
+Keep their setup with those
 examples. Cargo already omits the nested packages. The Keycloak copies
 let the extracted crate run without either example.
 

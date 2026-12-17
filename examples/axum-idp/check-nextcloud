@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+cargo build --locked -p axum-idp
+work=$(mktemp -d)
+cleanup() {
+    if [[ -n ${idp_pid:-} ]]; then kill "$idp_pid" || true; fi
+    if [[ -n ${cloud:-} ]]; then docker rm -fv "$cloud" >/dev/null; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+archive=user_saml-v8.6.0.tar.gz
+gh release download v8.6.0 -R nextcloud-releases/user_saml -p "$archive" -D "$work"
+echo "1055ffd687bed20d1cd45a8694ceb9478bbdb8d0ebf87863a45b860d07d9bb3c  $work/$archive" |
+    shasum -a 256 -c -
+tar -xzf "$work/$archive" -C "$work"
+
+base=http://127.0.0.1:3100
+saml=$base/apps/user_saml/saml
+cloud=$(docker run -d -p 127.0.0.1:3100:80 -e SQLITE_DATABASE=nc \
+    -e NEXTCLOUD_ADMIN_USER=admin -e NEXTCLOUD_ADMIN_PASSWORD="$(openssl rand -hex 16)" \
+    nextcloud:33-apache@sha256:c16ee8a9b79aaa688dc8516ca4d145d221ba52c42d66a14f134c1270c9c0e110)
+curl -fs --retry 60 --retry-delay 2 --retry-all-errors "$base/status.php" >/dev/null
+docker cp "$work/user_saml" "$cloud:/var/www/html/custom_apps/"
+occ() { docker exec -u www-data "$cloud" php occ "$@"; }
+occ app:enable user_saml
+occ config:system:set trusted_domains 1 --value=127.0.0.1
+occ config:app:set user_saml type --value=saml
+occ saml:config:create
+occ saml:config:set 1 --general-uid_mapping=mail \
+    --sp-entityId="$base/metadata" \
+    --sp-name-id-format=urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress \
+    --sp-x509cert="$(cat tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer)" \
+    --sp-privateKey="$(cat tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem)" \
+    --security-authnRequestsSigned=1 \
+    --idp-entityId=http://127.0.0.1:3101/metadata \
+    --idp-singleSignOnService.url=http://127.0.0.1:3101/sso \
+    --idp-x509cert="$(cat tests/fixtures/key/idp/cert.cer)"
+
+curl -fsS "$base/index.php/apps/user_saml/saml/metadata" >"$work/metadata"
+target=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
+"$target/debug/axum-idp" <"$work/metadata" &
+idp_pid=$!
+curl -fs --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3101/metadata >/dev/null
+kill -0 "$idp_pid"
+
+cd "$work"
+curl -fsSL -c cookies "$base/index.php/apps/user_saml/saml/login" >login
+token=$(sed -n 's/.*name="token" value="\([^"]*\)".*/\1/p' login)
+curl -fsS -d "choice=carol&token=$token" http://127.0.0.1:3101/decision >form
+response=$(xmllint --xpath 'string(//*[@name="SAMLResponse"]/@value)' form)
+relay=$(xmllint --xpath 'string(//*[@name="RelayState"]/@value)' form)
+printf '%s' "$response" | openssl base64 -d -A >response.xml
+audience=$(xmllint --xpath 'string(//*[local-name()="Audience"])' response.xml)
+recipient=$(xmllint --xpath 'string(//*[local-name()="SubjectConfirmationData"]/@Recipient)' response.xml)
+echo "Audience=$audience Recipient=$recipient"
+[[ $audience == "$base/metadata" && $recipient == "$saml/acs" ]]
+
+curl -fsS -b cookies -c cookies --data-urlencode "SAMLResponse=$response" \
+    --data-urlencode "RelayState=$relay" "$saml/acs" >/dev/null
+curl -fsS -b cookies -H 'OCS-APIRequest: true' "$base/ocs/v2.php/cloud/user?format=json" |
+    jq -er '.ocs.data | select(.backend == "user_saml" and .id == "carol.work@example.com") | .id'
