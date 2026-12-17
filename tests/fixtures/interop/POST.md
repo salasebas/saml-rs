@@ -23,8 +23,9 @@ docker restart post-shib
 
 Open `https://localhost:8447/idp/profile/SAML2/Unsolicited/SSO?providerId=http://localhost:3047/saml/metadata`.
 The local server uses a self-signed certificate. Capture `response.xml`
-as described below. Keep the same container so both messages use the same
-key. Enable [assertion signing](https://shibboleth.atlassian.net/wiki/spaces/IDP5/pages/3199508680)
+as described below. Keep the same container so all three messages use the same
+key. [Capture the encrypted NameID](#encrypt-only-the-shibboleth-nameid) next.
+Then enable [assertion signing](https://shibboleth.atlassian.net/wiki/spaces/IDP5/pages/3199508680)
 and repeat for `both.xml`.
 
 ```sh
@@ -34,7 +35,7 @@ docker cp post-shib:/opt/shibboleth-idp/credentials/idp-signing.crt ./idp-signin
 ```
 
 Copy the certificate body into
-`tests/fixtures/interop/shibboleth-5.3.0/idp.xml`. After both logins, run `docker rm -f post-shib`.
+`tests/fixtures/interop/shibboleth-5.3.0/idp.xml`. After all three logins, run `docker rm -f post-shib`.
 
 ## SimpleSAMLphp 2.5.2
 
@@ -67,13 +68,52 @@ when done.
    printf '%s' "$SAMLResponse" | openssl base64 -d -A > tests/fixtures/interop/simplesamlphp-2.5.2/response.xml
    ```
 
-3. After all four captures, confirm that you replaced the Shibboleth
+3. After all five captures, confirm that you replaced the Shibboleth
    certificate. SimpleSAMLphp reuses the example key. Set the Unix seconds
    in `tests/external_sso_post.rs` to a time inside each response's
    validity window. If the five-minute windows do not overlap, use a
    separate validation time for each capture in the disposable checkout.
-4. Run `cargo test --locked --test external_sso_post`. Both tests pass.
-   Each session has mail `alice@example.org`. Shibboleth returns persistent
+4. Run `cargo test --locked --test external_sso_post`. All three tests pass.
+   The four signature cases check mail `alice@example.org`. Shibboleth returns persistent
    NameID `YOMDXWUCEQQXIYD2CZKJAQPTWOLANORF`. SimpleSAMLphp returns
    `alice@example.com`. Only the double signature satisfies the test's
    requirement for direct assertion coverage in `both.xml`.
+
+## Encrypt only the Shibboleth NameID
+
+[Shibboleth IdP 5](https://shibboleth.atlassian.net/wiki/spaces/IDP5/pages/3199508364/ProfileConfiguration-SAML2)
+can encrypt identifiers separately from assertions. This protects the
+persistent account link while the SP can still read the assertion.
+[OneLogin's response test](https://github.com/SAML-Toolkits/python3-saml/blob/v1.16.0/tests/src/OneLogin/saml2_tests/response_test.py#L115-L117)
+checks the value. Here the SP also needs both qualifiers to identify the
+parties that share the link.
+
+Use the same Shibboleth container before you enable assertion signing.
+In its `metadata/sp.xml`, remove `use="signing"` from the Axum SP's
+`KeyDescriptor` so the IdP can use the certificate for encryption too.
+Insert this child after `ds:KeyInfo`. Without it the IdP used SHA-1 for OAEP.
+
+```xml
+<EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#rsa-oaep">
+  <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+  <xenc11:MGF xmlns:xenc11="http://www.w3.org/2009/xmlenc11#"
+      Algorithm="http://www.w3.org/2009/xmlenc11#mgf1sha256"/>
+</EncryptionMethod>
+```
+
+```sh
+docker exec post-shib sed -i 's/p:signResponses="true"/p:encryptNameIDs="true" p:signResponses="true"/' conf/relying-party.xml
+docker restart post-shib
+```
+
+Repeat the unsolicited login. Decode the field as for `response.xml` and save it as
+`tests/fixtures/interop/shibboleth-5.3.0/encrypted-id.xml`.
+Remove `p:encryptNameIDs="true"` before you capture `both.xml`.
+Set the encrypted ID test clock to the first whole second after
+`IssueInstant`. Return to the assertion signing step above.
+
+Shibboleth signed the response with RSA-SHA256 and encrypted the subject
+identifier with AES-128-GCM and RSA-OAEP with SHA-256 and MGF1-SHA256.
+`accept_unsolicited_sso` returned the same persistent ID as `response.xml`,
+with `NameQualifier` set to `https://localhost:8447/idp` and
+`SPNameQualifier` set to `http://localhost:3047/saml/metadata`.

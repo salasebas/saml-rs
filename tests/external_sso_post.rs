@@ -105,3 +105,44 @@ fn check_posts(
     }
     Ok(())
 }
+
+#[test]
+fn shibboleth_post_recovers_qualified_name_id_from_encrypted_id() -> TestResult {
+    use saml_rs::{CertificatePem, Credentials, NameId, PrivateKeyPem, X509Credential};
+
+    let issuer = "https://localhost:8447/idp";
+    let entity = "http://localhost:3047/saml/metadata";
+    let idp = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(issuer)?,
+        include_str!("fixtures/interop/shibboleth-5.3.0/idp.xml"),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let key = X509Credential::new(
+        CertificatePem::new(include_str!("fixtures/interop/keycloak-26.8.3/sp-cert.pem")),
+        PrivateKeyPem::new(include_str!("fixtures/interop/keycloak-26.8.3/sp-key.pem")),
+    );
+    let sp = ServiceProvider::builder(entity)
+        .acs_post("http://localhost:3047/saml/acs")
+        .credentials(Credentials::default().with_decryption_credential(key))
+        .build()?;
+    let xml = include_str!("fixtures/interop/shibboleth-5.3.0/encrypted-id.xml");
+    let document = roxmltree::Document::parse(xml)?;
+    assert!(document
+        .descendants()
+        .any(|node| node.has_tag_name("EncryptedID")));
+    assert!(!document
+        .descendants()
+        .any(|node| node.has_tag_name("EncryptedAssertion")));
+    let now = UNIX_EPOCH + Duration::from_secs(1_797_478_423);
+    let mut cache = InMemoryReplayCache::with_clock(move || now);
+    let session = sp.accept_unsolicited_sso(
+        &idp,
+        Inbound::post(vec![FormField::new("SAMLResponse", STANDARD.encode(xml))]),
+        SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache)),
+    )?;
+    let expected = NameId::persistent("YOMDXWUCEQQXIYD2CZKJAQPTWOLANORF")?
+        .with_name_qualifier(issuer)
+        .with_sp_name_qualifier(entity);
+    assert_eq!(session.name_id(), Some(&expected));
+    Ok(())
+}
