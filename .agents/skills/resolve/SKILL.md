@@ -43,6 +43,9 @@ Consider alternatives to the proposed fix, including existing dependency
 APIs. Explain the strongest objection to your recommendation. Check prior
 decisions on the same proposal and identify what evidence has changed.
 
+Before changing a published API, follow the
+[compatibility policy](../../../CONTRIBUTING.md#compatibility-policy).
+
 For a use case the API cannot meet, weigh the benefit against complexity,
 maintenance, and security risks. Before a redesign or breaking change,
 consider an opt-in that preserves defaults. For implementation requests,
@@ -79,9 +82,18 @@ Fix the root cause across the flows that share the rule. For a behaviour
 change, show that a focused test fails before the change and
 passes afterwards.
 
+When changing an existing public API, compile a small caller against the
+base and the change. Use the same source and features for both. If the
+caller still compiles, check any behaviour the change could affect.
+
+When changing a flow that consumes state or calls another service, trace
+what happens on rejection. Test that a failed prerequisite known locally
+prevents any effect the protocol or application contract forbids.
+
 When requesting a review of the diff, send the final decision and its
 evidence. Ask the reviewer to verify the sources and check the implementation
-against that decision.
+against that decision. Run the reviewer's relevant reproductions and
+report any you could not verify.
 
 Check the final diff against the request. Run the relevant checks from
 [Contributing](../../../CONTRIBUTING.md) and rerun affected checks after fixes.

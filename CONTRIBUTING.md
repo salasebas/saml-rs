@@ -119,8 +119,12 @@ Patch releases never require code changes. After the API changes since 0.8
 and until 1.0, minor releases may break compatibility only to fix a bug,
 a security issue, or a SAML conformance or interoperability gap, or to
 raise the minimum Rust version. Do not rename or reshape a working API.
-If you must rename a published type, function, or method, keep its old name
-as a `#[deprecated]` alias for one minor release.
+
+If you must rename a published type, function, or method, keep the old name
+as an alias for one minor release. For other replacements, prefer keeping
+the old API and its behaviour for one minor release when safe and correct.
+Use `#[deprecated(note = "...")]` to show callers how to migrate.
+If you must break callers immediately, explain why in the pull request.
 
 ## How to add a migration guide
 
