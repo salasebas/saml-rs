@@ -1,4 +1,4 @@
-use super::IdentityProvider;
+use super::{IdentityProvider, ServiceProviderPeer};
 use crate::constants::{name_id_format::PERSISTENT, namespace};
 use crate::entity::{generate_id, issue_instant_at};
 use crate::model::{is_name_id_format, validate_issued_name_id, RequestVersionMismatch};
@@ -33,6 +33,53 @@ impl std::fmt::Debug for NameIdMappingRequest<'_> {
             .field("requester", self.requester)
             .field("target", self.target)
             .finish_non_exhaustive()
+    }
+}
+
+impl ServiceProviderPeer<'_> {
+    /// Answer a SOAP mapping request from the selected SP.
+    ///
+    /// Select the requester authenticated on the channel. Configure the target
+    /// separately from trusted metadata. Return its stored identifier only for
+    /// an authorized mapping. See [`IdentityProvider::answer_name_id_mapping`]
+    /// for the channel requirements and refusal rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::answer_name_id_mapping`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use saml_rs::{EndpointUrl, NameIdMappingRequest, SoapChannel};
+    /// use std::time::Duration;
+    /// # fn answer(idp: &saml_rs::IdentityProvider, requester: &saml_rs::SpDescriptor,
+    /// # target: &saml_rs::SpDescriptor, envelope: &str, cache: &mut dyn saml_rs::ReplayCache,
+    /// # channel: SoapChannel, resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>)
+    /// # -> Result<saml_rs::SoapResponse, saml_rs::SamlError> {
+    /// let shop = idp.service_provider(requester);
+    /// let validation = idp.validation_with_cache(cache)
+    ///     .with_recipient_endpoint(EndpointUrl::try_new("https://idp.example.org/map")?)
+    ///     .with_replay_retention(Duration::from_secs(300));
+    /// shop.answer_name_id_mapping(target, envelope, channel, validation, resolve_mapping)
+    /// # }
+    /// ```
+    pub fn answer_name_id_mapping(
+        self,
+        target: &SpDescriptor,
+        envelope: &str,
+        channel: SoapChannel,
+        validation: SamlValidationContext<'_>,
+        resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>,
+    ) -> Result<SoapResponse, SamlError> {
+        self.idp.answer_name_id_mapping(
+            self.sp,
+            target,
+            envelope,
+            channel,
+            validation,
+            resolve_mapping,
+        )
     }
 }
 
@@ -241,7 +288,15 @@ fn response(
     #[cfg(crypto)]
     {
         use crate::crypto::enc::{encrypt_root_children, EncryptionRecipient, MAPPED_NAME_ID};
-        let keys = target.metadata().mapping_encryption_keys()?;
+        if target.roles().len() != 1 {
+            return Err(SamlError::Invalid(
+                "NameID mapping requires a single target SP role".into(),
+            ));
+        }
+        let keys = target
+            .metadata()
+            .as_metadata()
+            .role_encryption_descriptors(0);
         let encrypted = encrypt_root_children(
             &writer.finish(),
             &[MAPPED_NAME_ID],

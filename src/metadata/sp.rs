@@ -75,18 +75,6 @@ impl SpMetadata {
         &self.roles
     }
 
-    #[cfg(crypto)]
-    pub(crate) fn mapping_encryption_keys(
-        &self,
-    ) -> Result<&[super::key_certificates::EncryptionDescriptor], SamlError> {
-        if self.roles.len() != 1 {
-            return Err(SamlError::Invalid(
-                "NameID mapping requires a single target SP role".into(),
-            ));
-        }
-        Ok(self.inner.role_encryption_descriptors(0))
-    }
-
     /// One description per selected SAML 2.0 SP role in document order.
     /// A role without its own details has an empty description.
     ///

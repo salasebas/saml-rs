@@ -1,7 +1,9 @@
 # Name identifier mapping
 
-`IdentityProvider::answer_name_id_mapping` translates an existing persistent
-identifier for another SP. [Name identifier management](name-id-management.md)
+Select the authenticated requester with `idp.service_provider(&requester)`.
+Call `answer_name_id_mapping` with the target SP to translate a persistent
+identifier. The explicit `IdentityProvider::answer_name_id_mapping` takes both
+descriptors and applies the same rules. [Name identifier management](name-id-management.md)
 changes or terminates the identifier that two providers share.
 
 Without a crypto provider, the IdP can refuse unsigned requests on the

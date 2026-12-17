@@ -778,6 +778,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         ),
     )?;
     let channel = SoapChannel::mutually_authenticated_confidential();
+    let shop = idp.service_provider(&requester);
     let context = || validation().with_recipient_endpoint(endpoint.clone());
     for malformed in [
         request.envelope().replace(&policy, ""),
@@ -785,8 +786,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         request.envelope().replace(&policy, &policy.repeat(2)),
         request.envelope().replace(" false ", "unknown"),
     ] {
-        let refused = idp.answer_name_id_mapping(
-            &requester,
+        let refused = shop.answer_name_id_mapping(
             &target,
             &malformed,
             channel,
@@ -795,19 +795,13 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         )?;
         assert!(refused.envelope().contains(status_code::REQUESTER));
     }
-    let response = idp.answer_name_id_mapping(
-        &requester,
-        &target,
-        request.envelope(),
-        channel,
-        context(),
-        |mapping| {
+    let response =
+        shop.answer_name_id_mapping(&target, request.envelope(), channel, context(), |mapping| {
             (mapping.requester.as_str() == SP_ENTITY_ID
                 && mapping.source_id == "source-alice"
                 && mapping.target.as_str() == TARGET)
                 .then(|| "target-alice".to_owned())
-        },
-    )?;
+        })?;
     let body = SoapBodyElement::from_envelope(response.envelope())?;
     assert_eq!(body.local_name(), "NameIDMappingResponse");
     assert!(body.xml().contains("InResponseTo=\"_map\""));
@@ -843,8 +837,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         MetadataTrustPolicy::Unverified,
     )?;
     assert!(matches!(
-        idp.answer_name_id_mapping(
-            &requester,
+        shop.answer_name_id_mapping(
             &ambiguous,
             request.envelope(),
             channel,
@@ -853,8 +846,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         ),
         Err(SamlError::Invalid(_))
     ));
-    let mismatch = idp.answer_name_id_mapping(
-        &requester,
+    let mismatch = shop.answer_name_id_mapping(
         &target,
         &request.envelope().replace(TARGET, SP_ENTITY_ID),
         channel,
@@ -863,17 +855,20 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
     )?;
     assert!(mismatch.envelope().contains("status:InvalidNameIDPolicy"));
     let mut cache = InMemoryReplayCache::with_clock(|| SystemTime::UNIX_EPOCH);
-    fn cached(cache: &mut InMemoryReplayCache, endpoint: EndpointUrl) -> SamlValidationContext<'_> {
-        SamlValidationContext::with_cache(SystemTime::now(), cache)
+    fn cached<'a>(
+        idp: &IdentityProvider,
+        cache: &'a mut InMemoryReplayCache,
+        endpoint: EndpointUrl,
+    ) -> SamlValidationContext<'a> {
+        idp.validation_with_cache(cache)
             .with_recipient_endpoint(endpoint)
             .with_replay_retention(Duration::from_secs(300))
     }
-    let denied = idp.answer_name_id_mapping(
-        &requester,
+    let denied = shop.answer_name_id_mapping(
         &target,
         request.envelope(),
         channel,
-        cached(&mut cache, endpoint.clone()),
+        cached(&idp, &mut cache, endpoint.clone()),
         |_| None,
     )?;
     assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
@@ -881,19 +876,17 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
     assert!(!denied.envelope().contains("EncryptedID"));
     assert!(!denied.envelope().contains(":NameID "));
     assert!(matches!(
-        idp.answer_name_id_mapping(
-            &requester,
+        shop.answer_name_id_mapping(
             &target,
             request.envelope(),
             channel,
-            cached(&mut cache, endpoint.clone()),
+            cached(&idp, &mut cache, endpoint.clone()),
             |_| unreachable!()
         ),
         Err(SamlError::ReplayDetected { .. })
     ));
     assert!(matches!(
-        idp.answer_name_id_mapping(
-            &requester,
+        shop.answer_name_id_mapping(
             &target,
             request.envelope(),
             SoapChannel::unattested(),
