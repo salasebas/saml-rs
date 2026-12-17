@@ -53,7 +53,7 @@ and `SpConfigBuilder::build` rejects `AuthnRequestSigningPolicy::Sign`.
 | An `AuthnRequest` without `NameIDPolicy` | Core §3.4.1 | Supported |
 | `Conditions` | Core §3.4.1 | Not supported |
 | `RequestedAuthnContext` | Core §3.3.2.2.1, §3.4.1, E45 | Supported |
-| `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount` | Core §3.4.1.2 | Not supported |
+| `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount` | Core §3.4.1.2, §3.4.1.3 | Supported |
 | `ForceAuthn` | Core §3.4.1 | Supported |
 | `IsPassive` | Core §3.4.1 | Supported |
 | `AssertionConsumerServiceURL` with `ProtocolBinding` | Core §3.4.1 | Supported |
@@ -158,6 +158,8 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Write `RequestedAuthnContext` with an explicit `Comparison`, after `NameIDPolicy`, with the references in the order given | Optional | Core §3.3.2.2.1, §3.4.1, E45 | `StartSso::requested_authn_context` or `StartSso::require_exact_authn_context` |
+| Write `Scoping` last, with an optional `ProxyCount` and an optional list of one or more providers followed by any `RequesterID` values in order. Omit the element by default | Optional | Core §3.4.1.2, §3.4.1.3, `AuthnRequestType` | `StartSso::scoping` |
+| Use absolute URIs, supply a `ProviderID` for each entry and include a non-whitespace character in each supplied `Name` | Mandatory | Core §1.3.1, §1.3.2, §3.4.1.3.1 | `StartSso::scoping` |
 | When writing `RequestedAuthnContext`, include one or more references, either all class references or all declaration references | Mandatory | Core §1.1, §3.3.2.2.1, E45, `RequestedAuthnContextType` | Always |
 | Reject a requested authentication context reference that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 
@@ -508,6 +510,7 @@ these duties only where a row names a check.
 
 | Duty | Level | Section |
 | --- | --- | --- |
+| Service provider: if you supply `GetComplete`, publish the complete list at that URI as XML rooted at `IDPList` without another `GetComplete` | Mandatory | Core §3.4.1.3 |
 | Service provider: reveal as little of the original request as possible in `StartSso::relay_state` unless the deployment needs no such privacy protection | Recommended | Profiles §4.1.3.1 |
 | Make the HTTP exchanges that carry the request over TLS: the service provider serves its redirect or form over `https`, and the identity provider publishes an `https` `SingleSignOnService` | Recommended | Profiles §4.1.3.3 |
 | Make the HTTP requests that deliver the `Response` or its artifact over TLS: the service provider publishes `https` `AssertionConsumerService` locations, and the identity provider serves its form or redirect over `https` | Recommended | Profiles §4.1.3.5, E93 |
@@ -535,9 +538,6 @@ these duties only where a row names a check.
   Optional, CS-01 §2.4. Send a response that needs no detached signature
   over HTTP-POST when the service provider supports that binding. [Single Logout](single-logout.md) keeps the signing rules of its
   own messages.
-- `Scoping`, with `IDPList`, `RequesterID`, and `ProxyCount`, in the service
-  provider request. Optional, Core §3.4.1.2. An application that proxies the
-  request outside the crate applies Core §3.4.1.5 itself.
 - The holder-of-key Web Browser SSO profile, which the
   [SAML V2.0 Holder-of-Key Web Browser SSO Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-holder-of-key-browser-sso-cs-02.pdf)
   (Committee Specification 02) defines. The identity provider writes only the

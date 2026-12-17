@@ -31,6 +31,7 @@ pub struct StartSso {
     pub(super) required_subject: Option<NameId>,
     pub(super) omit_name_id_policy: bool,
     pub(super) sp_name_qualifier: Option<EntityId>,
+    pub(super) scoping: Option<Box<crate::Scoping>>,
     pub(super) authn_context: AuthnContextSelection,
     pub(super) extensions: Vec<ExtensionElement>,
     pub(super) transport: PeerEndpointTransport,
@@ -72,6 +73,7 @@ impl StartSso {
             required_subject: None,
             omit_name_id_policy: false,
             sp_name_qualifier: None,
+            scoping: None,
             authn_context: AuthnContextSelection::None,
             extensions: Vec::new(),
             transport: PeerEndpointTransport::default(),
@@ -87,6 +89,13 @@ impl StartSso {
     /// returns an error instead of using an `http` endpoint.
     pub fn require_https(mut self) -> Self {
         self.transport = PeerEndpointTransport::RequireHttps;
+        self
+    }
+
+    /// Include the supplied [scope](crate::Scoping) unchanged. By default the request omits it.
+    /// This does not select a peer or decrement the proxy count.
+    pub fn scoping(mut self, scoping: crate::Scoping) -> Self {
+        self.scoping = Some(Box::new(scoping));
         self
     }
 

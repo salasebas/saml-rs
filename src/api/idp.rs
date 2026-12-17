@@ -325,7 +325,9 @@ impl IdentityProvider {
                 } else {
                     decrypt_requested_subject(flow, &self.engine().setting, authentication)?
                 };
-                let ReadAuthnRequest { request, fault } = AuthnRequest::from_flow(&flow)?;
+                let ReadAuthnRequest { mut request, fault } = AuthnRequest::from_flow(&flow)?;
+                request.scoping = crate::Scoping::read(&flow, self.engine().setting.xml_limits)
+                    .map_err(|error| error.to_string());
                 let refusal = match fault {
                     Some(fault) => Some(Refusal::Content(fault)),
                     None => repeats_name_id_policy(&flow).then_some(Refusal::RepeatedNameIdPolicy),

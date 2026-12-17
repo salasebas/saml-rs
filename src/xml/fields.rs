@@ -39,6 +39,7 @@ pub(crate) mod name_id {
 }
 
 pub(crate) mod authn_request {
+    pub(crate) const SCOPING: &str = "scoping";
     pub(crate) const VERSION: &str = "version";
     pub(crate) const NAME_ID_POLICY: &str = "nameIDPolicy";
     pub(crate) const NAME_ID_POLICY_FORMAT: &str = "nameIDPolicy.format";
@@ -103,6 +104,7 @@ pub(crate) fn login_request_fields() -> Vec<ExtractorField> {
             "ProviderName",
         ]),
         ExtractorField::new(authn_request::VERSION, &["AuthnRequest"]).attrs(&["Version"]),
+        ExtractorField::new(authn_request::SCOPING, &["AuthnRequest", "Scoping"]),
         ExtractorField::new(ISSUER, &["AuthnRequest", "Issuer"]),
         ExtractorField::new(
             authn_request::NAME_ID_POLICY,

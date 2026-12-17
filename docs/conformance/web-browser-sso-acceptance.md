@@ -133,7 +133,8 @@ applying a logout to an assertion that arrives later.
 | `AssertionConsumerServiceURL`, `AssertionConsumerServiceIndex`, and `ProtocolBinding` | Core §3.4.1, Profiles §4.1.4.1 | Supported |
 | `AttributeConsumingServiceIndex` | Core §3.4.1, Metadata §2.4.4.1 | Supported |
 | `Conditions` in the request | Core §3.4.1 | Not supported |
-| `Scoping`, and proxying the request to another identity provider | Core §3.4.1.2, §3.4.1.5 | Not supported |
+| `Scoping` | Core §3.4.1.2, §3.4.1.3 | Supported |
+| Proxying the request to another identity provider | Core §3.4.1.5 | Not supported |
 
 [Common message fields](common-message-fields.md) covers `Consent` and caller
 extensions. [SSO generation](web-browser-sso-generation.md#identity-provider-response)
@@ -425,6 +426,7 @@ Code: `src/api/idp.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/xml/p
 | Expose `AttributeConsumingServiceIndex`. The application decides which attributes to release | Optional | Core §3.4.1 | `AuthnRequest::attribute_consuming_service_index` |
 | Map a supplied index through a trusted source. The application must authenticate the [SP metadata](metadata-and-replay.md#attribute-services) or use another trusted mapping | Mandatory | Core §3.4.1 | `IdentityProvider::attribute_consuming_service` or application |
 | Expose `ForceAuthn`, `IsPassive`, `RequestedAuthnContext`, the requested `Subject`, and `NameIDPolicy`. Presence never rejects the request, and the caller decides how to authenticate. A `Subject` with no identifier means the presenter | Optional | Core §3.4.1, §3.4.1.1, §3.4.1.4, E45, E75 | Always |
+| Read the optional count, ordered providers with their names and locations, `GetComplete`, and ordered requesters. An unreadable scope fails the accessor without changing direct authentication | Optional | Core §3.4.1.2, §3.4.1.3 | `AuthnRequest::scoping` |
 | Read the `ID` with XML whitespace collapsed. `respond_sso` writes that value as `InResponseTo` | Mandatory | `RequestAbstractType`, Core §3.2.2, XML Schema Part 2 §3.3.8, §4.3.6 | Always |
 
 [Baseline receipt](xml-schema-validation.md#baseline-receipt) keeps the policy
@@ -623,6 +625,7 @@ Code: `src/api/idp.rs`, `src/model/validation.rs`, `src/model/authn.rs`, `src/mo
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Limit `ProxyCount` to `u32` and reject a namespace-qualified count in `AuthnRequest::scoping` | XML Schema permits larger counts. Report overflow and misleading attributes so callers cannot silently lose a limit | Core §3.4.1.2, `ScopingType` | When reading the scope |
 | Read `ForceAuthn`, `IsPassive`, and `AllowCreate` as `xs:boolean` and both `AssertionConsumerServiceIndex` and `AttributeConsumingServiceIndex` as `xs:unsignedShort`. Collapse XML whitespace and refuse invalid values | The [typed receive policy](xml-schema-validation.md#receiver-typed-receive-operations) explains why each value must fit its type. | `AuthnRequestType`, `NameIDPolicyType`, XML Schema Part 2 §3.2.2, §3.3.23, §4.3.6 | Always |
 | Reject a qualified `ForceAuthn`, `IsPassive`, `AssertionConsumerServiceIndex`, or `AttributeConsumingServiceIndex`, a qualified `Format`, `SPNameQualifier`, or `AllowCreate` on `NameIDPolicy`, and a qualified `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on the requested `NameID` | A qualified attribute is not the SAML attribute of that name, and a reader that matches only the local name would take its value. | `AuthnRequestType`, `NameIDPolicyType`, `NameIDType` | Always |
 | When checking `Destination` in `receive_sso`, reject a supplied receiving URL that is not published for the incoming binding, and several published URLs without an explicit one | The URL is caller input, so the restriction keeps a value derived from the request from naming an endpoint this identity provider does not operate for that binding, and without the URL the library cannot tell which of several published endpoints received the request. | Core §3.2.1 | `SamlValidationContext::with_recipient_endpoint` |
@@ -690,6 +693,9 @@ and assertions containing CBC ciphertext. It does not cover the requested
 | Identity provider: treat the content of an unauthenticated `AuthnRequest` as advisory. `Received::authentication` reports `MessageAuthentication::Unauthenticated` when no verified signature covers the request | Mandatory | Profiles §4.1.4.1 |
 | Identity provider: read an absent `AllowCreate`, or an absent `NameIDPolicy`, as `false`. `NameIdCreationRequest::Unspecified` and a `None` policy report the absence | Mandatory | Core §3.4.1.1, E14 |
 | Identity provider: ignore `AllowCreate` in a request for the transient format | Recommended | Core §3.4.1.1, E14 |
+| Identity provider: never proxy at zero. If direct authentication is impossible at zero, return `Responder`. The second-level `ProxyCountExceeded` is optional | Mandatory | Core §3.4.1.2, §3.4.1.5.1, E65 |
+| When proxying to a SAML provider, reduce a positive count by at least one, keep all listed providers in order, and preserve or strengthen request constraints except `NameIDPolicy` | Mandatory | Core §3.4.1.5.1 |
+| Set a proxy limit when the original request omitted it | Recommended | Core §3.4.1.5.1 |
 
 [Browser bindings](browser-bindings.md#application-duties) covers redirects
 and response content derived from `RelayState`, including after unsolicited login.
@@ -737,12 +743,10 @@ decisions are in
   an `AuthnRequest` by HTTP-Artifact. Optional, Profiles §4.1.3.3, Bindings
   §3.6. The [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported)
   record says what each side does instead.
-- Identity provider: reading `Conditions` and `Scoping` in a received
-  request. Optional, Core §3.4.1, §3.4.1.2. `receive_sso` exposes neither.
-- Identity provider: proxying the request to another identity provider.
-  Optional, Core §3.4.1.5. No crate API returns `Scoping` or
-  `ProxyRestriction`. Core §3.4.1.5.1 forbids proxying a request whose
-  `ProxyCount` is zero, and Core §2.5.1.6 forbids issuing an assertion that
-  breaks the `ProxyRestriction` of the assertion it is based on. The crate
-  gives an application that answers a request on the basis of a login at
-  another identity provider nothing to meet either rule with.
+- Identity provider: reading request `Conditions`. Optional, Core §3.4.1.
+- Identity provider: proxying the request. Optional, Core §3.4.1.5.
+  `Scoping` alone cannot establish that forwarding is safe. The crate
+  does not expose request `Conditions` or the upstream assertion's
+  `ProxyRestriction` (Core §2.5.1.6). Stop if you cannot enforce them.
+  Use trusted metadata to select a peer. Never follow a requester-supplied
+  `Loc` or `GetComplete` automatically.

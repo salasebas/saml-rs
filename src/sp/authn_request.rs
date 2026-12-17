@@ -16,11 +16,15 @@ pub(crate) struct AuthnRequestPreferences<'a> {
     pub(crate) sp_name_qualifier: Option<&'a str>,
     pub(crate) attribute_consuming_service_index: Option<u16>,
     pub(crate) requested_authn_context: Option<&'a RequestedAuthnContext>,
+    pub(crate) scoping: Option<&'a crate::Scoping>,
     pub(crate) extensions: &'a [ExtensionElement],
 }
 
 impl AuthnRequestPreferences<'_> {
     pub(super) fn validate(&self, name_id_format: Option<&str>) -> Result<(), SamlError> {
+        if let Some(scope) = self.scoping {
+            scope.validate()?;
+        }
         if let Some(subject) = self.required_subject {
             subject.validate_requested_subject()?;
         }
@@ -75,6 +79,7 @@ pub(super) struct AuthnRequestXml<'a> {
     pub(super) is_passive: Option<bool>,
     pub(super) provider_name: Option<&'a str>,
     pub(super) requested_authn_context: Option<&'a RequestedAuthnContext>,
+    pub(super) scoping: Option<&'a crate::Scoping>,
     pub(super) extensions: &'a [ExtensionElement],
     pub(super) issuer: &'a str,
     pub(super) name_id_format: Option<&'a str>,
@@ -191,6 +196,9 @@ pub(super) fn render_default_authn_request_xml(
             writer.text_element(&prefixes.assertion(name), &[], reference.uri());
         }
         writer.end(&prefixes.protocol("RequestedAuthnContext"));
+    }
+    if let Some(scope) = input.scoping {
+        scope.write(&mut writer, prefixes);
     }
     writer.end(&prefixes.protocol("AuthnRequest"));
     writer.finish()
