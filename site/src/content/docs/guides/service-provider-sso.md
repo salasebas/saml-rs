@@ -104,6 +104,27 @@ before redirecting the browser to `location`. Send the URL unchanged with
 the headers from `started.outbound.headers()`. Use `finish_login` on return
 as in [Calls](#calls).
 
+### Customize the request
+
+Set options on `login()` before you choose Redirect, POST, or SimpleSign.
+For example, to ask the selected IdP to authenticate the user without a proxy,
+set the proxy count to zero.
+
+```rust
+# use saml_rs::{IdentityProviderPeer, SamlError, Scoping};
+# fn start(provider: IdentityProviderPeer<'_>) -> Result<(), SamlError> {
+let mut scope = Scoping::default();
+scope.proxy_count = Some(0);
+let started = provider.login()
+	.provider_name("Library")
+	.scoping(scope)
+	.redirect()?;
+# Ok(()) }
+```
+
+Use `.extension(element)` once per XML element, in the order the IdP expects.
+If an extension contains an XML signature, use POST. Redirect refuses signed content.
+
 ### Set authentication requirements
 
 Add `.force_authentication()` to ask for a fresh login or `.passive()` to
@@ -111,6 +132,9 @@ prevent a login prompt. With both, the IdP must authenticate the user
 again without a prompt or refuse the login. To enforce an age limit, check
 `authn_instant()` on the accepted authentication statements.
 Use `.relay_state(state)` to send a `RelayState`.
+
+Use `.requested_authn_context(context)` to ask the IdP for a context.
+Even with `AuthnContextComparison::Exact`, this leaves the SP's response checks unchanged.
 
 To require a specific authentication context, give the IdP the references
 you accept. This example assumes both parties use the REFEDS MFA profile.
@@ -151,9 +175,10 @@ with the formats you accept, in preference order. Pass the `Selected` format to
 none. Neither result changes the request.
 
 For saml2int, follow [SDP-SP04](../reference/conformance/web-browser-sso-generation.md#application-duties)
-and use `StartSso::redirect().omit_name_id_policy()`. The IdP can choose a
+and use `provider.login().omit_name_id_policy().redirect()?`. The IdP can choose a
 different format from the one in metadata. This option conflicts with
-`StartSso::sp_name_qualifier`. If you send `NameIDPolicy`, leave `Format` unset
+`.sp_name_qualifier(affiliation)`, which requests an identifier in the affiliation's
+namespace. If you send `NameIDPolicy`, leave `Format` unset
 and keep `NameIdCreationPolicy::AllowCreate` to send `AllowCreate="true"`.
 
 ### Select attributes and the response endpoint

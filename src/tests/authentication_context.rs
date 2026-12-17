@@ -1,6 +1,7 @@
 #![cfg(crypto)]
 
 mod exact_matching;
+mod login;
 
 use super::common;
 use super::post_validation::post_validation;

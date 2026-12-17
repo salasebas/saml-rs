@@ -3,10 +3,10 @@ use crate::browser::{
     DeliveredArtifact, FormField, Inbound, PendingAuthnRequest, SsoRequestBinding,
     SsoResponseBinding, Started,
 };
-use crate::config::IdpDescriptor;
+use crate::config::{EntityId, IdpDescriptor};
 use crate::model::{
-    AuthnRequest, NameId, OutstandingLogout, RelayState, ReplayCache, RequestedAuthnContext,
-    SamlValidationContext, SsoResponse, SsoSession,
+    AuthnRequest, ExtensionElement, NameId, OutstandingLogout, RelayState, ReplayCache,
+    RequestedAuthnContext, SamlValidationContext, Scoping, SsoResponse, SsoSession,
 };
 
 use super::{ForceAuthn, IsPassive, RequestInitiation, SamlError, ServiceProvider, StartSso};
@@ -77,6 +77,20 @@ impl<'a> Login<'a> {
         self
     }
 
+    /// Set the human-readable name of the requesting service provider.
+    ///
+    /// The request omits [`ProviderName`](StartSso::provider_name) by default.
+    pub fn provider_name(mut self, name: impl Into<String>) -> Self {
+        self.options = self.options.provider_name(name);
+        self
+    }
+
+    /// Set the request [scope](Scoping) without changing the selected IdP or proxy count.
+    pub fn scoping(mut self, scope: Scoping) -> Self {
+        self.options = self.options.scoping(scope);
+        self
+    }
+
     /// Set `ForceAuthn` to require fresh authentication at the identity provider.
     pub fn force_authentication(mut self) -> Self {
         self.options = self.options.force_authn(ForceAuthn::Required);
@@ -100,10 +114,39 @@ impl<'a> Login<'a> {
         self
     }
 
+    /// Omit [`NameIDPolicy`](StartSso::omit_name_id_policy), including `AllowCreate`.
+    ///
+    /// The IdP may refuse a first login if it needs permission to create an identifier.
+    /// This option conflicts with [`Self::sp_name_qualifier`].
+    pub fn omit_name_id_policy(mut self) -> Self {
+        self.options = self.options.omit_name_id_policy();
+        self
+    }
+
+    /// Set the SP or affiliation whose namespace the IdP uses for the `NameID`.
+    ///
+    /// [`SPNameQualifier`](StartSso::sp_name_qualifier) requires a `NameIDPolicy`.
+    /// Starting login returns [`SamlError::Invalid`] if you also call
+    /// [`Self::omit_name_id_policy`] or [`Self::require_subject`].
+    pub fn sp_name_qualifier(mut self, qualifier: EntityId) -> Self {
+        self.options = self.options.sp_name_qualifier(qualifier);
+        self
+    }
+
+    /// Set the contexts to request in preference order without local enforcement.
+    ///
+    /// Even an exact comparison only asks the IdP to match. To check the
+    /// response locally, use [`Self::require_exact_authn_context`] instead.
+    pub fn requested_authn_context(mut self, context: RequestedAuthnContext) -> Self {
+        self.options = self.options.requested_authn_context(context);
+        self
+    }
+
     /// Request these contexts and require an exact match when you finish login.
     ///
     /// Starting login returns [`SamlError::Invalid`] if the comparison is not
-    /// [`crate::AuthnContextComparison::Exact`] or you call this method twice.
+    /// [`crate::AuthnContextComparison::Exact`], you call this method twice,
+    /// or you also call [`Self::requested_authn_context`] in either order.
     /// The pending request stores the required references. See
     /// [`StartSso::require_exact_authn_context`] before sharing snapshots
     /// across releases.
@@ -158,6 +201,16 @@ impl<'a> Login<'a> {
     /// selects another binding. If you set both, they must agree.
     pub fn response_binding(mut self, binding: SsoResponseBinding) -> Self {
         self.options = self.options.response_binding(binding);
+        self
+    }
+
+    /// Append an element to the request's `Extensions` in call order.
+    ///
+    /// [`Self::redirect`] returns [`SamlError::SignedContentOnRedirect`] if
+    /// the element contains a `ds:Signature`. See [`StartSso::extension`] for
+    /// HTTP-POST signature coverage.
+    pub fn extension(mut self, element: ExtensionElement) -> Self {
+        self.options = self.options.extension(element);
         self
     }
 

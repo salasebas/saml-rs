@@ -93,7 +93,11 @@ fn direct_links_only_start_login_at_the_selected_institution(
     let unknown = RequestInitiation::from_query("entityID=https://other.example.org")?;
     let provider = sp.identity_provider(&peer);
     assert!(matches!(
-        provider.login().request_initiation(&unknown).post(),
+        provider
+            .login()
+            .request_initiation(&unknown)
+            .provider_name("Library")
+            .post(),
         Err(SamlError::RequestInitiationIdpMismatch)
     ));
     assert!(matches!(
@@ -121,12 +125,15 @@ fn direct_links_only_start_login_at_the_selected_institution(
         request.start_sso(
             &sp,
             &peer,
-            StartSso::post().force_authn(ForceAuthn::Required),
+            StartSso::post()
+                .force_authn(ForceAuthn::Required)
+                .provider_name("Library"),
         )?,
         provider
             .login()
             .force_authentication()
             .request_initiation(&request)
+            .provider_name("Library")
             .post()?,
     ] {
         let received = idp.receive_sso(
@@ -136,6 +143,7 @@ fn direct_links_only_start_login_at_the_selected_institution(
         )?;
         assert_eq!(received.message().force_authn(), Some(ForceAuthn::Required));
         assert_eq!(received.message().passive(), Some(IsPassive::Required));
+        assert_eq!(received.message().provider_name(), Some("Library"));
     }
     Ok(())
 }
