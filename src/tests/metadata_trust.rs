@@ -15,8 +15,9 @@ use saml_rs::tests::signature_relocation::{relocate_signature, Relocation};
 use saml_rs::util::normalize_cert_string;
 use saml_rs::XmlPolicy;
 use saml_rs::{
-    AttributeScopePolicy, Attributes, CertificatePem, EntityId, IdpDescriptor, MetadataTrustPolicy,
-    PairwiseId, RespondSso, SamlError, SpDescriptor, SsoAssertion, SubjectId,
+    AttributeAuthority, AttributeScopePolicy, Attributes, CertificatePem, EntityId, IdpDescriptor,
+    MetadataTrustPolicy, NameId, PairwiseId, RespondSso, SamlError, SpDescriptor, SsoAssertion,
+    SubjectId,
 };
 
 use super::identifier_formats::{alice, exchange};
@@ -348,6 +349,45 @@ fn metadata_trust_accepts_signed_sp_descriptor_with_pinned_certificate(
 }
 
 #[test]
+fn signed_authority_selects_the_first_https_soap_service_only_for_the_pinned_entity(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = sign_root_metadata(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_aa" entityID="https://aa.example">
+<AttributeAuthorityDescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+<AttributeService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="http://aa.example/query"/>
+<AttributeService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://aa.example/query"/>
+<AttributeService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://aa.example/backup"/>
+</AttributeAuthorityDescriptor></EntityDescriptor>"#,
+    )?;
+    let pins = [CertificatePem::new(CERT)];
+    let authority = AttributeAuthority::from_signed_metadata("https://aa.example", &xml, &pins)?;
+    let query = authority.query(
+        EntityId::try_new("https://sp.example")?,
+        NameId::new("alice"),
+        "urn:example:mail",
+        UNIX_EPOCH,
+    )?;
+    assert_eq!(
+        query.request().endpoint().as_str(),
+        "https://aa.example/query"
+    );
+    assert!(matches!(
+        AttributeAuthority::from_signed_metadata("https://other.example", &xml, &pins),
+        Err(SamlError::Invalid(_))
+    ));
+    let other = [CertificatePem::new(include_str!(
+        "../../tests/fixtures/key/idp/cert.cer"
+    ))];
+    assert!(matches!(
+        AttributeAuthority::from_signed_metadata("https://aa.example", &xml, &other),
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::XmlSignature
+        })
+    ));
+    Ok(())
+}
+
+#[test]
 fn signed_descriptor_import_honors_the_configured_byte_limit(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut policy = XmlPolicy::default();
@@ -357,10 +397,10 @@ fn signed_descriptor_import_honors_the_configured_byte_limit(
     let signed_idp = sign_root_metadata(idp_metadata_xml())?;
     let idp_xml = format!("{padding}{signed_idp}");
     policy.limits.max_bytes = idp_xml.len();
-    let idp = IdpDescriptor::from_metadata_xml_with_xml_policy(
-        EntityId::try_new("https://idp.example.com/metadata")?,
+    let idp = IdpDescriptor::from_signed_metadata_with_xml_policy(
+        "https://idp.example.com/metadata",
         &idp_xml,
-        trust(&certificates),
+        &certificates,
         &policy,
     )?;
     assert_eq!(idp.signed_metadata_xml(), Some(signed_idp.as_str()));
@@ -368,10 +408,10 @@ fn signed_descriptor_import_honors_the_configured_byte_limit(
     let signed_sp = sign_root_metadata(sp_metadata_xml())?;
     let sp_xml = format!("{padding}{signed_sp}");
     policy.limits.max_bytes = sp_xml.len();
-    let sp = SpDescriptor::from_metadata_xml_with_xml_policy(
-        EntityId::try_new("https://sp.example.com/metadata")?,
+    let sp = SpDescriptor::from_signed_metadata_with_xml_policy(
+        "https://sp.example.com/metadata",
         &sp_xml,
-        trust(&certificates),
+        &certificates,
         &policy,
     )?;
     assert_eq!(sp.signed_metadata_xml(), Some(signed_sp.as_str()));

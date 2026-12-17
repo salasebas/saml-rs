@@ -1,8 +1,9 @@
 # XML input limits and encoding
 
 On every binding, both providers apply `XmlPolicy::limits` to received XML.
-`MetadataAggregate::from_xml` takes `XmlLimits` directly. XML 1.0 sets no
-resource limits, so each limit is library policy.
+`MetadataAggregate::from_xml` and `MetadataAggregate::from_signed_metadata`
+take `XmlLimits` directly. XML 1.0 sets no resource limits, so each limit
+is library policy.
 
 XML 1.0 (Fifth Edition) §2.6, §2.8, and §5.1 treat malformed processing
 instructions and XML declarations as fatal errors. Sections 2.11 and 3.3.3

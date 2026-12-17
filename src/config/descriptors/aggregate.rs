@@ -6,6 +6,7 @@ use crate::constants::namespace;
 use crate::metadata::{RootValidUntil, SsoDescriptorRole};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
+use crate::CertificatePem;
 
 use super::{
     ensure_metadata_trust, AppliedMetadataTrust, EntityId, IdpDescriptor, IdpMetadata,
@@ -20,19 +21,13 @@ use super::{
 /// the signed root XML with the aggregate.
 ///
 /// ```no_run
-/// use saml_rs::{CertificatePem, EntityId, MetadataAggregate, MetadataTrustPolicy, XmlLimits};
+/// use saml_rs::{CertificatePem, EntityId, MetadataAggregate, XmlLimits};
 ///
 /// # fn run(xml: &str, federation_certificate: CertificatePem) -> Result<(), saml_rs::SamlError> {
 /// let mut limits = XmlLimits::default();
 /// limits.max_bytes = 64 * 1024 * 1024;
 /// limits.max_elements = 500_000;
-/// let aggregate = MetadataAggregate::from_xml(
-///     xml,
-///     MetadataTrustPolicy::RequireSignature {
-///         trusted_certificates: &[federation_certificate],
-///     },
-///     limits,
-/// )?;
+/// let aggregate = MetadataAggregate::from_signed_metadata(xml, &[federation_certificate], limits)?;
 /// let idp = aggregate.idp_descriptor(&EntityId::try_new("https://idp.example.com/metadata")?)?;
 /// let sp = aggregate.sp_descriptor(&EntityId::try_new("https://sp.example.com/metadata")?)?;
 /// # let _ = (idp, sp);
@@ -57,6 +52,29 @@ enum EntityMatch {
 }
 
 impl MetadataAggregate {
+    /// Verify a federation's signed root and index its members under the supplied XML limits.
+    ///
+    /// Pin only certificates obtained independently of the XML and authorized
+    /// to sign the whole federation. The same pins apply to signed members.
+    /// Check [`Self::excluded_entity_ids`] for members whose signatures failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::from_xml`] with [`MetadataTrustPolicy::RequireSignature`].
+    pub fn from_signed_metadata(
+        xml: &str,
+        trusted_certificates: &[CertificatePem],
+        limits: XmlLimits,
+    ) -> Result<Self, SamlError> {
+        Self::from_xml(
+            xml,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates,
+            },
+            limits,
+        )
+    }
+
     /// Load an `md:EntitiesDescriptor` and index its members with explicit XML limits.
     ///
     /// Signature-requiring policies verify the aggregate root against caller-pinned
@@ -119,8 +137,8 @@ impl MetadataAggregate {
     /// Refuse the aggregate unless its root `EntitiesDescriptor` carries a
     /// `validUntil` at most `max_validity` after `now`.
     ///
-    /// A `validUntil` below the root does not satisfy the requirement. Call this right after [`Self::from_xml`], with the
-    /// time that the import is accepted at.
+    /// A `validUntil` below the root does not satisfy the requirement.
+    /// Call this immediately after import with the time you accept the aggregate.
     ///
     /// The check does not refuse a root `validUntil` that has already been
     /// reached; typed flows refuse descriptors looked up here from that

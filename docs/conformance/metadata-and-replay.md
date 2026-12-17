@@ -6,9 +6,13 @@ Use `generate_metadata_aggregate` to publish several local entities on an
 authenticated channel. Keep this unsigned group separate from each entity's
 well-known metadata location (Metadata §4.1.1).
 
-Choose a `MetadataTrustPolicy` when importing peer metadata with
-`IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`, or
-`MetadataAggregate::from_xml`. Set `ReplayPolicy::RequireCache` in
+`from_signed_metadata` on `IdpDescriptor`, `SpDescriptor`, `AttributeAuthority`,
+and `MetadataAggregate` applies `MetadataTrustPolicy::RequireSignature`.
+Both peer descriptors also accept an `XmlPolicy` through
+`from_signed_metadata_with_xml_policy`. To choose a different trust policy,
+use `from_metadata_xml` or, for an aggregate, `MetadataAggregate::from_xml`.
+
+Set `ReplayPolicy::RequireCache` in
 `SamlValidationContext` to reject repeated message, assertion, and artifact
 keys. The [role validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
 set neither policy.
@@ -333,7 +337,7 @@ no trust policy and no `validUntil` check.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Have some means to establish trust in metadata before relying on it. Every descriptor import takes it as a `MetadataTrustPolicy` | Recommended | Metadata §4 | `MetadataTrustPolicy` |
+| Establish trust in metadata before relying on it | Recommended | Metadata §4 | Pass a `MetadataTrustPolicy` or use a signed constructor for `MetadataTrustPolicy::RequireSignature` |
 | Import metadata without a signature | Optional | Metadata §3 | `MetadataTrustPolicy::Unverified` |
 | Verify the root signature against caller-pinned certificates, and reject unsigned metadata or a signature that no pinned certificate verifies | Optional | Metadata §4.3.3.2 | `MetadataTrustPolicy::RequireSignature` |
 | Accept an otherwise valid signature without `ds:KeyInfo` | Mandatory | Core §5.4.6, Metadata §3.1.6, E91, XMLDSig §4.4 | Always |

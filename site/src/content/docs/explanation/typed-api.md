@@ -50,10 +50,20 @@ lifetime, call `.into_config_builder()?` after adding the required endpoints.
 It keeps your settings and returns the same type of builder as
 `SpConfig::builder` or `IdpConfig::builder`.
 
-For a signed entity descriptor, pass the expected ID and independent
-signing certificates to `from_signed_metadata`. For a federation, import
-the aggregate with `MetadataAggregate::from_xml` and select the role by
-entity ID. To inspect the selected role's certificates, call
+## Import signed metadata
+
+Obtain the publisher's signing certificates independently of the XML.
+Pass them as `pins` when you import the document.
+
+- For an IdP, SP, or attribute authority, call `from_signed_metadata(id, xml, pins)`
+  on `IdpDescriptor`, `SpDescriptor`, or `AttributeAuthority`. Supply the entity ID you expect.
+- For custom XML limits or schema validation on an IdP or SP descriptor,
+  call `from_signed_metadata_with_xml_policy(id, xml, pins, &policy)`.
+- For a federation, call `MetadataAggregate::from_signed_metadata(xml, pins, limits)`.
+  Pin only keys authorized to sign the entire federation. Check `excluded_entity_ids()`
+  for members whose signatures failed. Select a peer by entity ID.
+
+To inspect the selected role's certificates, call
 `x509_certificates` on its descriptor. Certificates listed by the peer
 do not establish trust in the metadata publisher.
 

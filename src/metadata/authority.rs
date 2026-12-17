@@ -1,7 +1,7 @@
 use super::{role::lists_saml2, validity::LifetimeBounds, MetadataValidity};
 use crate::constants::{namespace::METADATA, Binding};
 use crate::xml::{any_uri::collapse_whitespace, protocol_element::parse_saml};
-use crate::{EndpointUrl, EntityId, MetadataTrustPolicy, SamlError, XmlLimits};
+use crate::{CertificatePem, EndpointUrl, EntityId, MetadataTrustPolicy, SamlError, XmlLimits};
 
 /// The SOAP service of a SAML attribute authority.
 #[derive(Debug, Clone)]
@@ -12,6 +12,28 @@ pub struct AttributeAuthority {
 }
 
 impl AttributeAuthority {
+    /// Verify the expected authority's metadata and select its first eligible HTTPS SOAP service.
+    ///
+    /// Pin the publisher's signing certificates independently of the XML.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`EntityId::try_new`] and [`Self::from_metadata_xml`]
+    /// with [`MetadataTrustPolicy::RequireSignature`].
+    pub fn from_signed_metadata(
+        expected_entity_id: impl Into<String>,
+        xml: &str,
+        trusted_certificates: &[CertificatePem],
+    ) -> Result<Self, SamlError> {
+        Self::from_metadata_xml(
+            EntityId::try_new(expected_entity_id)?,
+            xml,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates,
+            },
+        )
+    }
+
     /// Select the first HTTPS SOAP AttributeService in a standalone EntityDescriptor.
     /// With [`MetadataTrustPolicy::Unverified`], authenticate the document independently.
     /// Refresh the metadata according to the publisher's cache policy.
