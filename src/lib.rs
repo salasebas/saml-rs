@@ -185,7 +185,7 @@ pub use error::{
 };
 pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;
-pub use mdq::MdqResolver;
+pub use mdq::{MdqFederation, MdqResolver};
 pub use metadata::{
     AdditionalMetadataLocation, ContactPerson, ContactType, DiscoHints, EntityAttributes,
     LocalizedValue, Logo, MetadataDeadlines, MetadataLifetime, MetadataScope, Organization,

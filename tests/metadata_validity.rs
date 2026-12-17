@@ -789,6 +789,10 @@ fn a_deadline_must_be_exact_on_the_callers_platform() -> Result<(), Box<dyn std:
 
 #[test]
 fn mdq_binds_the_request_to_one_path_segment() -> Result<(), SamlError> {
+    assert!(matches!(
+        saml_rs::MdqFederation::new("https://fed.example/?q=1", &[], Duration::from_secs(600)),
+        Err(SamlError::Invalid(_))
+    ));
     let query = |id: &str| {
         saml_rs::MdqResolver::new(
             "https://fed.example/mdq/",
@@ -809,7 +813,7 @@ fn mdq_binds_the_request_to_one_path_segment() -> Result<(), SamlError> {
 
 #[test]
 fn mdq_reuses_only_verified_fresh_metadata() -> Result<(), Box<dyn std::error::Error>> {
-    use saml_rs::{CertificatePem, MdqResolver, PrivateKeyPem, X509Credential};
+    use saml_rs::{CertificatePem, MdqFederation, PrivateKeyPem, X509Credential};
     let pins = [CertificatePem::new(include_str!(
         "fixtures/key/idp/cert.cer"
     ))];
@@ -821,22 +825,16 @@ fn mdq_reuses_only_verified_fresh_metadata() -> Result<(), Box<dyn std::error::E
     );
     let now = whole_seconds_from_now(0)?;
     let expires = now + Duration::from_secs(600);
-    let resolver = |id| {
-        MdqResolver::new(
-            "https://fed.example",
-            EntityId::try_new(id)?,
-            &pins,
-            Duration::from_secs(600),
-        )
-    };
-    let mut query = resolver(IDP_ENTITY_ID)?;
+    let federation = MdqFederation::new("https://fed.example", &pins, Duration::from_secs(600))?;
+    let mut query = federation.resolver(EntityId::try_new(IDP_ENTITY_ID)?)?;
+    let mut service = federation.resolver(EntityId::try_new(SP_ENTITY_ID)?)?;
     let peer = idp(Some(MetadataLifetime::ValidUntilAndCacheDuration {
         valid_until: expires,
         cache_duration: Duration::from_secs(60),
     }))?;
     let xml = peer.signed_metadata_xml(&publisher)?;
     assert!(matches!(
-        resolver("https://other.example")?.import_idp(&xml, now),
+        service.import_idp(&xml, now),
         Err(SamlError::Invalid(_))
     ));
     assert!(matches!(
@@ -845,6 +843,12 @@ fn mdq_reuses_only_verified_fresh_metadata() -> Result<(), Box<dyn std::error::E
     ));
     assert!(query.cached_idp(now).is_none());
     query.import_idp(&xml, now)?;
+    assert!(service.cached_idp(now).is_none());
+    let fresh = federation.resolver(EntityId::try_new(IDP_ENTITY_ID)?)?;
+    assert!(fresh.cached_idp(now).is_none());
+    let sp_xml =
+        sp(Some(MetadataLifetime::ValidUntil(expires)))?.signed_metadata_xml(&publisher)?;
+    service.import_sp(&sp_xml, now)?;
     let later = now + Duration::from_secs(59);
     assert!(matches!(
         query.import_idp(
@@ -864,13 +868,10 @@ fn mdq_reuses_only_verified_fresh_metadata() -> Result<(), Box<dyn std::error::E
     .signed_metadata_xml(&publisher)?;
     query.import_idp(&immediate, now)?;
     assert!(query.cached_idp(now).is_none());
-    let mut service = resolver(SP_ENTITY_ID)?;
-    let xml = sp(Some(MetadataLifetime::ValidUntil(expires)))?.signed_metadata_xml(&publisher)?;
-    service.import_sp(&xml, now)?;
     assert!(service.cached_sp(later).is_some());
     assert!(service.cached_sp(expires).is_none());
     assert!(matches!(
-        service.import_sp(&xml, now - Duration::from_secs(1)),
+        service.import_sp(&sp_xml, now - Duration::from_secs(1)),
         Err(SamlError::MetadataRootValidUntilRefused {
             reason: saml_rs::RootValidUntilReason::BeyondMaxValidity,
             ..

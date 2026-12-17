@@ -2,6 +2,27 @@ use std::time::{Duration, SystemTime};
 
 use crate::{CertificatePem, EntityId, IdpDescriptor, SamlError, SpDescriptor};
 
+/// Shared Metadata Query Protocol (MDQ) settings for a federation.
+///
+/// Configure the base URL, publisher certificates and maximum remaining
+/// lifetime of a signed root independently of any queried entity.
+/// Recreate the federation and its resolvers when these settings change.
+///
+/// ```
+/// # use saml_rs::{CertificatePem, EntityId, MdqFederation, SamlError};
+/// # use std::time::Duration;
+/// # fn example(pins: &[CertificatePem], first: EntityId, second: EntityId) -> Result<(), SamlError> {
+/// let federation = MdqFederation::new("https://fed.example/mdq", pins, Duration::from_secs(86400))?;
+/// let first_peer = federation.resolver(first)?;
+/// let second_peer = federation.resolver(second)?;
+/// # Ok(()) }
+/// ```
+pub struct MdqFederation<'a> {
+    base: url::Url,
+    pins: &'a [CertificatePem],
+    max_validity: Duration,
+}
+
 /// On-demand Metadata Query Protocol (MDQ) lookup for one peer in one federation.
 ///
 /// Check [`Self::cached_idp`] or [`Self::cached_sp`] first. On a miss, GET
@@ -34,16 +55,14 @@ impl<T> Entry<T> {
     }
 }
 
-impl<'a> MdqResolver<'a> {
-    /// Bind the query to the publisher's signing certificates and maximum
-    /// remaining lifetime of a signed root.
+impl<'a> MdqFederation<'a> {
+    /// Validate the federation's base URL once for all its peers.
     ///
     /// # Errors
     /// Returns [`SamlError::Invalid`] for a non-HTTP(S) base, credentials,
-    /// query, fragment, or an entity ID that would navigate the path.
+    /// query or fragment.
     pub fn new(
         base: &str,
-        entity: EntityId,
         pins: &'a [CertificatePem],
         max_validity: Duration,
     ) -> Result<Self, SamlError> {
@@ -56,21 +75,53 @@ impl<'a> MdqResolver<'a> {
         {
             return Err(SamlError::Invalid("invalid MDQ base URL".into()));
         }
+        Ok(Self {
+            base,
+            pins,
+            max_validity,
+        })
+    }
+
+    /// Create a fresh resolver with separate IdP and SP caches for this entity.
+    /// Keep the resolver to reuse verified descriptors across lookups.
+    ///
+    /// # Errors
+    /// Returns [`SamlError::Invalid`] for an entity ID that would navigate the path.
+    pub fn resolver(&self, entity: EntityId) -> Result<MdqResolver<'a>, SamlError> {
         if matches!(entity.as_str(), "." | "..") {
             return Err(SamlError::Invalid(
                 "MDQ entity ID cannot be a dot segment".into(),
             ));
         }
-        let base = base.as_str().strip_suffix('/').unwrap_or(base.as_str());
+        let base = self.base.as_str();
+        let base = base.strip_suffix('/').unwrap_or(base);
         let id = crate::binding::encode_percent(entity.as_str());
-        Ok(Self {
+        Ok(MdqResolver {
             url: format!("{base}/entities/{id}"),
             entity,
-            pins,
-            max_validity,
+            pins: self.pins,
+            max_validity: self.max_validity,
             idp: None,
             sp: None,
         })
+    }
+}
+
+impl<'a> MdqResolver<'a> {
+    /// Bind one query to the publisher's signing certificates and maximum
+    /// remaining lifetime of a signed root. For multiple entities, share
+    /// the settings with [`MdqFederation`].
+    ///
+    /// # Errors
+    /// Returns [`SamlError::Invalid`] for a non-HTTP(S) base, credentials,
+    /// query, fragment, or an entity ID that would navigate the path.
+    pub fn new(
+        base: &str,
+        entity: EntityId,
+        pins: &'a [CertificatePem],
+        max_validity: Duration,
+    ) -> Result<Self, SamlError> {
+        MdqFederation::new(base, pins, max_validity)?.resolver(entity)
     }
 
     /// The GET target with the entity ID encoded as one path segment.
