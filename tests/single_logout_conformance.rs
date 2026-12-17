@@ -513,3 +513,61 @@ fn signed_logout_response(
         idp_descriptor,
     })
 }
+
+fn ruby_saml_receiver(
+) -> Result<(IdentityProvider, SpDescriptor, SystemTime), Box<dyn std::error::Error>> {
+    let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
+    let idp = idp(IDP_SLO_HTTPS, IdpValidationPolicy::default())?;
+    let (peer, _) = descriptors(&sp, &idp)?;
+    let issued = include_str!("fixtures/interop/ruby-saml-1.18.1/issued.txt")
+        .trim()
+        .parse()?;
+    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(issued);
+    Ok((idp, peer, now))
+}
+
+#[test]
+fn ruby_saml_post_preserves_the_session_index() -> Result<(), Box<dyn std::error::Error>> {
+    let (idp, peer, now) = ruby_saml_receiver()?;
+
+    let request = include_str!("fixtures/interop/ruby-saml-1.18.1/request.b64");
+    let received = idp.receive_slo(
+        &peer,
+        Inbound::post(vec![FormField::new("SAMLRequest", request)]),
+        SamlValidationContext::new(now, ReplayPolicy::NoCache),
+    )?;
+    assert_eq!(
+        received.message().session_indexes(),
+        &[SessionIndex::try_new("_ruby_session")?]
+    );
+
+    Ok(())
+}
+
+#[test]
+fn ruby_saml_post_correlates_the_response() -> Result<(), Box<dyn std::error::Error>> {
+    let (idp, peer, now) = ruby_saml_receiver()?;
+    let response = include_str!("fixtures/interop/ruby-saml-1.18.1/response.b64");
+    let finish = |id: &str| {
+        let pending = PendingLogoutRequest::from_snapshot(
+            saml_rs::PendingLogoutRequestSnapshot::new(id, SP_ENTITY_ID, "post"),
+        )?;
+        idp.finish_slo(
+            &peer,
+            &pending,
+            Inbound::post(vec![FormField::new("SAMLResponse", response)]),
+            SamlValidationContext::new(now, ReplayPolicy::NoCache),
+        )
+    };
+    finish("_idp_logout")?;
+    match finish("_other_logout") {
+        Err(SamlError::InResponseToMismatch {
+            expected, actual, ..
+        }) => {
+            assert_eq!(expected.as_deref(), Some("_other_logout"));
+            assert_eq!(actual.as_deref(), Some("_idp_logout"));
+            Ok(())
+        }
+        other => Err(format!("expected InResponseToMismatch, got {other:?}").into()),
+    }
+}
