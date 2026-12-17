@@ -1,7 +1,16 @@
 use super::{IdpDescriptor, SpDescriptor};
+use crate::metadata::{IdpRole, SpRole};
 use crate::{AdditionalMetadataLocation, RoleDescription, SamlError};
 
 impl IdpDescriptor {
+    /// Selected SAML 2.0 IdP roles in document order, including empty roles.
+    ///
+    /// Read each role's description, UI information and discovery hints independently.
+    /// A malformed extension affects only the accessor that reads it.
+    pub fn roles(&self) -> &[IdpRole] {
+        self.metadata().roles()
+    }
+
     /// Login and discovery information per selected SAML 2.0 role in document order.
     /// Absent extensions yield empty values. Treat the results as untrusted.
     ///
@@ -64,6 +73,14 @@ impl IdpDescriptor {
 }
 
 impl SpDescriptor {
+    /// Selected SAML 2.0 SP roles in document order, including empty roles.
+    ///
+    /// Read each role's description and UI information independently.
+    /// A malformed extension affects only the accessor that reads it.
+    pub fn roles(&self) -> &[SpRole] {
+        self.metadata().roles()
+    }
+
     /// Login and discovery information per selected SAML 2.0 role in document order.
     /// Absent extensions yield empty values. Treat the results as untrusted.
     ///

@@ -337,6 +337,11 @@ fn only_the_selected_metadata_path_can_shorten_refresh() -> Result<(), Box<dyn s
     }
     let malformed = parse(&xml.replace("PT1H", "bad"))?.idp_descriptor(&entity)?;
     assert!(matches!(
+        malformed.deadlines(retrieved),
+        Err(SamlError::Invalid(_))
+    ));
+    assert_eq!(malformed.effective_valid_until()?, None);
+    assert!(matches!(
         malformed.refresh_at(retrieved),
         Err(SamlError::Invalid(_))
     ));
@@ -373,6 +378,9 @@ fn failed_refresh_keeps_the_original_deadlines() -> Result<(), Box<dyn std::erro
     let cached = replacement.unwrap_or(descriptor);
     assert_eq!(cached.refresh_at(retrieved)?, Some(refresh));
     assert_eq!(cached.effective_valid_until()?, Some(expires));
+    let dates = cached.deadlines(retrieved)?;
+    assert_eq!(dates.refresh_at, Some(refresh));
+    assert_eq!(dates.effective_valid_until, Some(expires));
     sp(None)?
         .with_clock(move || refresh)
         .start_sso(&cached, StartSso::post())?;
@@ -754,6 +762,9 @@ fn aggregate_expiry_depends_on_the_selected_roles() -> Result<(), Box<dyn std::e
     );
     assert_eq!(sp.effective_valid_until()?, Some(at(Y2001 + 86_400)));
     assert_eq!(sp.refresh_at(at(Y2001))?, Some(at(Y2001 + 86_400)));
+    let dates = sp.deadlines(at(Y2001))?;
+    assert_eq!(dates.refresh_at, Some(at(Y2001 + 86_400)));
+    assert_eq!(dates.effective_valid_until, Some(at(Y2001 + 86_400)));
     Ok(())
 }
 

@@ -38,6 +38,43 @@ fn idp_roles_sharing_an_index(extra_service: &str) -> String {
 }
 
 #[test]
+fn descriptor_lookup_uses_only_the_selected_aggregate_member(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let selected = idp_roles_sharing_an_index("");
+    let xml = format!(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">
+          <EntityDescriptor entityID="{OTHER_ENTITY_ID}">
+            <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}">
+              <ArtifactResolutionService Binding="{SOAP_BINDING}" Location="https://other.example.com/artifact" index="5"/>
+            </IDPSSODescriptor>
+          </EntityDescriptor>
+          {selected}
+        </EntitiesDescriptor>"#
+    );
+    let peers = saml_rs::MetadataAggregate::from_xml(
+        &xml,
+        MetadataTrustPolicy::Unverified,
+        XmlLimits::default(),
+    )?;
+    let idp = peers.idp_descriptor(&EntityId::try_new(IDP_ENTITY_ID)?)?;
+    let endpoint = idp
+        .artifact_resolution_service(5)?
+        .ok_or("missing index 5")?;
+    assert_eq!(
+        endpoint.location(),
+        "https://idp.example.com/second/artifact-5"
+    );
+    let other = peers.idp_descriptor(&EntityId::try_new(OTHER_ENTITY_ID)?)?;
+    assert_eq!(other.artifact_resolution_service(0)?, None);
+    assert!(matches!(
+        idp.artifact_resolution_service(0),
+        Err(SamlError::Invalid(detail))
+            if detail == "ArtifactResolutionService index 0 is published by more than one IDPSSODescriptor"
+    ));
+    Ok(())
+}
+
+#[test]
 fn a_resolution_index_is_unique_only_within_its_identity_provider_role(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let parties = parties()?;

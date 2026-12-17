@@ -146,9 +146,11 @@ and privacy URLs, and logos. Only an IdP can publish `disco_hints` with IPv4
 or IPv6 CIDR blocks, domains and geographic URIs. Empty inputs omit the
 container. Each localized field except logos allows one value per language.
 
-The matching accessors return one value per selected SAML 2.0 role in
-document order. A missing container gives an empty value. Only the accessor
-reports malformed MDUI. Foreign extension children remain in the original XML
+Use `roles()` on a descriptor or parsed role metadata to read each selected
+SAML 2.0 role in document order. Each role has `description()` and `ui_info()`.
+IdP roles also have `disco_hints()`. A missing container gives an empty value.
+An error in one field leaves other fields and roles readable.
+Foreign extension children remain in the original XML
 but the typed values omit them. The crate limits positive logo dimensions
 to 32 bits and accepts only HTTP, HTTPS and data URLs for UI information.
 MDUI §2.3 discourages other schemes. Callers must sanitize values for display,
@@ -162,7 +164,7 @@ interpretation to the caller.
   from the original retrieval time. Calendar years and months use UTC.
 - **Not supported:** fractions finer than one nanosecond, calendar calculations
   outside the supported date range, or deadlines the platform cannot represent
-  exactly. In these cases `refresh_at` returns an error. `MdqResolver` rejects
+  exactly. In these cases `refresh_at` and `deadlines` return an error. `MdqResolver` rejects
   the response because it cannot schedule a refresh. Direct descriptor import succeeds
   if the document passes the other checks.
 
@@ -364,7 +366,7 @@ policy and role selection as the single-entity import.
 | Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
 | Read UI information from selected role extensions and discovery hints from IdP role extensions only | Optional | MDUI §2.1, §2.2 | `ui_info()`, `disco_hints()` |
 | Support IPv4 and IPv6 CIDR blocks | Mandatory | MDUI §2.2.2 | `disco_hints()` |
-| Read one description per selected SAML 2.0 role in document order, including empty descriptions. Keep entity and role organizations and contacts separate | Optional | Metadata §2.4.1 | `role_descriptions()` on `SpMetadata`, `IdpMetadata`, `SpDescriptor` and `IdpDescriptor` |
+| Read one description per selected SAML 2.0 role in document order, including empty descriptions. Keep entity and role organizations and contacts separate | Optional | Metadata §2.4.1 | `roles()` and `role_descriptions()` on `SpMetadata`, `IdpMetadata`, `SpDescriptor` and `IdpDescriptor` |
 | Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `IdpMetadata::advertised_attributes`, `IdpDescriptor::advertised_attributes` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read the entity's `AdditionalMetadataLocation` pairs in document order with XML whitespace collapsed in both URIs | Optional | Metadata §2.3.2.3, XML Schema Part 2 §4.3.6 | `additional_metadata_locations()` on `Metadata`, `SpDescriptor` and `IdpDescriptor` |
@@ -421,7 +423,7 @@ Code: `src/metadata/validity.rs`, `src/metadata/refresh.rs`, `src/config/descrip
 | For each role, take the earliest unqualified `validUntil` on the role, its entity, or any enclosing group. A prefixed attribute such as `ext:validUntil` does not set this limit | Mandatory | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.2, E76, E94, Namespaces in XML 1.0 §6.2 | Always |
 | Refuse a typed flow at or after the effective `validUntil`, without clock skew. A flow that takes `SamlValidationContext` uses its clock, and any other flow uses the provider clock from `with_clock` | Mandatory | E94 | Always |
 | Read `24:00:00` as midnight of the next day in the supplied timezone | Mandatory | XML Schema 1.0 §3.2.7.1 | Always |
-| When caching metadata, compute the shortest unqualified `cacheDuration` across the selected roles, entity and enclosing groups from the original retrieval time | Mandatory | Metadata §4.3.1, E76, E94, XML Schema Part 2 §3.2.6 and Appendix E | `refresh_at` on both descriptors |
+| When caching metadata, compute the shortest unqualified `cacheDuration` across the selected roles, entity and enclosing groups from the original retrieval time | Mandatory | Metadata §4.3.1, E76, E94, XML Schema Part 2 §3.2.6 and Appendix E | `refresh_at` and `deadlines` on both descriptors |
 | Keep using a descriptor whose `cacheDuration` has elapsed | Optional | E94 | Always |
 
 ### Metadata consumer: entity attributes and scopes
@@ -625,8 +627,8 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 | Refuse the import when an `AssertionConsumerService` of a selected SP role or an `ArtifactResolutionService` of a selected IdP role has no `Binding`, no `Location` or an empty one, no `index` or one that is not an integer, or an `isDefault` that is not an `xs:boolean` | Reading such an endpoint leniently or skipping it could change which endpoint the default and index lookups select. | Metadata §2.2.2, §2.2.3, E37 | Always |
 | Import such an endpoint when its `Binding` is empty, its `Binding` or `Location` holds only whitespace, or its `index` is an integer outside 0 to 65535. An assertion consumer service reads such an `index` as none, and the artifact resolution accessors refuse such an `index` | The rest of the peer's metadata stays usable, and a lookup reads such an endpoint without the value, skips it, or refuses it. | Core §1.3.2, Metadata §2.2.2, §2.2.3 | Always |
 | Import an `AssertionConsumerService` whose `Binding` the crate does not support, and skip it in a lookup by binding or URL | A service provider that also publishes endpoints of other profiles, such as a PAOS endpoint for ECP, still receives responses at its endpoints of a binding the crate sends. | Metadata §2.2.2, §2.2.3 | Always |
-| Look up an artifact's `EndpointIndex` in each selected `IDPSSODescriptor`, and refuse an index that more than one of them publishes | The artifact names its issuer and index but not the role, so a guessed role could receive an `ArtifactResolve` for an artifact it did not issue. | Metadata §2.2.3, §2.3.2, Bindings §3.6.4 | `IdpMetadata::artifact_resolution_service` |
-| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor`. The accessors then return no endpoint of that entity | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service` |
+| Look up an artifact's `EndpointIndex` in each selected `IDPSSODescriptor`, and refuse an index that more than one of them publishes | The artifact names its issuer and index but not the role, so a guessed role could receive an `ArtifactResolve` for an artifact it did not issue. | Metadata §2.2.3, §2.3.2, Bindings §3.6.4 | `IdpMetadata::artifact_resolution_service`, `IdpDescriptor::artifact_resolution_service` |
+| Reject duplicate `ArtifactResolutionService` indexes within one `IDPSSODescriptor`. The accessors then return no endpoint of that entity | Metadata §2.2.3 makes an `index` unique within one role so that a message can name the endpoint by it, and an `EndpointIndex` that names two endpoints would leave the `ArtifactResolve` destination to a guess. | Metadata §2.2.3 | `IdpMetadata::artifact_resolution_services`, `IdpMetadata::artifact_resolution_service`, `IdpDescriptor::artifact_resolution_service` |
 | Return an `ArtifactResolutionService` whose `Binding` or `Location` is empty after whitespace collapse. Artifact resolution refuses only an artifact that selects it | A peer that publishes one such endpoint still has its artifacts resolved at its other endpoints. | Core §1.3.2, Metadata §2.2.2 | `IdpMetadata::artifact_resolution_services` |
 | Return a selected endpoint as an `EndpointUrl`. A non-HTTP(S) URL is an error from the accessor, and import accepts it | The typed endpoint contract is absolute HTTP(S), and Metadata §2.2.2 and §2.2.3 use `anyURI` without that restriction. | Metadata §2.2.2, §2.2.3 | Always |
 
@@ -651,8 +653,8 @@ Code: `src/metadata/validity.rs`, `src/metadata/role.rs`, `src/config/descriptor
 | --- | --- | --- | --- |
 | Bound all roles of one kind by the earliest `validUntil` of them | The descriptor reads those roles together. | E76 | Always |
 | Report the document root deadline separately from the effective role deadline | Operators can alert before a selected peer expires even when the aggregate remains valid. | E76, E94 | `root_valid_until` on aggregates and descriptors, `effective_valid_until` on descriptors |
-| Cap the refresh deadline at the effective `validUntil` and treat nonpositive durations as due on retrieval | A caller can schedule an earlier fetch without extending validity. | E94 | `refresh_at` |
-| Return an error from `refresh_at` for malformed durations or deadlines the platform cannot represent exactly, including fractions finer than nanoseconds | Rounding up could delay a refresh. Import and expiry checks remain independent. | XML Schema Part 2 §3.2.6 | `refresh_at` |
+| Cap the refresh deadline at the effective `validUntil` and treat nonpositive durations as due on retrieval | A caller can schedule an earlier fetch without extending validity. | E94 | `refresh_at` and `deadlines` |
+| Return an error for malformed durations or deadlines the platform cannot represent exactly, including fractions finer than nanoseconds | Rounding up could delay a refresh. Import and expiry checks remain independent. | XML Schema Part 2 §3.2.6 | `refresh_at` and `deadlines` |
 | Require an `xs:dateTime` value with an explicit timezone | A value that is not an `xs:dateTime` names no instant, and XML Schema 1.0 §3.2.7.4 leaves the order of a value without a timezone against an instant indeterminate, so neither decides the expiry. | XML Schema 1.0 Part 2 §3.2.7.1, §3.2.7.4 | Always |
 | Of schema-valid years, accept only local years 0001 to 9999, including after midnight rollover. Reject a leap second outside the last minute of a UTC month | The RFC 3339 parser the library uses reads four-digit years and accepts a leap second only in that minute. | XML Schema 1.0 Part 2 §3.2.7.1 | Always |
 | Refuse metadata whose root element has no `validUntil`, or one more than a caller-chosen interval after the caller's time. A `validUntil` below the root does not count | It implements saml2int SDP-MD03, which bounds how long a captured document stays usable after a key revocation. | Metadata §2.3.1, §2.3.2, saml2int SDP-MD03 | `require_root_valid_until` on `MetadataAggregate`, `IdpDescriptor`, `SpDescriptor` |

@@ -658,6 +658,55 @@ fn ui_info_stays_with_the_selected_role() -> TestResult {
 }
 
 #[test]
+fn roles_keep_independent_descriptions_and_extensions() -> TestResult {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:u="urn:oasis:names:tc:SAML:metadata:ui" entityID="urn:dual">
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <Extensions><u:UIInfo/><u:DiscoHints><u:DomainHint>first.example</u:DomainHint></u:DiscoHints></Extensions>
+        <ContactPerson contactType="support"><GivenName>First</GivenName></ContactPerson>
+      </IDPSSODescriptor>
+      <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <Extensions><u:UIInfo><u:DisplayName xml:lang="en">SP</u:DisplayName></u:UIInfo></Extensions>
+        <ContactPerson/>
+      </SPSSODescriptor>
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <Extensions><u:UIInfo><u:DisplayName xml:lang="en">Last</u:DisplayName></u:UIInfo><u:DiscoHints/></Extensions>
+      </IDPSSODescriptor>
+      <ContactPerson contactType="support"><GivenName>Entity</GivenName></ContactPerson>
+    </EntityDescriptor>"#;
+    let entity = EntityId::try_new("urn:dual")?;
+    let idp =
+        IdpDescriptor::from_metadata_xml(entity.clone(), xml, MetadataTrustPolicy::Unverified)?;
+    let [first, empty, last] = idp.roles() else {
+        return Err("expected three IdP roles".into());
+    };
+    assert!(matches!(first.ui_info(), Err(SamlError::Invalid(_))));
+    assert_eq!(first.disco_hints()?.domain_hints, ["first.example"]);
+    assert_eq!(
+        first.description()?.contacts[0].given_name.as_deref(),
+        Some("First")
+    );
+    assert_eq!(empty.description()?, saml_rs::RoleDescription::default());
+    assert_eq!(empty.ui_info()?, saml_rs::UiInfo::default());
+    assert_eq!(empty.disco_hints()?, saml_rs::DiscoHints::default());
+    assert_eq!(
+        last.ui_info()?.display_names,
+        [LocalizedValue::new("en", "Last")]
+    );
+    assert!(matches!(last.disco_hints(), Err(SamlError::Invalid(_))));
+    let sp = SpDescriptor::from_metadata_xml(entity, xml, MetadataTrustPolicy::Unverified)?;
+    let [role] = sp.roles() else {
+        return Err("expected one SP role".into());
+    };
+    assert!(matches!(role.description(), Err(SamlError::Invalid(_))));
+    assert_eq!(
+        role.ui_info()?.display_names,
+        [LocalizedValue::new("en", "SP")]
+    );
+    Ok(())
+}
+
+#[test]
 fn typed_publishers_exchange_localized_ui_and_idp_hints() -> TestResult {
     let mut ui = saml_rs::UiInfo::default();
     ui.display_names = vec![

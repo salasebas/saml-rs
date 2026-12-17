@@ -41,14 +41,40 @@ pub struct SpMetadata {
     roles: Vec<SpRole>,
 }
 
+/// One selected SAML 2.0 `SPSSODescriptor`. Each accessor reads its own data.
 #[derive(Debug, Clone)]
-struct SpRole {
+pub struct SpRole {
     description: DescriptionElements,
     endpoints: Value,
     attribute_services: Vec<SamlElement>,
 }
 
+impl SpRole {
+    /// Organization and contacts declared on this role, without entity details.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a malformed organization or contact.
+    pub fn description(&self) -> Result<super::RoleDescription, SamlError> {
+        self.description.role_description()
+    }
+
+    /// Untrusted display information for this role, empty if absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed `UIInfo`.
+    pub fn ui_info(&self) -> Result<crate::UiInfo, SamlError> {
+        crate::UiInfo::read(&self.description.ui)
+    }
+}
+
 impl SpMetadata {
+    /// Selected SAML 2.0 SP roles in document order, including roles without descriptions.
+    pub fn roles(&self) -> &[SpRole] {
+        &self.roles
+    }
+
     /// One description per selected SAML 2.0 SP role in document order.
     /// A role without its own details has an empty description.
     ///
@@ -57,10 +83,7 @@ impl SpMetadata {
     /// Returns [`SamlError::Invalid`] for multiple organizations on one role,
     /// missing `xml:lang` or a missing or unknown `contactType`.
     pub fn role_descriptions(&self) -> Result<Vec<super::RoleDescription>, SamlError> {
-        self.roles
-            .iter()
-            .map(|role| role.description.role_description())
-            .collect()
+        self.roles.iter().map(SpRole::description).collect()
     }
 
     /// Login and discovery information per selected SAML 2.0 role in document order.
@@ -70,10 +93,7 @@ impl SpMetadata {
     ///
     /// Returns [`SamlError::Invalid`] for malformed UiInfo data.
     pub fn ui_info(&self) -> Result<Vec<crate::UiInfo>, SamlError> {
-        self.roles
-            .iter()
-            .map(|role| crate::UiInfo::read(&role.description.ui))
-            .collect()
+        self.roles.iter().map(SpRole::ui_info).collect()
     }
 
     /// Borrow shared metadata fields selected from this SAML 2.0 role.

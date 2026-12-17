@@ -6,19 +6,33 @@ use super::Metadata;
 use crate::error::SamlError;
 use crate::validator::offset_datetime_from_system_time;
 
+/// Refresh and expiry times for one imported peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MetadataDeadlines {
+    /// When to fetch a new copy, or `None` if the metadata sets no time limit.
+    pub refresh_at: Option<SystemTime>,
+    /// When typed flows stop accepting this copy, or `None` without a `validUntil` bound.
+    pub effective_valid_until: Option<SystemTime>,
+}
+
 impl Metadata {
-    pub(crate) fn refresh_at(
+    pub(crate) fn deadlines(
         &self,
         retrieved_at: SystemTime,
-        mut earliest: Option<SystemTime>,
-    ) -> Result<Option<SystemTime>, SamlError> {
+        effective_valid_until: Option<SystemTime>,
+    ) -> Result<MetadataDeadlines, SamlError> {
+        let mut refresh_at = effective_valid_until;
         for value in &self.lifetime_bounds.cache_durations {
             let deadline = cache_deadline(retrieved_at, value).ok_or_else(|| {
                 SamlError::Invalid("invalid or unrepresentable metadata cacheDuration".into())
             })?;
-            earliest = Some(earliest.map_or(deadline, |bound| bound.min(deadline)));
+            refresh_at = Some(refresh_at.map_or(deadline, |bound| bound.min(deadline)));
         }
-        Ok(earliest)
+        Ok(MetadataDeadlines {
+            refresh_at,
+            effective_valid_until,
+        })
     }
 }
 

@@ -90,9 +90,9 @@ and your peers' metadata.
 - On `main`, use `MdqResolver` for signed per-entity metadata from a
   configured federation. Your application sends the HTTP request and limits
   how many peers it retains. See [MDQ](docs/conformance/metadata-and-replay.md#metadata-query-protocol).
-- On `main`, pass the original fetch time to `peer.refresh_at(retrieved_at)?`
-  to schedule a refresh. If the refresh fails, respect any expiry time
-  that `peer.effective_valid_until()?` returns for the old copy.
+- On `main`, pass the original fetch time to `peer.deadlines(retrieved_at)?`.
+  Schedule the next fetch at `refresh_at`. If the fetch fails, stop using
+  the old copy at `effective_valid_until`. Either field can be `None`.
 - Share a replay cache across all handlers. `InMemoryReplayCache` loses its
   state on restart. For multiple processes or persistent protection,
   [implement and test a shared cache](docs/test-replay-cache.md).

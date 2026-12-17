@@ -116,15 +116,25 @@ fn only_a_unique_configured_selection_can_resume_login() -> TestResult {
         XmlLimits::default(),
     )?;
     assert!(sp.discovery_response("entityID=local&x=1")?.is_none());
+    assert!(sp.discovered_idp("entityID=local&x=1", &peers)?.is_none());
+    assert!(matches!(
+        sp.discovered_idp("idp=x&idp=y", &peers),
+        Err(SamlError::Invalid(_))
+    ));
     let unknown = sp
         .discovery_response("idp=https://other.example.org")?
         .ok_or("missing unknown ID")?;
     assert!(
         matches!(peers.idp_descriptor(&unknown),Err(SamlError::MetadataEntityNotFound {entity_id,..}) if entity_id == unknown)
     );
+    assert!(matches!(
+        sp.discovered_idp("idp=https://other.example.org", &peers),
+        Err(SamlError::MetadataEntityNotFound { entity_id, .. }) if entity_id == unknown
+    ));
     let query = "entityID=local&x=1&%69dp=https%3A%2F%2Fidp.example.org";
     let id = sp.discovery_response(query)?.ok_or("missing selection")?;
-    let selected = peers.idp_descriptor(&id)?;
+    let selected = sp.discovered_idp(query, &peers)?.ok_or("missing IdP")?;
+    assert_eq!(selected.entity_id(), &id);
     let login = sp.start_sso(&selected, saml_rs::StartSso::post())?;
     assert_eq!(
         login.outbound.post_form()?.action().as_str(),
