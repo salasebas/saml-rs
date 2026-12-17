@@ -15,12 +15,18 @@ sessions, and caches.
 | Task | Select a peer first | Use the explicit operations when you need |
 | --- | --- | --- |
 | [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | An independently supplied validation instant |
-| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or a custom replay retention period |
-| IdP-initiated login | `initiate_login` and `accept_unsolicited_login` | A resolver that selects the IdP from locally trusted metadata |
+| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A custom replay retention period |
+| IdP-initiated login | `initiate_login` and `accept_unsolicited_login` | An independently supplied validation instant |
 | [Resolve an artifact](../guides/service-provider-sso.md#resolve-an-http-artifact-response) | `resolve_artifact`, then `finish_login` | An independently supplied validation instant or access to the raw protocol message |
 | [Single Logout](../guides/single-logout.md) | `logout`, `receive_logout`, `respond_logout` and `finish_logout` | Asynchronous logout or a separately stored SP logout subject |
 | [Change an identifier](../guides/name-id-management.md) | `change_sp_provided_id`, `change_name_id` or `terminate_name_id` | The inbound request, refusal or completion operations |
 | [Map an identifier](../reference/conformance/name-id-mapping.md) | `answer_name_id_mapping` on the authenticated requester | To supply both SP descriptors in one call |
+
+At a shared URL, use `idp.receive_login(max_age).resolve_with(lookup)` for
+[requests](../guides/identity-provider-sso.md#share-a-login-url-across-service-providers)
+or `sp.accept_unsolicited_login().resolve_with(lookup)` for
+[unsolicited POST responses](../guides/service-provider-sso.md#accept-an-idp-initiated-login).
+The lookup selects a trusted descriptor by the unauthenticated issuer.
 
 The last call selects the binding. For example, `login().redirect()`
 prepares an HTTP-Redirect request. Your application redirects the browser.

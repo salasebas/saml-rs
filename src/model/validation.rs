@@ -190,7 +190,8 @@ pub trait ReplayCache {
     /// Atomically reject duplicates and store a new key only if its deadline
     /// is still in the future according to the cache clock.
     ///
-    /// Implement this for [`crate::ServiceProviderPeer::receive_login`] and
+    /// Implement this for [`crate::ServiceProviderPeer::receive_login`],
+    /// [`crate::IdentityProvider::receive_login`], and
     /// [`SamlValidationContext::with_logout_request_fallback_max_age`].
     ///
     /// # Errors

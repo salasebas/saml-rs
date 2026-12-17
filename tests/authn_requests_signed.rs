@@ -861,6 +861,26 @@ fn shared_login_uses_the_requesting_sps_keys_and_response_endpoint(
         Err(SamlError::IssuerMismatch { .. })
     ));
     let forged = build(signing_credentials())?.start_sso(&idp_peer, StartSso::post())?;
+    let mut cache = InMemoryReplayCache::new();
+    let receive = || idp.receive_login(Duration::from_secs(120));
+    assert!(matches!(
+        receive()
+            .resolve_with(|_| None)
+            .inbound(post_input(&post.outbound)?, &mut cache),
+        Err(SamlError::SpResolution {
+            reason: saml_rs::SpResolutionReason::UnknownEntityId,
+            ..
+        })
+    ));
+    assert!(matches!(
+        receive()
+            .resolve_with(resolve)
+            .inbound(post_input(&forged.outbound)?, &mut cache),
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::XmlSignature,
+            ..
+        })
+    ));
     let result =
         idp.receive_sso_with_resolver(post_input(&forged.outbound)?, validation(), resolve);
     assert!(

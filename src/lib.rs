@@ -45,6 +45,9 @@
 //! # Other flows
 //!
 //! - For unsolicited logins, use [`IdentityProviderPeer::accept_unsolicited_login`].
+//! - To look up a configured peer by issuer at a shared URL, use
+//!   [`IdentityProvider::receive_login`] for requests or
+//!   [`ServiceProvider::accept_unsolicited_login`] for unsolicited POST responses.
 //! - To answer a login request, see [`IdentityProvider::service_provider`]. Write the
 //!   [common domain cookie](IdentityProvider::common_domain_cookie) separately.
 //! - For browser or SOAP logout, see [`Logout`], [`ReceiveLogout`], [`RespondLogout`], and [`FinishLogout`].
@@ -144,9 +147,10 @@ pub use api::{
     IdentityProviderPeer, IsPassive, IssuedAssertion, IssuedRequestArtifacts, Login, LoginResponse,
     Logout, ManageNameId, MessageDelivery, NameIdManagementRedirectReceipt, NameIdMappingRequest,
     ReceiveLogin, ReceiveLogout, ReceiveNameIdManagement, RequestArtifactResolution,
-    RequestInitiation, ResolveArtifact, RespondLogout, RespondNameIdManagement, RespondSlo,
-    RespondSso, ServiceProvider, ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion,
-    SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
+    RequestInitiation, ResolveArtifact, ResolveLoginRequest, ResolveUnsolicitedLogin,
+    RespondLogout, RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider,
+    ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome,
+    StartNameIdManagement, StartSlo, StartSso,
 };
 pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
 #[cfg(crypto)]

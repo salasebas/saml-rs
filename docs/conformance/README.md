@@ -38,6 +38,15 @@ accept `recipient_endpoint` and `clock_skew` before validation.
   `finish_name_id_management` on the selected peer. Only the IdP supports
   SOAP. It finishes a SOAP exchange with `StartedNameIdManagement::finish`.
 
+## Login with issuer lookup
+
+At a shared URL, call `idp.receive_login(max_age).resolve_with(lookup)` or
+`sp.accept_unsolicited_login().resolve_with(lookup)`, then `inbound(input, cache)`.
+Both accept `recipient_endpoint` and `clock_skew`. The lookup selects a configured
+descriptor before validation. The [SSO acceptance rules](web-browser-sso-acceptance.md)
+for `receive_sso_with_resolver` and `accept_unsolicited_sso_with_resolver` apply.
+The SP accepts only unsolicited HTTP-POST on this path.
+
 ## Records by operation
 
 | Record | Public entry points and scope |
