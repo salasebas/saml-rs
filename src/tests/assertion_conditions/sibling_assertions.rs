@@ -259,3 +259,48 @@ fn another_assertion_may_repeat_its_issuer_or_subject() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn opensaml_bearer_assertions_supply_only_the_first_session(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+    let issued = include_str!("../../../tests/fixtures/interop/spring-security-7.2.0/issued.txt");
+    let now = SystemTime::from(OffsetDateTime::parse(issued.trim(), &Rfc3339)?);
+    let exchange = exchange_for(SpValidationPolicy::default(), true)?;
+    for (xml, role, index) in [
+        (
+            include_str!("../../../tests/fixtures/interop/spring-security-7.2.0/reader-first.xml"),
+            "reader",
+            "session-reader",
+        ),
+        (
+            include_str!("../../../tests/fixtures/interop/spring-security-7.2.0/editor-first.xml"),
+            "editor",
+            "session-editor",
+        ),
+    ] {
+        let mut cache = saml_rs::InMemoryReplayCache::with_clock(move || now);
+        let session = accept_with(
+            &exchange,
+            xml,
+            SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut cache)),
+        )?;
+        let [attribute] = session.attributes().as_slice() else {
+            return Err("expected only the selected assertion's role".into());
+        };
+        assert_eq!(attribute.name(), "role");
+        assert_eq!(attribute.text_values()?, [role]);
+        let [statement] = session.authn_statements() else {
+            return Err("expected one authentication statement".into());
+        };
+        assert_eq!(
+            statement
+                .session_index()
+                .ok_or("missing session index")?
+                .as_str(),
+            index
+        );
+    }
+    Ok(())
+}

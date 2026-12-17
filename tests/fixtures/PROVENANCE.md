@@ -19,6 +19,14 @@ active compatibility promise. New protocol behaviour is justified in
 
 Fixture key material is test-only. It is not for use outside tests.
 
+## Spring Security assertion selection
+
+[Capture.java](interop/spring-security-7.2.0/Capture.java) uses OpenSAML
+5.2.3 to sign two synthetic responses with the existing test key in
+`key/sp`. Spring Security 7.2.0 authenticated both XML files before the
+program saved them. `issued.txt` records the clock for the Rust test.
+[Reproduce the comparison](interop/spring-security-7.2.0/README.md).
+
 ## Organization and contact metadata
 
 `metadata/description-sp.xml` and `metadata/description-idp.xml` are hand-written
