@@ -8,6 +8,11 @@ export const pages = {
 		title: 'Attribute query',
 		description: 'Request one attribute from an authority over SOAP after login.',
 	},
+	'assertion-uri.md': {
+		title: 'Assertion retrieval by URI',
+		description:
+			'How the IdP returns a signed login assertion to the authenticated service provider that received it.',
+	},
 	'browser-bindings.md': {
 		title: 'Browser bindings',
 		description:

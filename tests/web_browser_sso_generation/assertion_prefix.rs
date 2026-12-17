@@ -43,6 +43,7 @@ fn typed_encrypted_assertion_takes_the_assertion_prefix() -> Result<(), Box<dyn 
             RespondSso::post(),
         )?;
 
+        assert!(response.issued_assertion()?.is_none());
         let xml = response_xml(&response)?;
         assert!(
             xml.contains(&format!("<{prefix}:EncryptedAssertion ")),

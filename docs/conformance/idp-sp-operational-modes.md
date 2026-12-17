@@ -73,8 +73,8 @@ The omitted ECP column requires only Enhanced Client/Proxy SSO.
 | Identity Provider Discovery (cookie) | `MUST` | `MUST` | `OPTIONAL` | `OPTIONAL` | Supported | Not supported | [Identity Provider Discovery](identity-provider-discovery.md#common-domain-cookie) |
 | Metadata Structures | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Partial | Partial | [Metadata documents](metadata-and-replay.md#metadata-documents), [not supported](metadata-and-replay.md#not-supported) |
 | Metadata Interoperation | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Not supported | Not supported | [Metadata documents](metadata-and-replay.md#metadata-documents) |
-| Request for Assertion by Identifier | `OPTIONAL` | N/A | N/A | N/A | Not supported | — | [Exchanges not implemented](#exchanges-not-implemented) |
-| SAML URI Binding | `OPTIONAL` | N/A | N/A | N/A | Not supported | — | [Exchanges not implemented](#exchanges-not-implemented) |
+| Request for Assertion by Identifier | `OPTIONAL` | N/A | N/A | N/A | Partial | — | [Assertion retrieval by URI](assertion-uri.md#issued-assertions) |
+| SAML URI Binding | `OPTIONAL` | N/A | N/A | N/A | Partial | — | [Assertion retrieval by URI](assertion-uri.md#issued-assertions) |
 
 Table 2 lists the Web SSO `AuthnRequest` on HTTP redirect and the `Response`
 on HTTP POST and HTTP artifact. Profiles §4.1.2 forbids
@@ -198,8 +198,9 @@ with `StartSso::require_subject`. The requested `Subject` is optional
 The crate neither reads nor writes the identifier in a `SubjectConfirmation`
 (Core §2.4.1.1) or an assertion in `Advice` or `Evidence`. Section 3.4 adds
 no requirements for those elements or for unimplemented exchanges such as
-authentication and authorization decision queries, requests for
-assertions by identifier, the SAML URI binding, and name identifier mapping.
+authentication and authorization decision queries, SOAP requests for
+assertions by identifier and name identifier mapping. The optional
+[URI responder](assertion-uri.md) returns only a plaintext assertion.
 
 <a id="soap-and-uri-security-models"></a>
 <a id="tls"></a>
@@ -213,11 +214,11 @@ deployment's HTTP client and server carry each SOAP exchange and pass
 
 | Duty | Level | Section |
 | --- | --- | --- |
-| Implement four authentication methods for each SOAP exchange: none, HTTP basic authentication with and without SSL 3.0 or TLS 1.0, server authentication over SSL 3.0 or TLS 1.0, and mutual authentication over SSL 3.0 or TLS 1.0. With HTTP basic authentication, the requester sends the `Authorization` header with its first request | Mandatory | Conformance §3.5 |
+| Implement four authentication methods for each SOAP exchange and the SAML URI binding: none, HTTP basic authentication with and without SSL 3.0 or TLS 1.0, server authentication over SSL 3.0 or TLS 1.0, and mutual authentication over SSL 3.0 or TLS 1.0. With HTTP basic authentication, the requester sends the `Authorization` header with its first request | Mandatory | Conformance §3.5 |
 | Use a server certificate when a SAML authority runs SSL 3.0 or TLS 1.0 | Mandatory | Conformance §3.5 |
 | Authenticate each SSL 3.0 or TLS 1.0 server with an X.509 v3 certificate, and establish the server's identity from that certificate at the client | Mandatory | Conformance §5 |
-| Implement `TLS_RSA_WITH_3DES_EDE_CBC_SHA` when TLS-capable and `SSL_RSA_WITH_3DES_EDE_CBC_SHA` when SSL-capable. For SOAP, a FIPS deployment implements their FIPS counterparts | Mandatory | Conformance §5.1, §5.2 |
-| Use `TLS_RSA_AES_128_CBC_SHA` or its FIPS counterpart for SOAP, or another SSL 3.0 or TLS 1.0 algorithm | Optional | Conformance §5.1, E50 |
+| Implement `TLS_RSA_WITH_3DES_EDE_CBC_SHA` when TLS-capable and `SSL_RSA_WITH_3DES_EDE_CBC_SHA` when SSL-capable. For SOAP and URI, a FIPS deployment implements their FIPS counterparts | Mandatory | Conformance §5.1, §5.2 |
+| Use `TLS_RSA_AES_128_CBC_SHA` or its FIPS counterpart for SOAP and URI, or another SSL 3.0 or TLS 1.0 algorithm | Optional | Conformance §5.1, E50 |
 
 ## Exchanges not implemented
 
@@ -240,7 +241,7 @@ the item names one role.
 - Metadata publication and resolution at the well-known location, the
   Metadata Interoperation option of §3.7. `OPTIONAL` for every mode but
   ECP, which has N/A.
-- Request for Assertion by Identifier and the SAML URI Binding. `OPTIONAL`
+- Request for Assertion by Identifier over SOAP. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
   modes except the attribute query requester, and the attribute profiles other than Basic, in the tables below.
@@ -268,7 +269,7 @@ use the Assertion Query/Request profile (Profiles §6) over SOAP.
 | Attribute Query, SOAP (Core §3.3.2.3) | N/A | `MUST` | N/A | `OPTIONAL` | Not supported | [Partial](attribute-query.md) |
 | Authorization Decision Query, SOAP (Core §3.3.2.4) | N/A | N/A | `MUST` | `OPTIONAL` | Not supported | Not supported |
 | Request for Assertion by Identifier, SOAP (Core §3.3.1) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Not supported | Not supported |
-| SAML URI Binding (Bindings §3.7) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Not supported | Not supported |
+| SAML URI Binding (Bindings §3.7) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Partial | Not supported |
 | Metadata Structures | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Partial | Partial |
 | Metadata Interoperation | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Not supported | Not supported |
 
