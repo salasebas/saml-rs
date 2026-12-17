@@ -144,6 +144,12 @@ Otherwise, the IdP chooses the format unless you set `SpConfigBuilder::name_id_f
 If you request `NameIdFormat::Persistent`, the IdP must issue a persistent
 identifier or refuse login.
 
+To choose a format before building the SP, call `IdpDescriptor::select_name_id_format`
+with the formats you accept, in preference order. Pass the `Selected` format to
+`name_id_format` first. The builder appends each format and requests the first.
+`NoMatch` means the IdP lists other formats. `NotAdvertised` means the IdP lists
+none. Neither result changes the request.
+
 For saml2int, follow [SDP-SP04](../reference/conformance/web-browser-sso-generation.md#application-duties)
 and use `StartSso::redirect().omit_name_id_policy()`. The IdP can choose a
 different format from the one in metadata. This option conflicts with
