@@ -41,6 +41,7 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
             .iter()
             .map(SloEndpoint::to_raw)
             .collect(),
+        artifact_resolution_services: metadata.artifact_resolution_services.clone(),
         discovery_response: metadata
             .discovery_service()
             .map(|ds| ds.location().to_owned()),

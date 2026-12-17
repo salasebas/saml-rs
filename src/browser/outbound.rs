@@ -275,7 +275,9 @@ impl Outbound<SsoResponse> {
         self.session_index = session_index;
         self
     }
+}
 
+impl<Message> Outbound<Message> {
     pub(crate) fn artifact(
         id: String,
         relay_state: Option<RelayState>,

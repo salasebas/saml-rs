@@ -1,3 +1,9 @@
+#[cfg(crypto)]
+mod common;
+
+#[path = "artifact_resolution/request.rs"]
+mod request;
+
 #[path = "artifact_resolution/budget.rs"]
 mod budget;
 

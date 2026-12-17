@@ -1,5 +1,8 @@
 # Artifact resolution over SOAP
 
+For [request artifacts](web-browser-sso-artifact.md#request-artifacts), the SP
+issues and answers. The IdP resolves and validates the request.
+
 `IdentityProvider::issue_artifact` stores a SAML protocol message and returns
 its artifact. The service provider prepares an `ArtifactResolve` request with
 `ServiceProvider::resolve_artifact` or `resolve_artifact_with_signed_request`.
@@ -49,7 +52,7 @@ and answers, and the service provider resolves.
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
 | `ArtifactResolve` from the service provider and `ArtifactResponse` from the identity provider, over SOAP | Profiles §5.3, Core §3.5.1, §3.5.2, Bindings §3.2 | Supported | Supported |
-| `ArtifactResolve` from the identity provider for an artifact that the service provider issued | Profiles §5.3, Core §3.5 | Not supported | Not supported |
+| `ArtifactResolve` from the identity provider for an artifact that the service provider issued | Profiles §5.3, Core §3.5 | Supported | Supported |
 | Type `0x0004` artifact | Bindings §3.6.4.2, E4 | Supported | Supported |
 | `EndpointIndex` that selects an indexed `ArtifactResolutionService` | Bindings §3.6.4.2, Profiles §5.5, E2 | Supported | Supported |
 | A SAML protocol request or response as the resolved message | Core §3.5, §3.5.2 | Supported | Supported |
@@ -438,9 +441,6 @@ describes.
 lists the exchanges that saml-rs does not implement and the operational modes
 it does not claim.
 
-- An artifact that the service provider issues and the identity provider
-  resolves, at both roles. Optional, Bindings §3.6, Profiles §5. The service
-  provider sends its requests and logout messages by value.
 - Release of an artifact to any presenter, for a message that any party may
   consume. Optional, Core §3.5.3. `issue_artifact` ties every message to the
   service provider it is given.

@@ -296,7 +296,7 @@ impl IdentityProvider {
         Ok((sp, received))
     }
 
-    fn validate_sso_request(
+    pub(super) fn validate_sso_request(
         &self,
         sp: &SpDescriptor,
         peer_sp: Peer<'_>,
@@ -315,6 +315,11 @@ impl IdentityProvider {
         let unsigned_refusal = authentication == MessageAuthentication::Unauthenticated
             && (sp.metadata().authn_requests_signed()
                 || self.engine().metadata.want_authn_requests_signed());
+        let authentication = if binding == SsoRequestBinding::Artifact {
+            MessageAuthentication::Authenticated
+        } else {
+            authentication
+        };
         let flow = received.into_flow_result();
         let later_version = later_request_version(&flow)?;
         let (authn, content_refusal) = match later_version {
@@ -345,7 +350,8 @@ impl IdentityProvider {
             }
             let expected = validation.resolve_recipient_endpoint(&locations)?;
             let actual = authn.destination().map(EndpointUrl::as_str);
-            if actual != Some(expected.as_str()) {
+            let required = binding != SsoRequestBinding::Artifact;
+            if actual.map_or(required, |url| url != expected.as_str()) {
                 return Err(SamlError::destination_mismatch(&expected, actual));
             }
         }

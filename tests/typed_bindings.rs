@@ -119,14 +119,12 @@ fn typed_bindings_sso_request_binding_accepts_browser_request_bindings(
 }
 
 #[test]
-fn typed_bindings_sso_request_binding_rejects_artifact() {
-    assert!(matches!(
-        SsoRequestBinding::try_from(Binding::Artifact),
-        Err(SamlError::UnsupportedBinding {
-            binding: Binding::Artifact,
-            ..
-        })
-    ));
+fn typed_bindings_sso_request_binding_accepts_artifact() -> Result<(), SamlError> {
+    assert_eq!(
+        SsoRequestBinding::try_from(Binding::Artifact)?,
+        SsoRequestBinding::Artifact
+    );
+    Ok(())
 }
 
 #[test]
@@ -279,16 +277,12 @@ fn typed_bindings_redirect_sso_endpoint_narrows_successfully(
 }
 
 #[test]
-fn typed_bindings_sso_endpoint_rejects_artifact_until_artifact_is_supported() {
+fn typed_bindings_artifact_sso_endpoint_round_trips() -> Result<(), SamlError> {
     let raw = Endpoint::new(Binding::Artifact, "https://idp.example.com/sso");
-
-    assert!(matches!(
-        SsoEndpoint::try_from_raw(raw),
-        Err(SamlError::UnsupportedBinding {
-            binding: Binding::Artifact,
-            ..
-        })
-    ));
+    let endpoint = SsoEndpoint::try_from_raw(raw)?;
+    assert_eq!(endpoint.binding(), SsoRequestBinding::Artifact);
+    assert_eq!(endpoint.to_raw().binding, Binding::Artifact);
+    Ok(())
 }
 
 #[test]

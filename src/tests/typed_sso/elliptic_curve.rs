@@ -55,6 +55,7 @@ fn elliptic_curve_signatures_round_trip_in_browser_sso() -> Result<(), Box<dyn s
                 sp.start_sso(&idp_descriptor, start.response_binding(response_binding))?;
             fixture.assert_signature(&started.outbound, "SAMLRequest")?;
             let request = match request_binding {
+                SsoRequestBinding::Artifact => return Err("expected a request by value".into()),
                 SsoRequestBinding::Post => Inbound::post(post_fields(&started.outbound)?),
                 SsoRequestBinding::Redirect => {
                     let url = Url::parse(started.outbound.redirect_url()?)?;

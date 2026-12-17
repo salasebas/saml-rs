@@ -6,16 +6,16 @@ use std::time::SystemTime;
 mod store;
 pub use store::{ArtifactChannelRequirement, ArtifactStore, IssuedArtifact, IssuedArtifacts};
 
-use crate::binding::sign_soap_message;
 use crate::config::{HmacSecret, IdpDescriptor, SpDescriptor, XmlSignatureProfile};
 use crate::constants::namespace;
 use crate::entity::{generate_id, issue_instant_at, EntitySetting};
 use crate::error::SamlError;
+use crate::flow::Peer;
 use crate::idp;
 use crate::metadata::IdpMetadata;
 use crate::model::{
-    answerable_statuses, AnswerableStatuses, EndpointUrl, MessageId, ReplayKey,
-    RequestVersionMismatch, SamlValidationContext, Status, SubordinateStatusCode,
+    answerable_statuses, AnswerableStatuses, EndpointUrl, MessageId, RequestVersionMismatch,
+    Status, SubordinateStatusCode,
 };
 use crate::soap::{
     read_soap_body, read_soap_status_response, reject_processing_instructions,
@@ -94,7 +94,8 @@ impl Artifact {
     /// The 20 bytes of `SourceID` supplied by the sender.
     ///
     /// At a shared endpoint, use this untrusted hint to select exactly one
-    /// configured IdP. A match does not authenticate the issuer. Pass the
+    /// configured issuer. For a request, use [`SpDescriptor::artifact_source_id`].
+    /// A match does not authenticate the issuer. For a response, pass the
     /// descriptor and artifact to [`ServiceProvider::resolve_artifact`](crate::ServiceProvider::resolve_artifact)
     /// and verify the response with [`ArtifactResolution::finish`].
     ///
@@ -135,6 +136,14 @@ impl Artifact {
     /// ```
     pub fn source_id(&self) -> [u8; SOURCE_ID_LEN] {
         self.source_id
+    }
+}
+
+impl SpDescriptor {
+    /// Match [`Artifact::source_id`] against trusted SPs before resolving a request.
+    /// Reject ambiguous matches. This digest does not authenticate the sender.
+    pub fn artifact_source_id(&self) -> [u8; SOURCE_ID_LEN] {
+        source_id(self.entity_id().as_str())
     }
 }
 
@@ -406,9 +415,10 @@ pub(crate) fn issue<S: ArtifactStore + ?Sized>(
     } else {
         ArtifactChannelRequirement::Authenticated
     };
+    soap_service(metadata.artifact_resolution_service(endpoint_index)?)?;
     let (artifact, entry) = prepare_entry(
-        metadata,
-        service_provider,
+        metadata.as_metadata(),
+        service_provider.entity_id(),
         message_xml,
         required_channel,
         endpoint_index,
@@ -433,9 +443,10 @@ pub(crate) fn prepare_sso_response<S: ArtifactStore + ?Sized>(
             "Web Browser SSO artifact message must be a protocol Response".into(),
         ));
     }
+    soap_service(metadata.artifact_resolution_service(endpoint_index)?)?;
     prepare_entry(
-        metadata,
-        service_provider,
+        metadata.as_metadata(),
+        service_provider.entity_id(),
         message_xml,
         ArtifactChannelRequirement::Confidential,
         endpoint_index,
@@ -444,9 +455,9 @@ pub(crate) fn prepare_sso_response<S: ArtifactStore + ?Sized>(
     )
 }
 
-fn prepare_entry<S: ArtifactStore + ?Sized>(
-    metadata: &IdpMetadata,
-    service_provider: &SpDescriptor,
+pub(crate) fn prepare_entry<S: ArtifactStore + ?Sized>(
+    metadata: &crate::metadata::Metadata,
+    recipient: &crate::EntityId,
     message_xml: String,
     required_channel: ArtifactChannelRequirement,
     endpoint_index: u16,
@@ -454,10 +465,9 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
     setting: &EntitySetting,
 ) -> Result<(Artifact, IssuedArtifact), SamlError> {
     let entity_id = metadata
-        .as_metadata()
         .entity_id()
         .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
-    let _service = soap_service(metadata.artifact_resolution_service(endpoint_index)?)?;
+
     // A schema-valid xs:ID needs no XML escaping. Reserve the largest one the response can echo.
     let request_id = "_".repeat(XmlLimits::default().max_attribute_value_bytes);
     let fixed_width_issue_instant = SystemTime::UNIX_EPOCH;
@@ -480,16 +490,11 @@ fn prepare_entry<S: ArtifactStore + ?Sized>(
     })?;
     let encoded = encode_artifact(endpoint_index, source_id(entity_id), message_handle());
     let artifact = Artifact::try_new(encoded)?;
-    let entry = IssuedArtifact::new(
-        service_provider.entity_id().clone(),
-        message_xml,
-        required_channel,
-        expires_at,
-    );
+    let entry = IssuedArtifact::new(recipient.clone(), message_xml, required_channel, expires_at);
     Ok((artifact, entry))
 }
 
-fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
+pub(crate) fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
     let mut element = parse_saml(xml)?;
     if *element.namespace != *namespace::PROTOCOL {
         return Err(SamlError::ProtocolProfile(
@@ -507,98 +512,41 @@ pub(crate) enum ArtifactResolveSigning {
     Signed,
 }
 
-pub(crate) fn resolve(
-    requester: &sp::Engine,
-    identity_provider: &IdpDescriptor,
-    artifact: &Artifact,
-    channel: SoapChannel,
-    validation: &mut SamlValidationContext<'_>,
-    signing: ArtifactResolveSigning,
-    issued_at: SystemTime,
-) -> Result<ArtifactResolution, SamlError> {
-    let setting = &requester.setting;
-    let requester_entity_id = requester
-        .metadata
-        .as_metadata()
-        .entity_id()
-        .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?;
-    let authentication = SoapAuthentication::for_channel(channel);
-    let unauthenticated_requester = authentication == SoapAuthentication::Signature
-        && matches!(signing, ArtifactResolveSigning::Unsigned);
-    if unauthenticated_requester || channel.confidentiality() != MessageConfidentiality::Protected {
-        return Err(SamlError::SoapChannelProtection);
-    }
-    let idp_entity_id = identity_provider.entity_id().as_str();
-    if artifact.source_id() != identity_provider.artifact_source_id() {
-        return Err(SamlError::issuer_mismatch(idp_entity_id, None));
-    }
-    let prefixes = Prefixes::of(setting)?;
-    let service = soap_service(
-        identity_provider
-            .metadata()
-            .artifact_resolve_destination(artifact.endpoint_index())?,
-    )?;
-    let request_id = generate_id();
-    let issue_instant = issue_instant_at(issued_at)?;
-    let mut writer = XmlWriter::new();
-    writer.start(
-        &prefixes.protocol("ArtifactResolve"),
-        &[
-            (&prefixes.xmlns_protocol(), namespace::PROTOCOL),
-            (&prefixes.xmlns_assertion(), namespace::ASSERTION),
-            ("ID", request_id.as_str()),
-            ("Version", "2.0"),
-            ("IssueInstant", issue_instant.as_str()),
-            ("Destination", service.location()),
-        ],
-    );
-    writer.text_element(&prefixes.assertion("Issuer"), &[], requester_entity_id);
-    writer.text_element(&prefixes.protocol("Artifact"), &[], artifact.as_str());
-    writer.end(&prefixes.protocol("ArtifactResolve"));
-    let xml = writer.finish();
-    let xml = match signing {
-        ArtifactResolveSigning::Unsigned => xml,
-        ArtifactResolveSigning::Signed => sign_soap_message(setting, &xml)?,
-    };
-    let request = SoapRequest::try_new(EndpointUrl::try_new(service.location())?, &xml)?;
-    validation.check_and_store_message_replay(ReplayKey::Artifact(artifact.clone()))?;
-    Ok(ArtifactResolution {
-        request,
-        request_id,
-        identity_provider: idp_entity_id.to_string(),
-        artifact: artifact.as_str().to_string(),
-        signing_certificates: identity_provider
-            .metadata()
-            .as_metadata()
-            .signing_key_certificates()
-            .to_vec(),
-        hmac_secret: identity_provider.provider().setting.hmac_secret.clone(),
-        signature_profile: setting.xml_signatures,
-        xml_limits: setting.xml_limits,
-        schema_validator: setting.schema_validator,
-        authentication,
-    })
+mod resolution;
+pub(crate) use resolution::{resolve, Requester};
+
+pub(crate) enum Issuer<'a> {
+    Idp(&'a idp::Engine),
+    Sp(&'a sp::Engine),
 }
 
 pub(crate) fn answer<S: ArtifactStore + ?Sized>(
-    responder: &idp::Engine,
-    presenter: &SpDescriptor,
+    responder: Issuer<'_>,
+    presenter: Peer<'_>,
     request_envelope: &str,
     received_at: &EndpointUrl,
     issued: &mut S,
     channel: SoapChannel,
     issued_at: SystemTime,
 ) -> Result<AnsweredArtifact, SamlError> {
-    let metadata = &responder.metadata;
-    let setting = &responder.setting;
+    let (metadata, setting, services) = match responder {
+        Issuer::Idp(engine) => (
+            engine.metadata.as_metadata(),
+            &engine.setting,
+            engine.metadata.artifact_resolution_services()?,
+        ),
+        Issuer::Sp(engine) => (
+            engine.metadata.as_metadata(),
+            &engine.setting,
+            engine.metadata.artifact_resolution_services()?,
+        ),
+    };
     let authentication = SoapAuthentication::for_channel(channel);
     let entity_id = metadata
-        .as_metadata()
         .entity_id()
         .ok_or_else(|| SamlError::MissingMetadata("entityID".into()))?
         .to_string();
-    if !metadata
-        .artifact_resolution_services()?
+    if !services
         .iter()
         .any(|service| service.is_soap() && service.location() == received_at.as_str())
     {
@@ -632,11 +580,8 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let signature = body.check_request_signature(
         request_envelope,
         &element,
-        presenter
-            .metadata()
-            .as_metadata()
-            .signing_key_certificates(),
-        presenter.provider().setting.hmac_secret.as_ref(),
+        presenter.metadata.signing_key_certificates(),
+        presenter.hmac_secret,
         setting.xml_signatures,
     );
     match (signature, statuses, authentication) {
@@ -737,7 +682,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
         Ok(None) => return success_without(ArtifactWithheld::NotOutstanding),
         Err(error) => return store_unavailable(error),
     };
-    let presenter_id = presenter.entity_id().as_str();
+    let presenter_id = presenter.entity_id.as_str();
     let issuer_matches = request.issuer.as_ref().is_some_and(|issuer| {
         issuer.value == presenter_id && issuer_format_is_entity(issuer.format.as_deref())
     });
@@ -853,7 +798,7 @@ impl<'a> ArtifactAnswerer<'a> {
     }
 }
 
-fn soap_service(
+pub(crate) fn soap_service(
     service: Option<crate::metadata::ArtifactResolutionServiceEndpoint>,
 ) -> Result<crate::metadata::ArtifactResolutionServiceEndpoint, SamlError> {
     let service =

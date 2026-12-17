@@ -15,10 +15,10 @@ pub(crate) enum ArtifactEncoding {
     Form,
 }
 
-/// How an identity provider hands a response artifact to the browser.
+/// How an issuer hands an artifact to the browser.
 ///
-/// The index selects the identity provider's SOAP `ArtifactResolutionService`
-/// the service provider will call.
+/// The index selects the issuer's SOAP `ArtifactResolutionService`
+/// the recipient will call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArtifactDelivery {
     endpoint_index: u16,
@@ -51,9 +51,11 @@ impl ArtifactDelivery {
     }
 }
 
-/// Artifact and RelayState a browser delivered to an assertion consumer.
+/// Artifact and RelayState delivered to an SSO endpoint or assertion consumer.
 ///
-/// Resolve [`Self::artifact`] with
+/// Pass a request artifact to [`crate::IdentityProvider::resolve_request_artifact`].
+///
+/// For a response, resolve [`Self::artifact`] with
 /// [`ServiceProvider::resolve_artifact`](crate::ServiceProvider::resolve_artifact), then pass
 /// this value and the resolved message to
 /// [`Inbound::artifact`](crate::Inbound::artifact).

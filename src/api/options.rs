@@ -18,8 +18,8 @@ pub(super) enum AuthnContextSelection {
 ///
 /// A request for a transient identifier omits `AllowCreate`.
 #[derive(Debug, Clone)]
-pub struct StartSso {
-    pub(super) binding: SsoRequestBinding,
+pub struct StartSso<Delivery = SsoRequestBinding> {
+    pub(super) binding: Delivery,
     pub(super) response_binding: Option<SsoResponseBinding>,
     pub(super) relay_state: Option<RelayState>,
     pub(super) force_authn: Option<ForceAuthn>,
@@ -59,7 +59,14 @@ impl StartSso {
         Self::new(SsoRequestBinding::SimpleSign)
     }
 
-    fn new(binding: SsoRequestBinding) -> Self {
+    /// Deliver an artifact through [`crate::ServiceProvider::start_sso_artifact`].
+    pub fn artifact(delivery: ArtifactDelivery) -> StartSso<ArtifactDelivery> {
+        StartSso::new(delivery)
+    }
+}
+
+impl<Delivery> StartSso<Delivery> {
+    fn new(binding: Delivery) -> Self {
         Self {
             binding,
             response_binding: None,
@@ -302,7 +309,7 @@ impl StartSso {
     /// a `ds:Signature` at any depth:
     /// [`ServiceProvider::start_sso`](crate::ServiceProvider::start_sso)
     /// returns [`SamlError::SignedContentOnRedirect`](crate::SamlError::SignedContentOnRedirect)
-    /// for [`Self::redirect`]. Send such a request with [`Self::post`].
+    /// for [`StartSso::redirect`]. Send such a request with [`StartSso::post`].
     pub fn extension(mut self, element: ExtensionElement) -> Self {
         self.extensions.push(element);
         self

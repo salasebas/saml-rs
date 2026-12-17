@@ -2,6 +2,8 @@
 
 `ServiceProvider::start_sso` returns a browser action for an `AuthnRequest`
 over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
+[`start_sso_artifact`](web-browser-sso-artifact.md#request-artifacts) stores the
+request and sends its artifact.
 `IdentityProvider::respond_sso`, `respond_sso_refusal`, and `initiate_sso`
 return a `Response` action for HTTP-POST or HTTP-POST-SimpleSign.
 For HTTP-Artifact, `respond_sso_artifact`, `respond_sso_refusal_artifact`,
@@ -39,7 +41,7 @@ and `SpConfigBuilder::build` rejects `AuthnRequestSigningPolicy::Sign`.
 | `AuthnRequest` over HTTP-POST | Bindings §3.5, Profiles §4.1.3.3 | Supported |
 | `AuthnRequest` over HTTP-POST-SimpleSign | CS-01 §2 | Supported |
 | `AuthnRequest` over HTTP-POST-SimpleSign without `SigAlg` and `Signature` | CS-01 §2.4 | Supported |
-| `AuthnRequest` by HTTP-Artifact | Bindings §3.6, Profiles §4.1.3.3 | Not supported |
+| `AuthnRequest` by HTTP-Artifact | Bindings §3.6, Profiles §4.1.3.3 | Supported |
 | `RelayState` with the request | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported |
 | XML signature on the request over HTTP-POST | Profiles §4.1.3.3, §4.1.4.1, Bindings §3.5.5.2 | Supported |
 | `SigAlg` and `Signature` on the request over HTTP-Redirect and HTTP-POST-SimpleSign | Profiles §4.1.3.3, §4.1.4.1, Bindings §3.4.4.1, CS-01 §2.4 | [Partial](browser-bindings.md#detached-signatures) |
@@ -537,9 +539,6 @@ these duties only where a row names a check.
 
 ## Not supported
 
-- An `AuthnRequest` by HTTP-Artifact. Optional, Profiles §4.1.3.3.
-  [HTTP-Artifact response](web-browser-sso-artifact.md#not-supported) lists
-  it for both roles.
 - A `Response` over HTTP-POST-SimpleSign without `SigAlg` and `Signature`.
   Optional, CS-01 §2.4. Send a response that needs no detached signature
   over HTTP-POST when the service provider supports that binding. [Single Logout](single-logout.md) keeps the signing rules of its

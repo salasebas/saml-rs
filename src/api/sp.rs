@@ -362,6 +362,22 @@ impl ServiceProvider {
         idp: &IdpDescriptor,
         options: StartSso,
     ) -> Result<Started<AuthnRequest>, SamlError> {
+        self.start_request(idp, options.binding.into(), options, |context, _, _| {
+            Outbound::<AuthnRequest>::from_context(context)
+        })
+    }
+
+    pub(super) fn start_request<D: Copy>(
+        &self,
+        idp: &IdpDescriptor,
+        binding: Binding,
+        options: StartSso<D>,
+        deliver: impl FnOnce(
+            crate::entity::BindingContext,
+            D,
+            Option<RelayState>,
+        ) -> Result<Outbound<AuthnRequest>, SamlError>,
+    ) -> Result<Started<AuthnRequest>, SamlError> {
         if let Some(relay_state) = &options.relay_state {
             relay_state.ensure_sendable()?;
         }
@@ -398,7 +414,7 @@ impl ServiceProvider {
         let context = self.engine().create_typed_login_request(
             peer_idp,
             now,
-            Binding::from(options.binding),
+            binding,
             &raw_options,
             &AuthnRequestPreferences {
                 is_passive: options.passive.map(super::IsPassive::as_bool),
@@ -412,7 +428,7 @@ impl ServiceProvider {
                 extensions: &options.extensions,
             },
         )?;
-        let outbound = Outbound::<AuthnRequest>::from_context(context)?;
+        let outbound = deliver(context, options.binding, options.relay_state.clone())?;
         let pending = PendingAuthnRequest::new(
             outbound.id().clone(),
             options.relay_state,
