@@ -224,6 +224,31 @@ impl Scopes {
         Ok(())
     }
 
+    pub(super) fn expand_qname(&self, value: &str) -> Option<Arc<crate::xml::name::ExpandedName>> {
+        use crate::xml::name::{is_ncname, ExpandedName};
+
+        let value = value.trim_matches(super::is_xml_whitespace_char);
+        let (namespace, local) = match value.split_once(':') {
+            Some(("xml", local)) => (Some(self.xml.clone()), local),
+            Some((prefix, local)) if prefix != "xmlns" && is_ncname(prefix) => {
+                let binding = &self.declarations[self.innermost(Some(prefix))?];
+                (Some(binding.name.clone()?), local)
+            }
+            Some(_) => return None,
+            None => (
+                self.innermost(None)
+                    .and_then(|i| self.declarations[i].name.clone()),
+                value,
+            ),
+        };
+        is_ncname(local).then(|| {
+            Arc::new(ExpandedName {
+                namespace,
+                local: local.to_owned(),
+            })
+        })
+    }
+
     fn innermost(&self, prefix: Option<&str>) -> Option<usize> {
         self.declarations
             .iter()

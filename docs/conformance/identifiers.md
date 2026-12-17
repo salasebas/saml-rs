@@ -108,8 +108,15 @@ Both roles read and write name identifiers in `LogoutRequest` and
 
 - **Supported:** the service provider reads a value of any declared simple
   type as `AttributeValue::Text`, with its text as received.
-- **Not supported:** the SP neither reports `xsi:type` nor interprets the
-  value by type. For example, it discards namespace bindings for an
+  `Attribute::declared_type(index)` reports the namespace URI and local
+  name of a resolvable `xsi:type`, including unknown types, in assertions
+  and metadata. A missing or invalid name gives no hint.
+  [Exclusive canonicalization](https://www.w3.org/TR/xml-exc-c14n/#sec-Limitations)
+  can omit a namespace used only in a value. Never base authorization on
+  the hint.
+- **Not supported:** the SP does not convert the text or validate it
+  against the declared type. Writers ignore the hint. The reader also
+  discards namespace bindings for the content of an
   `xs:QName`. Two values of `p:member` read alike even if `p` refers to
   different namespaces.
 
@@ -342,6 +349,7 @@ Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 | Read a SAML `NameID` that is the only child of its `AttributeValue`, apart from XML whitespace, as `AttributeValue::NameId`, like the `NameID` of an assertion `Subject`. Report other element content as `AttributeValue::Structured` with its standalone XML | An `eduPersonTargetedID` value, and a structured value that the application never reads, keep the login working, and element content never reads like a text or null value. | Core §2.7.3.1.1 | Always |
 | Collapse XML whitespace in a received `NameFormat` and preserve the parsed `Name` | Lookup respects the `whiteSpace` facet of each type, `collapse` for `xs:anyURI` and `preserve` for `xs:string`. | `AttributeType`, E49, XML Schema Part 2 §3.2.1, §3.2.17, §4.3.6 | Always |
 | Report a received `NameFormat` whether or not it is an absolute URI reference | An attribute with a relative `NameFormat`, such as `local-format`, still reaches the caller with that format. | Core §1.3.2 | Always |
+| Expose the expanded `xsi:type` of a text value separately from its text | A caller can distinguish integer `42` from string `42`, as [Spring Security 7.2.0](https://github.com/spring-projects/spring-security/blob/7.2.0/saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java#L506-L522) does. Text access follows the [Shibboleth SP 3.6.1 default decoder](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/attribute/StringAttributeDecoder.cpp#L98-L105). | Core §2.7.3.1.1, E49, XML Schema Part 2 §3.2.18 | `Attribute::declared_type` |
 | Merge `<Attribute>` elements with the same `Name` and `NameFormat` into one `Attribute`, in document order, whatever their `FriendlyName` values. Treat an omitted `NameFormat` as `unspecified`, and report the `NameFormat` and `FriendlyName` of the first element | E49 identifies an attribute by `NameFormat` and `Name` together, and the standard does not define how repeated elements combine. | Core §2.7.3.1, E49 | Always |
 
 [ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/onelogin/ruby-saml/response.rb#L170-L185),

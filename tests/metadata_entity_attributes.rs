@@ -573,3 +573,39 @@ fn generation_writes_a_repeated_requirement_and_the_name_in_another_format_as_gi
     );
     Ok(())
 }
+
+#[test]
+fn metadata_keeps_resolvable_names_aligned_when_filtering_text() -> TestResult {
+    use saml_rs::metadata::{AttributeConsumingService, LocalizedValue, RequestedAttribute};
+
+    let xml = sp_document(&extensions(
+        r#"
+        <saml:Attribute Name="code" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+            <saml:AttributeValue i:type="missing:integer">one</saml:AttributeValue>
+            <saml:AttributeValue i:type="bad:name:part">two</saml:AttributeValue>
+            <saml:AttributeValue xmlns="" i:type="local">three</saml:AttributeValue>
+        </saml:Attribute>"#,
+    ));
+    let attributes = sp_entity_attributes(&xml)?;
+    let code = &attributes.as_slice()[0];
+    assert_eq!(
+        code,
+        &Attribute::new("code", ["one", "two", "three"].map(AttributeValue::new))
+    );
+    assert_eq!(code.declared_type(0), None);
+    assert_eq!(code.declared_type(1), None);
+    assert_eq!(code.declared_type(2), Some((None, "local")));
+
+    let service = AttributeConsumingService::new(
+        1,
+        LocalizedValue::new("en", "Library"),
+        RequestedAttribute::new(Attribute::new("code", [AttributeValue::new("three")])),
+    );
+    let filtered = service
+        .filter_text_attributes([code.clone()])
+        .ok_or("missing attributes")?;
+    let kept = filtered.get("code").ok_or("missing code")?;
+    assert_eq!(kept.declared_type(0), Some((None, "local")));
+    assert_eq!(kept.declared_type(2), None);
+    Ok(())
+}

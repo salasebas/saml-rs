@@ -5,6 +5,12 @@
 use crate::error::SamlError;
 use crate::xml::dom::is_xml_whitespace_char;
 
+#[derive(Debug)]
+pub(crate) struct ExpandedName {
+    pub(crate) namespace: Option<std::sync::Arc<str>>,
+    pub(crate) local: String,
+}
+
 fn is_name_start_char(value: char) -> bool {
     matches!(
         value,

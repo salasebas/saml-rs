@@ -39,8 +39,9 @@ pub enum AttributeValue {
     /// The text of an `AttributeValue` without child elements, whatever its
     /// `xsi:type`. An empty `AttributeValue` is the empty string.
     ///
-    /// The declared type is not reported. A type whose values depend on
-    /// namespace bindings, such as `xs:QName`, reads without them.
+    /// [`crate::Attribute::declared_type`] reports the type name separately.
+    /// Namespace bindings for the text itself, such as an `xs:QName` value,
+    /// are unavailable.
     Text(String),
     /// A null value: an empty `AttributeValue` with `xsi:nil` set to `true`
     /// or `1`.

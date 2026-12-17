@@ -279,15 +279,10 @@ pub(super) fn read_attribute(
         .attr("Name")
         .ok_or_else(|| SamlError::Invalid(format!("{} is missing Name", element.local_name)))?;
     let name_format = element.attr("NameFormat").map(collapse_whitespace);
-    let values = attribute_values(element)
-        .map(|value| AttributeValue::received(value, structured))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Attribute::received(
-        name,
-        name_format.as_deref(),
-        element.attr("FriendlyName"),
-        values,
-    ))
+    let mut attribute =
+        Attribute::received(name, name_format.as_deref(), element.attr("FriendlyName"));
+    attribute.read_values(element, structured)?;
+    Ok(attribute)
 }
 
 pub(super) fn validate_entity_attributes(attributes: &[Attribute]) -> Result<(), SamlError> {
