@@ -45,6 +45,7 @@ mod name_id_management_encryption;
 mod name_id_management_redirect;
 #[cfg(crypto)]
 mod name_id_management_soap_signatures;
+mod name_id_mapping;
 mod namespace_character_references;
 mod namespace_declarations;
 mod namespace_version;

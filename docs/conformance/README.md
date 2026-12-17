@@ -31,6 +31,8 @@ accept `recipient_endpoint` and `clock_skew` before validation.
 - For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
   The SP reads its clock at `query` and again at `finish`.
 - Both roles can start, receive, answer, and finish logout.
+- For name identifier mapping, select the authenticated requester and pass the
+  target SP to `answer_name_id_mapping`. Only the target can decrypt the result.
 - Both roles can change or terminate an identifier over HTTP-Redirect. Use
   `receive_name_id_management`, `respond_name_id_management`, and
   `finish_name_id_management` on the selected peer. Only the IdP supports
@@ -50,6 +52,7 @@ accept `recipient_endpoint` and `clock_skew` before validation.
 | [Single Logout](single-logout.md) | `start_slo`, `receive_slo`, `respond_slo`, `respond_slo_refusal`, and `finish_slo` on both roles, over HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and [SOAP](single-logout.md#soap-binding). `ServiceProvider::async_slo_support`, `ServiceProvider::start_async_slo`, and `IdentityProvider::receive_slo_with_async` for [asynchronous logout](single-logout.md#asynchronous-single-logout) over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign |
 | [Name identifier management](name-id-management.md) | `IdentityProvider::start_name_id_management`, `receive_name_id_management`, and `respond_name_id_management`, and `StartedNameIdManagement::finish`, over SOAP. `start_name_id_management_redirect`, `receive_name_id_management_redirect`, `respond_name_id_management_redirect`, and `finish_name_id_management_redirect` on both roles |
 | [Browser bindings](browser-bindings.md) | `Outbound`, `PostForm::to_html_document`, `Inbound::redirect`, `Inbound::post`, `Inbound::post_pairs`, `Inbound::simple_sign`, `Inbound::simple_sign_pairs`, `Inbound::unverified_relay_state`, `DeliveredArtifact`, `RelayState`, and `Artifact` encoding, shared by every browser flow |
+| [Name identifier mapping](name-id-mapping.md) | `ServiceProviderPeer::answer_name_id_mapping` and `IdentityProvider::answer_name_id_mapping` over SOAP |
 | [Identity Provider Discovery](identity-provider-discovery.md) | `IdentityProvider::common_domain_cookie` and SP discovery through an external service |
 | [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, `AttributeValue`, subject identifier attributes, and generated IDs |
 | [Metadata and replay](metadata-and-replay.md) | Peer descriptor and aggregate imports, `MetadataTrustPolicy`, and `ReplayPolicy` |

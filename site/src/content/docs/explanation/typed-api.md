@@ -20,6 +20,7 @@ sessions, and caches.
 | [Resolve an artifact](../guides/service-provider-sso.md#resolve-an-http-artifact-response) | `resolve_artifact`, then `finish_login` | An independently supplied validation instant or access to the raw protocol message |
 | [Single Logout](../guides/single-logout.md) | `logout`, `receive_logout`, `respond_logout` and `finish_logout` | Asynchronous logout or a separately stored SP logout subject |
 | [Change an identifier](../guides/name-id-management.md) | `change_sp_provided_id`, `change_name_id` or `terminate_name_id` | The inbound request, refusal or completion operations |
+| [Map an identifier](../reference/conformance/name-id-mapping.md) | `answer_name_id_mapping` on the authenticated requester | To supply both SP descriptors in one call |
 
 The last call selects the binding. For example, `login().redirect()`
 prepares an HTTP-Redirect request. Your application redirects the browser.

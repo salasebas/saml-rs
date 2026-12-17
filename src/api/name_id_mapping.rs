@@ -1,0 +1,311 @@
+use super::{IdentityProvider, ServiceProviderPeer};
+use crate::constants::{name_id_format::PERSISTENT, namespace};
+use crate::entity::{generate_id, issue_instant_at};
+use crate::model::{is_name_id_format, validate_issued_name_id, RequestVersionMismatch};
+use crate::name_id_management::LocalIdentityProvider;
+use crate::soap::read_soap_body;
+use crate::xml::any_uri::collapse_whitespace;
+use crate::xml::dom::is_xml_whitespace_char;
+use crate::xml::protocol_element::{issuer_format_is_entity, parse_saml_with_limits, SamlElement};
+use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
+use crate::xml::OutboundNameIdQualifiers;
+use crate::{
+    EntityId, MessageId, ReplayKey, SamlError, SamlValidationContext, SoapChannel, SoapResponse,
+    SpDescriptor, Status, SubordinateStatusCode,
+};
+
+/// The authenticated requester, its persistent identifier and the selected target.
+/// Debug output omits the persistent identifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NameIdMappingRequest<'a> {
+    /// The SP authenticated on the SOAP channel.
+    pub requester: &'a EntityId,
+    /// The persistent identifier the IdP shares with the requester.
+    pub source_id: &'a str,
+    /// The SP named by the request policy and selected by the application.
+    pub target: &'a EntityId,
+}
+
+impl std::fmt::Debug for NameIdMappingRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NameIdMappingRequest")
+            .field("requester", self.requester)
+            .field("target", self.target)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ServiceProviderPeer<'_> {
+    /// Answer a SOAP mapping request from the selected SP.
+    ///
+    /// Select the requester authenticated on the channel. Configure the target
+    /// separately from trusted metadata. Return its stored identifier only for
+    /// an authorized mapping. See [`IdentityProvider::answer_name_id_mapping`]
+    /// for the channel requirements and refusal rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::answer_name_id_mapping`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use saml_rs::{EndpointUrl, NameIdMappingRequest, SoapChannel};
+    /// use std::time::Duration;
+    /// # fn answer(idp: &saml_rs::IdentityProvider, requester: &saml_rs::SpDescriptor,
+    /// # target: &saml_rs::SpDescriptor, envelope: &str, cache: &mut dyn saml_rs::ReplayCache,
+    /// # channel: SoapChannel, resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>)
+    /// # -> Result<saml_rs::SoapResponse, saml_rs::SamlError> {
+    /// let shop = idp.service_provider(requester);
+    /// let validation = idp.validation_with_cache(cache)
+    ///     .with_recipient_endpoint(EndpointUrl::try_new("https://idp.example.org/map")?)
+    ///     .with_replay_retention(Duration::from_secs(300));
+    /// shop.answer_name_id_mapping(target, envelope, channel, validation, resolve_mapping)
+    /// # }
+    /// ```
+    pub fn answer_name_id_mapping(
+        self,
+        target: &SpDescriptor,
+        envelope: &str,
+        channel: SoapChannel,
+        validation: SamlValidationContext<'_>,
+        resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>,
+    ) -> Result<SoapResponse, SamlError> {
+        self.idp.answer_name_id_mapping(
+            self.sp,
+            target,
+            envelope,
+            channel,
+            validation,
+            resolve_mapping,
+        )
+    }
+}
+
+impl IdentityProvider {
+    /// Answer a SOAP `NameIDMappingRequest` for an existing persistent identifier.
+    ///
+    /// The source must name this IdP and the requester in both qualifiers.
+    /// Both identifiers must be opaque and have no SP-provided alias.
+    /// The request policy must name the target and the persistent format.
+    ///
+    /// Authenticate `requester` on a confidential, integrity-protected mutual
+    /// channel. Supply the actual mapping URL with
+    /// [`SamlValidationContext::with_recipient_endpoint`]. Select `target` from
+    /// trusted metadata with one SP role. Only the target may hold the private
+    /// key for its encryption certificates. Both descriptors must be valid at
+    /// the validation instant and the target must remain valid at issuance.
+    ///
+    /// `resolve_mapping` receives the authenticated SP, its persistent identifier and
+    /// the requested target SP. Return the same person's stored identifier at
+    /// that target only when policy permits this correlation. The response
+    /// carries it encrypted for the target. Return `None` for every other case,
+    /// including an unknown subject. This produces `InvalidNameIDPolicy`
+    /// without an identifier. Strict schema validators may reject that refusal
+    /// because Core §3.8.2 requires an identifier even on error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::SoapChannelProtection`] for insufficient transport
+    /// protection. Also fails on invalid metadata, envelope, issuer, signature,
+    /// destination, replay, invalid mapped value or unavailable encryption.
+    /// [`SamlError::TimeWindowInvalid`] covers expired metadata and missing
+    /// replay retention when a cache is required.
+    pub fn answer_name_id_mapping(
+        &self,
+        requester: &SpDescriptor,
+        target: &SpDescriptor,
+        envelope: &str,
+        channel: SoapChannel,
+        mut validation: SamlValidationContext<'_>,
+        resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>,
+    ) -> Result<SoapResponse, SamlError> {
+        if channel != SoapChannel::mutually_authenticated_confidential() {
+            return Err(SamlError::SoapChannelProtection);
+        }
+        let idp = self.local_identity_provider(self.now())?;
+        requester.ensure_valid_at(validation.now())?;
+        target.ensure_valid_at(validation.now().max(idp.issued_at))?;
+        let from = requester.entity_id();
+        let to = target.entity_id();
+        if from == to {
+            return Err(SamlError::Invalid(
+                "mapping requires two distinct SPs".into(),
+            ));
+        }
+        let endpoint = validation
+            .recipient_endpoint()
+            .ok_or_else(|| SamlError::Invalid("missing mapping endpoint".into()))?;
+        let body = read_soap_body(envelope, idp.setting.xml_limits)?;
+        crate::schema::validate(envelope, idp.setting.schema_validator)?;
+        if body.local_name != "NameIDMappingRequest" || body.namespace != namespace::PROTOCOL {
+            return Err(SamlError::ProtocolProfile(
+                "expected a SOAP NameIDMappingRequest".into(),
+            ));
+        }
+        let request = parse_saml_with_limits(&body.xml, idp.setting.xml_limits)?;
+        let mut children = request.children.iter().peekable();
+        let issuer = children
+            .next_if(|e| e.is(namespace::ASSERTION, "Issuer"))
+            .ok_or_else(|| SamlError::issuer_mismatch(from.as_str(), None))?;
+        if issuer.text != from.as_str()
+            || !issuer.children.is_empty()
+            || !issuer_format_is_entity(issuer.attr("Format").map(collapse_whitespace).as_deref())
+        {
+            return Err(SamlError::issuer_mismatch(
+                from.as_str(),
+                Some(&issuer.text),
+            ));
+        }
+        if let Some(destination) = request.attr("Destination") {
+            if collapse_whitespace(destination) != endpoint.as_str() {
+                return Err(SamlError::destination_mismatch(
+                    endpoint.as_str(),
+                    Some(destination),
+                ));
+            }
+        }
+        body.verify_signature_if_present(
+            envelope,
+            &request,
+            requester
+                .metadata()
+                .as_metadata()
+                .signing_key_certificates(),
+            requester.provider().setting.hmac_secret.as_ref(),
+            idp.setting.xml_signatures,
+        )?;
+        children.next_if(|e| e.is(namespace::DSIG, "Signature"));
+        let id = MessageId::answerable("NameIDMappingRequest", request.required_attr("ID")?)?;
+        let reply = |status, value| response(&idp, &id, target, status, value);
+        if let Some(mismatch) =
+            RequestVersionMismatch::for_request(&request.required_attr("Version")?)?
+        {
+            return reply(mismatch.status(), None);
+        }
+        request.required_issue_instant()?;
+        let denied = || {
+            reply(
+                Status::responder()
+                    .with_subordinate(SubordinateStatusCode::invalid_name_id_policy()),
+                None,
+            )
+        };
+        let (Some(source), Some(policy), None) =
+            (children.next(), children.next(), children.next())
+        else {
+            return reply(Status::requester(), None);
+        };
+        if !(source.is(namespace::ASSERTION, "NameID")
+            || source.is(namespace::ASSERTION, "EncryptedID")
+            || source.is(namespace::ASSERTION, "BaseID"))
+            || !policy.is(namespace::PROTOCOL, "NameIDPolicy")
+            || !policy.children.is_empty()
+            || !policy.text.chars().all(is_xml_whitespace_char)
+            || policy
+                .attr("AllowCreate")
+                .is_some_and(|v| crate::xml::xs_boolean(Some(v)).is_none())
+            || !request.text.chars().all(is_xml_whitespace_char)
+        {
+            return reply(Status::requester(), None);
+        }
+        if !persistent_pair(source, policy, idp.entity_id, from.as_str(), to.as_str()) {
+            return denied();
+        }
+        validation.check_and_store_message_replay(ReplayKey::NameIdMappingRequest(id.clone()))?;
+        match resolve_mapping(NameIdMappingRequest {
+            requester: from,
+            source_id: &source.text,
+            target: to,
+        }) {
+            Some(value) => reply(Status::success(), Some(value)),
+            None => denied(),
+        }
+    }
+}
+
+fn persistent_pair(
+    source: &SamlElement,
+    policy: &SamlElement,
+    idp: &str,
+    from: &str,
+    to: &str,
+) -> bool {
+    source.is(namespace::ASSERTION, "NameID")
+        && source.children.is_empty()
+        && is_name_id_format(source.attr("Format"), PERSISTENT)
+        && source.attr("NameQualifier") == Some(idp)
+        && source.attr("SPNameQualifier") == Some(from)
+        && source.attr("SPProvidedID").is_none()
+        && !source.text.chars().all(is_xml_whitespace_char)
+        && source.text.chars().count() <= 256
+        && is_name_id_format(policy.attr("Format"), PERSISTENT)
+        && policy.attr("SPNameQualifier") == Some(to)
+}
+
+fn response(
+    idp: &LocalIdentityProvider<'_>,
+    id: &MessageId,
+    target: &SpDescriptor,
+    status: Status,
+    value: Option<String>,
+) -> Result<SoapResponse, SamlError> {
+    let prefixes = Prefixes::of(idp.setting)?;
+    let root = prefixes.protocol("NameIDMappingResponse");
+    let mut writer = XmlWriter::new();
+    writer.start(
+        &root,
+        &[
+            (&prefixes.xmlns_protocol(), namespace::PROTOCOL),
+            (&prefixes.xmlns_assertion(), namespace::ASSERTION),
+            ("ID", &generate_id()),
+            ("Version", "2.0"),
+            ("IssueInstant", &issue_instant_at(idp.issued_at)?),
+            ("InResponseTo", id.as_str()),
+        ],
+    );
+    writer.text_element(&prefixes.assertion("Issuer"), &[], idp.entity_id);
+    writer.status(&prefixes, &status, None);
+    let Some(value) = value else {
+        writer.end(&root);
+        return SoapResponse::try_new(&writer.finish());
+    };
+    let qualifiers = OutboundNameIdQualifiers {
+        name_qualifier: Some(idp.entity_id),
+        sp_name_qualifier: Some(target.entity_id().as_str()),
+        sp_provided_id: None,
+    };
+    validate_issued_name_id(Some(PERSISTENT), &value, qualifiers)?;
+    write_name_id(
+        &mut writer,
+        &prefixes.assertion("NameID"),
+        Some(PERSISTENT),
+        &value,
+        qualifiers,
+    );
+    writer.end(&root);
+    #[cfg(crypto)]
+    {
+        use crate::crypto::enc::{encrypt_root_children, EncryptionRecipient, MAPPED_NAME_ID};
+        if target.roles().len() != 1 {
+            return Err(SamlError::Invalid(
+                "NameID mapping requires a single target SP role".into(),
+            ));
+        }
+        let keys = target
+            .metadata()
+            .as_metadata()
+            .role_encryption_descriptors(0);
+        let encrypted = encrypt_root_children(
+            &writer.finish(),
+            &[MAPPED_NAME_ID],
+            &EncryptionRecipient::from_setting(keys, idp.setting),
+        )?;
+        SoapResponse::try_new(&encrypted)
+    }
+    #[cfg(not(crypto))]
+    Err(SamlError::Unsupported(
+        "NameID mapping requires XML encryption".into(),
+    ))
+}

@@ -316,7 +316,7 @@ impl IdentityProvider {
         name_id_management::respond(&self.local_identity_provider(now)?, sp, request, status)
     }
 
-    fn local_identity_provider(
+    pub(super) fn local_identity_provider(
         &self,
         issued_at: SystemTime,
     ) -> Result<LocalIdentityProvider<'_>, SamlError> {

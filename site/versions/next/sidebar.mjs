@@ -103,6 +103,10 @@ export const sidebar = [
 						label: 'Name identifier management',
 						slug: 'reference/conformance/name-id-management',
 					},
+					{
+						label: 'Name identifier mapping',
+						slug: 'reference/conformance/name-id-mapping',
+					},
 				],
 			},
 		],

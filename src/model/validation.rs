@@ -75,6 +75,8 @@ pub enum ReplayKey {
     LogoutResponse(MessageId),
     /// SAML ManageNameIDRequest ID.
     ManageNameIdRequest(MessageId),
+    /// SAML NameIDMappingRequest ID.
+    NameIdMappingRequest(MessageId),
     /// SAML ManageNameIDResponse ID.
     ManageNameIdResponse(MessageId),
     /// SAML Response ID from a Web Browser SSO login.
@@ -93,6 +95,7 @@ impl ReplayKey {
             Self::LogoutRequest(_) => "logout_request_id",
             Self::LogoutResponse(_) => "logout_response_id",
             Self::ManageNameIdRequest(_) => "manage_name_id_request_id",
+            Self::NameIdMappingRequest(_) => "name_id_mapping_request_id",
             Self::ManageNameIdResponse(_) => "manage_name_id_response_id",
             Self::SsoResponse(_) => "response_id",
             Self::Assertion(_) => "assertion_id",
@@ -107,6 +110,7 @@ impl ReplayKey {
             | Self::LogoutRequest(id)
             | Self::LogoutResponse(id)
             | Self::ManageNameIdRequest(id)
+            | Self::NameIdMappingRequest(id)
             | Self::ManageNameIdResponse(id)
             | Self::SsoResponse(id) => id.as_str(),
             Self::Assertion(id) => id.as_str(),
@@ -326,21 +330,24 @@ impl<'a> SamlValidationContext<'a> {
     }
 
     /// Set the actual receiving URL for `receive_sso`, `finish_sso`,
-    /// `accept_unsolicited_sso`, `receive_slo`, `finish_slo`, or
-    /// `receive_name_id_management`.
+    /// `accept_unsolicited_sso`, `receive_slo`, `finish_slo`,
+    /// `receive_name_id_management`, or `answer_name_id_mapping`.
     ///
     /// Supply the URL from the HTTP handler, never from the message's
-    /// `Destination`. It must be published for the incoming binding and
+    /// `Destination`. For `answer_name_id_mapping`, supply the configured mapping
+    /// URL even if the request omits `Destination`. Mapping endpoints are not
+    /// read from metadata. For other flows, the URL must be published for the binding and
     /// message direction. For a SOAP `receive_slo`, it selects the local SOAP
     /// `SingleLogoutService` that a present `Destination` must name. For
     /// `receive_name_id_management`, it selects the local SOAP
-    /// `ManageNameIDService` that a present `Destination` must name. A SOAP
-    /// request without `Destination` needs no unique local endpoint, but a
+    /// `ManageNameIDService` that a present `Destination` must name. For these two SOAP
+    /// operations, a request without `Destination` needs no unique local endpoint, but a
     /// supplied URL must still be published. `finish_slo` ignores it for a
     /// SOAP response, whose `Destination` is not compared. When omitted,
     /// `finish_sso` expects the assertion consumer of the pending request,
     /// `accept_unsolicited_sso` expects the default assertion consumer for the
-    /// incoming binding, and the other methods infer a unique published URL
+    /// incoming binding.
+    /// Other methods that use metadata infer a unique published URL
     /// and reject ambiguous metadata.
     pub fn with_recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
         self.recipient_endpoint = Some(endpoint);
@@ -424,7 +431,7 @@ impl<'a> SamlValidationContext<'a> {
     ///
     /// These messages are an `AuthnRequest`, a `LogoutRequest` without
     /// `NotOnOrAfter` or a [fallback age limit](Self::with_logout_request_fallback_max_age),
-    /// a `LogoutResponse`, a `ManageNameIDRequest`, a
+    /// a `LogoutResponse`, a `NameIDMappingRequest`, a `ManageNameIDRequest`, a
     /// `ManageNameIDResponse`, and an artifact. Keep each key for as long as
     /// you would accept the message. By default, no request age policy
     /// limits acceptance after the cache drops the key.
