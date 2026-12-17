@@ -313,7 +313,9 @@ fn post_login_preserves_options_through_receive_and_respond_sso(
     let response = idp.respond_sso(
         &sp_descriptor,
         &request,
-        SsoAssertion::new(principal(), pinned()).authn_context(class),
+        SsoAssertion::new(principal(), pinned())
+            .authn_context_with_declaration(class.uri(), "https://idp.example.org/mfa.xml")?
+            .authenticating_authority("https://upstream.example.org")?,
         RespondSso::post(),
     )?;
     let form = response.post_form()?;
@@ -323,6 +325,22 @@ fn post_login_preserves_options_through_receive_and_respond_sso(
         .finish_login(&started.pending)
         .post(form.fields().to_vec(), &mut cache)?;
     assert_eq!(session.relay_state(), Some(&state));
+    let context = session
+        .authn_statements()
+        .first()
+        .ok_or("missing statement")?
+        .authn_context();
+    assert_eq!(context.class_reference(), Some(&class));
+    assert_eq!(
+        context
+            .declaration_reference()
+            .map(AuthnContextReference::uri),
+        Some("https://idp.example.org/mfa.xml")
+    );
+    assert_eq!(
+        context.authenticating_authorities(),
+        ["https://upstream.example.org"]
+    );
     Ok(())
 }
 

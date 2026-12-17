@@ -11,9 +11,9 @@ use crate::flow::{
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
-    validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextReference,
-    AuthnContextStrengths, ClockSkew, NameIdPolicy, RequestedAuthnContext, RequestedSubject,
-    SessionIndex, Status, TopLevelStatusCode,
+    validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextStrengths, ClockSkew,
+    IssuedAuthnContext, NameIdPolicy, RequestedAuthnContext, RequestedSubject, SessionIndex,
+    Status, TopLevelStatusCode,
 };
 use crate::sp;
 use crate::validator::offset_datetime_from_system_time;
@@ -50,7 +50,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) status_message: Option<&'a str>,
     pub(crate) typed_attributes: &'a [Attribute],
     pub(crate) allow_null_attribute_values: bool,
-    pub(crate) authn_context: Option<&'a AuthnContextReference>,
+    pub(crate) authn_context: Option<&'a IssuedAuthnContext>,
     pub(crate) authn_instant: Option<SystemTime>,
     pub(crate) session_not_on_or_after: Option<SystemTime>,
     pub(crate) bearer_address: Option<IpAddr>,
@@ -94,7 +94,7 @@ struct LoginResponseRendering<'a> {
     status_message: Option<&'a str>,
     typed_attributes: &'a [Attribute],
     allow_null_attribute_values: bool,
-    authn_context: Option<&'a AuthnContextReference>,
+    authn_context: Option<&'a IssuedAuthnContext>,
     authn_instant: Option<SystemTime>,
     session_not_on_or_after: Option<SystemTime>,
     bearer_address: Option<IpAddr>,
@@ -187,16 +187,19 @@ impl Engine {
             .or_else(|| self.setting.default_name_id_format());
         validate_name_id_format(name_id_format)?;
         validate_issued_name_id(name_id_format, &user.name_id, qualifiers)?;
-        let authn_context = rendering
-            .authn_context
-            .cloned()
-            .unwrap_or_else(AuthnContextReference::unspecified_class);
+        let default_context;
+        let authn_context = if let Some(context) = rendering.authn_context {
+            context
+        } else {
+            default_context = IssuedAuthnContext::default();
+            &default_context
+        };
         let recipient_entity_id = sp.metadata.as_metadata().entity_id();
         self.ensure_request_met(
             &rendering,
             &user.name_id,
             name_id_format,
-            &authn_context,
+            authn_context,
             recipient_entity_id,
         )?;
         let window = idp_issuance_window(rendering.issued_at, rendering.issuance_lifetime)?;
@@ -245,7 +248,7 @@ impl Engine {
                 authn_instant: &authn_instant,
                 session_not_on_or_after: session_not_on_or_after.as_deref(),
                 session_index: session_index.as_ref().map(SessionIndex::as_str),
-                authn_context: &authn_context,
+                authn_context,
             },
             typed_attributes: rendering.typed_attributes,
             allow_null_attribute_values: rendering.allow_null_attribute_values,
@@ -292,7 +295,7 @@ impl Engine {
         rendering: &LoginResponseRendering<'_>,
         name_id: &str,
         name_id_format: Option<&str>,
-        authn_context: &AuthnContextReference,
+        authn_context: &IssuedAuthnContext,
         recipient_entity_id: Option<&str>,
     ) -> Result<(), SamlError> {
         let qualifiers = rendering.name_id_qualifiers;
