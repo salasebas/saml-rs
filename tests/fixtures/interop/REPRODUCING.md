@@ -335,3 +335,69 @@ and MGF1-SHA-256. The override used SHA-512 and MGF1-SHA-512. With both
 keys the SP recovered `alice@example.com` from all four captures. With only
 the replacement key it recovered the same subject from both new captures
 and rejected both old captures during decryption.
+
+### Signed broker request over HTTP-Redirect
+
+Keycloak can act as the SP when it delegates login to a SAML IdP.
+[The broker](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/broker/saml/SAMLIdentityProvider.java#L188-L201)
+adds `KeyInfo` only for signed Redirect requests with
+[`addExtensionsElementWithKeyInfo` enabled](https://github.com/keycloak/keycloak/blob/26.8.3/services/src/main/java/org/keycloak/broker/saml/SAMLIdentityProviderConfig.java#L208-L210).
+The option defaults to false.
+
+Save this synthetic realm as `broker-realm.json` in an empty directory.
+
+```json
+{
+  "realm": "broker",
+  "enabled": true,
+  "clients": [{
+    "clientId": "app",
+    "publicClient": true,
+    "redirectUris": ["https://app.example.org/"]
+  }],
+  "identityProviders": [{
+    "alias": "rust",
+    "providerId": "saml",
+    "enabled": true,
+    "config": {
+      "singleSignOnServiceUrl": "https://idp.example.org/sso",
+      "wantAuthnRequestsSigned": "true",
+      "postBindingAuthnRequest": "false",
+      "postBindingResponse": "true",
+      "addExtensionsElementWithKeyInfo": "true",
+      "xmlSigKeyInfoKeyNameTransformer": "KEY_ID",
+      "signatureAlgorithm": "RSA_SHA256"
+    }
+  }]
+}
+```
+
+Start Keycloak in that directory. Wait for the server to listen on port 8080.
+
+```sh
+docker run --rm -p 127.0.0.1:18548:8080 \
+  -v "$PWD:/opt/keycloak/data/import:ro" \
+  quay.io/keycloak/keycloak:26.8.3 start-dev --import-realm
+```
+
+In another terminal, fetch the broker metadata and follow only the first
+redirect. curl exits with code 47 at the redirect to the synthetic IdP.
+
+```sh
+base=http://127.0.0.1:18548/realms/broker
+curl -fsS "$base/broker/rust/endpoint/descriptor" > broker-sp.xml
+curl -s -b "" -L --max-redirs 1 -o /dev/null -w '%{redirect_url}' \
+  "$base/protocol/openid-connect/auth?client_id=app&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fapp.example.org%2F&kc_idp_hint=rust" |
+  cut -d '?' -f2 > broker.query
+```
+
+Stop Keycloak. To refresh the fixtures, replace both files in
+`keycloak-26.8.3/` together. URL-decode the `SAMLRequest` value, decode
+Base64, then inflate raw DEFLATE. Check that `MessageSigningKeyId` on
+`{urn:keycloak:ext:key:1.0}KeyInfo` matches the signing `KeyName` in the
+metadata. Update the request ID and validation time in
+`tests/keycloak_broker.rs` from the new request's `ID` and `IssueInstant`.
+
+Run `cargo test --locked --test keycloak_broker` from the repository root.
+The IdP authenticates the captured request. Replacing only the certificate
+leaves both key identifiers intact but fails the Redirect signature check.

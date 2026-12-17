@@ -482,3 +482,11 @@ The directory also holds byte-for-byte copies of the example files
 and `examples/axum-sp/keys/sp-key.pem`. Cargo excludes the nested example
 package. The previous key pair comes from `key/sp/`.
 See [how to reproduce the captures](interop/REPRODUCING.md#keycloak-2683).
+
+## Keycloak broker request
+
+[Keycloak 26.8.3](interop/keycloak-26.8.3/) generated `broker-sp.xml` and
+`broker.query` in the same temporary realm. The query preserves the signed
+Redirect parameters, including the synthetic session's RelayState. The
+broker's private key stayed in the disposable container.
+See [how to reproduce the request](interop/REPRODUCING.md#signed-broker-request-over-http-redirect).
