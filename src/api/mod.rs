@@ -103,7 +103,9 @@ mod artifact;
 mod assertion_uri;
 mod attribute_query;
 mod request_artifact;
-pub use request_artifact::{IssuedRequestArtifacts, RequestArtifactResolution};
+pub use request_artifact::{
+    IssuedRequestArtifact, IssuedRequestArtifacts, RequestArtifactResolution, RequestArtifactStore,
+};
 mod clock;
 mod idp;
 mod login;

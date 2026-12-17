@@ -150,13 +150,14 @@ mod tests;
 pub use api::{AsyncLogout, AsyncLogoutSupport, ReceiveLogoutWithAsync};
 pub use api::{
     FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
-    IdentityProviderPeer, IsPassive, IssuedAssertion, IssuedRequestArtifacts, Login, LoginResponse,
-    Logout, ManageNameId, MessageDelivery, NameIdManagementRedirectReceipt, NameIdMappingRequest,
-    ReceiveLogin, ReceiveLogout, ReceiveNameIdManagement, RequestArtifactResolution,
-    RequestInitiation, ResolveArtifact, ResolveLoginRequest, ResolveUnsolicitedLogin,
-    RespondLogout, RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider,
-    ServiceProviderBuilder, ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome,
-    StartNameIdManagement, StartSlo, StartSso,
+    IdentityProviderPeer, IsPassive, IssuedAssertion, IssuedRequestArtifact,
+    IssuedRequestArtifacts, Login, LoginResponse, Logout, ManageNameId, MessageDelivery,
+    NameIdManagementRedirectReceipt, NameIdMappingRequest, ReceiveLogin, ReceiveLogout,
+    ReceiveNameIdManagement, RequestArtifactResolution, RequestArtifactStore, RequestInitiation,
+    ResolveArtifact, ResolveLoginRequest, ResolveUnsolicitedLogin, RespondLogout,
+    RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider, ServiceProviderBuilder,
+    ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
+    StartSlo, StartSso,
 };
 pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
 #[cfg(crypto)]

@@ -186,8 +186,11 @@ uses OpenSAML's SOAP decoder with the SP role.
    with `SpConfigBuilder::artifact_resolution_service` (Profiles §4.1.6, E2).
 2. Call `start_sso_artifact` with `StartSso::artifact` and the SP's index.
    Save the pending request. Send the redirect or form with its cache headers.
-   Keep one short-lived `IssuedRequestArtifacts` per SP. Route each index
+   With `IssuedRequestArtifacts::expire_after`, route each index
    to its issuing process and serialize access to its store.
+   For replicas behind one URL, use `IssuedRequestArtifacts::with_store`
+   on each replica. Key requests by the issuing SP and the full artifact,
+   separately from responses. Keep the lifetime short in both cases.
 3. Read `DeliveredArtifact` at the IdP. Match its source against exactly one
    trusted `SpDescriptor::artifact_source_id`. Call `resolve_request_artifact`.
    POST its request to the selected endpoint. Authenticate the selected SP
@@ -213,6 +216,7 @@ also permits omission.
 | --- | --- | --- | --- |
 | Use the receiving URL supplied by the caller if published for HTTP-Artifact. Without a URL, require a single published endpoint for that binding | The SOAP callback goes to the SP. It cannot identify which IdP endpoint received the browser request. | Profiles §4.1.3.3, E59 | `SamlValidationContext::with_recipient_endpoint` |
 | Require mutual authentication, integrity and confidentiality for request resolution | The SP releases to one IdP and the request can identify a user. The channel authenticates the sender even for unsigned XML. Required XML signatures still apply. | Profiles §4.1.3.3, §5.3, Core §3.5.3 | Always |
+| Keep the request available after a wrong presenter and release it only after atomic removal of the unchanged, unexpired entry | The intended IdP can retry on any replica. Concurrent callbacks can receive the XML at most once. | Core §3.5.3, Bindings §3.6.4.2, §3.6.5.2 | `RequestArtifactStore` |
 | Require one SOAP endpoint at the supplied index across selected SP roles | Each process may have a separate store. Another endpoint may not hold the request. Check indexes at resolution so unused services do not change metadata import. | Bindings §3.6.4.2, Metadata §2.2.3 | `resolve_request_artifact` |
 
 ## Not supported

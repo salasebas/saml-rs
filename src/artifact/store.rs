@@ -71,6 +71,10 @@ impl IssuedArtifact {
 
     /// Entity ID of the service provider allowed to resolve this artifact.
     pub fn service_provider(&self) -> &EntityId {
+        self.recipient()
+    }
+
+    pub(crate) fn recipient(&self) -> &EntityId {
         &self.service_provider
     }
 

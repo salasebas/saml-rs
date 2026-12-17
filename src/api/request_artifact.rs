@@ -1,27 +1,15 @@
-use std::time::Duration;
+mod store;
+pub use store::{IssuedRequestArtifact, IssuedRequestArtifacts, RequestArtifactStore};
 
 use crate::artifact::{self, ArtifactResolveSigning, ArtifactStore};
 use crate::constants::Binding;
 use crate::flow::{HttpRequest, Peer, ReceivedMessage};
 use crate::{
     AnsweredArtifact, ArtifactChannelRequirement, ArtifactResolution, AuthnRequest,
-    DeliveredArtifact, EndpointUrl, IdentityProvider, IdpDescriptor, IssuedArtifacts,
-    MessageConfidentiality, Outbound, Received, RelayState, SamlError, SamlValidationContext,
-    ServiceProvider, SoapChannel, SoapRequest, SpDescriptor, SsoRequestBinding, StartSso, Started,
+    DeliveredArtifact, EndpointUrl, IdentityProvider, IdpDescriptor, MessageConfidentiality,
+    Outbound, Received, RelayState, SamlError, SamlValidationContext, ServiceProvider, SoapChannel,
+    SoapRequest, SpDescriptor, SsoRequestBinding, StartSso, Started,
 };
-
-/// Outstanding requests for one SP. Keep this store separate from response artifacts.
-/// Route callbacks for its endpoint index to the same process. Serialize concurrent
-/// access, for example with a mutex.
-#[derive(Debug)]
-pub struct IssuedRequestArtifacts(IssuedArtifacts);
-
-impl IssuedRequestArtifacts {
-    /// Choose the shortest lifetime that allows the IdP to call back.
-    pub fn expire_after(lifetime: Duration) -> Self {
-        Self(IssuedArtifacts::expire_after(lifetime))
-    }
-}
 
 impl ServiceProvider {
     /// Send the browser to the IdP's HTTP-Artifact SSO endpoint.
@@ -48,13 +36,14 @@ impl ServiceProvider {
             let index = delivery.endpoint_index();
             artifact::soap_service(engine.metadata.artifact_resolution_service(index)?)?;
             let (xml, _) = artifact::stored_message(&context.context)?;
+            let mut issued = issued.for_issuer(self.config.entity_id());
             let (artifact, entry) = artifact::prepare_entry(
                 engine.metadata.as_metadata(),
                 idp.entity_id(),
                 xml,
                 ArtifactChannelRequirement::Confidential,
                 index,
-                &issued.0,
+                &issued,
                 &engine.setting,
             )?;
             let outbound = Outbound::artifact(
@@ -64,7 +53,7 @@ impl ServiceProvider {
                 &artifact,
                 delivery.encoding(),
             )?;
-            issued.0.store(&artifact, entry)?;
+            issued.store(&artifact, entry)?;
             Ok(outbound)
         })
     }
@@ -92,7 +81,7 @@ impl ServiceProvider {
             Peer::from_idp(presenter, now)?,
             request_envelope,
             received_at,
-            &mut issued.0,
+            &mut issued.for_issuer(self.config.entity_id()),
             channel,
             now,
         )

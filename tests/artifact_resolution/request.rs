@@ -4,6 +4,25 @@ use saml_rs::{
     StartSso,
 };
 
+#[path = "request/shared.rs"]
+mod shared;
+
+fn make_idp(id: &str) -> Result<(IdentityProvider, IdpDescriptor), SamlError> {
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(id)?,
+            SsoEndpoint::artifact("https://idp.example.com/art")?,
+        )
+        .build()?,
+    );
+    let descriptor = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(id)?,
+        idp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    Ok((idp, descriptor))
+}
+
 #[test]
 fn only_the_intended_idp_recovers_the_original_request_once(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -22,21 +41,7 @@ fn only_the_intended_idp_recovers_the_original_request_once(
         sp.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
-    let make_idp = |id: &str| -> Result<_, SamlError> {
-        let idp = IdentityProvider::new(
-            IdpConfig::builder(
-                EntityId::try_new(id)?,
-                SsoEndpoint::artifact("https://idp.example.com/art")?,
-            )
-            .build()?,
-        );
-        let descriptor = IdpDescriptor::from_metadata_xml(
-            EntityId::try_new(id)?,
-            idp.metadata_xml(),
-            MetadataTrustPolicy::Unverified,
-        )?;
-        Ok((idp, descriptor))
-    };
+
     let (idp, descriptor) = make_idp(IDP_ENTITY_ID)?;
     let (other, other_descriptor) = make_idp(OTHER_ENTITY_ID)?;
     let mut store = IssuedRequestArtifacts::expire_after(ARTIFACT_LIFETIME);

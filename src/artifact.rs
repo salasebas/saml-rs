@@ -159,27 +159,27 @@ fn source_id(entity_id: &str) -> [u8; SOURCE_ID_LEN] {
     Sha1::digest(entity_id.as_bytes()).into()
 }
 
-/// Why the identity provider withheld the protocol message in an `ArtifactResponse`.
+/// Why the issuer withheld the protocol message in an `ArtifactResponse`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArtifactWithheld {
     /// No outstanding artifact matched, including one already resolved or
     /// past its lifetime.
     NotOutstanding,
-    /// The presenter is not the service provider the artifact was issued to.
+    /// The presenter is not the recipient the artifact was issued to.
     DifferentPresenter,
     /// The SOAP channel is not confidential, and the stored message requires
     /// confidentiality.
     InsufficientChannelProtection,
     /// The request's `Destination` differs from the URL that received it.
     DestinationMismatch,
-    /// The [`ArtifactStore`] failed, so the identity provider could not
+    /// The artifact store failed, so the issuer could not
     /// confirm or consume an outstanding artifact. [`AnsweredArtifact::error`]
     /// returns the store error.
     StoreUnavailable,
 }
 
-/// What the identity provider put in `ArtifactResponse`.
+/// What the issuer put in `ArtifactResponse`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArtifactRelease {
@@ -196,7 +196,7 @@ pub enum ArtifactRelease {
     /// `RequestDenied`, and the message is absent.
     /// [`AnsweredArtifact::error`] returns the verification error.
     RequestDenied,
-    /// The request is signed, and this identity provider cannot verify the
+    /// The request is signed, and this issuer cannot verify the
     /// signature on a channel that attests mutual authentication: the build
     /// has no crypto provider, or the provider failed to start. The response
     /// status is `Responder`, and the message is absent.
@@ -230,10 +230,10 @@ impl AnsweredArtifact {
         self.release
     }
 
-    /// Error that kept the identity provider from acting on the request.
+    /// Error that kept the issuer from acting on the request.
     ///
     /// Present for [`ArtifactWithheld::StoreUnavailable`], with the error the
-    /// [`ArtifactStore`] returned, for [`ArtifactRelease::RequestDenied`],
+    /// artifact store returned, for [`ArtifactRelease::RequestDenied`],
     /// with the signature verification error, for
     /// [`ArtifactRelease::VerificationUnavailable`], with the error that kept
     /// the signature from being verified, and for
@@ -686,7 +686,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
     let issuer_matches = request.issuer.as_ref().is_some_and(|issuer| {
         issuer.value == presenter_id && issuer_format_is_entity(issuer.format.as_deref())
     });
-    if !issuer_matches || presenter_id != entry.service_provider().as_str() {
+    if !issuer_matches || presenter_id != entry.recipient().as_str() {
         return success_without(ArtifactWithheld::DifferentPresenter);
     }
     match issued.now() {
