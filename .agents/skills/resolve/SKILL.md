@@ -24,8 +24,9 @@ what you confirmed, what you disproved, and what you could not verify.
 
 For SAML behaviour, read the affected conformance records and follow
 [Standards conformance](../../../docs/standards-conformance.md) to identify
-the rule and resolve ambiguity. When a reference implementation matters,
-trace its default path and cite the version, file, and line.
+the rule and resolve ambiguity. For each relevant reference implementation,
+trace the default path and any setting that changes it for this case.
+Cite the version, file, and line for each path.
 
 ## Decide what to change
 
@@ -39,11 +40,33 @@ adding a check, show how the input reaches it. If `bergshamra` lacks the
 required XML-DSig, XML-Enc, or C14N behaviour, report the upstream gap.
 
 Consider alternatives to the proposed fix, including existing dependency
-APIs. Explain the strongest objection to your recommendation. If a previous
-decision rejected the same change, identify what evidence has changed.
+APIs. Explain the strongest objection to your recommendation. Check prior
+decisions on the same proposal and identify what evidence has changed.
+
+Before implementing a SAML behaviour change, briefly state the decision
+and its basis in a progress update. Cite the governing section or explain
+where the standard leaves a choice. Summarize the default and configured
+behaviour with those citations. Include any prior decision and new evidence.
+Flag unverified claims.
 
 If the evidence rules out a change, explain why. If a missing fact could
 change the decision, say what would settle it and leave the question open.
+
+## Challenge the decision before implementation
+
+Before changing SAML behaviour, adding a feature, or implementing an
+architectural decision, ask an independent agent to try to refute the
+decision. Skip this step for documentation alone and for trivial fixes
+that involve none of these decisions.
+
+Send the problem, proposal, evidence, and alternatives. Ask the agent to
+look for misread requirements, faulty assumptions about implementations,
+existing functionality, simpler alternatives, compatibility risks, and
+evidence against the proposal.
+
+Wait for the response. Before implementing, resolve each substantive
+objection with evidence or revise the decision. This step requires no
+human approval.
 
 ## Implement and verify
 
@@ -53,6 +76,10 @@ changes to defaults within that scope, as required by `AGENTS.md`.
 Fix the root cause across the flows that share the rule. For a behaviour
 change, show that a focused test fails before the change and
 passes afterwards.
+
+When requesting a review of the diff, send the final decision and its
+evidence. Ask the reviewer to verify the sources and check the implementation
+against that decision.
 
 Check the final diff against the request. Run the relevant checks from
 [Contributing](../../../CONTRIBUTING.md) and rerun affected checks after fixes.
