@@ -2,6 +2,9 @@
 
 `SpConfigBuilder::build` calls `generate_sp_metadata` to write SP metadata.
 `IdpConfigBuilder::build` calls `generate_idp_metadata` for the IdP.
+Use `generate_metadata_aggregate` to publish several local entities on an
+authenticated channel. Keep this unsigned group separate from each entity's
+well-known metadata location (Metadata §4.1.1).
 
 Choose a `MetadataTrustPolicy` when importing peer metadata with
 `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml`, or
@@ -46,7 +49,8 @@ descriptor imports and `MetadataAggregate`.
 | Feature | Section | Publisher | Consumer |
 | --- | --- | --- | --- |
 | `EntityDescriptor` as the document root, with its `entityID` | Metadata §2.3, §2.3.2 | Supported | Supported |
-| `EntitiesDescriptor` groups, nested groups included | Metadata §2.3.1 | Not supported | Supported |
+| A flat `EntitiesDescriptor` group | Metadata §2.3.1 | Supported | Supported |
+| Nested `EntitiesDescriptor` groups | Metadata §2.3.1 | Not supported | Supported |
 | `Organization` and `ContactPerson` of an entity | Metadata §2.3.2.1, §2.3.2.2 | Supported | Supported |
 | `Organization` and `ContactPerson` of an SSO role | Metadata §2.4.1 | Supported | Supported |
 | `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Supported | Supported |
@@ -76,7 +80,8 @@ descriptor imports and `MetadataAggregate`.
 | `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1, Algorithm Support §2.3 | [Partial](#encryption-methods) | [Partial](#encryption-methods) |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
 | `cacheDuration` | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.1, E76, E94 | Supported | [Partial](#cache-duration) |
-| Signature on the document root | Metadata §3, §4.3.3.2 | Supported | Supported |
+| Signature on the `EntitiesDescriptor` root | Metadata §3, §4.3.3.2 | Not supported | Supported |
+| Signature on the `EntityDescriptor` root | Metadata §3, §4.3.3.2 | Supported | Supported |
 | Signature on a member `EntityDescriptor` in a signed aggregate | Metadata §2.3.2, §3 | Not supported | Supported |
 | Signature on a nested group, role, or affiliation | Metadata §3 | Not supported | Not supported |
 | Publication and resolution at the well-known location | Metadata §4.1 | Not supported | Not supported |
@@ -154,7 +159,9 @@ in [Artifact resolution](artifact-resolution.md).
 
 ## Rules
 
-### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
+<a id="metadata-publisher-generate_sp_metadata-generate_idp_metadata"></a>
+
+### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`, `generate_metadata_aggregate`
 
 Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/metadata/scope.rs`, `src/config/provider.rs`
 
@@ -162,6 +169,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Group one or more `EntityDescriptor` elements in input order | Optional | Metadata §2.3.1 | `generate_metadata_aggregate` |
 | Sign the root when no other context authenticates the metadata | Recommended | Metadata §3 | `ServiceProvider::signed_metadata_xml`, `IdentityProvider::signed_metadata_xml`. Supply the publisher credential explicitly. `metadata_xml` stays unsigned for authenticated channels |
 | Put an enveloped signature first in `EntityDescriptor` with one reference to its generated `ID` | Mandatory | Metadata §2.3.2, §3.1.1, §3.1.2 | `signed_metadata_xml` |
 | Use exclusive canonicalization for `SignedInfo` and the reference, with only the enveloped signature and exclusive canonicalization transforms | Recommended | Metadata §3.1.3, §3.1.4 | `signed_metadata_xml` |
@@ -208,8 +216,9 @@ shows a service provider with distinct HTTP-Redirect routes.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Write `validUntil`, `cacheDuration`, or both on the root `EntityDescriptor` | Mandatory | Metadata §2.3.2 | `MetadataLifetime` |
-| Write lifetime attributes only on the root element | Recommended | Metadata §2.3.2 | Always |
+| Write `validUntil`, `cacheDuration`, or both on the root `EntityDescriptor` or `EntitiesDescriptor` | Mandatory | Metadata §2.3.1, §2.3.2 | `MetadataLifetime` |
+| Write lifetime attributes only on the root element | Recommended | Metadata §2.3.1, §2.3.2 | Default |
+| Allow an explicit member lifetime to shorten the group limits. The shorter bound applies for each attribute | Optional | Metadata §2.3.1, §2.3.2, E76 | `SpMetadataInput::lifetime`, `IdpMetadataInput::lifetime` |
 
 #### Entity attributes
 
@@ -414,7 +423,9 @@ Code: `src/metadata/algorithms.rs`
 
 <a id="generating-metadata"></a>
 
-### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`
+<a id="metadata-publisher-generate_sp_metadata-generate_idp_metadata-1"></a>
+
+### Metadata publisher: `generate_sp_metadata`, `generate_idp_metadata`, `generate_metadata_aggregate`
 
 Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/entity_attributes.rs`, `src/model/attributes.rs`, `src/model/endpoint.rs`, `src/config/descriptors.rs`, `src/config/builders.rs`, `src/crypto/keys.rs`
 
@@ -426,7 +437,8 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Take each endpoint that `SpConfigBuilder` and `IdpConfigBuilder` publish as an `EndpointUrl`, an absolute HTTP or HTTPS URL. The generators take any absolute URI reference as the location of an `Endpoint` | Every binding the builders publish delivers its message to the endpoint in an HTTP request, so a peer could send nothing to an endpoint with another scheme. | Metadata §2.2.2 | Always |
 | Publish an `ArtifactResolutionService` with an `EndpointUrl` and the SOAP binding | Artifact resolution uses a synchronous binding, and SOAP over HTTP is the one the crate implements for it. | Metadata §2.2.2, Bindings §3.6 | `IdpConfigBuilder::artifact_resolution_service` |
 | Write `validUntil` in UTC truncated to whole seconds, and refuse one outside the years 0001 to 9999 | Truncation never extends the validity the caller chose, and the import reads only four-digit years. | Metadata §2.3.2, XML Schema 1.0 Part 2 §3.2.7 | `MetadataLifetime` |
-| Write `cacheDuration="PT86400S"` when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.2, E94 | `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Refuse duplicate entity IDs when writing a group | `MetadataAggregate` cannot select an unambiguous member for that ID. | Metadata §2.3.1 | `generate_metadata_aggregate` |
+| Write `cacheDuration="PT86400S"` on the root when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.1, §2.3.2, E94 | `generate_metadata_aggregate` or `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | Keep a decryption credential out of the encryption descriptors in SP and IdP metadata | Peers with cached metadata can still encrypt for the old key. Peers that refresh see only the keys still offered for encryption. | Metadata §2.4.1.1, E68 | `Credentials::with_local_decryption_credential` |
 | With a crypto provider, load the signing and decryption keys and all their certificates, including additional signing certificates. Check that each private key matches its certificate | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
 | Reject an entity or requested attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Metadata §2.4.4.2, Core §2.7.3.1.1 | Always |

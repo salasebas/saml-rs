@@ -8,7 +8,7 @@ use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
 use crate::metadata::description::{validate_description, write_description};
 use crate::metadata::entity_attributes::{validate_entity_attributes, write_entity_attributes};
-use crate::metadata::lifetime::{LifetimeAttributes, MetadataLifetime};
+use crate::metadata::lifetime::{LifetimeAttributes, MetadataLifetime, DEFAULT_LIFETIME};
 use crate::metadata::write::MetadataWriter;
 use crate::metadata::{ContactPerson, Organization};
 use crate::model::{validate_name_id_format, Attribute};
@@ -105,7 +105,7 @@ pub struct SpMetadataInput {
     pub assertion_consumer_services: Vec<Endpoint>,
     /// `ManageNameIDService` endpoints.
     pub manage_name_id_services: Vec<Endpoint>,
-    /// Lifetime on the root `EntityDescriptor`. `None` writes `cacheDuration="PT86400S"`.
+    /// Lifetime of this entity. `None` inherits the group lifetime or defaults to one day at the root.
     pub lifetime: Option<MetadataLifetime>,
     /// Entity-level organization. `None` writes no `Organization`.
     pub organization: Option<crate::metadata::Organization>,
@@ -153,7 +153,7 @@ pub struct IdpMetadataInput {
     pub artifact_resolution_services: Vec<crate::ArtifactResolutionService>,
     /// `ManageNameIDService` endpoints.
     pub manage_name_id_services: Vec<Endpoint>,
-    /// Lifetime on the root `EntityDescriptor`. `None` writes `cacheDuration="PT86400S"`.
+    /// Lifetime of this entity. `None` inherits the group lifetime or defaults to one day at the root.
     pub lifetime: Option<MetadataLifetime>,
     /// Entity-level organization. `None` writes no `Organization`.
     pub organization: Option<crate::metadata::Organization>,
@@ -185,6 +185,62 @@ pub struct IdpMetadataInput {
     pub allow_uppercase_scopes: bool,
 }
 
+/// One local entity to publish in an unsigned metadata aggregate.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum MetadataMember<'a> {
+    /// A service provider.
+    Sp(&'a SpMetadataInput),
+    /// An identity provider.
+    Idp(&'a IdpMetadataInput),
+}
+
+/// Write an unsigned `EntitiesDescriptor` with one entity per member in input order.
+///
+/// Authenticate the document separately. Publish it at a separate URL from
+/// any entity's well-known metadata location (SAML Metadata §4.1.1).
+/// The group defaults to a one-day cache duration. Members inherit its
+/// lifetime and can shorten it with their own explicit limits.
+///
+/// # Errors
+///
+/// Returns [`SamlError::MissingMetadata`] for an empty group,
+/// [`SamlError::DuplicateMetadataEntity`] for a repeated entity ID, and
+/// [`SamlError::Invalid`] for an unrepresentable group deadline.
+/// Member validation returns the same errors as [`generate_sp_metadata`]
+/// and [`generate_idp_metadata`].
+pub fn generate_metadata_aggregate(
+    members: &[MetadataMember<'_>],
+    lifetime: Option<MetadataLifetime>,
+) -> Result<String, SamlError> {
+    if members.is_empty() {
+        return Err(SamlError::MissingMetadata("EntityDescriptor".into()));
+    }
+    let lifetime = LifetimeAttributes::new(lifetime.unwrap_or(DEFAULT_LIFETIME))?;
+    let mut attributes = vec![("xmlns", namespace::METADATA)];
+    attributes.extend(lifetime.attributes());
+    let mut w = MetadataWriter::new();
+    w.start("EntitiesDescriptor", &attributes);
+    let mut ids = HashSet::new();
+    for member in members {
+        let id = match member {
+            MetadataMember::Sp(sp) => &sp.entity_id,
+            MetadataMember::Idp(idp) => &idp.entity_id,
+        };
+        if !ids.insert(id) {
+            return Err(SamlError::DuplicateMetadataEntity {
+                entity_id: crate::EntityId::try_new(id)?,
+            });
+        }
+        match member {
+            MetadataMember::Sp(sp) => write_sp_descriptor(&mut w, sp, sp.lifetime)?,
+            MetadataMember::Idp(idp) => write_idp_descriptor(&mut w, idp, idp.lifetime)?,
+        }
+    }
+    w.end("EntitiesDescriptor");
+    Ok(w.finish())
+}
+
 struct Description<'a> {
     organization: Option<&'a Organization>,
     contacts: &'a [ContactPerson],
@@ -192,13 +248,14 @@ struct Description<'a> {
     error_url: Option<&'a str>,
 }
 
-fn generate_entity_descriptor(
+fn write_entity_descriptor(
+    w: &mut MetadataWriter,
     entity_id: &str,
     lifetime: Option<MetadataLifetime>,
     description: Description<'_>,
     extensions: (&[Attribute], &super::AlgorithmPreferences),
     write_role: impl FnOnce(&mut MetadataWriter) -> Result<(), SamlError>,
-) -> Result<String, SamlError> {
+) -> Result<(), SamlError> {
     validate_entity_id_syntax(entity_id)?;
     validate_description(
         description.organization,
@@ -207,24 +264,25 @@ fn generate_entity_descriptor(
     )?;
     let (entity_attributes, preferences) = extensions;
     validate_entity_attributes(entity_attributes)?;
-    let lifetime = LifetimeAttributes::new(lifetime)?;
+    let lifetime = lifetime.map(LifetimeAttributes::new).transpose()?;
     let mut attributes = vec![("entityID", entity_id)];
-    attributes.extend(lifetime.attributes());
+    if let Some(lifetime) = &lifetime {
+        attributes.extend(lifetime.attributes());
+    }
     attributes.extend([
         ("xmlns", namespace::METADATA),
         ("xmlns:assertion", namespace::ASSERTION),
         ("xmlns:ds", namespace::DSIG),
     ]);
-    let mut w = MetadataWriter::new();
     w.start("EntityDescriptor", &attributes);
     if !entity_attributes.is_empty() || !preferences.is_empty() {
         w.start("Extensions", &[]);
-        write_entity_attributes(&mut w, entity_attributes)?;
-        preferences.write(&mut w)?;
+        write_entity_attributes(w, entity_attributes)?;
+        preferences.write(w)?;
         w.end("Extensions");
     }
-    write_role(&mut w)?;
-    write_description(&mut w, description.organization, description.contacts);
+    write_role(w)?;
+    write_description(w, description.organization, description.contacts);
     for reference in description.locations {
         reference.validate()?;
         w.text_element_with_attrs(
@@ -234,7 +292,7 @@ fn generate_entity_descriptor(
         );
     }
     w.end("EntityDescriptor");
-    Ok(w.finish())
+    Ok(())
 }
 
 fn write_key_descriptor(
@@ -481,14 +539,25 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
 /// an additional metadata location is not an absolute URI reference.
 pub fn generate_sp_metadata(cfg: &SpMetadataInput) -> Result<String, SamlError> {
+    let mut w = MetadataWriter::new();
+    write_sp_descriptor(&mut w, cfg, cfg.lifetime.or(Some(DEFAULT_LIFETIME)))?;
+    Ok(w.finish())
+}
+
+fn write_sp_descriptor(
+    w: &mut MetadataWriter,
+    cfg: &SpMetadataInput,
+    lifetime: Option<MetadataLifetime>,
+) -> Result<(), SamlError> {
     if cfg.assertion_consumer_services.is_empty() {
         return Err(SamlError::MissingMetadata(
             "AssertionConsumerService".to_string(),
         ));
     }
-    generate_entity_descriptor(
+    write_entity_descriptor(
+        w,
         &cfg.entity_id,
-        cfg.lifetime,
+        lifetime,
         Description {
             organization: cfg.organization.as_ref(),
             contacts: &cfg.contacts,
@@ -584,14 +653,25 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// Returns [`SamlError::Invalid`] if an encryption algorithm or either URI in
 /// an additional metadata location is not an absolute URI reference.
 pub fn generate_idp_metadata(cfg: &IdpMetadataInput) -> Result<String, SamlError> {
+    let mut w = MetadataWriter::new();
+    write_idp_descriptor(&mut w, cfg, cfg.lifetime.or(Some(DEFAULT_LIFETIME)))?;
+    Ok(w.finish())
+}
+
+fn write_idp_descriptor(
+    w: &mut MetadataWriter,
+    cfg: &IdpMetadataInput,
+    lifetime: Option<MetadataLifetime>,
+) -> Result<(), SamlError> {
     if cfg.single_sign_on_services.is_empty() {
         return Err(SamlError::MissingMetadata(
             "SingleSignOnService".to_string(),
         ));
     }
-    generate_entity_descriptor(
+    write_entity_descriptor(
+        w,
         &cfg.entity_id,
-        cfg.lifetime,
+        lifetime,
         Description {
             organization: cfg.organization.as_ref(),
             contacts: &cfg.contacts,
