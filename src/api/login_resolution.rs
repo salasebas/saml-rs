@@ -14,8 +14,9 @@ impl IdentityProvider {
     ///
     /// Supply a local lookup with [`ResolveLoginRequest::resolve_with`].
     /// The IdP uses its clock and the same request age and replay window as
-    /// [`crate::ServiceProviderPeer::receive_login`]. For custom retention,
-    /// use [`Self::receive_sso_with_resolver`].
+    /// [`crate::ServiceProviderPeer::receive_login`]. The cache must implement
+    /// [`ReplayCache::check_and_store_live`] to store authenticated requests.
+    /// For custom retention, use [`Self::receive_sso_with_resolver`].
     pub fn receive_login(&self, max_age: Duration) -> ResolveLoginRequest<'_> {
         ResolveLoginRequest {
             idp: self,

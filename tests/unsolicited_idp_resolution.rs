@@ -304,7 +304,10 @@ fn distinguishes_unknown_idp_from_a_configured_idp_with_the_wrong_key() -> TestR
     ));
     assert!(matches!(
         accept(Some(&trusted)),
-        Err(SamlError::SignatureVerification { .. })
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::XmlSignature,
+            ..
+        })
     ));
     let current = descriptor(&second, SECOND_IDP)?;
     assert_eq!(accept(Some(&current))?.issuer().as_str(), SECOND_IDP);
@@ -316,7 +319,10 @@ fn distinguishes_unknown_idp_from_a_configured_idp_with_the_wrong_key() -> TestR
     assert!(
         matches!(
             invalid_signature,
-            Err(SamlError::SignatureVerification { .. })
+            Err(SamlError::SignatureVerification {
+                reason: saml_rs::SignatureVerificationReason::XmlSignature,
+                ..
+            })
         ),
         "{invalid_signature:?}"
     );
