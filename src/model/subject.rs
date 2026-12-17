@@ -7,7 +7,7 @@ use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::dom;
 use crate::xml::{OutboundNameIdQualifiers, XmlLimits};
 
-const ENCRYPTED_FORMAT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted";
+pub(crate) const ENCRYPTED_FORMAT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted";
 const MAX_OPAQUE_NAME_ID_CHARS: usize = 256;
 
 pub(crate) fn validate_name_id_format(format_uri: Option<&str>) -> Result<(), SamlError> {

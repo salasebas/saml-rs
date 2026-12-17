@@ -26,6 +26,7 @@ pub use descriptors::{
     ArtifactResolutionService, EntityId, IdpDescriptor, IdpMetadataConfig, ManageNameIdService,
     MetadataAggregate, NameIdFormatSelection, SpDescriptor, SpMetadataConfig,
 };
+pub(crate) use metadata_trust::ensure_metadata_trust;
 pub use metadata_trust::MetadataTrustPolicy;
 pub(crate) use policies::AssertionElementEncryption;
 pub use policies::{

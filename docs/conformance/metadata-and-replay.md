@@ -64,7 +64,8 @@ descriptor imports and `MetadataAggregate`.
 | `SingleLogoutService`, `ManageNameIDService`, and `NameIDFormat` in an SSO role | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `IDPSSODescriptor` | Metadata §2.4.2 | Supported | Supported |
 | `ArtifactResolutionService` in an `SPSSODescriptor` | Metadata §2.4.2 | Not supported | Not supported |
-| `AuthnAuthorityDescriptor`, `AttributeAuthorityDescriptor`, and `PDPDescriptor` | Metadata §2.4.5 to §2.4.7 | Not supported | Not supported |
+| `AuthnAuthorityDescriptor` and `PDPDescriptor` | Metadata §2.4.5 and §2.4.6 | Not supported | Not supported |
+| `AttributeAuthorityDescriptor` | Metadata §2.4.7 | Not supported | [Partial](attribute-query.md#partial-support) |
 | `AffiliationDescriptor` | Metadata §2.5 | Not supported | Not supported |
 | A role that extends `RoleDescriptorType` | Metadata §2.4.1 | Not supported | Not supported |
 | `errorURL` on an IdP role | Metadata §2.4.1 | Supported | Supported |

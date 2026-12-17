@@ -169,7 +169,7 @@ fn is_nil(element: &SamlElement) -> Result<bool, SamlError> {
     })
 }
 
-fn received_name_id(name_id: &SamlElement) -> NameId {
+pub(crate) fn received_name_id(name_id: &SamlElement) -> NameId {
     let qualifier = |name| name_id.attr(name).map(str::to_owned);
     NameId::received(
         name_id.text.as_str(),
