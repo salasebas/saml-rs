@@ -36,6 +36,7 @@ fn sp_metadata_round_trips() -> Result<(), Box<dyn std::error::Error>> {
                 binding: Binding::Post,
                 location: "https://sp.example.com/acs".into(),
                 response_location: None,
+                manage_name_id_response_location: None,
                 index: None,
                 is_default: true,
             },
@@ -605,6 +606,34 @@ fn only_browser_logout_services_publish_a_response_location() -> TestResult {
     ));
     assert!(matches!(
         metadata(Binding::Post, Some("/reply")),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn management_response_urls_require_explicit_redirect_configuration() -> TestResult {
+    let generate = |binding, reply: Option<&str>| {
+        let mut endpoint = Endpoint::new(binding, "https://idp.example.com/manage");
+        endpoint.response_location = Some("https://idp.example.com/logout".into());
+        endpoint.manage_name_id_response_location = reply.map(str::to_owned);
+        generate_idp_metadata(&IdpMetadataInput {
+            entity_id: "https://idp.example.com/metadata".into(),
+            single_sign_on_services: vec![Endpoint::new(
+                Binding::Post,
+                "https://idp.example.com/sso",
+            )],
+            manage_name_id_services: vec![endpoint],
+            ..Default::default()
+        })
+    };
+    assert!(!generate(Binding::Redirect, None)?.contains("ResponseLocation"));
+    assert!(matches!(
+        generate(Binding::Soap, Some("https://idp.example.com/reply")),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        generate(Binding::Redirect, Some("/reply")),
         Err(SamlError::Invalid(_))
     ));
     Ok(())

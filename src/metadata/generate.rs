@@ -30,6 +30,9 @@ pub struct Endpoint {
     /// absolute URI reference. Only HTTP-Redirect, HTTP-POST and
     /// HTTP-POST-SimpleSign accept it. Other services ignore this field.
     pub response_location: Option<String>,
+    /// Optional absolute `ResponseLocation` for HTTP-Redirect `ManageNameIDService`.
+    /// Other service types ignore this field.
+    pub manage_name_id_response_location: Option<String>,
     /// ACS index for `AssertionConsumerService`; ignored for other endpoint kinds.
     ///
     /// An ACS without one is written with its position in the list. When
@@ -48,6 +51,7 @@ impl Endpoint {
             binding,
             location: location.into(),
             response_location: None,
+            manage_name_id_response_location: None,
             index: None,
             is_default: false,
         }
@@ -365,49 +369,58 @@ fn write_name_id_formats(w: &mut MetadataWriter, formats: &[String]) -> Result<(
     Ok(())
 }
 
+fn write_endpoint(
+    w: &mut MetadataWriter,
+    name: &str,
+    endpoint: &Endpoint,
+    response: Option<&str>,
+) -> Result<(), SamlError> {
+    let mut attrs = vec![
+        ("Binding", endpoint.binding.urn()),
+        ("Location", endpoint_location(name, &endpoint.location)?),
+    ];
+    if let Some(url) = response {
+        if !is_absolute_uri_reference(url) {
+            return Err(SamlError::Invalid(format!(
+                "{name} ResponseLocation must be an absolute URI reference"
+            )));
+        }
+        attrs.push(("ResponseLocation", url));
+    }
+    w.empty(name, &attrs);
+    Ok(())
+}
+
 fn write_logout_services(w: &mut MetadataWriter, endpoints: &[Endpoint]) -> Result<(), SamlError> {
     for endpoint in endpoints {
-        let mut attrs = vec![
-            ("Binding", endpoint.binding.urn()),
-            (
-                "Location",
-                endpoint_location("SingleLogoutService", &endpoint.location)?,
-            ),
-        ];
-        if let Some(response) = endpoint.response_location.as_deref() {
-            if !matches!(
+        let response = endpoint.response_location.as_deref();
+        if response.is_some()
+            && !matches!(
                 endpoint.binding,
                 Binding::Redirect | Binding::Post | Binding::SimpleSign
-            ) {
-                return Err(SamlError::Invalid(
-                    "SingleLogoutService ResponseLocation requires a browser logout binding".into(),
-                ));
-            }
-            if !is_absolute_uri_reference(response) {
-                return Err(SamlError::Invalid(
-                    "SingleLogoutService ResponseLocation must be an absolute URI reference".into(),
-                ));
-            }
-            attrs.push(("ResponseLocation", response));
+            )
+        {
+            return Err(SamlError::Invalid(
+                "SingleLogoutService ResponseLocation requires a browser logout binding".into(),
+            ));
         }
-        w.empty("SingleLogoutService", &attrs);
+        write_endpoint(w, "SingleLogoutService", endpoint, response)?;
     }
     Ok(())
 }
 
-fn write_endpoints(
+fn write_management_services(
     w: &mut MetadataWriter,
-    name: &str,
     endpoints: &[Endpoint],
 ) -> Result<(), SamlError> {
     for endpoint in endpoints {
-        w.empty(
-            name,
-            &[
-                ("Binding", endpoint.binding.urn()),
-                ("Location", endpoint_location(name, &endpoint.location)?),
-            ],
-        );
+        let response = endpoint.manage_name_id_response_location.as_deref();
+        if response.is_some() && endpoint.binding != Binding::Redirect {
+            return Err(SamlError::Invalid(
+                "ManageNameIDService ResponseLocation requires HTTP-Redirect".into(),
+            ));
+        }
+        write_endpoint(w, "ManageNameIDService", endpoint, response)?;
     }
     Ok(())
 }
@@ -517,7 +530,8 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// missing names or requested attributes, invalid localized strings or invalid text attributes.
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `AssertionConsumerService` endpoint.
-/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
+/// Returns [`SamlError::Invalid`] for a non-Redirect or relative
+/// [`Endpoint::manage_name_id_response_location`], or if a `SingleLogoutService` violates the
 /// URI or binding requirements of [`Endpoint::response_location`].
 /// Returns [`SamlError::Invalid`] for an algorithm URI that is not absolute,
 /// a zero key size, or a minimum above the maximum.
@@ -633,7 +647,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     cfg.role_description.write(w)?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_logout_services(w, &cfg.single_logout_services)?;
-    write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
+    write_management_services(w, &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_assertion_consumer_service(w, &cfg.assertion_consumer_services)?;
     super::attribute_services::write_services(w, &cfg.attribute_consuming_services)?;
@@ -653,7 +667,8 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// Returns [`SamlError::MissingMetadata`] when the config has no
 /// `SingleSignOnService` endpoint.
 /// Returns [`SamlError::Invalid`] for a mapping endpoint without HTTPS or with credentials or a fragment.
-/// Returns [`SamlError::Invalid`] if a `SingleLogoutService` violates the
+/// Returns [`SamlError::Invalid`] for a non-Redirect or relative
+/// [`Endpoint::manage_name_id_response_location`], or if a `SingleLogoutService` violates the
 /// URI or binding requirements of [`Endpoint::response_location`].
 /// Returns [`SamlError::Invalid`] for an algorithm URI that is not absolute,
 /// a zero key size, or a minimum above the maximum.
@@ -752,9 +767,11 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     cfg.role_description.write(w)?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_logout_services(w, &cfg.single_logout_services)?;
-    write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
+    write_management_services(w, &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
-    write_endpoints(w, "SingleSignOnService", &cfg.single_sign_on_services)?;
+    for endpoint in &cfg.single_sign_on_services {
+        write_endpoint(w, "SingleSignOnService", endpoint, None)?;
+    }
     if let Some(location) = &cfg.name_id_mapping_service {
         w.empty(
             "NameIDMappingService",

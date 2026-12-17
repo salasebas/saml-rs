@@ -272,6 +272,8 @@ fn sp_preserves_endpoint_order_and_signing_requirements() -> Result<(), Box<dyn 
     let redirect = "https://sp.example.com/redirect";
     let start = EndpointUrl::try_new("https://sp.example.com/start")?;
     let manage = EndpointUrl::try_new("https://sp.example.com/manage")?;
+    let reply = EndpointUrl::try_new("https://sp.example.com/manage/reply")?;
+    let other = EndpointUrl::try_new("https://sp.example.com/other")?;
     let service = AttributeConsumingService::new(
         7,
         LocalizedValue::new("en", "Library"),
@@ -287,7 +289,8 @@ fn sp_preserves_endpoint_order_and_signing_requirements() -> Result<(), Box<dyn 
         .slo_endpoint(logout.clone())
         .slo_redirect(redirect)
         .request_initiator(start.clone())
-        .manage_name_id_redirect_service(manage.clone())
+        .manage_name_id_redirect_service(other.clone())
+        .manage_name_id_redirect_service_with_response_location(manage.clone(), reply.clone())
         .attribute_consuming_service(service.clone());
     assert!(
         matches!(builder.clone().build(), Err(SamlError::MissingKey(key)) if key == "signing_credential")
@@ -300,7 +303,8 @@ fn sp_preserves_endpoint_order_and_signing_requirements() -> Result<(), Box<dyn 
         .acs_endpoint(AcsEndpoint::post(post)?)
         .slo_endpoints([logout, SloEndpoint::redirect(redirect)?])
         .request_initiator(start)
-        .manage_name_id_redirect_service(manage)
+        .manage_name_id_redirect_service(other)
+        .manage_name_id_redirect_service_with_response_location(manage, reply)
         .attribute_consuming_service(service)
         .credentials(common::signing_credentials())
         .validation(validation)
