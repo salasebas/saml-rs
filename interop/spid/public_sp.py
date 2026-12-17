@@ -1,5 +1,6 @@
 import subprocess
 
+import requests
 from lxml import etree
 
 MD = "{urn:oasis:names:tc:SAML:2.0:metadata}"
@@ -47,6 +48,15 @@ def verify(metadata: bytes, request: bytes, level: str) -> None:
         "true",
     ):
         raise ValueError("Selected ACS does not match the live POST endpoint")
+    response = requests.post(
+        endpoint.get("Location"),
+        data={"SAMLResponse": ""},
+        verify="/tmp/sp.crt",
+        allow_redirects=False,
+        timeout=5,
+    )
+    if (response.status_code, response.text) != (400, "Bad request.\n"):
+        raise ValueError("Selected ACS did not reject a form without RelayState")
     (attributes,) = role.findall(f"{MD}AttributeConsumingService[@index='{service}']")
     if [item.get("Name") for item in attributes.findall(f"{MD}RequestedAttribute")] != [
         "email"

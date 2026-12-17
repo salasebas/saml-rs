@@ -27,8 +27,9 @@ Without that variable, Axum uses the original routes and settings.
 With it, both login routes serve a POST form. The [fixture](../../examples/axum-sp/src/spid.rs)
 selects the default POST ACS at index 0 and the email attribute service at
 index 1. The [local checks](public_sp.py) resolve both indexes and verify
-the original request with xmlsec1 and the SP certificate. The generic
-controls exercise the same POST route at `https://localhost/saml/acs`.
+the original request with xmlsec1 and the SP certificate. Each public run
+posts a form without `RelayState` to the selected ACS and checks for the
+handler's HTTP 400 response. This probe does not score a response case.
 
 | Configuration | Metadata passed | Request passed |
 | --- | ---: | ---: |
@@ -44,7 +45,7 @@ and [L2 and L3](request-l2-l3.txt) row by row. No checks skipped or blocked
 in these two phases. The public runs stop before response generation.
 
 - Baseline metadata rows 28, 35 and 36 now pass. Eight new rows check the
-  attribute service. Three index checks replace five URL and binding checks.
+  attribute service. Three index checks replace six URL and binding checks.
   Three checks replace the missing attribute index failure at request row 36.
 - Metadata rows 29, 37 to 39 and 46 no longer fail. The organization adds
   11 rows. Email, contact type and extensions add eight net rows.
