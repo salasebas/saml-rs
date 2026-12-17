@@ -326,8 +326,8 @@ impl fmt::Display for ResourceLimit {
 /// `#[non_exhaustive]` too, so a pattern on it ends with `..` and a field can
 /// be added later. [`Self::ReplayDetected`], [`Self::ReplayCacheUnavailable`],
 /// and [`Self::ArtifactStoreUnavailable`] stay constructible, because a
-/// [`crate::ReplayCache`] or [`crate::ArtifactStore`] implementation returns
-/// them.
+/// [`crate::ReplayCache`], [`crate::ArtifactStore`], or [`crate::RequestArtifactStore`]
+/// implementation returns them.
 ///
 /// `Display` and `Debug` can include values read from the received message,
 /// such as an issuer, a `Destination` URL, or a message ID. `Debug` can also

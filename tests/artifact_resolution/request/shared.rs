@@ -10,6 +10,7 @@ type BeforeConsume = fn(&mut IssuedRequestArtifact) -> Result<(), SamlError>;
 #[derive(Clone, Default)]
 struct Store {
     elapsed: Duration,
+    fail_write: bool,
     rows: Arc<Mutex<Rows>>,
     race: Option<Arc<Barrier>>,
     before_consume: Option<BeforeConsume>,
@@ -38,6 +39,11 @@ impl RequestArtifactStore for Store {
         artifact: &Artifact,
         entry: IssuedRequestArtifact,
     ) -> Result<(), SamlError> {
+        if self.fail_write {
+            return Err(SamlError::artifact_store_unavailable(std::io::Error::from(
+                std::io::ErrorKind::StorageFull,
+            )));
+        }
         let key = (issuer.as_str().to_owned(), artifact.clone());
         let mut rows = self.lock()?;
         let now = self.now()?;
@@ -104,6 +110,42 @@ fn replica_config() -> Result<(SpConfig, EndpointUrl, SpDescriptor), SamlError> 
 }
 
 #[test]
+fn request_store_auto_traits_and_method_references_remain_compatible() {
+    use std::panic::{RefUnwindSafe, UnwindSafe};
+
+    fn assert_auto_traits<T: Send + Sync + Unpin + UnwindSafe + RefUnwindSafe>() {}
+    assert_auto_traits::<IssuedRequestArtifacts>();
+    assert_auto_traits::<IssuedRequestArtifact>();
+    let _start = ServiceProvider::start_sso_artifact;
+    let _answer = ServiceProvider::answer_artifact_resolve;
+}
+
+#[test]
+fn a_failed_write_stops_browser_delivery_and_preserves_the_cause() -> Result<(), Box<dyn Error>> {
+    let (config, _, _) = replica_config()?;
+    let (_, descriptor) = make_idp(IDP_ENTITY_ID)?;
+    let store = Store {
+        fail_write: true,
+        ..Store::default()
+    };
+    let result = ServiceProvider::new(config).start_sso_artifact(
+        &descriptor,
+        StartSso::artifact(ArtifactDelivery::post_form(7)),
+        &mut store.handle(),
+    );
+    let Err(SamlError::ArtifactStoreUnavailable { source }) = result else {
+        return Err("expected an artifact store failure".into());
+    };
+    assert_eq!(
+        source
+            .downcast_ref::<std::io::Error>()
+            .map(std::io::Error::kind),
+        Some(std::io::ErrorKind::StorageFull)
+    );
+    Ok(())
+}
+
+#[test]
 fn replicas_release_the_request_once_after_concurrent_lookups() -> Result<(), Box<dyn Error>> {
     let (config, endpoint, peer) = replica_config()?;
     let first = ServiceProvider::new(config.clone());
@@ -112,14 +154,11 @@ fn replicas_release_the_request_once_after_concurrent_lookups() -> Result<(), Bo
     let (idp, descriptor) = make_idp(IDP_ENTITY_ID)?;
     let (other, wrong) = make_idp(OTHER_ENTITY_ID)?;
     let mut store = Store::default();
-    let issue = |issued: &mut IssuedRequestArtifacts| {
-        first.start_sso_artifact(
-            &descriptor,
-            StartSso::artifact(ArtifactDelivery::post_form(7)),
-            issued,
-        )
-    };
-    let started = issue(&mut store.handle())?;
+    let started = first.start_sso_artifact(
+        &descriptor,
+        StartSso::artifact(ArtifactDelivery::post_form(7)),
+        &mut store.handle(),
+    )?;
     let delivered = DeliveredArtifact::from_form(started.outbound.post_form()?.fields())?;
     let issuer = EntityId::try_new(SP_ENTITY_ID)?;
     let artifact = delivered.artifact();
