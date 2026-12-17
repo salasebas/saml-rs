@@ -41,6 +41,7 @@ pub(super) struct LoginResponseXml<'a> {
     pub(super) bearer_address: Option<&'a str>,
     pub(super) authn_statement: AuthnStatementXml<'a>,
     pub(super) typed_attributes: &'a [Attribute],
+    pub(super) allow_null_attribute_values: bool,
     pub(super) allow_uppercase_scopes: bool,
 }
 
@@ -127,6 +128,7 @@ pub(super) fn render_default_login_response(
         &mut writer,
         assertion_prefix,
         input.typed_attributes,
+        input.allow_null_attribute_values,
         input.allow_uppercase_scopes,
     )?;
     writer.end(&assertion_name);
@@ -222,6 +224,7 @@ fn write_attribute_statement(
     writer: &mut XmlWriter,
     prefix: &str,
     attributes: &[Attribute],
+    allow_null_attribute_values: bool,
     allow_uppercase_scopes: bool,
 ) -> Result<(), SamlError> {
     if attributes.is_empty() {
@@ -236,19 +239,19 @@ fn write_attribute_statement(
     } else {
         ("xmlns:xs", "xs:string")
     };
-    let (instance_declaration, type_attribute) = if prefix == "xsi" {
-        ("xmlns:xsi1", "xsi1:type")
+    let (instance_declaration, type_attribute, nil_attribute) = if prefix == "xsi" {
+        ("xmlns:xsi1", "xsi1:type", "xsi1:nil")
     } else {
-        ("xmlns:xsi", "xsi:type")
+        ("xmlns:xsi", "xsi:type", "xsi:nil")
     };
-    let string_value_attrs = [
-        (schema_declaration, XMLNS_XS),
-        (instance_declaration, XMLNS_XSI),
-        (type_attribute, string_type),
-    ];
+    let schema = (schema_declaration, XMLNS_XS);
+    let instance = (instance_declaration, XMLNS_XSI);
+    let datatype = (type_attribute, string_type);
+    let string_value_attrs = [schema, instance, datatype];
+    let nil = (nil_attribute, "true");
     writer.start(&statement_name, &[]);
     for attribute in attributes {
-        attribute.check_writable()?;
+        attribute.check_writable(allow_null_attribute_values)?;
         let name_format = attribute.name_format().map(AttributeNameFormat::as_uri);
         let mut attrs = vec![("Name", attribute.name())];
         if let Some(name_format) = name_format {
@@ -282,9 +285,16 @@ fn write_attribute_statement(
                     );
                     writer.end(&value_name);
                 }
-                AttributeValue::Null | AttributeValue::Structured(_) => {
+                AttributeValue::Null => {
+                    if untyped {
+                        writer.empty(&value_name, &[instance, nil]);
+                    } else {
+                        writer.empty(&value_name, &[schema, instance, datatype, nil]);
+                    }
+                }
+                AttributeValue::Structured(_) => {
                     return Err(SamlError::Invalid(format!(
-                        "attribute `{}` has a value that is not text or a NameID, and only those values are written",
+                        "attribute `{}` has a value that is not text or a NameID and cannot be written",
                         attribute.name()
                     )));
                 }

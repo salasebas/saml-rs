@@ -49,6 +49,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) status: Option<&'a Status>,
     pub(crate) status_message: Option<&'a str>,
     pub(crate) typed_attributes: &'a [Attribute],
+    pub(crate) allow_null_attribute_values: bool,
     pub(crate) authn_context: Option<&'a AuthnContextReference>,
     pub(crate) authn_instant: Option<SystemTime>,
     pub(crate) session_not_on_or_after: Option<SystemTime>,
@@ -92,6 +93,7 @@ struct LoginResponseRendering<'a> {
     status: Option<&'a Status>,
     status_message: Option<&'a str>,
     typed_attributes: &'a [Attribute],
+    allow_null_attribute_values: bool,
     authn_context: Option<&'a AuthnContextReference>,
     authn_instant: Option<SystemTime>,
     session_not_on_or_after: Option<SystemTime>,
@@ -246,6 +248,7 @@ impl Engine {
                 authn_context: &authn_context,
             },
             typed_attributes: rendering.typed_attributes,
+            allow_null_attribute_values: rendering.allow_null_attribute_values,
             allow_uppercase_scopes: self.allow_uppercase_scopes,
         };
         let xml = render_default_login_response(&response)?;
@@ -349,6 +352,7 @@ impl Engine {
                 status: overrides.status,
                 status_message: overrides.status_message,
                 typed_attributes: overrides.typed_attributes,
+                allow_null_attribute_values: overrides.allow_null_attribute_values,
                 authn_context: overrides.authn_context,
                 authn_instant: overrides.authn_instant,
                 session_not_on_or_after: overrides.session_not_on_or_after,

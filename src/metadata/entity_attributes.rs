@@ -327,7 +327,7 @@ pub(super) fn write_entity_attributes(
 }
 
 pub(super) fn validate_attribute(attribute: &Attribute) -> Result<(), SamlError> {
-    attribute.check_writable()?;
+    attribute.check_writable(false)?;
     let text = attribute
         .text_values()?
         .into_iter()

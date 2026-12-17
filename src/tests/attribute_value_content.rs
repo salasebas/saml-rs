@@ -5,7 +5,7 @@
 
 use std::time::SystemTime;
 
-use super::identifier_formats::{accept_peer_attribute_statement, alice, respond};
+use super::identifier_formats::{accept_peer_attribute_statement, alice, exchange, respond};
 use crate::xml::dom::{parse_standalone_element, XmlLimits};
 use saml_rs::metadata::{generate_sp_metadata, Endpoint, SpMetadataInput};
 use saml_rs::{
@@ -308,6 +308,76 @@ fn scope_check_reports_a_value_that_is_not_text() -> Result<(), Box<dyn std::err
         .collect();
     let read = values(&session, affiliation)?;
     assert_eq!(reported, [(&read[1], None), (&AttributeValue::Null, None)]);
+    Ok(())
+}
+
+#[test]
+fn signed_assertion_preserves_null_empty_and_absent_values(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let attributes = Attributes::new([
+        Attribute::new(
+            "role",
+            [
+                AttributeValue::new("staff"),
+                AttributeValue::Null,
+                AttributeValue::new(""),
+            ],
+        )
+        .with_name_format(AttributeNameFormat::Basic),
+        Attribute::new("flag", []),
+        Attribute::new(
+            "alias",
+            [
+                AttributeValue::Null,
+                AttributeValue::NameId(pseudonym("alice")),
+            ],
+        ),
+    ]);
+    let issued = exchange(
+        SsoAssertion::new(alice(), SystemTime::now())
+            .allow_null_attribute_values()
+            .attributes(attributes.clone()),
+        RespondSso::post(),
+    )?;
+    assert_eq!(issued.session.attributes(), &attributes);
+    let doc = roxmltree::Document::parse(&issued.xml)?;
+    let types: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.has_tag_name("AttributeValue"))
+        .map(|node| node.attribute((XSI, "type")))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            Some("xs:string"),
+            Some("xs:string"),
+            Some("xs:string"),
+            None,
+            None
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn allowing_nulls_still_refuses_structured_values_and_null_subject_identifiers(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_values(&["<saml:AttributeValue><role/></saml:AttributeValue>"])?;
+    for attribute in [
+        Attribute::new("role", values(&session, "role")?),
+        Attribute::new(SUBJECT_ID, [AttributeValue::Null])
+            .with_name_format(AttributeNameFormat::Uri),
+    ] {
+        let issued = respond(
+            SsoAssertion::new(alice(), SystemTime::now())
+                .attributes(Attributes::new([attribute.clone()]))
+                .allow_null_attribute_values(),
+            RespondSso::post(),
+        );
+        assert!(
+            matches!(issued, Err(SamlError::Invalid(message)) if message.contains(attribute.name()))
+        );
+    }
     Ok(())
 }
 

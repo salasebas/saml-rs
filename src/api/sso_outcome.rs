@@ -20,6 +20,7 @@ use super::SamlError;
 pub struct SsoAssertion {
     name_id: NameId,
     attributes: Attributes,
+    allow_null_attribute_values: bool,
     authn_context: Option<AuthnContextReference>,
     authn_instant: SystemTime,
     session_not_on_or_after: Option<SystemTime>,
@@ -44,11 +45,22 @@ impl SsoAssertion {
         Self {
             name_id,
             attributes: Attributes::default(),
+            allow_null_attribute_values: false,
             authn_context: None,
             authn_instant,
             session_not_on_or_after: None,
             bearer_address: None,
         }
+    }
+
+    /// Allow [`crate::AttributeValue::Null`] in this assertion.
+    ///
+    /// By default, a null value prevents issuance. This option writes it as an
+    /// empty `AttributeValue` with `xsi:nil="true"`. Use it only with peers that
+    /// distinguish null from empty text. Subject identifiers still require text.
+    pub fn allow_null_attribute_values(mut self) -> Self {
+        self.allow_null_attribute_values = true;
+        self
     }
 
     /// Replace the attributes of the assertion's `AttributeStatement`.
@@ -65,10 +77,10 @@ impl SsoAssertion {
     /// non-whitespace character, when a `NameFormat` is not an absolute URI
     /// reference, when an [`crate::AttributeNameFormat::Basic`] name is not an
     /// XML name, or when an [`crate::AttributeNameFormat::Uri`] name is not an
-    /// absolute URI reference. A value may be empty, and a value with only
-    /// whitespace, an [`crate::AttributeValue::Null`] value, or an
-    /// [`crate::AttributeValue::Structured`] value is rejected. It is also rejected when
-    /// a `subject-id` or `pairwise-id`
+    /// absolute URI reference. Empty text is allowed. Whitespace-only text
+    /// and [`crate::AttributeValue::Structured`] values are rejected. A null
+    /// value requires [`Self::allow_null_attribute_values`].
+    /// The response is also rejected when a `subject-id` or `pairwise-id`
     /// attribute lacks the `uri` `NameFormat`, appears twice, does not have
     /// exactly one `uniqueID@scope` value, mixes upper and lower case letters in
     /// its unique ID, or has a [`crate::NameId`] value. The scope must be
@@ -164,6 +176,7 @@ pub(super) struct OutcomeParts<'a> {
     pub(super) name_id_qualifiers: OutboundNameIdQualifiers<'a>,
     pub(super) status: Option<&'a Status>,
     pub(super) typed_attributes: &'a [Attribute],
+    pub(super) allow_null_attribute_values: bool,
     pub(super) authn_context: Option<&'a AuthnContextReference>,
     pub(super) authn_instant: Option<SystemTime>,
     pub(super) session_not_on_or_after: Option<SystemTime>,
@@ -179,6 +192,7 @@ impl SsoOutcome {
                 name_id_qualifiers: OutboundNameIdQualifiers::from(&assertion.name_id),
                 status: None,
                 typed_attributes: assertion.attributes.as_slice(),
+                allow_null_attribute_values: assertion.allow_null_attribute_values,
                 authn_context: assertion.authn_context.as_ref(),
                 authn_instant: Some(assertion.authn_instant),
                 session_not_on_or_after: assertion.session_not_on_or_after,
@@ -193,6 +207,7 @@ impl SsoOutcome {
                 name_id_qualifiers: OutboundNameIdQualifiers::default(),
                 status: Some(status),
                 typed_attributes: &[],
+                allow_null_attribute_values: false,
                 authn_context: None,
                 authn_instant: None,
                 session_not_on_or_after: None,

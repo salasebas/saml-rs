@@ -65,7 +65,7 @@ content with its XML.
 | --- | --- | --- | --- |
 | A value of another simple datatype, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported | [Partial](#received-simple-datatypes) |
 | Structured content defined in an extension schema | Core §2.7.3.1.1 | Not supported | Supported |
-| A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Not supported | Supported |
+| A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Supported | Supported |
 
 ### Name identifiers
 
@@ -136,13 +136,14 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | --- | --- | --- | --- |
 | Reject a written `NameFormat` that is not an absolute URI reference | Mandatory | Core §1.3.2 | Always |
 | Reject a `basic` attribute name that is not an `xs:Name` | Mandatory | Core §8.2.3 | Always |
-| Declare `xsi:type="xs:string"` on each value of a `basic` attribute whose values are all text. An attribute with a `NameId` value is outside the Basic attribute profile, whose values take XML Schema simple types | Mandatory | Profiles §8.1.4, E49, E51 | Always |
+| Declare `xsi:type="xs:string"` on each value of a `basic` attribute with only text or null values. An attribute with a `NameId` value is outside the Basic attribute profile, whose values take XML Schema simple types | Mandatory | Profiles §8.1.4, E49, E51 | Always |
 | Reject a `uri` attribute name that is not an absolute URI reference, checked as written, without whitespace collapse | Mandatory | Core §1.3.2, §8.2.2, `AttributeType` | Always |
 | Reject a written `Name`, `FriendlyName`, or nonempty value with no non-whitespace character | Mandatory | Core §1.3.1, §2.7.3.1.1, `AttributeType` | Always |
 | Omit `AttributeStatement` when the assertion has no attributes | Mandatory | Core §2.7.3, `AttributeStatementType` | Always |
 | Omit `AttributeValue` for an attribute without values | Mandatory | Core §2.7.3.1 | Always |
 | Write each value as its own `AttributeValue` | Recommended | Core §2.7.3.1 | Always |
-| Write an empty value as an empty `AttributeValue` | Mandatory | Core §2.7.3.1.1 | Always |
+| Write empty text as an empty `AttributeValue` without `xsi:nil` | Mandatory | Core §2.7.3.1.1 | Always |
+| Write a null value as an empty `AttributeValue` with `xsi:nil="true"` | Mandatory | Core §2.7.3.1.1 | `SsoAssertion::allow_null_attribute_values` |
 | When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer uses `xs:string` when it declares a type | Mandatory | Core §2.7.3.1, E49 | Always |
 | Write a `FriendlyName`, XML-escaped, only when the caller sets one | Optional | Core §2.7.3.1 | `Attribute::with_friendly_name` |
 | Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
@@ -311,7 +312,8 @@ Code: `src/model/attributes.rs`, `src/idp/login_response.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Reject an attribute with a value that is not `AttributeValue::Text` or `AttributeValue::NameId`, such as a null or structured value taken from an accepted `SsoSession` | The writer has only the `xs:string` text form and the `NameID` element, so such a value fails the response instead of reaching the service provider as an empty string. | Core §2.7.3.1.1 | Always |
+| Reject a null value by default | Forwarding attributes from a session can lose the distinction between null and empty text at the peer. For example, [crewjam 0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/samlsp/session_jwt.go#L142-L153) maps both to empty text in JWT sessions. | Core §2.7.3.1.1 | Unless `SsoAssertion::allow_null_attribute_values` |
+| Reject `AttributeValue::Structured` | The writer cannot reproduce arbitrary element content. Rejecting the response prevents sending it as empty text. | Core §2.7.3.1.1 | Always |
 
 <a id="service-provider-attribute-value-policies"></a>
 
