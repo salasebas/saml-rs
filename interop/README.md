@@ -34,6 +34,9 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 
 ## When to run a peer
 
+Run the [SPID public SP baseline](spid/README.md) with `interop/spid/check`.
+It compares the Axum example with the official metadata and login checks.
+
 For a one-time check of a requested NameID and bearer confirmation, see
 [ruby-saml over Redirect](ruby-saml/subject.md).
 
