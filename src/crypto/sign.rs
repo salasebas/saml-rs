@@ -184,7 +184,7 @@ pub(crate) fn sign_saml_xml(
     embed_signature(
         xml,
         sign_message,
-        key,
+        signing_context(key),
         Some(cert),
         (sig_alg, None),
         transforms,
@@ -201,7 +201,7 @@ pub(crate) fn sign_metadata(
     embed_signature(
         xml,
         true,
-        &key,
+        signing_context(&key),
         Some(publisher.certificate().as_str()),
         (crate::constants::signature_algorithm::RSA_SHA256, None),
         &[],
@@ -212,7 +212,7 @@ pub(crate) fn sign_metadata(
 fn embed_signature(
     xml: &str,
     sign_message: bool,
-    key: &Key,
+    ctx: DsigContext,
     cert: Option<&str>,
     methods: (&str, Option<&str>),
     transforms: &[String],
@@ -276,10 +276,85 @@ fn embed_signature(
 
     let templated = insert_signature(xml, signature_slot(xml, target)?, &signature)?;
 
+    sign(&ctx, &templated).map_err(crypto_err)
+}
+
+fn signing_context(key: &Key) -> DsigContext {
     let mut manager = KeysManager::new();
     manager.add_key(key.clone());
-    let ctx = DsigContext::new(manager).with_insecure(true);
-    sign(&ctx, &templated).map_err(crypto_err)
+    DsigContext::new(manager).with_insecure(true)
+}
+
+type SignCallback =
+    dyn Fn(&[u8]) -> kryptering::Result<Vec<u8>> + Send + Sync + std::panic::RefUnwindSafe;
+
+#[derive(Clone)]
+pub(crate) struct ExternalSigner {
+    pub(crate) certificate: crate::CertificatePem,
+    callback: std::sync::Arc<SignCallback>,
+}
+
+#[derive(thiserror::Error)]
+#[error("external signing failed")]
+struct SigningFailure(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+impl std::fmt::Debug for SigningFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl ExternalSigner {
+    pub(crate) fn new<E: std::error::Error + Send + Sync + 'static>(
+        certificate: crate::CertificatePem,
+        sign: impl Fn(&[u8]) -> Result<Vec<u8>, E> + Send + Sync + std::panic::RefUnwindSafe + 'static,
+    ) -> Self {
+        Self {
+            certificate,
+            callback: std::sync::Arc::new(move |data| {
+                sign(data).map_err(|error| {
+                    kryptering::Error::Io(std::io::Error::other(SigningFailure(Box::new(error))))
+                })
+            }),
+        }
+    }
+}
+
+impl std::fmt::Debug for ExternalSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ExternalSigner(<redacted>)")
+    }
+}
+
+impl PartialEq for ExternalSigner {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.callback, &other.callback)
+            && self.certificate == other.certificate
+    }
+}
+
+impl Eq for ExternalSigner {}
+
+impl kryptering::Signer for ExternalSigner {
+    fn algorithm(&self) -> kryptering::SignatureAlgorithm {
+        kryptering::SignatureAlgorithm::RsaPkcs1v15(kryptering::HashAlgorithm::Sha256)
+    }
+
+    fn sign(&self, data: &[u8]) -> kryptering::Result<Vec<u8>> {
+        let signature = (self.callback)(data)?;
+        let invalid = || {
+            kryptering::Error::Crypto(
+                "external signature does not verify with the signing certificate".into(),
+            )
+        };
+        let key = load_certificate(self.certificate.as_str()).map_err(|_| invalid())?;
+        if !verify_with_key(data, &signature, &key, signature_algorithm::RSA_SHA256)
+            .map_err(|_| invalid())?
+        {
+            return Err(invalid());
+        }
+        Ok(signature)
+    }
 }
 
 pub(crate) enum SigningCredential<'a> {
@@ -288,6 +363,7 @@ pub(crate) enum SigningCredential<'a> {
         certificate: Option<&'a str>,
         digest: Option<&'a str>,
     },
+    External(&'a ExternalSigner, Option<&'a str>),
     HmacSecret(Key),
 }
 
@@ -300,6 +376,13 @@ impl<'a> SigningCredential<'a> {
                 .ok_or_else(|| SamlError::MissingKey("hmac_secret".into()))?;
             return Ok(Self::HmacSecret(load_hmac_secret(secret)?));
         }
+        let digest = setting
+            .reference_digest
+            .as_ref()
+            .map(crate::DigestAlgorithm::as_uri);
+        if let Some(signer) = &setting.external_signer {
+            return Ok(Self::External(signer, digest));
+        }
         let pem = setting
             .private_key
             .as_deref()
@@ -307,10 +390,7 @@ impl<'a> SigningCredential<'a> {
         Ok(Self::PrivateKey {
             key: read_private_key(pem, setting.private_key_pass.as_deref())?,
             certificate: setting.signing_cert.as_deref(),
-            digest: setting
-                .reference_digest
-                .as_ref()
-                .map(crate::DigestAlgorithm::as_uri),
+            digest,
         })
     }
 
@@ -323,6 +403,7 @@ impl<'a> SigningCredential<'a> {
                 certificate: Some(_),
                 ..
             }
+            | Self::External(..)
             | Self::HmacSecret(_) => Ok(()),
         }
     }
@@ -333,6 +414,16 @@ impl<'a> SigningCredential<'a> {
         sig_alg: &str,
     ) -> Result<String, SamlError> {
         let key = match self {
+            Self::External(signer, _) => {
+                if sig_alg != signature_algorithm::RSA_SHA256 {
+                    return Err(SamlError::Invalid(
+                        "external signing requires RSA-SHA256".into(),
+                    ));
+                }
+                return kryptering::Signer::sign(*signer, octet_string.as_bytes())
+                    .map(|bytes| encode_base64(&bytes))
+                    .map_err(crypto_err);
+            }
             Self::PrivateKey { key, .. } | Self::HmacSecret(key) => key,
         };
         sign_octet_string(octet_string, key, sig_alg)
@@ -357,17 +448,26 @@ impl<'a> SigningCredential<'a> {
                 embed_signature(
                     xml,
                     sign_message,
-                    key,
+                    signing_context(key),
                     Some(certificate),
                     (sig_alg, *digest),
                     transforms,
                     prefix,
                 )
             }
+            Self::External(signer, digest) => embed_signature(
+                xml,
+                sign_message,
+                DsigContext::new(KeysManager::new()).with_hsm_signer(Box::new((*signer).clone())),
+                Some(signer.certificate.as_str()),
+                (sig_alg, *digest),
+                transforms,
+                prefix,
+            ),
             Self::HmacSecret(key) => embed_signature(
                 xml,
                 sign_message,
-                key,
+                signing_context(key),
                 None,
                 (sig_alg, None),
                 transforms,
@@ -416,7 +516,7 @@ pub(crate) fn verify_message_signature_under_profile(
 ) -> Result<bool, SamlError> {
     let key = load_certificate(cert)?;
     check_verification_key(profile, &key)?;
-    verify_detached_with_key(octet_string, signature, &key, sig_alg)
+    verify_with_key(octet_string.as_bytes(), signature, &key, sig_alg)
 }
 
 pub(crate) fn verify_hmac_message_signature(
@@ -425,11 +525,16 @@ pub(crate) fn verify_hmac_message_signature(
     secret: &HmacSecret,
     sig_alg: &str,
 ) -> Result<bool, SamlError> {
-    verify_detached_with_key(octet_string, signature, &load_hmac_secret(secret)?, sig_alg)
+    verify_with_key(
+        octet_string.as_bytes(),
+        signature,
+        &load_hmac_secret(secret)?,
+        sig_alg,
+    )
 }
 
-fn verify_detached_with_key(
-    octet_string: &str,
+fn verify_with_key(
+    data: &[u8],
     signature: &[u8],
     key: &Key,
     sig_alg: &str,
@@ -440,7 +545,7 @@ fn verify_detached_with_key(
         return Ok(false);
     };
     Ok(matches!(
-        algorithm.verify(&verifying, octet_string.as_bytes(), signature),
+        algorithm.verify(&verifying, data, signature),
         Ok(true)
     ))
 }

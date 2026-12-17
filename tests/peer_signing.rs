@@ -1,6 +1,8 @@
 #![cfg(crypto)]
 
 mod common;
+#[path = "common/external_signer.rs"]
+mod external_signer;
 
 use base64::Engine;
 use saml_rs::{
@@ -33,13 +35,17 @@ fn peer(entity: &str, role: &str) -> Result<IdpDescriptor, SamlError> {
 }
 
 fn config() -> Result<SpConfig, SamlError> {
+    config_with_credentials(common::signing_credentials())
+}
+
+fn config_with_credentials(credentials: saml_rs::Credentials) -> Result<SpConfig, SamlError> {
     let mut validation = SpValidationPolicy::default();
     validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
     SpConfig::builder(
         EntityId::try_new("https://sp.example.org")?,
         AcsEndpoint::post("https://sp.example.org/acs")?,
     )
-    .credentials(common::signing_credentials())
+    .credentials(credentials)
     .validation(validation)
     .build()
 }
@@ -57,26 +63,35 @@ fn signs_with_role_method_and_independent_entity_digest() -> TestResult {
         <a:SigningMethod Algorithm="{RSA256}"/>"#
         ),
     )?;
-    let sp = ServiceProvider::new(config()?.with_peer_signing(
-        &idp,
-        0,
-        &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512],
-        &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384],
-    )?);
-    let request = sp.start_sso(&idp, StartSso::post())?;
-    let encoded = request
-        .outbound
-        .post_form()?
-        .value("SAMLRequest")
-        .ok_or("missing request")?;
-    let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
-    let doc = roxmltree::Document::parse(&xml)?;
-    for (name, expected) in [("SignatureMethod", RSA512), ("DigestMethod", SHA384)] {
-        let method = doc
-            .descendants()
-            .find(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", name)))
-            .ok_or("missing method")?;
-        assert_eq!(method.attribute("Algorithm"), Some(expected));
+    let external = saml_rs::Credentials::default().with_rsa_sha256_signer(
+        saml_rs::CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
+        external_signer::sign,
+    );
+    for (config, signature) in [
+        (config()?, RSA512),
+        (config_with_credentials(external)?, RSA256),
+    ] {
+        let sp = ServiceProvider::new(config.with_peer_signing(
+            &idp,
+            0,
+            &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512],
+            &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384],
+        )?);
+        let request = sp.start_sso(&idp, StartSso::post())?;
+        let encoded = request
+            .outbound
+            .post_form()?
+            .value("SAMLRequest")
+            .ok_or("missing request")?;
+        let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
+        let doc = roxmltree::Document::parse(&xml)?;
+        for (name, expected) in [("SignatureMethod", signature), ("DigestMethod", SHA384)] {
+            let method = doc
+                .descendants()
+                .find(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", name)))
+                .ok_or("missing method")?;
+            assert_eq!(method.attribute("Algorithm"), Some(expected));
+        }
     }
     Ok(())
 }

@@ -98,7 +98,11 @@ fn common_setting(
         private_key_pass: signing
             .and_then(X509Credential::passphrase)
             .map(|passphrase| passphrase.as_str().to_string()),
-        signing_cert: signing.map(|credential| credential.certificate().as_str().to_string()),
+        signing_cert: credentials
+            .signing_certificate()
+            .map(|cert| cert.as_str().to_string()),
+        #[cfg(crypto)]
+        external_signer: credentials.external_signer().cloned(),
         hmac_secret: credentials.hmac_secret().cloned(),
         encrypt_cert: decryption.map(|credential| credential.certificate().as_str().to_string()),
         enc_private_key: decryption.map(|credential| credential.key().as_str().to_string()),

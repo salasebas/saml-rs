@@ -38,6 +38,8 @@ pub(crate) struct EntitySetting {
     pub name_id_format: Vec<String>,
     pub private_key: Option<String>,
     pub private_key_pass: Option<String>,
+    #[cfg(crypto)]
+    pub external_signer: Option<crate::crypto::sign::ExternalSigner>,
     pub signing_cert: Option<String>,
     pub hmac_secret: Option<HmacSecret>,
     pub encrypt_cert: Option<String>,
@@ -163,6 +165,8 @@ impl Default for EntitySetting {
             name_id_format: Vec::new(),
             private_key: None,
             private_key_pass: None,
+            #[cfg(crypto)]
+            external_signer: None,
             signing_cert: None,
             hmac_secret: None,
             encrypt_cert: None,

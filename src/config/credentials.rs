@@ -139,14 +139,63 @@ impl fmt::Debug for HmacSecret {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Credentials {
-    signing: Option<X509Credential>,
+    signing: Option<MessageSigningKey>,
     additional_signing_certificates: Vec<CertificatePem>,
     hmac_secret: Option<HmacSecret>,
     decryption: Vec<X509Credential>,
     published_decryption_indices: Vec<usize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MessageSigningKey {
+    Pem(X509Credential),
+    #[cfg(crypto)]
+    External(crate::crypto::sign::ExternalSigner),
+}
+
 impl Credentials {
+    /// Replace the message signing key with an external RSA-SHA256 signer.
+    ///
+    /// Sign the supplied bytes with RSASSA-PKCS1-v1_5 and SHA-256. Return raw
+    /// signature bytes or an error. The callback runs synchronously and can
+    /// run concurrently across provider clones. Clones share the callback.
+    /// Credentials compare callbacks by identity.
+    ///
+    /// The builder checks the algorithm and RSA certificate (at least 2048
+    /// bits). Metadata publishes that certificate before the first signature.
+    /// Each signature must verify with it or sending fails without fallback.
+    /// Callback errors remain in the source chain of [`SamlError::Crypto`].
+    /// Do not include secrets in those errors.
+    /// The caller is responsible for the external provider's compliance.
+    /// Metadata signing and decryption still require separate PEM credentials.
+    #[cfg(crypto)]
+    pub fn with_rsa_sha256_signer<E: std::error::Error + Send + Sync + 'static>(
+        mut self,
+        certificate: CertificatePem,
+        sign: impl Fn(&[u8]) -> Result<Vec<u8>, E> + Send + Sync + std::panic::RefUnwindSafe + 'static,
+    ) -> Self {
+        self.signing = Some(MessageSigningKey::External(
+            crate::crypto::sign::ExternalSigner::new(certificate, sign),
+        ));
+        self
+    }
+
+    #[cfg(crypto)]
+    pub(crate) fn external_signer(&self) -> Option<&crate::crypto::sign::ExternalSigner> {
+        match &self.signing {
+            Some(MessageSigningKey::External(signer)) => Some(signer),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn signing_certificate(&self) -> Option<&CertificatePem> {
+        match self.signing.as_ref()? {
+            MessageSigningKey::Pem(key) => Some(key.certificate()),
+            #[cfg(crypto)]
+            MessageSigningKey::External(signer) => Some(&signer.certificate),
+        }
+    }
+
     /// Configure a signing certificate and its unencrypted private key.
     ///
     /// For an encrypted key, pass a credential with a
@@ -158,7 +207,7 @@ impl Credentials {
     /// Replace the signing key and the signing certificate published for it
     /// in metadata and in signatures.
     pub fn with_signing_credential(mut self, credential: X509Credential) -> Self {
-        self.signing = Some(credential);
+        self.signing = Some(MessageSigningKey::Pem(credential));
         self
     }
 
@@ -226,9 +275,13 @@ impl Credentials {
             .fold(self, Self::with_decryption_credential)
     }
 
-    /// The signing key, its certificate, and its passphrase.
+    /// The PEM signing credential. Returns `None` for an external signer.
     pub fn signing_credential(&self) -> Option<&X509Credential> {
-        self.signing.as_ref()
+        match self.signing.as_ref()? {
+            MessageSigningKey::Pem(key) => Some(key),
+            #[cfg(crypto)]
+            MessageSigningKey::External(_) => None,
+        }
     }
 
     /// The additional signing certificates, in publication order.
