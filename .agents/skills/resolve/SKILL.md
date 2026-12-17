@@ -79,9 +79,18 @@ Fix the root cause across the flows that share the rule. For a behaviour
 change, show that a focused test fails before the change and
 passes afterwards.
 
+When changing an existing public API, compile a small caller against the
+base and the change. Use the same source and features for both. If the
+caller still compiles, check any behaviour the change could affect.
+
+When changing a flow that consumes state or calls another service, trace
+what happens on rejection. Test that a failed prerequisite known locally
+prevents any effect the protocol or application contract forbids.
+
 When requesting a review of the diff, send the final decision and its
 evidence. Ask the reviewer to verify the sources and check the implementation
-against that decision.
+against that decision. Run the reviewer's relevant reproductions and
+report any you could not verify.
 
 Check the final diff against the request. Run the relevant checks from
 [Contributing](../../../CONTRIBUTING.md) and rerun affected checks after fixes.
