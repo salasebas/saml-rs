@@ -15,15 +15,15 @@ the row cites no runtime test. No test here proves deployment policy.
 
 | Disposition | Count | Meaning |
 | --- | ---: | --- |
-| Applied | 40 | The crate implements the rule for the stated scope. The row links a test. |
-| Limited | 8 | The crate handles part of the scope. The row identifies the boundary to assess. |
+| Applied | 41 | The crate implements the rule for the stated scope. The row links a test. |
+| Limited | 7 | The crate handles part of the scope. The row identifies the boundary to assess. |
 | Caller | 4 | The application owns the decision or action. Tests cover only the crate's part. |
 | Excluded | 13 | The correction concerns a feature the crate lacks or a profile OASIS deprecated. |
 | Matrix | 3 | The correction identifies which features are required, optional or inapplicable for each role. |
 | Text | 17 | The correction clarifies a name, reference, example or description without adding a separate implementation requirement. |
 
-The eight limits concern assertion retrieval (E24), session selection (E26),
-response routing (E41), key references (E43), algorithms (E50), key formats
+The seven limits concern assertion retrieval (E24), session selection (E26),
+key references (E43), algorithms (E50), key formats
 (E69), inherited lifetimes (E76) and cache duration syntax (E94).
 
 The 13 exclusions cover ECP over PAOS (7), authorization decisions (2),
@@ -86,7 +86,7 @@ the row narrows the scope. L and T refer to original PDF lines and tables.
 | E38 | Core 3.7.1, Profiles 4.4.4.1 | [SLO](single-logout.md) | Applied | The SP includes a session index from login. The IdP can omit indexes to target all matching sessions. | [`session_participant_generation_rules_sign_and_require_session_index`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/tests/single_logout_conformance.rs#L98) |
 | E39 | Profiles 8.5.6 | [Attribute issuers and consumers](idp-sp-operational-modes.md) | Excluded | The XACML example moves LDAP Encoding to the value. E53 deprecates the LDAP rules it illustrates. | — |
 | E40 | Profiles 3.1 | [Holder of key](web-browser-sso-acceptance.md) | Excluded | No proof of possession of one of the listed keys. See E47 for the attester distinction. | — |
-| E41 | Metadata 2.2.2 | [SLO](single-logout.md), [Management](name-id-management.md) | Limited | For browser SLO and Redirect management, SP and IdP send requests to `Location` and responses to the same endpoint's nonempty `ResponseLocation`, else `Location`. Both publish the optional URL only for SLO over Redirect, POST or SimpleSign. | [`only_browser_logout_services_publish_a_response_location`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/src/metadata/generate/tests.rs#L581), [`logout_response_uses_response_location_and_request_uses_location`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/tests/logout_subject_endpoints.rs#L120), [`an_https_peer_endpoint_is_chosen_over_an_earlier_http_one`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/src/tests/name_id_management_redirect.rs#L1311) |
+| E41 | Metadata 2.2.2 | [SLO](single-logout.md), [Management](name-id-management.md) | Applied | For browser SLO and Redirect management, SP and IdP send requests to `Location` and responses to the same endpoint's nonempty `ResponseLocation`, else `Location`. Both publish the optional URL for Redirect management and SLO over Redirect, POST or SimpleSign. | [`only_browser_logout_services_publish_a_response_location`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/src/metadata/generate/tests.rs#L581), [`logout_response_uses_response_location_and_request_uses_location`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/tests/logout_subject_endpoints.rs#L120), [`an_https_peer_endpoint_is_chosen_over_an_earlier_http_one`](https://github.com/salasebas/saml-rs/blob/6a2cbb327fbd3500ea6203da9b485bb2064dca71/src/tests/name_id_management_redirect.rs#L1311), [`redirect_management_uses_each_providers_published_response_url`](https://github.com/salasebas/saml-rs/blob/d68bdbbfdc3d2e5e96f8f1859af2d93cfdedcdd1/src/tests/name_id_management_redirect/response_location.rs#L4) |
 | E42 | Conformance 3.2 T4 | [SOAP authorities](idp-sp-operational-modes.md) | Matrix | Exclude queries for other authority types. The crate supports the attribute requester, not an attribute authority responder. | — |
 | E43 | Core 6.2, 6.3 | [XML encryption](xml-security-algorithms.md) | Limited | Same-document retrieval is mandatory. Only the encrypted wrapper is in scope. The first resolved reference wins. Multicast names are recommended and sibling position alone is optional. Neither selects a key. | [`encrypted_id_resolves_a_peer_key_named_by_retrieval_method`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/src/crypto/enc.rs#L788) |
 | E45 | Core 3.3.2.2.1 | [Login](web-browser-sso-generation.md) | Applied | Keep preference order when relevant. The IdP caller ranks strength unless configured. E65 replaces the required subcode. | [`respond_sso_checks_minimum_better_and_maximum_against_the_configured_strengths`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/tests/authn_context_strengths.rs#L129) |
