@@ -486,7 +486,20 @@ fn idp_metadata_omits_empty_groups() -> TestResult {
     assert!(!xml.contains("<KeyDescriptor"));
     assert!(!xml.contains("<NameIDFormat"));
     assert!(xml.contains("<SingleSignOnService"));
+    assert!(!xml.contains("<NameIDMappingService"));
     assert!(xml.contains("<SingleLogoutService"));
+    Ok(())
+}
+
+#[test]
+fn idp_builder_rejects_http_name_id_mapping_service() -> TestResult {
+    let config = crate::IdentityProvider::builder("https://idp")
+        .sso_redirect("https://idp/login")
+        .name_id_mapping_service(crate::EndpointUrl::try_new("http://idp/map")?)
+        .build_config();
+    assert!(
+        matches!(config, Err(SamlError::Invalid(reason)) if reason.contains("NameIDMappingService"))
+    );
     Ok(())
 }
 
@@ -506,6 +519,7 @@ fn role_children_follow_schema_order_and_keep_endpoint_order() -> TestResult {
             crate::EndpointUrl::try_new("https://idp/artifact")?,
         )],
         manage_name_id_services: vec![Endpoint::new(Binding::Soap, "https://idp/nameid")],
+        name_id_mapping_service: Some(crate::EndpointUrl::try_new("https://idp/map")?),
         ..Default::default()
     })?;
     let sp = generate_sp_metadata(&SpMetadataInput {
@@ -533,6 +547,7 @@ fn role_children_follow_schema_order_and_keep_endpoint_order() -> TestResult {
                 ("NameIDFormat", None),
                 ("SingleSignOnService", Some("https://idp/z")),
                 ("SingleSignOnService", Some("https://idp/a")),
+                ("NameIDMappingService", Some("https://idp/map")),
             ][..],
         ),
         (

@@ -1,5 +1,13 @@
 # Name identifier mapping
 
+Select the IdP with `sp.identity_provider(&idp)`. Call
+`start_name_id_mapping(source_id, &target)` with the persistent value the
+IdP issued to this SP. Send the request on a confidential, mutually
+authenticated channel with integrity protection. Do not follow redirects.
+Call `finish` once with the response and the actual channel protection.
+Forward the standalone `EncryptedID` XML to the target SP. Only the target
+can check the plaintext and its qualifiers.
+
 Select the authenticated requester with `idp.service_provider(&requester)`.
 Call `answer_name_id_mapping` with the target SP to translate a persistent
 identifier. The explicit `IdentityProvider::answer_name_id_mapping` takes both
@@ -8,20 +16,27 @@ changes or terminates the identifier that two providers share.
 
 Without a crypto provider, the IdP can refuse unsigned requests on the
 protected channel. It cannot verify signatures or return a mapped identifier.
+The SP can forward an encrypted result on that channel if the response is
+unsigned. It rejects signed responses without a crypto provider.
 
 ## Support
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| Name identifier mapping over SOAP | Core §3.8, Profiles §7 | Partial | Not supported |
+| Name identifier mapping over SOAP | Core §3.8, Profiles §7 | Partial | Partial |
 
 ### Partial support
 
 The source can be a persistent `NameID` in cleartext or inside an `EncryptedID`
 (Core §3.8.1). The IdP requires an explicit persistent `NameIDPolicy` for
 another SP. It does not support aliases, affiliations, `BaseID`, extensions
-or identifier creation. The deployment configures the endpoint outside
-[metadata](metadata-and-replay.md#metadata-documents).
+or identifier creation. The IdP
+publishes a SOAP endpoint only when configured with `name_id_mapping_service`.
+
+The SP sends the source as a plaintext `NameID` and requests an existing
+persistent identifier for a different SP.
+It accepts only an encrypted result with inline ciphertext on success.
+A strict schema validator can reject a status-only refusal.
 
 Invalid envelopes, authentication failures and malformed request headers can
 return local errors without a protocol response.
@@ -66,6 +81,9 @@ Code: `src/api/name_id_mapping.rs`, `src/crypto/enc.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Publish a SOAP mapping service | Optional | Metadata §2.4.3, Profiles §7.5 | `name_id_mapping_service` |
+| Omit `ResponseLocation` on a published mapping service | Mandatory | Metadata §2.4.3 | Always |
+| The IdP emits `EncryptedData` and uses the XML Encryption element URI if it sets `Type` | Mandatory | Core §2.2.4 | Always |
 | Authenticate both parties and protect message integrity. Require the request issuer and return the IdP issuer and request ID | Mandatory | Profiles §7.3, §7.4, Core §3.2.2 | Always |
 | Return `Requester` for missing or duplicate policy elements or malformed `AllowCreate` | Mandatory | Core §3.2.1, §3.8.1, Profiles §7.3.2 | Always |
 | Accept a persistent `NameID` inside `EncryptedID` wherever the IdP accepts the plaintext source | Mandatory | Core §3.8.1, Conformance §3.4 | `Credentials::with_decryption_credential` |
@@ -75,12 +93,17 @@ Code: `src/api/name_id_mapping.rs`, `src/crypto/enc.rs`
 | Refuse an unavailable mapping with `InvalidNameIDPolicy` | Optional | Core §3.8.3 | Always |
 
 The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) apply.
+The [inline ciphertext policy](xml-security-algorithms.md) applies to the forwarded identifier.
 
 ## Library policies
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Require a confidential, mutually authenticated channel with integrity even for signed input | The request can carry a plaintext pseudonym and the response relies on channel authentication | Profiles §7.4 | Always |
+| Select exactly one SOAP service across trusted IdP roles and reject `ResponseLocation`. Require HTTPS without credentials or a fragment | Avoid ambiguous routing and expose the source only on a protected channel | Profiles §7.5 | Always |
+| Recheck IdP metadata at completion and consume the outstanding request even on error | Reject expired trust and prevent a second completion | Core §3.2.2 | Always |
+| Reject a response with `Destination` | The synchronous requester has no receiving URL to check | Core §3.2.2 | Always |
+| The SP rejects a success without `EncryptedData` or with a `Type` other than the XML Encryption element URI. An absent `Type` is allowed | Forward only an encrypted element the target can use as an identifier | Core §2.2.4, Profiles §7.4.2 | Always |
 | Require both qualifiers on the source identifier to match the IdP and requester | Keep a pseudonym from another provider pair out of the lookup | Core §8.3.7 | Always |
 | Check both peers at validation and the target again at issuance | An expired target key must not receive a new identifier | — | Always |
 | Require one target SP role | No target endpoint selects a role for encryption | Profiles §7.5 | Always |

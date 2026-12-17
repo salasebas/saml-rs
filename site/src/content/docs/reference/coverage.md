@@ -21,7 +21,7 @@ The application handles HTTP transport for each exchange.
 - **Artifact resolution.** For [request artifacts](conformance/web-browser-sso-artifact.md#request-artifacts), the IdP calls `resolve_request_artifact` and the SP answers over confidential, mutually authenticated SOAP. For response artifacts, the SP calls `resolve_artifact`. The IdP answers with `answer_artifact_resolve`. To establish a session, `finish_sso` requires a signature on the [response or each assertion](conformance/web-browser-sso-artifact.md#service-provider-receipt).
 - **Single Logout.** Both roles can initiate logout and answer requests.
 - **NameID management.** Only `IdentityProvider` can initiate or answer SOAP requests.
-- **[NameID mapping](conformance/name-id-mapping.md).** The IdP selects the authenticated requester with `idp.service_provider(&requester)` and calls `answer_name_id_mapping` with the target SP.
+- **[NameID mapping](conformance/name-id-mapping.md).** The SP calls `start_name_id_mapping` on the selected IdP and forwards the encrypted result of `finish` to the target SP. The IdP selects the authenticated requester with `idp.service_provider(&requester)` and calls `answer_name_id_mapping` with the target SP.
 - **[Attribute query](conformance/attribute-query.md).** The SP requests one attribute with `sp.attribute_authority(&aa).query(subject, name)?`. Pass the response and the actual channel protection to `query.finish(xml, channel)?`.
 
 ## Assertion retrieval by URI
@@ -44,7 +44,7 @@ The IdP creates the [discovery cookie](conformance/identity-provider-discovery.m
 - HTTP-Artifact for logout messages.
 - NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
 - Authentication and authorization decision queries, and the attribute authority role.
-- Requests by assertion ID over SOAP, the URI requester role, and NameID mapping at the SP.
+- Requests by assertion ID over SOAP and the URI requester role.
 - Enhanced Client/Proxy SSO and its PAOS binding.
 
 The crate does not claim full [IdP or SP conformance](conformance/idp-sp-operational-modes.md#exchanges-not-implemented). See [security checks](security.md) and [algorithms by build](conformance/xml-security-algorithms.md) for validation and cryptography limits.

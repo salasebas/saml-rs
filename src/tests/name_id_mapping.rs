@@ -477,3 +477,110 @@ fn mapping_validates_the_encrypted_source_before_lookup() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn mapping_binds_even_a_refusal_to_one_authenticated_exchange() -> TestResult {
+    use saml_rs::{
+        AcsEndpoint, IdpDescriptor, ServiceProvider, SpConfig, Status, SubordinateStatusCode,
+    };
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new(REQUESTER)?,
+            AcsEndpoint::post("https://shop.example.org/acs")?,
+        )
+        .validation(saml_rs::tests::policies_without_crypto::sp_validation_without_crypto())
+        .build()?,
+    );
+    let entity = EntityId::try_new("https://idp.example.org")?;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            entity.clone(),
+            SsoEndpoint::redirect("https://idp.example.org/sso")?,
+        )
+        .name_id_mapping_service(EndpointUrl::try_new(ENDPOINT)?)
+        .build()?,
+    );
+    let descriptor = IdpDescriptor::from_metadata_xml(
+        entity,
+        idp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let provider = sp.identity_provider(&descriptor);
+    let requester = peer(REQUESTER, "")?;
+    let target = peer(TARGET, "")?;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let start = || provider.start_name_id_mapping("a<&b", target.entity_id());
+    let exchange = || -> Result<_, SamlError> {
+        let pending = start()?;
+        assert_eq!(pending.request().endpoint().as_str(), ENDPOINT);
+        let response = idp.service_provider(&requester).answer_name_id_mapping(
+            &target,
+            pending.request().envelope(),
+            channel,
+            validation()?,
+            |mapping| {
+                assert_eq!(mapping.source_id, "a<&b");
+                None
+            },
+        )?;
+        Ok((pending, response))
+    };
+    let (pending, denied) = exchange()?;
+    let body = saml_rs::SoapBodyElement::from_envelope(pending.request().envelope())?;
+    let request = crate::xml::protocol_element::parse_saml(body.xml())?;
+    let policy = crate::xml::protocol_element::at_most_one_child(
+        &request,
+        crate::constants::namespace::PROTOCOL,
+        "NameIDPolicy",
+    )?
+    .ok_or("missing mapping policy")?;
+    assert_eq!(
+        crate::xml::xs_boolean(policy.attr("AllowCreate")),
+        Some(false)
+    );
+    assert!(matches!(
+        start()?.finish(denied.envelope(), channel),
+        Err(SamlError::InResponseToMismatch { .. })
+    ));
+    assert!(matches!(pending.finish(denied.envelope(), channel),
+        Err(SamlError::StatusNotSuccess { status, .. }) if status == Status::responder().with_subordinate(SubordinateStatusCode::invalid_name_id_policy())));
+    let (pending, denied) = exchange()?;
+    assert!(matches!(
+        pending.finish(
+            &denied.envelope().replace("https://idp.example.org", TARGET),
+            channel
+        ),
+        Err(SamlError::IssuerMismatch { .. })
+    ));
+    let (pending, denied) = exchange()?;
+    assert!(matches!(
+        pending.finish(denied.envelope(), SoapChannel::unattested()),
+        Err(SamlError::SoapChannelProtection)
+    ));
+    assert!(matches!(
+        provider.start_name_id_mapping("abc", requester.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
+    for payload in ["<a:NameID>clear</a:NameID>", "<a:EncryptedID/>",
+        "<a:EncryptedID><x:EncryptedData/></a:EncryptedID>",
+        r#"<a:EncryptedID><x:EncryptedData Type="http://www.w3.org/2001/04/xmlenc#Content"><x:CipherData><x:CipherValue>YQ==</x:CipherValue></x:CipherData></x:EncryptedData></a:EncryptedID>"#,
+        "<a:EncryptedID><x:EncryptedData><x:CipherData><x:CipherValue> </x:CipherValue></x:CipherData></x:EncryptedData></a:EncryptedID>",
+    ] {
+        let pending = start()?;
+        let body = saml_rs::SoapBodyElement::from_envelope(pending.request().envelope())?;
+        let id = crate::xml::protocol_element::parse_saml(body.xml())?.required_attr("ID")?;
+        let response = saml_rs::SoapResponse::try_new(&format!(
+            r#"<p:NameIDMappingResponse xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol"
+              xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:x="http://www.w3.org/2001/04/xmlenc#" ID="_response" Version="2.0"
+              IssueInstant="1970-01-01T00:00:00Z" InResponseTo="{id}">
+              <a:Issuer>https://idp.example.org</a:Issuer>
+              <p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>
+              {payload}</p:NameIDMappingResponse>"#
+        ))?;
+        assert!(matches!(
+            pending.finish(response.envelope(), channel),
+            Err(SamlError::ProtocolProfile(_))
+        ));
+    }
+    Ok(())
+}

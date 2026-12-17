@@ -1,9 +1,33 @@
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::util::{camel_case, Value};
-use crate::xml::any_uri::collapse_whitespace;
+use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::{is_xs_integer, xs_boolean};
+
+pub(super) fn endpoint_location<'a>(name: &str, location: &'a str) -> Result<&'a str, SamlError> {
+    if !is_absolute_uri_reference(location) {
+        return Err(SamlError::Invalid(format!(
+            "{name} Location must be an absolute URI reference"
+        )));
+    }
+    Ok(location)
+}
+
+pub(super) fn mapping_location(location: &crate::EndpointUrl) -> Result<&str, SamlError> {
+    let location = endpoint_location("NameIDMappingService", location.as_str())?;
+    let url = url::Url::parse(location).map_err(|e| SamlError::Invalid(e.to_string()))?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(SamlError::Invalid(
+            "NameIDMappingService requires HTTPS without credentials or a fragment".into(),
+        ));
+    }
+    Ok(location)
+}
 
 pub(super) fn role_endpoints(role: &SamlElement, name: &str, attributes: &[&str]) -> Value {
     Value::Array(endpoint_values(role, name, attributes).collect())

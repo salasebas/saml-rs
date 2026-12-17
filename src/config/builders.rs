@@ -615,6 +615,14 @@ impl IdpConfigBuilder {
         self
     }
 
+    /// Set the SOAP `NameIDMappingService` in IdP metadata. The default omits it.
+    ///
+    /// Use an HTTPS URL without credentials or a fragment.
+    pub fn name_id_mapping_service(mut self, location: EndpointUrl) -> Self {
+        self.metadata.name_id_mapping_service = Some(location);
+        self
+    }
+
     /// Append an advertised NameID format.
     pub fn name_id_format(mut self, format: NameIdFormat) -> Self {
         self.metadata.name_id_formats.push(format);
@@ -829,6 +837,7 @@ impl IdpConfigBuilder {
     ///   [metadata generation](crate::metadata::generate_idp_metadata) ([`SamlError::Invalid`]);
     /// - a published encryption method has no absolute algorithm URI
     ///   reference ([`SamlError::Invalid`]);
+    /// - a mapping URL uses HTTP, credentials or a fragment;
     /// - generating IdP metadata fails: a NameID format or an endpoint URL
     ///   that is not an absolute URI reference, such as a URL with `[` in its
     ///   path, two artifact resolution endpoints with the same index, a

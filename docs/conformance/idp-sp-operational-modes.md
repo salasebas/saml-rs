@@ -41,7 +41,7 @@ Table 4 gives those of the SAML authorities and the requester.
 | SP | 2 | `ServiceProvider` | [4 of 11](#sp), §3.3 and §3.4, and the algorithms on some builds |
 | SP Lite | 2 | `ServiceProvider` | [2 of 7](#sp-lite), §3.3 and §3.4, and the algorithms on some builds. 2 `MUST NOT` features to leave off |
 | IdP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
-| SP Extended | 3 | Not implemented | 2 of 2 in Table 3, with each gap of SP |
+| SP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of SP |
 | ECP | 2 | Not implemented | [1 of 1](#exchanges-not-implemented): Enhanced Client/Proxy SSO |
 | SAML Authentication Authority | 4 | Not implemented | [3 of 3](#saml-authorities-and-requester) |
 | SAML Attribute Authority | 4 | Not implemented | 3 of 3 |
@@ -242,8 +242,8 @@ the item names one role.
 - Request for Assertion by Identifier over SOAP. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
-  modes except the attribute query requester and the name identifier mapping
-  responder, and the attribute profiles other than Basic, in the tables below.
+  modes except the attribute query requester and both name identifier mapping
+  roles, and the attribute profiles other than Basic, in the tables below.
 
 <a id="extended-authority-and-requester-modes"></a>
 
@@ -255,7 +255,7 @@ Extended or SP Extended.
 | Feature | IdP Extended | SP Extended | Identity provider | Service provider | Record |
 | --- | --- | --- | --- | --- | --- |
 | Identity Provider proxy (Core §3.4.1.5) | `MUST` | `MUST` | Not supported | Not supported | [SSO generation](web-browser-sso-generation.md#authnrequest), [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest) |
-| Name identifier mapping, SOAP (Core §3.8, Profiles §7) | `MUST` | `MUST` | Partial | Not supported | [Name identifier mapping](name-id-mapping.md) |
+| Name identifier mapping, SOAP (Core §3.8, Profiles §7) | `MUST` | `MUST` | Partial | Partial | [Name identifier mapping](name-id-mapping.md) |
 
 ### SAML authorities and requester
 

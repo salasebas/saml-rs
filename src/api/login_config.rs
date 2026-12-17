@@ -263,6 +263,7 @@ pub struct IdentityProviderBuilder {
     options: ProviderOptions<IdpValidationPolicy>,
     artifact_resolution_services: Vec<ArtifactResolutionService>,
     manage_name_id_services: Vec<ManageNameIdService>,
+    name_id_mapping_service: Option<EndpointUrl>,
 }
 
 impl IdentityProvider {
@@ -282,6 +283,7 @@ impl IdentityProvider {
             options: ProviderOptions::default(),
             artifact_resolution_services: Vec::new(),
             manage_name_id_services: Vec::new(),
+            name_id_mapping_service: None,
         }
     }
 }
@@ -323,6 +325,12 @@ impl IdentityProviderBuilder {
         self
     }
 
+    /// Set the [SOAP mapping endpoint](IdpConfigBuilder::name_id_mapping_service) in IdP metadata.
+    pub fn name_id_mapping_service(mut self, location: EndpointUrl) -> Self {
+        self.name_id_mapping_service = Some(location);
+        self
+    }
+
     /// Continue with all settings on a typed builder before final validation.
     ///
     /// # Errors
@@ -350,6 +358,9 @@ impl IdentityProviderBuilder {
         }
         for service in self.manage_name_id_services {
             config = config.manage_name_id_service(service);
+        }
+        if let Some(location) = self.name_id_mapping_service {
+            config = config.name_id_mapping_service(location);
         }
         Self::apply_options(self.options, config)
     }
