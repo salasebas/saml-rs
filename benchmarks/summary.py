@@ -10,6 +10,20 @@ from pathlib import Path
 from statistics import median
 
 JAVA_CASES = {
+    "parseRsa": "parse/rsa",
+    "parseGroups100": "parse/groups-100",
+    "parseGroups500": "parse/groups-500",
+    "parseAndVerifyRsa": "verify/rsa",
+    "parseAndVerifyGroups100": "verify/groups-100",
+    "parseAndVerifyGroups500": "verify/groups-500",
+    "metadataAggregate": "metadata/aggregate-1000",
+    "loadPrivateKey": "keys/private",
+    "loadCertificate": "keys/cert",
+    "signQuery": "crypto/sign",
+    "verifyQuery": "crypto/verify",
+    "decodeBase64": "binding/base64",
+    "deflate": "binding/deflate",
+    "inflate": "binding/inflate",
     "metadataIdp": "metadata/idp",
     "metadataSp": "metadata/sp",
     "parseOneSignature": "parse/signatures-1",
@@ -23,6 +37,7 @@ JAVA_CASES = {
 class Samples:
     ns: list[float] = field(default_factory=list)
     allocated: list[float] = field(default_factory=list)
+    peaks: list[int] = field(default_factory=list)
     allocations: list[int] = field(default_factory=list)
 
 
@@ -41,12 +56,14 @@ def rust(directory: Path, results: Results) -> None:
             if line.startswith("internal,"):
                 _, name, ns = line.split(",")
                 results[build, name].ns.append(float(ns))
-    for line in (directory / "heap.log").read_text().splitlines():
-        if line.startswith("heap,"):
-            _, name, count, size = line.split(",")
-            sample = results["default", name]
-            sample.allocations.append(int(count))
-            sample.allocated.append(int(size))
+    for path in directory.glob("*heap.log"):
+        for line in path.read_text().splitlines():
+            if line.startswith("heap,"):
+                _, name, count, size, *peak = line.split(",")
+                sample = results["default", name]
+                sample.peaks.extend(map(int, peak))
+                sample.allocations.append(int(count))
+                sample.allocated.append(int(size))
 
 
 def crewjam(path: Path, results: Results) -> None:
@@ -74,53 +91,93 @@ def opensaml(path: Path, results: Results) -> None:
         sample.allocated.extend(median(fork) for fork in allocation["rawData"])
 
 
+LIBRARIES = {
+    "saml-rs": "saml-rs",
+    "gamlastan": "Gamlastan",
+    "crewjam": "Crewjam",
+    "opensaml": "OpenSAML",
+}
+
+
+def timing(sample: Samples) -> str:
+    values = [ns / 1_000_000 for ns in sample.ns]
+    digits = 6 if median(values) < 0.01 else 3
+    cell = f"{median(values):.{digits}f}"
+    if len(values) > 1:
+        cell += f" ({min(values):.{digits}f}–{max(values):.{digits}f})"
+    return cell
+
+
+def memory(sample: Samples) -> str:
+    fields = [f"{median(sample.allocated):,.0f}"]
+    if sample.allocations:
+        fields.append(f"{median(sample.allocations):,}")
+    if sample.peaks:
+        fields.append(f"{median(sample.peaks):,}")
+    return " / ".join(fields)
+
+
 def write_markdown(directory: Path, results: Results) -> None:
-    libraries = ["saml-rs", "gamlastan", "crewjam", "opensaml"]
-    lines = [
-        "# SAML operation timings",
-        "",
-        "Median milliseconds per operation (1,000 ms = 1 second). Parentheses show",
-        "the minimum and maximum across runs or batches. A dash means no",
-        "comparable measurement. Components overlap with complete flows.",
-        "",
-        "See the [inputs, environment and comparison limits](README.md).",
-    ]
-    groups = {
-        "Local exchanges": "login logout artifact name-id-management",
-        "Requests and responses": "redirect request receive issue finish post reject",
-        "Metadata, storage and other protocols": "metadata cache pending discovery attribute-query",
-        "Individual components": "binding parse verify xml keys crypto",
-    }
-    cases = {name.rsplit("/", 1)[0] for build, name in results if build == "default"}
-    for title, prefixes in groups.items():
-        rows = sorted(case for case in cases if case.split("/")[0] in prefixes.split())
-        cases.difference_update(rows)
-        lines.extend(
-            [
-                "",
-                f"## {title}",
-                "",
-                "| Operation | saml-rs | Gamlastan | Crewjam | OpenSAML |",
-                "| --- | ---: | ---: | ---: | ---: |",
-            ]
-        )
-        for case in rows:
-            cells = [f"`{case}`"]
-            for library in libraries:
+    cases = sorted(
+        {name.rsplit("/", 1)[0] for build, name in results if build == "default"}
+    )
+    for filename, title, metric, description in [
+        (
+            "RESULTS.md",
+            "SAML operation timings",
+            timing,
+            (
+                "Median milliseconds per operation (1,000 ms = 1 second). Parentheses show\n"
+                "the minimum and maximum across runs or batches. Component timings\n"
+                "overlap with complete flows. See [memory per operation](MEMORY.md)."
+            ),
+        ),
+        (
+            "MEMORY.md",
+            "Heap allocations per operation",
+            memory,
+            (
+                "Each cell starts with **total bytes allocated**. Rust reports **bytes / allocations /\n"
+                "peak net bytes** on the measuring thread. Go reports **bytes / allocations**.\n"
+                "Java reports **bytes** from the JMH GC profiler. The peak measures the largest\n"
+                "increase in live heap bytes during the call. It excludes pre-existing inputs.\n"
+                "These figures do not measure resident memory. See [timings](RESULTS.md)."
+            ),
+        ),
+    ]:
+        groups: dict[tuple[str, ...], list[list[str]]] = defaultdict(list)
+        for case in cases:
+            cells = {}
+            for library in LIBRARIES:
                 sample = results.get(("default", f"{case}/{library}"))
-                if sample is None:
-                    cells.append("—")
+                if sample is None or (metric is memory and not sample.allocated):
                     continue
-                values = [ns / 1_000_000 for ns in sample.ns]
-                digits = 6 if median(values) < 0.01 else 3
-                cell = f"{median(values):.{digits}f}"
-                if len(values) > 1:
-                    cell += f" ({min(values):.{digits}f}–{max(values):.{digits}f})"
-                cells.append(cell)
-            lines.append("| " + " | ".join(cells) + " |")
-    if cases:
-        raise ValueError(f"Unclassified benchmark cases: {sorted(cases)}")
-    (directory / "RESULTS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+                cells[library] = metric(sample)
+            if cells:
+                groups[tuple(cells)].append([f"`{case}`", *cells.values()])
+        lines = [
+            f"# {title}",
+            "",
+            description,
+            "",
+            "Rows are grouped by the implementations measured. See the",
+            "[inputs, environment and coverage limits](README.md#comparison-limits).",
+        ]
+        for libraries, rows in sorted(
+            groups.items(), key=lambda item: (-len(item[0]), item[0])
+        ):
+            names = [LIBRARIES[lib] for lib in libraries]
+            lines.extend(
+                [
+                    "",
+                    f"## {', '.join(names)}",
+                    "",
+                    "| Operation | " + " | ".join(names) + " |",
+                    "| --- |" + " ---: |" * len(names),
+                ]
+            )
+            lines.extend("| " + " | ".join(row) + " |" for row in rows)
+        (directory / filename).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def write_summary(directory: Path) -> None:
@@ -144,6 +201,7 @@ def write_summary(directory: Path) -> None:
                 "max_ns",
                 "allocations_per_op",
                 "bytes_allocated_per_op",
+                "peak_net_bytes_per_op",
             ]
         )
         for (build, name), sample in sorted(results.items()):
@@ -161,6 +219,7 @@ def write_summary(directory: Path) -> None:
                     max(sample.ns),
                     median(sample.allocations) if sample.allocations else "",
                     median(sample.allocated) if sample.allocated else "",
+                    median(sample.peaks) if sample.peaks else "",
                 ]
             )
     write_markdown(directory, results)

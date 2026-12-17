@@ -137,6 +137,8 @@ fn post_benchmarks(c: &mut Criterion) {
             let at = node.first_child().unwrap().range().start;
             damaged[at] = if damaged[at] == b'A' { b'B' } else { b'A' };
             let bad_body = STANDARD.encode(damaged);
+            #[cfg(feature = "gamlastan")]
+            crate::reference::reject_signature(c, &bad_body);
             let reject = || {
                 receive(
                     &mut InMemoryReplayCache::with_clock(now),

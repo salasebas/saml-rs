@@ -44,6 +44,19 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), SamlError> {
     measure(c, "metadata/build-idp/saml-rs", build);
     measure(c, "metadata/sign/saml-rs", sign);
     measure(c, "metadata/verify/saml-rs", import);
+    #[cfg(feature = "gamlastan")]
+    {
+        use gamlastan::{crypto::VerifyResult, metadata::EntityDescriptorRef};
+        let verifier = crate::reference::verifier(idp.metadata_xml());
+        let verify = || {
+            let doc = parse_secure(black_box(&signed)).unwrap();
+            let result = verifier.verify_enveloped_document(&doc).unwrap();
+            assert!(matches!(result, VerifyResult::Valid { .. }));
+            parse_saml::<EntityDescriptorRef>(&doc).unwrap().to_owned()
+        };
+        assert_eq!(verify().entity_id, IDP);
+        measure(c, "metadata/verify/gamlastan", verify);
+    }
     let mut resolver =
         MdqResolver::new("https://md.example", EntityId::try_new(IDP)?, &pins, hour)?;
     resolver.import_idp(&signed, now())?;
@@ -68,6 +81,13 @@ fn aggregate(c: &mut Criterion) -> Result<(), SamlError> {
         .collect();
     let members: Vec<_> = entities.iter().map(MetadataMember::Idp).collect();
     let xml = generate_metadata_aggregate(&members, None)?;
+    if let Some(directory) = std::env::var_os("SAML_BENCH_CORPUS") {
+        std::fs::write(
+            std::path::Path::new(&directory).join("aggregate-1000.xml"),
+            &xml,
+        )
+        .unwrap();
+    }
     let parse = || {
         MetadataAggregate::from_xml(
             black_box(&xml),
@@ -90,7 +110,18 @@ fn aggregate(c: &mut Criterion) -> Result<(), SamlError> {
                 .unwrap()
                 .to_owned()
         };
-        assert_eq!(parse_reference().children.len(), entities.len());
+        let reference = parse_reference();
+        assert_eq!(reference.children.len(), entities.len());
+        let lookup = || {
+            reference
+                .entity_descriptors()
+                .into_iter()
+                .find(|e| e.entity_id == black_box(id.as_str()))
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(lookup().entity_id, id.as_str());
+        measure(c, "metadata/lookup-1000/gamlastan", lookup);
         measure(c, "metadata/aggregate-1000/gamlastan", parse_reference);
     }
     Ok(())
@@ -106,6 +137,24 @@ fn replay(c: &mut Criterion) -> Result<(), SamlError> {
             vec![(assertion.clone(), deadline)],
         )
     };
+    #[cfg(feature = "gamlastan")]
+    {
+        use gamlastan::security::replay::{InMemoryReplayCache as Store, ReplayCache as _};
+        let expiry = jiff::Timestamp::now() + Duration::from_secs(300);
+        let pair = |store: Store| {
+            assert!(store.check_and_insert("_response", expiry));
+            assert!(store.check_and_insert("_assertion", expiry));
+            store
+        };
+        measure_batched(c, "cache/insert-pair/gamlastan", Store::new, pair);
+        let store = pair(Store::new());
+        for i in 0..10_000 {
+            assert!(store.check_and_insert(&format!("_assertion-{i}"), expiry));
+        }
+        let duplicate = || store.check_and_insert(black_box("_response"), expiry);
+        assert!(!duplicate());
+        measure(c, "cache/duplicate-10000/gamlastan", duplicate);
+    }
     let empty = || InMemoryReplayCache::with_clock(now);
     let store_pair = |mut cache| {
         insert(&mut cache).unwrap();

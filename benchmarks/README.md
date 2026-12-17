@@ -1,7 +1,8 @@
 # SAML performance comparison
 
-[Compare operation timings](RESULTS.md) or repeat the short run from the
-repository root with Python 3.12+ and the Rust toolchain.
+[Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md)
+
+Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
 
 ```sh
@@ -14,7 +15,7 @@ JDK 17+ is unavailable. Omit `--quick` for longer sampling. Add
 The runner prints its output directory under `benchmarks/target/`. Keep its
 `summary.csv` and logs together. To rebuild the CSV and Markdown from a completed run,
 pass that directory to `python3 benchmarks/summary.py`. Review the generated
-`RESULTS.md` before copying it here and update the environment below.
+`RESULTS.md` and `MEMORY.md` before copying them here and update the environment below.
 Use an idle host when comparing revisions. Shared runners can introduce noise.
 
 For a quick check or a single comparison, run these from `benchmarks/`.
@@ -38,7 +39,7 @@ cargo bench --locked --features allocations -- --test
 - `post/signatures-*` accepts unsolicited SimpleSAMLphp responses. The
   second signature covers the assertion. Successful iterations start with
   fresh replay state. The replay case reuses the populated cache. The
-  validation clock is fixed to 2026-12-17 00:04:40 UTC. Gamlastan uses
+  response validation clock is fixed to 2026-12-17 00:04:40 UTC. Gamlastan uses
   wall time for cache expiry, so its adapter preserves the remaining lifetime.
 - `metadata` separates loading, publication, verification and cached access.
   The synthetic aggregate contains 1,000 minimal IdPs. saml-rs also builds an
@@ -51,9 +52,14 @@ cargo bench --locked --features allocations -- --test
 ## Comparison limits
 
 The shared captures, credentials and generated data are test fixtures.
-The Rust peers consume identical generated responses in each process.
-Crewjam reads equivalent signed fixtures exported by the Rust preflight
-through `SAML_BENCH_CORPUS`. Random IDs and signature bytes vary across runs.
+The Rust peers consume the same signed inputs in each process. The Rust
+preflight exports XML and request IDs through `SAML_BENCH_CORPUS` for Go,
+Java and the private Rust components. Random IDs and signatures vary across
+processes. The generated `rsa`, `groups-100` and `groups-500` cases separate
+XML parsing, parsing plus signature verification and full SP acceptance.
+Use `xml/fields-*` to measure selector construction. The `xml/extract-*`
+cases reuse those selectors and include parsing the response and assertion.
+
 The Go form is already parsed. Crewjam verifies signatures present in the
 two-signature fixture, but its policy does not require both. Its P-256 check
 rejected the generated response, so that timing is absent.
@@ -64,7 +70,22 @@ returns a URL or an encoded response. XML parsing builds a limited DOM in
 saml-rs and typed objects in the other libraries. OpenSAML checks the XML
 signature profile and signatures against a pinned credential. It does not
 perform full SSO acceptance here. Its validators use wall time and the
-captures expire. A blank cell means no comparable measurement.
+captures expire.
+
+The reports group rows by measured peers. An omitted peer indicates a
+measurement gap, not zero cost or a claim about library support.
+
+| Cases | Coverage limits |
+| --- | --- |
+| XML components | Crewjam uses encoding/xml for parsing and etree plus goxmldsig for verification. Java uses OpenSAML for typed XML and signatures. |
+| Bindings and keys | Go uses standard codecs and X.509. Java uses Shibboleth codecs and JCA. Compression levels differ. Detached verification in the peers uses prepared credentials. |
+| Login and logout | The two Rust implementations run both roles locally. Gamlastan uses its wall clock for newly created requests. Crewjam measures individual request and response paths. Its IdP request validation excludes replay storage. |
+| Encrypted data | Gamlastan uses an explicit OAEP template for the encrypted assertion exchange. The standalone encryption components use the older OAEP-MGF1P parameter set. No peer adapter here decrypts individual attributes or NameIDs. |
+| Rejections | Invalid Base64 stops at the decoder. Gamlastan rejects the corrupted XML at signature verification. Replay runs after a valid acceptance. |
+| Metadata and cache | Only saml-rs builds the aggregate index. Gamlastan searches a materialized list and returns an owned entity. Its pair insertion uses two independent calls and its cache has no equivalent controlled expiration clock. Signed import in Gamlastan checks a pinned signature and parses the entity. |
+| SOAP | Gamlastan checks the query correlation and status and returns the requested attribute. saml-rs also validates assertion conditions. The artifact and NameID management adapters cover saml-rs only. |
+| Library-specific workflows | Pending snapshots, pre-encoded HTML rendering, SimpleSign, discovery, metadata publication, cached MDQ and internal XML stages lack matched adapters here. |
+| JVM | Only the metadata, XML, key, codec and detached signature stages have matching inputs. The JVM harness excludes the browser SSO profile and replay checks. |
 
 ## Reading the CSV
 
@@ -76,10 +97,16 @@ iterations each. These are batch timings, not request percentiles.
 Compare `rustcrypto` and `aws-lc` with the same optional capabilities disabled.
 Compare `default` and `mimalloc` to isolate the allocator.
 
-Rust counts cumulative allocated bytes on the measuring thread in a separate
-run. Go uses `-benchmem` and Java uses JMH's GC profiler. These counters
-measure allocation traffic, not peak memory or retained memory. Compare
-within a runtime. Estimate serial work in seconds per second by multiplying
+Rust reports the median of three separately instrumented calls after a warmup
+call. The counter records cumulative allocated bytes, allocation count and
+the peak net increase in allocated bytes on that thread. A call can allocate
+and free the same amount many times. A batched call can also free prepared
+inputs, lowering its net increase. The runner compiles the private tests twice. The timed
+executable uses the normal allocator. For the memory pass, Cargo supplies
+the paths to the benchmark counter and an isolated test binary built with
+`--cfg saml_bench_allocations`. The library has no dependency on the counter.
+Go uses `-benchmem` and Java uses the JMH GC profiler. Compare
+within a runtime. Neither process RSS nor long-term retention is measured. Estimate serial work in seconds per second by multiplying
 milliseconds per call by calls per second and dividing by 1,000.
 
 ## Recorded run

@@ -123,7 +123,7 @@ pub(super) fn redirect(c: &mut Criterion, group: &str, signed: bool) {
     measure(c, &format!("{group}/gamlastan"), redirect);
 }
 
-fn verifier(metadata: &str) -> SamlVerifier {
+pub(crate) fn verifier(metadata: &str) -> SamlVerifier {
     let doc = parse_secure(metadata).unwrap();
     let metadata = parse_saml::<EntityDescriptorRef>(&doc).unwrap().to_owned();
     let der = metadata.idp_sso_descriptors()[0]
@@ -139,7 +139,7 @@ fn verifier(metadata: &str) -> SamlVerifier {
 
 // Gamlastan checks cache expiry against the system clock even with a fixed validation time.
 #[derive(Default)]
-struct FixtureCache(ReplayStore);
+pub(crate) struct FixtureCache(ReplayStore);
 
 impl ReplayCache for FixtureCache {
     fn check_and_insert(&self, id: &str, expiry: Timestamp) -> bool {
@@ -174,6 +174,15 @@ impl Receiver<'_> {
         body: &str,
         cache: &FixtureCache,
     ) -> Result<AuthnResult, gamlastan::profiles::ProfileError> {
+        self.process_for(body, cache, self.request)
+    }
+
+    fn process_for(
+        &self,
+        body: &str,
+        cache: &FixtureCache,
+        request: Option<&str>,
+    ) -> Result<AuthnResult, gamlastan::profiles::ProfileError> {
         let bytes = gamlastan::bindings::encoding::base64_decode(body).unwrap();
         let (response, signatures) =
             verified_response(std::str::from_utf8(&bytes).unwrap(), &self.verifier);
@@ -193,12 +202,26 @@ impl Receiver<'_> {
             cache,
             self.sp,
             self.acs,
-            self.request,
+            request,
             self.idp,
             &ids,
             Timestamp::try_from(now()).unwrap(),
         )
     }
+}
+
+pub(super) fn reject_signature(c: &mut Criterion, body: &str) {
+    let verifier = verifier(fixture!("idp.xml"));
+    let reject = || {
+        let bytes = gamlastan::bindings::encoding::base64_decode(black_box(body)).unwrap();
+        let doc = parse_secure(std::str::from_utf8(&bytes).unwrap()).unwrap();
+        verifier.verify_all_enveloped_document(&doc).unwrap()
+    };
+    assert!(matches!(
+        reject().as_slice(),
+        [VerifyResult::Invalid { .. }]
+    ));
+    measure(c, "reject/signature/gamlastan", reject);
 }
 
 pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
@@ -229,6 +252,27 @@ pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
             .unwrap()
     });
 
+    if count == 1 {
+        measure(c, "reject/replay/gamlastan", || {
+            receiver
+                .process(black_box(body), &gamlastan_cache)
+                .unwrap_err()
+        });
+        measure(c, "reject/base64/gamlastan", || {
+            gamlastan::bindings::encoding::base64_decode(black_box("!")).unwrap_err()
+        });
+        let resolve = || {
+            let bytes = gamlastan::bindings::encoding::base64_decode(black_box(body)).unwrap();
+            let doc = parse_secure(std::str::from_utf8(&bytes).unwrap()).unwrap();
+            let response = parse_saml::<ResponseRef>(&doc).unwrap();
+            let peer = (response.base.issuer.as_ref().unwrap().value == IDP)
+                .then_some(&receiver)
+                .unwrap();
+            peer.process(body, &FixtureCache::default()).unwrap()
+        };
+        assert_eq!(resolve().name_id, "alice@example.com");
+        measure(c, "post/resolve-idp/gamlastan", resolve);
+    }
     let parse = || {
         let doc = parse_secure(black_box(xml)).unwrap();
         parse_saml::<ResponseRef>(&doc).unwrap().to_owned()
@@ -285,6 +329,18 @@ pub(super) fn correlated(
     }
     measure(c, &format!("finish/{name}/gamlastan"), process);
 
+    if name == "rsa" || name.starts_with("groups-") {
+        let bytes = STANDARD.decode(body).unwrap();
+        let xml = std::str::from_utf8(&bytes).unwrap();
+        let parse = || {
+            let doc = parse_secure(black_box(xml)).unwrap();
+            parse_saml::<ResponseRef>(&doc).unwrap().to_owned()
+        };
+        let verify = || verified_response(black_box(xml), &receiver.verifier);
+        assert_eq!(verify().1.len(), 1);
+        measure(c, &format!("parse/{name}/gamlastan"), parse);
+        measure(c, &format!("verify/{name}/gamlastan"), verify);
+    }
     let user = NameId {
         value: login::USER.into(),
         format: Some(saml_rs::NameIdFormat::EmailAddress.as_uri().into()),
@@ -303,14 +359,19 @@ pub(super) fn correlated(
         attributes: accepted.attributes,
         ..Default::default()
     };
-    let signer = SamlSigner::new(build_idp_keys_manager(crate::IDP_KEY.as_bytes()).unwrap());
+    let key = if name == "ecdsa-p256" {
+        include_bytes!("../../../tests/fixtures/key/prime256v1/privkey.pkcs8.pem").as_slice()
+    } else {
+        crate::IDP_KEY.as_bytes()
+    };
+    let signer = SamlSigner::new(build_idp_keys_manager(key).unwrap());
     let doc = parse_secure(metadata).unwrap();
     let entity = parse_saml::<EntityDescriptorRef>(&doc).unwrap().to_owned();
     let cert = STANDARD.encode(&entity.idp_sso_descriptors()[0].signing_certificates_der()[0]);
     let times = ResponseTimes::at(Timestamp::try_from(now()).unwrap());
-    let issue = || {
+    let issue_for = |options: &ResponseOptions| {
         let xml = create_signed_response(
-            black_box(&opts),
+            black_box(options),
             &user,
             times,
             &signer,
@@ -321,10 +382,34 @@ pub(super) fn correlated(
         .unwrap();
         STANDARD.encode(xml)
     };
+    let issue = || issue_for(&opts);
     let result = receiver
         .process(&issue(), &FixtureCache::default())
         .unwrap();
     assert_eq!(result.name_id, login::USER);
     assert_eq!(result.attributes.len(), opts.attributes.len());
     measure(c, &format!("issue/{name}/gamlastan"), issue);
+    if matches!(name, "rsa" | "two-signatures") {
+        for signed in [false, true] {
+            if signed && sign_assertion {
+                continue;
+            }
+            let exchange = crate::requests::exchange(signed);
+            let flow = || {
+                let mut options = opts.clone();
+                options.in_response_to = Some(exchange());
+                let response = issue_for(&options);
+                receiver
+                    .process_for(
+                        &response,
+                        &FixtureCache::default(),
+                        options.in_response_to.as_deref(),
+                    )
+                    .unwrap()
+            };
+            assert_eq!(flow().name_id, login::USER);
+            let case = if signed { "signed-request" } else { name };
+            measure(c, &format!("login/{case}/gamlastan"), flow);
+        }
+    }
 }

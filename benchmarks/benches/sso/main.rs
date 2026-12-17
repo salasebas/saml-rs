@@ -19,10 +19,14 @@ macro_rules! fixture {
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod comparison;
+#[cfg(feature = "gamlastan")]
+mod encryption;
 mod login;
 mod protocols;
 #[cfg(feature = "gamlastan")]
 mod reference;
+#[cfg(feature = "gamlastan")]
+mod requests;
 mod state;
 
 fn now() -> SystemTime {
@@ -46,14 +50,19 @@ fn idp_credentials() -> Credentials {
 #[cfg(feature = "allocations")]
 fn record_heap<T>(id: &str, operation: impl FnOnce() -> T) {
     let stats = allocation_counter::measure(|| drop(std::hint::black_box(operation())));
-    println!("heap,{id},{},{}", stats.count_total, stats.bytes_total);
+    println!(
+        "heap,{id},{},{},{}",
+        stats.count_total, stats.bytes_total, stats.bytes_max
+    );
 }
 
 fn measure<T>(c: &mut Criterion, id: &str, mut operation: impl FnMut() -> T) {
     c.bench_function(id, |b| {
         b.iter(&mut operation);
         #[cfg(feature = "allocations")]
-        record_heap(id, &mut operation);
+        for _ in 0..3 {
+            record_heap(id, &mut operation);
+        }
     });
 }
 
@@ -66,7 +75,7 @@ fn measure_batched<I, T>(
     c.bench_function(id, |b| {
         b.iter_batched(&mut setup, &mut operation, BatchSize::PerIteration);
         #[cfg(feature = "allocations")]
-        {
+        for _ in 0..3 {
             let input = setup();
             record_heap(id, || operation(input));
         }
@@ -86,6 +95,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .configure_from_args();
     #[cfg(feature = "gamlastan")]
     reference::components(&mut c);
+    #[cfg(feature = "gamlastan")]
+    requests::run(&mut c);
     comparison::run(&mut c);
     login::run(&mut c)?;
     protocols::run(&mut c)?;

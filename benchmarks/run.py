@@ -1,6 +1,7 @@
 """Run the Rust suites one process at a time, with optional Go and Java peers."""
 
 import argparse
+import json
 import os
 import subprocess
 from datetime import datetime
@@ -39,6 +40,59 @@ def run(log: Path, command: list[str], cwd: Path = HERE, **env: Path) -> None:
         )
 
 
+def component_heap(directory: Path) -> None:
+    """Link the counter only into a separate optimized library test executable."""
+
+    def artifacts(args: list[str], cwd: Path, name: str) -> list[dict]:
+        build = subprocess.run(
+            ["cargo", *args], cwd=cwd, stdout=subprocess.PIPE, text=True, check=True
+        )
+        return [
+            item
+            for line in build.stdout.splitlines()
+            if (item := json.loads(line)).get("target", {}).get("name") == name
+            and item["reason"] == "compiler-artifact"
+        ]
+
+    flags = ["--locked", "--message-format=json"]
+    [counter] = artifacts(
+        ["bench", *flags, "--features", "allocations", "--no-run"],
+        HERE,
+        "allocation_counter",
+    )
+    [library] = [file for file in counter["filenames"] if file.endswith(".rlib")]
+    [test] = artifacts(
+        [
+            "rustc",
+            *flags,
+            "--profile",
+            "bench",
+            "-p",
+            "saml-rs",
+            "--lib",
+            "--",
+            "--cfg",
+            "saml_bench_allocations",
+            "--extern",
+            f"allocation_counter={library}",
+        ],
+        HERE.parent,
+        "saml_rs",
+    )
+    run(
+        directory / "component-heap.log",
+        [
+            test["executable"],
+            "tests::benchmarks::components",
+            "--ignored",
+            "--exact",
+            "--nocapture",
+        ],
+        HERE.parent,
+        SAML_BENCH_CORPUS=directory / "corpus",
+    )
+
+
 def rust(directory: Path, rounds: int, variants: bool, quick: bool) -> None:
     builds: dict[str, list[str]] = {"default": []}
     if variants:
@@ -51,6 +105,7 @@ def rust(directory: Path, rounds: int, variants: bool, quick: bool) -> None:
         [*CARGO, "--features", "allocations", "--", "--test"],
         SAML_BENCH_CORPUS=directory / "corpus",
     )
+    component_heap(directory)
     for name, flags in builds.items():
         run(directory / f"check-{name}.log", [*CARGO, *flags, "--", "--test"])
 
@@ -86,6 +141,7 @@ def rust(directory: Path, rounds: int, variants: bool, quick: bool) -> None:
                 directory / f"internal-{name}.log",
                 [*components, *flags, *test],
                 HERE.parent,
+                SAML_BENCH_CORPUS=directory / "corpus",
             )
 
 
@@ -151,6 +207,7 @@ def opensaml(directory: Path, quick: bool) -> None:
             str(directory / "opensaml.json"),
         ],
         project,
+        SAML_BENCH_CORPUS=directory / "corpus",
     )
 
 

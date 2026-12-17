@@ -1,4 +1,5 @@
 use std::hint::black_box;
+#[cfg(not(saml_bench_allocations))]
 use std::time::{Duration, Instant};
 
 use crate::binding::{
@@ -24,6 +25,24 @@ const KEY: &str =
 const CERT: &str =
     include_str!("../../tests/fixtures/interop/simplesamlphp-2.5.2/sp-signing-cert.pem");
 
+#[cfg(saml_bench_allocations)]
+fn measure<T>(name: &str, mut run: impl FnMut() -> Result<T, SamlError>) -> Result<(), SamlError> {
+    drop(black_box(run()?));
+    for _ in 0..3 {
+        let mut result = Ok(());
+        let stats = allocation_counter::measure(|| {
+            result = run().map(|value| drop(black_box(value)));
+        });
+        result?;
+        println!(
+            "heap,{name}/saml-rs,{},{},{}",
+            stats.count_total, stats.bytes_total, stats.bytes_max
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(saml_bench_allocations))]
 fn measure<T>(name: &str, mut run: impl FnMut() -> Result<T, SamlError>) -> Result<(), SamlError> {
     let mut iterations = 1;
     let mut batch = |n| {
@@ -59,7 +78,20 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
 
     let idp = IdpMetadata::from_xml(IDP)?;
     let certs = idp.as_metadata().x509_certificates(CertUse::Signing);
-    for (count, xml) in [(1, CAPTURE), (2, BOTH)] {
+    let mut cases = vec![
+        ("signatures-1", CAPTURE.to_owned(), certs, 1),
+        ("signatures-2", BOTH.to_owned(), certs, 2),
+    ];
+    let generated =
+        [include_str!("../../tests/fixtures/interop/keycloak-26.8.3/sp-cert.pem").to_owned()];
+    if let Some(directory) = std::env::var_os("SAML_BENCH_CORPUS") {
+        for name in ["rsa", "groups-100", "groups-500"] {
+            let path = std::path::Path::new(&directory).join(format!("{name}.xml"));
+            cases.push((name, std::fs::read_to_string(path)?, &generated, 1));
+        }
+    }
+    for (name, source, certs, count) in cases {
+        let xml = source.as_str();
         let verify = || {
             verify_signatures_detailed_with_profile(
                 &mut 0,
@@ -75,23 +107,28 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
         assert!(verified.response_covered());
         assert_eq!(verified.assertion_directly_covered(), count == 2);
         assert_eq!(verified.signatures().len(), count);
-        measure(&format!("parse/signatures-{count}"), || {
+        measure(&format!("parse/{name}"), || {
             dom::parse_document(black_box(xml), limits)
         })?;
-        measure(&format!("verify/signatures-{count}"), verify)?;
+        measure(&format!("verify/{name}"), verify)?;
         if count == 1 {
+            let suffix = if name == "signatures-1" {
+                String::new()
+            } else {
+                format!("-{name}")
+            };
             let assertion = verified.into_content();
-            measure("xml/profile", || {
+            measure(&format!("xml/profile{suffix}"), || {
                 validate_protocol_profile(black_box(xml), ParserType::SamlResponse, limits)
             })?;
-            measure("xml/status", || {
+            measure(&format!("xml/status{suffix}"), || {
                 crate::validator::check_status(black_box(xml), ParserType::SamlResponse, limits)
             })?;
-            measure("xml/fields", || {
+            measure(&format!("xml/fields{suffix}"), || {
                 Ok(login_response_fields(black_box(&assertion)))
             })?;
             let fields = login_response_fields(&assertion);
-            measure("xml/extract", || {
+            measure(&format!("xml/extract{suffix}"), || {
                 extract_with_limits(black_box(xml), &fields, limits)
             })?;
         }

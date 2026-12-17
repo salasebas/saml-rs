@@ -240,6 +240,8 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         };
         assert_eq!(session.verified_xml_signatures().len(), count);
         let form = response.post_form()?;
+        let body = form.value("SAMLResponse").unwrap();
+        let xml = STANDARD.decode(body)?;
         if let Some(directory) = std::env::var_os("SAML_BENCH_CORPUS").filter(|_| {
             matches!(
                 case,
@@ -248,6 +250,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         }) {
             let directory = std::path::Path::new(&directory);
             std::fs::create_dir_all(directory)?;
+            std::fs::write(directory.join(format!("{name}.xml")), &xml)?;
             let fixture = serde_json::json!({
                 "idpMetadata": peers.idp.metadata_xml(),
                 "requestID": pending.request_id().as_str(),
@@ -258,7 +261,15 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
                 serde_json::to_vec(&fixture)?,
             )?;
         }
-        let xml = STANDARD.decode(form.value("SAMLResponse").unwrap())?;
+        #[cfg(feature = "gamlastan")]
+        if case == Case::EncryptedAssertion {
+            crate::encryption::run(
+                c,
+                body,
+                peers.idp.metadata_xml(),
+                pending.request_id().as_str(),
+            );
+        }
         let doc = roxmltree::Document::parse(std::str::from_utf8(&xml)?)?;
         let encrypted = doc
             .descendants()
@@ -273,7 +284,10 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
             }
         );
         #[cfg(feature = "gamlastan")]
-        if matches!(case, Case::Standard | Case::TwoSignatures | Case::Groups(_)) {
+        if matches!(
+            case,
+            Case::Standard | Case::TwoSignatures | Case::Groups(_) | Case::Ecdsa
+        ) {
             crate::reference::correlated(
                 c,
                 name,

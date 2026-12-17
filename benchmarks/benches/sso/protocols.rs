@@ -160,6 +160,61 @@ fn attribute_query(c: &mut Criterion, requester: &EntityId) -> Result<(), Box<dy
     let mail = finish(exchange()?);
     assert_eq!(mail.text_values()?, ["alice@example.org"]);
     measure(c, "attribute-query/build/saml-rs", || build().unwrap());
+    #[cfg(feature = "gamlastan")]
+    {
+        use gamlastan::{
+            bindings::soap::{soap_envelope_unwrap, soap_envelope_wrap},
+            core::{
+                assertion::{attribute::Attribute, name_id::NameId as Subject},
+                protocol::response::ResponseRef,
+            },
+            profiles::assertion_query::{create_attribute_query, process_query_response},
+            xml::{parse_saml, parse_secure, SamlSerialize},
+        };
+        let subject = Subject {
+            value: "alice".into(),
+            format: None,
+            name_qualifier: None,
+            sp_name_qualifier: None,
+            sp_provided_id: None,
+        };
+        let send = || {
+            let attr = Attribute {
+                name: MAIL.into(),
+                name_format: Some("urn:oasis:names:tc:SAML:2.0:attrname-format:uri".into()),
+                friendly_name: None,
+                values: vec![],
+            };
+            let query =
+                create_attribute_query(SP, &subject, vec![attr], Some("https://aa.example/query"));
+            soap_envelope_wrap(&query.to_xml_string().unwrap(), None)
+        };
+        assert!(send().contains(MAIL));
+        measure(c, "attribute-query/build/gamlastan", send);
+        let (request, reply) = exchange()?;
+        let doc = roxmltree::Document::parse(request.request().envelope())?;
+        let id = doc
+            .descendants()
+            .find(|n| n.has_tag_name("AttributeQuery"))
+            .unwrap()
+            .attribute("ID")
+            .unwrap();
+        let receive = || {
+            let soap = soap_envelope_unwrap(black_box(reply.envelope().as_bytes())).unwrap();
+            let doc = parse_secure(&soap.body_xml).unwrap();
+            let response = parse_saml::<ResponseRef>(&doc).unwrap().to_owned();
+            let assertions = process_query_response(&response, id).unwrap();
+            assertions[0].attribute_statements[0]
+                .attributes
+                .iter()
+                .find(|a| a.name == MAIL)
+                .unwrap()
+                .values
+                .clone()
+        };
+        assert_eq!(receive()[0].as_str(), Some("alice@example.org"));
+        measure(c, "attribute-query/finish/gamlastan", receive);
+    }
     measure_batched(
         c,
         "attribute-query/finish/saml-rs",

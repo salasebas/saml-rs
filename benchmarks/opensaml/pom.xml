@@ -42,6 +42,20 @@
         <directory>../../tests/fixtures/interop/simplesamlphp-2.5.2</directory>
         <includes>
           <include>*.xml</include>
+          <include>sp-signing-key.pem</include>
+          <include>sp-signing-cert.pem</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>../../tests/fixtures/interop/keycloak-26.8.3</directory>
+        <includes>
+          <include>sp-cert.pem</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>../../tests/fixtures/misc</directory>
+        <includes>
+          <include>request.xml</include>
         </includes>
       </resource>
     </resources>
