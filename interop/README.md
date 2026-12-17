@@ -32,12 +32,13 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 ## When to run a peer
 
 Run these checks from a checkout when changing the relevant Rust output,
-peer settings or dependencies. Cargo skips the two ignored tests. The
+peer settings or dependencies. Cargo skips the ignored tests. The
 Laravel example generates a response only. The peer programs here add
 no files to the crate.
 
 | Consumer and commands | What requires a live peer | Setup |
 | --- | --- | --- |
+| [crewjam/saml v0.6.3 SP and IdP](crewjam/README.md) | Verify signed SimpleSign requests and responses with each peer as sender. | Go 1.25 or later |
 | [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the Rust IdP's encrypted assertion and read the attributes. Share one image and Maven descriptor with the selection check. | Docker |
 | [Scaler Tech Laravel SAML2 2.7.2 and OneLogin PHP 4.6.0 SP](laravel/README.md) | Observe rejection or loss of format distinctions for repeated names at the ACS. Keep the Rust producer under `examples`. | Docker with Composer |
 | [python3-saml 1.16.0 SP and Rust IdP](python_slo/README.md) | Initiate and answer Redirect logout on both sides during signing key overlap and after retirement. | uv with Python 3.14 |
