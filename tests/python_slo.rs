@@ -117,3 +117,55 @@ fn redirect_logout_during_signing_key_rotation() -> Result<(), Box<dyn std::erro
     assert!(peer.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn redirect_logout_verifies_the_original_percent_escapes() -> Result<(), Box<dyn std::error::Error>>
+{
+    use saml_rs::{AcsEndpoint, MessageAuthentication, RelayState, ServiceProvider, SpConfig};
+
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new("https://sp.example.com/metadata")?,
+            AcsEndpoint::post("https://sp.example.com/acs")?,
+        )
+        .credentials(Credentials::signing(
+            CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
+            PrivateKeyPem::new(include_str!(
+                "fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
+            )),
+        ))
+        .build()?,
+    );
+    let signer = descriptor(sp.metadata_xml())?;
+    let receiver = idp(Credentials::default())?;
+    let receive = |query| {
+        receiver.receive_slo(
+            &signer,
+            Inbound::redirect(query),
+            SamlValidationContext::new(
+                SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_767_225_600),
+                ReplayPolicy::NoCache,
+            ),
+        )
+    };
+    let query = include_str!("python_slo/lowercase.query").trim_end();
+    let received = receive(query)?;
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Authenticated
+    );
+    assert_eq!(
+        received.relay_state().map(RelayState::as_str),
+        Some("/home")
+    );
+
+    let changed = query.replace("RelayState=%2fhome", "RelayState=%2Fhome");
+    assert!(matches!(
+        receive(&changed),
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::BindingSignature,
+            ..
+        })
+    ));
+    Ok(())
+}
