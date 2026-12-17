@@ -19,6 +19,12 @@ The tests need no network, Docker, or Keycloak. An `IdentityProvider` from
 cargo test -p axum-sp
 ```
 
+## Run the public SPID fixture
+
+Follow the [Docker instructions](../../interop/spid/README.md#public-sp-fixture)
+to run `SPID_LEVEL=1`, `2`, or `3` with synthetic metadata and POST login.
+Leave this variable unset for the ordinary example below.
+
 ## Mount SAML routes in an existing app
 
 [Merge `saml_routes()`](src/lib.rs) before calling `with_state` so both routers
