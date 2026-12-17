@@ -10,6 +10,39 @@ use saml_rs::{
 };
 
 #[test]
+fn decoded_pairs_keep_the_binding_order_and_repeated_fields() {
+    let pairs = [
+        ("RelayState", "z+1"),
+        ("SAMLResponse", "a"),
+        ("RelayState", ""),
+    ];
+    let fields = vec![
+        FormField::new("RelayState", "z+1"),
+        FormField::new("SAMLResponse", "a"),
+        FormField::new("RelayState", ""),
+    ];
+    for (input, expected) in [
+        (
+            Inbound::post_pairs(pairs),
+            Inbound::<saml_rs::SsoResponse>::post(fields.clone()),
+        ),
+        (
+            Inbound::simple_sign_pairs(pairs),
+            Inbound::simple_sign(fields),
+        ),
+    ] {
+        assert_eq!(input, expected);
+        assert!(matches!(
+            input.unverified_relay_state(),
+            Err(SamlError::DuplicateBindingParameter {
+                name: "RelayState",
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
 fn unverified_relay_state_distinguishes_missing_and_empty() -> Result<(), SamlError> {
     let missing = Inbound::<LogoutResponse>::post(vec![]);
     assert_eq!(missing.unverified_relay_state()?, None);

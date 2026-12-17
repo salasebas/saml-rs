@@ -5,11 +5,12 @@ use crate::browser::{ArtifactDelivery, FormField, Inbound, Outbound, SsoResponse
 use crate::config::SpDescriptor;
 use crate::metadata::AttributeConsumingServiceSelection;
 use crate::model::{
-    AuthnRequest, Received, RefusedAuthnRequest, RelayState, ReplayCache, SamlValidationContext,
-    SsoResponse,
+    AuthnRequest, ClockSkew, EndpointUrl, Received, RefusedAuthnRequest, RelayState, ReplayCache,
+    SamlValidationContext, SsoResponse,
 };
 
 use super::idp::{ResponseTransport, SsoResponseTo};
+use super::login::LoginValidation;
 use super::{IdentityProvider, RespondSso, SamlError, SsoAssertionLocation, SsoOutcome};
 
 /// An identity provider paired with one trusted service provider.
@@ -20,6 +21,16 @@ pub struct ServiceProviderPeer<'a> {
 }
 
 impl IdentityProvider {
+    /// Create a validation context at the current IdP time with the supplied replay cache.
+    ///
+    /// See [`SamlValidationContext::with_cache`] for defaults and replay retention.
+    pub fn validation_with_cache<'a>(
+        &self,
+        cache: &'a mut dyn ReplayCache,
+    ) -> SamlValidationContext<'a> {
+        SamlValidationContext::with_cache(self.now(), cache)
+    }
+
     /// Select a trusted SP for login, logout, identifier changes, artifact resolution, or assertion retrieval.
     pub fn service_provider<'a>(&'a self, sp: &'a SpDescriptor) -> ServiceProviderPeer<'a> {
         ServiceProviderPeer { idp: self, sp }
@@ -31,16 +42,16 @@ impl<'a> ServiceProviderPeer<'a> {
     ///
     /// Only accepted, signed requests enter the replay cache. Check
     /// [`Received::authentication`] before you rely on the request's contents.
-    /// The request may be up to `max_age` old, with five minutes of clock skew
-    /// in either direction. The cache must implement [`ReplayCache::check_and_store_live`]
-    /// to reject a write after the request window closes. For custom skew or replay retention, use
+    /// The request may be up to `max_age` old plus [clock skew](ReceiveLogin::clock_skew).
+    /// The cache must implement [`ReplayCache::check_and_store_live`]
+    /// to reject a write after the request window closes. For custom replay retention, use
     /// [`IdentityProvider::receive_sso`] with a [`SamlValidationContext`].
-    /// If multiple login URLs share the binding, use that method with
-    /// [`SamlValidationContext::with_recipient_endpoint`] to select the receiving URL.
+    /// If multiple login URLs share the binding, set [`ReceiveLogin::recipient_endpoint`].
     pub fn receive_login(self, max_age: Duration) -> ReceiveLogin<'a> {
         ReceiveLogin {
             peer: self,
             max_age,
+            validation: LoginValidation::default(),
         }
     }
 
@@ -117,13 +128,33 @@ impl<'a> ServiceProviderPeer<'a> {
 
 /// Choose the binding that carried the login request.
 #[derive(Debug)]
-#[must_use = "call redirect, post, or simple_sign to validate the login request"]
+#[must_use = "call inbound, redirect, post, or simple_sign to validate the login request"]
 pub struct ReceiveLogin<'a> {
     peer: ServiceProviderPeer<'a>,
     max_age: Duration,
+    validation: LoginValidation,
 }
 
 impl ReceiveLogin<'_> {
+    /// Set the public login URL for the request's `Destination` check.
+    ///
+    /// Use the handler's configured URL, never the message's `Destination`.
+    /// The IdP must publish it for the incoming binding. Without this URL,
+    /// the check requires a single published URL for that binding.
+    pub fn recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
+        self.validation.recipient_endpoint = Some(endpoint);
+        self
+    }
+
+    /// Set the clock skew for the [request age window](SamlValidationContext::with_authn_request_age).
+    ///
+    /// The default allows five minutes in either direction. The replay cache
+    /// retains signed request IDs through the last instant the IdP accepts.
+    pub fn clock_skew(mut self, skew: ClockSkew) -> Self {
+        self.validation.clock_skew = Some(skew);
+        self
+    }
+
     /// Read the raw HTTP-Redirect query before URL decoding.
     ///
     /// # Errors
@@ -135,7 +166,7 @@ impl ReceiveLogin<'_> {
         raw_query: impl Into<String>,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        self.receive(Inbound::redirect(raw_query), cache)
+        self.inbound(Inbound::redirect(raw_query), cache)
     }
 
     /// Read the decoded HTTP-POST form fields, including duplicate names.
@@ -149,7 +180,7 @@ impl ReceiveLogin<'_> {
         fields: Vec<FormField>,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        self.receive(Inbound::post(fields), cache)
+        self.inbound(Inbound::post(fields), cache)
     }
 
     /// Read the decoded HTTP-POST-SimpleSign fields, including duplicate names.
@@ -163,15 +194,23 @@ impl ReceiveLogin<'_> {
         fields: Vec<FormField>,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        self.receive(Inbound::simple_sign(fields), cache)
+        self.inbound(Inbound::simple_sign(fields), cache)
     }
 
-    fn receive(
+    /// Validate a login request using the binding recorded in the input.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::receive_sso`], including
+    /// [`SamlError::AuthnRequestRefused`].
+    pub fn inbound(
         self,
         input: Inbound<AuthnRequest>,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>, SamlError> {
-        let validation = SamlValidationContext::with_cache(self.peer.idp.now(), cache)
+        let validation = self
+            .validation
+            .apply(self.peer.idp.validation_with_cache(cache))
             .for_login_request(self.max_age);
         self.peer.idp.receive_sso(self.peer.sp, input, validation)
     }

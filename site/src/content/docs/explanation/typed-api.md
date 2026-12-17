@@ -14,8 +14,8 @@ sessions, and caches.
 
 | Task | Select a peer first | Use the explicit operations when you need |
 | --- | --- | --- |
-| [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | A custom recipient URL or clock skew |
-| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or a custom receiving URL |
+| [Accept a login](../guides/service-provider-sso.md) | `login` and `finish_login` | An independently supplied validation instant |
+| [Issue a response](../guides/identity-provider-sso.md) | `receive_login`, then `respond_login` or `respond_login_refusal` | A shared endpoint with issuer lookup or a custom replay retention period |
 | IdP-initiated login | `initiate_login` and `accept_unsolicited_login` | A resolver that selects the IdP from locally trusted metadata |
 | [Resolve an artifact](../guides/service-provider-sso.md#resolve-an-http-artifact-response) | `resolve_artifact`, then `finish_login` | An independently supplied validation instant or access to the raw protocol message |
 | [Single Logout](../guides/single-logout.md) | `logout`, `receive_logout`, `respond_logout` and `finish_logout` | Asynchronous logout or a separately stored SP logout subject |
@@ -23,7 +23,9 @@ sessions, and caches.
 
 The last call selects the binding. For example, `login().redirect()`
 prepares an HTTP-Redirect request. Your application redirects the browser.
-The response can still arrive by HTTP-POST. If your callback needs a custom
+The response can still arrive by HTTP-POST. If you already have an `Inbound`,
+pass it to `.inbound(input, cache)` on either side of the login.
+If your callback needs a custom
 `SamlValidationContext`, pass the pending request to `finish_sso`.
 
 ## Choose what to configure once
@@ -64,8 +66,10 @@ query string.
 `finish_login` uses the provider's clock and the replay cache you supply.
 Share the cache across instances. Logout takes an explicit validation
 context because your application chooses the receiving URL, replay retention,
-and expiry policy. `SamlValidationContext::with_cache(now, cache)` sets
-the validation time and requires the cache.
+and expiry policy. Use `sp.validation_with_cache(cache)` or
+`idp.validation_with_cache(cache)` to read the provider's clock when you
+create the context. To supply the time yourself, use
+`SamlValidationContext::with_cache(now, cache)`.
 
 The application authenticates users, sends HTTP messages and describes
 the actual protections of a SOAP channel. Select a binding-specific

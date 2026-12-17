@@ -270,8 +270,7 @@ impl IdentityProvider {
     ///
     /// Add at least one login endpoint with [`IdentityProviderBuilder::sso_post`],
     /// [`IdentityProviderBuilder::sso_redirect`] or [`IdentityProviderBuilder::sso_endpoint`].
-    /// If multiple URLs share a binding, use [`Self::receive_sso`] with
-    /// [`with_recipient_endpoint`](crate::SamlValidationContext::with_recipient_endpoint)
+    /// If multiple URLs share a binding, use [`crate::ReceiveLogin::recipient_endpoint`]
     /// to specify the URL that received the request.
     /// Without [signing credentials](IdentityProviderBuilder::credentials),
     /// you can receive login requests but cannot issue signed responses.

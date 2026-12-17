@@ -5,8 +5,8 @@ use crate::browser::{
 };
 use crate::config::{EntityId, IdpDescriptor};
 use crate::model::{
-    AuthnRequest, ExtensionElement, NameId, OutstandingLogout, RelayState, ReplayCache,
-    RequestedAuthnContext, SamlValidationContext, Scoping, SsoResponse, SsoSession,
+    AuthnRequest, ClockSkew, EndpointUrl, ExtensionElement, NameId, OutstandingLogout, RelayState,
+    ReplayCache, RequestedAuthnContext, SamlValidationContext, Scoping, SsoResponse, SsoSession,
 };
 
 use super::{ForceAuthn, IsPassive, RequestInitiation, SamlError, ServiceProvider, StartSso};
@@ -19,6 +19,16 @@ pub struct IdentityProviderPeer<'a> {
 }
 
 impl ServiceProvider {
+    /// Create a validation context at the current SP time with the supplied replay cache.
+    ///
+    /// See [`SamlValidationContext::with_cache`] for defaults and replay retention.
+    pub fn validation_with_cache<'a>(
+        &self,
+        cache: &'a mut dyn ReplayCache,
+    ) -> SamlValidationContext<'a> {
+        SamlValidationContext::with_cache(self.now(), cache)
+    }
+
     /// Select the identity provider for login, logout, artifact resolution, and identifier changes.
     pub fn identity_provider<'a>(&'a self, idp: &'a IdpDescriptor) -> IdentityProviderPeer<'a> {
         IdentityProviderPeer { sp: self, idp }
@@ -40,6 +50,7 @@ impl<'a> IdentityProviderPeer<'a> {
         FinishLogin {
             peer: self,
             correlation: Correlation::Pending(pending),
+            validation: LoginValidation::default(),
             outstanding_logouts: &[],
         }
     }
@@ -52,6 +63,7 @@ impl<'a> IdentityProviderPeer<'a> {
         FinishLogin {
             peer: self,
             correlation: Correlation::Unsolicited,
+            validation: LoginValidation::default(),
             outstanding_logouts: &[],
         }
     }
@@ -172,8 +184,8 @@ impl<'a> Login<'a> {
 
     /// [Omit the ACS URL](StartSso::omit_acs_url) so the IdP can use its registered default.
     ///
-    /// If it differs from the local default, use [`ServiceProvider::finish_sso`]
-    /// with [`SamlValidationContext::with_recipient_endpoint`] instead of `finish_login`.
+    /// If it differs from the local default, set the receiving URL with
+    /// [`FinishLogin::recipient_endpoint`].
     pub fn omit_acs_url(mut self) -> Self {
         self.options = self.options.omit_acs_url();
         self
@@ -258,21 +270,57 @@ enum Correlation<'a> {
     Unsolicited,
 }
 
+#[derive(Debug, Default)]
+pub(super) struct LoginValidation {
+    pub(super) recipient_endpoint: Option<EndpointUrl>,
+    pub(super) clock_skew: Option<ClockSkew>,
+}
+
+impl LoginValidation {
+    pub(super) fn apply(self, mut context: SamlValidationContext<'_>) -> SamlValidationContext<'_> {
+        if let Some(endpoint) = self.recipient_endpoint {
+            context = context.with_recipient_endpoint(endpoint);
+        }
+        if let Some(skew) = self.clock_skew {
+            context = context.with_clock_skew(skew);
+        }
+        context
+    }
+}
+
 /// A login awaiting the identity provider's response.
 ///
-/// Verification uses the SP clock and default skew. For a pending request
-/// the expected recipient is [`PendingAuthnRequest::acs`]. For an unsolicited
-/// login it is the default assertion consumer for the incoming binding.
-/// If your handlers grant different access, check the URL against the handler's URL.
+/// Verification uses the SP clock and, by default, five minutes of skew.
+/// The SP expects [`PendingAuthnRequest::acs`] for a pending request and the
+/// default assertion consumer for the incoming binding for unsolicited login.
+/// Use [`Self::recipient_endpoint`] to specify the actual receiving URL.
 #[derive(Debug)]
-#[must_use = "call post, simple_sign, or artifact to verify the login response"]
+#[must_use = "call inbound, post, simple_sign, or artifact to verify the login response"]
 pub struct FinishLogin<'a> {
     peer: IdentityProviderPeer<'a>,
     correlation: Correlation<'a>,
+    validation: LoginValidation,
     outstanding_logouts: &'a [OutstandingLogout],
 }
 
 impl<'a> FinishLogin<'a> {
+    /// Set the public URL of the assertion consumer that received the response.
+    ///
+    /// Use the handler's configured URL, never the message's `Destination`.
+    /// The SP must publish this URL for the response binding. It can differ
+    /// from [`PendingAuthnRequest::acs`]. If handlers grant different access,
+    /// compare the pending ACS with the handler's URL before accepting login.
+    pub fn recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
+        self.validation.recipient_endpoint = Some(endpoint);
+        self
+    }
+
+    /// Set the clock skew for response validation and outstanding logout checks.
+    pub fn clock_skew(mut self, skew: ClockSkew) -> Self {
+        self.validation.clock_skew = Some(skew);
+        self
+    }
+
     /// Set all outstanding logouts for this IdP.
     ///
     /// An unexpired match rejects the login and records the assertion ID in
@@ -295,7 +343,7 @@ impl<'a> FinishLogin<'a> {
         form: Vec<FormField>,
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
-        self.finish(Inbound::post(form), cache)
+        self.inbound(Inbound::post(form), cache)
     }
 
     /// Verify an HTTP-POST-SimpleSign response. Pass all decoded fields, including duplicates.
@@ -308,7 +356,7 @@ impl<'a> FinishLogin<'a> {
         form: Vec<FormField>,
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
-        self.finish(Inbound::simple_sign(form), cache)
+        self.inbound(Inbound::simple_sign(form), cache)
     }
 
     /// Verify the response from [`crate::ArtifactResolution::finish`] for this artifact.
@@ -322,16 +370,24 @@ impl<'a> FinishLogin<'a> {
         resolved: ResolvedProtocolMessage,
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
-        self.finish(Inbound::artifact(delivered, resolved), cache)
+        self.inbound(Inbound::artifact(delivered, resolved), cache)
     }
 
-    fn finish(
+    /// Verify a response using the binding recorded in the input.
+    ///
+    /// If you used [`Inbound::unverified_relay_state`] to look up the pending
+    /// request, check the browser session and pass the same input here.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::post`] for the input binding.
+    pub fn inbound(
         self,
         input: Inbound<SsoResponse>,
         cache: &mut dyn ReplayCache,
     ) -> Result<SsoSession, SamlError> {
         let IdentityProviderPeer { sp, idp } = self.peer;
-        let validation = SamlValidationContext::with_cache(sp.now(), cache);
+        let validation = self.validation.apply(sp.validation_with_cache(cache));
         match self.correlation {
             Correlation::Pending(pending) => sp.finish_sso_with_outstanding_logout(
                 idp,

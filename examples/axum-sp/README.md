@@ -1,8 +1,8 @@
 # Axum service provider example
 
 `axum-sp` is a service provider that signs a user in to a protected page
-through a local Keycloak, then logs the user out. It uses only the typed
-`saml-rs` API: `start_sso`, `finish_sso`, `start_slo`, and `finish_slo`.
+through a local Keycloak, then logs the user out. It uses the typed
+`saml-rs` operations `start_sso`, `finish_login`, `start_slo`, and `finish_slo`.
 
 The package is not published, and the `saml-rs` crate does not include it.
 
@@ -27,7 +27,9 @@ share `Arc<AppState>`. Keep login and `POST /saml/acs` outside the session guard
 the signed request. If you set a CSP, allow `PostForm::AUTO_SUBMIT_SCRIPT_HASH`
 in `script-src` and the IdP origin in `form-action`.
 
-After `finish_sso` succeeds, the [ACS](src/handlers.rs) creates the session
+The [ACS](src/handlers.rs) uses `Inbound::post_pairs` to keep every decoded field.
+It looks up the pending login with the unverified `RelayState` and the browser's cookie.
+After `finish_login(&pending).inbound(input, cache)` succeeds, the ACS creates the session
 that protects `/`. To use your own sessions, map the identity to a local account
 in the ACS, issue a session and keep the logout subject for Single Logout.
 
@@ -150,7 +152,7 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 
 | Check | Owner |
 | --- | --- |
-| Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_sso` and `finish_slo` in `saml-rs` |
+| Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_login` and `finish_slo` in `saml-rs` |
 | The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `saml_pending_<RelayState>` |
 | A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |

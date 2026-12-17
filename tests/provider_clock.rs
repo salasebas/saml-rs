@@ -10,14 +10,15 @@ use url::Url;
 
 use saml_rs::{
     AcsEndpoint, ArtifactResolutionService, AuthnContextComparison, AuthnContextReference,
-    AuthnRequestRefusalReason, AuthnRequestValidationPolicy, EndpointUrl, EntityId, ForceAuthn,
-    IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, IdpDescriptor, IdpValidationPolicy,
-    InMemoryReplayCache, Inbound, IsPassive, IssuedArtifacts, LogoutSubject, ManageNameIdService,
-    MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat, NameIdManagementReceipt, RelayState,
-    ReplayKey, ReplayPolicy, RequestAgePolicy, RequestedAuthnContext, RespondSlo, RespondSso,
-    SamlError, SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SoapChannel,
-    SoapRequest, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding,
-    StartSlo, StartSso, Status, TimeWindowField,
+    AuthnRequestRefusalReason, AuthnRequestValidationPolicy, ClockSkew, EndpointUrl, EntityId,
+    ForceAuthn, IdentifierEncryptionPolicy, IdentityProvider, IdpConfig, IdpDescriptor,
+    IdpValidationPolicy, InMemoryReplayCache, Inbound, IsPassive, IssuedArtifacts, LogoutSubject,
+    ManageNameIdService, MetadataTrustPolicy, NameId, NameIdChange, NameIdFormat,
+    NameIdManagementReceipt, RelayState, ReplayKey, ReplayPolicy, RequestAgePolicy,
+    RequestedAuthnContext, RespondSlo, RespondSso, SamlError, SamlValidationContext,
+    ServiceProvider, SessionIndex, SloEndpoint, SoapChannel, SoapRequest, SpConfig, SpDescriptor,
+    SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding, StartSlo, StartSso, Status,
+    TimeWindowField,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -127,7 +128,7 @@ fn sso_completes_when_both_providers_and_every_context_read_one_pinned_clock(
         &idp_descriptor,
         &started.pending,
         Inbound::post(response.post_form()?.fields().to_vec()),
-        SamlValidationContext::with_cache(pinned(), &mut cache),
+        sp.validation_with_cache(&mut cache),
     )?;
 
     assert_eq!(session.name_id(), Some(&principal()));
@@ -238,14 +239,52 @@ fn idp_initiated_login_returns_the_chosen_relay_state_once(
 }
 
 #[test]
+fn strict_unsolicited_login_rejects_the_session_at_its_deadline(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let deadline = pinned() + Duration::from_secs(30);
+    let (sp, idp) = providers()?;
+    let sp = sp.with_clock(move || deadline);
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let response = idp
+        .service_provider(&sp_descriptor)
+        .initiate_login(SsoAssertion::new(principal(), pinned()).session_not_on_or_after(deadline))
+        .post()?;
+    let fields = response.post_form()?.fields();
+    let mut cache = InMemoryReplayCache::with_clock(move || deadline);
+    let peer = sp.identity_provider(&idp_descriptor);
+    assert!(matches!(
+        peer.accept_unsolicited_login()
+            .clock_skew(ClockSkew::strict())
+            .post(fields.to_vec(), &mut cache),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::SessionNotOnOrAfter,
+            ..
+        })
+    ));
+    peer.accept_unsolicited_login()
+        .post(fields.to_vec(), &mut cache)?;
+    Ok(())
+}
+
+#[test]
 fn signed_login_stays_in_the_cache_through_the_last_accepted_instant(
+) -> Result<(), Box<dyn std::error::Error>> {
+    check_request_window(None, Duration::from_secs(300))?;
+    check_request_window(
+        Some(ClockSkew::from_millis(-300_000, 420_000)),
+        Duration::from_secs(420),
+    )
+}
+
+fn check_request_window(
+    skew: Option<ClockSkew>,
+    past_tolerance: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp) = providers()?;
     let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
     let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
     let fields = started.outbound.post_form()?.fields();
-    let skew = Duration::from_secs(5 * 60);
-    let first = pinned() - skew;
+    let first = pinned() - Duration::from_secs(300);
     let elapsed = Arc::new(AtomicU64::new(0));
     let seconds = Arc::clone(&elapsed);
     let clock = move || first + Duration::from_secs(seconds.load(Ordering::SeqCst));
@@ -257,10 +296,18 @@ fn signed_login_stays_in_the_cache_through_the_last_accepted_instant(
     });
     let idp = idp.with_clock(clock);
     let app = idp.service_provider(&sp_descriptor);
-    let mut receive = || app.receive_login(MAX_AGE).post(fields.to_vec(), &mut cache);
-
+    let mut receive = || {
+        let login = app.receive_login(MAX_AGE);
+        let login = match skew {
+            Some(skew) => login.clock_skew(skew),
+            None => login,
+        };
+        login.post(fields.to_vec(), &mut cache)
+    };
     receive()?;
-    let last = (skew + MAX_AGE + skew).as_secs();
+    let last = (pinned() + MAX_AGE + past_tolerance)
+        .duration_since(first)?
+        .as_secs();
     elapsed.store(last, Ordering::SeqCst);
     cache_elapsed.store(last, Ordering::SeqCst);
     assert!(matches!(
