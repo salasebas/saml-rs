@@ -248,16 +248,24 @@ its own `Format` or none.
 A requested `NameIDPolicy` `SPNameQualifier` is checked as in
 [Web Browser SSO generation](web-browser-sso-generation.md#identity-provider-response).
 
-<a id="service-provider-name-id-strings"></a>
+### Service provider: `NameId` in an `AuthnRequest`
 
-### Service provider: `NameId` in an `AuthnRequest`, a `LogoutRequest`, or a `ManageNameIDRequest`
-
-Code: `src/model/subject.rs`, `src/sp/authn_request.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+Code: `src/model/subject.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Reject a requested persistent identifier longer than 256 characters | Mandatory | Core §8.3.7 | `StartSso::require_subject` |
 | Reject a requested `entity` identifier with qualifiers or a value that is not an absolute URI reference of at most 1024 characters | Mandatory | Core §8.3.6, §1.3.2 | `StartSso::require_subject` |
+| Reject a requested identifier whose value or any qualifier contains only XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | `StartSso::require_subject` |
+
+<a id="service-provider-name-id-strings"></a>
+
+### Service provider: `NameId` in a `LogoutRequest` or a `ManageNameIDRequest`
+
+Code: `src/model/subject.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
 | Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace, also in a `NameId` taken from an accepted assertion | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
 
 [`SsoSession::logout_subject`](single-logout.md#logout-subject) gives no
