@@ -1,12 +1,12 @@
 use saml_rs::{
     AcsEndpoint, CertificatePem, Credentials, EntityId, IdpDescriptor, Inbound,
     MetadataTrustPolicy, PrivateKeyPem, ReplayPolicy, RespondSlo, SamlValidationContext,
-    ServiceProvider, SloEndpoint, SoapChannel, SpConfig, Status, X509Credential,
+    ServiceProvider, SloEndpoint, SoapChannel, SpConfig, Status,
 };
 use std::{fs::read_to_string, io, time::SystemTime};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let key = X509Credential::new(
+    let credentials = Credentials::signing(
         CertificatePem::new(read_to_string("keys/sp-cert.pem")?),
         PrivateKeyPem::new(read_to_string("keys/sp-key.pem")?),
     );
@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .slo_endpoint(SloEndpoint::soap(
             std::env::args().nth(1).ok_or("missing SOAP URL")?,
         )?)
-        .credentials(Credentials::default().with_signing_credential(key))
+        .credentials(credentials)
         .build()?,
     );
     let idp = IdpDescriptor::from_metadata_xml(

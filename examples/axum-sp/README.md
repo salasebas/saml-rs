@@ -1,8 +1,9 @@
 # Axum service provider example
 
 `axum-sp` is a service provider that signs a user in to a protected page
-through a local Keycloak, then logs the user out. It uses the typed
-`saml-rs` operations `start_sso`, `finish_login`, `start_slo`, and `finish_slo`.
+through a local Keycloak, then logs the user out. Each handler selects the
+configured IdP with `sp.identity_provider(&idp)` for `login`, `finish_login`,
+`logout_subject`, or `finish_logout`.
 
 The package is not published, and the `saml-rs` crate does not include it.
 
@@ -24,14 +25,24 @@ cargo test -p axum-sp
 share `Arc<AppState>`. Keep login and `POST /saml/acs` outside the session guard.
 
 `GET /login` redirects to the IdP. `GET /login/post` serves a form that posts
-the signed request. If you set a CSP, allow `PostForm::AUTO_SUBMIT_SCRIPT_HASH`
+the signed request. The handler sets a CSP that allows `PostForm::AUTO_SUBMIT_SCRIPT_HASH`
 in `script-src` and the IdP origin in `form-action`.
 
 The [ACS](src/handlers.rs) uses `Inbound::post_pairs` to keep every decoded field.
 It looks up the pending login with the unverified `RelayState` and the browser's cookie.
-After `finish_login(&pending).inbound(input, cache)` succeeds, the ACS creates the session
-that protects `/`. To use your own sessions, map the identity to a local account
-in the ACS, issue a session and keep the logout subject for Single Logout.
+It passes the public ACS URL from `SP_PUBLIC_BASE_URL` to `recipient_endpoint`
+and verifies the same input with `inbound(input, &mut replay_cache)`.
+Only then does it issue a session cookie. The protected page displays the
+NameID and any text values of the URI-format mail attribute. Mail is optional.
+
+This demo assumes the IdP issues assertions without `OneTimeUse`. It stores
+mail and the full logout subject with its session indexes. If your IdP can
+send `OneTimeUse`, check `session.is_one_time_use()` before you store any
+values. Use such assertions immediately and retain none of their contents.
+See the [application duties](../../docs/conformance/metadata-and-replay.md#onetimeuse-application-duties).
+
+This app has one IdP. If you support several, store `session.issuer()` with
+the subject and select that IdP before you call `logout_subject`.
 
 ## Test both login bindings with Keycloak
 
@@ -152,7 +163,8 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 
 | Check | Owner |
 | --- | --- |
-| Signature, issuer, audience, destination, `InResponseTo`, time windows, and replay | `finish_login` and `finish_slo` in `saml-rs` |
+| Signature, issuer, destination, and `InResponseTo` | `finish_login` and `finish_logout` in `saml-rs` |
+| Assertion audience, time windows, and replay | `finish_login` with the shared cache |
 | The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `saml_pending_<RelayState>` |
 | A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |
@@ -173,6 +185,8 @@ and replay cache to `router_with_stores`. For multiple processes, use one SP
 configuration, synchronize clocks and share state.
 
 - Consume each live pending request atomically, even if validation fails.
+  The logout handler uses `ReplayPolicy::NoCache` because it consumes the
+  pending request once.
   Protect snapshots and return URLs against tampering. Look up logins by
   RelayState and cookie secret, and logouts by RelayState alone.
 - Check and insert replay keys atomically. Keep each until its deadline.

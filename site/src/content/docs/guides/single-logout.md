@@ -77,7 +77,15 @@ To specify a reason, call `.reason(uri)` before choosing the binding.
 
 ### Start with a stored subject
 
-A `LogoutSubject` has no issuer. At sign-in, store `session.issuer()` alongside
+Run [the logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
+with `cargo run -p saml-rs --example slo`. The SP counts the session indexes.
+The IdP checks the full identifier and the index it issued before it reports success.
+
+Before you store a subject, check `session.is_one_time_use()`. If it returns
+`true`, [use the assertion immediately](../reference/conformance/metadata-and-replay.md#onetimeuse-application-duties)
+and keep none of its contents for later logout.
+
+A `LogoutSubject` has no issuer. For reusable assertions, store `session.issuer()` alongside
 `session.logout_subject()`. Keep the full `NameID` and all session indexes.
 Select the IdP by that stored issuer before you call `logout_subject` or
 `async_logout`. Both require at least one session index.
@@ -90,6 +98,10 @@ let logout = provider.logout_subject(&subject).relay_state(state).redirect()?;
 ```
 
 ### Store the pending request
+
+Consume each live pending logout once. If you allow reuse, supply a replay
+cache and set `with_replay_retention` to cover the full reuse window.
+A successful logout response has no expiry for the cache to use.
 
 Keep the snapshot on the server or authenticate it if the browser carries it.
 The SP trusts it to identify the request. The `serde` feature supports
@@ -133,7 +145,7 @@ Only the ordinary branch stores a pending request and calls `finish_logout` on r
 
 ### Receive a logout from the IdP
 
-When the SP accepts a sign-in, store `session.issuer()` and the value from
+For [reusable assertions](#start-with-a-stored-subject), store `session.issuer()` and the value from
 `session.logout_subject()` with the application session. Keep the full `NameID`
 and every `SessionIndex` in the subject.
 

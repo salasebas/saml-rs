@@ -138,13 +138,11 @@ impl ReplayKey {
 ///
 /// ```
 /// use std::time::{Duration, SystemTime};
-/// use saml_rs::{InMemoryReplayCache, ReplayPolicy, SamlValidationContext};
+/// use saml_rs::{InMemoryReplayCache, SamlValidationContext};
 ///
 /// let mut cache = InMemoryReplayCache::new().with_max_entries(10_000);
-/// let validation = SamlValidationContext::new(
-///     SystemTime::now(), ReplayPolicy::RequireCache(&mut cache),
-/// )
-/// .with_replay_retention(Duration::from_secs(5 * 60));
+/// let validation = SamlValidationContext::with_cache(SystemTime::now(), &mut cache)
+///     .with_replay_retention(Duration::from_secs(5 * 60));
 /// # let _ = validation;
 /// ```
 pub trait ReplayCache {

@@ -84,6 +84,20 @@ Open the SP login again and choose **Decline**. The IdP returns
 Treat error text as diagnostic only. Ruby can report an unsuccessful
 status before it verifies the signature.
 
+## Follow the decision in Axum
+
+The [login handler](src/main.rs) selects the configured SP and passes the raw
+Redirect query, public login URL, and replay cache to `receive_login`. The
+decision form carries a random token. The decision handler removes the
+request when the token matches. It rejects decisions after five minutes.
+An abandoned request stays in memory until the next login or shutdown.
+For a timely decision, the handler calls `respond_login`
+with the account's assertion or `SsoOutcome::request_denied()`.
+
+The demo returns the POST form with the SAML headers. If your app sets a
+Content Security Policy, allow `PostForm::AUTO_SUBMIT_SCRIPT_HASH` in
+`script-src` and the trusted ACS origin in `form-action`.
+
 ## Reset and limitations
 
 Start each attempt at the SP login. Each process keeps one pending login.
