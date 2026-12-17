@@ -1,6 +1,6 @@
 #![cfg(all(crypto, not(feature = "crypto-fips")))]
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::SystemTime;
 
@@ -9,23 +9,27 @@ use base64::Engine;
 use saml_rs::constants::namespace;
 use saml_rs::{
     Attribute, AttributeValue, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider,
-    MetadataTrustPolicy, NameId, PrivateKeyPem, ServiceProvider, SpDescriptor, SsoAssertion,
-    X509Credential,
+    Inbound, MetadataTrustPolicy, NameId, PrivateKeyPem, ReplayPolicy, RespondSlo,
+    SamlValidationContext, ServiceProvider, SpDescriptor, SsoAssertion, Status, X509Credential,
 };
 
 #[test]
 #[ignore = "build the Spring Security image as described in interop/spring/README.md"]
-fn spring_authenticates_signed_response_with_encrypted_assertion(
+fn spring_authenticates_encrypted_assertion_and_completes_redirect_logout(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let key = X509Credential::new(
+        CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
+        PrivateKeyPem::new(include_str!(
+            "fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
+        )),
+    );
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
         .acs_post("https://sp.example.com/acs")
+        .slo_redirect("https://sp.example.com/logout/saml2/slo")
         .credentials(
-            Credentials::default().with_decryption_credential(X509Credential::new(
-                CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
-                PrivateKeyPem::new(include_str!(
-                    "fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
-                )),
-            )),
+            Credentials::default()
+                .with_signing_credential(key.clone())
+                .with_decryption_credential(key),
         )
         .build()?;
     let descriptor = SpDescriptor::from_metadata_xml(
@@ -35,6 +39,7 @@ fn spring_authenticates_signed_response_with_encrypted_assertion(
     )?;
     let idp = IdentityProvider::builder("https://idp.example.com/metadata")
         .sso_post("https://idp.example.com/sso")
+        .slo_redirect("https://idp.example.com/slo")
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
@@ -83,13 +88,36 @@ fn spring_authenticates_signed_response_with_encrypted_assertion(
             "{}/idp/cert.cer:/keys/idp/cert.cer:ro",
             keys.display()
         ))
-        .arg("saml-rs-spring:7.2.0")
+        .arg("saml-rs-spring:7.2.0-slo")
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()?;
-    peer.stdin
-        .take()
-        .ok_or("missing stdin")?
-        .write_all(xml.as_bytes())?;
+    let mut input = peer.stdin.take().ok_or("missing stdin")?;
+    writeln!(input, "{}", field.value())?;
+    let mut output = BufReader::new(peer.stdout.take().ok_or("missing stdout")?);
+    let mut query = String::new();
+    output.read_line(&mut query)?;
+    let received = idp.receive_slo(
+        &descriptor,
+        Inbound::redirect(query.trim_end()),
+        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
+    )?;
+    assert_eq!(received.message().name_id(), Some(&NameId::new("alice")));
+    assert_eq!(
+        received.message().session_indexes(),
+        &[response
+            .session_index()
+            .ok_or("missing session index")?
+            .clone()]
+    );
+    let reply = idp.respond_slo(
+        &descriptor,
+        &received,
+        &Status::success(),
+        RespondSlo::redirect(),
+    )?;
+    writeln!(input, "{}", reply.redirect_url()?)?;
+    drop(input);
     assert!(peer.wait()?.success());
     Ok(())
 }
