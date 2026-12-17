@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+image=$(docker build -q -f interop/spid/Dockerfile .)
+actual=$(mktemp)
+trap 'rm -f "$actual"' EXIT
+docker run --rm --network none "$image" > "$actual"
+diff -u interop/spid/baseline.txt "$actual"
+awk '$2 == "total" || $1 == "control"' "$actual"
