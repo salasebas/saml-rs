@@ -375,10 +375,12 @@ impl SpConfigBuilder {
     ///   decryption credential returns [`SamlError::MissingKey`];
     /// - with a crypto provider, a key or certificate in the credentials does
     ///   not load, a key holds only a public key, or a key does not match its
-    ///   certificate ([`SamlError::Crypto`]);
+    ///   certificate ([`SamlError::Crypto`]). External signing checks the key
+    ///   against the certificate on each signature instead. It requires an RSA
+    ///   certificate of at least 2048 bits and the RSA-SHA256 method;
     /// - the selected `SignatureAlgorithm`, `Custom` included, needs a key of
     ///   another family than the signing key, such as the default
-    ///   `RsaSha256` with an EC key ([`SamlError::Invalid`]). An HMAC method
+    ///   `RsaSha256` with an EC key ([`SamlError::Invalid`]). For PEM keys, an HMAC method
     ///   signs with the HMAC secret and is not compared. A URI that the crypto
     ///   provider does not recognize is not compared either;
     /// - the `crypto-fips` build selects `SignatureAlgorithm::Ed25519`
@@ -926,7 +928,7 @@ pub(super) fn missing_signing_key(
         credentials.hmac_secret().is_none().then_some("hmac_secret")
     } else {
         credentials
-            .signing_credential()
+            .signing_certificate()
             .is_none()
             .then_some("signing_credential")
     }

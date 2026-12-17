@@ -5,6 +5,8 @@
 #![cfg(crypto)]
 
 mod common;
+#[path = "common/external_signer.rs"]
+mod external_signer;
 
 #[path = "common/tag_prefixes.rs"]
 mod tag_prefixes;
@@ -905,6 +907,75 @@ fn shared_login_requires_one_direct_entity_issuer_before_lookup(
             matches!(result, Err(SamlError::SpResolution { reason, .. }) if reason == expected),
             "{result:?}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn external_signatures_authenticate_with_the_published_certificate(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let certificate =
+        saml_rs::CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer"));
+    let build = |credentials| -> Result<_, SamlError> {
+        let mut policy = SpValidationPolicy::default();
+        policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+        Ok(ServiceProvider::new(
+            SpConfig::builder(EntityId::try_new(SP_ENTITY_ID)?, AcsEndpoint::post(SP_ACS)?)
+                .validation(policy)
+                .credentials(credentials)
+                .build()?,
+        ))
+    };
+    let sp = build(
+        saml_rs::Credentials::default()
+            .with_rsa_sha256_signer(certificate.clone(), external_signer::sign),
+    )?;
+    let idp = idp(IdpValidationPolicy::default())?;
+    let (peer, destination) = descriptors(&sp, &idp)?;
+    let post = sp.start_sso(&destination, StartSso::post())?;
+    let redirect = sp.start_sso(&destination, StartSso::redirect())?;
+    let simple = sp.start_sso(&destination, StartSso::simple_sign())?;
+    for input in [
+        post_input(&post.outbound)?,
+        redirect_input(&redirect.outbound)?,
+        Inbound::simple_sign(simple.outbound.post_form()?.fields().to_vec()),
+    ] {
+        assert_eq!(
+            idp.receive_sso(&peer, input, validation())?
+                .authentication(),
+            MessageAuthentication::Authenticated
+        );
+    }
+    let offline = build(
+        signing_credentials().with_rsa_sha256_signer(certificate.clone(), |_| {
+            Err(std::io::Error::from(std::io::ErrorKind::NotConnected))
+        }),
+    )?;
+    let broken = build(
+        signing_credentials()
+            .with_rsa_sha256_signer(certificate, |_| Ok::<_, std::io::Error>(vec![0; 256])),
+    )?;
+    for options in [StartSso::post(), StartSso::redirect()] {
+        let Err(error @ SamlError::Crypto { .. }) =
+            offline.start_sso(&destination, options.clone())
+        else {
+            return Err("expected external signing failure".into());
+        };
+        let mut source = std::error::Error::source(&error);
+        while let Some(cause) = source {
+            if cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotConnected)
+            {
+                break;
+            }
+            source = cause.source();
+        }
+        assert!(source.is_some());
+        assert!(matches!(
+            broken.start_sso(&destination, options),
+            Err(SamlError::Crypto { .. })
+        ));
     }
     Ok(())
 }

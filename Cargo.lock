@@ -2055,6 +2055,7 @@ dependencies = [
  "base64",
  "bergshamra",
  "flate2",
+ "kryptering",
  "quick-xml",
  "roxmltree",
  "serde",

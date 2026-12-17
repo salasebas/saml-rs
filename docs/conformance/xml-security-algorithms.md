@@ -8,6 +8,18 @@ HTTP-POST and SOAP use the XML-DSig `SignatureMethod`. HTTP-Redirect and
 HTTP-POST-SimpleSign use `SigAlg`. Encryption covers `EncryptedAssertion`,
 `EncryptedID`, `EncryptedAttribute`, and `NewEncryptedID`.
 
+<a id="external-signing"></a>
+
+With a crypto provider, `Credentials::with_rsa_sha256_signer` delegates
+message signing to the caller. The callback signs canonicalized `SignedInfo`
+for XML or the binding-specific bytes for Redirect and SimpleSign. Core
+§5.4, Bindings §3.4.4.1 and CS-01 §2.5 leave key storage to the signer.
+The builder requires RSA-SHA256 and an RSA certificate of at least 2048
+bits per XML Signature 1.1 §6.4.2. The crate checks each returned signature
+against the certificate it publishes in metadata. With `with_peer_signing`,
+only RSA-SHA256 can match an external signer. The certificate supplies the
+key size and the peer can select a different SHA-2 reference digest.
+
 Normative text is [Conformance](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf)
 §4.1 and §4.2, which list the algorithms that a compliant implementation
 `MUST` implement, and Core §5.4 and §6. In
@@ -423,9 +435,10 @@ Code: `src/config/algorithms.rs`, `src/crypto/sign.rs`, `src/binding/signed_mess
 | Name the prefix of each `xsi:type` value in the signed element in the `InclusiveNamespaces` `PrefixList` of each exclusive canonicalization transform, and `#default` for an unprefixed value. Write no `InclusiveNamespaces` when the signed element has no `xsi:type` value | Exclusive canonicalization signs a declaration only where a name uses its prefix, so anyone who holds the message could otherwise rebind the prefix of a signed type and keep the signature valid. | Core §5.4.3, Excl-C14N §1.3 | Always |
 | Refuse to sign with exclusive canonicalization an element with an `xsi:type` prefix that holds U+1680 OGHAM SPACE MARK, an XML name character | Bergshamra splits a `PrefixList` at Unicode whitespace, so it would leave that prefix's declarations out of the digest that the list claims to cover. | Excl-C14N §4 | Always |
 | Reject a non-empty `signed_reference_transforms` that does not start with the enveloped-signature transform, in the SP and IdP config builders | The signer fails on that transform after a canonicalization transform, so the builders refuse the order before the first message. | XMLDSig §6.6.4 | Always |
-| Reject a non-HMAC method, `Custom` included, that needs a key of another family than the signing key, such as RSA-SHA256 with an EC key, in the SP and IdP config builders | No build signs with that key and method, and `build()` already loads the key, so it reports the mistake at startup instead of at the first signed message, such as every SSO response after a key rotation. | — | Always |
+| Reject a non-HMAC method, `Custom` included, that needs a key of another family than the signing key, such as RSA-SHA256 with an EC key, in the SP and IdP config builders | No build signs with that key and method, and `build()` already loads the certificate, so it reports the mistake at startup instead of at the first signed message, such as every SSO response after a key rotation. | — | Always |
 | Reject `SignatureAlgorithm::Ed25519` on `crypto-fips` in the SP and IdP config builders | No released version has this variant, so the refusal breaks no existing configuration and reports the mistake when the config is built instead of at the first signed message. | — | Always |
-| Accept a method that the crypto provider does not recognize or does not sign with, such as a mistyped `Custom` URI or RSA-SHA1 on `crypto-aws-lc`. The first signed message fails when it is created | Released versions build these configurations. | — | Always |
+| Accept a method that the crypto provider does not recognize or does not sign with, such as a mistyped `Custom` URI or RSA-SHA1 on `crypto-aws-lc`. The first signed message fails when it is created | Released versions build these configurations. | — | PEM and HMAC credentials |
+| Require the RSA-SHA256 method and an RSA certificate of at least 2048 bits for external signing. Verify each signature before sending | The callback accepts only the bytes to sign, so the method must be fixed. The private key stays outside the crate and can change after configuration. | XMLDSig §6.4.2 | `Credentials::with_rsa_sha256_signer` |
 
 The signer collects prefixes only from `xsi:type` values. In caller XML
 such as `StartSso::extension`, a QName in text or another attribute value

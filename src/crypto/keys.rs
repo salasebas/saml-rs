@@ -26,6 +26,17 @@ pub(crate) fn check_credentials(
             "Ed25519 signing is unavailable with crypto-fips".into(),
         ));
     }
+    if let Some(signer) = credentials.external_signer() {
+        let key = load_published_certificate(&signer.certificate, "external signing credential")?;
+        if signature.as_uri() != crate::constants::signature_algorithm::RSA_SHA256
+            || key.algorithm_name() != "RSA"
+        {
+            return Err(SamlError::Invalid(
+                "external signing requires RSA-SHA256 and an RSA certificate".into(),
+            ));
+        }
+        super::signature_profile::check_rsa_key_size(&key, "external signing requires")?;
+    }
     if let Some(credential) = credentials.signing_credential() {
         let key = check_credential(credential, "signing credential")?;
         let method = signature.as_uri();

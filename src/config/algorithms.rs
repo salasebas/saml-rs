@@ -10,7 +10,8 @@ use crate::constants::{
 ///
 /// Config builders reject a method that needs a key of another family than
 /// the signing key, such as [`Self::RsaSha256`] with an EC key, and
-/// [`Self::Ed25519`] on `crypto-fips`. A message signed with a method that
+/// [`Self::Ed25519`] on `crypto-fips`. External signing requires the RSA-SHA256
+/// URI at build time. With PEM or HMAC credentials, a method that
 /// the crypto provider does not recognize or does not implement, such as a
 /// mistyped [`Self::Custom`] URI or [`Self::RsaSha1`] on `crypto-aws-lc`,
 /// fails with [`crate::SamlError::Crypto`] when it is created.

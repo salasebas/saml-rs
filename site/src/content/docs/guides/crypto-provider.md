@@ -15,6 +15,22 @@ cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
 
 If your application uses RustCrypto and commits `Cargo.lock`, check that it resolves [`ecdsa`](https://rustsec.org/advisories/RUSTSEC-2026-0675.html) to at least 0.17.1 and [`p521`](https://rustsec.org/advisories/RUSTSEC-2026-0662.html) to at least 0.14.1.
 
+## Sign messages with an external key
+
+Use `Credentials::with_rsa_sha256_signer` with the certificate for the
+external key. Pass a synchronous callback that signs the supplied bytes
+with RSA PKCS#1 v1.5 and SHA-256 and returns the raw signature. For example,
+with a [Kryptering PKCS#11 signer](https://docs.rs/kryptering/0.8.3/kryptering/pkcs11/struct.Pkcs11Signer.html),
+pass `move |bytes| signer.sign(bytes)` with `kryptering::Signer` in scope.
+Your application opens the token session and selects the key. The
+`crypto-pkcs11` feature alone configures neither.
+
+The SP or IdP publishes the certificate when you build its metadata.
+Before distributing it, send a test message to check the key pair.
+A callback error or a signature that fails verification stops the send.
+The external signer controls where the private key operation runs, even
+on a FIPS build.
+
 ## AWS-LC and FIPS
 
 Bergshamra supports AWS-LC and FIPS on Linux x86_64 and aarch64. This repository tests providers on Linux x86_64.

@@ -700,3 +700,35 @@ fn local_keys_keep_their_place_in_decryption_order_only() {
         [CertificatePem::new("current"), CertificatePem::new("next")]
     );
 }
+
+#[cfg(crypto)]
+#[test]
+fn external_signing_rejects_a_weak_key_or_another_rsa_method_at_build(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let build = |cert, signature| -> Result<_, SamlError> {
+        let mut algorithms = AlgorithmPolicy::default();
+        algorithms.signature = signature;
+        let credentials = Credentials::default()
+            .with_rsa_sha256_signer(saml_rs::CertificatePem::new(cert), |_| {
+                Err(std::io::Error::other("offline"))
+            });
+        IdpConfig::builder(
+            EntityId::try_new("https://idp.example.com/metadata")?,
+            SsoEndpoint::post("https://idp.example.com/sso")?,
+        )
+        .algorithms(algorithms)
+        .credentials(credentials)
+        .build()
+    };
+    let weak = include_str!("fixtures/key/rsa1024/cert.pem");
+    let strong = include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+    assert!(matches!(
+        build(weak, SignatureAlgorithm::RsaSha256),
+        Err(SamlError::Crypto { .. })
+    ));
+    assert!(matches!(
+        build(strong, SignatureAlgorithm::RsaSha512),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

@@ -6,7 +6,7 @@ use crate::sp;
 
 use super::algorithms::name_id_format_uris;
 use super::builders::{IdpConfigBuilder, SpConfigBuilder};
-use super::credentials::{Credentials, X509Credential};
+use super::credentials::Credentials;
 use super::descriptors::ManageNameIdService;
 use super::policies::{
     assertion_signature_required, authn_request_signature_required, signs_every_authn_request,
@@ -115,8 +115,7 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
 
 fn signing_certificates(credentials: &Credentials) -> Vec<String> {
     credentials
-        .signing_credential()
-        .map(X509Credential::certificate)
+        .signing_certificate()
         .into_iter()
         .chain(credentials.additional_signing_certificates())
         .map(|certificate| certificate.as_str().to_string())

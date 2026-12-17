@@ -49,9 +49,9 @@ crypto-bergshamra = [
     "crypto-post-quantum",
     "crypto-pkcs11",
 ]
-crypto-rustcrypto = ["dep:bergshamra", "dep:uppsala", "bergshamra/rustcrypto"]
-crypto-aws-lc = ["dep:bergshamra", "dep:uppsala", "bergshamra/aws-lc"]
-crypto-fips = ["dep:bergshamra", "dep:uppsala", "dep:tsp-ltv", "bergshamra/fips"]
+crypto-rustcrypto = ["dep:bergshamra", "dep:kryptering", "dep:uppsala", "bergshamra/rustcrypto"]
+crypto-aws-lc = ["dep:bergshamra", "dep:kryptering", "dep:uppsala", "bergshamra/aws-lc"]
+crypto-fips = ["dep:bergshamra", "dep:kryptering", "dep:uppsala", "dep:tsp-ltv", "bergshamra/fips"]
 crypto-legacy-algorithms = ["bergshamra?/legacy-algorithms"]
 crypto-post-quantum = ["bergshamra?/post-quantum"]
 crypto-pkcs11 = ["bergshamra?/pkcs11"]
@@ -67,6 +67,7 @@ time = { version = "0.3", default-features = false, features = ["std", "parsing"
 url = "2.5.9"
 uuid = { version = "1", default-features = false, features = ["v4"] }
 bergshamra = { version = "0.12.3", optional = true, default-features = false }
+kryptering = { version = "0.8.3", optional = true, default-features = false }
 tsp-ltv = { version = "0.7", optional = true, default-features = false, features = ["fips"] }
 uppsala = { version = "0.12.3", optional = true }
 serde = { version = "1", optional = true, features = ["derive"] }
