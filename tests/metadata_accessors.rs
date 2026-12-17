@@ -1,5 +1,5 @@
 use saml_rs::constants::Binding;
-use saml_rs::metadata::Metadata;
+use saml_rs::metadata::{IdpMetadata, Metadata};
 use saml_rs::{
     EndpointUrl, EntityId, IdpDescriptor, LogoutBinding, MetadataTrustPolicy, NameIdFormat,
     SamlError, SpDescriptor, SsoRequestBinding, SsoResponseBinding,
@@ -136,8 +136,148 @@ fn peer_endpoints_keep_their_role_direction_and_indexed_default(
     );
     assert_eq!(idp.single_logout_location(LogoutBinding::Soap)?, None);
     assert_eq!(
+        idp.single_sign_on_locations(SsoRequestBinding::Redirect)
+            .count(),
+        0
+    );
+    assert_eq!(idp.single_logout_services(LogoutBinding::Soap).count(), 0);
+    let services = sp
+        .single_logout_services(LogoutBinding::Post)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(services.len(), 1);
+    assert_eq!(services[0].response_location, None);
+    assert_eq!(
+        services[0].effective_response_location(),
+        Some(&EndpointUrl::try_new("https://peer.example.com/sp/logout")?)
+    );
+    assert_eq!(
         sp.single_logout_response_location(LogoutBinding::Soap)?,
         None
+    );
+    Ok(())
+}
+
+#[test]
+fn published_endpoints_keep_repeats_and_pair_responses_across_roles(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:peer">
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/out" ResponseLocation=" https://peer/a "/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://peer/redirect"/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/out" ResponseLocation="https://peer/b"/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location=" http://peer/in "/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://peer/redirect"/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/in"/>
+      </IDPSSODescriptor>
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/other" ResponseLocation=" "/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/out" ResponseLocation="https://peer/a"/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://peer/in"/>
+      </IDPSSODescriptor>
+    </EntityDescriptor>"#;
+    let idp = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("urn:peer")?,
+        xml,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let locations = idp
+        .single_sign_on_locations(SsoRequestBinding::Post)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        locations
+            .iter()
+            .map(EndpointUrl::as_str)
+            .collect::<Vec<_>>(),
+        ["http://peer/in", "https://peer/in", "http://peer/in"]
+    );
+    let services = idp
+        .single_logout_services(LogoutBinding::Post)
+        .collect::<Result<Vec<_>, _>>()?;
+    let pairs: Vec<_> = services
+        .iter()
+        .map(|service| {
+            (
+                service.location.as_ref().map(EndpointUrl::as_str),
+                service
+                    .effective_response_location()
+                    .map(EndpointUrl::as_str),
+            )
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (Some("https://peer/out"), Some("https://peer/a")),
+            (Some("https://peer/out"), Some("https://peer/b")),
+            (Some("https://peer/other"), Some("https://peer/other")),
+            (Some("https://peer/out"), Some("https://peer/a")),
+        ]
+    );
+    assert_eq!(services[2].response_location, None);
+    Ok(())
+}
+
+#[test]
+fn invalid_urls_fail_only_their_own_declaration() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:peer">
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location=" "/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/out"/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/out" ResponseLocation="ftp://peer/bad"/>
+        <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location=" " ResponseLocation="https://peer/reply"/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://peer/in"/>
+        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="relative"/>
+      </IDPSSODescriptor>
+    </EntityDescriptor>"#;
+    let raw = IdpMetadata::from_xml(xml)?;
+    assert_eq!(
+        raw.single_sign_on_locations(Binding::Post)
+            .collect::<Vec<_>>(),
+        ["https://peer/in", "relative"]
+    );
+    let raw_services: Vec<_> = raw
+        .as_metadata()
+        .single_logout_services(Binding::Post)
+        .collect();
+    assert_eq!(
+        raw_services[1].response_location.as_deref(),
+        Some("ftp://peer/bad")
+    );
+    let idp = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("urn:peer")?,
+        xml,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let mut sso = idp.single_sign_on_locations(SsoRequestBinding::Post);
+    let login = EndpointUrl::try_new("https://peer/in")?;
+    assert_eq!(sso.next().transpose()?.as_ref(), Some(&login));
+    assert_eq!(
+        idp.single_sign_on_location(SsoRequestBinding::Post)?,
+        Some(login)
+    );
+    assert!(
+        matches!(sso.next(), Some(Err(SamlError::Invalid(detail))) if detail.contains("SingleSignOnService") && detail.contains(Binding::Post.urn()))
+    );
+    let mut services = idp.single_logout_services(LogoutBinding::Post);
+    let first = services.next().ok_or("missing logout service")??;
+    let logout = EndpointUrl::try_new("https://peer/out")?;
+    assert_eq!(first.location.as_ref(), Some(&logout));
+    assert_eq!(
+        idp.single_logout_location(LogoutBinding::Post)?.as_ref(),
+        Some(&logout)
+    );
+    assert_eq!(
+        idp.single_logout_response_location(LogoutBinding::Post)?,
+        Some(logout)
+    );
+    assert!(
+        matches!(services.next(), Some(Err(SamlError::Invalid(detail))) if detail.contains("SingleLogoutService") && detail.contains(Binding::Post.urn()))
+    );
+    let last = services.next().ok_or("missing response-only service")??;
+    assert_eq!(last.location, None);
+    assert_eq!(
+        last.effective_response_location(),
+        Some(&EndpointUrl::try_new("https://peer/reply")?)
     );
     Ok(())
 }
@@ -156,6 +296,11 @@ fn endpoint_access_validates_selected_urls_without_rejecting_metadata_on_import(
         &xml,
         MetadataTrustPolicy::Unverified,
     )?;
+    assert!(matches!(
+        sp.single_logout_services(LogoutBinding::Post).next(),
+        Some(Err(SamlError::Invalid(detail)))
+            if detail.contains("SingleLogoutService") && detail.contains(POST)
+    ));
     for (selected, element) in [
         (
             idp.single_sign_on_location(SsoRequestBinding::Post),

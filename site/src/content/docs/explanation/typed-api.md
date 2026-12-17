@@ -85,6 +85,22 @@ To inspect the selected role's certificates, call
 `x509_certificates` on its descriptor. Certificates listed by the peer
 do not establish trust in the metadata publisher.
 
+## Inspect published endpoints
+
+Use `idp.single_sign_on_locations(binding)` to list login URLs. On either
+descriptor, `single_logout_services(binding)` keeps each request URL with
+its optional response URL. Call `effective_response_location()` on a service
+to fall back to its own request URL.
+
+Both iterators preserve document order and repeated entries. An invalid
+URL produces an error for that entry. The singular methods still read only
+the first matching location.
+
+Browser delivery prefers HTTPS and can choose a later URL. Use
+`require_https` to refuse HTTP fallback. SOAP replies use the original
+HTTP exchange. The `compare_metadata` example shows the published URLs
+so you can spot changes before a rotation.
+
 ## Keep application state between requests
 
 Save pending requests with the browser session. For HTTP-POST, pass all

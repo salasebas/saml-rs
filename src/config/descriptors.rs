@@ -989,16 +989,6 @@ fn endpoint_location(
     binding: crate::constants::Binding,
 ) -> Result<Option<EndpointUrl>, SamlError> {
     location
-        .map(EndpointUrl::try_new)
+        .map(|url| endpoints::endpoint_url(url, element, binding))
         .transpose()
-        .map_err(|error| {
-            if let SamlError::Invalid(detail) = error {
-                SamlError::Invalid(format!(
-                    "{element} location for binding {}: {detail}",
-                    binding.urn()
-                ))
-            } else {
-                error
-            }
-        })
 }
