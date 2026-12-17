@@ -298,3 +298,120 @@ fn rejects_reserved_name_id_format_after_whitespace_collapse() -> Result<(), Sam
     ));
     Ok(())
 }
+
+#[cfg(crypto)]
+#[test]
+#[ignore = "run uv run interop/attribute_query.py"]
+fn pysaml2_over_mutual_tls() -> Result<(), Box<dyn std::error::Error>> {
+    use std::{env, fs};
+    let dir = env::var("AA_DIR")?;
+    let endpoint = env::var("AA_ENDPOINT")?;
+    let cert = fs::read_to_string(format!("{dir}/signing.pem"))?;
+    let base64 = cert
+        .lines()
+        .filter(|s| !s.starts_with('-'))
+        .collect::<String>();
+    let metadata = METADATA.replace("https://aa.example:8443/query", &endpoint)
+        .replace("<AttributeService", &format!(r##"<KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>{base64}</X509Certificate></X509Data></KeyInfo></KeyDescriptor><AttributeService"##));
+    let aa = authority(&metadata)?;
+    let sp = ServiceProvider::builder("https://sp.example")
+        .acs_post("https://sp.example/acs")
+        .build()?;
+    let query = sp
+        .attribute_authority(&aa)
+        .query(NameId::new("alice"), MAIL)?;
+    let xml = post(&dir, query.request())?;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let other = sp
+        .attribute_authority(&aa)
+        .query(NameId::new("alice"), MAIL)?;
+    assert!(matches!(
+        other.finish(&xml, channel),
+        Err(SamlError::InResponseToMismatch { .. })
+    ));
+    let mail = query.finish(&xml, channel)?.ok_or("missing mail")?;
+    assert_eq!(mail.text_values()?, ["a@example.org", "b@example.org"]);
+
+    let empty = sp
+        .attribute_authority(&aa)
+        .query(NameId::new("bob"), MAIL)?;
+    let reply = post(&dir, empty.request())?;
+    assert!(empty.finish(&reply, channel)?.is_none());
+
+    let now = SystemTime::now();
+    let late = aa.query(
+        EntityId::try_new("https://sp.example")?,
+        NameId::new("alice"),
+        MAIL,
+        now,
+    )?;
+    let reply = post(&dir, late.request())?;
+    assert!(
+        matches!(late.finish(&reply, channel, now + Duration::from_secs(7200)), Err(SamlError::ProtocolProfile(reason)) if reason == "query assertion outside its time window")
+    );
+    Ok(())
+}
+
+#[cfg(crypto)]
+fn post(dir: &str, request: &SoapRequest) -> Result<String, Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let mut curl = Command::new("curl");
+    curl.current_dir(dir).args([
+        "-q",
+        "--noproxy",
+        "*",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--max-time",
+        "10",
+        "--cacert",
+        "server.pem",
+        "--cert",
+        "client.pem",
+        "--key",
+        "client.key",
+    ]);
+    for header in request.headers() {
+        curl.arg("-H")
+            .arg(format!("{}: {}", header.name(), header.value()));
+    }
+    let output = curl
+        .args([
+            "--data-binary",
+            request.envelope(),
+            request.endpoint().as_str(),
+        ])
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let xml = String::from_utf8(output.stdout)?;
+    let doc = roxmltree::Document::parse(&xml)?;
+    let response = doc
+        .descendants()
+        .find(|n| n.has_tag_name(("urn:oasis:names:tc:SAML:2.0:protocol", "Response")))
+        .ok_or("missing response")?;
+    assert!(response
+        .children()
+        .any(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", "Signature"))));
+    Ok(xml)
+}
+
+#[cfg(not(crypto))]
+#[test]
+fn refuses_a_signature_without_crypto() -> Result<(), Box<dyn std::error::Error>> {
+    let query = query()?;
+    let xml = response(query.request())?.replace(
+        "<Subject>",
+        r##"<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/><Subject>"##,
+    );
+    let reply = SoapResponse::try_new(&xml)?;
+    assert!(
+        matches!(query.finish(reply.envelope(), SoapChannel::mutually_authenticated_confidential(), NOW), Err(SamlError::Unsupported(reason)) if reason.contains("crypto provider"))
+    );
+    Ok(())
+}

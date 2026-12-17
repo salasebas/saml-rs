@@ -190,6 +190,21 @@ impl KeyCertificates {
     }
 }
 
+#[cfg(crypto)]
+pub(super) fn authority_signing_chains(role: &SamlElement) -> std::sync::Arc<[Vec<String>]> {
+    key_descriptors(role)
+        .filter(|descriptor| matches!(descriptor.attr("use"), None | Some("signing")))
+        .flat_map(key_infos)
+        .flat_map(x509_data)
+        .map(|data| {
+            x509_certificates(data)
+                .map(|cert| cert.text.clone())
+                .collect::<Vec<_>>()
+        })
+        .filter(|certs| !certs.is_empty())
+        .collect()
+}
+
 fn key_descriptors(role: &SamlElement) -> impl Iterator<Item = &SamlElement> {
     role.children
         .iter()

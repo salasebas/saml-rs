@@ -27,11 +27,49 @@ verification is unavailable. Authenticate metadata outside the crate. The
 ## Partial support
 
 The requester reads the SOAP service of a SAML 2.0 attribute authority in
-one standalone entity. It does not import the authority's keys or attribute
-profiles. It requests one URI-named attribute for a plaintext NameID.
-It accepts success without an assertion or one unsigned plaintext assertion
-with one attribute statement and the requested attribute. XML signatures,
-encryption, multiple assertions and response extensions are outside this subset.
+one standalone entity. It requests one URI-named attribute for a plaintext
+NameID. It accepts success without an assertion or one plaintext assertion
+with one attribute statement and the requested attribute. Encryption,
+multiple assertions, attribute profiles and response extensions remain outside
+this subset.
+
+## Verify a signed reply
+
+Use the same API for signed and unsigned replies. Both query entry points
+use `StrictRsaSha2` independently of the SP's browser settings. This limits
+the new SOAP signature support to RSA with SHA-2, the algorithm family
+tested with the authority. The SP supplies its clock and entity ID. Supply trusted metadata
+with the signing certificate on the role that advertises the SOAP endpoint.
+The [peer test](../../tests/attribute_query.rs) uses a local certificate
+from a private temporary directory and a curl helper that authenticates both
+ends. In that test, `MAIL` is `urn:oid:0.9.2342.19200300.100.1.3`.
+
+```rust
+let query = sp.attribute_authority(&aa).query(NameId::new("alice"), MAIL)?;
+let xml = post(&dir, query.request())?;
+let channel = SoapChannel::mutually_authenticated_confidential();
+let mail = query.finish(&xml, channel)?.ok_or("missing mail")?;
+assert_eq!(mail.text_values()?, ["a@example.org", "b@example.org"]);
+```
+
+`Ok(None)` means the authority returned success without an assertion.
+Treat `Err` as a failed exchange.
+
+Run the [PySAML2 7.5.5 peer](../../interop/attribute_query.py) from the
+repository root with uv, OpenSSL, curl and xmlsec1 on PATH.
+
+```sh
+uv run --python 3.12 interop/attribute_query.py
+cargo test --locked --lib attribute_query
+cargo test --locked --test attribute_query
+```
+
+PySAML2 parses the request and signs the response with RSA-SHA256. The test
+checks the requested subject and name, two values, an unrelated request ID,
+expiry and an empty release over mutual TLS. For the empty release the peer
+uses PySAML2's response builder directly. Rust tests cover assertion-only
+and dual signatures, including an invalid inner signature under a valid
+response signature.
 
 ## Rules
 
@@ -49,7 +87,8 @@ encryption, multiple assertions and response extensions are outside this subset.
 | --- | --- | --- | --- |
 | Require the authority to return the same NameID and qualifiers and the requested attribute name and format | Prevent substitution of another subject or attribute | Core §3.3.2.3, §3.3.4, E49 | Always |
 | Select the first HTTPS SOAP endpoint without credentials or a fragment. Check entity and role expiry at both ends | Avoid sending the identifier to a stale service or over cleartext | Metadata §2.4.7 | Always |
-| Require mutual authentication, confidentiality and integrity | The channel protects the subject and authenticates both unsigned messages | Profiles §6.3 | Always |
+| Verify every direct Response and Assertion signature with `StrictRsaSha2` and the selected role’s signing or unspecified-use X.509 keys | Bind each signature to its parent. A valid signature cannot excuse another invalid signature | Core §5.4, Metadata §2.4.1.1 | Always |
+| Require mutual authentication, confidentiality and integrity | Protect the subject and authenticate the request and any unsigned response fields | Profiles §6.3 | Always |
 | Require the authority as assertion issuer and the requester in an audience restriction. Reject a response Destination | The requester trusts one authority and has no receiving URL on the synchronous channel | Profiles §6.4.2, Core §3.2.2 | Always |
 | Accept no confirmation, empty sender-vouches or one bearer confirmation for this requester and request. Check its time bounds without skew | The authenticated authority vouches for the subject. The requester cannot check address constraints | Profiles §§3.2, 3.3 | Always |
 | Consume the query once | A fresh random request ID binds the response to one exchange | Core §3.2.2 | Always |
