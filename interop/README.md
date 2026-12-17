@@ -19,6 +19,7 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 
 | Producer and recipe | Rust target and failure it detects | Packaged inputs |
 | --- | --- | --- |
+| [crewjam/saml v0.6.3 IdP](../tests/fixtures/PROVENANCE.md#crewjam-assertion-with-aes-256-gcm) | `conformance_algorithms crewjam` checks the NameID and both affiliations after decryption. | One POST |
 | [Keycloak 26.8.3 IdP](../tests/fixtures/interop/REPRODUCING.md#keycloak-2683) | `conformance_algorithms keycloak` checks decryption across SP key rotation with SHA-256 and SHA-512 OAEP. | Four POSTs, metadata and an Axum key pair |
 | [PySAML2 7.5.4 IdPs](../tests/fixtures/PROVENANCE.md#two-connections-with-pysaml2-754) | `unsolicited_idp_resolution each_connection` rejects the other connection's signer and destination independently. | Two POSTs |
 | [ITfoxtec 4.23.1 SP](../tests/fixtures/interop/itfoxtec-4.23.1/README.md) | `metadata_x509data_keys itfoxtec` assigns certificates by use even with swapped key names. | One metadata document |

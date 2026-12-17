@@ -1,5 +1,7 @@
 #![cfg(crypto)]
 
+#[path = "conformance_algorithms/crewjam.rs"]
+mod crewjam;
 #[path = "conformance_algorithms/keycloak.rs"]
 mod keycloak;
 #[path = "common/post_validation.rs"]

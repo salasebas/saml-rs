@@ -595,3 +595,32 @@ gh api 'repos/Sustainsys/Saml2/contents/Sustainsys.Saml2.StubIdp/Controllers/Art
 cd ../../../..
 cargo test --offline --locked --lib sustainsys_artifact_response
 ```
+
+## Crewjam assertion with AES-256-GCM
+
+The [crewjam/saml v0.6.3 IdP and SP integration](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider_assertion_encrypter_test.go#L65-L96)
+uses AES-256-GCM when the SP advertises it. The
+[default IdP](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider.go#L1737-L1754)
+uses RSA-OAEP-MGF1P with SHA-1 and falls back to AES-128-CBC when the SP lists no supported cipher.
+
+The [Go producer](../../interop/crewjam/cmd/encrypted-post/main.go) sets `AssertionEncrypter` to
+[`xmlenc.OAEP_SHA256()` with `AES256GCM`](https://github.com/crewjam/saml/blob/v0.6.3/identity_provider_test.go#L1390-L1397).
+This selects XML Encryption 1.1 RSA-OAEP with SHA-256 for both the digest and MGF1.
+The IdP signs the assertion and response with RSA-SHA256. It uses the test
+key pairs in `tests/fixtures/key/idp` and `tests/fixtures/key/sp`.
+Both sides use Unix time `1797465880`.
+
+Run these commands from the repository root with Go 1.25 or later.
+The first command replaces `interop/crewjam-0.6.3/response.xml` under
+`tests/fixtures` with the decoded POST field. IDs and ciphertext change.
+
+```sh
+(cd interop/crewjam && go run ./cmd/encrypted-post)
+cargo test --offline --locked --test conformance_algorithms crewjam
+```
+
+The Rust SP accepted the unsolicited POST with its default algorithm policy.
+It recovered NameID `alice-42` and both `eduPersonAffiliation` values,
+`member` and `staff`. The Keycloak captures check key rotation with a
+different producer. They do not exercise crewjam's signed assertion and
+multi-valued attribute together.
