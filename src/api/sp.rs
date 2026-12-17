@@ -58,7 +58,7 @@ pub(super) fn session_from_verified_flow(
     result: FlowResultWithSignatureEvidence,
     relay_state: Option<RelayState>,
 ) -> Result<ParsedSsoSession, SamlError> {
-    let (flow, evidence) = result.into_parts();
+    let (flow, evidence, digest) = result.into_parts();
     let verified_xml_signatures = evidence
         .into_iter()
         .filter_map(|signature| {
@@ -69,7 +69,9 @@ pub(super) fn session_from_verified_flow(
             )
         })
         .collect();
-    ParsedSsoSession::from_flow(flow, verified_xml_signatures, relay_state)
+    let mut parsed = ParsedSsoSession::from_flow(flow, verified_xml_signatures, relay_state)?;
+    parsed.session.assertion_digest = digest;
+    Ok(parsed)
 }
 
 struct ResponseParseInput {

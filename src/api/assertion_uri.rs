@@ -197,3 +197,139 @@ impl IdentityProvider {
             .then_some(issued.xml.as_str()))
     }
 }
+
+#[cfg(crypto)]
+mod requester {
+    use super::*;
+    use crate::{EntityId, IdentityProviderPeer, SsoSession};
+
+    /// One HTTP GET for an assertion from an accepted login. The URL contains
+    /// the assertion ID. Keep it out of logs and disable redirects and caching.
+    pub struct AssertionRetrieval<'a> {
+        peer: IdentityProviderPeer<'a>,
+        session: &'a SsoSession,
+        url: String,
+    }
+
+    impl fmt::Debug for AssertionRetrieval<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("AssertionRetrieval").finish_non_exhaustive()
+        }
+    }
+
+    impl<'a> IdentityProviderPeer<'a> {
+        /// Prepare a GET from trusted IdP metadata and the original login.
+        /// Trust metadata imported with [`crate::MetadataTrustPolicy::Unverified`]
+        /// only after authenticating it independently.
+        ///
+        /// # Errors
+        ///
+        /// Requires current metadata with one HTTPS URI service, one directly
+        /// signed plaintext POST or SimpleSign assertion, the expected issuer
+        /// and audience, and current, bounded Conditions without OneTimeUse.
+        pub fn start_assertion_retrieval(
+            self,
+            session: &'a SsoSession,
+        ) -> Result<AssertionRetrieval<'a>, SamlError> {
+            check_session(self, session)?;
+            let endpoint = self.idp.metadata().assertion_id_request_service()?;
+            let id = crate::binding::encode_percent(session.assertion_id().as_str());
+            Ok(AssertionRetrieval {
+                peer: self,
+                session,
+                url: format!("{}?ID={id}", endpoint.as_str()),
+            })
+        }
+    }
+
+    fn check_session(
+        peer: IdentityProviderPeer<'_>,
+        session: &SsoSession,
+    ) -> Result<(), SamlError> {
+        let now = peer.sp.now();
+        peer.idp.ensure_valid_at(now)?;
+        let now = offset_datetime_from_system_time(now)?;
+        let restrictions = session.audience_restrictions();
+        if session.issuer() != peer.idp.entity_id()
+            || session.assertion_digest.is_none()
+            || !is_ncname(session.assertion_id().as_str())
+            || session.is_one_time_use()
+            || restrictions.is_empty()
+            || restrictions
+                .iter()
+                .any(|r| !r.audiences().contains(peer.sp.config.entity_id()))
+        {
+            return Err(SamlError::Invalid(
+                "login assertion unavailable for this peer".into(),
+            ));
+        }
+        let start = session
+            .not_before()
+            .and_then(|t| parse_saml_utc_instant(t.as_str()));
+        let end = session
+            .not_on_or_after()
+            .and_then(|t| parse_saml_utc_instant(t.as_str()));
+        if start.is_none_or(|t| now < t) || end.is_none_or(|t| now >= t) {
+            return Err(SamlError::Invalid(
+                "assertion outside retrieval window".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    impl AssertionRetrieval<'_> {
+        /// Send an authenticated GET to this URL without following redirects.
+        pub fn url(&self) -> &str {
+            &self.url
+        }
+
+        /// Verify the unchanged XML from a successful, mutually authenticated
+        /// HTTPS exchange. Supply the entity authenticated by the transport,
+        /// never an identity extracted from the body. Bound the download before
+        /// buffering it. The result cannot establish or extend a login.
+        ///
+        /// # Errors
+        ///
+        /// Rejects a different peer, expired metadata or Conditions, oversized
+        /// XML, any byte change from the original standalone assertion, or a
+        /// signature that cannot be verified against this IdP's signing keys.
+        pub fn finish<'b>(
+            self,
+            body: &'b str,
+            authenticated_idp: &EntityId,
+        ) -> Result<&'b str, SamlError> {
+            let idp = self.peer.idp;
+            if authenticated_idp != idp.entity_id() {
+                return Err(SamlError::Invalid(
+                    "wrong authenticated assertion responder".into(),
+                ));
+            }
+            check_session(self.peer, self.session)?;
+            let setting = &self.peer.sp.engine().setting;
+            setting.xml_limits.check_input_bytes(body.len())?;
+            if self.session.assertion_digest.as_ref()
+                != Some(&crate::assertion_acceptance::assertion_digest(body)?)
+            {
+                return Err(SamlError::Invalid(
+                    "retrieved assertion differs from login".into(),
+                ));
+            }
+            let verified = crate::crypto::verify::verify_signatures_detailed_with_profile(
+                &mut 0,
+                body,
+                idp.metadata().as_metadata().signing_key_certificates(),
+                idp.provider().setting.hmac_secret.as_ref(),
+                setting.xml_limits,
+                setting.xml_signatures,
+            )?
+            .require_verified()?;
+            if !verified.assertion_directly_covered() {
+                return Err(SamlError::SignatureMissing);
+            }
+            Ok(body)
+        }
+    }
+}
+
+#[cfg(crypto)]
+pub use requester::AssertionRetrieval;

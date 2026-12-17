@@ -54,6 +54,7 @@ pub struct IdpRole {
     description: DescriptionElements,
     single_sign_on_services: Value,
     name_id_mapping_services: Value,
+    assertion_id_request_services: Value,
     artifact_resolution_services: Value,
 }
 
@@ -64,6 +65,10 @@ impl std::fmt::Debug for IdpRole {
             .field("advertised_attributes", &self.advertised_attributes)
             .field("description", &self.description)
             .field("single_sign_on_services", &self.single_sign_on_services)
+            .field(
+                "assertion_id_request_services",
+                &self.assertion_id_request_services,
+            )
             .field("name_id_mapping_services", &self.name_id_mapping_services)
             .field(
                 "artifact_resolution_services",
@@ -274,6 +279,11 @@ impl IdpMetadata {
                     "NameIDMappingService",
                     &["Binding", "Location", "ResponseLocation"],
                 ),
+                assertion_id_request_services: super::endpoints::role_endpoints(
+                    &role,
+                    "AssertionIDRequestService",
+                    &["Binding", "Location", "ResponseLocation"],
+                ),
                 artifact_resolution_services: super::endpoints::role_endpoints(
                     &role,
                     "ArtifactResolutionService",
@@ -348,6 +358,29 @@ impl IdpMetadata {
             binding,
             super::EndpointDirection::Request,
         )
+    }
+
+    #[cfg(crypto)]
+    pub(crate) fn assertion_id_request_service(&self) -> Result<crate::EndpointUrl, SamlError> {
+        let mut services = self
+            .roles
+            .iter()
+            .flat_map(|role| as_object_list(&role.assertion_id_request_services))
+            .filter(|service| service.get_str("binding") == Some(super::endpoints::URI_BINDING));
+        let service = services
+            .next()
+            .ok_or_else(|| SamlError::MissingMetadata("URI AssertionIDRequestService".into()))?;
+        if services.next().is_some() || service.get_str("responseLocation").is_some() {
+            return Err(SamlError::Invalid(
+                "expected one URI AssertionIDRequestService without ResponseLocation".into(),
+            ));
+        }
+        let location = service.get_str("location").ok_or_else(|| {
+            SamlError::Invalid("AssertionIDRequestService has no Location".into())
+        })?;
+        let endpoint = crate::EndpointUrl::try_new(location)?;
+        super::endpoints::assertion_location(&endpoint)?;
+        Ok(endpoint)
     }
 
     pub(crate) fn name_id_mapping_service(&self) -> Result<crate::EndpointUrl, SamlError> {
@@ -545,7 +578,7 @@ impl RefedsErrorCode {
 mod tests {
     use super::*;
 
-    fn mapping(roles: &[&str]) -> Result<crate::EndpointUrl, SamlError> {
+    fn metadata_with_services(roles: &[&str]) -> Result<IdpMetadata, SamlError> {
         let descriptors = roles.iter().map(|services| format!(
             r#"<IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
             <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp/login"/>
@@ -553,7 +586,38 @@ mod tests {
         )).collect::<String>();
         IdpMetadata::from_xml(&format!(
             r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp">{descriptors}</EntityDescriptor>"#
-        ))?.name_id_mapping_service()
+        ))
+    }
+
+    fn mapping(roles: &[&str]) -> Result<crate::EndpointUrl, SamlError> {
+        metadata_with_services(roles)?.name_id_mapping_service()
+    }
+
+    #[cfg(crypto)]
+    #[test]
+    fn assertion_uri_selects_one_query_free_service_across_roles() -> Result<(), SamlError> {
+        let uri = r#"<AssertionIDRequestService Binding="urn:oasis:names:tc:SAML:2.0:bindings:URI" Location="https://idp/get"/>"#;
+        let soap = uri.replace(":URI", ":SOAP");
+        assert!(matches!(
+            metadata_with_services(&[&soap])?.assertion_id_request_service(),
+            Err(SamlError::MissingMetadata(_))
+        ));
+        assert_eq!(
+            metadata_with_services(&[&soap, uri])?
+                .assertion_id_request_service()?
+                .as_str(),
+            "https://idp/get"
+        );
+        assert!(matches!(
+            metadata_with_services(&[uri, uri])?.assertion_id_request_service(),
+            Err(SamlError::Invalid(_))
+        ));
+        let query = uri.replace("/get", "/get?ID=other");
+        assert!(matches!(
+            metadata_with_services(&[&query])?.assertion_id_request_service(),
+            Err(SamlError::Invalid(_))
+        ));
+        Ok(())
     }
 
     #[test]

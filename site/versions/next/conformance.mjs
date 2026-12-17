@@ -110,6 +110,9 @@ const repositoryFiles = [
 	'tests/metadata_x509data_keys.rs',
 ];
 
-export const pagesOutsideRecords = Object.fromEntries(
-	repositoryFiles.map((file) => [`../../${file}`, `https://github.com/salasebas/saml-rs/blob/main/${file}`]),
-);
+export const pagesOutsideRecords = {
+	'../../site/src/content/docs/reference/coverage.md': '../coverage.md',
+	...Object.fromEntries(
+		repositoryFiles.map((file) => [`../../${file}`, `https://github.com/salasebas/saml-rs/blob/main/${file}`]),
+	),
+};

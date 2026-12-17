@@ -104,6 +104,25 @@ pub(crate) fn first_login_assertion_xml(
     Ok(consumed_assertion(&document.root).map(|chosen| xml[chosen.start..chosen.end].to_string()))
 }
 
+#[cfg(crypto)]
+pub(crate) fn retrieval_digest(response: &Node, xml: &str) -> Result<Option<Vec<u8>>, SamlError> {
+    let mut assertions = response.children_named("Assertion");
+    let Some(assertion) = assertions.next() else {
+        return Ok(None);
+    };
+    if assertions.next().is_some() || assertion.child_named("Signature").is_none() {
+        return Ok(None);
+    }
+    let body = crate::xml::fragment::standalone_element(xml, assertion.start, assertion.end)?;
+    assertion_digest(&body).map(Some)
+}
+
+#[cfg(crypto)]
+pub(crate) fn assertion_digest(body: &str) -> Result<Vec<u8>, SamlError> {
+    bergshamra::crypto::digest::digest(crate::constants::digest_algorithm::SHA256, body.as_bytes())
+        .map_err(crate::error::crypto_err)
+}
+
 pub(crate) fn consumed_assertion(response: &Node) -> Option<&Node> {
     let mut assertions = response.children_named("Assertion").peekable();
     let first = assertions.peek().copied()?;

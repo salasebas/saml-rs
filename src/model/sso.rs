@@ -107,6 +107,7 @@ impl VerifiedXmlSignature {
 /// the full response XML. Its `Debug` output can still include personal data.
 #[derive(Debug, Clone)]
 pub struct SsoSession {
+    pub(crate) assertion_digest: Option<Vec<u8>>,
     response_id: MessageId,
     response_issue_instant: SamlInstant,
     assertion_id: AssertionId,
@@ -584,6 +585,7 @@ impl ParsedSsoSession {
         );
         let binding_signature_algorithm_uri = raw_flow.sig_alg;
         let session = SsoSession {
+            assertion_digest: None,
             response_id,
             response_issue_instant,
             assertion_id,

@@ -318,13 +318,24 @@ pub(crate) struct FlowResult {
 #[derive(Debug)]
 pub(crate) struct FlowResultWithSignatureEvidence {
     flow_result: FlowResult,
+    assertion_digest: Option<Vec<u8>>,
     verified_xml_signatures: Vec<VerifiedXmlSignatureEvidence>,
     authentication: MessageAuthentication,
 }
 
 impl FlowResultWithSignatureEvidence {
-    pub(crate) fn into_parts(self) -> (FlowResult, Vec<VerifiedXmlSignatureEvidence>) {
-        (self.flow_result, self.verified_xml_signatures)
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        FlowResult,
+        Vec<VerifiedXmlSignatureEvidence>,
+        Option<Vec<u8>>,
+    ) {
+        (
+            self.flow_result,
+            self.verified_xml_signatures,
+            self.assertion_digest,
+        )
     }
 
     pub(crate) fn authentication(&self) -> MessageAuthentication {
@@ -766,6 +777,20 @@ pub(crate) fn validate_received_message(
             element: "Assertion",
         });
     }
+    #[cfg(crypto)]
+    let assertion_digest = if parser_type == ParserType::SamlResponse
+        && matches!(binding, Binding::Post | Binding::SimpleSign)
+        && signed_destination == SignedMessageDestination::Required
+        && document.root.child_named("EncryptedAssertion").is_none()
+        && prepared
+            .verified_xml_signatures
+            .iter()
+            .any(VerifiedXmlSignatureEvidence::assertion_directly_covered)
+    {
+        crate::assertion_acceptance::retrieval_digest(&document.root, &prepared.saml_content)?
+    } else {
+        None
+    };
     drop(document);
     let PreparedMessage {
         saml_content,
@@ -787,6 +812,10 @@ pub(crate) fn validate_received_message(
     )?;
 
     Ok(FlowResultWithSignatureEvidence {
+        #[cfg(not(crypto))]
+        assertion_digest: None,
+        #[cfg(crypto)]
+        assertion_digest,
         flow_result: FlowResult {
             saml_content,
             extract: extracted,

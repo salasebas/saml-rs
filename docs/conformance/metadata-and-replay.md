@@ -60,7 +60,8 @@ descriptor imports and `MetadataAggregate`.
 | `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Supported | Supported |
 | `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
 | One SOAP [`NameIDMappingService`](name-id-mapping.md) in an `IDPSSODescriptor` | Metadata §2.4.3 | Supported | Supported |
-| `AssertionIDRequestService` and `AttributeProfile` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
+| [`AssertionIDRequestService` for HTTP URI](assertion-uri.md) in an `IDPSSODescriptor` | Metadata §2.4.3 | Supported | [Partial](assertion-uri.md#issued-assertions) |
+| `AttributeProfile` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
 | `saml:Attribute` with no values or text values in an `IDPSSODescriptor` | Metadata §2.4.3 | Supported | Supported |
 | `saml:Attribute` with a null value or element content in an `AttributeValue` in an `IDPSSODescriptor` | Metadata §2.4.3, Core §2.7.3.1.1 | Not supported | Supported |
 | `SPSSODescriptor` with `AssertionConsumerService`, `AuthnRequestsSigned`, and `WantAssertionsSigned` | Metadata §2.4.4 | Supported | Supported |

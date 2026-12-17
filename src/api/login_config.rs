@@ -279,6 +279,7 @@ pub struct IdentityProviderBuilder {
     artifact_resolution_services: Vec<ArtifactResolutionService>,
     manage_name_id_services: Vec<ManageNameIdService>,
     name_id_mapping_service: Option<EndpointUrl>,
+    assertion_id_request_service: Option<EndpointUrl>,
 }
 
 impl IdentityProvider {
@@ -299,6 +300,7 @@ impl IdentityProvider {
             artifact_resolution_services: Vec::new(),
             manage_name_id_services: Vec::new(),
             name_id_mapping_service: None,
+            assertion_id_request_service: None,
         }
     }
 }
@@ -346,6 +348,14 @@ impl IdentityProviderBuilder {
         self
     }
 
+    /// Publish an `AssertionIDRequestService` for HTTP GET (Bindings §3.7).
+    /// Omitted by default. Use HTTPS without credentials, query or fragment.
+    /// The application authenticates the SP and serves [`crate::IssuedAssertion`]s.
+    pub fn assertion_id_request_service(mut self, location: EndpointUrl) -> Self {
+        self.assertion_id_request_service = Some(location);
+        self
+    }
+
     /// Continue with all settings on a typed builder before final validation.
     ///
     /// # Errors
@@ -376,6 +386,9 @@ impl IdentityProviderBuilder {
         }
         if let Some(location) = self.name_id_mapping_service {
             config = config.name_id_mapping_service(location);
+        }
+        if let Some(location) = self.assertion_id_request_service {
+            config = config.assertion_id_request_service(location);
         }
         Self::apply_options(self.options, config)
     }
