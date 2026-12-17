@@ -266,7 +266,7 @@ and supplies separate signing and encryption certificates.
 
 ## IdP-initiated HTTP-POST signatures
 
-[Reproduce the four POST captures](interop/POST.md) from the Axum example
+[Reproduce the POST captures](interop/POST.md) from the Axum example
 IdPs. In both directories, `response.xml` has one signature on the response.
 `both.xml` adds a separate signature on the assertion. Each file contains
 the decoded `SAMLResponse` field, with RSA-SHA256 signatures and SHA-256
@@ -279,8 +279,11 @@ digests. The accounts and service providers are synthetic.
   example's [IdP metadata](interop/simplesamlphp-2.5.2/idp.xml)
   and test signing key.
 
-[The integration test](../external_sso_post.rs) validates all four messages
+[The integration test](../external_sso_post.rs) validates the four signature cases
 at 2026-12-17 00:04:40 UTC, inside their five-minute validity windows.
+It validates Shibboleth's [encrypted-id.xml](interop/POST.md#encrypt-only-the-shibboleth-nameid)
+at 2026-12-17 03:33:43 UTC. The SP uses the Axum test key pair in
+`interop/keycloak-26.8.3/`.
 
 ## External SLO HTTP-Redirect fixtures
 
