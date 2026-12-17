@@ -403,6 +403,14 @@ contract defines the result when an assertion deadline passes before storage.
 
 ## Library policies
 
+### Attribute release
+
+Code: `src/metadata/attribute_services.rs`, `src/model/attributes.rs`
+
+| Policy | Reason | Section | Option |
+| --- | --- | --- | --- |
+| Match the application's authorized text values by name, effective format and exact text, ignoring XML types. Return `None` if any required request has no match. Issuance applies no automatic filter | The SP can narrow what the application permits. The caller can decline login when the service would lack a required value. Use this only when text alone identifies a value | Metadata §2.4.4.2, Core §2.7.3.1, E89 | `AttributeConsumingService::filter_text_attributes` |
+
 ### Algorithm declarations
 
 Code: `src/metadata/algorithms.rs`

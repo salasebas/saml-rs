@@ -171,6 +171,17 @@ impl Attribute {
         &self.values
     }
 
+    pub(crate) fn effective_name_format(&self) -> String {
+        collapse_whitespace(self.name_format().map_or(
+            attribute_name_format::UNSPECIFIED,
+            AttributeNameFormat::as_uri,
+        ))
+    }
+
+    pub(crate) fn retain_values(&mut self, keep: impl FnMut(&AttributeValue) -> bool) {
+        self.values.retain(keep);
+    }
+
     pub(crate) fn matches_uri_name(&self, name: &str) -> bool {
         self.name == name
             && matches!(
@@ -389,11 +400,7 @@ impl Attributes {
     ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
         let name_format = collapse_whitespace(name_format.as_uri());
         self.iter().filter(move |attribute| {
-            attribute.name() == name
-                && collapse_whitespace(attribute.name_format().map_or(
-                    attribute_name_format::UNSPECIFIED,
-                    AttributeNameFormat::as_uri,
-                )) == name_format
+            attribute.name() == name && attribute.effective_name_format() == name_format
         })
     }
 

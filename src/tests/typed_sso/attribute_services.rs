@@ -336,3 +336,110 @@ fn attribute_service_lookup_requires_a_deliverable_indexed_acs(
     ));
     Ok(())
 }
+
+#[test]
+fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn std::error::Error>> {
+    let idp = IdentityProvider::new(idp_config()?);
+    let mut library = service(7);
+    let mut role = RequestedAttribute::new(Attribute::new("role", [AttributeValue::new("reader")]));
+    role.is_required = Some(true);
+    library.requested_attributes.push(role);
+    for entity in [SP_ENTITY_ID, "https://other.example.org"] {
+        let sp = ServiceProvider::new(
+            SpConfig::builder(EntityId::try_new(entity)?, AcsEndpoint::post(SP_ACS_POST)?)
+                .credentials(signing_credentials())
+                .validation(signing_sp_validation())
+                .attribute_consuming_service(library.clone())
+                .build()?,
+        );
+        let peer = SpDescriptor::from_metadata_xml(
+            EntityId::try_new(entity)?,
+            sp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let target = IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            idp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let started = sp.start_sso(&target, StartSso::post())?;
+        let received = idp.receive_sso(
+            &peer,
+            Inbound::post(post_fields(&started.outbound)?),
+            validation(),
+        )?;
+        let Selection::Default(selected) =
+            idp.attribute_consuming_service(&peer, &received, SsoResponseBinding::Post)?
+        else {
+            return Err("missing default service".into());
+        };
+        let mut authorized = vec![
+            Attribute::new(
+                "role",
+                [AttributeValue::new("reader"), AttributeValue::new("editor")],
+            )
+            .with_name_format(AttributeNameFormat::Unspecified),
+            Attribute::new("mail", [AttributeValue::new("private")])
+                .with_name_format(AttributeNameFormat::Basic),
+            Attribute::new("uid", [AttributeValue::new("alice")]).with_friendly_name("mail"),
+        ];
+        if peer.entity_id().as_str() == SP_ENTITY_ID {
+            authorized.push(Attribute::new(
+                "mail",
+                [AttributeValue::new("alice@example.org")],
+            ));
+        }
+        let released = selected
+            .filter_text_attributes(authorized)
+            .ok_or("missing required role")?;
+        let response = idp.respond_sso(
+            &peer,
+            &received,
+            SsoAssertion::new(principal(), SystemTime::now()).attributes(released),
+            RespondSso::post(),
+        )?;
+        let session = sp.finish_sso(
+            &target,
+            &started.pending,
+            Inbound::post(post_fields(&response)?),
+            post_validation(&mut Default::default()),
+        )?;
+        let attributes = session.attributes();
+        assert_eq!(
+            attributes
+                .get("role")
+                .ok_or("missing role")?
+                .text_values()?,
+            ["reader"]
+        );
+        if entity == SP_ENTITY_ID {
+            assert_eq!(attributes.as_slice().len(), 2);
+            assert_eq!(
+                attributes
+                    .get("mail")
+                    .ok_or("missing mail")?
+                    .text_values()?,
+                ["alice@example.org"]
+            );
+        } else {
+            assert_eq!(attributes.as_slice().len(), 1);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn required_request_needs_its_own_authorized_text_match() {
+    let mut library = service(7);
+    let mut required =
+        RequestedAttribute::new(Attribute::new("mail", [AttributeValue::new("work")]));
+    required.is_required = Some(true);
+    library.requested_attributes.push(required);
+    let other = Attribute::new("mail", [AttributeValue::new("home"), AttributeValue::Null]);
+    assert_eq!(library.filter_text_attributes([other]), None);
+    assert_eq!(library.filter_text_attributes([]), None);
+    assert_eq!(
+        service(7).filter_text_attributes([Attribute::new("mail", [AttributeValue::Null])]),
+        Some(saml_rs::Attributes::default())
+    );
+}
