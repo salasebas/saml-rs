@@ -31,6 +31,9 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 
 ## When to run a peer
 
+For a one-time check of a requested NameID and bearer confirmation, see
+[ruby-saml over Redirect](ruby-saml/subject.md).
+
 Run these checks from a checkout when changing the relevant Rust output,
 peer settings or dependencies. Cargo skips the two ignored tests. The
 Laravel example generates a response only. The peer programs here add
