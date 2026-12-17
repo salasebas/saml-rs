@@ -82,7 +82,7 @@ descriptor imports and `MetadataAggregate`.
 | `KeyDescriptor` with an X.509 certificate and a `use` of `signing` or `encryption` | Metadata §2.4.1.1, E62, E68 | Supported | Supported |
 | `KeyDescriptor` without `use`, for signing and encryption | Metadata §2.4.1.1, E62 | Not supported | Supported |
 | A certificate chain in the `ds:X509Data` of a `KeyDescriptor` | Metadata §2.4.1.1, XML Signature §4.4.4 | Not supported | [Partial](#certificate-chains-in-one-x509data) |
-| Other `ds:KeyInfo` content, such as `ds:KeyValue` or `ds:KeyName` | Metadata §2.4.1.1, E69 | Not supported | Not supported |
+| A credential supplied by `ds:KeyValue` or `ds:KeyName` alone | Metadata §2.4.1.1, E69 | Not supported | Not supported |
 | `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1, Algorithm Support §2.3 | [Partial](#encryption-methods) | [Partial](#encryption-methods) |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
 | `cacheDuration` | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.1, E76, E94 | Supported | [Partial](#cache-duration) |
@@ -205,6 +205,25 @@ interpretation to the caller.
   that decides whether to sign stay unchanged.
 - **Not supported:** algorithm-specific child elements, automatic selection
   across peers and negotiation for other key types.
+
+### Peer credentials
+
+E69 leaves the contents of `KeyDescriptor`'s `ds:KeyInfo` and their
+trust semantics to the relying party or another profile. It prescribes
+no certificate validity, extension, or revocation checks.
+
+The SP reads the IdP's certificates and the IdP reads the SP's.
+Each role publishes X.509 certificates for its configured uses.
+A peer that publishes only a key name or public key must also supply
+`ds:X509Data` for certificate-based verification or encryption.
+A name alongside a certificate does not change its use. The
+[ITfoxtec SP fixture](../../tests/fixtures/interop/itfoxtec-4.23.1/sp.xml)
+includes both. The [import test](../../tests/metadata_x509data_keys.rs#L60)
+swaps the names while keeping the signing and encryption keys distinct.
+
+The [attribute requester](attribute-query.md#partial-support) imports
+the authority's endpoint and lifetime without importing its role keys.
+The caller supplies the pins for a signed metadata document separately.
 
 ### Certificate chains in one X509Data
 
