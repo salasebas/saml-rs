@@ -296,6 +296,95 @@ fn soap_artifact_and_name_id_flows_refuse_metadata_at_valid_until(
 }
 
 #[test]
+fn only_the_selected_metadata_path_can_shorten_refresh() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = format!(
+        r#"
+    <EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ext="urn:example" cacheDuration="PT4H">
+      <EntitiesDescriptor cacheDuration="PT3H">
+        <EntityDescriptor entityID="{IDP_ENTITY_ID}" cacheDuration="PT2H">
+          <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" cacheDuration="PT5H"/>
+          <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" cacheDuration="PT1H"/>
+          <IDPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" cacheDuration="PT6H"/>
+          <SPSSODescriptor protocolSupportEnumeration="{PROTOCOL}" ext:cacheDuration="PT1S"/>
+        </EntityDescriptor>
+      </EntitiesDescriptor>
+    </EntitiesDescriptor>"#
+    );
+    let parse = |xml: &str| {
+        saml_rs::MetadataAggregate::from_xml(
+            xml,
+            MetadataTrustPolicy::Unverified,
+            saml_rs::XmlLimits::default(),
+        )
+    };
+    let entity = EntityId::try_new(IDP_ENTITY_ID)?;
+    let aggregate = parse(&xml)?;
+    let retrieved = at(Y2001);
+    assert_eq!(
+        aggregate.idp_descriptor(&entity)?.refresh_at(retrieved)?,
+        Some(at(Y2001 + 3600))
+    );
+    assert_eq!(
+        aggregate.sp_descriptor(&entity)?.refresh_at(retrieved)?,
+        Some(at(Y2001 + 7200))
+    );
+    for group in ["PT3H", "PT4H"] {
+        let aggregate = parse(&xml.replace(group, "PT30M"))?;
+        assert_eq!(
+            aggregate.idp_descriptor(&entity)?.refresh_at(retrieved)?,
+            Some(at(Y2001 + 1800))
+        );
+    }
+    let malformed = parse(&xml.replace("PT1H", "bad"))?.idp_descriptor(&entity)?;
+    assert!(matches!(
+        malformed.refresh_at(retrieved),
+        Err(SamlError::Invalid(_))
+    ));
+    let unconstrained = parse(&xml.replace("cacheDuration=", "other="))?.sp_descriptor(&entity)?;
+    assert_eq!(unconstrained.refresh_at(retrieved)?, None);
+    Ok(())
+}
+
+#[test]
+fn failed_refresh_keeps_the_original_deadlines() -> Result<(), Box<dyn std::error::Error>> {
+    let retrieved = at(Y2001);
+    let expires = at(Y2001 + 86_400);
+    let peer = idp(Some(MetadataLifetime::ValidUntilAndCacheDuration {
+        valid_until: expires,
+        cache_duration: Duration::from_secs(3600),
+    }))?;
+    let xml = peer.metadata_xml().replace("PT3600S", "PT1H");
+    let import = |xml: &str| {
+        IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            xml,
+            MetadataTrustPolicy::Unverified,
+        )
+    };
+    let descriptor = import(&xml)?;
+    let refresh = at(Y2001 + 3600);
+    assert_eq!(
+        descriptor.refresh_at(expires - Duration::from_secs(60))?,
+        Some(expires)
+    );
+    assert_eq!(descriptor.refresh_at(retrieved)?, Some(refresh));
+    let replacement = import("<broken/>");
+    assert!(matches!(replacement, Err(SamlError::MissingMetadata(_))));
+    let cached = replacement.unwrap_or(descriptor);
+    assert_eq!(cached.refresh_at(retrieved)?, Some(refresh));
+    assert_eq!(cached.effective_valid_until()?, Some(expires));
+    sp(None)?
+        .with_clock(move || refresh)
+        .start_sso(&cached, StartSso::post())?;
+    assert!(is_valid_until_error(
+        &sp(None)?
+            .with_clock(move || expires)
+            .start_sso(&cached, StartSso::post())
+    ));
+    Ok(())
+}
+
+#[test]
 fn an_elapsed_cache_duration_leaves_metadata_usable() -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp(Some(MetadataLifetime::CacheDuration(Duration::from_secs(
         1,
@@ -664,6 +753,7 @@ fn aggregate_expiry_depends_on_the_selected_roles() -> Result<(), Box<dyn std::e
         Some(at(Y2001) + Duration::from_millis(500))
     );
     assert_eq!(sp.effective_valid_until()?, Some(at(Y2001 + 86_400)));
+    assert_eq!(sp.refresh_at(at(Y2001))?, Some(at(Y2001 + 86_400)));
     Ok(())
 }
 

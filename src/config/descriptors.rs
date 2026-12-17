@@ -20,6 +20,7 @@ use crate::xml::XmlLimits;
 
 mod aggregate;
 mod certificates;
+mod deadlines;
 
 pub use aggregate::MetadataAggregate;
 
