@@ -42,13 +42,53 @@ impl ArtifactResolutionServiceEndpoint {
 #[derive(Debug, Clone)]
 pub struct IdpMetadata {
     inner: Metadata,
-    descriptions: Vec<DescriptionElements>,
+    roles: Vec<IdpRole>,
     error_url: Option<String>,
-    artifact_resolution_roles: Vec<Value>,
     advertised_attributes: Vec<SamlElement>,
 }
 
+/// One selected SAML 2.0 `IDPSSODescriptor`. Each accessor reads its own data.
+#[derive(Debug, Clone)]
+pub struct IdpRole {
+    description: DescriptionElements,
+    artifact_resolution_services: Value,
+}
+
+impl IdpRole {
+    /// Organization and contacts declared on this role, without entity details.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a malformed organization or contact.
+    pub fn description(&self) -> Result<super::RoleDescription, SamlError> {
+        self.description.role_description()
+    }
+
+    /// Untrusted display information for this role, empty if absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed `UIInfo`.
+    pub fn ui_info(&self) -> Result<crate::UiInfo, SamlError> {
+        crate::UiInfo::read(&self.description.ui)
+    }
+
+    /// Discovery suggestions for this role, empty if absent. Ask the user to confirm a match.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed `DiscoHints`.
+    pub fn disco_hints(&self) -> Result<crate::DiscoHints, SamlError> {
+        crate::DiscoHints::read(&self.description.ui)
+    }
+}
+
 impl IdpMetadata {
+    /// Selected SAML 2.0 IdP roles in document order, including roles without descriptions.
+    pub fn roles(&self) -> &[IdpRole] {
+        &self.roles
+    }
+
     /// Attributes the selected SAML 2.0 IdP roles can include in SSO assertions,
     /// in document order. These declarations do not guarantee release to a user.
     ///
@@ -86,10 +126,7 @@ impl IdpMetadata {
     /// Returns [`SamlError::Invalid`] for multiple organizations on one role,
     /// missing `xml:lang` or a missing or unknown `contactType`.
     pub fn role_descriptions(&self) -> Result<Vec<super::RoleDescription>, SamlError> {
-        self.descriptions
-            .iter()
-            .map(DescriptionElements::role_description)
-            .collect()
+        self.roles.iter().map(IdpRole::description).collect()
     }
 
     /// Login and discovery information per selected SAML 2.0 role in document order.
@@ -99,10 +136,7 @@ impl IdpMetadata {
     ///
     /// Returns [`SamlError::Invalid`] for malformed UiInfo data.
     pub fn ui_info(&self) -> Result<Vec<crate::UiInfo>, SamlError> {
-        self.descriptions
-            .iter()
-            .map(|role| crate::UiInfo::read(&role.ui))
-            .collect()
+        self.roles.iter().map(IdpRole::ui_info).collect()
     }
 
     /// Discovery suggestions per selected SAML 2.0 role in document order.
@@ -112,10 +146,7 @@ impl IdpMetadata {
     ///
     /// Returns [`SamlError::Invalid`] for malformed DiscoHints data.
     pub fn disco_hints(&self) -> Result<Vec<crate::DiscoHints>, SamlError> {
-        self.descriptions
-            .iter()
-            .map(|role| crate::DiscoHints::read(&role.ui))
-            .collect()
+        self.roles.iter().map(IdpRole::disco_hints).collect()
     }
 
     /// Borrow shared metadata fields selected from this SAML 2.0 role.
@@ -179,16 +210,6 @@ impl IdpMetadata {
 
     pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
         let (mut inner, roles) = parsed.into_metadata()?;
-        let artifact_resolution_roles = roles
-            .iter()
-            .map(|role| {
-                super::endpoints::role_endpoints(
-                    role,
-                    "ArtifactResolutionService",
-                    &["Binding", "Location", "index"],
-                )
-            })
-            .collect();
         inner.meta.insert(
             "singleSignOnService",
             super::endpoints::roles_endpoints(
@@ -199,16 +220,22 @@ impl IdpMetadata {
         );
         Ok(Self {
             inner,
-            descriptions: roles
+            roles: roles
                 .iter()
-                .map(DescriptionElements::from_descriptor)
+                .map(|role| IdpRole {
+                    description: DescriptionElements::from_descriptor(role),
+                    artifact_resolution_services: super::endpoints::role_endpoints(
+                        role,
+                        "ArtifactResolutionService",
+                        &["Binding", "Location", "index"],
+                    ),
+                })
                 .collect(),
             error_url: roles
                 .iter()
                 .filter_map(|role| role.attr("errorURL"))
                 .map(crate::xml::any_uri::collapse_whitespace)
                 .find(|url| !url.is_empty()),
-            artifact_resolution_roles,
             advertised_attributes: roles
                 .into_iter()
                 .flat_map(|mut role| std::mem::take(&mut role.children))
@@ -321,9 +348,9 @@ impl IdpMetadata {
     fn artifact_resolution_roles(
         &self,
     ) -> Result<Vec<Vec<ArtifactResolutionServiceEndpoint>>, SamlError> {
-        self.artifact_resolution_roles
+        self.roles
             .iter()
-            .map(role_artifact_resolution_endpoints)
+            .map(|role| role_artifact_resolution_endpoints(&role.artifact_resolution_services))
             .collect()
     }
 }

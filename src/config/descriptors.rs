@@ -19,6 +19,7 @@ mod aggregate;
 mod certificates;
 mod deadlines;
 mod descriptions;
+mod endpoints;
 mod entity_id;
 mod name_id;
 

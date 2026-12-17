@@ -17,9 +17,10 @@ identifiers. The
 
 For an external chooser, set `SpConfigBuilder::discovery_service`. Redirect
 the browser to `ServiceProvider::discovery_request`. At the dedicated GET
-callback, pass the raw query to `ServiceProvider::discovery_response`.
-A selection is an unauthenticated hint. Resolve it in your configured
-metadata with `MetadataAggregate::idp_descriptor` before calling `start_sso`.
+callback, pass the raw query and your trusted metadata aggregate to
+`sp.discovered_idp(query, &peers)?`. It looks up the unauthenticated hint
+only in that aggregate. Pass the selected descriptor to `start_sso`.
+For a separate peer store, read the hint with `sp.discovery_response(query)?`.
 Bind the callback to the browser session. Stop on cancellation or an
 unknown selection. Never fetch metadata from the returned identifier.
 

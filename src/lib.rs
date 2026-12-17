@@ -186,8 +186,8 @@ pub use http_header::HttpHeader;
 pub use mdq::MdqResolver;
 pub use metadata::{
     AdditionalMetadataLocation, ContactPerson, ContactType, DiscoHints, EntityAttributes,
-    LocalizedValue, Logo, MetadataLifetime, MetadataScope, Organization, RoleDescription,
-    SubjectIdRequirement, UiInfo,
+    LocalizedValue, Logo, MetadataDeadlines, MetadataLifetime, MetadataScope, Organization,
+    RoleDescription, SubjectIdRequirement, UiInfo,
 };
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,

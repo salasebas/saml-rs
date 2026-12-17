@@ -1,7 +1,7 @@
 use crate::browser::{
     AcsEndpoint, Inbound, Outbound, PendingAuthnRequest, SsoResponseBinding, Started, Transport,
 };
-use crate::config::{EntityId, IdpDescriptor, SpConfig};
+use crate::config::{EntityId, IdpDescriptor, MetadataAggregate, SpConfig};
 use crate::constants::Binding;
 use crate::error::IdpResolutionReason;
 use crate::flow::{
@@ -237,7 +237,7 @@ impl ServiceProvider {
     /// Read the untrusted IdP hint from the raw GET query after the first `?`.
     ///
     /// On `None`, stop discovery. Look up a selection only in configured peers,
-    /// for example with [`MetadataAggregate::idp_descriptor`](crate::MetadataAggregate::idp_descriptor).
+    /// or use [`Self::discovered_idp`] with your metadata aggregate.
     /// Never fetch the returned identifier. Pass the matching peer to [`Self::start_sso`].
     ///
     /// # Errors
@@ -246,6 +246,26 @@ impl ServiceProvider {
     /// is repeated, blank or invalid UTF-8.
     pub fn discovery_response(&self, query: &str) -> Result<Option<crate::EntityId>, SamlError> {
         self.discovery_service()?.response(query)
+    }
+
+    /// Resolve the raw discovery callback query against only the supplied aggregate.
+    ///
+    /// Returns `None` when the user made no selection. The identifier is an
+    /// unauthenticated hint and is never fetched. Supply an aggregate you trust.
+    /// The lookup preserves its trust policy and leaves expiry checks to the login flow.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Self::discovery_response`] errors and
+    /// [`MetadataAggregate::idp_descriptor`] errors, including unknown or duplicate IDs.
+    pub fn discovered_idp(
+        &self,
+        query: &str,
+        peers: &MetadataAggregate,
+    ) -> Result<Option<IdpDescriptor>, SamlError> {
+        self.discovery_response(query)?
+            .map(|id| peers.idp_descriptor(&id))
+            .transpose()
     }
 
     /// Local SP metadata XML.

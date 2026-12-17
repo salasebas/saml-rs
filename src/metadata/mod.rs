@@ -37,14 +37,15 @@ pub use generate::{
     generate_idp_metadata, generate_metadata_aggregate, generate_sp_metadata, EncryptionKey,
     Endpoint, IdpMetadataInput, MetadataMember, SpMetadataInput,
 };
-pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, RefedsErrorCode};
+pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, IdpRole, RefedsErrorCode};
 pub use key_certificates::EncryptionKeyDescriptor;
 pub use lifetime::MetadataLifetime;
 pub(crate) use read::ParsedMetadata;
+pub use refresh::MetadataDeadlines;
 pub(crate) use role::SsoDescriptorRole;
 pub use scope::MetadataScope;
-pub use sp::SpMetadata;
 pub(crate) use sp::{AcsMetadataEndpoint, DefaultMarking};
+pub use sp::{SpMetadata, SpRole};
 pub use ui::{DiscoHints, Logo, UiInfo};
 pub(crate) use validity::{MetadataValidity, RootValidUntil};
 pub(crate) use write::sign_generated_metadata;
