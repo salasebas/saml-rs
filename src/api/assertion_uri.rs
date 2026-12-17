@@ -10,8 +10,8 @@ use crate::xml::fragment::standalone_element;
 use crate::xml::name::is_ncname;
 use crate::xml::{decode_utf8, parse_saml_utc_instant};
 use crate::{
-    AssertionId, HttpHeader, IdentityProvider, Outbound, SamlError, SpDescriptor, SsoResponse,
-    TimeWindowField, XmlLimits,
+    AssertionId, HttpHeader, IdentityProvider, Outbound, SamlError, ServiceProviderPeer,
+    SpDescriptor, SsoResponse, TimeWindowField, XmlLimits,
 };
 
 /// A signed login assertion retained for the SAML URI binding (Bindings §3.7).
@@ -137,6 +137,29 @@ impl Outbound<SsoResponse> {
             not_on_or_after: instant("NotOnOrAfter")?,
             xml: standalone_element(&xml, assertion.start, assertion.end)?,
         }))
+    }
+}
+
+impl ServiceProviderPeer<'_> {
+    /// Retrieve the original signed assertion for the selected SP.
+    ///
+    /// Authenticate and authorize the SP over a confidential, integrity-protected
+    /// channel before selecting it or looking up the requested ID. Return HTTP 403
+    /// on refusal. Never select the SP from the ID or the stored entry.
+    /// Return HTTP 404 for a missing entry or `None` (wrong issuer, audience, ID or time).
+    /// Send the XML unchanged with [`IssuedAssertion::headers`]. Retrieval
+    /// must not establish another login.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::resolve_assertion`] for expired
+    /// SP metadata or an out-of-range IdP clock.
+    pub fn resolve_assertion<'a>(
+        self,
+        requested: &AssertionId,
+        issued: &'a IssuedAssertion,
+    ) -> Result<Option<&'a str>, SamlError> {
+        self.idp.resolve_assertion(self.sp, requested, issued)
     }
 }
 

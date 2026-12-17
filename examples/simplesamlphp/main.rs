@@ -47,8 +47,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MetadataTrustPolicy::Unverified,
     )?;
     let mut issued = IssuedArtifacts::expire_after(Duration::from_secs(60));
-    let login = idp
-        .service_provider(&descriptor)
+    let app = idp.service_provider(&descriptor);
+    let login = app
         .initiate_login(SsoAssertion::new(NameId::new("alice"), SystemTime::now()))
         .relay_state(RelayState::try_new(
             "https://sp.example.org/return?a=+&b=%25",
@@ -63,8 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MessageIntegrity::Protected,
         MessageConfidentiality::Protected,
     );
-    let answer = idp.answer_artifact_resolve(
-        &descriptor,
+    let answer = app.answer_artifact_resolve(
         &String::from_utf8(STANDARD.decode(request.trim())?)?,
         &endpoint,
         &mut issued,

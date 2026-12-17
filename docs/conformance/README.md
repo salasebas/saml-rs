@@ -20,7 +20,12 @@ If you select a peer with `sp.identity_provider(&idp)` or
   `respond_login` or `respond_login_refusal`. It starts an unsolicited login
   with `initiate_login`. See [request replay](metadata-and-replay.md#receive-operations-protocol-message-ids).
 - For HTTP-Artifact, the SP selects `soap` or `signed_soap` on `resolve_artifact`.
-  The SP checks the login response after resolution.
+  The IdP answers with `answer_artifact_resolve`. The SP checks the login
+  response after resolution.
+- For assertion retrieval, authenticate and authorize the SP before you select
+  it and call `resolve_assertion`. Retrieval creates no session.
+- For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
+  The SP reads its clock at `query` and again at `finish`.
 - Both roles can start, receive, answer, and finish logout. Both can request
   an identifier change or termination over HTTP-Redirect. Only the IdP can
   start the exchange over SOAP.

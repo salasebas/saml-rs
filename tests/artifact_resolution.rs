@@ -322,13 +322,15 @@ fn a_different_presenter_does_not_receive_the_message() -> Result<(), Box<dyn st
         channel,
         without_replay_cache(),
     )?;
-    let answer = parties.idp.answer_artifact_resolve(
-        &parties.other_metadata,
-        hostile.request().envelope(),
-        hostile.request().endpoint(),
-        &mut issued,
-        channel,
-    )?;
+    let answer = parties
+        .idp
+        .service_provider(&parties.other_metadata)
+        .answer_artifact_resolve(
+            hostile.request().envelope(),
+            hostile.request().endpoint(),
+            &mut issued,
+            channel,
+        )?;
     assert_eq!(
         answer.release(),
         ArtifactRelease::Withheld(ArtifactWithheld::DifferentPresenter)
@@ -346,13 +348,15 @@ fn a_different_presenter_does_not_receive_the_message() -> Result<(), Box<dyn st
         channel,
         without_replay_cache(),
     )?;
-    let second = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
-        legitimate.request().envelope(),
-        legitimate.request().endpoint(),
-        &mut issued,
-        channel,
-    )?;
+    let second = parties
+        .idp
+        .service_provider(&parties.sp_metadata)
+        .answer_artifact_resolve(
+            legitimate.request().envelope(),
+            legitimate.request().endpoint(),
+            &mut issued,
+            channel,
+        )?;
     assert_eq!(second.release(), ArtifactRelease::Returned);
     assert!(second.response().envelope().contains(WEB_SSO_MARKER));
     Ok(())
@@ -394,14 +398,14 @@ fn the_issuer_returns_a_web_sso_message_only_once() -> Result<(), Box<dyn std::e
     let mut issued = IssuedArtifacts::expire_after(ARTIFACT_LIFETIME);
     let artifact = issue(&parties, &web_sso_response(), &mut issued)?;
     let channel = confidential();
+    let app = parties.idp.service_provider(&parties.sp_metadata);
     let first_resolution = parties.sp.resolve_artifact(
         &parties.idp_metadata,
         &artifact,
         channel,
         without_replay_cache(),
     )?;
-    let first = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
+    let first = app.answer_artifact_resolve(
         first_resolution.request().envelope(),
         first_resolution.request().endpoint(),
         &mut issued,
@@ -414,8 +418,7 @@ fn the_issuer_returns_a_web_sso_message_only_once() -> Result<(), Box<dyn std::e
         channel,
         without_replay_cache(),
     )?;
-    let second = parties.idp.answer_artifact_resolve(
-        &parties.sp_metadata,
+    let second = app.answer_artifact_resolve(
         second_resolution.request().envelope(),
         second_resolution.request().endpoint(),
         &mut issued,
