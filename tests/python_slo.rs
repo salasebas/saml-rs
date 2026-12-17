@@ -169,3 +169,85 @@ fn redirect_logout_verifies_the_original_percent_escapes() -> Result<(), Box<dyn
     ));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a checkout, uv and xmlsec1 (interop/python_slo/README.md)"]
+fn signed_soap_logout_with_pysaml2() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{
+        AlgorithmPolicy, MessageAuthentication, SessionIndex, SignatureAlgorithm, SoapChannel,
+    };
+
+    let mut algorithms = AlgorithmPolicy::default();
+    algorithms.signature = SignatureAlgorithm::RsaSha512;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new("https://idp.example.com/metadata")?,
+            SsoEndpoint::redirect("https://idp.example.com/sso")?,
+        )
+        .slo_endpoint(SloEndpoint::soap("https://idp.example.com/slo")?)
+        .algorithms(algorithms)
+        .credentials(Credentials::signing(
+            CertificatePem::new(include_str!("fixtures/key/idp/cert.cer")),
+            PrivateKeyPem::new(include_str!(
+                "fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+            )),
+        ))
+        .build()?,
+    );
+    let mut peer = Command::new("uv")
+        .env_remove("PYTHONOPTIMIZE")
+        .args(["run", "--python", "3.14", "interop/python_slo/soap.py"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = peer.stdin.take().ok_or("missing peer stdin")?;
+    let mut output = BufReader::new(peer.stdout.take().ok_or("missing peer stdout")?).lines();
+    let mut read = || {
+        output
+            .next()
+            .ok_or_else(|| std::io::Error::other("PySAML2 exited early"))?
+    };
+    writeln!(input, "{}", serde_json::json!(idp.metadata_xml()))?;
+    let [metadata, request]: [String; 2] = serde_json::from_str(&read()?)?;
+    let sp = descriptor(&metadata)?;
+    let validation = || SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache);
+    let received = idp.receive_slo(
+        &sp,
+        Inbound::soap(request, SoapChannel::unattested()),
+        validation(),
+    )?;
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Authenticated
+    );
+    let session = SessionIndex::try_new("_session123")?;
+    assert_eq!(
+        received.message().session_indexes(),
+        std::slice::from_ref(&session)
+    );
+    let reply = idp.respond_slo(&sp, &received, &Status::success(), RespondSlo::soap())?;
+
+    let subject = LogoutSubject::new(NameId::new("alice@example.com")).with_session_index(session);
+    let started = idp.start_slo(&sp, &subject, StartSlo::soap())?;
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!([
+            reply.soap_response()?.envelope(),
+            started.outbound.soap_request()?.envelope()
+        ])
+    )?;
+    let response: String = serde_json::from_str(&read()?)?;
+    assert!(peer.wait()?.success());
+    let completed = idp.finish_slo(
+        &sp,
+        &started.pending,
+        Inbound::soap(response, SoapChannel::unattested()),
+        validation(),
+    )?;
+    assert_eq!(
+        completed.response().status().top_level().as_uri(),
+        saml_rs::constants::status_code::SUCCESS
+    );
+    Ok(())
+}
