@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 
-use axum::{routing::get, Router};
+use axum::{http::header, routing::get, Router};
 use saml_rs::{
     metadata::{AttributeConsumingService, RequestedAttribute},
-    AcsEndpoint, Attribute, EndpointUrl, InMemoryReplayCache, LocalizedValue, SamlError,
-    ServiceProvider, ServiceProviderBuilder,
+    AcsEndpoint, Attribute, ContactPerson, ContactType, EndpointUrl, InMemoryReplayCache,
+    LocalizedValue, Organization, SamlError, ServiceProvider, ServiceProviderBuilder,
 };
 
 use crate::{handlers, paths, shared_routes, AppState, Clock, Config};
@@ -24,6 +24,7 @@ pub fn spid_router(
     _level: &str,
 ) -> Result<Router, SamlError> {
     let state = AppState::new(config, clock, replay_cache, Arc::default(), provider)?;
+    let metadata = public_metadata(state.sp.metadata_xml())?;
     let login = get(|state, query| {
         handlers::login(state, query, |login| {
             login
@@ -34,7 +35,15 @@ pub fn spid_router(
     });
     Ok(shared_routes()
         .route("/", get(handlers::home))
-        .route(paths::METADATA, get(handlers::metadata))
+        .route(
+            paths::METADATA,
+            get(move || async move {
+                (
+                    [(header::CONTENT_TYPE, "application/samlmetadata+xml")],
+                    metadata,
+                )
+            }),
+        )
         .route(paths::LOGIN, login.clone())
         .route(paths::LOGIN_POST, login)
         .with_state(Arc::new(state)))
@@ -44,7 +53,20 @@ fn provider(
     builder: ServiceProviderBuilder,
     acs: &EndpointUrl,
 ) -> Result<ServiceProvider, SamlError> {
+    let name = "Comune di Esempio";
+    let mut organization = Organization::default();
+    organization.names.push(LocalizedValue::new("it", name));
+    organization
+        .display_names
+        .push(LocalizedValue::new("it", name));
+    organization
+        .urls
+        .push(LocalizedValue::new("it", "https://localhost/"));
+    let mut contact = ContactPerson::new(ContactType::Other);
+    contact.company = Some(name.into());
     builder
+        .organization(organization)
+        .contact(contact)
         .acs_endpoint(
             AcsEndpoint::post(acs.as_str())?
                 .with_index(POST_ACS)
@@ -56,4 +78,36 @@ fn provider(
             RequestedAttribute::new(Attribute::new("email", [])),
         ))
         .build()
+}
+
+fn public_metadata(unsigned: &str) -> Result<String, SamlError> {
+    const MD: &str = "urn:oasis:names:tc:SAML:2.0:metadata";
+    let document = roxmltree::Document::parse(unsigned)
+        .map_err(|error| SamlError::Invalid(error.to_string()))?;
+    let company = document
+        .root_element()
+        .children()
+        .find(|node| {
+            node.has_tag_name((MD, "ContactPerson"))
+                && node.attribute("contactType") == Some("other")
+        })
+        .and_then(|contact| {
+            contact
+                .children()
+                .find(|node| node.has_tag_name((MD, "Company")))
+        })
+        .ok_or_else(|| SamlError::Invalid("missing SPID contact company".into()))?;
+    let mut xml = unsigned.to_owned();
+    xml.insert_str(
+        company.range().end,
+        "<EmailAddress>spid@example.org</EmailAddress>",
+    );
+    xml.insert_str(
+        company.range().start,
+        concat!(
+            r#"<Extensions xmlns:spid="https://spid.gov.it/saml-extensions">"#,
+            "<spid:IPACode>testpa</spid:IPACode><spid:Public/></Extensions>"
+        ),
+    );
+    Ok(xml)
 }

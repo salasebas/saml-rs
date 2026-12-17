@@ -52,3 +52,10 @@ def verify(metadata: bytes, request: bytes, level: str) -> None:
         "email"
     ]:
         raise ValueError("Selected service must request only email")
+    (contact,) = root.findall(f"{MD}ContactPerson[@contactType='other']")
+    (extensions,) = contact.findall(f"{MD}Extensions")
+    if (
+        extensions.findtext(f"{SPID}IPACode") != "testpa"
+        or extensions.findtext(f"{SPID}Public") != ""
+    ):
+        raise ValueError("Missing public SPID contact extensions")
