@@ -39,7 +39,8 @@ occ saml:config:set 1 --general-uid_mapping=mail \
     --idp-singleSignOnService.url=http://127.0.0.1:3101/sso \
     --idp-x509cert="$(cat tests/fixtures/key/idp/cert.cer)"
 
-curl -fsS "$base/index.php/apps/user_saml/saml/metadata" >"$work/metadata"
+curl -fsS --retry 10 --retry-delay 1 --retry-all-errors \
+    -o "$work/metadata" "$base/index.php/apps/user_saml/saml/metadata"
 target=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
 "$target/debug/axum-idp" <"$work/metadata" &
 idp_pid=$!
