@@ -119,6 +119,15 @@ impl<'a> Login<'a> {
         self
     }
 
+    /// [Omit the ACS URL](StartSso::omit_acs_url) so the IdP can use its registered default.
+    ///
+    /// If it differs from the local default, use [`ServiceProvider::finish_sso`]
+    /// with [`SamlValidationContext::with_recipient_endpoint`] instead of `finish_login`.
+    pub fn omit_acs_url(mut self) -> Self {
+        self.options = self.options.omit_acs_url();
+        self
+    }
+
     /// Set the index of the assertion consumer that should receive the response.
     pub fn acs_index(mut self, index: u16) -> Self {
         self.options = self.options.acs_index(index);

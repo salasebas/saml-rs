@@ -168,10 +168,11 @@ fn response_input(
 #[derive(Debug, Clone, Copy)]
 enum Flow {
     Unsolicited,
-    Solicited,
+    Indexed,
+    BindingOnly,
 }
 
-const FLOWS: [Flow; 2] = [Flow::Unsolicited, Flow::Solicited];
+const FLOWS: [Flow; 3] = [Flow::Unsolicited, Flow::Indexed, Flow::BindingOnly];
 
 fn receive(
     flow: Flow,
@@ -181,7 +182,10 @@ fn receive(
 ) -> Result<SsoSession, Box<dyn std::error::Error>> {
     match flow {
         Flow::Unsolicited => accept(binding, sent_to, validation),
-        Flow::Solicited => finish(binding, sent_to, validation),
+        Flow::Indexed => finish(binding, sent_to, validation),
+        Flow::BindingOnly => {
+            finish_with_idp_view(binding, None, &sp(binding, sent_to)?, validation)
+        }
     }
 }
 
@@ -209,25 +213,36 @@ fn finish(
     validation: SamlValidationContext<'_>,
 ) -> Result<SsoSession, Box<dyn std::error::Error>> {
     let acs_index = if sent_to == ACS_A { 0 } else { 1 };
-    finish_with_idp_view(binding, acs_index, &sp(binding, ACS_A)?, validation)
+    finish_with_idp_view(binding, Some(acs_index), &sp(binding, ACS_A)?, validation)
 }
 
 fn finish_with_idp_view(
     binding: SsoResponseBinding,
-    acs_index: u16,
+    acs_index: Option<u16>,
     idp_view: &ServiceProvider,
     validation: SamlValidationContext<'_>,
 ) -> Result<SsoSession, Box<dyn std::error::Error>> {
     let receiver = sp(binding, ACS_A)?;
     let idp = idp()?;
     let (sender_view, idp_descriptor) = descriptors(idp_view, &idp)?;
-    let started = receiver.start_sso(&idp_descriptor, StartSso::redirect().acs_index(acs_index))?;
+    let login = receiver.identity_provider(&idp_descriptor).login();
+    let started = match acs_index {
+        Some(index) => login.acs_index(index),
+        None => login.response_binding(binding).omit_acs_url(),
+    }
+    .redirect()?;
     let url = Url::parse(started.outbound.redirect_url()?)?;
     let request = idp.receive_sso(
         &sender_view,
         Inbound::redirect(url.query().unwrap_or_default()),
         SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
     )?;
+    if acs_index.is_none() {
+        assert_eq!(request.message().protocol_binding(), Some(binding));
+        assert_eq!(request.message().acs_url(), None);
+        assert_eq!(request.message().acs_index(), None);
+        assert_eq!(started.pending.acs().location().as_str(), ACS_A);
+    }
     let input = response_input(
         binding,
         &receiver,
@@ -338,7 +353,7 @@ fn a_solicited_response_received_at_another_published_consumer_than_the_requeste
         let validation =
             SamlValidationContext::new(SystemTime::now(), replay_policy(binding, &mut cache))
                 .with_recipient_endpoint(EndpointUrl::try_new(ACS_B)?);
-        let session = finish_with_idp_view(binding, 0, &stale_idp_view, validation)?;
+        let session = finish_with_idp_view(binding, Some(0), &stale_idp_view, validation)?;
         assert_eq!(
             session.name_id().ok_or("missing NameID")?.value(),
             USER,
@@ -353,7 +368,7 @@ fn a_solicited_response_to_another_consumer_than_the_requested_one_is_rejected_w
 ) -> Result<(), Box<dyn std::error::Error>> {
     for binding in BINDINGS {
         let stale_idp_view = sp_indexed(binding, ACS_B, [ACS_B, ACS_A])?;
-        match finish_with_idp_view(binding, 0, &stale_idp_view, validation()) {
+        match finish_with_idp_view(binding, Some(0), &stale_idp_view, validation()) {
             Err(error) => match error.downcast_ref::<SamlError>() {
                 Some(SamlError::DestinationMismatch {
                     expected, actual, ..
@@ -369,6 +384,31 @@ fn a_solicited_response_to_another_consumer_than_the_requested_one_is_rejected_w
             },
             Ok(_) => return Err(format!("{binding:?}: expected DestinationMismatch").into()),
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_acs_index_still_replaces_the_binding_when_the_url_is_omitted(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp(SsoResponseBinding::Post, ACS_A)?;
+    let idp = idp()?;
+    let (sender_view, idp_descriptor) = descriptors(&sp, &idp)?;
+    for options in [
+        StartSso::redirect().acs_index(1).omit_acs_url(),
+        StartSso::redirect().omit_acs_url().acs_index(1),
+    ] {
+        let started = sp.start_sso(&idp_descriptor, options)?;
+        let url = Url::parse(started.outbound.redirect_url()?)?;
+        let request = idp.receive_sso(
+            &sender_view,
+            Inbound::redirect(url.query().unwrap_or_default()),
+            validation(),
+        )?;
+        assert_eq!(request.message().acs_index(), Some(1));
+        assert_eq!(request.message().acs_url(), None);
+        assert_eq!(request.message().protocol_binding(), None);
+        assert_eq!(started.pending.acs().location().as_str(), ACS_B);
     }
     Ok(())
 }

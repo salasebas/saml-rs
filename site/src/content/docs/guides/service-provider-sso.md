@@ -143,6 +143,13 @@ Use `.attribute_consuming_service_index(index)` to select the set of
 attributes you want. Publish the mapping with
 `SpConfigBuilder::attribute_consuming_service` in the metadata the IdP trusts.
 
+If the IdP chooses the registered endpoint, call `.omit_acs_url()` to send
+only `ProtocolBinding`. The `.acs_index(index)` option takes precedence.
+The pending request keeps the local default for the binding. If the IdP uses
+another endpoint,
+call `ServiceProvider::finish_sso` with the receiving handler's URL in
+`SamlValidationContext::with_recipient_endpoint`.
+
 Use `.acs_index(index)` to select the response endpoint. This SP keeps
 its POST endpoint and adds a SimpleSign endpoint at index 7.
 
