@@ -2,15 +2,16 @@ use crate::config::validate_entity_id_syntax;
 use crate::constants::{name_id_format, namespace};
 use crate::error::SamlError;
 use crate::model::{
-    is_name_id_format, AuthnContextReferenceKind, ExtensionElement, RequestedAuthnContext,
+    is_name_id_format, AuthnContextReferenceKind, ExtensionElement, NameId, RequestedAuthnContext,
 };
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::write::{Prefixes, XmlWriter};
+use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
 
 #[derive(Default)]
 pub(crate) struct AuthnRequestPreferences<'a> {
     pub(crate) is_passive: Option<bool>,
     pub(crate) provider_name: Option<&'a str>,
+    pub(crate) required_subject: Option<&'a NameId>,
     pub(crate) omit_name_id_policy: bool,
     pub(crate) sp_name_qualifier: Option<&'a str>,
     pub(crate) attribute_consuming_service_index: Option<u16>,
@@ -20,6 +21,9 @@ pub(crate) struct AuthnRequestPreferences<'a> {
 
 impl AuthnRequestPreferences<'_> {
     pub(super) fn validate(&self, name_id_format: Option<&str>) -> Result<(), SamlError> {
+        if let Some(subject) = self.required_subject {
+            subject.validate_requested_subject()?;
+        }
         if let Some(provider_name) = self.provider_name {
             validate_provider_name(provider_name)?;
         }
@@ -74,6 +78,7 @@ pub(super) struct AuthnRequestXml<'a> {
     pub(super) extensions: &'a [ExtensionElement],
     pub(super) issuer: &'a str,
     pub(super) name_id_format: Option<&'a str>,
+    pub(super) required_subject: Option<&'a NameId>,
     pub(super) omit_name_id_policy: bool,
     pub(super) sp_name_qualifier: Option<&'a str>,
     pub(super) allow_create: bool,
@@ -142,6 +147,18 @@ pub(super) fn render_default_authn_request_xml(
         for element in input.extensions {
             writer.raw(element.xml());
         }
+        writer.end(&name);
+    }
+    if let Some(subject) = input.required_subject {
+        let name = prefixes.assertion("Subject");
+        writer.start(&name, &[]);
+        write_name_id(
+            &mut writer,
+            &prefixes.assertion("NameID"),
+            subject.format().map(crate::NameIdFormat::as_uri),
+            subject.value(),
+            subject.into(),
+        );
         writer.end(&name);
     }
     if !input.omit_name_id_policy {

@@ -251,3 +251,88 @@ fn omitting_name_id_policy_conflicts_with_a_qualifier_in_either_order(
     }
     Ok(())
 }
+
+#[test]
+fn required_subject_survives_storage_and_rejects_an_account_switch(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(SpValidationPolicy::default())?;
+    let idp = idp_with(IdpValidationPolicy::default(), false)?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let alice = NameId::new("alice&co")
+        .with_format(NameIdFormat::Persistent)
+        .with_name_qualifier(IDP_ENTITY_ID)
+        .with_sp_name_qualifier(AFFILIATION)
+        .with_sp_provided_id("local-alice");
+    let started = sp.start_sso(
+        &idp_descriptor,
+        StartSso::post().require_subject(alice.clone()),
+    )?;
+    let snapshot = started.pending.snapshot();
+    #[cfg(feature = "serde")]
+    let snapshot = serde_json::from_str(&serde_json::to_string(&snapshot)?)?;
+    let pending = saml_rs::PendingAuthnRequest::from_snapshot(snapshot)?;
+    let xml = authn_request_xml(&started.outbound)?;
+    let login = |request: &str, user: NameId| -> Result<_, SamlError> {
+        let received = idp.receive_sso(
+            &sp_descriptor,
+            Inbound::post(vec![FormField::new(
+                "SAMLRequest",
+                STANDARD.encode(request),
+            )]),
+            validation(),
+        )?;
+        let response = idp.respond_sso(
+            &sp_descriptor,
+            &received,
+            SsoAssertion::new(user, SystemTime::now()),
+            RespondSso::post(),
+        )?;
+        sp.finish_sso(
+            &idp_descriptor,
+            &pending,
+            Inbound::post(response.post_form()?.fields().to_vec()),
+            post_validation(&mut Default::default()),
+        )
+    };
+    let switched = xml.replace("alice&amp;co", "bob");
+    let bob = NameId::new("bob")
+        .with_format(NameIdFormat::Persistent)
+        .with_name_qualifier(IDP_ENTITY_ID)
+        .with_sp_name_qualifier(AFFILIATION)
+        .with_sp_provided_id("local-alice");
+    assert!(matches!(
+        login(&switched, bob),
+        Err(SamlError::ProtocolProfile(reason)) if reason.contains("requested subject")
+    ));
+    let other_affiliation = xml.replace("group=research", "group=other");
+    let other_alice = alice
+        .clone()
+        .with_sp_name_qualifier(AFFILIATION.replace("group=research", "group=other"));
+    assert!(matches!(
+        login(&other_affiliation, other_alice),
+        Err(SamlError::ProtocolProfile(reason)) if reason.contains("requested subject")
+    ));
+    assert_eq!(login(&xml, alice.clone())?.name_id(), Some(&alice));
+    assert!(xml.contains("<saml:Subject>"));
+    assert!(!xml.contains("SubjectConfirmation"));
+    assert!(!xml.contains("NameIDPolicy"));
+    Ok(())
+}
+
+#[test]
+fn a_known_account_requires_a_reusable_name_id_format() -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp_with(signing_sp_validation())?;
+    let idp = idp_with(signed_authn_request_idp_validation(), false)?;
+    let (_, descriptor) = descriptors(&sp, &idp)?;
+    for format in [
+        NameIdFormat::Transient,
+        NameIdFormat::Custom("urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted".into()),
+    ] {
+        let login = sp
+            .identity_provider(&descriptor)
+            .login()
+            .require_subject(NameId::new("alice").with_format(format));
+        assert!(matches!(login.post(), Err(SamlError::Invalid(_))));
+    }
+    Ok(())
+}

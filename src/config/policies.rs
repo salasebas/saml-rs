@@ -266,7 +266,8 @@ pub enum AudienceValidationPolicy {
 /// principal, or associate an existing one with the service provider, while it
 /// answers the request. An AuthnRequest for the transient format omits
 /// `AllowCreate` under either value. [`StartSso::omit_name_id_policy`](crate::StartSso::omit_name_id_policy)
-/// omits the entire policy under either value.
+/// and [`StartSso::require_subject`](crate::StartSso::require_subject)
+/// omit the entire policy under either value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,

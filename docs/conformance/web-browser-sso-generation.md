@@ -45,7 +45,8 @@ sign with. Its identity provider issues no `Response`, success or error.
 | `Destination` | Core §3.2.1 | Supported |
 | `Consent` | Core §3.2.1, §8.4 | Not supported |
 | `Extensions` | Core §3.2.1 | Supported |
-| Requested `Subject` | Core §3.4.1, Profiles §4.1.4.1 | Not supported |
+| Requested `Subject` with a plaintext `NameID` | Core §3.4.1, Profiles §4.1.4.1 | Supported |
+| Requested `Subject` with `BaseID` or `EncryptedID` | Core §3.4.1 | Not supported |
 | `NameIDPolicy` with `Format`, `SPNameQualifier`, and `AllowCreate` | Core §3.4.1.1, E14 | Supported |
 | `NameIDPolicy` without `Format` | Core §3.4.1.1 | Supported |
 | An `AuthnRequest` without `NameIDPolicy` | Core §3.4.1 | Supported |
@@ -143,7 +144,10 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Write a requested `Subject` with one `NameID` and its qualifiers after any `Extensions`. Omit the subject by default | Optional | Core §3.4.1, `AuthnRequestType` | `StartSso::require_subject` |
+| Never include `SubjectConfirmation` in a requested `Subject` | Mandatory | Profiles §4.1.4.1 | Always |
 | Omit the entire `NameIDPolicy`, including `AllowCreate`, for one login. Metadata and response validation stay unchanged | Optional | Core §3.4.1, §3.4.1.1, E14 | `StartSso::omit_name_id_policy` |
+| Reject the special `encrypted` format on a requested `NameID`. Only `NameIDPolicy` can request encryption with that format | Mandatory | Core §3.4.1.1 | `StartSso::require_subject` |
 | Write `AllowCreate="true"` in a policy with no format or a non-transient format. `NameIdCreationPolicy::DoNotAllowCreate` writes `false` instead | Recommended | Core §3.4.1.1, E14 | `SpValidationPolicy::name_id_creation` |
 | Omit `AllowCreate` when the `NameIDPolicy` format is transient | Mandatory | Core §3.4.1.1, E14 | Always |
 | Write the requested SP or affiliation as `NameIDPolicy@SPNameQualifier`. Omit it by default | Optional | Core §3.4.1.1, `NameIDPolicyType` | `StartSso::sp_name_qualifier` |
@@ -353,7 +357,9 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 | When no `SingleSignOnService` for the binding has an `https` `Location`, send the request to the first one, even an `http` one | Login keeps working with an identity provider that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS. | Profiles §4.1.3.3 | `StartSso::require_https` |
 | When sending a policy, request the first configured NameID format, and no `Format` when none is configured | The request asks for the format the metadata lists first. E15 binds the identity provider to a requested format other than `unspecified` or `encrypted`, so a default format would make one that cannot issue it refuse every login. | Core §3.4.1.1, E15 | `SpConfigBuilder::name_id_format`, `SpConfigBuilder::name_id_formats` |
 | Require the `SPNameQualifier` to be an absolute URI reference of at most 1024 characters with collapsed whitespace | The API uses the syntax of a SAML entity identifier for the requested namespace. | Core §3.4.1.1, §8.3.6 | Always |
-| Reject a request that combines `StartSso::omit_name_id_policy` and `StartSso::sp_name_qualifier` | Only `NameIDPolicy` can carry the requested qualifier. Sending the request would silently discard it. | Core §3.4.1.1, `NameIDPolicyType` | Always |
+| Omit `NameIDPolicy` for a required subject | A different policy format could allow an identifier that the SP cannot map to the requested account. | Core §3.4.1.4, E75 | `StartSso::require_subject` |
+| Reject a transient requested identifier | A transient identifier is temporary and cannot reliably identify an account across logins. | Core §8.3.8 | `StartSso::require_subject` |
+| Reject `StartSso::sp_name_qualifier` with `StartSso::omit_name_id_policy` or `StartSso::require_subject` | Only `NameIDPolicy` can carry the requested qualifier. Sending the request would silently discard it. | Core §3.4.1.1, `NameIDPolicyType` | Always |
 | Return an error when a qualifier is set and the requested format is `entity` | No issued entity identifier can satisfy both request conditions. | Core §8.3.6, E15 | Always |
 | Write `AssertionConsumerServiceURL` and `ProtocolBinding` from the default endpoint of the response binding unless the caller selects an index or omits the URL | The request then names its endpoint explicitly. | Core §3.4.1 | `StartSso::acs_index` or `StartSso::omit_acs_url` |
 | Sign the request when the identity provider publishes `WantAuthnRequestsSigned` as `true` or `1` and the service provider has the key of its signature algorithm. Send it unsigned otherwise, and publish `AuthnRequestsSigned="false"` | E7 lets that identity provider refuse an unsigned request. Without a key, the request still reaches an identity provider that accepts unsigned ones. The Shibboleth SP 3.6.1 default does the same ([`AbstractHandler.cpp`](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/AbstractHandler.cpp#L529-L598)). | Profiles §4.1.3.3, §4.1.4.1, Metadata §2.4.3, §2.4.4, E7 | `AuthnRequestSigningPolicy::Sign`, `AuthnRequestSigningPolicy::DoNotSign` |

@@ -5,7 +5,7 @@ use crate::browser::{
 };
 use crate::config::IdpDescriptor;
 use crate::model::{
-    AuthnRequest, OutstandingLogout, RelayState, ReplayCache, RequestedAuthnContext,
+    AuthnRequest, NameId, OutstandingLogout, RelayState, ReplayCache, RequestedAuthnContext,
     SamlValidationContext, SsoResponse, SsoSession,
 };
 
@@ -89,6 +89,14 @@ impl<'a> Login<'a> {
     /// again without prompting them.
     pub fn passive(mut self) -> Self {
         self.options = self.options.passive(IsPassive::Required);
+        self
+    }
+
+    /// Request this account and check its identifier when you finish login.
+    ///
+    /// See [`StartSso::require_subject`] for IdP support and snapshot compatibility.
+    pub fn require_subject(mut self, subject: NameId) -> Self {
+        self.options = self.options.require_subject(subject);
         self
     }
 

@@ -7,6 +7,7 @@ use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::dom;
 use crate::xml::{OutboundNameIdQualifiers, XmlLimits};
 
+const ENCRYPTED_FORMAT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted";
 const MAX_OPAQUE_NAME_ID_CHARS: usize = 256;
 
 pub(crate) fn validate_name_id_format(format_uri: Option<&str>) -> Result<(), SamlError> {
@@ -110,7 +111,7 @@ fn validate_issued_entity_name_id(
 /// [`Self::generate_transient`], [`Self::generate_persistent`], and
 /// [`Self::persistent`] create the identifiers an identity provider issues in
 /// those two formats. [`Self::new`] takes any value, and
-/// [`Self::with_format`] any format. A response, a `LogoutRequest`, and a
+/// [`Self::with_format`] any format. An `AuthnRequest`, a response, a `LogoutRequest`, and a
 /// `ManageNameIDRequest` reject a value, `NameQualifier`, `SPNameQualifier`,
 /// or `SPProvidedID` made only of XML whitespace (space, tab, carriage
 /// return, and line feed), an empty one included, whichever provider writes
@@ -118,8 +119,10 @@ fn validate_issued_entity_name_id(
 /// value longer than 256 characters, whichever constructor created it, an
 /// `entity` value that is not an absolute URI reference of at most 1024
 /// characters with collapsed whitespace, and an `entity` `NameId` with any
-/// qualifier. A service provider sends the `NameId` it received without
-/// these length and `entity` checks. A message that writes the `NameId`
+/// qualifier. A service provider applies the persistent length and `entity`
+/// checks to a requested subject and rejects transient identifiers there.
+/// It skips the length and `entity` checks in a `LogoutRequest` or
+/// `ManageNameIDRequest`. A message that writes the `NameId`
 /// rejects a format that is not an absolute URI reference.
 ///
 /// # Examples
@@ -140,6 +143,7 @@ fn validate_issued_entity_name_id(
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NameId {
     value: String,
     format: Option<NameIdFormat>,
@@ -320,6 +324,37 @@ impl NameId {
             && self.effective_format() == other.effective_format()
     }
 
+    pub(crate) fn validate_requested_subject(&self) -> Result<(), SamlError> {
+        let format = self.format().map(NameIdFormat::as_uri);
+        validate_name_id_format(format)?;
+        if is_name_id_format(format, ENCRYPTED_FORMAT) {
+            return Err(SamlError::Invalid(
+                "the encrypted format is reserved for NameIDPolicy".into(),
+            ));
+        }
+        if is_name_id_format(format, name_id_format::TRANSIENT) {
+            return Err(SamlError::Invalid(
+                "a transient NameID cannot identify a known account".into(),
+            ));
+        }
+        if [
+            Some(self.value()),
+            format,
+            self.name_qualifier(),
+            self.sp_name_qualifier(),
+            self.sp_provided_id(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|text| !text.chars().all(crate::xml::is_xml_char))
+        {
+            return Err(SamlError::Invalid(
+                "a requested NameID must contain only XML characters".into(),
+            ));
+        }
+        validate_issued_name_id(format, self.value(), self.into())
+    }
+
     fn effective_format(&self) -> String {
         name_id_format_in_effect(self.format().map(NameIdFormat::as_uri))
     }
@@ -420,8 +455,7 @@ impl NameIdPolicy {
     }
 
     pub(crate) fn requires_encrypted_id(&self) -> bool {
-        self.format().map(NameIdFormat::as_uri)
-            == Some("urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted")
+        self.format().map(NameIdFormat::as_uri) == Some(ENCRYPTED_FORMAT)
     }
 
     pub(crate) fn ensure_met_by(

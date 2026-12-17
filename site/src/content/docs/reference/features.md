@@ -80,6 +80,7 @@ A `PendingAuthnRequestSnapshot` in JSON:
   "acs_url": "https://sp.example.com/acs",
   "acs_index": null,
   "acs_is_default": false,
+  "required_subject": null,
   "required_authn_context_class_refs": [],
   "required_authn_context_decl_refs": []
 }
@@ -97,6 +98,7 @@ Each snapshot stores these fields:
 | `acs_url` | String | AuthnRequest | Required |
 | `acs_index` | Integer or `null` | AuthnRequest | Optional, absent reads as `None` |
 | `acs_is_default` | Boolean | AuthnRequest | Optional, absent reads as `false` |
+| `required_subject` | `null` or an object with `value`, `format`, `name_qualifier`, `sp_name_qualifier` and `sp_provided_id` | AuthnRequest | Optional, absent means any account |
 | `required_authn_context_class_refs` | Array of strings | AuthnRequest | Optional, absent reads as `[]` |
 | `required_authn_context_decl_refs` | Array of strings | AuthnRequest | Optional, absent reads as `[]` |
 | `request_binding` | Binding short name | LogoutRequest | Required |
@@ -117,6 +119,8 @@ The stored form has no type tag, and one kind of snapshot can read as another: a
 
 ### Keep the stored snapshot unchanged
 
-The finish operation checks the response against the pending state you pass it: the request ID, the peer entity ID, the RelayState, and for SSO the binding of the assertion consumer service, its location when you supply no receiving URL, and any required authentication context. It trusts that state. The stored snapshot must come back unchanged and stay tied to the browser session that started the request. Keep it in server-side session storage. If the browser carries it, for example in a cookie, authenticate the value so that a changed snapshot is refused. A snapshot holds no key material.
+The finish operation checks the response against the pending state you pass it: the request ID, the peer entity ID, the RelayState, and for SSO the binding of the assertion consumer service, its location when you supply no receiving URL, the required subject and any required authentication context. It trusts that state. The stored snapshot must come back unchanged and stay tied to the browser session that started the request. Keep it in server-side session storage. If the browser carries it, for example in a cookie, authenticate the value so that a changed snapshot is refused. A snapshot holds no key material.
+
+Older versions ignore `required_subject` and can accept a different account. Upgrade every instance that finishes login before enabling `StartSso::require_subject`. Drain or invalidate those pending logins before rolling back.
 
 During a rolling upgrade or rollback, an older release ignores `required_authn_context_class_refs` and `required_authn_context_decl_refs` when reading stored JSON and will finish the login without enforcing them. Upgrade every instance that can finish a login before enabling `StartSso::require_exact_authn_context`, and drain or invalidate pending step-up logins before rolling back.

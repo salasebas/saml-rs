@@ -72,9 +72,10 @@ content with its XML.
 The identity provider writes name identifiers in a `Response`, a
 `LogoutRequest`, and a `ManageNameIDRequest`, and reads them in the requested
 `Subject` of an `AuthnRequest`, a `LogoutRequest`, and a `ManageNameIDRequest`.
-The service provider writes them in a `LogoutRequest` and a
-`ManageNameIDRequest`, and reads them in an assertion `Subject` and in those
-two requests. Neither role writes a transient identifier in a
+The service provider writes them in the requested `Subject` of an
+`AuthnRequest`, a `LogoutRequest`, and a `ManageNameIDRequest`. It reads them
+in an assertion `Subject`, a `LogoutRequest`, and a `ManageNameIDRequest`.
+Neither role writes a transient identifier in a
 `ManageNameIDRequest`, as
 [name identifier management](name-id-management.md#turning-the-protocol-on)
 states.
@@ -115,11 +116,15 @@ states.
 
 ### Service provider requests
 
-- **Supported:** a service provider `LogoutRequest` or `ManageNameIDRequest`
+- **Supported:** an `AuthnRequest` can request a plaintext `NameID` with
+  qualifiers through [`StartSso::require_subject`](web-browser-sso-generation.md#name-identifier-policy).
+  It cannot request a transient identifier or send an `EncryptedID`.
+  A service provider `LogoutRequest` or `ManageNameIDRequest`
   writes the `NameID` of the `NameId` it is given, in the clear or in an
   `EncryptedID`. It refuses a `Format` that is not an absolute URI reference,
   and a value, qualifier, or `NewID` that holds only XML whitespace.
-- **Not supported:** it writes an `entity` `NameID` that breaks Core §8.3.6
+- **Not supported:** a `LogoutRequest` or `ManageNameIDRequest` writes an
+  `entity` `NameID` that breaks Core §8.3.6
   unchanged, in the clear or in an `EncryptedID`. The
   [service provider policy](#service-provider-request-policy) gives the
   reason.
@@ -216,7 +221,7 @@ Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Reject a written `Format` that is not an absolute URI reference, in a `Response`, an `AuthnRequest` `NameIDPolicy`, a `LogoutRequest`, a `ManageNameIDRequest`, and metadata `NameIDFormat` | Mandatory | Core §1.3.2 | Always |
+| Reject a written `Format` that is not an absolute URI reference, in a `Response`, an `AuthnRequest` `NameID` or `NameIDPolicy`, a `LogoutRequest`, a `ManageNameIDRequest`, and metadata `NameIDFormat` | Mandatory | Core §1.3.2 | Always |
 
 <a id="issued-name-identifiers"></a>
 
@@ -243,6 +248,16 @@ its own `Format` or none.
 
 A requested `NameIDPolicy` `SPNameQualifier` is checked as in
 [Web Browser SSO generation](web-browser-sso-generation.md#identity-provider-response).
+
+### Service provider: `NameId` in an `AuthnRequest`
+
+Code: `src/model/subject.rs`, `src/sp/authn_request.rs`
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Reject a requested persistent identifier longer than 256 characters | Mandatory | Core §8.3.7 | `StartSso::require_subject` |
+| Reject a requested `entity` identifier with qualifiers or a value that is not an absolute URI reference of at most 1024 characters | Mandatory | Core §8.3.6, §1.3.2 | `StartSso::require_subject` |
+| Reject a requested identifier whose value or any qualifier contains only XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | `StartSso::require_subject` |
 
 <a id="service-provider-name-id-strings"></a>
 

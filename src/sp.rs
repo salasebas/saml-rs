@@ -160,6 +160,7 @@ impl Engine {
             requested_authn_context: preferences.requested_authn_context,
             extensions: preferences.extensions,
             issuer: &issuer,
+            required_subject: preferences.required_subject,
             omit_name_id_policy: preferences.omit_name_id_policy,
             name_id_format,
             sp_name_qualifier: preferences.sp_name_qualifier,

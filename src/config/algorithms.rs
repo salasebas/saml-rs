@@ -314,6 +314,7 @@ impl TransformAlgorithm {
 /// so a Core §8.3 format URI with surrounding whitespace is its named variant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum NameIdFormat {
     /// Email address format.
     EmailAddress,

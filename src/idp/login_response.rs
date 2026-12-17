@@ -6,7 +6,7 @@ use crate::model::{
     AttributeValue, AuthnContextReference, AuthnContextReferenceKind, Status,
 };
 use crate::xml::name::check_in_response_to;
-use crate::xml::write::{Prefixes, XmlWriter};
+use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
 use crate::xml::{is_xml_char, OutboundNameIdQualifiers};
 
 const VERSION: &str = "2.0";
@@ -304,25 +304,6 @@ fn write_attribute_statement(
     }
     writer.end(&statement_name);
     Ok(())
-}
-
-fn write_name_id(
-    writer: &mut XmlWriter,
-    name: &str,
-    format: Option<&str>,
-    value: &str,
-    qualifiers: OutboundNameIdQualifiers<'_>,
-) {
-    let attrs: Vec<(&str, &str)> = [
-        ("NameQualifier", qualifiers.name_qualifier),
-        ("SPNameQualifier", qualifiers.sp_name_qualifier),
-        ("Format", format),
-        ("SPProvidedID", qualifiers.sp_provided_id),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| value.map(|value| (name, value)))
-    .collect();
-    writer.text_element(name, &attrs, value);
 }
 
 fn qname(prefix: &str, local_name: &str) -> String {
