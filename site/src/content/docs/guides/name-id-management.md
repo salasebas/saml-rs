@@ -14,7 +14,8 @@ Publish each provider's HTTPS endpoint in metadata.
 - On the IdP, pass `ManageNameIdService::redirect` to `IdpConfigBuilder::manage_name_id_service`.
 
 By default, each provider receives requests and responses at the same URL.
-To receive responses on a separate route, configure both URLs on that provider.
+To receive responses on a separate route, replace the single-URL registration
+with the corresponding call below. Calling both methods adds two endpoints.
 
 ```rust
 # use saml_rs::{EndpointUrl, IdpConfigBuilder, ManageNameIdService, SamlError, SpConfigBuilder};

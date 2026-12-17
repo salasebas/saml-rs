@@ -62,8 +62,8 @@ A status covers the role's part in the feature: sending, receiving, or both.
 | `ManageNameIDService` endpoints of the peer's metadata, `ResponseLocation` included | Profiles §4.5.3.1, §4.5.3.2, §4.5.5, Metadata §2.4.2, E41 | Supported | Supported |
 
 [Metadata documents](metadata-and-replay.md#metadata-documents) has the
-publication rules for `ManageNameIDService`. Both roles can publish a separate
-HTTP-Redirect response URL. SOAP replies use the original exchange.
+publication rules for `ManageNameIDService` and its optional
+HTTP-Redirect response URL.
 
 ### Requests
 
@@ -141,7 +141,6 @@ Code: `src/config/descriptors/endpoints.rs`, `src/config/builders/management.rs`
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Publish a `ManageNameIDService` for each configured endpoint: SOAP and HTTP-Redirect at the identity provider, and HTTP-Redirect at the service provider | Optional | Metadata §2.4.2 | `IdpConfigBuilder::manage_name_id_service`, `SpConfigBuilder::manage_name_id_redirect_service` |
-| Publish an optional `ResponseLocation` for HTTP-Redirect. By default both messages use `Location` | Optional | Metadata §2.2.2, E41 | `ManageNameIdService::redirect_with_response_location`, `SpConfigBuilder::manage_name_id_redirect_service_with_response_location` |
 | Address the peer by its role descriptor: the `Binding` and `Location` of a `ManageNameIDService` for a request, and its `ResponseLocation`, else `Location`, for an HTTP-Redirect response | Optional | Profiles §4.5.3.1, §4.5.3.2, Metadata §2.2.2, E41 | Always |
 
 [Metadata generation](metadata-and-replay.md#roles-endpoints-and-keys) writes
