@@ -3,7 +3,7 @@ name = "markdown-doctests"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.89"
-license = "MIT"
+license = "MPL-2.0"
 publish = false
 description = "Compiles the Rust code blocks of the saml-rs README, site guides, and newest migration guide."
 
