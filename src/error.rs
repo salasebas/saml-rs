@@ -844,7 +844,7 @@ impl SamlError {
         }
     }
 
-    /// Wrap an [`crate::ArtifactStore`] failure as [`Self::ArtifactStoreUnavailable`].
+    /// Wrap an artifact store failure as [`Self::ArtifactStoreUnavailable`].
     ///
     /// Pass the original error to preserve its [source chain](std::error::Error::source).
     pub fn artifact_store_unavailable(
