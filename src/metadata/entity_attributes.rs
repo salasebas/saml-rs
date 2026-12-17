@@ -4,7 +4,7 @@ use crate::constants::entity_attribute::{
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::model::{
-    attribute_values, Attribute, AttributeNameFormat, AttributeValue, StructuredValues,
+    attribute_values, Attribute, AttributeNameFormat, AttributeValue, Attributes, StructuredValues,
 };
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::is_xml_char;
@@ -28,6 +28,7 @@ pub(super) const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 /// # Examples
 ///
 /// ```
+/// use saml_rs::constants::entity_attribute::ENTITY_CATEGORY;
 /// use saml_rs::metadata::SpMetadata;
 /// use saml_rs::SubjectIdRequirement;
 ///
@@ -38,7 +39,7 @@ pub(super) const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 ///     entityID="https://sp.example.com/metadata">
 ///   <Extensions>
 ///     <mdattr:EntityAttributes>
-///       <saml:Attribute Name="http://macedir.org/entity-category"
+///       <saml:Attribute Name="http://macedir.org/entity-category" FriendlyName="Category"
 ///           NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">
 ///         <saml:AttributeValue>http://refeds.org/category/research-and-scholarship</saml:AttributeValue>
 ///       </saml:Attribute>
@@ -56,6 +57,10 @@ pub(super) const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 /// </EntityDescriptor>"#;
 ///
 /// let attributes = SpMetadata::from_xml(xml)?.as_metadata().entity_attributes()?;
+/// let first = attributes.by_name(ENTITY_CATEGORY).next();
+/// assert_eq!(first.and_then(|a| a.friendly_name()), Some("Category"));
+/// assert_eq!(attributes.by_friendly_name("Category").next(), first);
+///
 /// assert!(attributes
 ///     .entity_categories()
 ///     .contains(&"http://refeds.org/category/research-and-scholarship"));
@@ -66,17 +71,40 @@ pub(super) const NAMESPACE: &str = "urn:oasis:names:tc:SAML:metadata:attribute";
 /// # Ok(()) }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EntityAttributes(Vec<Attribute>);
+pub struct EntityAttributes(Attributes);
 
 impl EntityAttributes {
     /// Borrow the attributes as a slice.
     pub fn as_slice(&self) -> &[Attribute] {
-        &self.0
+        self.0.as_slice()
     }
 
     /// Iterate over the attributes in order.
     pub fn iter(&self) -> std::slice::Iter<'_, Attribute> {
         self.0.iter()
+    }
+
+    /// Borrow every attribute with this exact `Name` across all formats.
+    ///
+    /// Matches include duplicates, from the outermost group to the entity.
+    /// For policy decisions, check [`Attribute::name_format`] and use metadata
+    /// from a source you trust to vouch for the attribute.
+    pub fn by_name<'a, 'n>(
+        &'a self,
+        name: &'n str,
+    ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
+        self.0.by_name(name)
+    }
+
+    /// Borrow every attribute with this exact `FriendlyName` in document order.
+    ///
+    /// Attributes without a label never match. Use labels only for display.
+    /// Identify an attribute by its [`Name`](Self::by_name) and [`Attribute::name_format`].
+    pub fn by_friendly_name<'a, 'n>(
+        &'a self,
+        friendly_name: &'n str,
+    ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
+        self.0.by_friendly_name(friendly_name)
     }
 
     /// Text values of every `http://macedir.org/entity-category` attribute,
@@ -123,11 +151,11 @@ impl EntityAttributes {
     /// have exactly one value, a value is not the text of one of the four the
     /// profile defines, or two attributes require different identifiers.
     pub fn subject_id_requirement(&self) -> Result<Option<SubjectIdRequirement>, SamlError> {
-        subject_id_requirement(&self.0)
+        subject_id_requirement(self.as_slice())
     }
 
     fn values(&self, name: &'static str) -> Vec<&str> {
-        named(&self.0, name)
+        named(self.as_slice(), name)
             .flat_map(Attribute::values)
             .filter_map(AttributeValue::as_str)
             .collect()
@@ -258,7 +286,9 @@ pub(super) fn entity_attributes(
         .filter(|extension| extension.is(NAMESPACE, "EntityAttributes"))
         .flat_map(|entity_attributes| &entity_attributes.children)
         .filter(|attribute| attribute.is(namespace::ASSERTION, "Attribute"));
-    read_attributes(elements, xml).map(EntityAttributes)
+    read_attributes(elements, xml)
+        .map(Attributes::new)
+        .map(EntityAttributes)
 }
 
 pub(super) fn read_attributes<'a>(
