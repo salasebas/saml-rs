@@ -11,12 +11,12 @@ use common::signing_credentials;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use saml_rs::{
-    AcsEndpoint, AuthnStatement, ClockSkew, EntityId, FormField, IdentityProvider, IdpConfig,
-    IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, Inbound, LogoutSubject,
-    MetadataTrustPolicy, NameId, NameIdFormat, OutstandingLogout, PendingAuthnRequest, RelayState,
-    ReplayPolicy, RespondSso, SamlError, SamlInstant, SamlValidationContext, ServiceProvider,
-    SessionIndex, SloEndpoint, SpConfig, SpDescriptor, SpValidationPolicy, SsoAssertion,
-    SsoEndpoint, SsoSession, StartSlo, StartSso,
+    AcsEndpoint, ClockSkew, EntityId, FormField, IdentityProvider, IdpConfig, IdpDescriptor,
+    IdpValidationPolicy, InMemoryReplayCache, Inbound, LogoutSubject, MetadataTrustPolicy, NameId,
+    NameIdFormat, OutstandingLogout, PendingAuthnRequest, RelayState, ReplayPolicy, RespondSso,
+    SamlError, SamlInstant, SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint,
+    SpConfig, SpDescriptor, SpValidationPolicy, SsoAssertion, SsoEndpoint, SsoSession, StartSlo,
+    StartSso,
 };
 use time::OffsetDateTime;
 
@@ -160,9 +160,8 @@ fn logout(
 
 fn session_index(session: &SsoSession) -> Result<SessionIndex, Box<dyn std::error::Error>> {
     session
-        .authn_statements()
-        .iter()
-        .find_map(AuthnStatement::session_index)
+        .session_indexes()
+        .next()
         .cloned()
         .ok_or_else(|| "expected the assertion to carry a SessionIndex".into())
 }

@@ -37,8 +37,8 @@
 //! # let _ = redirect_url;
 //!
 //! let session = provider.finish_login(&started.pending).post(form_fields, replay_cache)?;
-//! let name_id = session.name_id().map(saml_rs::NameId::value);
-//! # let _ = name_id;
+//! let display_id = session.name_id_value();
+//! # let _ = display_id;
 //! # Ok(()) }
 //! ```
 //!

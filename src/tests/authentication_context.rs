@@ -457,10 +457,18 @@ fn unsolicited_sso_exposes_the_asserted_context() -> Result<(), Box<dyn std::err
 fn an_accepted_assertion_exposes_a_relative_or_empty_context_value(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp, sp_descriptor, idp_descriptor) = parties()?;
-    for (reference, value) in [
-        (AuthnContextReference::class(MFA)?, "local-context"),
-        (AuthnContextReference::declaration(MFA)?, "local-context"),
-        (AuthnContextReference::class(MFA)?, ""),
+    for (reference, value, class_uri) in [
+        (
+            AuthnContextReference::class(MFA)?,
+            "local-context",
+            Some("local-context"),
+        ),
+        (
+            AuthnContextReference::declaration(MFA)?,
+            "local-context",
+            None,
+        ),
+        (AuthnContextReference::class(MFA)?, "", Some("")),
     ] {
         let response = idp.initiate_sso(
             &sp_descriptor,
@@ -490,11 +498,12 @@ fn an_accepted_assertion_exposes_a_relative_or_empty_context_value(
             )]),
             post_validation(&mut Default::default()),
         )?;
-        let context = session
+        let statement = session
             .authn_statements()
             .first()
-            .ok_or("missing AuthnStatement")?
-            .authn_context();
+            .ok_or("missing AuthnStatement")?;
+        assert_eq!(statement.authn_context_class_uri(), class_uri);
+        let context = statement.authn_context();
         let received = context
             .class_reference()
             .or(context.declaration_reference())
@@ -544,7 +553,10 @@ fn repeated_statements_keep_their_context_locality_and_session_values(
         .ok_or("missing statement")?;
     let instant = statement.attr("AuthnInstant").ok_or("missing instant")?;
     let statements = format!(
-        r#"<saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="first"><saml:SubjectLocality Address="192.0.2.1" DNSName="client.example.com"/><saml:AuthnContext><saml:AuthnContextClassRef>  {MFA}  </saml:AuthnContextClassRef><saml:AuthnContextDeclRef>urn:example:declaration</saml:AuthnContextDeclRef><saml:AuthenticatingAuthority> https://upstream.example.com </saml:AuthenticatingAuthority><saml:AuthenticatingAuthority>urn:example:second</saml:AuthenticatingAuthority><saml:AuthenticatingAuthority>urn:example:second</saml:AuthenticatingAuthority></saml:AuthnContext></saml:AuthnStatement><saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="second"><saml:SubjectLocality/><saml:AuthnContext><saml:AuthnContextDecl><details xmlns="urn:example:declaration"/></saml:AuthnContextDecl></saml:AuthnContext></saml:AuthnStatement><saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="third"><saml:AuthnContext><saml:AuthnContextClassRef>urn:example:third</saml:AuthnContextClassRef><other:AuthnContextDeclRef xmlns:other="urn:other">urn:example:forged</other:AuthnContextDeclRef></saml:AuthnContext></saml:AuthnStatement>"#
+        r#"<saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="zeta"><saml:SubjectLocality Address="192.0.2.1" DNSName="client.example.com"/><saml:AuthnContext><saml:AuthnContextClassRef>  {MFA}  </saml:AuthnContextClassRef><saml:AuthnContextDeclRef>urn:example:declaration</saml:AuthnContextDeclRef><saml:AuthenticatingAuthority> https://upstream.example.com </saml:AuthenticatingAuthority><saml:AuthenticatingAuthority>urn:example:second</saml:AuthenticatingAuthority><saml:AuthenticatingAuthority>urn:example:second</saml:AuthenticatingAuthority></saml:AuthnContext></saml:AuthnStatement>
+        <saml:AuthnStatement AuthnInstant="{instant}"><saml:SubjectLocality/><saml:AuthnContext><saml:AuthnContextDecl><details xmlns="urn:example:declaration"/></saml:AuthnContextDecl></saml:AuthnContext></saml:AuthnStatement>
+        <saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="alpha"><saml:AuthnContext><saml:AuthnContextClassRef>urn:example:third</saml:AuthnContextClassRef><other:AuthnContextDeclRef xmlns:other="urn:other">urn:example:forged</other:AuthnContextDeclRef></saml:AuthnContext></saml:AuthnStatement>
+        <saml:AuthnStatement AuthnInstant="{instant}" SessionIndex="alpha"><saml:AuthnContext><saml:AuthnContextDeclRef>urn:example:fourth</saml:AuthnContextDeclRef></saml:AuthnContext></saml:AuthnStatement>"#
     );
     let edited = format!(
         "{}{}{}",
@@ -603,13 +615,33 @@ fn repeated_statements_keep_their_context_locality_and_session_values(
     )?;
     let sessions = session.authn_statements();
     assert_eq!(session.assertion_id().as_str(), selected_id);
-    assert_eq!(sessions.len(), 3);
+    assert_eq!(sessions.len(), 4);
     assert_eq!(
         sessions
             .iter()
             .map(|session| session.session_index().map(saml_rs::SessionIndex::as_str))
             .collect::<Vec<_>>(),
-        [Some("first"), Some("second"), Some("third")]
+        [Some("zeta"), None, Some("alpha"), Some("alpha")]
+    );
+    let expected = [
+        saml_rs::SessionIndex::try_new("zeta")?,
+        saml_rs::SessionIndex::try_new("alpha")?,
+        saml_rs::SessionIndex::try_new("alpha")?,
+    ];
+    assert!(session.session_indexes().eq(&expected));
+    assert_eq!(
+        session
+            .logout_subject()
+            .ok_or("missing logout subject")?
+            .session_indexes(),
+        expected
+    );
+    assert_eq!(
+        sessions
+            .iter()
+            .map(AuthnStatement::authn_context_class_uri)
+            .collect::<Vec<_>>(),
+        [Some(MFA), None, Some("urn:example:third"), None]
     );
     let first = sessions[0].authn_context();
     assert_eq!(

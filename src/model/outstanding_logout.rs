@@ -140,10 +140,8 @@ impl OutstandingLogout {
         if self.session_indexes.is_empty() {
             return true;
         }
-        session.authn_statements().iter().any(|authn| {
-            authn
-                .session_index()
-                .is_some_and(|index| self.session_indexes.contains(index))
-        })
+        session
+            .session_indexes()
+            .any(|index| self.session_indexes.contains(index))
     }
 }

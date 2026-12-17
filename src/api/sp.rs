@@ -493,8 +493,8 @@ impl ServiceProvider {
     /// let input = Inbound::post(fields);
     /// let session = sp.finish_sso(idp, pending, input, validation)?;
     ///
-    /// let name_id = session.name_id().map(saml_rs::NameId::value);
-    /// # let _ = name_id;
+    /// let display_id = session.name_id_value();
+    /// # let _ = display_id;
     /// # Ok(()) }
     /// ```
     ///

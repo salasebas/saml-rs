@@ -47,6 +47,7 @@ fn a_confirmation_only_subject_signs_in_without_a_logout_subject(
         let session = accept(&exchange, &xml)?;
 
         assert_eq!(session.name_id(), None, "unsolicited: {unsolicited}");
+        assert_eq!(session.name_id_value(), None);
         assert!(session.logout_subject().is_none());
         let provider = exchange.sp.identity_provider(&exchange.idp_descriptor);
         assert!(matches!(
@@ -99,7 +100,7 @@ fn a_name_id_of_only_xml_whitespace_signs_in_without_a_logout_subject(
 
     let session = accept(&exchange, &xml)?;
 
-    assert_eq!(session.name_id().map(NameId::value), Some(" \t"));
+    assert_eq!(session.name_id_value(), Some(" \t"));
     assert!(session.logout_subject().is_none());
     Ok(())
 }
@@ -126,6 +127,7 @@ fn a_name_id_qualifier_of_only_xml_whitespace_stays_in_the_logout_subject(
         let session = accept(&exchange, &resigned(&replace_name_id(&original, name_id)?)?)?;
 
         let subject = session.logout_subject().ok_or("missing logout subject")?;
+        assert_eq!(session.name_id_value(), Some("alice"));
         assert_eq!(subject.name_id(), &issued, "{name_id}");
     }
     Ok(())

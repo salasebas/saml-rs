@@ -6,7 +6,7 @@ use super::extract::{
     conditions_instants, extracted_assertion, optional_request_id, required_saml_utc_instant,
     required_str, subject_confirmations_from_extract,
 };
-use super::identifiers::{AssertionId, MessageId, SamlInstant};
+use super::identifiers::{AssertionId, MessageId, SamlInstant, SessionIndex};
 use super::subject::{NameId, SubjectConfirmation};
 use super::subject_identifier::{PairwiseId, SubjectId};
 use super::validation::system_time_from_offset_datetime;
@@ -184,6 +184,15 @@ impl SsoSession {
         self.name_id.as_ref()
     }
 
+    /// The subject's `NameID` text for display, or `None` if the identifier is absent.
+    ///
+    /// The text omits the format and qualifiers. To match a stable identifier
+    /// to an account, compare [the issuer](Self::issuer) and use
+    /// [`NameId::strongly_matches`] on the full [`Self::name_id`].
+    pub fn name_id_value(&self) -> Option<&str> {
+        self.name_id().map(NameId::value)
+    }
+
     /// The `SubjectConfirmation` elements of the assertion `Subject`, in
     /// document order.
     pub fn subject_confirmations(&self) -> &[SubjectConfirmation] {
@@ -252,6 +261,16 @@ impl SsoSession {
     /// An accepted session has at least one.
     pub fn authn_statements(&self) -> &[AuthnStatement] {
         &self.authn_statements
+    }
+
+    /// The `SessionIndex` values of the selected assertion in document order.
+    ///
+    /// Skips statements without an index and keeps repeated values. Use
+    /// [`Self::authn_statements`] to associate each index with its context.
+    pub fn session_indexes(&self) -> impl Iterator<Item = &SessionIndex> {
+        self.authn_statements
+            .iter()
+            .filter_map(AuthnStatement::session_index)
     }
 
     /// The `<AudienceRestriction>` elements of the assertion `Conditions`, in
@@ -367,12 +386,10 @@ impl SsoSession {
         let name_id = self
             .name_id()
             .filter(|name_id| !name_id.value().chars().all(dom::is_xml_whitespace_char))?;
-        let session_indexes = self
-            .authn_statements
-            .iter()
-            .filter_map(AuthnStatement::session_index)
-            .cloned();
-        Some(LogoutSubject::new(name_id.clone()).with_session_indexes(session_indexes))
+        Some(
+            LogoutSubject::new(name_id.clone())
+                .with_session_indexes(self.session_indexes().cloned()),
+        )
     }
 }
 

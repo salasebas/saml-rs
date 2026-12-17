@@ -20,7 +20,7 @@ response, and [replay cache](#replay) in your application.
 
 ```rust
 # use saml_rs::{
-#     CertificatePem, Credentials, FormField, IdpDescriptor, NameId, PendingAuthnRequest,
+#     CertificatePem, Credentials, FormField, IdpDescriptor, PendingAuthnRequest,
 #     PendingAuthnRequestSnapshot, ReplayCache, SamlError, ServiceProvider,
 # };
 # fn store_with_session(snapshot: PendingAuthnRequestSnapshot) {}
@@ -52,7 +52,8 @@ send_to_browser(started.outbound);
 let pending = PendingAuthnRequest::from_snapshot(load_snapshot())?;
 let session = provider.finish_login(&pending).post(form_fields, &mut replay_cache)?;
 
-let name_id = session.name_id().map(NameId::value);
+let display_id = session.name_id_value();
+let indexes = session.session_indexes();
 # Ok(()) }
 ```
 
@@ -262,6 +263,7 @@ the request over a confidential channel. See the [resolution checks](../referenc
 
 ## Identify the account
 
+Use `session.name_id_value()` for display. It omits the format and qualifiers.
 If the IdP assigns a stable `NameID`, store the full identifier and assertion
 issuer. Compare both on later logins to the same SP.
 
@@ -282,6 +284,24 @@ If the subject contains only confirmations, `session.name_id()` returns `None`.
 Use [configured attributes](#map-attribute-names-to-your-fields) to identify
 the user. Without a `logout_subject()`, the session cannot start Single Logout
 and no `OutstandingLogout` applies.
+
+### Read session indexes and authentication classes
+
+`session.session_indexes()` borrows every index in document order. It skips
+statements without an index and keeps duplicates. To see which class the IdP
+reported for each index, read both values from the same statement.
+
+```rust
+# fn inspect(session: &saml_rs::SsoSession) {
+for statement in session.authn_statements() {
+	let index = statement.session_index();
+	let class_uri = statement.authn_context_class_uri();
+}
+# }
+```
+
+A statement can have a declaration without a class. In that case,
+`authn_context_class_uri()` returns `None`.
 
 ### Verify scoped identifiers
 

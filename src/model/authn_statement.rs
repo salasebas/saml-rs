@@ -1,3 +1,4 @@
+use super::authn_context::AuthnContextReference;
 use super::authn_details::{AuthnContext, StatementChildren, SubjectLocality};
 use super::identifiers::{SamlInstant, SessionIndex};
 use crate::error::{SamlError, TimeWindowField};
@@ -54,6 +55,16 @@ impl AuthnStatement {
     /// exactly one.
     pub fn authn_context(&self) -> &AuthnContext {
         &self.authn_context
+    }
+
+    /// The `AuthnContextClassRef` URI reported by this statement, if present.
+    ///
+    /// A declaration alone gives `None`. A reported URI can be relative or
+    /// empty. Use [`Self::authn_context`] for declarations and authorities.
+    pub fn authn_context_class_uri(&self) -> Option<&str> {
+        self.authn_context
+            .class_reference()
+            .map(AuthnContextReference::uri)
     }
 
     /// The reported network location, when present.
