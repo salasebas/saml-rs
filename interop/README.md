@@ -28,6 +28,7 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 | [Keycloak 26.8.3 broker SP](../tests/fixtures/interop/REPRODUCING.md#signed-broker-request-over-http-redirect) | `keycloak_broker` requires the SP signing certificate despite the key ID. | One query and SP metadata |
 | [ruby-saml 1.18.1 SP](ruby-saml/README.md) | `single_logout_conformance ruby_saml_post` checks the session index and response correlation. | Two signed form values and a clock |
 | [PySAML2 7.5.5 SP](../tests/fixtures/PROVENANCE.md#pysaml2-755-persistent-name-identifier-change) | `name_id_management sp_initiated_new_id` checks a persistent ID change over trusted SOAP. Use the recipe to parse a fresh Rust reply in Python. | One SOAP request |
+| [Sustainsys StubIdP 2.12.0](../tests/fixtures/PROVENANCE.md#sustainsys-stubidp-2120) | `--lib sustainsys_artifact_response` distinguishes the fixed SOAP issuer from the metadata issuer and checks request correlation before SSO. | One SOAP template and its license |
 
 ## When to run a peer
 
