@@ -223,7 +223,8 @@ Post-quantum require `crypto-post-quantum`.
 | RSA-MD5, RSA-RIPEMD160, ECDSA-RIPEMD160, HMAC-MD5, HMAC-RIPEMD160 | Legacy | No | No |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87, and the SLH-DSA-SHA2 parameter sets | Post-quantum | No | No |
 
-See the [post-quantum signature assessment](../post-quantum-signatures.md) for the tested SAML paths and peer limits.
+See the [post-quantum signature assessment](https://github.com/salasebas/saml-rs/blob/main/docs/post-quantum-signatures.md)
+for the tested SAML paths and peer limits.
 
 No approved specification names an XML Signature identifier for ML-DSA or
 SLH-DSA. Bergshamra accepts the ML-DSA identifiers of §3.3.15 and the
