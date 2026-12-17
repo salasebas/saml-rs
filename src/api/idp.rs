@@ -44,7 +44,7 @@ pub(super) enum SsoResponseTo<'a> {
 ///
 /// ```no_run
 /// use saml_rs::{
-///     FormField, IdentityProvider, Inbound, NameId, NameIdFormat, ReplayPolicy, RespondSso,
+///     FormField, IdentityProvider, Inbound, NameId, ReplayPolicy, RespondSso,
 ///     SamlValidationContext, SpDescriptor, SsoAssertion,
 /// };
 /// use std::time::SystemTime;
@@ -67,7 +67,7 @@ pub(super) enum SsoResponseTo<'a> {
 ///     sp,
 ///     &request,
 ///     SsoAssertion::new(
-///         NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
+///         NameId::email_address("alice@example.com"),
 ///         SystemTime::now(),
 ///     ),
 ///     RespondSso::post(),

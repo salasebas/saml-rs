@@ -382,6 +382,33 @@ fn scope_check_reports_a_value_that_is_not_text() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn signed_assertion_preserves_text_and_email_like_explicit_construction(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let email = "alice@example.org";
+    let roles = ["staff & <support>", "", "staff & <support>", "admin"];
+    let addresses = [email, "alice@example.net"];
+    let attributes = Attributes::new([
+        Attribute::text("role", roles.into_iter().map(String::from)),
+        Attribute::from_inet_org_person_text("mail", addresses).ok_or("missing mail mapping")?,
+    ]);
+    let issued = exchange(
+        SsoAssertion::new(NameId::email_address(email), SystemTime::now()).attributes(attributes),
+        RespondSso::post(),
+    )?;
+    let expected = Attributes::new([
+        Attribute::new("role", roles.map(AttributeValue::new)),
+        Attribute::from_inet_org_person("mail", addresses.map(AttributeValue::new))
+            .ok_or("missing mail mapping")?,
+    ]);
+    assert_eq!(issued.session.attributes(), &expected);
+    assert_eq!(
+        issued.session.name_id(),
+        Some(&NameId::new(email).with_format(NameIdFormat::EmailAddress))
+    );
+    Ok(())
+}
+
+#[test]
 fn signed_assertion_preserves_null_empty_and_absent_values(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let attributes = Attributes::new([

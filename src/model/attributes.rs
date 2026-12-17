@@ -86,14 +86,11 @@ const INET_ORG_PERSON: &[(&str, &str)] = &[
 /// # Examples
 ///
 /// ```
-/// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue};
+/// use saml_rs::{Attribute, AttributeNameFormat};
 ///
-/// let mail = Attribute::new(
-///     "urn:oid:0.9.2342.19200300.100.1.3",
-///     [AttributeValue::new("alice@example.com")],
-/// )
-/// .with_name_format(AttributeNameFormat::Uri)
-/// .with_friendly_name("mail");
+/// let mail = Attribute::text("urn:oid:0.9.2342.19200300.100.1.3", ["alice@example.com"])
+///     .with_name_format(AttributeNameFormat::Uri)
+///     .with_friendly_name("mail");
 ///
 /// assert_eq!(mail.name_format(), Some(&AttributeNameFormat::Uri));
 /// assert_eq!(mail.friendly_name(), Some("mail"));
@@ -149,6 +146,17 @@ impl Attribute {
         }
     }
 
+    /// Create an attribute without `NameFormat` from text values in iteration order.
+    ///
+    /// Each string becomes one [`AttributeValue::Text`], including an empty string.
+    /// Use [`Self::new`] for mixed values or an attribute without values.
+    pub fn text(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self::new(name, values.into_iter().map(AttributeValue::new))
+    }
+
     /// Create an attribute with the SAML 2 name and URI format from
     /// Shibboleth IdP 5.3.0's `inetOrgPerson.xml` rules.
     ///
@@ -178,6 +186,29 @@ impl Attribute {
             .iter()
             .find(|&&(local, _)| local == local_name)?;
         Some(Self::new(name, values).with_name_format(AttributeNameFormat::Uri))
+    }
+
+    /// Map a local name as in [`Self::from_inet_org_person`] and keep text values in order.
+    ///
+    /// The lookup is case-sensitive and returns `None` for unknown names.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::Attribute;
+    ///
+    /// let addresses = ["alice@example.org", "alice@example.net"];
+    /// let mail = Attribute::from_inet_org_person_text("mail", addresses)
+    ///     .ok_or("unknown local name")?;
+    /// assert_eq!(mail.inet_org_person_name(), Some("mail"));
+    /// assert!(Attribute::from_inet_org_person_text("Mail", addresses).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn from_inet_org_person_text(
+        local_name: &str,
+        values: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Option<Self> {
+        Self::from_inet_org_person(local_name, values.into_iter().map(AttributeValue::new))
     }
 
     /// Return the local name for a pair issued by [`Self::from_inet_org_person`].
@@ -418,7 +449,7 @@ impl Attribute {
     /// ```
     /// use saml_rs::{Attribute, AttributeValue, SamlError};
     ///
-    /// let roles = Attribute::new("role", ["staff", "", "admin"].map(AttributeValue::new));
+    /// let roles = Attribute::text("role", ["staff", "", "admin"]);
     /// assert_eq!(roles.text_values()?, ["staff", "", "admin"]);
     /// assert!(Attribute::new("role", []).text_values()?.is_empty());
     ///
@@ -457,11 +488,11 @@ fn is_blank(value: &str) -> bool {
 /// # Examples
 ///
 /// ```
-/// use saml_rs::{Attribute, AttributeValue, Attributes};
+/// use saml_rs::{Attribute, Attributes};
 ///
 /// let attributes = Attributes::new([
-///     Attribute::new("mail", [AttributeValue::new("alice@example.com")]),
-///     Attribute::new("groups", [AttributeValue::new("staff"), AttributeValue::new("admins")]),
+///     Attribute::text("mail", ["alice@example.com"]),
+///     Attribute::text("groups", ["staff", "admins"]),
 /// ]);
 ///
 /// let format = saml_rs::AttributeNameFormat::Unspecified;
@@ -558,11 +589,11 @@ impl Attributes {
     /// # Examples
     ///
     /// ```
-    /// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
+    /// use saml_rs::{Attribute, AttributeNameFormat, Attributes};
     ///
     /// let attributes = Attributes::new([
-    ///     Attribute::new("mail", [AttributeValue::new("alice@example.org")]),
-    ///     Attribute::new("role", ["staff", "admin"].map(AttributeValue::new)),
+    ///     Attribute::text("mail", ["alice@example.org"]),
+    ///     Attribute::text("role", ["staff", "admin"]),
     /// ]);
     /// let fields = attributes.in_format(&AttributeNameFormat::Unspecified);
     /// assert_eq!(fields.require_text("mail")?, "alice@example.org");
@@ -618,8 +649,8 @@ impl Attributes {
     /// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
     ///
     /// let attributes = Attributes::new([
-    ///     Attribute::new("role", [AttributeValue::new("staff")]),
-    ///     Attribute::new("role", [AttributeValue::new("admin")])
+    ///     Attribute::text("role", ["staff"]),
+    ///     Attribute::text("role", ["admin"])
     ///         .with_name_format(AttributeNameFormat::Basic),
     /// ]);
     ///
@@ -722,12 +753,9 @@ impl Attributes {
     /// use saml_rs::{Attribute, AttributeValue, Attributes};
     ///
     /// let attributes = Attributes::new([
-    ///     Attribute::new("mail", [AttributeValue::new("shared@example.com")]),
-    ///     Attribute::new(
-    ///         "urn:oid:0.9.2342.19200300.100.1.3",
-    ///         [AttributeValue::new("alice@example.com")],
-    ///     )
-    ///     .with_friendly_name("mail"),
+    ///     Attribute::text("mail", ["shared@example.com"]),
+    ///     Attribute::text("urn:oid:0.9.2342.19200300.100.1.3", ["alice@example.com"])
+    ///         .with_friendly_name("mail"),
     /// ]);
     ///
     /// let labelled = attributes.by_friendly_name("mail").map(Attribute::name);

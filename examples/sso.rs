@@ -2,8 +2,8 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
-        MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, RelayState, ServiceProvider,
-        SpDescriptor, SsoAssertion,
+        MetadataTrustPolicy, NameId, PrivateKeyPem, RelayState, ServiceProvider, SpDescriptor,
+        SsoAssertion,
     };
     use std::time::{Duration, SystemTime};
 
@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let assertion = SsoAssertion::new(
-        NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
+        NameId::email_address("alice@example.com"),
         SystemTime::now(),
     );
     let response = app.respond_login(&request, assertion).post()?;

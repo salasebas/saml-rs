@@ -13,9 +13,9 @@ use axum::{
     Form, Router,
 };
 use saml_rs::{
-    Attribute, AttributeValue, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId,
-    IdentityProvider, InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat,
-    PrivateKeyPem, Received, SpDescriptor, SsoAssertion, SsoOutcome,
+    Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId, IdentityProvider,
+    InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received,
+    SpDescriptor, SsoAssertion, SsoOutcome,
 };
 
 const MAX_AGE: Duration = Duration::from_secs(300);
@@ -184,15 +184,9 @@ async fn decide(
 }
 
 fn account(name_id: &str, email: &str) -> SsoOutcome {
-    SsoAssertion::new(
-        NameId::new(name_id).with_format(NameIdFormat::EmailAddress),
-        SystemTime::now(),
-    )
-    .attributes(Attributes::new([Attribute::new(
-        "mail",
-        [AttributeValue::new(email)],
-    )]))
-    .into()
+    SsoAssertion::new(NameId::email_address(name_id), SystemTime::now())
+        .attributes(Attributes::new([Attribute::text("mail", [email])]))
+        .into()
 }
 
 fn migrated_account(choice: &str) -> SsoOutcome {
@@ -201,9 +195,9 @@ fn migrated_account(choice: &str) -> SsoOutcome {
     } else {
         "b527e1347f2a4c349f17d9b189a541b8"
     };
-    let mut groups = vec![AttributeValue::new("staff")];
+    let mut groups = vec!["staff"];
     if choice != "restrict" {
-        groups.push(AttributeValue::new("reports"));
+        groups.push("reports");
     }
     SsoAssertion::new(
         NameId::new(subject)
@@ -213,8 +207,8 @@ fn migrated_account(choice: &str) -> SsoOutcome {
         SystemTime::now(),
     )
     .attributes(Attributes::new([
-        Attribute::new("mail", [AttributeValue::new("alice@example.com")]),
-        Attribute::new("groups", groups),
+        Attribute::text("mail", ["alice@example.com"]),
+        Attribute::text("groups", groups),
     ]))
     .into()
 }

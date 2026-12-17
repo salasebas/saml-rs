@@ -2,9 +2,9 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AcsEndpoint, CertificatePem, Credentials, EntityId, IdentityProvider, IdpConfig,
-        IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem,
-        ReplayPolicy, SamlValidationContext, ServiceProvider, SloEndpoint, SpConfig, SpDescriptor,
-        SsoAssertion, SsoEndpoint, Status,
+        IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, PrivateKeyPem, ReplayPolicy,
+        SamlValidationContext, ServiceProvider, SloEndpoint, SpConfig, SpDescriptor, SsoAssertion,
+        SsoEndpoint, Status,
     };
     use std::time::SystemTime;
 
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         validation(),
     )?;
     let assertion = SsoAssertion::new(
-        NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
+        NameId::email_address("alice@example.com"),
         SystemTime::now(),
     );
     let response = service_provider.respond_login(&request, assertion).post()?;
