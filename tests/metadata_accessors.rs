@@ -385,3 +385,41 @@ fn import_keeps_an_indexed_endpoint_with_a_blank_binding_or_location_or_an_index
     }
     Ok(())
 }
+
+#[test]
+fn name_id_selection_follows_sp_preferences_and_distinguishes_missing_declarations(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::NameIdFormatSelection::{NoMatch, NotAdvertised, Selected};
+
+    let import = |xml: &str| {
+        IdpDescriptor::from_metadata_xml(
+            EntityId::try_new("https://peer.example.com")?,
+            xml,
+            MetadataTrustPolicy::Unverified,
+        )
+    };
+    let persistent =
+        "<NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</NameIDFormat>";
+    let email =
+        "<NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>";
+    let idp = import(&XML.replace(persistent, &format!("{email}{persistent}")))?;
+    let preferences = [NameIdFormat::Persistent, NameIdFormat::EmailAddress];
+    assert_eq!(
+        idp.select_name_id_format(&preferences),
+        Selected(NameIdFormat::Persistent)
+    );
+    let alias =
+        NameIdFormat::Custom("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress".into());
+    assert_eq!(
+        idp.select_name_id_format(&[NameIdFormat::Transient, alias.clone()]),
+        Selected(alias)
+    );
+    assert_eq!(
+        idp.select_name_id_format(&[NameIdFormat::Unspecified]),
+        NoMatch
+    );
+    assert_eq!(idp.select_name_id_format(&[]), NoMatch);
+    let silent = import(&XML.replace(persistent, ""))?;
+    assert_eq!(silent.select_name_id_format(&preferences), NotAdvertised);
+    Ok(())
+}

@@ -20,10 +20,12 @@ mod certificates;
 mod deadlines;
 mod descriptions;
 mod entity_id;
+mod name_id;
 
 pub use aggregate::MetadataAggregate;
 pub(crate) use entity_id::validate_entity_id_syntax;
 pub use entity_id::EntityId;
+pub use name_id::NameIdFormatSelection;
 
 /// SOAP `ArtifactResolutionService` published by an artifact issuer.
 #[derive(Debug, Clone, PartialEq, Eq)]
