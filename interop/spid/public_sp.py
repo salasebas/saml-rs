@@ -1,0 +1,54 @@
+import subprocess
+
+from lxml import etree
+
+MD = "{urn:oasis:names:tc:SAML:2.0:metadata}"
+SPID = "{https://spid.gov.it/saml-extensions}"
+PROTOCOL = "{urn:oasis:names:tc:SAML:2.0:protocol}"
+ASSERTION = "{urn:oasis:names:tc:SAML:2.0:assertion}"
+
+
+def verify(metadata: bytes, request: bytes, level: str) -> None:
+    subprocess.run(
+        [
+            "xmlsec1",
+            "--verify",
+            "--trusted-pem",
+            "/tmp/sp.crt",
+            "--pubkey-cert-pem",
+            "/tmp/sp.crt",
+            "--id-attr:ID",
+            "AuthnRequest",
+            "-",
+        ],
+        input=request,
+        check=True,
+    )
+    root = etree.fromstring(metadata)
+    login = etree.fromstring(request)
+    role = root.find(f"{MD}SPSSODescriptor")
+    acs = login.get("AssertionConsumerServiceIndex")
+    service = login.get("AttributeConsumingServiceIndex")
+    if (
+        acs != "0"
+        or service != "1"
+        or "AssertionConsumerServiceURL" in login.attrib
+        or "ProtocolBinding" in login.attrib
+    ):
+        raise ValueError("Expected indexed POST ACS 0 and attribute service 1")
+    (endpoint,) = role.findall(f"{MD}AssertionConsumerService[@index='{acs}']")
+    if (
+        endpoint.get("Location"),
+        endpoint.get("Binding"),
+        endpoint.get("isDefault"),
+    ) != (
+        "https://localhost/saml/acs",
+        "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+        "true",
+    ):
+        raise ValueError("Selected ACS does not match the live POST endpoint")
+    (attributes,) = role.findall(f"{MD}AttributeConsumingService[@index='{service}']")
+    if [item.get("Name") for item in attributes.findall(f"{MD}RequestedAttribute")] != [
+        "email"
+    ]:
+        raise ValueError("Selected service must request only email")

@@ -31,7 +31,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listen_address = setting("LISTEN_ADDRESS", "127.0.0.1:3000")?;
 
     let replay_cache = Arc::new(Mutex::new(InMemoryReplayCache::new()));
-    let app = axum_sp::router(config, Arc::new(SystemTime::now), replay_cache)?;
+    let clock: axum_sp::Clock = Arc::new(SystemTime::now);
+    let app = match env::var("SPID_LEVEL") {
+        Ok(level) => axum_sp::spid_router(config, clock, replay_cache, &level)?,
+        Err(VarError::NotPresent) => axum_sp::router(config, clock, replay_cache)?,
+        Err(error) => return Err(error.into()),
+    };
     let listener = tokio::net::TcpListener::bind(&listen_address).await?;
     tracing::info!(listen_address, "serving");
     axum::serve(listener, app).await?;

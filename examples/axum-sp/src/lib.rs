@@ -7,7 +7,10 @@
 mod cookie;
 mod handlers;
 mod return_url;
+mod spid;
 mod store;
+
+pub use spid::spid_router;
 
 use std::{
     panic::RefUnwindSafe,
@@ -101,13 +104,15 @@ pub fn router_with_stores(
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     stores: Arc<Stores>,
 ) -> Result<Router, SamlError> {
-    let state = AppState::new(config, clock, replay_cache, stores)?;
+    let state = AppState::new(config, clock, replay_cache, stores, |builder, acs| {
+        builder.acs_post(acs.as_str()).build()
+    })?;
     let app = Router::new().route("/", get(handlers::home));
     Ok(app.merge(saml_routes()).with_state(Arc::new(state)))
 }
 
 fn saml_routes() -> Router<Arc<AppState>> {
-    Router::new()
+    shared_routes()
         .route(paths::METADATA, get(handlers::metadata))
         .route(
             paths::LOGIN,
@@ -117,6 +122,10 @@ fn saml_routes() -> Router<Arc<AppState>> {
             paths::LOGIN_POST,
             get(|state, query| handlers::login(state, query, |login| login.post())),
         )
+}
+
+fn shared_routes() -> Router<Arc<AppState>> {
+    Router::new()
         .route(paths::ACS, post(handlers::acs))
         .route(paths::LOGOUT, post(handlers::logout))
         .route(paths::SLO, get(handlers::slo))
@@ -153,6 +162,10 @@ impl AppState {
         clock: Clock,
         replay_cache: Arc<Mutex<InMemoryReplayCache>>,
         stores: Arc<Stores>,
+        build: impl FnOnce(
+            saml_rs::ServiceProviderBuilder,
+            &EndpointUrl,
+        ) -> Result<ServiceProvider, SamlError>,
     ) -> Result<Self, SamlError> {
         let url = |path: &str| -> Result<String, SamlError> {
             config
@@ -164,18 +177,16 @@ impl AppState {
         let mut validation = SpValidationPolicy::default();
         validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
         let acs = EndpointUrl::try_new(url(paths::ACS)?)?;
-        let sp = ServiceProvider::builder(url(paths::METADATA)?)
-            .acs_post(acs.as_str())
+        let builder = ServiceProvider::builder(url(paths::METADATA)?)
             .slo_redirect(url(paths::SLO)?)
             .credentials(
                 Credentials::default().with_signing_credential(config.sp_signing_credential),
             )
-            .validation(validation)
-            .build()?
-            .with_clock({
-                let clock = Arc::clone(&clock);
-                move || clock()
-            });
+            .validation(validation);
+        let sp = build(builder, &acs)?.with_clock({
+            let clock = Arc::clone(&clock);
+            move || clock()
+        });
         let idp = IdpDescriptor::from_metadata_xml(
             EntityId::try_new(config.idp_entity_id)?,
             &config.idp_metadata_xml,
