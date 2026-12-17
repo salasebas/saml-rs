@@ -44,7 +44,8 @@ fn only_the_intended_idp_recovers_the_original_request_once(
 
     let (idp, descriptor) = make_idp(IDP_ENTITY_ID)?;
     let (other, other_descriptor) = make_idp(OTHER_ENTITY_ID)?;
-    let mut store = IssuedRequestArtifacts::expire_after(ARTIFACT_LIFETIME);
+    let issued = std::sync::Mutex::new(IssuedRequestArtifacts::expire_after(ARTIFACT_LIFETIME));
+    let mut store = issued.lock().map_err(|_| "request store poisoned")?;
     let relay = RelayState::try_new("a+b")?;
     assert!(matches!(
         sp.start_sso_artifact(&descriptor, StartSso::artifact(ArtifactDelivery::redirect(8)), &mut store),

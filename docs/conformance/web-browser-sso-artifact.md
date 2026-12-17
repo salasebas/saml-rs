@@ -171,7 +171,7 @@ extra check before associating sensitive state with a value.
 
 ## Request artifacts
 
-Code: `src/api/request_artifact.rs`, `src/artifact.rs`, `src/artifact/resolution.rs`, `src/api/idp.rs`
+Code: `src/api/request_artifact.rs`, `src/api/request_artifact/store.rs`, `src/artifact.rs`, `src/artifact/resolution.rs`, `src/api/idp.rs`
 
 Use this optional binding when the browser should carry a handle instead
 of the request XML. The SP must accept a SOAP callback from the IdP.

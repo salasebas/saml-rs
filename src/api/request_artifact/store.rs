@@ -93,8 +93,8 @@ pub trait RequestArtifactStore {
     ) -> Result<Option<IssuedRequestArtifact>, SamlError>;
 
     /// In one atomic operation, remove the entry only if it still equals
-    /// `expected` in full and has not expired. Return true only to the caller
-    /// that removed it. A miss, replacement or expiry returns false.
+    /// `expected` in full and has not expired. Return `true` only to the caller
+    /// that removed it. A miss, replacement, or expiry returns `false`.
     ///
     /// # Errors
     /// Return a storage error if the outcome is uncertain. The SP releases
