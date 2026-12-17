@@ -1,42 +1,43 @@
 ---
-title: "Coverage"
-description: "`ServiceProvider` and `IdentityProvider` implement this surface."
+title: Coverage
+description: SAML 2.0 messages and bindings by role, including the limits of HTTP-Artifact and SOAP.
 ---
 
-`ServiceProvider` and `IdentityProvider` implement this surface.
+## Messages and bindings
 
-| Area | Support |
-| --- | --- |
-| Web SSO | The service provider can send a signed `AuthnRequest` over HTTP-POST, HTTP-Redirect, or HTTP-POST-SimpleSign. The identity provider can send a signed `Response` over HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact |
-| Metadata | Parse peer metadata, generate SP and IdP descriptors, verify signed metadata |
-| Single Logout | Create and parse `LogoutRequest` and `LogoutResponse` over HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, or SOAP for the identity provider and service provider. The deployment sends the SOAP HTTP request |
-| Identity Provider Discovery | `common_domain_cookie` returns the `_saml_idp` cookie for the caller to write. Service providers do not set or read it |
-| Identifiers | Every attribute name format on `SsoAssertion::attributes` and on an accepted `Attribute`. `NameId::generate_transient`, `NameId::generate_persistent`, and `NameId::persistent` for the identifiers an identity provider issues. `SubjectId` and `PairwiseId` for the `subject-id` and `pairwise-id` attributes. The library writes the `ID` of every generated message and assertion |
-| HTTP-Artifact response | The identity provider delivers a Web SSO `Response` through `respond_sso_artifact`. After `resolve_artifact`, `finish_sso` requires an XML signature on the response or each assertion to establish a session. See the [HTTP-Artifact acceptance rules](conformance/web-browser-sso-artifact.md#service-provider-receipt) |
-| Artifact resolution | SOAP `ArtifactResolve` and `ArtifactResponse` through `resolve_artifact` and `answer_artifact_resolve`. The deployment sends the HTTP request |
-| Name identifier management | The identity provider and the service provider change or end a `NameID` over HTTP-Redirect through the `_redirect` operations, and the identity provider also over SOAP through `start_name_id_management`, `receive_name_id_management`, and `respond_name_id_management`. Each binding turns on with a `ManageNameIDService`. The service provider has no SOAP name identifier management |
-| Validation | Issuer, audience, destination, recipient, bearer confirmation, status, time windows, and request correlation |
-| Crypto | XML-DSig, XML-Enc, detached signatures, and metadata key pinning through bergshamra. On RustCrypto with `crypto-legacy-algorithms`, which the default build enables, the Conformance §4 algorithms and the SHA-1 `SigAlg` methods of HTTP-Redirect and HTTP-POST-SimpleSign, with SHA-1, Triple DES, and RSA-v1.5 used only when selected. The other builds lack some of them, as [signature algorithms by build](conformance/xml-security-algorithms.md#signature-algorithms-by-build) and [encryption algorithms by provider](conformance/xml-security-algorithms.md#encryption-algorithms-by-provider) show |
-| Parsing | `quick-xml` DOM with local-name extraction, bounded before authentication |
+A service provider (SP) requests sign-in. An identity provider (IdP) issues the response.
+
+| Exchange | Sender | Binding |
+| --- | --- | --- |
+| [Sign-in request](../guides/service-provider-sso.md) | SP | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign |
+| [Sign-in response](../guides/identity-provider-sso.md) | IdP | HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact |
+| [Single Logout](../guides/single-logout.md) | Either role | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, SOAP |
+| [Change or terminate a NameID](../guides/name-id-management.md) | Either role | HTTP-Redirect. The IdP also supports SOAP |
 
 ## Supported SOAP exchanges
 
-- Artifact resolution
-- Single Logout at both the identity provider and the service provider
-- Name identifier management at the identity provider
+The application handles HTTP transport for all three exchanges.
+
+- **Artifact resolution.** The SP calls `resolve_artifact`. The IdP answers with `answer_artifact_resolve`. To establish a session, `finish_sso` requires a signature on the [response or each assertion](conformance/web-browser-sso-artifact.md#service-provider-receipt).
+- **Single Logout.** Both roles can initiate logout and answer requests.
+- **NameID management.** Only `IdentityProvider` can initiate or answer SOAP requests.
+
+## Metadata and identifiers
+
+Both roles generate descriptors and import peer metadata. [Federation metadata](conformance/metadata-and-replay.md#metadata-documents) can contain many peers. `MetadataAggregate::from_xml` indexes an `EntitiesDescriptor` for lookup by entity ID. With `MetadataTrustPolicy::RequireSignature`, the importer verifies the root against pinned certificates and excludes members whose signatures fail verification.
+
+The IdP creates the [discovery cookie](conformance/identity-provider-discovery.md). Your application sets it. The SP does not read it.
+
+[Identifiers](conformance/identifiers.md) include transient and persistent NameIDs, `subject-id`, and `pairwise-id`. Accepted attributes retain their name format.
 
 ## Unsupported profiles
 
-- HTTP-Artifact delivery of an `<AuthnRequest>` or a logout message
-- SOAP name identifier management at the service provider
-- SAML query protocols
-- Name identifier mapping
-- Other SOAP profiles
-- Metadata federation
-- Enhanced Client/Proxy SSO and its PAOS binding
+- HTTP-Artifact for sign-in requests or logout messages.
+- NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
+- Authentication, attribute, and authorization decision queries.
+- Requests by assertion ID and NameID mapping.
+- Enhanced Client/Proxy SSO and its PAOS binding.
 
-The crate does not claim the [IdP or SP operational mode](conformance/idp-sp-operational-modes.md). That record lists each [exchange that is not implemented](conformance/idp-sp-operational-modes.md#exchanges-not-implemented).
-
-A request for one of the remaining profiles needs the profile, the binding, the peer product, and a minimal expected flow on [an issue](https://github.com/salasebas/saml-rs/issues).
+The crate does not claim full [IdP or SP conformance](conformance/idp-sp-operational-modes.md#exchanges-not-implemented). See [security checks](security.md) and [algorithms by build](conformance/xml-security-algorithms.md) for validation and cryptography limits.
 
 The [conformance records](conformance.md) list the rules for each supported flow. Run `cargo doc -p saml-rs --open` from the repository root to read the API reference for `main`.

@@ -1,13 +1,14 @@
 # Web Browser SSO generation
 
-`ServiceProvider::start_sso` writes the Web Browser SSO `AuthnRequest` and
-returns the browser action that carries it over HTTP-Redirect, HTTP-POST, or
-HTTP-POST-SimpleSign. `IdentityProvider::respond_sso`, `respond_sso_refusal`,
-and `initiate_sso` write the `Response` and return its HTTP-POST or
-HTTP-POST-SimpleSign action, and `respond_sso_artifact`,
-`respond_sso_refusal_artifact`, and `initiate_sso_artifact` write the same
-`Response` and store it for an artifact. The application sends each action,
-as [browser bindings](browser-bindings.md#application-duties) describes.
+`ServiceProvider::start_sso` returns a browser action for an `AuthnRequest`
+over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign.
+`IdentityProvider::respond_sso`, `respond_sso_refusal`, and `initiate_sso`
+return a `Response` action for HTTP-POST or HTTP-POST-SimpleSign.
+For HTTP-Artifact, `respond_sso_artifact`, `respond_sso_refusal_artifact`,
+and `initiate_sso_artifact` store the same `Response` and return an action
+that carries the artifact.
+
+The application [sends each action](browser-bindings.md#application-duties).
 
 Normative text is [Core §3.4](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf),
 [Profiles §4.1](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf),
@@ -23,10 +24,10 @@ the receiving side. See
 [validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
 for the initial role policies.
 
-The statuses hold on builds with a crypto provider. A build without one sends
-only an unsigned `AuthnRequest`. `SpConfigBuilder::build` refuses
-`AuthnRequestSigningPolicy::Sign`, and the default policy has no key it can
-sign with. Its identity provider issues no `Response`, success or error.
+The statuses hold on builds with a crypto provider. Without one, the service
+provider sends only unsigned requests and the identity provider issues no
+success or error `Response`. The default signing policy has no key to use,
+and `SpConfigBuilder::build` rejects `AuthnRequestSigningPolicy::Sign`.
 
 ## Support
 
@@ -177,7 +178,7 @@ reference.
 
 ### Identity provider: `respond_sso`, `respond_sso_refusal`, `initiate_sso`
 
-Code: `src/api/idp.rs`, `src/api/sso_outcome.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/entity.rs`, `src/metadata/sp.rs`, `src/crypto/sign.rs`
+Code: `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/sso_outcome.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/entity.rs`, `src/metadata/sp.rs`, `src/crypto/sign.rs`
 
 Where [HTTP-Artifact response](web-browser-sso-artifact.md) states no
 difference, these rows also cover the `Response` that `respond_sso_artifact`,
@@ -257,10 +258,10 @@ It reads [session deadlines](https://github.com/AzureAD/azure-activedirectory-id
 | Send the response to a request at the chosen `AssertionConsumerService` whether its `Location` is `http` or `https` | Mandatory | Core §3.4.1, Profiles §4.1.3.5 | Always |
 | Deliver an unsolicited response to the default `AssertionConsumerService` for Web Browser SSO | Recommended | Profiles §4.1.5 | Always |
 
-The [binding selection policy](#default-acs-by-binding) applies to both
-requested and unsolicited responses. If an unsolicited response targets a role with an HTTP-Artifact ACS
-marked as default and the caller selects HTTP-POST, the response goes to the
-default HTTP-POST ACS.
+The [binding selection policy](#default-acs-by-binding) applies to requested
+and unsolicited responses. For example, if the caller selects HTTP-POST for
+an unsolicited response, the identity provider uses the default HTTP-POST
+ACS even if the role marks an HTTP-Artifact ACS as its default.
 
 [Metadata and replay](metadata-and-replay.md#typed-metadata-accessors) keeps
 the rules that choose the default of an indexed set and read `isDefault` as
@@ -370,7 +371,7 @@ policies for the `RelayState` of the request, and
 
 ### Identity provider: `respond_sso`, `respond_sso_refusal`, `initiate_sso`
 
-Code: `src/api/idp.rs`, `src/api/response_acs.rs`, `src/metadata/sp.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn.rs`, `src/entity.rs`, `src/browser/outbound.rs`
+Code: `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/response_acs.rs`, `src/metadata/sp.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn.rs`, `src/entity.rs`, `src/browser/outbound.rs`
 
 <a id="refusal-status-policies"></a>
 

@@ -1,45 +1,50 @@
 ---
 title: "Run the example"
-description: "You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository."
+description: "Run a SAML login locally and check the identity that the service provider accepts."
 ---
 
-You will run one program that plays both sides of a login. It prints `alice@example.com`. You need Rust 1.89 or newer and a checkout of this repository.
+Run a service provider (SP) and an identity provider (IdP) in one process.
+The [SSO example](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs)
+passes POST form fields between them without a browser or web server.
 
 ## Run it
 
-From a checkout of `main`, run the example from the repository root with current stable Rust.
+With the latest stable Rust, run this command from the root of a `main`
+checkout. For [Rust 1.89](#run-on-rust-189), use the commands below instead.
 
 ```sh
 cargo run -p saml-rs --example sso
 ```
 
-The first build compiles the crate and bergshamra. The last line is:
+The SP prints a new request ID on each run. Check the last two lines.
 
 ```text
+IdP <- request issuer  = https://sp.example.com/metadata
 SP  <- authenticated   = alice@example.com
 ```
 
-The request id changes every run. The example does not open a browser. It posts the same fields a browser would.
+The IdP identifies the SP that sent the request. The SP verifies the
+response and prints the user's `NameID`.
 
 ### Run on Rust 1.89
 
-The checkout's `Cargo.lock` can pin dependencies that require newer Rust.
-Select Rust 1.89 before you run these commands. If you use rustup, set a
-toolchain override in the checkout with `rustup override set 1.89`.
+The checkout's `Cargo.lock` may pin dependencies that require newer Rust.
+With rustup and Rust 1.89 installed, run these commands from the repository
+root. Keep the changes to `Cargo.lock` local.
 
 ```sh
-CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update
-cargo run -p saml-rs --example sso
+CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.89 update
+cargo +1.89 run -p saml-rs --example sso
 ```
-
-`cargo update` rewrites the checkout's lockfile. Keep that change local.
 
 ## Replay storage and metadata trust
 
-The example imports unsigned metadata and keeps replay identifiers in memory for one run. In a deployment, pin the metadata signing certificate and share the replay cache across requests. See the [service provider guide](../guides/service-provider-sso.md).
+The example imports unsigned metadata and discards replay IDs when it exits.
+In your application, verify signed metadata with a
+certificate you trust independently of the XML. Share the replay cache
+across requests.
 
 ## Next
 
-- Accept the login in your application: [Service provider](../guides/service-provider-sso.md).
-- Issue the response yourself: [Identity provider](../guides/identity-provider-sso.md).
-- Source of this lesson: [`examples/sso.rs`](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs).
+- [Accept a login as a service provider](../guides/service-provider-sso.md).
+- [Issue a login as an identity provider](../guides/identity-provider-sso.md).

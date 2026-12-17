@@ -1,23 +1,23 @@
 # Browser bindings
 
-`Outbound` holds a message that the identity provider or the service
-provider sends over HTTP-Redirect, HTTP-POST, or HTTP-POST-SimpleSign:
-`redirect_url`, `post_form`, and `headers`. `PostForm::to_html_document`
-writes the page of a form. `Inbound::redirect`,
-`Inbound::post`, `Inbound::simple_sign`, and `DeliveredArtifact` read a
-received one, `RelayState` holds the relay state of every browser exchange,
-and `Artifact` decodes the base64 value of an HTTP-Artifact. The flow records
-keep the rules that depend on the message, such as which messages are signed,
-`Destination`, endpoint selection, and how a returned `RelayState` is compared
-with the pending request: see [SSO generation](web-browser-sso-generation.md),
+Both roles use `Outbound` to send browser messages. It exposes the redirect
+URL (`redirect_url`), POST form (`post_form`), and HTTP headers (`headers`).
+`PostForm::to_html_document` renders the form as an HTML page.
+
+`Inbound::redirect`, `Inbound::post`, and `Inbound::simple_sign` read incoming
+messages. `DeliveredArtifact` reads an HTTP-Artifact delivery. `Artifact`
+decodes the base64 value. `RelayState` holds the state for any browser exchange.
+
+Each flow defines when to sign, how to select an endpoint, and how to check
+`Destination` and the returned `RelayState`. See
+[SSO generation](web-browser-sso-generation.md),
 [SSO acceptance](web-browser-sso-acceptance.md),
 [Single Logout](single-logout.md),
 [name identifier management](name-id-management.md), and
 [HTTP-Artifact response](web-browser-sso-artifact.md).
 
-`Inbound::unverified_relay_state` reads the relay state for pending lookup
-before verification. The receive operation repeats the check even when the
-application has already read the value.
+Before verification, `Inbound::unverified_relay_state` lets the application
+look up a pending request. The receive operation checks the value again.
 
 Normative text is Profiles §4.1 and Bindings §§3.4 to 3.6 as corrected by
 Approved Errata 05
@@ -27,11 +27,10 @@ Approved Errata 05
 [Committee Draft 04 §2.5](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-binding-simplesign-cd-04.html)
 states how the SimpleSign signature input omits an absent `RelayState`.
 
-The statuses hold on builds with a crypto provider. A build without one
-neither signs nor verifies, so it sends a message only unsigned and builds
-an HTTP-POST-SimpleSign form only for an `AuthnRequest`, because every other
-message is sent on that binding with `SigAlg` and `Signature`. It refuses a
-signed message.
+The table assumes a crypto provider. Without one, the crate sends only
+unsigned messages and rejects signed messages. It can build a SimpleSign
+form only for an `AuthnRequest`. Every other outgoing SimpleSign message
+requires `SigAlg` and `Signature`.
 
 ## Support
 
@@ -200,7 +199,7 @@ Code: `src/browser/forms.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Submit the form with one constant script, and show a **Continue** button that submits it when the script does not run | The bindings let the sender choose the technique. A constant script has one Content-Security-Policy hash, `PostForm::AUTO_SUBMIT_SCRIPT_HASH`. When scripting is off or a policy blocks the script, the button keeps the exchange going, where `<noscript>` content would not show under a blocking policy. | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
+| Submit the form with a fixed script and include a **Continue** button for manual submission | The bindings leave submission to the sender. A fixed script has one Content-Security-Policy hash, `PostForm::AUTO_SUBMIT_SCRIPT_HASH`. The button works when scripting is off or a policy blocks the script. A blocking policy can hide `<noscript>` content. | Bindings §3.5.4, §3.6.3.3, CS-01 §2.4 | Always |
 | Declare UTF-8 in the document | The browser encodes the submitted fields in the document's encoding, so a non-ASCII `RelayState` arrives as UTF-8 even when the response has no charset. | Bindings §3.5.4, CS-01 §2.4 | Always |
 
 <a id="returning-relaystate-policies"></a>
@@ -221,7 +220,7 @@ Code: `src/binding/redirect.rs`, `src/binding/query.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Keep the endpoint's own query parameters before the SAML parameters, and refuse an endpoint query that already has `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding`, by decoded name | A configured parameter with one of these names could repeat a message field or be read as one by an endpoint that serves several bindings. | Bindings §3.4.4 | Always |
+| Keep endpoint parameters before SAML parameters. Reject an endpoint query if a decoded name is `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` | A reserved name could duplicate a field or confuse an endpoint that handles several bindings. | Bindings §3.4.4 | Always |
 | Write no `SAMLEncoding` parameter, so the receiver reads DEFLATE | Every HTTP-Redirect endpoint must read DEFLATE, which an absent parameter names, so every receiver reads the message. | Bindings §3.4.4 | Always |
 
 <a id="received-value-policies"></a>
@@ -235,7 +234,7 @@ Code: `src/binding/encoding.rs`, `src/binding/parameters.rs`, `src/model/relay.r
 | Accept a received base64 value when the sender omits all trailing `=` characters | Both roles accept the unpadded value because it decodes to the same bytes as the padded value. | RFC 2045 §6.8 | Always |
 | Reject incomplete padding, a last character whose unused bits are not zero, and any other character outside the base64 alphabet, U+000B and non-ASCII whitespace included | No RFC 2045 encoder writes such a value, so refusing it keeps a value altered in transit from being read, as RFC 2045 §6.8 permits. | RFC 2045 §6.8 | Always |
 | Reject a received `RelayState` longer than `MAX_RECEIVED_RELAY_STATE_BYTES`, 4096 bytes | The bound limits the memory that an unauthenticated value can use and still admits a value over the 80-byte limit, which binds only the creator. | Bindings §3.4.3, §3.5.3, §3.6.3.1, CS-01 §2.3 | Always |
-| Reject a second `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` among the parameters the operation reads, matched by its decoded name | saml-rs reads, verifies, or returns one value, and a caller's framework could read the other one. | Bindings §3.4.3, §3.4.4, §3.4.4.1, §3.5.3, §3.5.4, §3.6.3, CS-01 §2.3, §2.4 | Always |
+| Among the parameters the operation reads, reject duplicate `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` fields. Compare decoded names | The application framework could use a different value than the one saml-rs reads, verifies, or returns. | Bindings §3.4.3, §3.4.4, §3.4.4.1, §3.5.3, §3.5.4, §3.6.3, CS-01 §2.3, §2.4 | Always |
 | Reject a received message that also carries the message field of the other kind, such as `SAMLResponse` next to `SAMLRequest` | A typed operation reads one message kind, and with both fields the application and saml-rs could read different messages. | Bindings §3.4.4.1, §3.5.4, CS-01 §2.4 | Always |
 
 RFC 2045 §6.8 requires encoders to add padding but does not require decoders

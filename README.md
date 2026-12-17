@@ -4,39 +4,46 @@
 [![docs.rs](https://img.shields.io/docsrs/saml-rs)](https://docs.rs/saml-rs)
 [![codecov](https://codecov.io/gh/salasebas/saml-rs/branch/main/graph/badge.svg)](https://codecov.io/gh/salasebas/saml-rs)
 
-saml-rs implements SAML 2.0 in pure Rust for service providers (SPs) and
-identity providers (IdPs). It builds and validates messages for browser SSO,
-Single Logout, and metadata exchange. Your application handles HTTP,
-authentication, sessions, and storage.
+saml-rs is a pure Rust library for SAML 2.0. Use it to accept logins as a
+service provider (SP) or issue them as an identity provider (IdP). It supports
+browser single sign-on (SSO), Single Logout, and metadata exchange. Your
+application handles HTTP, authentication, sessions, and storage.
 
-saml-rs supports a subset of SAML 2.0. Check [SAML coverage](https://samlrs.pages.dev/next/reference/coverage/)
-to see which flows and bindings it supports. If a missing feature prevents you
-from adopting saml-rs or integrating with an IdP or SP, [open an issue](https://github.com/salasebas/saml-rs/issues).
-Describe the flow you need and name the product you want to integrate with.
+Check [SAML coverage](https://samlrs.pages.dev/next/reference/coverage/)
+for supported flows and bindings on `main`. If one is missing,
+[open an issue](https://github.com/salasebas/saml-rs/issues) with the flow
+you need and the product you use.
 
 ## Get started
 
-Use Rust 1.89 or newer. Install the published crate and import it as `saml_rs`.
+With Rust 1.89 or newer, install the published crate in your project.
 
 ```sh
 cargo add saml-rs
 ```
 
-Follow the [stable SP guide](https://samlrs.pages.dev/guides/service-provider-sso/)
-or browse the [published API](https://docs.rs/saml-rs/latest/saml_rs/).
-Upgrading an existing integration? Start with the [migration guides](docs/migrations/README.md).
+Import the crate as `saml_rs`. Choose the stable guide for your role,
+[service provider](https://samlrs.pages.dev/guides/service-provider-sso/) or
+[identity provider](https://samlrs.pages.dev/guides/identity-provider-sso/).
+For an existing integration, see the [published API](https://docs.rs/saml-rs/latest/saml_rs/)
+and [migration guides](docs/migrations/README.md).
 
 ## Try a login on main
 
-The API on `main` differs from the published release. From a checkout, run
-[both sides of a login](examples/sso.rs) without an external IdP.
+From the root of a `main` checkout, run [both sides of a login](examples/sso.rs)
+in one process. Use the latest stable Rust or follow the
+[Rust 1.89 instructions](https://samlrs.pages.dev/next/tutorial/run-the-sso-example/#run-on-rust-189).
 
 ```sh
 cargo run -p saml-rs --example sso
 ```
 
-For an SP that already trusts the IdP's metadata, the two handlers use the
-same peer. Select it with `sp.identity_provider(&idp)`.
+The SP prints `alice@example.com` after it verifies the response.
+
+To use the unreleased API in your project, [install from `main`](https://samlrs.pages.dev/next/start/install/).
+The SP handlers below redirect the browser to the IdP and accept a POST
+response. In both handlers, select the same trusted IdP with
+`sp.identity_provider(&idp)`.
 
 ```rust
 use saml_rs::{
@@ -58,11 +65,12 @@ fn finish(
 }
 ```
 
-1. Save `started.pending` in the browser's server-side session. Redirect to
-   `started.outbound.redirect_url()?` with `started.outbound.headers()`.
-2. At the assertion consumer service, take the pending request from that
-   session. Pass every POST field, including duplicates, to `finish`.
-3. Read the verified identity from `session.name_id()` or `session.attributes()`.
+1. Call `login` and save `started.pending` in the server-side session for this browser.
+2. Redirect the browser to `started.outbound.redirect_url()?` with `started.outbound.headers()`.
+3. At the assertion consumer service, take the pending request from that session.
+   If the request is missing or expired, stop the login.
+4. Pass every POST field, including duplicates, to `finish`. On success,
+   read the verified identity from `session.name_id()` or `session.attributes()`.
 
 | To build on `main` | Start here |
 | --- | --- |
@@ -79,9 +87,9 @@ and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
   sets `WantAuthnRequestsSigned`, configure SP signing credentials.
-- Keep the time you fetched peer metadata. Use `peer.refresh_at(retrieved_at)?`
-  to plan the next fetch. If it fails, `peer.effective_valid_until()?` still
-  sets the limit on using the old copy.
+- On `main`, pass the original fetch time to `peer.refresh_at(retrieved_at)?`
+  to schedule a refresh. If the refresh fails, respect any expiry time
+  that `peer.effective_valid_until()?` returns for the old copy.
 - Share a replay cache across all handlers. `InMemoryReplayCache` loses its
   state on restart. For multiple processes or persistent protection,
   [implement and test a shared cache](docs/test-replay-cache.md).

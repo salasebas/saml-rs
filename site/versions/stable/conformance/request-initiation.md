@@ -2,9 +2,10 @@
 
 Code: `src/api/request_initiation.rs`, `src/metadata/generate.rs`
 
-`RequestInitiation::from_query` reads a GET query. `RequestInitiation::start_sso`
-uses a configured IdP for [Web Browser SSO](web-browser-sso-generation.md).
-The application chooses the descriptor and handles the browser session.
+`RequestInitiation::from_query` reads the raw query from a GET request.
+The application selects a configured IdP and passes its descriptor to
+`RequestInitiation::start_sso` for [Web Browser SSO](web-browser-sso-generation.md).
+The application manages the browser session and the return location.
 
 The sections below refer to [Service Provider Request Initiation Protocol and Profile 1.0, Committee Specification 01](https://docs.oasis-open.org/security/saml/Post2.0/sstc-request-initiation-cs-01.pdf).
 
@@ -36,7 +37,7 @@ The sections below refer to [Service Provider Request Initiation Protocol and Pr
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Refuse repeated known parameters, invalid UTF-8 values, blank IDs and flags other than `true` or `false` | Choosing one interpretation could change the requested IdP or authentication requirements. | §2.3 | Always |
+| Reject duplicate known parameters, invalid UTF-8 in known values, blank IDs, and flags other than `true` or `false` | Ambiguous input could change the requested IdP or authentication requirements. | §2.3 | Always |
 | Preserve each local `Required` setting even when the link requests `false` | An external link cannot relax the application's authentication requirements. | §2.3.1 | Always |
 
 ## Application duties

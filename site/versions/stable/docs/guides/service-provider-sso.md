@@ -1,9 +1,9 @@
 ---
 title: "Service provider"
-description: "Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential."
+description: "Start browser SSO, validate the response, and link the user to a local account."
 ---
 
-Accept a browser login. You already have an identity provider, an assertion consumer URL, and a signing credential.
+To sign users in through an identity provider (IdP), prepare signed IdP metadata, an assertion consumer URL, and a signing credential.
 
 ## Calls
 
@@ -50,7 +50,7 @@ let name_id = session.name_id().map(NameId::value);
 # Ok(()) }
 ```
 
-By default, the SP prefers HTTPS and accepts HTTP if the IdP has no HTTPS login URL for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
+The SP prefers HTTPS but accepts HTTP if the IdP offers only HTTP for the selected binding. To require HTTPS, call `provider.login().require_https().post()?`.
 
 `finish_login` uses the SP clock, the default clock skew, and the ACS in the pending request. Reuse the replay cache across requests.
 
@@ -61,13 +61,21 @@ On a route configured for IdP-initiated login, use
 If a pending request is missing or expired on the SP-initiated route, stop
 the login. Never retry a failed response as an unsolicited login.
 
-With the `serde` feature, the snapshot serializes to JSON for your session store. The SP trusts the snapshot to name the request the response answers, so keep it on the server, or authenticate it when the browser carries it. The stored format is in [Cargo features](../reference/features.md#serialize-pending-snapshots-with-serde).
+### Restore the pending request
 
-On this POST-only route, if you use RelayState to find the pending login, build `let input = Inbound::post(form_fields);` first. Read `input.unverified_relay_state()?` and check the key against the pending-login cookie before you remove the record. Pass the same `input` to `finish_sso`. Never use the key as an identity or return URL.
+Enable [`serde`](../reference/features.md#serialize-pending-snapshots-with-serde) to store the snapshot as JSON. The snapshot identifies the request that the response must match. Store it on the server or authenticate it if the browser carries it.
 
-`session.name_id()` is `None` when the assertion `Subject` has only confirmations. Identify the principal from its attributes then. Such a session has no `logout_subject()`, so it cannot start Single Logout, and an `OutstandingLogout` does not apply to it.
+If you use `RelayState` to find a pending POST login, verify the lookup key before you remove the record.
 
-If your identity provider assigns a stable `NameID` to each account, store the full identifier and the assertion issuer. Within the same service provider, compare both on later logins:
+1. Build `let input = Inbound::post(form_fields);`.
+2. Check `input.unverified_relay_state()?` against the pending login cookie. Never use the key as an identity or return URL.
+3. Pass the same `input` to `finish_sso`.
+
+### Identify the account
+
+If `Subject` contains only confirmations, `session.name_id()` returns `None`. Use [configured attributes](#map-attribute-names-to-your-fields) to identify the user. Without a `logout_subject()`, the session cannot start Single Logout and `OutstandingLogout` does not apply.
+
+For a stable `NameID`, store the full identifier and assertion issuer. Check both on later logins to the same SP.
 
 ```rust
 use saml_rs::{EntityId, NameId, SsoSession};
@@ -80,15 +88,29 @@ fn matches_account(session: &SsoSession, issuer: &EntityId, stored: &NameId) -> 
 
 `NameId::strongly_matches` treats an omitted `Format` as `unspecified`. Unlike OpenSAML Java's two-argument `areNameIDsEquivalent`, it also compares `SPProvidedID`. If you migrate stored account keys, check that they preserve all three qualifiers. For [Single Logout](single-logout.md), use `matches_sp_session` to include the session indexes.
 
-Without a configured NameID format, `start_sso` requests none, and the identity provider chooses the format of `session.name_id()`. When your account mapping needs one format, set it with `SpConfigBuilder::name_id_format`, such as `NameIdFormat::Persistent`. The identity provider must then issue that format or refuse the login.
+The IdP chooses the `NameID` format by default. If your account mapping requires a format such as `NameIdFormat::Persistent`, set `SpConfigBuilder::name_id_format`. The IdP must supply that format or refuse login.
 
-For saml2int, leave the NameID format unset and keep the default `SpValidationPolicy::name_id_creation` value, `NameIdCreationPolicy::AllowCreate`. SDP-SP04 recommends omitting `NameIDPolicy`. Since `start_sso` always writes it, the element must carry `AllowCreate="true"` and no `Format`. Any configured format adds `Format` to the request. See the [SSO generation duties](../reference/conformance/web-browser-sso-generation.md#application-duties).
+For saml2int, leave the format unset and keep `SpValidationPolicy::name_id_creation` at `NameIdCreationPolicy::AllowCreate`. SDP-SP04 recommends omitting `NameIDPolicy`. Since `start_sso` always sends it, [saml2int requires](../reference/conformance/web-browser-sso-generation.md#application-duties) `AllowCreate="true"` and no `Format`.
 
-`session.attributes()` holds the attributes of the assertion. SAML identifies an attribute by its `Name` and `NameFormat` together. `get_by_name_and_format(name, &format)` finds the attribute with both, and reads a missing `NameFormat` as `AttributeNameFormat::Unspecified`. `first_value("mail")` returns the first value of the first attribute named `mail`, whatever its format, and `AttributeValue::as_str` returns its text. A value is `AttributeValue::Text`, `AttributeValue::Null` for an `xsi:nil` value, `AttributeValue::NameId` for a `NameID` such as an `eduPersonTargetedID`, or `AttributeValue::Structured` with the XML of other element content. Match the variant before you use a value as an account key. For a `NameId` value, which `AttributeValue::name_id()` also returns, compare the whole `NameId`, qualifiers included, and key the account on `session.issuer()` with it. `Attribute::name_format()` is the attribute's `AttributeNameFormat`, and is `None` when the identity provider sent no `NameFormat`. `Attribute::friendly_name()` is its `FriendlyName`, and `get_by_friendly_name("mail")` finds the first attribute with that label. The identity provider chooses the label, and two attributes can share it, so use the label for display only. A persistent or transient name identifier is reported as it was sent. The rules are in [SAML-defined identifiers](../reference/conformance/identifiers.md).
+### Read attributes
 
-`session.subject_id()` and `session.pairwise_id()` return the `subject-id` and `pairwise-id` attributes as a `SubjectId` and a `PairwiseId`. Each returns `None` when the assertion does not have the attribute, and `SamlError::ProtocolProfile` when the value is malformed. Two identifiers that differ only in case are equal. Another identity provider can send the same `pairwise-id` value for another subject, so key an account on the issuer together with the value.
+Look up attributes by `Name` and `NameFormat` with `session.attributes().get_by_name_and_format(name, &format)`. A missing format matches `AttributeNameFormat::Unspecified`, even though `Attribute::name_format()` returns `None`.
 
-Before you use an identifier, call `session.scoped_attribute_violations()` with the attribute's SAML name and an issuer-specific policy. With local configuration, pass `AttributeScopePolicy::Explicit` with the configured issuer and allowed scopes. For federation metadata, import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it in `AttributeScopePolicy::RegistrationAuthority`. Pin the trusted authority's certificate independently of the IdP. The policy compares literal scopes case-sensitively and reports each value to discard or reject before account lookup. See [scoped attributes](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
+Check the `AttributeValue` variant before account lookup.
+
+- `Text` contains text. Read it with `as_str()`.
+- `Null` represents `xsi:nil`.
+- `NameId` contains a `NameID`, such as the value of `eduPersonTargetedID`. Use `name_id()` and compare the full identifier, including qualifiers, together with `session.issuer()`.
+- `Structured` contains other XML element content.
+
+Avoid `first_value("mail")` for account lookup. It ignores the format. Use `friendly_name()` and `get_by_friendly_name("mail")` only for display because labels can repeat. See [SAML-defined identifiers](../reference/conformance/identifiers.md).
+
+`session.subject_id()` and `session.pairwise_id()` return `SubjectId` and `PairwiseId`, respectively. Both return `None` for an absent attribute and `SamlError::ProtocolProfile` for a malformed value. Compare these identifiers case-insensitively and [store them with the issuer](#store-subject-and-pairwise-identifiers).
+
+Before account lookup, call `session.scoped_attribute_violations()` with the SAML names and an issuer policy. Literal scopes are case-sensitive. Discard or reject every [scope violation](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
+
+- For local configuration, pass `AttributeScopePolicy::Explicit` with the issuer and allowed scopes.
+- For federation metadata, pin the authority's certificate independently of the IdP. Import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it to `AttributeScopePolicy::RegistrationAuthority`.
 
 ## Choose the request binding and the response ACS
 
@@ -280,7 +302,9 @@ fn account_keys(
 }
 ```
 
-Store each result under a unique constraint on the exact issuer, identifier kind, and folded value. Include the relying party for `pairwise-id` if several SPs share a database. Keep the original spelling separately. Before import, group existing rows by the new key. For example, `A7@example.org` and `a7@example.org` collide within one kind and issuer at one SP. If a key maps to different accounts, block the import and verify ownership. Enforce the same check in a transaction on each new link. Never fold a persistent `NameID` this way.
+Before import, group rows by exact issuer, identifier kind, and ASCII lowercase value. For `pairwise-id`, include the SP if several SPs share the database. Keep the original spelling separately. Never lowercase a persistent `NameID`.
+
+For example, `A7@example.org` and `a7@example.org` collide for the same issuer, kind, and SP. If a key selects different accounts, stop and verify ownership. Enforce uniqueness in a transaction for every new link.
 
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
@@ -292,7 +316,7 @@ If the path alone selects the correct service and tenant, ask the IdP operator t
 
 ## Map attribute names to your fields
 
-Identity providers name the same attribute differently. One sends the email address as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another sends the claim URI `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`, or the plain name `email`. Store the `Name` and `NameFormat` of each field with the configuration of each identity provider, and read the field by that pair.
+Store each issuer's `Name` and `NameFormat` for each field. For example, one IdP sends email as `urn:oid:0.9.2342.19200300.100.1.3` with the `uri` format. Another uses `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress` or `email`.
 
 ```rust
 # use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
@@ -328,7 +352,7 @@ The example also rejects an empty email address. For groups, `text_values`
 returns `None` for a missing attribute and `Some(vec![])` for an attribute
 without values. It rejects the whole list if any value is not text.
 
-Read only the attributes you configured. Do not copy an attribute with another `Name` into your fields, because the identity provider chooses that name. When a field your application needs is missing, refuse the login. The other attributes stay in `session.attributes()`.
+Reject the login if a required field is missing. Ignore unconfigured attributes even if their names resemble local fields.
 
 ### Translate Shibboleth attribute-map.xml rules
 
@@ -349,7 +373,7 @@ For example, if the map has only a rule for the mail OID with no format, configu
 
 ## Cap the application session
 
-After SSO succeeds, set your local session's expiry to the earlier of your application's deadline and the deadline from `session.session_not_on_or_after()`. The method returns the earliest `SessionNotOnOrAfter` in the consumed assertion as a `SystemTime`, before validation clock skew. If the identity provider sent no deadline, use your application's deadline.
+Use the earlier of your local deadline and the IdP's session deadline. `session.session_not_on_or_after()` returns the earliest `SessionNotOnOrAfter` in the accepted assertion, without clock skew.
 
 ```rust
 # fn expiry(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
@@ -360,7 +384,7 @@ let expires_at = match session.session_not_on_or_after() {
 # }
 ```
 
-`local_deadline` is a `SystemTime`. End the local session at `expires_at`, and require a new login after it. If `expires_at` has already passed, require a new login before you create a local session. Use `session.not_on_or_after()` for the assertion's `Conditions@NotOnOrAfter`.
+Use a `SystemTime` for `local_deadline`. Require a new login at `expires_at`, even if the deadline passed before session creation. `session.not_on_or_after()` reports the separate `Conditions@NotOnOrAfter` deadline.
 
 ## Replay
 
@@ -378,8 +402,6 @@ See [Validation](validation-preset.md).
 
 ## Next
 
-Follow [Run the example](../tutorial/run-the-sso-example.md) to run both sides from a checkout.
-
-The same calls are in the [crate-root SSO example](https://github.com/salasebas/saml-rs/blob/v0.9.0/src/lib.rs). Read the [API reference on docs.rs](https://docs.rs/saml-rs/0.9.0/saml_rs/).
+[Run both sides](../tutorial/run-the-sso-example.md) or read the [crate example](https://github.com/salasebas/saml-rs/blob/v0.9.0/src/lib.rs) and [API reference](https://docs.rs/saml-rs/0.9.0/saml_rs/).
 
 Issue the response with [Identity provider](identity-provider-sso.md). End the session with [Single Logout](single-logout.md).

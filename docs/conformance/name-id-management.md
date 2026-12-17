@@ -1,15 +1,14 @@
 # Name identifier management
 
-`IdentityProvider` and `ServiceProvider` change or end a name identifier they
-share. Over HTTP-Redirect, either role sends a `ManageNameIDRequest` with
-`start_name_id_management_redirect`, reads one with
-`receive_name_id_management_redirect`, answers it with
-`respond_name_id_management_redirect`, and reads the answer with
-`finish_name_id_management_redirect`. Over SOAP, only the identity provider
-takes part: `start_name_id_management` sends a request and
-`StartedNameIdManagement::finish` reads the answer, and
-`receive_name_id_management` reads a service provider's request and
-`respond_name_id_management` answers it.
+`IdentityProvider` and `ServiceProvider` can change or terminate a shared
+name identifier over HTTP-Redirect. Only `IdentityProvider` supports SOAP.
+
+| Operation | HTTP-Redirect | SOAP |
+| --- | --- | --- |
+| Prepare a `ManageNameIDRequest` | `start_name_id_management_redirect` | `start_name_id_management` |
+| Read a request | `receive_name_id_management_redirect` | `receive_name_id_management` |
+| Answer a request | `respond_name_id_management_redirect` | `respond_name_id_management` |
+| Read the response | `finish_name_id_management_redirect` | `StartedNameIdManagement::finish` |
 
 Normative text is Core §3.2 and §3.6, Profiles §4.5, Bindings §3.2 and §3.4,
 and Metadata §2.4.2, as corrected by Approved Errata 05 (E8, E11, E12, E14,
@@ -28,17 +27,17 @@ the application. The [SOAP envelope rules](artifact-resolution.md#soap-envelope-
 cover the SOAP envelope and its body, the HTTP headers of a SOAP request and
 response, and the transport.
 
-The statuses hold on builds with a crypto provider. On a build without one,
-`start_name_id_management_redirect` and `respond_name_id_management_redirect`
-return `SamlError::Unsupported`, and the HTTP-Redirect receive operations
-refuse every message, because the build neither signs nor verifies. Over
-SOAP, its identity provider still exchanges unsigned messages on a
-`SoapChannel` that attests mutual authentication and integrity, and returns an
-error for an identifier it would encrypt. It returns an error on any other
-channel, because there each message must be signed. With a decryption
-credential, it refuses a received encrypted identifier with `Responder`. On a
-mutually authenticated channel, it refuses a signed request with `Responder`,
-or with an error when the request declares a later major version.
+The support tables assume a crypto provider. Without one, the crate cannot
+sign or verify HTTP-Redirect messages. `start_name_id_management_redirect`
+and `respond_name_id_management_redirect` return `SamlError::Unsupported`.
+The receive operations reject every HTTP-Redirect message.
+
+Without a crypto provider, the IdP can exchange unsigned SOAP messages only
+when `SoapChannel` attests mutual authentication and integrity. Other channels
+require signatures. Attempts to encrypt identifiers return an error. With a
+decryption credential, the IdP answers encrypted identifiers with `Responder`.
+On a mutually authenticated channel, a signed request gets `Responder` unless
+it declares a later major version, in which case the IdP returns an error.
 
 ## Support
 
@@ -356,7 +355,7 @@ Code: `src/name_id_management.rs`, `src/name_id_management/redirect.rs`, `src/mo
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | In an authenticated request, require at most one `ds:Signature` and `Extensions` after the `Issuer`, in that order, then one `NameID` or `EncryptedID`, then one `NewID`, `NewEncryptedID`, or `Terminate`, with text-only `NameID` and `NewID` and an empty `Terminate` | A request in this shape names one principal and one change, so the provider never chooses between two readings of it. | `RequestAbstractType`, `ManageNameIDRequestType`, `TerminateType`, Core §3.2.1 | Always |
-| Return an error, with no response, for a request that is not authenticated as the peer's, by the `SoapChannel` or its signature over SOAP and by its signature over HTTP-Redirect, that is not from the peer, or that is misaddressed, and for a stored request `ID` | Only a request authenticated as the peer's identifies the requesting provider that Profiles §4.5.3.2 has the responder answer, Core §3.2.1 discards a misaddressed request, [read as not acting on it](artifact-resolution.md#discarding-a-request), and the first copy of a repeated request was already answered. | Profiles §4.5.3.2, Core §3.2.1 | Always |
+| Return an error without a response if the request fails authentication, comes from another peer, names the wrong destination, or repeats a stored `ID` | SOAP authenticates the requester by channel or signature. HTTP-Redirect requires a signature. Only authenticated peers qualify for an answer. Core §3.2.1 requires [discarding misaddressed requests](artifact-resolution.md#discarding-a-request). The first copy already received an answer. | Profiles §4.5.3.2, Core §3.2.1 | Always |
 | By default, do not compare the `ManageNameIDRequest` `IssueInstant` with the clock | SAML sets no maximum age. A fixed window could reject a conformant request if the clocks differ. Without a window, the cache detects a replay only while it holds the request `ID`. | Core §1.3.3, §3.2.1, E92 | `RequestAgePolicy::Disabled` |
 | Refuse an authenticated 2.0 request outside the configured age window, before replay storage and decryption, so its `ID` stays out of the replay cache | The age window limits acceptance after replay storage expires. | Core §1.3.3, E92 | `SamlValidationContext::with_manage_name_id_request_age`, `RequestAgePolicy::Bounded` |
 | Reject a repeated request `ID`. Store it as the [protocol message ID rule](metadata-and-replay.md#protocol-message-ids) states | Name identifier management requires no identifier cache, so the cache is the caller's choice. | — | `ReplayPolicy::RequireCache`, `SamlValidationContext::with_replay_retention` |
@@ -381,7 +380,7 @@ Code: `src/name_id_management.rs`, `src/soap.rs`, `src/soap/authentication.rs`, 
 | Require the verified signature to reference the request's `ID`. See [SOAP body signatures](xml-security-algorithms.md#soap-body-signatures) | Core §5.4.2 binds the signer, and the receiver accepts only a signature over the request it reads. | Core §5.4.2 | Always |
 | Require one `Issuer`, equal to the service provider | The responder ties the change to the service provider by that `Issuer` and by the `SoapChannel` or the signature, and a second one could name another entity. | `RequestAbstractType`, Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The authenticated `SoapChannel`, or the signature verified with the service provider's keys, attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
-| Return the signature error, and no refusal, for a request of a later major version whose present signature does not verify or cannot be verified | A `Requester` or `Responder` answer would break Core §4.1.3.2 if that version is genuine, and a `VersionMismatch` answer would rely on the `Version` of a request whose signature failed, which Core §3.2.1 forbids. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
+| For a later major version, if verification of a present signature fails or is unavailable, return the error without a refusal | Core §4.1.3.2 rules out `Requester` and `Responder` if the version is genuine. Core §3.2.1 forbids relying on the unverified `Version` to send `VersionMismatch`. | Core §3.2.1, §4.1.3.2, Profiles §4.5.3.2 | Always |
 | Answer an authenticated request whose `ID` is not an `xs:NCName` as a malformed request, with `Requester` and without `InResponseTo`, before replay storage | A response that names the request must carry its `ID` as `InResponseTo`, which `StatusResponseType` types as `xs:NCName`, so the requester learns of the failure before any identifier changes. | Core §3.2.1, §3.2.2 | `NameIdManagementRefusal::MalformedRequest` |
 
 [PySAML2 v7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/request.py#L60-L71)
@@ -401,7 +400,7 @@ Code: `src/name_id_management/redirect.rs`, `src/api/name_id_management/redirect
 | Require one `Issuer`, equal to the peer descriptor's entity ID | Profiles §4.5.4.1 requires an `Issuer` and does not name the descriptor, and the signature is verified with that descriptor's keys, so the change is attributed to it, and a second one could name another entity. | `RequestAbstractType`, Profiles §4.5.4.1 | Always |
 | Compare only the `Issuer` value, and accept any `Format` | The signature verified with the peer descriptor's keys attributes the request, so a peer that writes another `Format` still completes the exchange. | Profiles §4.5.4.1 | Always |
 | Return an error, with no response, whatever its signature, for a request as received with a direct `Issuer`, `Signature`, `NameID`, `EncryptedID`, `NewID`, `NewEncryptedID`, or `Terminate` outside its namespace, or with a prefixed `ID`, `Version`, `IssueInstant`, or `Destination`, or a prefixed `Format`, `NameQualifier`, `SPNameQualifier`, or `SPProvidedID` on that `NameID` | A child or attribute in another namespace is not the one of that name. OpenSAML C++ 3.3.2 fails to unmarshal such a request before it checks the signature, and Shibboleth SP 3.6.1 sends no `ManageNameIDResponse`. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, Profiles §4.5.3.2 | Always |
-| Return an error, with no response and before replay storage, for an authenticated request without an `ID` or whose `ID` is not an `xs:NCName`, also where the receiver would answer a refusal | The response reaches the requester through the user agent, and without the `InResponseTo` that Core §3.2.2 omits for such a request nothing ties it to the pending request. Returning the error before the caller applies the change keeps a request from being applied without an answer. Core §3.2.1 allows a responder not to answer an invalid request. | Core §3.2.1, §3.2.2 | Always |
+| If an authenticated request lacks a valid `xs:NCName` `ID`, return an error before replay storage. Send no response, even for a refusal | Without `InResponseTo`, the requester cannot match a browser response to a pending request. Core §3.2.1 permits the responder to omit a reply. The error prevents the caller from applying a change it cannot acknowledge. | Core §3.2.1, §3.2.2 | Always |
 
 ### Identity provider and service provider: `respond_name_id_management`, `respond_name_id_management_redirect`
 
@@ -489,22 +488,24 @@ that sent or received the request.
 | Requester: reveal as little as possible in `StartNameIdManagement::relay_state`, unless the deployment needs no privacy | Recommended | Profiles §4.5.3.1 |
 | Make the HTTP exchanges that carry an HTTP-Redirect request or response over TLS: publish `https` `ManageNameIDService` locations, and serve the redirect over `https` | Recommended | Profiles §4.5.3.1, §4.5.3.2 |
 
-Core §3.6.3 does not say how a responder recognizes an identifier. For a
-persistent one, compare the requesting provider, the `NameID` value, and both
-qualifiers, reading an absent `NameQualifier` as the identity provider's
-entity ID and an absent `SPNameQualifier` as the service provider's, because
-the [requester](#turning-the-protocol-on) writes qualifiers that Core §8.3.7
-lets the assertion omit. Leave `SPProvidedID` out of the comparison.
+Core §3.6.3 leaves identifier matching to the responder. For persistent
+identifiers, compare the requesting provider, the `NameID` value, and both
+qualifiers. Ignore `SPProvidedID`. The [requester](#turning-the-protocol-on)
+writes qualifiers that Core §8.3.7 lets assertions omit. For a missing
+`NameQualifier`, use the IdP's entity ID. For a missing `SPNameQualifier`,
+use the SP's entity ID.
 
-Core §3.6.1 and §3.6.3, as E12 and E55 change them, state without an RFC 2119
-keyword that an identity provider's `NewID` becomes the `NameID` content of its
-later assertions, and that a requester that sends `Terminate` no longer
-issues, as the identity provider, or accepts, as the service provider,
-assertions with that identifier. Core §3.6.3 also suggests, without a keyword,
-that each provider accept the old or the new identifier while a change
-propagates. The [browser binding duties](browser-bindings.md#application-duties)
-cover a received `RelayState` that the provider uses in a redirect or in
-response content.
+Core §3.6.1 and §3.6.3, as amended by E12 and E55, describe the following
+behaviour without RFC 2119 keywords.
+
+- The IdP uses its `NewID` as the `NameID` value in later assertions.
+- After sending `Terminate`, an IdP stops issuing assertions with that
+  identifier. An SP that sends `Terminate` stops accepting them.
+- Core §3.6.3 suggests that both providers accept either identifier while
+  the change propagates.
+
+The [browser binding duties](browser-bindings.md#application-duties) cover
+use of a received `RelayState` in redirects and response content.
 
 <a id="outside-this-flow"></a>
 

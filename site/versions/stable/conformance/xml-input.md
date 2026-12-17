@@ -1,24 +1,19 @@
 # XML input limits and encoding
 
-Every typed receive operation, at the identity provider and the service
-provider and on every binding, parses received XML under the `XmlLimits` in
-its provider's `XmlPolicy::limits`. `MetadataAggregate::from_xml` takes its
-`XmlLimits` as an argument.
+On every binding, both providers apply `XmlPolicy::limits` to received XML.
+`MetadataAggregate::from_xml` takes `XmlLimits` directly. XML 1.0 sets no
+resource limits, so each limit is library policy.
 
-Normative text is XML 1.0 (Fifth Edition) §2.6, §2.8, and §5.1, which make
-a malformed processing instruction or XML declaration a fatal error, and
-§4.3.3, which defines the character encodings an XML processor reads. Its
-§2.11 turns each line break into a line feed before parsing. Its §3.3.3
-turns a tab, line feed, or carriage return in an attribute value into a
-space, and keeps the character that a character reference names.
-Canonical XML 1.0 §2.1 asks the processor that reads a signed document for
-UTF-8 and UTF-16.
-Namespaces in XML 1.0 (Third Edition) §7 and §8 make a processor report an
-element or attribute name that is not a `QName`, and a processing
-instruction target with a colon. Its §2.3 compares namespace names after
-normalizing the declaration value, its §3 makes `xmlns` and `xmlns:` names
-namespace declarations, and its §6.2 puts an unprefixed attribute in no
-namespace. XML 1.0 sets no resource limits, so each limit is library policy.
+XML 1.0 (Fifth Edition) §2.6, §2.8, and §5.1 treat malformed processing
+instructions and XML declarations as fatal errors. Sections 2.11 and 3.3.3
+define line breaks and attribute value normalization. Section 4.3.3 defines
+encoding support. Canonical XML 1.0 §2.1 requires UTF-8 and UTF-16 support
+for signed documents.
+
+Namespaces in XML 1.0 (Third Edition) §7 and §8 require processors to report
+invalid element and attribute `QName`s and processing instruction targets
+that contain a colon. Sections 2.3, 3, and 6.2 govern namespace comparison,
+namespace declarations, and unprefixed attributes.
 
 ## Support
 
@@ -93,7 +88,7 @@ Code: `src/xml/dom.rs`, `src/crypto/enc/decrypt.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Refuse a received browser binding message, a metadata document, or the plaintext of a decrypted element that has a document type declaration, with or without an internal subset, before reading its elements | A DTD can declare entities that expand the input or that load external resources, so refusing it keeps entity expansion and external entity attacks out of the parser. | XML 1.0 §2.8, §5.1 | Always |
+| Reject any document type declaration before reading browser messages, metadata, or decrypted elements, even without an internal subset | A DTD can declare entities that expand the input or load external resources. | XML 1.0 §2.8, §5.1 | Always |
 
 [Artifact resolution](artifact-resolution.md#soap-receiver-policies) keeps
 the same refusal for a received SOAP envelope, because SOAP 1.1 §3 forbids a
@@ -111,20 +106,20 @@ Code: `src/xml/dom.rs`
 
 Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/crypto/document.rs`
 
-The values are the defaults of `XmlLimits::default()`. Byte counts are UTF-8
-bytes, and a browser binding payload in UTF-16 or ISO-8859-1 is also counted
-in its received bytes before it is decoded. Attribute values and text are counted after entity
-and character references are decoded.
+The table lists `XmlLimits::default()`. The parser counts UTF-8 bytes after
+it decodes entity and character references in attribute values and text.
+For UTF-16 and ISO-8859-1 browser payloads, it also checks the original
+byte count before decoding.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Refuse input over 1 MiB (1,048,576 bytes) before parsing | It bounds the memory and time an unauthenticated message can use, and SAML messages are a few kilobytes. | — | `XmlLimits::max_bytes` |
 | Limit normalized namespace names to 1 MiB in total. Count names written with a reference, literal tab, line feed, or carriage return, or containing a quotation mark. Count each use in an element or attribute name and each element that declares a namespace while such a default namespace is in scope | The signature parser can copy a normalized name on each use. Canonical XML writes a quotation mark as `&quot;`. | XML 1.0 §3.3.3 | `XmlLimits::max_bytes` |
 | Limit repeated namespace declarations to 1 MiB in total. Count each inherited prefix and namespace name once per element that uses the binding in its name or an attribute name when its parent does not use it | Exclusive canonicalization can repeat a long declaration on many siblings, so a small input can produce a large canonical form. | [Exclusive XML Canonicalization 1.0 §3](https://www.w3.org/TR/xml-exc-c14n/#sec-Specification) | `XmlLimits::max_bytes` |
-| Refuse elements nested deeper than 1,024 levels | It bounds the work of walking the tree, and SAML messages and metadata nest about a dozen levels. | — | `XmlLimits::max_depth` |
-| Refuse elements nested deeper than 65,535 levels, even when `XmlLimits::max_depth` is higher | The streaming readers resolve names with the quick-xml namespace resolver, which counts nesting depth in a 16-bit integer, and the tree reader keeps the same ceiling, so every reader refuses such a document with the same error. | — | Always |
-| Refuse elements nested deeper than 128 levels in XML that signing, signature verification, decryption, or the encryption of identifiers and attributes reads, even when `XmlLimits::max_depth` is higher | The uppsala parser that bergshamra uses reads that XML with a 128-level cap, and bergshamra's canonicalization recurses once per level, so a deeper cap could exhaust the thread stack. | — | Always |
-| Refuse a document with more than 50,000 elements | It bounds the memory of the parsed tree, and a SAML message has a few hundred elements, though a federation aggregate can have more. | — | `XmlLimits::max_elements` |
+| Limit nesting to 1,024 levels | The limit bounds tree traversal even for messages much deeper than the usual dozen levels. | — | `XmlLimits::max_depth` |
+| Reject nesting beyond 65,535 levels even if `max_depth` is higher | All readers enforce the same ceiling because quick-xml's namespace resolver stores depth in a 16-bit integer. | — | Always |
+| Limit nesting to 128 levels for signing, signature verification, decryption, and encryption of identifiers and attributes, even if `max_depth` is higher | Uppsala enforces this limit, and deeper recursion during Bergshamra canonicalization risks stack exhaustion. | — | Always |
+| Limit each document to 50,000 elements | The limit bounds tree memory while allowing federation aggregates larger than typical SAML messages. | — | `XmlLimits::max_elements` |
 | Refuse an element with more than 64 attributes, namespace declarations included | SAML elements carry about a dozen attributes, and the limit bounds the work for one element. | — | `XmlLimits::max_attributes_per_element` |
 | Refuse more than 64 namespace declarations other than `xmlns:xml` on an element and its ancestors | The cost of resolving and canonicalizing each element grows with the declarations in scope, and SAML messages declare about ten. | — | `XmlLimits::max_attributes_per_element` |
 | Refuse prefixes and namespace names declared on an element and its ancestors that total more than 16 KiB (16,384 bytes) | Canonicalization copies the namespaces in scope for each element, and the namespace declarations of a SAML message total a few hundred bytes. | — | `XmlLimits::max_attribute_value_bytes` |
@@ -137,19 +132,14 @@ Code: `src/xml/encoding.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Read a received browser binding payload without a byte order mark in ISO-8859-1 or US-ASCII when its XML declaration names that encoding, and in no other encoding that XML 1.0 lets a processor add | Xerces, expat, and libxml2, which the SAML libraries in [the encoding rules](#xml-processor-browser-binding-receive-operations) use, all read these two encodings, and the other encodings that each parser reads differ. | XML 1.0 §4.3.3 | Always |
-| Read a SOAP envelope or metadata document that the caller passes as a Rust string as the characters of that string, whatever its `encoding` declaration names | The caller has already decoded the bytes, so a document it decoded from UTF-16 or from an encoding saml-rs does not read stays readable. | XML 1.0 §4.3.3, Appendix F.2 | Always |
+| Without a byte order mark, accept only two declared encodings beyond UTF-8 for browser messages, ISO-8859-1 and US-ASCII | [Xerces, expat, and libxml2](#xml-processor-browser-binding-receive-operations) all support these encodings but differ on others. | XML 1.0 §4.3.3 | Always |
+| Read SOAP envelopes and metadata as Rust strings regardless of the `encoding` declaration | The caller has already decoded the bytes, even for encodings the crate cannot decode. | XML 1.0 §4.3.3, Appendix F.2 | Always |
 
-XML 1.0 Appendix F.2, which is not normative, leaves the priority between a
-declaration and external encoding information to the protocol that delivers
-the document. A Rust string carries characters, not bytes that a declaration
-could describe.
+XML 1.0 Appendix F.2 is informative. It leaves the choice between the XML
+declaration and external encoding information to the transport protocol.
 
 ## Not supported
 
-- Reading an encoding other than UTF-8, UTF-16, ISO-8859-1, and US-ASCII
-  that an `encoding` declaration names. XML 1.0 §4.3.3 does not require a
-  processor to support it. A browser binding payload that names one is
-  refused, and a caller that receives such a SOAP
-  envelope or metadata document decodes it into a Rust string, as the
-  [character encoding policy](#character-encoding) says.
+- Other encodings. XML 1.0 §4.3.3 requires no additional encodings.
+  Browser bindings reject messages that declare one. For SOAP and
+  metadata, the caller [decodes the document](#character-encoding) first.

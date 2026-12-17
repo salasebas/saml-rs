@@ -1,12 +1,11 @@
 # SAML-defined identifiers
 
-The identity provider and the service provider write their own entity
-identifiers and generated `ID` values in every typed flow, and read a peer's
-entity identifiers. The identity provider writes a `NameId` and the
-attributes of `SsoAssertion::attributes`, and the service provider reads them
-from `SsoSession`. [Name identifier management](name-id-management.md) and
-[Single Logout](single-logout.md) use the name identifier rules here, and the
-record claims neither operational mode.
+Both roles write their own entity identifiers, generate `ID` values, and
+read peer identifiers in typed flows. The IdP issues a `NameId` and the
+attributes in `SsoAssertion::attributes`. The SP reads them from `SsoSession`.
+The same name identifier rules apply to
+[name identifier management](name-id-management.md) and
+[Single Logout](single-logout.md). The crate claims neither operational mode.
 
 Normative text is Conformance Requirements §3.3, Core §1.3, §2.2, §2.7.2,
 §2.7.3, §8.2, and §8.3, Profiles §8.1, and Metadata §2.2.1, as corrected by
@@ -54,12 +53,10 @@ of Subject Identifier §3.5, as the
 
 ### Attribute values
 
-The identity provider writes an `AttributeValue::Text` value as escaped text
-with the `xs:string` type, and an `AttributeValue::NameId` value, which
-`AttributeValue::from` makes from a `NameId`, as a `NameID` element. The
-service provider reads each received `AttributeValue` as one
-`AttributeValue` variant: text, a null value, a `NameID`, or other structured
-content with its XML.
+The IdP writes `AttributeValue::Text` as escaped `xs:string` text and
+`AttributeValue::NameId` as a `NameID` element. Use `AttributeValue::from`
+to convert a `NameId`. The SP distinguishes text, null, a `NameID`, and
+other structured content. It preserves the XML of structured values.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
@@ -69,16 +66,11 @@ content with its XML.
 
 ### Name identifiers
 
-The identity provider writes name identifiers in a `Response`, a
-`LogoutRequest`, and a `ManageNameIDRequest`, and reads them in the requested
-`Subject` of an `AuthnRequest`, a `LogoutRequest`, and a `ManageNameIDRequest`.
-The service provider writes them in the requested `Subject` of an
-`AuthnRequest`, a `LogoutRequest`, and a `ManageNameIDRequest`. It reads them
-in an assertion `Subject`, a `LogoutRequest`, and a `ManageNameIDRequest`.
-Neither role writes a transient identifier in a
-`ManageNameIDRequest`, as
-[name identifier management](name-id-management.md#turning-the-protocol-on)
-states.
+The SP can request a subject in an `AuthnRequest`. The IdP reads that
+identifier and issues the assertion subject in a `Response` for the SP.
+Both roles read and write name identifiers in `LogoutRequest` and
+`ManageNameIDRequest`. Neither writes a transient identifier in a
+[`ManageNameIDRequest`](name-id-management.md#turning-the-protocol-on).
 
 | Feature | Section | Identity provider writes | Identity provider reads | Service provider writes | Service provider reads |
 | --- | --- | --- | --- | --- | --- |
@@ -109,10 +101,10 @@ states.
 
 - **Supported:** the service provider reads a value of any declared simple
   type as `AttributeValue::Text`, with its text as received.
-- **Not supported:** it reports no declared `xsi:type` and reads no value by
-  its type. A type whose values depend on namespace bindings, such as
-  `xs:QName`, reads without them, so `p:member` reads alike whatever `p` is
-  bound to.
+- **Not supported:** the SP neither reports `xsi:type` nor interprets the
+  value by type. For example, it discards namespace bindings for an
+  `xs:QName`. Two values of `p:member` read alike even if `p` refers to
+  different namespaces.
 
 ### Service provider requests
 
@@ -229,13 +221,12 @@ Code: `src/model/subject.rs`, `src/xml/any_uri.rs`, `src/idp.rs`, `src/sp.rs`, `
 
 Code: `src/model/subject.rs`, `src/model/attributes.rs`, `src/config/descriptors.rs`, `src/entity.rs`, `src/idp.rs`, `src/logout/creation.rs`, `src/name_id_management/xml.rs`
 
-The rows cover the `NameID` of each of these messages, the `NewID` of a
-`ManageNameIDRequest`, and a `NameID` attribute value in a `Response`. The
-256-character and 1024-character limits count Unicode scalar values and apply
-to the effective format after XML whitespace collapse, including the identity
-provider's first configured format when the issued `NameId` omits one. That
-configured format does not apply to an attribute value, which is written with
-its own `Format` or none.
+These rules cover each message's `NameID`, the `NewID` in a
+`ManageNameIDRequest`, and `NameID` attribute values in a `Response`.
+The 256-character and 1024-character limits count Unicode scalar values.
+The IdP selects the limit after collapsing XML whitespace in the format.
+If the issued `NameId` omits its format, the IdP uses its first configured
+format. An attribute value keeps its own `Format` or omits it.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -269,9 +260,10 @@ Code: `src/model/subject.rs`, `src/logout/creation.rs`, `src/name_id_management/
 | --- | --- | --- | --- |
 | Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace, also in a `NameId` taken from an accepted assertion | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
 
-[`SsoSession::logout_subject`](single-logout.md#logout-subject) gives no
-subject for an accepted `NameID` with such a value. It keeps such a qualifier,
-so that the identity provider's `LogoutRequest` still matches the session.
+[`SsoSession::logout_subject`](single-logout.md#logout-subject) returns
+`None` for an empty `NameID` or one containing only XML whitespace.
+It preserves empty and whitespace-only qualifiers so an IdP
+`LogoutRequest` can still match the session.
 
 <a id="entity-identifiers"></a>
 
@@ -297,9 +289,8 @@ Code: `src/xml/protocol_element.rs`, `src/flow/response_issuer.rs`
 
 Code: `src/entity.rs`
 
-Every request, response, and assertion the crate writes, in every flow, takes
-an `ID` of `_` and 160 random bits in hexadecimal, an `xs:ID` of 41
-characters.
+Each request, response, and assertion gets a 41-character `xs:ID`.
+The crate prefixes 160 random bits in hexadecimal with `_`.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -478,16 +469,18 @@ cover the `SPProvidedID` after a `NewID`.
 
 ## Not supported
 
-- The identifier in an `EncryptedID` that carries an `Assertion`, for both
-  roles. Optional, Core §2.2.4. The identifier is the `Subject` of that
-  assertion, and Core §2.2.4 makes the enclosing assertion invalid when the
-  identifying one is. Returning the identifier would trust an assertion,
-  possibly from another issuer, whose signature, `Issuer`, and conditions no
-  check of the crate covers. The service provider rejects a response whose
-  assertion `Subject` carries one. Both roles return a `LogoutRequest` whose
-  `EncryptedID` decrypts to one without a `NameID`, and answer a
-  `ManageNameIDRequest` that carries one with `Requester`. The identity provider keeps a requested one
-  unread.
+- An `EncryptedID` containing an `Assertion` (optional, Core §2.2.4).
+  The nested assertion's `Subject` identifies the principal. An invalid
+  nested assertion invalidates the enclosing assertion. The crate cannot
+  trust the nested assertion because it checks neither its signature,
+  its `Issuer`, nor its conditions. The issuer could differ from the
+  enclosing assertion's issuer.
+
+  The SP rejects a response with this identifier in the assertion
+  `Subject`. The IdP leaves it unread in a requested subject. Both roles
+  return a `LogoutRequest` without a `NameID` if decryption yields an
+  assertion. They answer a `ManageNameIDRequest` of this form with
+  `Requester`.
 - The identifier in a `BaseID`, and in an `EncryptedID` that carries a
   `BaseID`, for both roles. Core §2.2.1 defines `BaseID` as an extension
   point with no SAML-defined type. Neither role writes one, and

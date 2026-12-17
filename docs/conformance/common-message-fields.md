@@ -1,14 +1,12 @@
 # Common message fields
 
-Core §3.2.1 and §3.2.2 define the fields that every SAML request and response
-shares. The typed messages of every flow, at the identity provider and the
-service provider, write and read the required fields and a subset of the
-optional ones. Each flow record holds its own rules for `ID`, `Version`,
+Both providers read and write the required request and response fields
+and some optional fields. Each flow record covers `ID`, `Version`,
 `IssueInstant`, `Destination`, `Issuer`, and `Status`.
 
-Normative text is Core §3.2.1 (`RequestAbstractType`), §3.2.2
-(`StatusResponseType`) with its `Status` elements, and §8.4, which defines the
-consent identifiers.
+Core §3.2.1 defines `RequestAbstractType`. Core §3.2.2 defines
+`StatusResponseType` and its `Status` elements. Core §8.4 defines consent
+identifiers.
 
 ## Support
 
@@ -40,28 +38,29 @@ Code: `src/model/status.rs`, `src/xml/status.rs`, `src/xml/write.rs`, `src/logou
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Write no `Consent` attribute, so `unspecified` applies, and do not report a received one | No profile of the flows saml-rs implements gives `Consent` a processing rule, and an application keeps its consent records outside the message. | Core §3.2.1, §3.2.2, §8.4.1 | Always |
-| Write no `StatusDetail`, and do not report a received one | No profile of the flows saml-rs implements defines its content, and in an unsigned error `Response` it is arbitrary XML that any sender chose. | Core §3.2.2.1, §3.2.2.4 | Always |
+| Omit `Consent` so `unspecified` applies. Ignore it on receipt | No supported profile specifies how to process `Consent`, and applications keep separate consent records. | Core §3.2.1, §3.2.2, §8.4.1 | Always |
+| Omit `StatusDetail` and ignore it on receipt | No supported profile defines its content, and any sender can supply arbitrary XML in an unsigned error `Response`. | Core §3.2.2.1, §3.2.2.4 | Always |
 | Write and read a top-level `StatusCode` and at most one subordinate code. Ignore deeper codes in a received response | Every OASIS-defined status code is a top-level or second-level code. | Core §3.2.2.2 | Always |
 
-On `Success`, `finish_slo` returns the status through `LogoutResponse::status`,
-so the caller can see `PartialLogout`. `StartedNameIdManagement::finish`
-returns `()` and `finish_name_id_management_redirect` returns the optional
-`RelayState`. `finish_sso` returns a session and `ArtifactResolution::finish`
-returns the enclosed protocol message. None of these last four results
-exposes the successful response's subordinate code.
+On `Success`, only `finish_slo` exposes the subordinate code. For example,
+`LogoutResponse::status` can report `PartialLogout`. The other operations
+return these values on success.
 
-When these operations report a non-success status, the error carries the
-`Status`, including the subordinate code if present.
+- `StartedNameIdManagement::finish` returns `()`.
+- `finish_name_id_management_redirect` returns the optional `RelayState`.
+- `finish_sso` returns a session.
+- `ArtifactResolution::finish` returns the enclosed protocol message.
+
+For a non-success status, the error carries the `Status` and any subordinate
+code.
 
 ## Not supported
 
-- Caller extensions in `Extensions` of a received response, at the
-  recipient. Optional, Core §3.2.2. A `Response` whose signature covers only
-  its assertions, as Profiles §4.1.4.5 and E26 allow, and an unsigned error
-  `Response` leave `Extensions` outside every signature, so the user agent
-  or a cross-site form can choose its content. An API for them would have to
-  return only the extensions of a message that was itself authenticated.
-  The crate reports no extension of a received message, apart from the
+- Caller extensions in a received response. Optional, Core §3.2.2.
+  Profiles §4.1.4.5 and E26 allow signatures on the assertions alone.
+  In that case and in unsigned error responses, a user agent or cross-site
+  form can change `Extensions` without invalidating a signature. Exposing
+  those extensions would require authentication of the response itself.
+  The only extension the crate reports on receipt is the
   [asynchronous logout marker](single-logout.md#asynchronous-single-logout-at-the-session-authority),
   which the identity provider reads from an authenticated `LogoutRequest`.

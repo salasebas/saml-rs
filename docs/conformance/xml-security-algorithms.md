@@ -1,12 +1,12 @@
 # XML Signature and XML Encryption algorithms
 
-`AlgorithmPolicy` selects the algorithms that a typed `IdentityProvider` and
-`ServiceProvider` sign and encrypt with, `XmlSignatureProfile` selects the
-signature algorithms they verify, and `XmlEncryptionPolicy` bounds
-decryption. The signature algorithm is the XML-DSig `SignatureMethod` on
-HTTP-POST and SOAP, and the `SigAlg` on HTTP-Redirect and
-HTTP-POST-SimpleSign. Encryption covers `EncryptedAssertion`, `EncryptedID`,
-`EncryptedAttribute`, and `NewEncryptedID`.
+For both `IdentityProvider` and `ServiceProvider`, `AlgorithmPolicy` selects
+signing and encryption algorithms. `XmlSignatureProfile` controls signature
+verification. `XmlEncryptionPolicy` limits decryption.
+
+HTTP-POST and SOAP use the XML-DSig `SignatureMethod`. HTTP-Redirect and
+HTTP-POST-SimpleSign use `SigAlg`. Encryption covers `EncryptedAssertion`,
+`EncryptedID`, `EncryptedAttribute`, and `NewEncryptedID`.
 
 Normative text is [Conformance](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf)
 §4.1 and §4.2, which list the algorithms that a compliant implementation
@@ -32,10 +32,10 @@ builders refuse a policy that needs a crypto provider.
 
 ## Support
 
-The identity provider and the service provider each sign, verify, encrypt,
-and decrypt. For assertion delivery the identity provider encrypts and the
-service provider decrypts, and in single logout and name identifier
-management either role encrypts identifiers for its peer.
+Both roles sign, verify, encrypt, and decrypt. The identity provider
+encrypts assertions for the service provider to decrypt. In single logout
+and name identifier management, either role can encrypt identifiers for
+its peer.
 
 ### XML Signature
 
@@ -130,13 +130,14 @@ without `crypto-legacy-algorithms` is not in that job.
 
 ### Generation by provider
 
-These methods apply to the embedded signatures and detached `SigAlg` values
-that each flow already generates: AuthnRequests on HTTP-POST, HTTP-Redirect,
-and HTTP-POST-SimpleSign, responses and assertions on HTTP-POST,
-HTTP-POST-SimpleSign, and artifact delivery, and logout messages on
-HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, and SOAP. A SimpleSign
+The signature method applies to embedded signatures and detached `SigAlg`
+values on the bindings each flow supports. For example, a SimpleSign
 response carries a detached signature and an embedded assertion signature.
-The method does not change which bindings a flow supports.
+
+- `AuthnRequest` uses HTTP-POST, HTTP-Redirect, or HTTP-POST-SimpleSign.
+- Responses and assertions use HTTP-POST, HTTP-POST-SimpleSign, or artifact
+  delivery.
+- Logout messages use HTTP-POST, HTTP-Redirect, HTTP-POST-SimpleSign, or SOAP.
 
 - **Supported:** every crypto provider signs ECDSA-SHA256 with a P-256 key,
   ECDSA-SHA384 with a P-384 key, and ECDSA-SHA512 with a P-521 key.
@@ -163,10 +164,10 @@ their URIs.
 
 ### Provider-supported set
 
-The default build is `crypto-bergshamra`: RustCrypto with
-`crypto-legacy-algorithms` and `crypto-post-quantum`. A row marked Legacy
-needs `crypto-legacy-algorithms`, and a row marked Post-quantum needs
-`crypto-post-quantum`.
+The default `crypto-bergshamra` build enables RustCrypto,
+`crypto-legacy-algorithms`, `crypto-post-quantum`, and `crypto-pkcs11`.
+Rows marked Legacy require `crypto-legacy-algorithms`. Rows marked
+Post-quantum require `crypto-post-quantum`.
 
 - **Supported:** each build verifies the algorithms that the tables mark for
   it.
@@ -225,10 +226,9 @@ the same names in the xmlsec namespace
 
 ### Encryption algorithms by provider
 
-The default build is `crypto-bergshamra`: RustCrypto with
-`crypto-legacy-algorithms`. A cell marked Legacy needs
-`crypto-legacy-algorithms`. Each listed algorithm encrypts and decrypts
-unless its row or cell says otherwise.
+The [default build](#provider-supported-set) includes
+`crypto-legacy-algorithms`, which cells marked Legacy require.
+Unless a row or cell says otherwise, support covers encryption and decryption.
 
 - **Supported:** RustCrypto with `crypto-legacy-algorithms` encrypts and
   decrypts all five Conformance §4.2 algorithms: Triple DES, AES-128,
@@ -304,16 +304,16 @@ the service provider generate.
 
 Code: `src/crypto/verify.rs`, `src/crypto/verify/processing.rs`, `src/crypto/signature_profile.rs`, `src/flow/embedded.rs`, `src/flow/detached.rs`, `src/crypto/sign.rs`, `src/config/metadata_trust.rs`
 
-A verifier accepts the `SignatureMethod` and `DigestMethod` values that the
-selected provider implements, that the peer's key can verify, and that
-`XmlSignatureProfile` allows. `XmlSignatureProfile` is the `xml_signatures`
-field of `SpValidationPolicy` and `IdpValidationPolicy`, whose `default()`
-selects `ExcludeWeakAlgorithms`, and `ExcludeWeakAlgorithms` permits the
-SHA-1 digest and RSAwithSHA1 when the provider implements them. An embedded
-signature here is one on a received message: the service provider's
-`Response`, `Assertion`, and logout messages, the identity provider's
-`AuthnRequest` and logout messages, SOAP artifact resolution messages for both
-roles, and SOAP name identifier management messages at the identity provider.
+The provider must support `SignatureMethod` and `DigestMethod`, the peer's
+key must verify the signature, and `XmlSignatureProfile` must allow both
+methods. The `xml_signatures` field of `SpValidationPolicy` and
+`IdpValidationPolicy` defaults to `ExcludeWeakAlgorithms`. That profile
+permits SHA-1 digests and RSAwithSHA1 when the provider supports them.
+
+Both roles verify embedded signatures on logout and SOAP artifact resolution
+messages. The service provider also verifies them on `Response` and
+`Assertion`. The identity provider verifies them on `AuthnRequest` and
+SOAP name identifier management messages.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
@@ -426,11 +426,12 @@ Code: `src/config/algorithms.rs`, `src/crypto/sign.rs`, `src/binding/signed_mess
 | Reject `SignatureAlgorithm::Ed25519` on `crypto-fips` in the SP and IdP config builders | No released version has this variant, so the refusal breaks no existing configuration and reports the mistake when the config is built instead of at the first signed message. | — | Always |
 | Accept a method that the crypto provider does not recognize or does not sign with, such as a mistyped `Custom` URI or RSA-SHA1 on `crypto-aws-lc`. The first signed message fails when it is created | Released versions build these configurations. | — | Always |
 
-The signer finds prefixes in `xsi:type` values only, so a QName in another
-attribute value or in the text of caller XML, such as an element passed to
-`StartSso::extension`, keeps its declaration in the digest only when an
-`xsi:type` value uses that prefix, or the element that holds it uses the
-prefix in its own name or in an attribute name.
+The signer collects prefixes only from `xsi:type` values. In caller XML
+such as `StartSso::extension`, a QName in text or another attribute value
+does not by itself protect its declaration. The digest includes that
+declaration if `xsi:type` uses the prefix or if the containing element
+uses it in its own name or an attribute name.
+
 [OpenSAML Java 5.2.3](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.3/opensaml-saml-api/src/main/java/org/opensaml/saml/common/SAMLObjectContentReference.java#L157-L170)
 builds its `PrefixList` from the QName values that its object model knows, and
 [ruby-saml 1.18.1](https://github.com/SAML-Toolkits/ruby-saml/blob/v1.18.1/lib/xml_security.rb#L122)
@@ -457,18 +458,20 @@ These policies apply to every profile and to both roles.
 
 #### Reference and coverage processing
 
-These policies cover inbound embedded-signature processing in the typed flows,
-and claim no whole SAML profile or binding. The protocol schema places
-optional `ds:Signature` and `samlp:Extensions` children on
-`RequestAbstractType` and `StatusResponseType`, and `ExtensionsType` permits
-foreign-namespace elements with lax processing, so signature placement alone
-does not describe every XML-DSig signature the verifier processes. A
-processed signature is one the dependency verifies: every `ds:Signature` in a
-received message, the body message's own signature over SOAP, the root
-signature of signed metadata, and each member signature checked by
-`MetadataAggregate`. Unless a row names a verified signature, its
-check, like the `ds:Object` and transform rules above, runs on each processed
-signature before any is verified.
+These policies cover embedded signatures in typed flows. Both
+`RequestAbstractType` and `StatusResponseType` allow optional `ds:Signature`
+and `samlp:Extensions` children. Since `ExtensionsType` allows elements in
+other namespaces with lax processing, signatures can also appear there.
+
+A processed signature is one the verifier checks. Unless a row specifies a
+verified signature, the verifier applies its checks to all processed
+signatures before cryptographic verification. The same applies to the
+`ds:Object` and transform rules above.
+
+- For received non-SOAP messages, it checks every `ds:Signature`.
+- For SOAP, it checks the body message's own signature.
+- For signed metadata, it checks the root signature and any member
+  signatures that `MetadataAggregate` checks.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -554,8 +557,15 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
 | Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | A `CipherReference` can name ciphertext outside the assertion signature (XMLDSig 1.1 §8.1.1), so a relaying party could replace it under a verified signature. No SAML text or E43 example uses it, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it. | XML Encryption 1.0 §3.3.1 | Always |
 | Decrypt an encrypted element without its comments and processing instructions | The decrypter writes the plaintext into the element's canonical text, where a processing instruction is written unescaped, so one after `EncryptedData` could complete a plaintext that is not one element and give a peer that cannot read it a readable identifier. | E93, XML Encryption 1.1 §6.1.1 | Always |
-| Decrypt CBC data encryption by default, subject to the [integrity restriction for an unauthenticated `AuthnRequest`](web-browser-sso-acceptance.md#identity-provider-requested-subject-1). With `CbcDecryptionPolicy::Reject`, reject an `EncryptionMethod` that names `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, or `tripledes-cbc` before any key is decrypted | Conformance §4.2 requires CBC decryption, and OpenSAML 5.3.0 decrypts it by default. saml-rs, OpenSAML 5.3.0, and python3-saml 1.16.0 encrypt with CBC by default, and Shibboleth SP 3.6.1 does when the peer metadata names no `EncryptionMethod`. A message signature does not show that its signer encrypted the ciphertext it carries, so a trusted peer can read the answers to changed CBC ciphertext as a decryption oracle, and a key that decrypts CBC also weakens AES-GCM ciphertext for it. OpenSAML 5.3.0, which the Shibboleth IdP runs, and SimpleSAMLphp 2.4.13 also let a deployment exclude these algorithms. | E93, XML Encryption 1.1 §6.1.1, §6.1.3 | `XmlEncryptionPolicy::cbc_decryption`, `CbcDecryptionPolicy::Reject` |
+| Allow CBC by default, subject to the [integrity rule for unauthenticated `AuthnRequest` messages](web-browser-sso-acceptance.md#identity-provider-requested-subject-1). With `Reject`, refuse `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, and `tripledes-cbc` before key decryption | Conformance §4.2 requires CBC decryption, but a trusted peer can use responses to modified CBC ciphertext as a decryption oracle, even for AES-GCM ciphertext under the same key. | E93, XML Encryption 1.1 §6.1.1, §6.1.3 | `XmlEncryptionPolicy::cbc_decryption`, `CbcDecryptionPolicy::Reject` |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
+
+A signature authenticates the signer but does not establish who encrypted
+the ciphertext. OpenSAML 5.3.0, which the Shibboleth IdP uses, decrypts CBC
+by default. Both OpenSAML and SimpleSAMLphp 2.4.13 let deployments disable it.
+
+saml-rs, OpenSAML 5.3.0, and python3-saml 1.16.0 encrypt with CBC by default.
+Shibboleth SP 3.6.1 does so when peer metadata lists no `EncryptionMethod`.
 
 ## Not supported
 
