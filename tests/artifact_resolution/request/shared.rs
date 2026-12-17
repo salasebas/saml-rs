@@ -315,3 +315,6 @@ fn replicas_use_the_issuing_lifetime_and_store_clock() -> Result<(), Box<dyn Err
     }
     Ok(())
 }
+
+#[cfg(unix)]
+mod sqlite;
