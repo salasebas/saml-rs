@@ -28,7 +28,7 @@ before the callback runs.
 | The callback can receive the same document more than once in one operation | The SOAP logout responder checks the request again to avoid sending a refusal for XML the callback rejects, and assertion element decryption passes its output to the callback even when the response is unchanged. | — | `XmlPolicy::schema_validator` |
 | Pass the original metadata document to the callback only when the import takes an `XmlPolicy` | Metadata is imported before the role configuration exists. | Core §1.1 | `from_signed_metadata_with_xml_policy` and `from_metadata_xml_with_xml_policy` on `IdpDescriptor` and `SpDescriptor`, `metadata::IdpMetadata::from_xml_with_policy`, `metadata::SpMetadata::from_xml_with_policy`, and `metadata::Metadata::parse_with_policy` |
 | Keep every built-in check that applies when the callback accepts the document | A schema-valid document can still fail its signature, trust, correlation, audience, time, or replay check. | — | Always |
-| If the callback rejects the original `LogoutRequest`, `ManageNameIDRequest`, `NameIDMappingRequest`, or `ArtifactResolve`, return its error without a response, regardless of the signature | A refusal would rely on `ID`, `Issuer`, and `Version` from a rejected document. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5, §4.5.3.2, §5.3.2 | `XmlPolicy::schema_validator` |
+| If the callback rejects the original `LogoutRequest`, `ManageNameIDRequest`, `NameIDMappingRequest`, or `ArtifactResolve`, return its error without a response, regardless of the signature | A refusal would rely on `ID`, `Issuer`, and `Version` from a rejected document. | Core §3.2.1, Profiles §4.4.3.4, §4.4.3.5, §4.5.3.2, §5.3.2, §7.3.2 | `XmlPolicy::schema_validator` |
 
 Core §3.2.1 allows responders to leave invalid requests unanswered.
 With `validate="true"`, Shibboleth SP 3.6.1 also sends no `LogoutResponse`
@@ -42,7 +42,7 @@ elements that the validator's schemas do not declare.
 
 ### Receiver: typed receive operations
 
-Code: `src/model/identifiers.rs`, `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/model/attribute_value.rs`, `src/assertion_acceptance.rs`, `src/xml/protocol_element.rs`, `src/xml/schema_value.rs`, `src/xml/date_time.rs`, `src/xml/profile.rs`, `src/xml/extract.rs`, `src/xml/dom.rs`
+Code: `src/model/identifiers.rs`, `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id_mapping.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/model/attribute_value.rs`, `src/assertion_acceptance.rs`, `src/xml/protocol_element.rs`, `src/xml/schema_value.rs`, `src/xml/date_time.rs`, `src/xml/profile.rs`, `src/xml/extract.rs`, `src/xml/dom.rs`
 
 Without a `SchemaValidator`, typed operations check only the values they
 read and return. These request types require stricter `ID` checks because

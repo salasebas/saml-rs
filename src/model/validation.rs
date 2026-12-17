@@ -330,22 +330,24 @@ impl<'a> SamlValidationContext<'a> {
     }
 
     /// Set the actual receiving URL for `receive_sso`, `finish_sso`,
-    /// `accept_unsolicited_sso`, `receive_slo`, `finish_slo`, or
-    /// `receive_name_id_management`.
+    /// `accept_unsolicited_sso`, `receive_slo`, `finish_slo`,
+    /// `receive_name_id_management`, or `answer_name_id_mapping`.
     ///
     /// Supply the URL from the HTTP handler, never from the message's
-    /// `Destination`. It must be published for the incoming binding and
+    /// `Destination`. For `answer_name_id_mapping`, supply the configured mapping
+    /// URL even if the request omits `Destination`. Mapping endpoints are not
+    /// read from metadata. For other flows, the URL must be published for the binding and
     /// message direction. For a SOAP `receive_slo`, it selects the local SOAP
     /// `SingleLogoutService` that a present `Destination` must name. For
     /// `receive_name_id_management`, it selects the local SOAP
-    /// `ManageNameIDService` that a present `Destination` must name. A SOAP
-    /// request without `Destination` needs no unique local endpoint, but a
+    /// `ManageNameIDService` that a present `Destination` must name. For these two SOAP
+    /// operations, a request without `Destination` needs no unique local endpoint, but a
     /// supplied URL must still be published. `finish_slo` ignores it for a
     /// SOAP response, whose `Destination` is not compared. When omitted,
     /// `finish_sso` expects the assertion consumer of the pending request,
     /// `accept_unsolicited_sso` expects the default assertion consumer for the
-    /// incoming binding. `answer_name_id_mapping` requires an explicit endpoint.
-    /// Other methods infer a unique published URL
+    /// incoming binding.
+    /// Other methods that use metadata infer a unique published URL
     /// and reject ambiguous metadata.
     pub fn with_recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
         self.recipient_endpoint = Some(endpoint);
@@ -429,7 +431,7 @@ impl<'a> SamlValidationContext<'a> {
     ///
     /// These messages are an `AuthnRequest`, a `LogoutRequest` without
     /// `NotOnOrAfter` or a [fallback age limit](Self::with_logout_request_fallback_max_age),
-    /// a `LogoutResponse`, a `ManageNameIDRequest`, a
+    /// a `LogoutResponse`, a `NameIDMappingRequest`, a `ManageNameIDRequest`, a
     /// `ManageNameIDResponse`, and an artifact. Keep each key for as long as
     /// you would accept the message. By default, no request age policy
     /// limits acceptance after the cache drops the key.

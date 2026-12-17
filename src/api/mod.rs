@@ -141,6 +141,7 @@ pub use login_config::{IdentityProviderBuilder, ServiceProviderBuilder};
 pub use login_response::{LoginResponse, ReceiveLogin, ServiceProviderPeer};
 pub use logout::{FinishLogout, Logout, ReceiveLogout, RespondLogout};
 pub use name_id_management::NameIdManagementRedirectReceipt;
+pub use name_id_mapping::NameIdMappingRequest;
 pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,
     RespondSlo, RespondSso, StartNameIdManagement, StartSlo, StartSso,

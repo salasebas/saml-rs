@@ -791,7 +791,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
             &malformed,
             channel,
             context(),
-            |_, _, _| unreachable!(),
+            |_| unreachable!(),
         )?;
         assert!(refused.envelope().contains(status_code::REQUESTER));
     }
@@ -801,8 +801,10 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         request.envelope(),
         channel,
         context(),
-        |from, subject, to| {
-            (from.as_str() == SP_ENTITY_ID && subject == "source-alice" && to.as_str() == TARGET)
+        |mapping| {
+            (mapping.requester.as_str() == SP_ENTITY_ID
+                && mapping.source_id == "source-alice"
+                && mapping.target.as_str() == TARGET)
                 .then(|| "target-alice".to_owned())
         },
     )?;
@@ -823,10 +825,33 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
     };
     let clear = decrypt(IDP_DECRYPTION_KEY)?;
     assert!(clear.contains(">target-alice</"));
+    assert!(clear.contains(&format!(r#"NameQualifier="{IDP_ENTITY_ID}""#)));
+    assert!(clear.contains(&format!(r#"Format="{FORMAT}""#)));
+    assert!(!clear.contains("SPProvidedID"));
     assert!(clear.contains(&format!("SPNameQualifier=\"{TARGET}\"")));
     assert!(matches!(
         decrypt(SP_DECRYPTION_KEY),
         Err(SamlError::Crypto { .. })
+    ));
+    let ambiguous = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(TARGET)?,
+        &with_keyed_role_without_endpoints(
+            target.metadata_xml(),
+            "SPSSODescriptor",
+            SP_ENCRYPTION_CERT,
+        )?,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        idp.answer_name_id_mapping(
+            &requester,
+            &ambiguous,
+            request.envelope(),
+            channel,
+            context(),
+            |_| Some("target-alice".into())
+        ),
+        Err(SamlError::Invalid(_))
     ));
     let mismatch = idp.answer_name_id_mapping(
         &requester,
@@ -834,7 +859,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         &request.envelope().replace(TARGET, SP_ENTITY_ID),
         channel,
         context(),
-        |_, _, _| unreachable!(),
+        |_| unreachable!(),
     )?;
     assert!(mismatch.envelope().contains("status:InvalidNameIDPolicy"));
     let mut cache = InMemoryReplayCache::with_clock(|| SystemTime::UNIX_EPOCH);
@@ -849,7 +874,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
         request.envelope(),
         channel,
         cached(&mut cache, endpoint.clone()),
-        |_, _, _| None,
+        |_| None,
     )?;
     assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
     assert!(denied.envelope().contains(status_code::RESPONDER));
@@ -862,7 +887,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
             request.envelope(),
             channel,
             cached(&mut cache, endpoint.clone()),
-            |_, _, _| unreachable!()
+            |_| unreachable!()
         ),
         Err(SamlError::ReplayDetected { .. })
     ));
@@ -873,7 +898,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
             request.envelope(),
             SoapChannel::unattested(),
             context(),
-            |_, _, _| unreachable!()
+            |_| unreachable!()
         ),
         Err(SamlError::SoapChannelProtection)
     ));

@@ -142,8 +142,8 @@ mod tests;
 pub use api::{
     FinishLogin, FinishLogout, ForceAuthn, IdentityProvider, IdentityProviderBuilder,
     IdentityProviderPeer, IsPassive, IssuedAssertion, Login, LoginResponse, Logout, ManageNameId,
-    MessageDelivery, NameIdManagementRedirectReceipt, ReceiveLogin, ReceiveLogout,
-    ReceiveNameIdManagement, RequestInitiation, ResolveArtifact, RespondLogout,
+    MessageDelivery, NameIdManagementRedirectReceipt, NameIdMappingRequest, ReceiveLogin,
+    ReceiveLogout, ReceiveNameIdManagement, RequestInitiation, ResolveArtifact, RespondLogout,
     RespondNameIdManagement, RespondSlo, RespondSso, ServiceProvider, ServiceProviderBuilder,
     ServiceProviderPeer, SsoAssertion, SsoAssertionLocation, SsoOutcome, StartNameIdManagement,
     StartSlo, StartSso,

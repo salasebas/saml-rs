@@ -14,6 +14,28 @@ use crate::{
     SpDescriptor, Status, SubordinateStatusCode,
 };
 
+/// The authenticated requester, its persistent identifier and the selected target.
+/// Debug output omits the persistent identifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NameIdMappingRequest<'a> {
+    /// The SP authenticated on the SOAP channel.
+    pub requester: &'a EntityId,
+    /// The persistent identifier the IdP shares with the requester.
+    pub source_id: &'a str,
+    /// The SP named by the request policy and selected by the application.
+    pub target: &'a EntityId,
+}
+
+impl std::fmt::Debug for NameIdMappingRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NameIdMappingRequest")
+            .field("requester", self.requester)
+            .field("target", self.target)
+            .finish_non_exhaustive()
+    }
+}
+
 impl IdentityProvider {
     /// Answer a SOAP `NameIDMappingRequest` for an existing persistent identifier.
     ///
@@ -25,9 +47,10 @@ impl IdentityProvider {
     /// channel. Supply the actual mapping URL with
     /// [`SamlValidationContext::with_recipient_endpoint`]. Select `target` from
     /// trusted metadata with one SP role. Only the target may hold the private
-    /// key for its encryption certificates.
+    /// key for its encryption certificates. Both descriptors must be valid at
+    /// the validation instant and the target must remain valid at issuance.
     ///
-    /// `authorize` receives the authenticated SP, its persistent identifier and
+    /// `resolve_mapping` receives the authenticated SP, its persistent identifier and
     /// the requested target SP. Return the same person's stored identifier at
     /// that target only when policy permits this correlation. The response
     /// carries it encrypted for the target. Return `None` for every other case,
@@ -40,6 +63,8 @@ impl IdentityProvider {
     /// Returns [`SamlError::SoapChannelProtection`] for insufficient transport
     /// protection. Also fails on invalid metadata, envelope, issuer, signature,
     /// destination, replay, invalid mapped value or unavailable encryption.
+    /// [`SamlError::TimeWindowInvalid`] covers expired metadata and missing
+    /// replay retention when a cache is required.
     pub fn answer_name_id_mapping(
         &self,
         requester: &SpDescriptor,
@@ -47,14 +72,14 @@ impl IdentityProvider {
         envelope: &str,
         channel: SoapChannel,
         mut validation: SamlValidationContext<'_>,
-        authorize: impl FnOnce(&EntityId, &str, &EntityId) -> Option<String>,
+        resolve_mapping: impl FnOnce(NameIdMappingRequest<'_>) -> Option<String>,
     ) -> Result<SoapResponse, SamlError> {
         if channel != SoapChannel::mutually_authenticated_confidential() {
             return Err(SamlError::SoapChannelProtection);
         }
         let idp = self.local_identity_provider(self.now())?;
-        requester.ensure_valid_at(idp.issued_at)?;
-        target.ensure_valid_at(idp.issued_at)?;
+        requester.ensure_valid_at(validation.now())?;
+        target.ensure_valid_at(validation.now().max(idp.issued_at))?;
         let from = requester.entity_id();
         let to = target.entity_id();
         if from == to {
@@ -142,7 +167,11 @@ impl IdentityProvider {
             return denied();
         }
         validation.check_and_store_message_replay(ReplayKey::NameIdMappingRequest(id.clone()))?;
-        match authorize(from, &source.text, to) {
+        match resolve_mapping(NameIdMappingRequest {
+            requester: from,
+            source_id: &source.text,
+            target: to,
+        }) {
             Some(value) => reply(Status::success(), Some(value)),
             None => denied(),
         }
