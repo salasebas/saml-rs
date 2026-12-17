@@ -465,14 +465,13 @@ mod signed_tests {
         Ok(())
     }
 
-    #[cfg(feature = "crypto-legacy-algorithms")]
+    #[cfg(feature = "crypto-rustcrypto")]
     #[test]
-    fn strict_profile_rejects_logout_request_signed_with_rsa_sha1(
+    fn rustcrypto_signs_logout_requests_with_rsa_sha1_when_selected(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut idp = signed_idp()?;
         idp.setting.request_signature_algorithm =
             crate::constants::signature_algorithm::RSA_SHA1.to_string();
-        let compatible = sp()?;
         let strict = strict_sp()?;
         let request = create_logout_request(
             &idp.setting,
@@ -483,20 +482,39 @@ mod signed_tests {
             None,
             true,
         )?;
-        let message = post_logout_request(request.context);
-        assert!(parse_logout_request(
+        let xml = String::from_utf8(decode_base64(&request.context)?)?;
+        assert!(xml.contains(crate::constants::signature_algorithm::RSA_SHA1));
+        check_rsa_sha1_profiles(&idp, &post_logout_request(request.context))
+    }
+
+    #[cfg(not(feature = "crypto-fips"))]
+    #[test]
+    fn strict_profile_rejects_logout_request_signed_with_rsa_sha1(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = include_bytes!("../../tests/fixtures/interop/xmlsec1-logout-rsa-sha1.xml");
+        let message = post_logout_request(crate::binding::encode_base64(xml));
+        check_rsa_sha1_profiles(&signed_idp()?, &message)
+    }
+
+    #[cfg(not(feature = "crypto-fips"))]
+    fn check_rsa_sha1_profiles(
+        idp: &idp::Engine,
+        message: &HttpRequest,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let compatible = sp()?;
+        let strict = strict_sp()?;
+        parse_logout_request(
             &compatible.setting,
             idp.metadata.as_metadata(),
             Binding::Post,
-            &message,
-        )
-        .is_ok());
+            message,
+        )?;
         assert!(matches!(
             parse_logout_request(
                 &strict.setting,
                 idp.metadata.as_metadata(),
                 Binding::Post,
-                &message
+                message
             ),
             Err(SamlError::AlgorithmUnsupported)
         ));

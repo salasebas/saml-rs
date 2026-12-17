@@ -633,3 +633,20 @@ XMLSec 1.3.13 (OpenSSL) produced the `EncryptedData` in
 and `SPNameQualifier="https://shop.example.org"`. The template uses AES-128-GCM
 and wraps the session key with RSA-OAEP for `key/idp/cert.cer` (`KeyName` of
 `idp`). The request around that element comes from the plaintext mapping test.
+
+## RSA-SHA1 logout request
+
+XMLSec 1.3.13 with OpenSSL signed the [POST logout request](interop/xmlsec1-logout-rsa-sha1.xml)
+with `key/sp/privkey.unencrypted.pkcs8.pem`. The test IdP publishes the
+matching certificate. The SHA-256 reference digest and exclusive
+canonicalization let the test isolate the RSA-SHA1 signature method.
+AWS-LC can verify this request without signing it.
+
+To verify the fixture from the repository root, run this command.
+The request omits `KeyInfo`, so XMLSec selects the supplied key by type.
+
+```sh
+xmlsec1 --verify --lax-key-search --id-attr:ID LogoutRequest \
+  --pubkey-cert-pem tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer \
+  tests/fixtures/interop/xmlsec1-logout-rsa-sha1.xml
+```

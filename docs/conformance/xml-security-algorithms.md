@@ -123,6 +123,11 @@ HTTP-Redirect under Bindings §3.4.4.1.
 | DSAwithSHA1 (Conformance §4.1, recommended) | Sign and verify | No | No | No |
 | RSAwithSHA1 and DSAwithSHA1 as the `SigAlg` (Bindings §3.4.4.1) | Sign and verify | RSAwithSHA1 only | Verify RSAwithSHA1 only | No |
 
+The [XMLSec logout request](../../tests/fixtures/PROVENANCE.md#rsa-sha1-logout-request)
+uses RSAwithSHA1 with a SHA-256 reference digest. AWS-LC can verify it
+with or without `crypto-legacy-algorithms`. Enabling that feature does
+not let AWS-LC sign the request. RustCrypto can sign it in either build.
+
 The CI `provider-matrix` job runs the tests on RustCrypto with
 `crypto-legacy-algorithms`, `crypto-aws-lc`, and `crypto-fips`. RustCrypto
 without `crypto-legacy-algorithms` is not in that job.
@@ -622,10 +627,13 @@ Shibboleth SP 3.6.1 does so when peer metadata lists no `EncryptionMethod`.
 
 ### Not implemented in the encrypter
 
-E43 recommends a `ReferenceList` with a `DataReference` back to the
-corresponding `EncryptedData`. The [encryption template](../../src/crypto/enc/encrypt.rs#L165)
-embeds the key without that back reference. Recipients must be able to
-process the embedded key directly.
+Core §6.2 as revised by E43 recommends a `ReferenceList` with a
+`DataReference` back to the corresponding `EncryptedData`. The
+[encryption template](../../src/crypto/enc/encrypt.rs#L165) follows the
+§6.3 `EncryptedAttribute` example. It embeds the key in the data it
+protects, so the recipient can associate them without an explicit
+reference. OpenSAML Java 5.3.0 does the same for inline keys in
+`Encrypter.java` (lines 449 to 459).
 
 ### Not implemented in the decrypter
 
