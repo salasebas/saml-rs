@@ -1,0 +1,32 @@
+[package]
+name = "mdq-client"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MPL-2.0"
+publish = false
+description = "Fetch signed IdP metadata over HTTPS."
+
+[features]
+default = ["crypto-bergshamra"]
+crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
+crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
+crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
+crypto-fips = ["saml-rs/crypto-fips"]
+
+[dependencies]
+saml-rs = { path = "../..", version = ">=0.9.0", default-features = false }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+disallowed_methods = "allow"
+panic = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
