@@ -1,8 +1,8 @@
 //! SAML 2.0 for service providers and identity providers.
 //!
 //! Start with [`ServiceProvider::builder`] or [`IdentityProvider::builder`].
-//! Use [`SpConfig`] or [`IdpConfig`] to customize the [SP](SpValidationPolicy::default) or
-//! [IdP](IdpValidationPolicy::default) validation defaults. See the
+//! Call `validation` on either builder to customize the [SP](SpValidationPolicy::default)
+//! or [IdP](IdpValidationPolicy::default) validation defaults. See the
 //! [integration guides](https://samlrs.pages.dev) for complete flows.
 //! The documented modules and crate-root re-exports form the supported API.
 //!

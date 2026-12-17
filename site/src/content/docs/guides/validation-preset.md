@@ -3,10 +3,9 @@ title: "Configure validation"
 description: "Start with the role defaults and change an individual validation rule when a peer or deployment needs it."
 ---
 
-To change a validation rule, pass the updated policy to
-`SpConfigBuilder::validation` or `IdpConfigBuilder::validation` before
-calling `build()`. If you start with a provider builder, set the required
-endpoints first, then call `.into_config_builder()?`.
+Pass the updated policy to `validation` on the provider or configuration
+builder. On a provider builder, call `build()` for a provider or
+`build_config()` for its validated configuration.
 
 ## Start with the role defaults
 
@@ -22,9 +21,15 @@ To require a signature on the assertion itself, set `assertion_signatures`
 on the SP policy. This leaves the accepted algorithms unchanged.
 
 ```rust
-# use saml_rs::{AssertionSignaturePolicy, SpValidationPolicy};
+# use saml_rs::{AssertionSignaturePolicy, ServiceProvider, SpValidationPolicy};
+# fn example() -> Result<(), saml_rs::SamlError> {
 let mut require_assertion_signature = SpValidationPolicy::default();
 require_assertion_signature.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
+let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.validation(require_assertion_signature)
+	.build()?;
+# Ok(()) }
 ```
 
 To require RSA-SHA2 while keeping assertion signatures optional, set

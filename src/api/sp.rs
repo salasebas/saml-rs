@@ -197,7 +197,7 @@ impl ServiceProvider {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] unless [`SpConfigBuilder::discovery_service`](crate::SpConfigBuilder::discovery_service) was set.
+    /// Returns [`SamlError::Invalid`] unless you set a [discovery service](crate::ServiceProviderBuilder::discovery_service).
     pub fn discovery_request(&self) -> Result<String, SamlError> {
         Ok(self.discovery_service()?.request(self.config.entity_id()))
     }

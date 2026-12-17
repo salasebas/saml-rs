@@ -10,24 +10,21 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DS: &str = "https://ds.example.org/select?lang=en";
 const CALLBACK: &str = "https://sp.example.org/selected";
 
-fn builder() -> Result<saml_rs::SpConfigBuilder, SamlError> {
+fn builder() -> saml_rs::ServiceProviderBuilder {
     let builder = ServiceProvider::builder("https://sp.example.org/?a=1&b=2")
-        .acs_post("https://sp.example.org/acs")
-        .into_config_builder()?;
+        .acs_post("https://sp.example.org/acs");
     #[cfg(not(crypto))]
     let builder = builder.validation(policies_without_crypto::sp_validation_without_crypto());
-    Ok(builder)
+    builder
 }
 
 fn provider(service: DiscoveryService) -> Result<ServiceProvider, SamlError> {
-    Ok(ServiceProvider::new(
-        builder()?.discovery_service(service).build()?,
-    ))
+    builder().discovery_service(service).build()
 }
 
 #[test]
 fn discovery_is_disabled_by_default() -> TestResult {
-    let sp = ServiceProvider::new(builder()?.build()?);
+    let sp = builder().build()?;
     assert!(!sp.metadata_xml().contains("DiscoveryResponse"));
     assert!(matches!(sp.discovery_request(), Err(SamlError::Invalid(_))));
     assert!(matches!(

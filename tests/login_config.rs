@@ -10,7 +10,7 @@ const IDP: &str = "https://idp.example.com/metadata";
 fn service_provider_requires_an_assertion_consumer() {
     assert!(matches!(
         ServiceProvider::builder(SP).build(),
-        Err(SamlError::Invalid(_))
+        Err(SamlError::Invalid(message)) if message == "missing assertion consumer URL"
     ));
 }
 
@@ -27,7 +27,7 @@ fn service_provider_requires_crypto_for_its_default_response_policy() {
 fn identity_provider_requires_a_single_sign_on_endpoint() {
     assert!(matches!(
         IdentityProvider::builder(IDP).build(),
-        Err(SamlError::Invalid(_))
+        Err(SamlError::Invalid(message)) if message == "missing single sign-on URL"
     ));
 }
 
@@ -216,5 +216,183 @@ fn metadata_signing_rejects_short_rsa_keys_even_with_legacy_algorithms(
         .build()?;
     assert!(matches!(idp.signed_metadata_xml(&publisher),
         Err(SamlError::Crypto { message, .. }) if message.contains("1024-bit RSA key")));
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn provider_defaults_match_the_typed_builders() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{AcsEndpoint, EntityId, IdpConfig, SpConfig, SsoEndpoint};
+
+    let acs = "https://sp.example.com/acs";
+    let sp = ServiceProvider::builder(SP).acs_post(acs).build_config()?;
+    let typed = SpConfig::builder(EntityId::try_new(SP)?, AcsEndpoint::post(acs)?).build()?;
+    assert_eq!(sp.validation(), typed.validation());
+    assert_eq!(sp.xml(), typed.xml());
+    assert_eq!(
+        ServiceProvider::new(sp).metadata_xml(),
+        ServiceProvider::new(typed).metadata_xml()
+    );
+
+    let sso = "https://idp.example.com/login";
+    let idp = IdentityProvider::builder(IDP)
+        .sso_redirect(sso)
+        .build_config()?;
+    let typed = IdpConfig::builder(EntityId::try_new(IDP)?, SsoEndpoint::redirect(sso)?).build()?;
+    assert_eq!(idp.validation(), typed.validation());
+    assert_eq!(idp.xml(), typed.xml());
+    assert_eq!(idp.issuance_lifetime(), typed.issuance_lifetime());
+    assert_eq!(
+        IdentityProvider::new(idp).metadata_xml(),
+        IdentityProvider::new(typed).metadata_xml()
+    );
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn sp_preserves_endpoint_order_and_signing_requirements() -> Result<(), Box<dyn std::error::Error>>
+{
+    use saml_rs::metadata::{AttributeConsumingService, RequestedAttribute};
+    use saml_rs::{
+        AcsEndpoint, Attribute, AuthnRequestSigningPolicy, EndpointUrl, EntityId, LocalizedValue,
+        SloEndpoint, SpConfig, SpValidationPolicy, XmlPolicy,
+    };
+
+    let mut validation = SpValidationPolicy::default();
+    validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+    let mut xml = XmlPolicy::default();
+    xml.redirect_inflate_max_bytes = 4096;
+    let acs = AcsEndpoint::artifact("https://sp.example.com/artifact")?
+        .with_index(7)
+        .with_default();
+    let post = "https://sp.example.com/acs";
+    let logout = SloEndpoint::post("https://sp.example.com/logout")?
+        .with_response_location("https://sp.example.com/reply")?;
+    let redirect = "https://sp.example.com/redirect";
+    let start = EndpointUrl::try_new("https://sp.example.com/start")?;
+    let manage = EndpointUrl::try_new("https://sp.example.com/manage")?;
+    let service = AttributeConsumingService::new(
+        7,
+        LocalizedValue::new("en", "Library"),
+        RequestedAttribute::new(Attribute::new("mail", [])),
+    );
+    let builder = ServiceProvider::builder(SP)
+        .validation(validation.clone())
+        .xml(xml)
+        .acs_post("replaced")
+        .acs_endpoint(acs.clone())
+        .acs_post(post)
+        .slo_redirect("replaced")
+        .slo_endpoint(logout.clone())
+        .slo_redirect(redirect)
+        .request_initiator(start.clone())
+        .manage_name_id_redirect_service(manage.clone())
+        .attribute_consuming_service(service.clone());
+    assert!(
+        matches!(builder.clone().build(), Err(SamlError::MissingKey(key)) if key == "signing_credential")
+    );
+    let config = builder
+        .into_config_builder()?
+        .credentials(common::signing_credentials())
+        .build()?;
+    let typed = SpConfig::builder(EntityId::try_new(SP)?, acs)
+        .acs_endpoint(AcsEndpoint::post(post)?)
+        .slo_endpoints([logout, SloEndpoint::redirect(redirect)?])
+        .request_initiator(start)
+        .manage_name_id_redirect_service(manage)
+        .attribute_consuming_service(service)
+        .credentials(common::signing_credentials())
+        .validation(validation)
+        .xml(xml)
+        .build()?;
+    assert_eq!(config.xml(), typed.xml());
+    assert_eq!(
+        ServiceProvider::new(config).metadata_xml(),
+        ServiceProvider::new(typed).metadata_xml()
+    );
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn idp_keeps_typed_and_short_login_endpoints_in_call_order(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{
+        ArtifactResolutionService, AuthnRequestValidationPolicy, EndpointUrl, EntityId, IdpConfig,
+        IdpValidationPolicy, ManageNameIdService, SsoEndpoint, XmlPolicy,
+    };
+
+    let mut validation = IdpValidationPolicy::default();
+    validation.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
+    let mut xml = XmlPolicy::default();
+    xml.redirect_inflate_max_bytes = 8192;
+    let first = SsoEndpoint::simple_sign("https://idp.example.com/simple")?;
+    let post = "https://idp.example.com/post";
+    let last = SsoEndpoint::post("https://idp.example.com/other")?;
+    let resolution =
+        ArtifactResolutionService::new(4, EndpointUrl::try_new("https://idp.example.com/resolve")?);
+    let manage = ManageNameIdService::soap(EndpointUrl::try_new("https://idp.example.com/manage")?);
+    let config = IdentityProvider::builder(IDP)
+        .sso_endpoint(first.clone())
+        .sso_post(post)
+        .sso_endpoint(last.clone())
+        .validation(validation.clone())
+        .xml(xml)
+        .artifact_resolution_service(resolution.clone())
+        .manage_name_id_service(manage.clone())
+        .build_config()?;
+    let typed = IdpConfig::builder(EntityId::try_new(IDP)?, first)
+        .sso_endpoints([SsoEndpoint::post(post)?, last])
+        .validation(validation)
+        .xml(xml)
+        .artifact_resolution_service(resolution)
+        .manage_name_id_service(manage)
+        .build()?;
+    assert_eq!(config.xml(), typed.xml());
+    assert_eq!(
+        IdentityProvider::new(config).metadata_xml(),
+        IdentityProvider::new(typed).metadata_xml()
+    );
+    Ok(())
+}
+
+#[test]
+fn typed_endpoints_do_not_hide_invalid_urls() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{AcsEndpoint, SsoEndpoint};
+
+    let sp = ServiceProvider::builder(SP)
+        .acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/artifact")?)
+        .acs_post("ftp://example.com")
+        .build();
+    let idp = IdentityProvider::builder(IDP)
+        .sso_endpoint(SsoEndpoint::post("https://idp.example.com/login")?)
+        .sso_redirect("ftp://example.com")
+        .build();
+    assert!(matches!(sp, Err(SamlError::Invalid(message)) if message.contains("HTTP(S)")));
+    assert!(matches!(idp, Err(SamlError::Invalid(message)) if message.contains("HTTP(S)")));
+    Ok(())
+}
+
+#[test]
+fn build_config_rejects_duplicate_endpoint_indexes() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{AcsEndpoint, ArtifactResolutionService, EndpointUrl, SsoEndpoint};
+
+    let sp = ServiceProvider::builder(SP)
+        .acs_endpoint(AcsEndpoint::post("https://sp.example.com/acs")?.with_index(3))
+        .acs_endpoint(AcsEndpoint::artifact("https://sp.example.com/artifact")?.with_index(3))
+        .build_config();
+    assert!(matches!(sp,
+        Err(SamlError::Invalid(message)) if message == "duplicate AssertionConsumerService index 3"));
+
+    let first = EndpointUrl::try_new("https://idp.example.com/resolve")?;
+    let other = EndpointUrl::try_new("https://idp.example.com/other")?;
+    let idp = IdentityProvider::builder(IDP)
+        .sso_endpoint(SsoEndpoint::post("https://idp.example.com/login")?)
+        .artifact_resolution_service(ArtifactResolutionService::new(4, first))
+        .artifact_resolution_service(ArtifactResolutionService::new(4, other))
+        .build_config();
+    assert!(matches!(idp,
+        Err(SamlError::Invalid(message)) if message == "duplicate ArtifactResolutionService index 4"));
     Ok(())
 }
