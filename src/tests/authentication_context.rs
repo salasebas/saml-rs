@@ -260,6 +260,7 @@ fn signed_requests_round_trip_context_passive_and_provider_for_all_bindings(
         }
         let started = sp.start_sso(&idp_descriptor, start)?;
         let xml = request_xml(&started.outbound)?;
+        assert!(!xml.contains("Scoping"));
         assert!(!xml.contains("RequestedAuthnContext"));
         assert!(!xml.contains("IsPassive="));
         assert!(!xml.contains("ProviderName="));
@@ -889,5 +890,64 @@ fn a_received_relative_reference_is_exposed_and_another_reference_answers_the_re
             .authn_context(requested.references()[1].clone()),
         RespondSso::post(),
     )?;
+    Ok(())
+}
+
+#[test]
+fn signed_scoping_preserves_provider_and_requester_order() -> Result<(), Box<dyn std::error::Error>>
+{
+    use saml_rs::{IdpEntry, Scoping};
+    let (sp, idp, sp_descriptor, idp_descriptor) = parties()?;
+    let mut first = IdpEntry::new(EntityId::try_new("urn:z")?);
+    first.name = Some(PROVIDER.into());
+    first.loc = Some(DECLARATION.into());
+    let mut scope = Scoping {
+        idp_list: vec![first, IdpEntry::new(EntityId::try_new("urn:a")?)],
+        get_complete: Some("https://example.org/list".into()),
+        requester_ids: vec![EntityId::try_new("urn:y")?, EntityId::try_new("urn:b")?],
+        ..Scoping::default()
+    };
+    for (start, count) in [
+        (StartSso::post(), Some(0)),
+        (StartSso::redirect(), None),
+        (StartSso::simple_sign(), Some(2)),
+    ] {
+        scope.proxy_count = count;
+        let started = sp.start_sso(&idp_descriptor, start.scoping(scope.clone()))?;
+        let xml = request_xml(&started.outbound)?;
+        assert_eq!(xml.contains("ProxyCount="), count.is_some());
+        let received = idp.receive_sso(
+            &sp_descriptor,
+            request_input(&started.outbound)?,
+            validation(),
+        )?;
+        assert_eq!(received.message().scoping()?, Some(&scope));
+    }
+    Ok(())
+}
+
+#[test]
+fn scoping_rejects_incomplete_lists_and_invalid_provider_names() -> Result<(), SamlError> {
+    let (sp, _, _, idp) = parties()?;
+    let mut scope = saml_rs::Scoping {
+        get_complete: Some("https://example.org/list".into()),
+        ..saml_rs::Scoping::default()
+    };
+    assert!(matches!(
+        sp.start_sso(&idp, StartSso::post().scoping(scope.clone())),
+        Err(SamlError::Invalid(_))
+    ));
+    for name in ["invalid\0name", " \t"] {
+        let mut entry = saml_rs::IdpEntry::new(EntityId::try_new(IDP)?);
+        entry.name = Some(name.into());
+        scope.idp_list = vec![entry];
+        assert!(
+            matches!(
+                sp.start_sso(&idp, StartSso::post().scoping(scope.clone())),
+                Err(SamlError::Invalid(_))
+            ),
+            "{name:?}"
+        );
+    }
     Ok(())
 }

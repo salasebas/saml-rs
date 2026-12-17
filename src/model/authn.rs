@@ -122,6 +122,7 @@ pub struct AuthnRequest {
     provider_name: Option<String>,
     requested_subject: Option<RequestedSubject>,
     requested_authn_context: Option<RequestedAuthnContext>,
+    pub(crate) scoping: Result<Option<Box<crate::Scoping>>, String>,
 }
 
 /// An authentication request the identity provider will not fulfil.
@@ -360,6 +361,20 @@ impl AuthnRequest {
         self.requested_subject.as_ref()
     }
 
+    /// Read the optional [scope](crate::Scoping) before deciding whether to proxy.
+    /// Direct authentication does not require reading it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for unsupported scope content, including
+    /// duplicate scopes and counts outside `u32`. Never forward on error.
+    pub fn scoping(&self) -> Result<Option<&crate::Scoping>, SamlError> {
+        self.scoping
+            .as_ref()
+            .map(|value| value.as_deref())
+            .map_err(|reason| SamlError::Invalid(reason.clone()))
+    }
+
     /// `<RequestedAuthnContext>`, when present. See [`RequestedAuthnContext`].
     pub fn requested_authn_context(&self) -> Option<&RequestedAuthnContext> {
         self.requested_authn_context.as_ref()
@@ -393,6 +408,7 @@ impl AuthnRequest {
             provider_name: None,
             requested_subject: None,
             requested_authn_context: None,
+            scoping: Ok(None),
         })
     }
 

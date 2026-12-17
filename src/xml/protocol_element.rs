@@ -78,7 +78,7 @@ pub(crate) fn issuer_format_is_entity(format: Option<&str>) -> bool {
     }
 }
 
-fn at_most_one_child<'a>(
+pub(crate) fn at_most_one_child<'a>(
     parent: &'a SamlElement,
     namespace: &str,
     local_name: &str,

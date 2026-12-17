@@ -430,3 +430,39 @@ fn declarations_added_to_a_signed_logout_request_change_no_value_the_identity_pr
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
+
+#[test]
+fn scoping_errors_do_not_turn_into_unrestricted_proxying() -> TestResult {
+    let (idp, sp) = providers()?;
+    let now = instant("2026-07-15T12:01:00Z")?;
+    for (fragment, expected) in [
+        (
+            r#"<p:Scoping ProxyCount=" -00 " xmlns:ProxyCount="urn:other"/>"#,
+            Ok(Some(0)),
+        ),
+        (r#"<p:Scoping ProxyCount="+2"/>"#, Ok(Some(2))),
+        (r#"<p:Scoping xmlns:ProxyCount="urn:other"/>"#, Ok(None)),
+        (r#"<p:Scoping ProxyCount="4294967296"/>"#, Err(())),
+        (r#"<p:Scoping ProxyCount="-1"/>"#, Err(())),
+        (r#"<p:Scoping p:ProxyCount="0"/>"#, Err(())),
+        (r#"<p:Scoping/><p:Scoping ProxyCount="0"/>"#, Err(())),
+        (r#"<p:Scoping><p:IDPList/></p:Scoping>"#, Err(())),
+    ] {
+        let xml = authn_request_xml()
+            .replace("</p:AuthnRequest>", &format!("{fragment}</p:AuthnRequest>"));
+        let signed = sign(&xml, SignedElement::Response)?;
+        let received = idp.receive_sso(
+            &sp,
+            Inbound::post(vec![FormField::new("SAMLRequest", STANDARD.encode(signed))]),
+            SamlValidationContext::new(now, ReplayPolicy::NoCache),
+        )?;
+        let actual = match received.message().scoping() {
+            Ok(Some(scope)) => Ok(scope.proxy_count),
+            Ok(None) => return Err("missing Scoping".into()),
+            Err(SamlError::Invalid(_)) => Err(()),
+            Err(error) => return Err(error.into()),
+        };
+        assert_eq!(actual, expected, "{fragment}");
+    }
+    Ok(())
+}

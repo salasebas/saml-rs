@@ -226,6 +226,8 @@ impl ServiceProvider {
     /// first endpoint decides the error: [`SamlError::ProtocolProfile`] for a
     /// URL that is not `https`, [`SamlError::Invalid`] for a value that is not
     /// a URL.
+    /// Returns [`SamlError::Invalid`] for invalid [`StartSso::scoping`] values,
+    /// including relative URIs and a `GetComplete` without providers.
     /// Returns [`SamlError`] when relay state is invalid, the IdP metadata
     /// cannot be parsed or trusted, the requested ACS is missing or conflicts
     /// with the selected binding, a requested authentication reference is not an absolute URI,
@@ -324,6 +326,7 @@ impl ServiceProvider {
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
                 attribute_consuming_service_index: options.attribute_consuming_service_index,
                 requested_authn_context,
+                scoping: options.scoping.as_deref(),
                 extensions: &options.extensions,
             },
         )?;

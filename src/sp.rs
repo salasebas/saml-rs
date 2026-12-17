@@ -158,6 +158,7 @@ impl Engine {
             is_passive: preferences.is_passive,
             provider_name: preferences.provider_name,
             requested_authn_context: preferences.requested_authn_context,
+            scoping: preferences.scoping,
             extensions: preferences.extensions,
             issuer: &issuer,
             required_subject: preferences.required_subject,

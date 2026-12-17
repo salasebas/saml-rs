@@ -25,6 +25,10 @@ pub(crate) fn is_xs_integer(value: &str) -> bool {
 /// XML Schema 1.1 lexical space: decimal digits after an optional `+`, or
 /// after `-` when every digit is zero.
 pub(crate) fn xs_unsigned_short(value: &str) -> Option<u16> {
+    xs_unsigned_int(value).and_then(|n| n.try_into().ok())
+}
+
+pub(crate) fn xs_unsigned_int(value: &str) -> Option<u32> {
     let value = value.trim_matches(XML_WHITESPACE);
     match value.strip_prefix('-') {
         Some(zeros) => (!zeros.is_empty() && zeros.bytes().all(|digit| digit == b'0')).then_some(0),
