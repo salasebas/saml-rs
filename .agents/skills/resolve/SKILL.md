@@ -52,6 +52,22 @@ Flag unverified claims.
 If the evidence rules out a change, explain why. If a missing fact could
 change the decision, say what would settle it and leave the question open.
 
+## Challenge the decision before implementation
+
+Before changing SAML behaviour, adding a feature, or implementing an
+architectural decision, ask an independent agent to try to refute the
+decision. Skip this step for documentation alone and for trivial fixes
+that involve none of these decisions.
+
+Send the problem, proposal, evidence, and alternatives. Ask the agent to
+look for misread requirements, faulty assumptions about implementations,
+existing functionality, simpler alternatives, compatibility risks, and
+evidence against the proposal.
+
+Wait for the response. Before implementing, resolve each substantive
+objection with evidence or revise the decision. This step requires no
+human approval.
+
 ## Implement and verify
 
 Proceed only when the evidence supports a change within the requested scope.
@@ -61,8 +77,9 @@ Fix the root cause across the flows that share the rule. For a behaviour
 change, show that a focused test fails before the change and
 passes afterwards.
 
-When requesting review, send the decision and its evidence. Ask the reviewer
-to verify the sources and check the diff against the decision.
+When requesting a review of the diff, send the final decision and its
+evidence. Ask the reviewer to verify the sources and check the implementation
+against that decision.
 
 Check the final diff against the request. Run the relevant checks from
 [Contributing](../../../CONTRIBUTING.md) and rerun affected checks after fixes.
