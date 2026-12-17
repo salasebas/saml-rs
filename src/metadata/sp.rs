@@ -248,11 +248,6 @@ impl SpMetadata {
             .find(|endpoint| endpoint.binding == binding && endpoint.location == location)
     }
 
-    #[cfg(crypto)]
-    pub(crate) fn encryption_key_certificates(&self, acs: &AcsMetadataEndpoint) -> &[String] {
-        self.inner.role_encryption_key_certificates(acs.role)
-    }
-
     pub(crate) fn assertion_consumer_service_endpoints(
         &self,
     ) -> impl Iterator<Item = AcsMetadataEndpoint> + '_ {

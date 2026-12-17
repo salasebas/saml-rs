@@ -70,7 +70,7 @@ fn encrypt(
     encrypt_root_children(
         xml,
         &[MANAGED_NAME_ID, NEW_ID],
-        &EncryptionRecipient::from_setting(peer.role_encryption_key_certificates(role), setting),
+        &EncryptionRecipient::from_setting(peer.role_encryption_descriptors(role), setting),
     )
 }
 

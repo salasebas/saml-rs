@@ -365,6 +365,7 @@ Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `
 | Read the keys of a peer from the `KeyDescriptor` elements of the role it acts in. Verify its signatures and encrypt to it with that role's keys | Mandatory | Metadata §2.4.1 | Always |
 | Verify with the keys of a `KeyDescriptor` whose `use` is `signing` or absent, and encrypt with the keys of one whose `use` is `encryption` or absent | Mandatory | Metadata §2.4.1.1, E62 | Always |
 | Read the `Algorithm` attributes of direct `md:EncryptionMethod` children in document order with the certificates of each encryption or shared descriptor | Optional | Metadata §2.4.1.1, Algorithm Support §2.3 | `encryption_key_descriptors` on `Metadata`, `SpDescriptor`, or `IdpDescriptor` |
+| Check the configured data and transport algorithms against the methods on each candidate key in role order | Mandatory | Algorithm Support §2.5 | `AlgorithmPolicy::peer_encryption_methods = PeerEncryptionMethods::RequireCompatible` |
 | Read one key from each `ds:X509Data`: the validation key that its certificates contain or chain to. A certificate of that chain gives no other key | Mandatory | XML Signature §4.4, §4.4.4, Metadata IOP §2.6.1 | Always |
 | Read `use` only from the unqualified attribute. A prefixed attribute named `use` is another attribute | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read a certificate only from a `ds:X509Certificate` in a `ds:X509Data` of the `ds:KeyInfo` of a `KeyDescriptor`, each in its own namespace. An element of the same local name in another namespace holds no key | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, XML Signature §4.4, §4.4.4 | Always |
@@ -757,8 +758,14 @@ session. The application's `OneTimeUse` duties still apply to those values.
 - The generators omit `EncryptionMethod` unless the caller supplies methods.
   Algorithm Support §2.3 recommends advertising data encryption and key
   transport or agreement algorithms for asymmetric keys.
-  The crate uses `AlgorithmPolicy` without consulting peer preferences
-  as §2.5 requires when the peer is known.
+  By default, senders ignore peer methods for compatibility with existing
+  deployments. This leaves §2.5 unmet. With `RequireCompatible`, both roles
+  try only keys whose declarations allow the configured algorithms. A missing
+  class imposes no restriction. An unrecognized URI requires explicit matches
+  for both classes. A method with parameters cannot establish a match, and a
+  missing Algorithm attribute disqualifies the descriptor. The sender keeps
+  its local OAEP parameters and cannot verify that the peer supports them
+  from a bare URI. If all keys conflict, encryption fails.
 - The registration and publication elements `mdrpi:RegistrationInfo`,
   `mdrpi:PublicationInfo`, and `mdrpi:PublicationPath` (RPI §2.1 to §2.3)
   at the publisher, and all of them except `registrationAuthority` at the

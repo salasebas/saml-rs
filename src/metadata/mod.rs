@@ -10,7 +10,7 @@ mod endpoints;
 mod entity_attributes;
 mod generate;
 mod idp;
-mod key_certificates;
+pub(crate) mod key_certificates;
 mod lifetime;
 mod read;
 mod refresh;
@@ -309,7 +309,10 @@ impl Metadata {
     }
 
     #[cfg(crypto)]
-    pub(crate) fn role_encryption_key_certificates(&self, role: usize) -> &[String] {
+    pub(crate) fn role_encryption_descriptors(
+        &self,
+        role: usize,
+    ) -> &[key_certificates::EncryptionDescriptor] {
         self.key_certificates.role_encryption_keys(role)
     }
 

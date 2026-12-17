@@ -55,6 +55,7 @@ fn sp_config_converts_selected_settings() -> Result<(), SamlError> {
             TransformAlgorithm::EnvelopedSignature,
             TransformAlgorithm::CanonicalXml,
         ],
+        ..AlgorithmPolicy::default()
     })
     .build()?
     .engine

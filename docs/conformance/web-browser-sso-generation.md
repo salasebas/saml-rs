@@ -485,11 +485,12 @@ from each `ds:X509Data` of the role, in document order.
 
 The identity provider encrypts with the configured `AlgorithmPolicy`
 algorithms. [Metadata import](metadata-and-replay.md#encryption-methods)
-exposes the peer's `md:EncryptionMethod` values, but the identity provider
-does not use them to select an algorithm or prefer a key. OpenSAML 5.2.0
-[`SAMLMetadataEncryptionParametersResolver`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLMetadataEncryptionParametersResolver.java)
-also keeps a credential whose listed methods it cannot use and encrypts with
-its configured algorithms.
+exposes each key's `md:EncryptionMethod` values. By default the sender
+ignores them. With `PeerEncryptionMethods::RequireCompatible`, it skips
+incompatible keys in the role of the selected ACS. OpenSAML 5.3.0
+[`SAMLMetadataEncryptionParametersResolver`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLMetadataEncryptionParametersResolver.java#L523-L615)
+can fall back to local algorithms when advertised methods conflict.
+The strict option refuses that fallback to preserve the caller's constraint.
 
 ### Identity provider and service provider: signing flags of `IdpDescriptor` and `SpDescriptor`
 

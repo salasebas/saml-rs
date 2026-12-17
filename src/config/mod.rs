@@ -32,6 +32,7 @@ pub use policies::{
     AlgorithmPolicy, AssertionEncryptionPolicy, AssertionSignaturePolicy,
     AttributeEncryptionPolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
     AuthnRequestValidationPolicy, CbcDecryptionPolicy, IdentifierEncryptionPolicy,
-    IdpValidationPolicy, NameIdCreationPolicy, ResponseSignaturePolicy, Rsa15KeyTransportPolicy,
-    SpValidationPolicy, TemplatePolicy, XmlEncryptionPolicy, XmlPolicy, XmlSignatureProfile,
+    IdpValidationPolicy, NameIdCreationPolicy, PeerEncryptionMethods, ResponseSignaturePolicy,
+    Rsa15KeyTransportPolicy, SpValidationPolicy, TemplatePolicy, XmlEncryptionPolicy, XmlPolicy,
+    XmlSignatureProfile,
 };

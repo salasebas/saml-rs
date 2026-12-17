@@ -32,7 +32,7 @@ fn encrypt(
 
     encrypt_logout_request_name_id(
         xml,
-        &EncryptionRecipient::from_setting(peer.role_encryption_key_certificates(role), setting),
+        &EncryptionRecipient::from_setting(peer.role_encryption_descriptors(role), setting),
     )
 }
 

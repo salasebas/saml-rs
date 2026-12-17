@@ -160,10 +160,11 @@ pub use config::{
     IdentifierEncryptionPolicy, IdpConfig, IdpConfigBuilder, IdpDescriptor, IdpMetadataConfig,
     IdpValidationPolicy, KeyEncryptionAlgorithm, ManageNameIdService, MaskGenerationFunction,
     MetadataAggregate, MetadataTrustPolicy, NameIdCreationPolicy, NameIdFormat,
-    NameIdFormatSelection, Passphrase, PrivateKeyPem, ResponseSignaturePolicy,
-    Rsa15KeyTransportPolicy, SignatureAlgorithm, SpConfig, SpConfigBuilder, SpDescriptor,
-    SpMetadataConfig, SpValidationPolicy, TemplatePolicy, TransformAlgorithm, X509Credential,
-    XmlEncryptionPolicy, XmlLimits, XmlPolicy, XmlSignatureProfile,
+    NameIdFormatSelection, Passphrase, PeerEncryptionMethods, PrivateKeyPem,
+    ResponseSignaturePolicy, Rsa15KeyTransportPolicy, SignatureAlgorithm, SpConfig,
+    SpConfigBuilder, SpDescriptor, SpMetadataConfig, SpValidationPolicy, TemplatePolicy,
+    TransformAlgorithm, X509Credential, XmlEncryptionPolicy, XmlLimits, XmlPolicy,
+    XmlSignatureProfile,
 };
 #[cfg(crypto)]
 pub use crypto::{

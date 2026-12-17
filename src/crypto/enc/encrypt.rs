@@ -48,6 +48,7 @@ impl<'a> From<&'a str> for KeyTransport<'a> {
 
 pub(crate) struct EncryptionRecipient<'a> {
     certificates: Vec<&'a str>,
+    incompatible: bool,
     data_algorithm: &'a str,
     key_transport: KeyTransport<'a>,
 }
@@ -61,14 +62,30 @@ impl<'a> EncryptionRecipient<'a> {
     ) -> Self {
         Self {
             certificates: certificates.into_iter().collect(),
+            incompatible: false,
             data_algorithm,
             key_transport,
         }
     }
 
-    pub(crate) fn from_setting(certificates: &'a [String], setting: &'a EntitySetting) -> Self {
+    pub(crate) fn from_setting(
+        keys: &'a [crate::metadata::key_certificates::EncryptionDescriptor],
+        setting: &'a EntitySetting,
+    ) -> Self {
+        let certificates: Vec<_> = keys
+            .iter()
+            .filter(|descriptor| {
+                setting.peer_encryption_methods == crate::PeerEncryptionMethods::Ignore
+                    || descriptor.supports(
+                        &setting.data_encryption_algorithm,
+                        &setting.key_encryption_algorithm,
+                    )
+            })
+            .flat_map(|descriptor| descriptor.keys.iter().map(String::as_str))
+            .collect();
         Self {
-            certificates: certificates.iter().map(String::as_str).collect(),
+            incompatible: !keys.is_empty() && certificates.is_empty(),
+            certificates,
             data_algorithm: &setting.data_encryption_algorithm,
             key_transport: KeyTransport::from_setting(setting),
         }
@@ -78,6 +95,11 @@ impl<'a> EncryptionRecipient<'a> {
         &self,
         plaintext: &[u8],
     ) -> Result<(EncryptionKey<'a>, String), SamlError> {
+        if self.incompatible {
+            return Err(SamlError::crypto(
+                "no peer encryption key supports the configured algorithms",
+            ));
+        }
         let mut first_error = None;
         for certificate in &self.certificates {
             let attempt = load_certificate(certificate).and_then(|key| {
