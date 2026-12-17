@@ -26,9 +26,11 @@ If you select a peer with `sp.identity_provider(&idp)` or
   it and call `resolve_assertion`. Retrieval creates no session.
 - For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
   The SP reads its clock at `query` and again at `finish`.
-- Both roles can start, receive, answer, and finish logout. Both can request
-  an identifier change or termination over HTTP-Redirect. Only the IdP can
-  start the exchange over SOAP.
+- Both roles can start, receive, answer, and finish logout.
+- Both roles can change or terminate an identifier over HTTP-Redirect. Use
+  `receive_name_id_management`, `respond_name_id_management`, and
+  `finish_name_id_management` on the selected peer. Only the IdP supports
+  SOAP. It finishes a SOAP exchange with `StartedNameIdManagement::finish`.
 
 ## Records by operation
 

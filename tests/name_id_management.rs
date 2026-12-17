@@ -602,12 +602,11 @@ fn sp_initiated_new_id_is_received_and_answered() -> TestResult {
     let sp = soap_service_provider()?;
     let envelope = include_str!("fixtures/interop/pysaml2-7.5.5/manage-name-id.xml");
 
-    let request = received_request(idp.receive_name_id_management(
-        &sp,
-        envelope,
-        authenticated(),
-        validation(),
-    )?)?;
+    let peer = idp.service_provider(&sp);
+    let request = received_request(
+        peer.receive_name_id_management(validation())
+            .soap(envelope, authenticated())?,
+    )?;
 
     let message = request.message();
     assert_eq!(message.id().as_str(), SP_REQUEST_ID);
@@ -621,7 +620,9 @@ fn sp_initiated_new_id_is_received_and_answered() -> TestResult {
     );
     assert_eq!(message.change(), &NameIdChange::NewId("sp-alias".into()));
 
-    let response = idp.respond_name_id_management(&sp, &request, &Status::success())?;
+    let response = peer
+        .respond_name_id_management(&request, &Status::success())
+        .soap()?;
     println!("{}", response.envelope());
     let headers: Vec<(&str, &str)> = response
         .headers()
@@ -675,30 +676,25 @@ fn sp_initiated_termination_is_received_and_answered() -> TestResult {
     let sp = soap_service_provider()?;
     let envelope = sp_request(&format!("{}<samlp:Terminate/>", current_name_id_xml()))?;
 
-    let request = received_request(idp.receive_name_id_management(
-        &sp,
-        &envelope,
-        authenticated(),
-        validation(),
-    )?)?;
+    let peer = idp.service_provider(&sp);
+    let request = received_request(
+        peer.receive_name_id_management(validation())
+            .soap(&envelope, authenticated())?,
+    )?;
     assert_eq!(request.message().change(), &NameIdChange::Terminate);
     let indented = sp_request(&format!(
         "{}<samlp:Terminate>\r\n\t  </samlp:Terminate>",
         current_name_id_xml()
     ))?;
-    let indented = received_request(idp.receive_name_id_management(
-        &sp,
-        &indented,
-        authenticated(),
-        validation(),
-    )?)?;
+    let indented = received_request(
+        peer.receive_name_id_management(validation())
+            .soap(&indented, authenticated())?,
+    )?;
     assert_eq!(indented.message().change(), &NameIdChange::Terminate);
 
     let status = Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal());
-    let xml = body(
-        idp.respond_name_id_management(&sp, &request, &status)?
-            .envelope(),
-    )?;
+    let response = peer.respond_name_id_management(&request, &status).soap()?;
+    let xml = body(response.envelope())?;
     assert!(xml.contains(&format!(
         r#"<p:StatusCode Value="{REQUESTER}"><p:StatusCode Value="{UNKNOWN_PRINCIPAL}"/></p:StatusCode>"#
     )));
@@ -905,9 +901,9 @@ fn no_unsigned_message_crosses_a_channel_that_does_not_authenticate_both_parties
     ];
     let envelope = sp_request(&format!("{}<samlp:Terminate/>", current_name_id_xml()))?;
 
+    let peer = idp.service_provider(&sp);
     for channel in weak {
-        let started = idp
-            .service_provider(&sp)
+        let started = peer
             .terminate_name_id(&NameId::persistent("current-value")?)
             .soap(IdentifierEncryptionPolicy::PlaintextIdentifiers, channel);
         #[cfg(crypto)]
@@ -920,7 +916,9 @@ fn no_unsigned_message_crosses_a_channel_that_does_not_authenticate_both_parties
             matches!(started, Err(SamlError::Unsupported(_))),
             "{started:?}"
         );
-        let received = idp.receive_name_id_management(&sp, &envelope, channel, validation());
+        let received = peer
+            .receive_name_id_management(validation())
+            .soap(&envelope, channel);
         assert!(matches!(received, Err(SamlError::SoapChannelProtection)));
     }
     Ok(())

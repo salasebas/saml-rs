@@ -69,12 +69,39 @@ The saml-rs SP supports only HTTP-Redirect for this exchange.
 For both messages, pass the raw query to `Inbound::redirect` without URL decoding.
 If you use a replay cache, set `SamlValidationContext::with_replay_retention` on both validation contexts.
 
-At the receiving provider, call `receive_name_id_management_redirect` and handle the result.
+At the receiving provider, look up the identifier under the verified issuer.
+If you recognize it, apply the change before reporting success. For an unknown
+identifier, return an error status. If the library refuses the request, send
+its response without applying a change.
 
-- For `NameIdManagementReceipt::Refused(refused)`, send `refused.response()`.
-- For `NameIdManagementReceipt::Request(request)`, look up the identifier under the verified issuer.
-  If you recognize it, apply the change before reporting success.
-  Call `respond_name_id_management_redirect` with the outcome. For an unknown identifier, use an error status.
+This IdP requires HTTPS for both automatic refusals and explicit answers.
+By default, both operations prefer HTTPS and allow HTTP when the peer
+publishes only HTTP endpoints.
+
+```rust
+# use saml_rs::{IdentityProvider, ManageNameIdRequest, SamlError, SamlValidationContext, SpDescriptor};
+# fn answer(idp: &IdentityProvider, sp: &SpDescriptor, query: String, validation: SamlValidationContext<'_>, apply: impl FnOnce(&ManageNameIdRequest) -> saml_rs::Status) -> Result<(), SamlError> {
+use saml_rs::{Inbound, NameIdManagementReceipt, ReceiveNameIdManagement, RespondNameIdManagement};
+
+let peer = idp.service_provider(sp);
+let receipt = peer.receive_name_id_management(validation)
+	.redirect_with(Inbound::redirect(query), ReceiveNameIdManagement::new().require_https())?;
+let response = match receipt {
+	NameIdManagementReceipt::Request(request) => {
+		let status = apply(request.message());
+		peer.respond_name_id_management(&request, &status)
+			.redirect_with(RespondNameIdManagement::new().require_https())?
+	}
+	NameIdManagementReceipt::Refused(refused) => refused.response().clone(),
+};
+let location = response.redirect_url()?;
+# Ok(()) }
+```
+
+An SP can use the same calls on `sp.identity_provider(idp)`.
+For SOAP at the IdP, call `peer.receive_name_id_management(validation).soap(envelope, channel)?`.
+Pass the actual channel protection. Return the refusal or the result of
+`peer.respond_name_id_management(&request, &status).soap()?` on the same HTTP exchange.
 
 At the initiating provider, restore the pending request from the browser session's snapshot.
 Verify the response before you mark the change as confirmed.
@@ -85,11 +112,13 @@ Verify the response before you mark the change as confirmed.
 use saml_rs::{Inbound, PendingManageNameIdRequest};
 
 let pending = PendingManageNameIdRequest::from_snapshot(snapshot)?;
-sp.finish_name_id_management_redirect(idp, &pending, Inbound::redirect(query), validation)?;
+let relay_state = sp.identity_provider(idp)
+	.finish_name_id_management(&pending, validation)
+	.redirect(Inbound::redirect(query))?;
 # Ok(()) }
 ```
 
-If the IdP started the exchange, pass the SP descriptor to the same method.
+If the IdP started the exchange, use the same calls on `idp.service_provider(sp)`.
 
 ## End the relationship
 

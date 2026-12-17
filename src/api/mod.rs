@@ -144,7 +144,9 @@ pub use options::{
     ForceAuthn, IsPassive, MessageDelivery, ReceiveNameIdManagement, RespondNameIdManagement,
     RespondSlo, RespondSso, StartNameIdManagement, StartSlo, StartSso,
 };
-pub use peer_name_id::ManageNameId;
+pub use peer_name_id::{
+    FinishManageNameId, ManageNameId, ReceiveManageNameId, RespondManageNameId,
+};
 pub use request_initiation::RequestInitiation;
 pub use response_acs::SsoAssertionLocation;
 pub use sp::ServiceProvider;
