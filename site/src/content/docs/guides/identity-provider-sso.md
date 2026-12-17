@@ -60,19 +60,21 @@ Use `InMemoryReplayCache` for one process. For a shared store, implement `Replay
 
 ### Report a failed login
 
-Send `SsoOutcome::Failure` without an assertion. Include only a `status_message` safe for the SP and browser to see. A top-level `Success` status here returns `SamlError::Invalid`.
+To decline an accepted request, send `SsoOutcome::request_denied()`. The SP receives `Responder` with `RequestDenied` and no assertion. Include only a `status_message` safe for the SP and browser to see.
 
 ```rust
 # use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome, Status,
+#     AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome,
 # };
 # fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
 let response = idp.service_provider(&sp)
-	.respond_login(&request, SsoOutcome::Failure(Status::responder()))
+	.respond_login(&request, SsoOutcome::request_denied())
 	.status_message("Sign-in cancelled.")
 	.post()?;
 # Ok(()) }
 ```
+
+For another error status, use `SsoOutcome::Failure`. A top-level `Success` status here returns `SamlError::Invalid`. If validation refused the request, [return the original refusal](#receive-a-request-or-return-a-refusal).
 
 ### Start login at the IdP
 
@@ -165,38 +167,38 @@ Check the ACS before login. The request can constrain the choice by `ProtocolBin
 This example tries POST before SimpleSign, following [Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/conf/saml-binding-config.xml#L82-L86). That configuration also lists Artifact last. The example has not been tested against a live provider.
 
 ```rust
-# use saml_rs::{AuthnRequest, IdentityProvider, Received, RespondSso, SamlError, SpDescriptor, SsoOutcome, Status, SubordinateStatusCode, SsoAssertionLocation, SsoResponseBinding};
+# use saml_rs::{AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome, Status, SubordinateStatusCode, SsoAssertionLocation, SsoResponseBinding};
 # fn authenticate(request: &Received<AuthnRequest>) -> Result<SsoOutcome, SamlError> { unimplemented!() }
 # fn decide(idp: &IdentityProvider, sp: &SpDescriptor, request: &Received<AuthnRequest>) -> Result<(), SamlError> {
-let (location, options) = match idp.sso_assertion_location(sp, request, SsoResponseBinding::Post) {
-    Ok(location) => (location, RespondSso::post()),
-    Err(_) => (
-        idp.sso_assertion_location(sp, request, SsoResponseBinding::SimpleSign)?,
-        RespondSso::simple_sign(),
-    ),
+let app = idp.service_provider(sp);
+let outcome = |location| match location {
+	SsoAssertionLocation::Published(_) => authenticate(request),
+	SsoAssertionLocation::UnpublishedProtocolBinding => Ok(SsoOutcome::Failure(
+		Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding()),
+	)),
+	_ => Ok(SsoOutcome::Failure(Status::requester())),
 };
-let outcome = match location {
-    SsoAssertionLocation::Published(_) => authenticate(request)?,
-    SsoAssertionLocation::UnpublishedProtocolBinding => SsoOutcome::Failure(
-        Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding()),
-    ),
-    _ => SsoOutcome::Failure(Status::requester()),
+let response = match app.sso_assertion_location(request, SsoResponseBinding::Post) {
+	Ok(location) => app.respond_login(request, outcome(location)?).post()?,
+	Err(_) => {
+		let location = app.sso_assertion_location(request, SsoResponseBinding::SimpleSign)?;
+		app.respond_login(request, outcome(location)?).simple_sign()?
+	}
 };
-let response = idp.respond_sso(sp, request, outcome, options)?;
 # Ok(()) }
 ```
 
 Try a second binding only during the location check. If both checks fail, stop locally. An Artifact-only ACS needs the [Artifact flow](../reference/conformance/web-browser-sso-artifact.md).
 
-For an unpublished selection, including a stale index, skip login. This example sends an error to the default POST ACS in trusted metadata. If that ACS is missing or `respond_sso` fails, show a local error. Do not resend.
+For an unpublished selection, including a stale index, skip login. This example sends an error to the default POST ACS in trusted metadata. If that ACS is missing or issuance fails, show a local error. Do not resend.
 
-For a published ACS, [keep the binding with the request](#keep-the-request-while-the-user-signs-in). Use it when you call `respond_sso`, which checks the metadata again.
+For a published ACS, [keep the binding with the request](#keep-the-request-while-the-user-signs-in). Use it when you answer. The IdP checks the metadata again.
 
 ### Apply the authentication requirements
 
 Check `request.message()` before you show a login page or reuse a session.
 
-- If `force_authn()` returns `Some(ForceAuthn::Required)`, authenticate again.
+- If `requires_fresh_authentication()` returns `true`, authenticate again. Use `force_authn()` to distinguish an omitted flag from explicit `false`. Check `request.authentication()` separately before trusting the message.
 - If `passive()` returns `Some(IsPassive::Required)`, avoid all user interaction. Reuse an eligible session or authenticate without a prompt. If both flags are required, authenticate again without a prompt.
 - If `requested_authn_context()` specifies contexts, consider them in preference order. A reused session must satisfy the same comparison.
 
@@ -215,6 +217,19 @@ return Ok(SsoOutcome::Failure(no_passive));
 ```
 
 For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_context()` in place of `NoPassive`.
+
+### Preserve the authentication context when proxying
+
+Append the authorities you trust from the upstream assertion in their original order. Add the IdP you contacted last. Both calls preserve the class and declaration references.
+
+```rust
+# use saml_rs::{SamlError, SsoAssertion};
+# fn proxy(assertion: SsoAssertion, trusted_authorities: &[String], upstream_idp: &str) -> Result<SsoAssertion, SamlError> {
+assertion
+	.authenticating_authorities(trusted_authorities)?
+	.authenticating_authority(upstream_idp)
+# }
+```
 
 ## Keep the request while the user signs in
 
@@ -344,14 +359,15 @@ empty element, and `Attribute::new("role", [])` produces no value elements.
 
 Authenticate the metadata first. Treat unsigned requests as advice and enforce your release policy even for `isRequired` attributes.
 
-To resolve `AttributeConsumingServiceIndex`, pass the original SP descriptor and planned response binding. The lookup uses the role that publishes the response endpoint.
+Resolve `AttributeConsumingServiceIndex` on the same peer and binding you will use to answer. The lookup uses the role that publishes the response endpoint. If you change bindings, select the service and filter the attributes again.
 
 ```rust
 # use saml_rs::{AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoResponseBinding};
 # fn requested(idp: &IdentityProvider, sp: &SpDescriptor, request: &Received<AuthnRequest>) -> Result<(), SamlError> {
 use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
 
-let selection = idp.attribute_consuming_service(sp, request, SsoResponseBinding::Post)?;
+let app = idp.service_provider(sp);
+let selection = app.attribute_consuming_service(request, SsoResponseBinding::Post)?;
 let requested = match selection {
     Selection::Requested(service) | Selection::Default(service) => service.requested_attributes,
     _ => Vec::new(),
@@ -379,7 +395,7 @@ service.filter_text_attributes(authorized)
 # }
 ```
 
-On `Some(attributes)`, pass `attributes` to `SsoAssertion::attributes`. On `None`, decline the login because a required request has no authorized match. If only optional requests go unmatched, the result can be empty.
+On `Some(attributes)`, pass `attributes` to `SsoAssertion::attributes`. On `None`, decline the login with `app.respond_login(request, SsoOutcome::request_denied()).post()?` because a required request has no authorized match. If only optional requests go unmatched, the result can be empty.
 
 Use this filter only when exact text comparison is enough. It drops non-text values and ignores XML types. Without the filter, the IdP sends the attributes you supply.
 

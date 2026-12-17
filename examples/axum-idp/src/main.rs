@@ -15,7 +15,7 @@ use axum::{
 use saml_rs::{
     Attribute, AttributeValue, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId,
     IdentityProvider, InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat,
-    PrivateKeyPem, Received, SpDescriptor, SsoAssertion, SsoOutcome, Status, SubordinateStatusCode,
+    PrivateKeyPem, Received, SpDescriptor, SsoAssertion, SsoOutcome,
 };
 
 const MAX_AGE: Duration = Duration::from_secs(300);
@@ -160,9 +160,7 @@ async fn decide(
         Some("alice") if !demo.migration => account("alice@example.com", "alice@example.com"),
         Some("bob") if !demo.migration => account("bob@example.com", "bob@example.com"),
         Some("carol") if !demo.migration => account("carol@example.com", "carol.work@example.com"),
-        Some("decline") => SsoOutcome::Failure(
-            Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
-        ),
+        Some("decline") => SsoOutcome::request_denied(),
         _ => return Err(StatusCode::BAD_REQUEST),
     };
     let response = demo
