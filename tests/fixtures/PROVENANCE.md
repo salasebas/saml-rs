@@ -38,6 +38,8 @@ SimpleSAMLphp signing keys described below.
 program saved them. `issued.txt` records the clock for the Rust test.
 [Reproduce the comparison](https://github.com/salasebas/saml-rs/blob/main/interop/spring/selection.md).
 
+The [live Spring logout check](https://github.com/salasebas/saml-rs/blob/main/interop/spring/README.md#check-redirect-logout) uses the same SP key and generates a fresh request for each login.
+
 ## Organization and contact metadata
 
 `metadata/description-sp.xml` and `metadata/description-idp.xml` are hand-written

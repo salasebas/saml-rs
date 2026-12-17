@@ -15,7 +15,7 @@ The capture replaces both XML files and `issued.txt` with a fresh run.
 ```sh
 docker run --rm --network none -v "$PWD/tests/fixtures:/fixtures" \
   -w /fixtures/interop/spring-security-7.2.0 --entrypoint java \
-  saml-rs-spring:7.2.0 -cp '/peer:/peer/target/dependency/*' Capture
+  saml-rs-spring:7.2.0-slo -cp '/peer:/peer/target/dependency/*' Capture
 cargo test --locked --lib opensaml_bearer_assertions_supply_only_the_first_session
 ```
 
