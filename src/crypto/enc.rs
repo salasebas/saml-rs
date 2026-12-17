@@ -81,6 +81,11 @@ const LOGOUT_REQUEST_ENCRYPTED_ID: EncryptedElementKind = EncryptedElementKind {
     requires_plaintext_value: true,
 };
 
+pub(crate) const MAPPING_SOURCE: EncryptedElementKind = EncryptedElementKind {
+    parent: "NameIDMappingRequest",
+    ..MANAGED_NAME_ID
+};
+
 pub(crate) const MAPPED_NAME_ID: EncryptedElementKind = EncryptedElementKind {
     parent: "NameIDMappingResponse",
     ..MANAGED_NAME_ID

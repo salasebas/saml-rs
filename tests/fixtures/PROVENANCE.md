@@ -624,3 +624,12 @@ It recovered NameID `alice-42` and both `eduPersonAffiliation` values,
 `member` and `staff`. The Keycloak captures check key rotation with a
 different producer. They do not exercise crewjam's signed assertion and
 multi-valued attribute together.
+
+## Encrypted mapping source
+
+XMLSec 1.3.13 (OpenSSL) produced the `EncryptedData` in
+[the mapping request](interop/xmlsec1-mapping.xml). It encrypted a persistent
+`NameID` with value `source-alice`, `NameQualifier="https://idp.example.org"`
+and `SPNameQualifier="https://shop.example.org"`. The template uses AES-128-GCM
+and wraps the session key with RSA-OAEP for `key/idp/cert.cer` (`KeyName` of
+`idp`). The request around that element comes from the plaintext mapping test.

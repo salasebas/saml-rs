@@ -86,6 +86,10 @@ impl ServiceProviderPeer<'_> {
 impl IdentityProvider {
     /// Answer a SOAP `NameIDMappingRequest` for an existing persistent identifier.
     ///
+    /// Send a plaintext `NameID` or an `EncryptedID` for this IdP. Configure
+    /// [`crate::Credentials::with_decryption_credential`] for encrypted input.
+    /// The IdP verifies any request signature before decryption. An unreadable
+    /// source yields `InvalidNameIDPolicy` before replay storage or grant lookup.
     /// The source must name this IdP and the requester in both qualifiers.
     /// Both identifiers must be opaque and have no SP-provided alias.
     /// The request policy must name the target and the persistent format.
@@ -110,6 +114,7 @@ impl IdentityProvider {
     /// Returns [`SamlError::SoapChannelProtection`] for insufficient transport
     /// protection. Also fails on invalid metadata, envelope, issuer, signature,
     /// destination, replay, invalid mapped value or unavailable encryption.
+    /// Exceeding the decryption work budget returns [`SamlError::LimitExceeded`].
     /// [`SamlError::TimeWindowInvalid`] covers expired metadata and missing
     /// replay retention when a cache is required.
     pub fn answer_name_id_mapping(
@@ -210,6 +215,24 @@ impl IdentityProvider {
         {
             return reply(Status::requester(), None);
         }
+        #[cfg(crypto)]
+        let decrypted;
+        #[cfg(crypto)]
+        let source = if source.is(namespace::ASSERTION, "EncryptedID") {
+            decrypted = match decrypt_source(&body.xml, idp.setting) {
+                Ok(value) => value,
+                Err(
+                    error @ SamlError::LimitExceeded {
+                        limit: crate::ResourceLimit::DecryptionWork,
+                        ..
+                    },
+                ) => return Err(error),
+                Err(_) => return denied(),
+            };
+            &decrypted
+        } else {
+            source
+        };
         if !persistent_pair(source, policy, idp.entity_id, from.as_str(), to.as_str()) {
             return denied();
         }
@@ -223,6 +246,38 @@ impl IdentityProvider {
             None => denied(),
         }
     }
+}
+
+#[cfg(crypto)]
+fn decrypt_source(
+    xml: &str,
+    setting: &crate::entity::EntitySetting,
+) -> Result<SamlElement, SamlError> {
+    use crate::crypto::enc::{decrypt_root_child, MAPPING_SOURCE};
+    use crate::crypto::keys::load_decryption_keys;
+
+    let key = setting
+        .enc_private_key
+        .as_deref()
+        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
+    let keys = load_decryption_keys(
+        key,
+        setting.enc_private_key_pass.as_deref(),
+        &setting.additional_decryption_keys,
+    )?;
+    let xml = decrypt_root_child(
+        xml,
+        MAPPING_SOURCE,
+        &keys,
+        setting.into(),
+        setting.xml_limits,
+    )?;
+    let mut request = parse_saml_with_limits(&xml, setting.xml_limits)?;
+    crate::schema::validate(&xml, setting.schema_validator)?;
+    std::mem::take(&mut request.children)
+        .into_iter()
+        .find(|child| child.is(namespace::ASSERTION, "NameID"))
+        .ok_or_else(|| SamlError::ProtocolProfile("EncryptedID must carry one NameID".into()))
 }
 
 fn persistent_pair(
