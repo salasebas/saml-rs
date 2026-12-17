@@ -168,6 +168,9 @@ pub struct IdpMetadataInput {
     /// Scope declarations published in the IdP role's `Extensions`, in order.
     /// By default, literal scopes (`regexp: false`) must be lowercase.
     pub scopes: Vec<super::MetadataScope>,
+    /// Attributes the IdP can include in SSO assertions, in publication order.
+    /// Each declaration may have zero or more text values.
+    pub advertised_attributes: Vec<Attribute>,
     /// Allow uppercase ASCII letters in literal scopes. Defaults to `false`.
     /// Relying parties compare literal scopes case-sensitively, so issue
     /// scoped values with the same case you publish.
@@ -534,7 +537,8 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
 /// incomplete organization, an invalid XML Schema language tag, a contact with
 /// no detail, a non-`mailto:` email URI, a non-absolute organization or error
 /// URI, or text XML cannot carry,
-/// and for an entity attribute whose `Name`, `FriendlyName`, or nonempty
+/// and for an entity or advertised attribute with a non-text value or whose
+/// `Name`, `FriendlyName`, or nonempty
 /// value has no non-whitespace character, whose `NameFormat` is not an absolute URI
 /// reference, whose [`crate::AttributeNameFormat::Basic`] name is not an XML
 /// name, whose [`crate::AttributeNameFormat::Uri`] name is not an absolute URI
@@ -576,6 +580,9 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     if let Some(error_url) = &cfg.error_url {
         role_attributes.push(("errorURL", error_url));
     }
+    if !cfg.advertised_attributes.is_empty() {
+        role_attributes.push(("xmlns:saml", namespace::ASSERTION));
+    }
     w.start("IDPSSODescriptor", &role_attributes);
     if !cfg.scopes.is_empty() || !cfg.role_algorithm_preferences.is_empty() {
         let shibmd = [("xmlns:shibmd", super::scope::NAMESPACE)];
@@ -598,6 +605,10 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
     write_endpoints(w, "SingleSignOnService", &cfg.single_sign_on_services)?;
+    for attribute in &cfg.advertised_attributes {
+        super::entity_attributes::validate_attribute(attribute)?;
+        super::entity_attributes::write_attribute(w, "saml:Attribute", attribute, None)?;
+    }
     w.end("IDPSSODescriptor");
     Ok(())
 }

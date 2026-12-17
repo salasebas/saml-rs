@@ -53,7 +53,9 @@ descriptor imports and `MetadataAggregate`.
 | `Organization` and `ContactPerson` of a role | Metadata §2.4.1 | Not supported | Not supported |
 | `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Not supported | Not supported |
 | `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
-| `NameIDMappingService`, `AssertionIDRequestService`, `AttributeProfile`, and `saml:Attribute` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
+| `NameIDMappingService`, `AssertionIDRequestService` and `AttributeProfile` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
+| `saml:Attribute` with no values or text values in an `IDPSSODescriptor` | Metadata §2.4.3 | Supported | Supported |
+| `saml:Attribute` with a null value or element content in an `AttributeValue` in an `IDPSSODescriptor` | Metadata §2.4.3, Core §2.7.3.1.1 | Not supported | Supported |
 | `SPSSODescriptor` with `AssertionConsumerService`, `AuthnRequestsSigned`, and `WantAssertionsSigned` | Metadata §2.4.4 | Supported | Supported |
 | `AttributeConsumingService` and `RequestedAttribute` with no values or text values | Metadata §2.4.4.1, §2.4.4.2 | Supported | Supported |
 | `RequestedAttribute` with null or element content in an `AttributeValue` | Metadata §2.4.4.2, Core §2.7.3.1.1 | Not supported | Supported |
@@ -170,6 +172,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Omit `ResponseLocation` from `ArtifactResolutionService` and `SingleSignOnService` | Mandatory | Metadata §2.4.2, §2.4.3 | Always |
 | Publish a separate absolute URI reference for browser logout responses on the same `SingleLogoutService` as the request `Location`. Omit `ResponseLocation` when both messages use `Location` by default | Optional | Metadata §2.2.2, E41, Core §1.3.2 | `SloEndpoint::with_response_location`, `Endpoint::response_location` |
 | Write role descriptor children in schema order: `Extensions` (IdP scopes), `KeyDescriptor`, `ArtifactResolutionService` (IdP only), `SingleLogoutService`, `ManageNameIDService`, `NameIDFormat`, then `SingleSignOnService` or `AssertionConsumerService` | Mandatory | Metadata §2.4.1 to §2.4.4 | Always |
+| Advertise attributes the IdP can include in SSO assertions after its SSO endpoints. These declarations leave the attributes issued to users unchanged | Optional | Metadata §2.4.3 | `IdpMetadataInput::advertised_attributes`, `IdpConfigBuilder::advertised_attributes` |
 | Publish `AttributeConsumingService` entries after the assertion consumer endpoints, in input order. The request index can also refer to a service registered elsewhere | Optional | Metadata §2.4.4, Core §3.4.1 | `SpMetadataInput::attribute_consuming_services`, `SpConfigBuilder::attribute_consuming_service` |
 | Give each service a unique index, at least one language-qualified human-readable name and at least one named requested attribute. Set `isDefault` to true on at most one service | Mandatory | Metadata §2.4.4 to §2.4.4.2, E87, E88 | Always |
 | Preserve explicit false and omitted flags. Write localized descriptions, requested text values, `FriendlyName` and `NameFormat` when supplied. An omitted format means unspecified | Optional | Metadata §2.4.4.1, §2.4.4.2, E89 | `AttributeConsumingService`, `RequestedAttribute` |
@@ -290,6 +293,7 @@ policy and role selection as the single-entity import.
 | --- | --- | --- | --- |
 | Count the members of a metadata group as its direct `md:EntityDescriptor` children and those of its direct `md:EntitiesDescriptor` groups. `Extensions` content adds none | Mandatory | Metadata §2.3.1, `EntitiesDescriptorType` | Always |
 | Select a member of an `md:EntitiesDescriptor` by its `entityID` before reading its SAML 2.0 roles | Optional | Metadata §2.3.1, §2.3.2 | `MetadataAggregate::idp_descriptor`, `MetadataAggregate::sp_descriptor` |
+| Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `IdpMetadata::advertised_attributes`, `IdpDescriptor::advertised_attributes` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `IdpMetadata::error_url`, `IdpDescriptor::error_url` |
 | Replace all literal `ERRORURL_CODE` occurrences with a defined code. Leave optional placeholders unchanged | Optional | [REFEDS errorURL 1.0 §§2.1–2.3](https://refeds.org/specifications/errorurl-v1) | `RefedsErrorCode::expand` |

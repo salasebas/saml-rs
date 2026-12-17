@@ -658,6 +658,17 @@ impl IdpConfigBuilder {
         self
     }
 
+    /// Append attributes the IdP can include in SSO assertions, in iteration order.
+    /// Each declaration accepts zero or more text values. Publishing these
+    /// capabilities leaves the attributes issued in assertions unchanged.
+    pub fn advertised_attributes(
+        mut self,
+        attributes: impl IntoIterator<Item = crate::Attribute>,
+    ) -> Self {
+        self.metadata.advertised_attributes.extend(attributes);
+        self
+    }
+
     /// Append scope declarations to the generated IdP role, in iteration order.
     ///
     /// By default, [`Self::build`] rejects literal scopes with uppercase ASCII

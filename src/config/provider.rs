@@ -98,6 +98,7 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
         role_algorithm_preferences: metadata.role_algorithm_preferences().clone(),
         entity_attributes: metadata.entity_attributes().to_vec(),
         scopes: metadata.scopes().to_vec(),
+        advertised_attributes: metadata.advertised_attributes().to_vec(),
         allow_uppercase_scopes: metadata.allow_uppercase_scopes,
     }
 }
