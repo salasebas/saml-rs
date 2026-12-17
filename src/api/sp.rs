@@ -186,6 +186,36 @@ impl ServiceProvider {
         self.clock.now()
     }
 
+    fn discovery_service(&self) -> Result<&crate::DiscoveryService, SamlError> {
+        self.config
+            .metadata()
+            .discovery_service()
+            .ok_or_else(|| SamlError::Invalid("no discovery service configured".into()))
+    }
+
+    /// Redirect the browser to this GET URL for interactive single-IdP discovery.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] unless [`SpConfigBuilder::discovery_service`](crate::SpConfigBuilder::discovery_service) was set.
+    pub fn discovery_request(&self) -> Result<String, SamlError> {
+        Ok(self.discovery_service()?.request(self.config.entity_id()))
+    }
+
+    /// Read the untrusted IdP hint from the raw GET query after the first `?`.
+    ///
+    /// On `None`, stop discovery. Look up a selection only in configured peers,
+    /// for example with [`MetadataAggregate::idp_descriptor`](crate::MetadataAggregate::idp_descriptor).
+    /// Never fetch the returned identifier. Pass the matching peer to [`Self::start_sso`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if discovery is disabled or the selection
+    /// is repeated, blank or invalid UTF-8.
+    pub fn discovery_response(&self, query: &str) -> Result<Option<crate::EntityId>, SamlError> {
+        self.discovery_service()?.response(query)
+    }
+
     /// Local SP metadata XML.
     pub fn metadata_xml(&self) -> &str {
         self.engine().metadata_xml()

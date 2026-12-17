@@ -67,6 +67,19 @@ pub(crate) fn ensure_endpoint_query_has_no_saml_parameter(
     }
 }
 
+pub(crate) fn single_query_value(query: &str, name: &str) -> Result<Option<String>, SamlError> {
+    let mut values = query_segments(query).filter(|(key, _)| form_decode(key) == name.as_bytes());
+    let Some((_, value)) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(SamlError::Invalid(format!("duplicate {name} parameter")));
+    }
+    String::from_utf8(form_decode(value))
+        .map(Some)
+        .map_err(|_| SamlError::Invalid(format!("{name} parameter is not UTF-8")))
+}
+
 fn query_segments(query: &str) -> impl Iterator<Item = (&str, &str)> {
     query
         .split('&')

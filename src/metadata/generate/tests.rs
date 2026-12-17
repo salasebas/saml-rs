@@ -28,6 +28,7 @@ fn sp_metadata_round_trips() -> Result<(), Box<dyn std::error::Error>> {
             Binding::Redirect,
             "https://sp.example.com/slo",
         )],
+        discovery_response: None,
         request_initiator: None,
         attribute_consuming_services: Vec::new(),
         assertion_consumer_services: vec![

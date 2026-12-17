@@ -20,7 +20,7 @@ pub(crate) use encoding::{decode_base64, decode_base64_with_limit, encode_base64
 pub(crate) use escape::xml_escape;
 pub(crate) use parameters::single_parameter;
 pub(crate) use query::{
-    raw_query_params, saml_query_params, SamlQueryParam, ARTIFACT_PARAMETERS,
+    raw_query_params, saml_query_params, single_query_value, SamlQueryParam, ARTIFACT_PARAMETERS,
     REDIRECT_MESSAGE_PARAMETERS,
 };
 #[cfg(crypto)]

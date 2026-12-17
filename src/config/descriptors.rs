@@ -110,6 +110,7 @@ use super::metadata_trust::{
 pub struct SpMetadataConfig {
     pub(super) name_id_formats: Vec<NameIdFormat>,
     pub(super) slo_endpoints: Vec<SloEndpoint>,
+    pub(super) discovery_service: Option<crate::DiscoveryService>,
     pub(super) request_initiator: Option<EndpointUrl>,
     pub(super) attribute_consuming_services: Vec<crate::metadata::AttributeConsumingService>,
     pub(super) acs_endpoints: Vec<AcsEndpoint>,
@@ -126,11 +127,17 @@ pub struct SpMetadataConfig {
 }
 
 impl SpMetadataConfig {
+    /// External discovery configuration, if enabled.
+    pub fn discovery_service(&self) -> Option<&crate::DiscoveryService> {
+        self.discovery_service.as_ref()
+    }
+
     pub(super) fn new(acs: AcsEndpoint) -> Self {
         Self {
             name_id_formats: Vec::new(),
             slo_endpoints: Vec::new(),
             acs_endpoints: vec![acs],
+            discovery_service: None,
             request_initiator: None,
             attribute_consuming_services: Vec::new(),
             manage_name_id_services: Vec::new(),

@@ -97,6 +97,8 @@ pub struct SpMetadataInput {
     pub name_id_formats: Vec<String>,
     /// `SingleLogoutService` endpoints.
     pub single_logout_services: Vec<Endpoint>,
+    /// Registered SAMLDS callback at index 1. None omits the extension.
+    pub discovery_response: Option<String>,
     /// GET endpoint for Request Initiation. None omits the extension.
     pub request_initiator: Option<crate::EndpointUrl>,
     /// Services requesting attributes, in publication order. Empty writes none.
@@ -510,9 +512,27 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         role_attributes.push(("errorURL", error_url));
     }
     w.start("SPSSODescriptor", &role_attributes);
-    if cfg.request_initiator.is_some() || !cfg.role_algorithm_preferences.is_empty() {
+    if cfg.discovery_response.is_some()
+        || cfg.request_initiator.is_some()
+        || !cfg.role_algorithm_preferences.is_empty()
+    {
         w.start("Extensions", &[]);
         cfg.role_algorithm_preferences.write(w)?;
+        if let Some(location) = &cfg.discovery_response {
+            const DS: &str = "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
+            w.empty(
+                "idpdisc:DiscoveryResponse",
+                &[
+                    ("xmlns:idpdisc", DS),
+                    ("Binding", DS),
+                    (
+                        "Location",
+                        endpoint_location("DiscoveryResponse", location)?,
+                    ),
+                    ("index", "1"),
+                ],
+            );
+        }
         if let Some(location) = &cfg.request_initiator {
             const INIT: &str = "urn:oasis:names:tc:SAML:profiles:SSO:request-init";
             w.empty(

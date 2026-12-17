@@ -110,6 +110,8 @@ mod schema;
 pub use schema::SchemaValidator;
 mod crypto;
 mod discovery;
+mod discovery_service;
+pub use discovery_service::DiscoveryService;
 mod encrypted_elements;
 mod entity;
 pub mod error;
