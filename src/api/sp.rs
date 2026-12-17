@@ -192,6 +192,7 @@ impl ServiceProvider {
 
     /// Select an authority you trust for the subject and attribute you want to query.
     ///
+    /// The SP applies its XML signature profile to signed replies.
     /// Use [`AttributeAuthority::query`] directly to supply your own requester and times.
     ///
     /// # Examples
@@ -214,6 +215,7 @@ impl ServiceProvider {
         AttributeAuthorityPeer {
             requester: self.config.entity_id(),
             clock: &self.clock,
+            profile: self.config.validation().xml_signatures,
             authority,
         }
     }

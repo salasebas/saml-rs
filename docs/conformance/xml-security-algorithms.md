@@ -504,7 +504,9 @@ signatures before cryptographic verification. The same applies to the
 `ds:Object` and transform rules above.
 
 - For received non-SOAP messages, it checks every `ds:Signature`.
-- For SOAP, it checks the body message's own signature.
+- For SOAP, it checks the body message's own signature. The
+  [attribute requester](attribute-query.md#verify-a-signed-reply) also
+  checks the direct signature on the returned assertion.
 - For signed metadata, it checks the root signature and any member
   signatures that `MetadataAggregate` checks.
 

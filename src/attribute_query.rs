@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use crate::constants::{
     attribute_name_format::URI,
-    namespace::{ASSERTION, PROTOCOL},
+    namespace::{ASSERTION, DSIG, PROTOCOL},
 };
 use crate::entity::{generate_id, issue_instant_at};
 use crate::model::{received_name_id, validate_issued_name_id, validate_name_id_format};
@@ -127,12 +127,30 @@ impl AttributeQuery {
     ///
     /// Rejects insufficient channel protection, expired metadata, failed status,
     /// a mismatched issuer, request, subject or audience, and unsupported content.
-    /// Accepts at most one unsigned plaintext assertion from the authority.
+    /// Accepts at most one plaintext assertion. Verifies each response and assertion
+    /// signature with the selected authority's metadata keys and
+    /// the default [`SpValidationPolicy`](crate::SpValidationPolicy) signature profile.
+    /// Rejects signed messages without a crypto provider or a usable signing key.
     pub fn finish(
         self,
         envelope: &str,
         channel: SoapChannel,
         now: SystemTime,
+    ) -> Result<Option<Attribute>, SamlError> {
+        self.finish_with_profile(
+            envelope,
+            channel,
+            now,
+            crate::SpValidationPolicy::default().xml_signatures,
+        )
+    }
+
+    pub(crate) fn finish_with_profile(
+        self,
+        envelope: &str,
+        channel: SoapChannel,
+        now: SystemTime,
+        profile: crate::XmlSignatureProfile,
     ) -> Result<Option<Attribute>, SamlError> {
         if channel != SoapChannel::mutually_authenticated_confidential() {
             return Err(SamlError::SoapChannelProtection);
@@ -153,10 +171,39 @@ impl AttributeQuery {
                 "no receiving URL for a synchronous query response".into(),
             ));
         }
-        read_status(&body.xml, limits)?.require_success()?;
+
         let assertion = at_most_one_child(&response, ASSERTION, "Assertion")?;
+        let signed_id = |element: &SamlElement| {
+            at_most_one_child(element, DSIG, "Signature")?
+                .map(|_| element.required_attr("ID"))
+                .transpose()
+        };
+        let response_id = signed_id(&response)?;
+        let assertion_id = assertion.map(signed_id).transpose()?.flatten();
+        if response_id.is_some() || assertion_id.is_some() {
+            #[cfg(not(crypto))]
+            {
+                let _ = profile;
+                return Err(SamlError::Unsupported(
+                    "signature verification requires a crypto provider feature".into(),
+                ));
+            }
+            #[cfg(crypto)]
+            crate::crypto::verify::verify_query_signatures(
+                envelope,
+                body.message_start,
+                response_id.as_deref(),
+                assertion_id.as_deref(),
+                &self.authority.signing_keys()?,
+                profile,
+            )?;
+        }
+        read_status(&body.xml, limits)?.require_success()?;
         if response.children.iter().any(|e| {
-            !e.is(PROTOCOL, "Status") && !e.is(ASSERTION, "Issuer") && !e.is(ASSERTION, "Assertion")
+            !e.is(DSIG, "Signature")
+                && !e.is(PROTOCOL, "Status")
+                && !e.is(ASSERTION, "Issuer")
+                && !e.is(ASSERTION, "Assertion")
         }) {
             return Err(SamlError::Unsupported(
                 "unexpected query response content".into(),
@@ -249,11 +296,10 @@ impl AttributeQuery {
 }
 
 fn only(parent: &SamlElement, allowed: &[&str]) -> Result<(), SamlError> {
-    if parent
-        .children
-        .iter()
-        .any(|child| !allowed.iter().any(|name| child.is(ASSERTION, name)))
-    {
+    if parent.children.iter().any(|child| {
+        !(parent.is(ASSERTION, "Assertion") && child.is(DSIG, "Signature"))
+            && !allowed.iter().any(|name| child.is(ASSERTION, name))
+    }) {
         return Err(SamlError::Unsupported(format!(
             "unexpected content in {}",
             parent.local_name

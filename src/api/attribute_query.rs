@@ -9,6 +9,7 @@ use crate::{
 pub struct AttributeAuthorityPeer<'a> {
     pub(super) requester: &'a EntityId,
     pub(super) clock: &'a ProviderClock,
+    pub(super) profile: crate::XmlSignatureProfile,
     pub(super) authority: &'a AttributeAuthority,
 }
 
@@ -30,6 +31,7 @@ impl<'a> AttributeAuthorityPeer<'a> {
         Ok(BoundAttributeQuery {
             query,
             clock: self.clock,
+            profile: self.profile,
         })
     }
 }
@@ -39,6 +41,7 @@ impl<'a> AttributeAuthorityPeer<'a> {
 #[must_use = "send the SOAP request and call finish with the response"]
 pub struct BoundAttributeQuery<'a> {
     query: AttributeQuery,
+    profile: crate::XmlSignatureProfile,
     clock: &'a ProviderClock,
 }
 
@@ -65,6 +68,7 @@ impl BoundAttributeQuery<'_> {
     ) -> Result<Option<Attribute>, SamlError> {
         let now = self.clock.now();
         crate::entity::issue_time(now)?;
-        self.query.finish(envelope, channel, now)
+        self.query
+            .finish_with_profile(envelope, channel, now, self.profile)
     }
 }

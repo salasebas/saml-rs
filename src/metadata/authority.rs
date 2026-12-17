@@ -8,10 +8,24 @@ use crate::{CertificatePem, EndpointUrl, EntityId, MetadataTrustPolicy, SamlErro
 pub struct AttributeAuthority {
     pub(crate) entity: EntityId,
     pub(crate) endpoint: EndpointUrl,
+    #[cfg(crypto)]
+    signing_chains: std::sync::Arc<[Vec<String>]>,
     pub(crate) validity: MetadataValidity,
 }
 
 impl AttributeAuthority {
+    #[cfg(crypto)]
+    pub(crate) fn signing_keys(&self) -> Result<Vec<String>, SamlError> {
+        let mut chains = crate::crypto::keys::CertificateChains::default();
+        self.signing_chains
+            .iter()
+            .map(|chain| {
+                let certificates: Vec<_> = chain.iter().map(String::as_str).collect();
+                chains.select(&certificates).map(str::to_owned)
+            })
+            .collect()
+    }
+
     /// Verify the expected authority's metadata and select its first eligible HTTPS SOAP service.
     ///
     /// Pin the publisher's signing certificates independently of the XML.
@@ -82,6 +96,8 @@ impl AttributeAuthority {
                 bounds.push(role);
                 return Ok(Self {
                     entity: expected,
+                    #[cfg(crypto)]
+                    signing_chains: super::key_certificates::authority_signing_chains(role),
                     endpoint: EndpointUrl::try_new(location)?,
                     validity: MetadataValidity::from_bounds(&bounds)?,
                 });

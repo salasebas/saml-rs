@@ -99,9 +99,11 @@ export const pages = {
 };
 
 const repositoryFiles = [
+	'interop/attribute_query.py',
 	'interop/spid/issuer.md',
 	'interop/spring/selection.md',
 	'src/crypto/enc/encrypt.rs',
+	'tests/attribute_query.rs',
 	'tests/conformance_algorithms.rs',
 	'tests/fixtures/PROVENANCE.md',
 	'tests/fixtures/interop/itfoxtec-4.23.1/sp.xml',

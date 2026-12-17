@@ -12,6 +12,7 @@ mod response_signature;
 
 mod artifact_sso;
 mod assertion_conditions;
+mod attribute_query;
 mod attribute_value_content;
 mod authentication_context;
 mod authn_request_options;

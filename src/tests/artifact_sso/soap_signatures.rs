@@ -37,7 +37,10 @@ fn signature_parties(
     )
 }
 
-fn sign_rsa(envelope: &str, private_key: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub(in crate::tests) fn sign_rsa(
+    envelope: &str,
+    private_key: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
     sign_in_envelope(
         envelope,
         read_private_key(private_key, None)?,
