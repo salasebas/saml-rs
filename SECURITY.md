@@ -16,6 +16,9 @@ needs a breaking change ships in a new minor release, with a migration guide.
 
 ## Scope
 
+See the [SAML security controls](docs/security-controls.md) for receipt paths,
+regression tests, and operator responsibilities.
+
 Security-sensitive behaviour includes:
 
 - SAML signature verification and signed-reference selection
