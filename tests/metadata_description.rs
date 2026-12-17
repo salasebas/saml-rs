@@ -564,6 +564,21 @@ fn typed_publishers_keep_role_support_separate_from_entity_support() -> TestResu
         .role_description(support("idp"))
         .build()?,
     );
+    let mut entity_contacts = contacts().into_iter();
+    let direct_sp = ServiceProvider::builder(entity.as_str())
+        .acs_post("https://example.com/acs")
+        .validation(sp_validation_without_crypto())
+        .contact(entity_contacts.next().ok_or("missing entity contact")?)
+        .role_description(support("sp"))
+        .contacts(entity_contacts)
+        .build()?;
+    let direct_idp = IdentityProvider::builder(entity.as_str())
+        .sso_post("https://example.com/sso")
+        .organization(organization())
+        .role_description(support("idp"))
+        .build()?;
+    assert_eq!(direct_sp.metadata_xml(), sp.metadata_xml());
+    assert_eq!(direct_idp.metadata_xml(), idp.metadata_xml());
     let sp_peer = SpDescriptor::from_metadata_xml(
         entity.clone(),
         sp.metadata_xml(),

@@ -32,11 +32,21 @@ Use `ServiceProvider::builder` with `acs_post` for an HTTP-POST assertion
 consumer. Use `IdentityProvider::builder` with `sso_post` or `sso_redirect`
 for login endpoints. Both accept credentials and a `slo_redirect` URL.
 
-For more bindings or [validation policies](../guides/validation-preset.md),
-call `.into_config_builder()?` after setting the required endpoints. It
-keeps your credentials and URLs. Finish with `.build()?` and pass the
-configuration to `ServiceProvider::new` or `IdentityProvider::new`. To start
-with a different binding, use `SpConfig::builder` or `IdpConfig::builder`.
+For other bindings, pass a typed endpoint to `acs_endpoint`, `sso_endpoint`
+or `slo_endpoint`. Each call appends an endpoint. Repeating `acs_post` or
+`slo_redirect` replaces only the URL set by the previous call to that method.
+The remaining endpoints keep their call order.
+
+Both builders accept [validation policies](../guides/validation-preset.md)
+and XML settings. Use `contact` and `organization` for the entity, and
+`role_description` for the SSO role. The SP also accepts a
+`discovery_service` and one or more `attribute_consuming_service` entries.
+
+Use `.build()?` for a provider or `.build_config()?` for a validated
+`SpConfig` or `IdpConfig`. To set algorithm preferences or the IdP issuance
+lifetime, call `.into_config_builder()?` after adding the required endpoints.
+It keeps your settings and returns the same type of builder as
+`SpConfig::builder` or `IdpConfig::builder`.
 
 For a signed entity descriptor, pass the expected ID and independent
 signing certificates to `from_signed_metadata`. For a federation, import

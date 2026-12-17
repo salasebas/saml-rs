@@ -89,17 +89,15 @@ destination validation returns `SamlError::RecipientEndpointAmbiguous`.
 
 ### HTTP-POST-SimpleSign
 
-1. Call `.into_config_builder()?` on the IdP builder.
-2. Add `.sso_endpoint(SsoEndpoint::simple_sign(url)?)`.
-3. Pass the result of `.build()?` to `IdentityProvider::new`.
-4. Receive the form with `app.receive_login(max_age).simple_sign(fields, cache)?`.
+Add `.sso_endpoint(SsoEndpoint::simple_sign(url)?)` to the IdP builder before you call `.build()?`.
+Receive the form with `app.receive_login(max_age).simple_sign(fields, cache)?`.
 
 To reply with `app.respond_login(&request, assertion).simple_sign()?`, check that the SP advertises `AcsEndpoint::simple_sign`.
 
 ### HTTP-Artifact
 
 For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
-configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
+configure a SOAP resolution endpoint with `.artifact_resolution_service(service)` on the IdP builder.
 Use its index in the delivery settings. The SP must advertise an
 `AcsEndpoint::artifact`. Then call
 `app.respond_login(&request, assertion).artifact(delivery, store)?`.

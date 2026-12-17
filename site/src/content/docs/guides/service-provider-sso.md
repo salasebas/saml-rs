@@ -185,7 +185,7 @@ and keep `NameIdCreationPolicy::AllowCreate` to send `AllowCreate="true"`.
 
 Use `.attribute_consuming_service_index(index)` to select the set of
 attributes you want. Publish the mapping with
-`SpConfigBuilder::attribute_consuming_service` in the metadata the IdP trusts.
+`.attribute_consuming_service(service)` on the SP builder before you share its metadata with the IdP.
 
 If the IdP chooses the registered endpoint, call `.omit_acs_url()` to send
 only `ProtocolBinding`. The `.acs_index(index)` option takes precedence.
@@ -200,13 +200,11 @@ its POST endpoint and adds a SimpleSign endpoint at index 7.
 ```rust
 # use saml_rs::{AcsEndpoint, Credentials, IdpDescriptor, SamlError, ServiceProvider};
 # fn indexed(idp: &IdpDescriptor, credentials: Credentials) -> Result<(), SamlError> {
-let config = ServiceProvider::builder("https://sp.example.com/metadata")
+let sp = ServiceProvider::builder("https://sp.example.com/metadata")
 	.acs_post("https://sp.example.com/acs")
 	.credentials(credentials)
-	.into_config_builder()?
 	.acs_endpoint(AcsEndpoint::simple_sign("https://sp.example.com/acs/simple")?.with_index(7))
 	.build()?;
-let sp = ServiceProvider::new(config);
 let started = sp.identity_provider(idp).login().acs_index(7).redirect()?;
 # Ok(()) }
 ```
