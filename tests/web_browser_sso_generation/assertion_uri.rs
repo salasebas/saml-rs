@@ -283,6 +283,12 @@ fn assertion_uri_requester_verifies_the_original_and_current_peer(
             .finish(body, peer.entity_id()),
         Err(SamlError::Invalid(_))
     ));
+    assert!(matches!(
+        selected
+            .start_assertion_retrieval(&session)?
+            .finish(&format!("{body}\n"), issuer.entity_id()),
+        Err(SamlError::Invalid(_))
+    ));
     let changed = body.replace("alice@example.com", "mallory@example.com");
     assert!(matches!(
         selected

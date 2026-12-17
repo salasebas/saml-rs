@@ -99,7 +99,7 @@ The IdP creates the [discovery cookie](conformance/identity-provider-discovery.m
 - HTTP-Artifact for logout messages.
 - NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
 - Authentication and authorization decision queries, and the attribute authority role.
-- Requests by assertion ID over SOAP and the URI requester role.
+- Requests by assertion ID over SOAP.
 - Enhanced Client/Proxy SSO and its PAOS binding.
 
 The crate does not claim full [IdP or SP conformance](conformance/idp-sp-operational-modes.md#exchanges-not-implemented). See [security checks](security.md) and [algorithms by build](conformance/xml-security-algorithms.md) for validation and cryptography limits.

@@ -45,7 +45,6 @@ apply to the authenticated SP at retrieval and to the IdP before and after GET.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Publish the URI binding endpoint when offering retrieval | Recommended | Bindings §3.7.5.5 | `assertion_id_request_service` |
-| Request the original ID from the selected service with one query parameter | Mandatory | Bindings §3.7.5.1 | `start_assertion_retrieval` |
 | Read a single `ID` without wildcards from the raw query | Mandatory | Bindings §3.7.5.1 | `AssertionId::from_uri_query` |
 | Return the same assertion on repeat reads or give no assertion | Mandatory | Bindings §3.7.2.1 | `resolve_assertion` |
 | Supply `application/samlassertion+xml`, `Cache-Control: no-cache, no-store` and `Pragma: no-cache` | Recommended | Bindings §3.7.4, §3.7.5.2 | `IssuedAssertion::headers` |
@@ -54,6 +53,7 @@ apply to the authenticated SP at retrieval and to the IdP before and after GET.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Send a GET with only the original ID from the accepted login | Use the endpoint syntax that every URI authority must support. | Bindings §3.7.5.1 | `start_assertion_retrieval` |
 | Require one HTTPS URI endpoint without credentials, query, fragment or ResponseLocation | Avoid ambiguous destinations and disclosure of the ID. The query prohibition comes from Bindings §3.7.5.1. | Bindings §3.7.3 | Always |
 | Match the authenticated IdP, exact bytes, current signature, original issuer, all audience restrictions and bounded Conditions without skew. Exclude OneTimeUse | Prevent substitution and reuse of a single-use assertion. | Bindings §3.7.3, Core §2.5 | `AssertionRetrieval::finish` |
 | Release only to the authenticated SP in the original audience at the issuing IdP and within the original Conditions interval, without skew | An ID visible in a browser cannot authorize access to a bearer assertion. | Bindings §3.7.3, Core §2.5 | Always |
@@ -63,14 +63,16 @@ apply to the authenticated SP at retrieval and to the IdP before and after GET.
 
 Authenticate and authorize the SP independently of the ID over a protected
 channel before lookup. Protect the store, omit query strings from logs and
-delete entries by `IssuedAssertion::not_on_or_after`. See the
+delete entries by `IssuedAssertion::not_on_or_after`. For this API, use mutual
+HTTPS authentication, pass the authenticated IdP identity to `finish`, bound
+the download and disable redirects. See the
 [transport requirements](idp-sp-operational-modes.md#application-duties).
 
 | Duty | Level | Section |
 | --- | --- | --- |
-| Serve GET at an endpoint without a pre-existing query. Never reuse a URI for a different assertion or allow proxy caching | Mandatory | Bindings §3.7.2.1, §3.7.5.1, §3.7.5.2 |
+| Offer an HTTP endpoint with a single `ID` parameter and no pre-existing query. Never reuse a URI for a different assertion or allow proxy caching | Mandatory | Bindings §3.7.2.1, §3.7.5.1, §3.7.5.2 |
 | Send the returned XML with `IssuedAssertion::headers`. Use 403 for refusal before lookup and 404 for absent or withheld entries | Recommended | Bindings §3.7.4, §3.7.5.2, §3.7.5.4 |
-| Authenticate both parties, protect integrity and confidentiality, and pass the authenticated IdP identity to the SP. Bound the GET and disable redirects | Recommended | Bindings §3.7.3, §3.7.5.3 |
+| Authenticate the responder and protect the integrity and confidentiality of the exchange | Recommended | Bindings §3.7.3, §3.7.5.3 |
 
 ## Not supported
 

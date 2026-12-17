@@ -225,8 +225,9 @@ the item names one role.
 - Request for Assertion by Identifier over SOAP. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
-  modes except the attribute query requester and both name identifier mapping
-  roles, and the attribute profiles other than Basic, in the tables below.
+  modes except the attribute query requester, both URI binding roles, and both
+  name identifier mapping roles. The attribute profiles other than Basic are
+  also unsupported.
 
 <a id="extended-authority-and-requester-modes"></a>
 
@@ -251,7 +252,7 @@ use the Assertion Query/Request profile (Profiles §6) over SOAP.
 | Attribute Query, SOAP (Core §3.3.2.3) | N/A | `MUST` | N/A | `OPTIONAL` | Not supported | [Partial](attribute-query.md) |
 | Authorization Decision Query, SOAP (Core §3.3.2.4) | N/A | N/A | `MUST` | `OPTIONAL` | Not supported | Not supported |
 | Request for Assertion by Identifier, SOAP (Core §3.3.1) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Not supported | Not supported |
-| SAML URI Binding (Bindings §3.7) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Partial | Not supported |
+| SAML URI Binding (Bindings §3.7) | `MUST` | `MUST` | `MUST` | `OPTIONAL` | Partial | Partial |
 | Metadata Structures | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Partial | Partial |
 | Metadata Interoperation | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Not supported | Not supported |
 
