@@ -21,6 +21,9 @@ Fixture key material is test-only. It is not for use outside tests.
 
 ## Logout captures
 
+[node-saml 5.2.0](https://github.com/salasebas/saml-rs/blob/main/interop/node-saml/README.md) signed
+`interop/node-saml-5.2.0/logout.query` with the test SP key in `key/sp`.
+
 [ruby-saml 1.18.1](https://github.com/salasebas/saml-rs/blob/main/interop/ruby-saml/README.md) signed the POST form
 values in `interop/ruby-saml-1.18.1/`. [python3-saml 1.16.0](https://github.com/salasebas/saml-rs/blob/main/interop/python_slo/README.md#lowercase-percent-escapes)
 signed `interop/python3-saml-1.16.0/lowercase.query`. Both use the test SP
