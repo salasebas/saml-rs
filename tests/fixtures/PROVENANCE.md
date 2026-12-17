@@ -19,13 +19,21 @@ active compatibility promise. New protocol behaviour is justified in
 
 Fixture key material is test-only. It is not for use outside tests.
 
+## Logout captures
+
+[ruby-saml 1.18.1](https://github.com/salasebas/saml-rs/blob/main/interop/ruby-saml/README.md) signed the POST form
+values in `interop/ruby-saml-1.18.1/`. [python3-saml 1.16.0](https://github.com/salasebas/saml-rs/blob/main/interop/python_slo/README.md#lowercase-percent-escapes)
+signed `interop/python3-saml-1.16.0/lowercase.query`. Both use the test SP
+key in `key/sp`. The Python rollover check also uses the Shibboleth and
+SimpleSAMLphp signing keys described below.
+
 ## Spring Security assertion selection
 
-[Capture.java](interop/spring-security-7.2.0/Capture.java) uses OpenSAML
+[Capture.java](https://github.com/salasebas/saml-rs/blob/main/interop/spring/Capture.java) uses OpenSAML
 5.2.3 to sign two synthetic responses with the existing test key in
 `key/sp`. Spring Security 7.2.0 authenticated both XML files before the
 program saved them. `issued.txt` records the clock for the Rust test.
-[Reproduce the comparison](interop/spring-security-7.2.0/README.md).
+[Reproduce the comparison](https://github.com/salasebas/saml-rs/blob/main/interop/spring/selection.md).
 
 ## Organization and contact metadata
 

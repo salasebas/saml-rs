@@ -14,7 +14,7 @@ use saml_rs::{
 };
 
 #[test]
-#[ignore = "build the Spring Security image as described in tests/spring/README.md"]
+#[ignore = "build the Spring Security image as described in interop/spring/README.md"]
 fn spring_authenticates_signed_response_with_encrypted_assertion(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")

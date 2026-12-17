@@ -5,9 +5,11 @@ build downloads Spring Security 7.2.0 and its dependencies from Maven Central
 and Shibboleth. The test runs the container without network access.
 
 ```sh
-docker build -t saml-rs-spring:7.2.0 tests/spring
+docker build -t saml-rs-spring:7.2.0 interop/spring
 cargo test --test spring -- --ignored
 ```
+
+Use the same image to [compare session selection](selection.md).
 
 Expect one passing test. Rebuild the image after changing the Java peer or
 its dependencies. Ordinary Cargo runs skip this test because it needs Docker.

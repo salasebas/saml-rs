@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 from onelogin.saml2.auth import OneLogin_Saml2_Auth
 from onelogin.saml2.idp_metadata_parser import OneLogin_Saml2_IdPMetadataParser
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path("tests/fixtures")
 OLD = FIXTURES / "key/sp"
 NEW = FIXTURES / "interop/shibboleth-idp-5.2.3"
 OLD_CERT = (OLD / "cert.unencrypted.pkcs8.cer").read_text()

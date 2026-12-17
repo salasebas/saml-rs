@@ -110,6 +110,9 @@ behind feature flags. Keep generated trees, vendored code, and upstream clones
 out of the repository. Fixture provenance is in
 [`tests/fixtures/PROVENANCE.md`](tests/fixtures/PROVENANCE.md).
 
+See [interoperability checks](interop/README.md) to replay captures, run
+external peers, or add a case.
+
 ## Compatibility policy
 
 Patch releases never require code changes. After the API changes since 0.8

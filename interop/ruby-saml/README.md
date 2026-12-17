@@ -15,7 +15,7 @@ caching to check the same response twice.
 
 [Devise SAML](https://github.com/apokalipto/devise_saml_authenticatable/blob/302876bc38755dece88612bbfd2176e21ebf3cf7/app/controllers/devise/saml_sessions_controller.rb#L55-L97)
 passes the session index to ruby-saml and answers an IdP request with its ID.
-Devise uses Redirect, as does the [python3-saml test](../../../python_slo/README.md).
+Devise uses Redirect, as does the [python3-saml test](../python_slo/README.md).
 Redirect signs query parameters. Here ruby-saml signs the XML inside each
 base64 form field.
 
@@ -26,7 +26,7 @@ timestamps, and signatures with the test key in `tests/fixtures/key/sp`.
 
 ```sh
 gem install ruby-saml -v 1.18.1
-ruby tests/fixtures/interop/ruby-saml-1.18.1/capture.rb
+ruby interop/ruby-saml/capture.rb
 cargo test --locked --test single_logout_conformance ruby_saml_post
 ```
 
