@@ -583,8 +583,8 @@ impl IdentityProvider {
     /// when the format is the first configured NameID format, an `entity`
     /// `NameId` breaks the rules of [`NameId`](crate::NameId), the
     /// NameID format is not an absolute URI reference,
-    /// [`SsoAssertion::authn_context`](crate::SsoAssertion::authn_context) is
-    /// not an absolute URI reference or does not meet an exact
+    /// a context reference is not absolute, an authenticating authority is
+    /// the assertion issuer, the context does not meet an exact
     /// `RequestedAuthnContext`, or another comparison under
     /// [`IdpConfigBuilder::authn_context_strengths`](crate::IdpConfigBuilder::authn_context_strengths),
     /// the authentication instant passed to
@@ -739,8 +739,8 @@ impl IdentityProvider {
     /// For an assertion, it also returns [`SamlError`] when an attribute
     /// breaks the rules of
     /// [`SsoAssertion::attributes`](crate::SsoAssertion::attributes),
-    /// [`SsoAssertion::authn_context`](crate::SsoAssertion::authn_context) is
-    /// not an absolute URI reference,
+    /// a context reference is not absolute, an authenticating authority is
+    /// the assertion issuer,
     /// the authentication instant passed to
     /// [`SsoAssertion::new`](crate::SsoAssertion::new) is more than 180
     /// seconds later than the response `IssueInstant`, or is before year 1,

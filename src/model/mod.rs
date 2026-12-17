@@ -45,6 +45,7 @@ pub use audience_restriction::AudienceRestriction;
 pub use authn::{
     AuthnRequest, AuthnRequestRefusalReason, ForceAuthn, IsPassive, RefusedAuthnRequest,
 };
+pub(crate) use authn_context::IssuedAuthnContext;
 pub use authn_context::{
     AuthnContextComparison, AuthnContextReference, AuthnContextReferenceKind,
     AuthnContextStrengths, RequestedAuthnContext,

@@ -3,7 +3,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::model::{
     check_issued_subject_identifiers, is_subject_identifier, Attribute, AttributeNameFormat,
-    AttributeValue, AuthnContextReference, AuthnContextReferenceKind, Status,
+    AttributeValue, AuthnContextReferenceKind, IssuedAuthnContext, Status,
 };
 use crate::xml::name::check_in_response_to;
 use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
@@ -18,7 +18,7 @@ pub(super) struct AuthnStatementXml<'a> {
     pub(super) authn_instant: &'a str,
     pub(super) session_not_on_or_after: Option<&'a str>,
     pub(super) session_index: Option<&'a str>,
-    pub(super) authn_context: &'a AuthnContextReference,
+    pub(super) authn_context: &'a IssuedAuthnContext,
 }
 
 pub(super) struct LoginResponseXml<'a> {
@@ -49,7 +49,13 @@ pub(super) fn render_default_login_response(
     input: &LoginResponseXml<'_>,
 ) -> Result<String, SamlError> {
     input.in_response_to.map(check_in_response_to).transpose()?;
-    input.authn_statement.authn_context.ensure_absolute_uri()?;
+    let context = input.authn_statement.authn_context;
+    context.reference.ensure_absolute_uri()?;
+    if context.authorities.iter().any(|uri| uri == input.issuer) {
+        return Err(SamlError::Invalid(
+            "an authenticating authority cannot be the assertion issuer".into(),
+        ));
+    }
     let prefixes = &input.prefixes;
     let assertion_prefix = prefixes.assertion_prefix();
     let response_name = prefixes.protocol("Response");
@@ -207,15 +213,25 @@ fn write_authn_statement(writer: &mut XmlWriter, prefix: &str, statement: &Authn
     }
     writer.start(&name, &attrs);
     writer.start(&qname(prefix, "AuthnContext"), &[]);
-    let reference_name = match statement.authn_context.kind() {
+    let reference_name = match statement.authn_context.reference.kind() {
         AuthnContextReferenceKind::Class => "AuthnContextClassRef",
         AuthnContextReferenceKind::Declaration => "AuthnContextDeclRef",
     };
     writer.text_element(
         &qname(prefix, reference_name),
         &[],
-        statement.authn_context.uri(),
+        statement.authn_context.reference.uri(),
     );
+    if let Some(declaration) = &statement.authn_context.declaration {
+        writer.text_element(
+            &qname(prefix, "AuthnContextDeclRef"),
+            &[],
+            declaration.uri(),
+        );
+    }
+    for authority in &statement.authn_context.authorities {
+        writer.text_element(&qname(prefix, "AuthenticatingAuthority"), &[], authority);
+    }
     writer.end(&qname(prefix, "AuthnContext"));
     writer.end(&name);
 }

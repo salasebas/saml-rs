@@ -4,8 +4,10 @@ use std::time::SystemTime;
 use crate::config::NameIdFormat;
 use crate::entity::User;
 use crate::model::{
-    Attribute, Attributes, AuthnContextReference, NameId, Status, TopLevelStatusCode,
+    Attribute, Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status,
+    TopLevelStatusCode,
 };
+use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::OutboundNameIdQualifiers;
 
 use super::SamlError;
@@ -21,7 +23,7 @@ pub struct SsoAssertion {
     name_id: NameId,
     attributes: Attributes,
     allow_null_attribute_values: bool,
-    authn_context: Option<AuthnContextReference>,
+    authn_context: Option<Box<IssuedAuthnContext>>,
     authn_instant: SystemTime,
     session_not_on_or_after: Option<SystemTime>,
     bearer_address: Option<IpAddr>,
@@ -114,8 +116,54 @@ impl SsoAssertion {
     /// [`SsoOutcome::Failure`] and [`Status::responder`], optionally with
     /// [`crate::SubordinateStatusCode::no_authn_context`].
     pub fn authn_context(mut self, authn_context: AuthnContextReference) -> Self {
-        self.authn_context = Some(authn_context);
+        let context = self.authn_context.get_or_insert_default();
+        context.reference = authn_context;
+        context.declaration = None;
         self
+    }
+
+    /// Replace the context references with a class and the declaration it describes.
+    ///
+    /// The IdP checks the reference of the kind the SP requested, using the
+    /// same comparisons as [`Self::authn_context`]. Calling that method later
+    /// replaces both references with one. Neither method changes the authorities.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if either URI reference is not absolute.
+    pub fn authn_context_with_declaration(
+        mut self,
+        class_uri: impl Into<String>,
+        declaration_uri: impl Into<String>,
+    ) -> Result<Self, SamlError> {
+        let context = self.authn_context.get_or_insert_default();
+        context.reference = AuthnContextReference::class(class_uri)?;
+        context.declaration = Some(AuthnContextReference::declaration(declaration_uri)?);
+        Ok(self)
+    }
+
+    /// Append an upstream `AuthenticatingAuthority`. The default list is empty.
+    ///
+    /// When proxying, add trusted authorities from the original assertion in
+    /// order, then the IdP you contacted. Issuance rejects
+    /// the assertion issuer itself. The library never copies authorities
+    /// automatically.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if the identifier is not an absolute URI reference.
+    pub fn authenticating_authority(mut self, uri: impl AsRef<str>) -> Result<Self, SamlError> {
+        let uri = collapse_whitespace(uri.as_ref());
+        if !is_absolute_uri_reference(&uri) {
+            return Err(SamlError::Invalid(
+                "an authenticating authority must be an absolute URI reference".into(),
+            ));
+        }
+        self.authn_context
+            .get_or_insert_default()
+            .authorities
+            .push(uri);
+        Ok(self)
     }
 
     /// Set `SessionNotOnOrAfter` on the assertion's `AuthnStatement`.
@@ -177,7 +225,7 @@ pub(super) struct OutcomeParts<'a> {
     pub(super) status: Option<&'a Status>,
     pub(super) typed_attributes: &'a [Attribute],
     pub(super) allow_null_attribute_values: bool,
-    pub(super) authn_context: Option<&'a AuthnContextReference>,
+    pub(super) authn_context: Option<&'a IssuedAuthnContext>,
     pub(super) authn_instant: Option<SystemTime>,
     pub(super) session_not_on_or_after: Option<SystemTime>,
     pub(super) bearer_address: Option<IpAddr>,
@@ -193,7 +241,7 @@ impl SsoOutcome {
                 status: None,
                 typed_attributes: assertion.attributes.as_slice(),
                 allow_null_attribute_values: assertion.allow_null_attribute_values,
-                authn_context: assertion.authn_context.as_ref(),
+                authn_context: assertion.authn_context.as_deref(),
                 authn_instant: Some(assertion.authn_instant),
                 session_not_on_or_after: assertion.session_not_on_or_after,
                 bearer_address: assertion.bearer_address,

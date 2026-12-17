@@ -983,6 +983,62 @@ fn respond_sso_writes_the_stated_authn_context_and_refuses_an_unmet_exact_reques
 
     Ok(())
 }
+#[test]
+fn respond_sso_matches_the_declaration_and_writes_the_proxy_chain_in_order(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let receipt = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
+        insert_after_name_id_policy(
+            xml,
+            &requested_authn_context(
+                "",
+                &format!("<saml:AuthnContextDeclRef>{DECLARATION}</saml:AuthnContextDeclRef>"),
+            ),
+        )
+    })?;
+    let respond = |assertion: SsoAssertion| {
+        receipt.idp.respond_sso(
+            &receipt.sp_descriptor,
+            &receipt.received,
+            assertion,
+            RespondSso::post(),
+        )
+    };
+    let assertion = SsoAssertion::new(NameId::new("alice@example.com"), SystemTime::now())
+        .authn_context_with_declaration(SMARTCARD, DECLARATION)?;
+    let response = response_xml(&respond(
+        assertion
+            .clone()
+            .authenticating_authority("https://origin.example/?a=1&b=2")?
+            .authenticating_authority("https://proxy.example/")?,
+    )?)?;
+    assert!(response.contains(&format!(
+        "<saml:AuthnContext><saml:AuthnContextClassRef>{SMARTCARD}</saml:AuthnContextClassRef>\
+         <saml:AuthnContextDeclRef>{DECLARATION}</saml:AuthnContextDeclRef>\
+         <saml:AuthenticatingAuthority>https://origin.example/?a=1&amp;b=2</saml:AuthenticatingAuthority>\
+         <saml:AuthenticatingAuthority>https://proxy.example/</saml:AuthenticatingAuthority></saml:AuthnContext>"
+    )));
+    assert!(matches!(
+        assertion.clone().authenticating_authority("relative"),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        respond(assertion.clone().authenticating_authority(IDP_ENTITY_ID)?),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        respond(
+            assertion
+                .clone()
+                .authn_context_with_declaration(DECLARATION, SMARTCARD)?
+        ),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        respond(assertion.authn_context(AuthnContextReference::class(DECLARATION)?)),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
 
 #[test]
 fn respond_sso_leaves_a_comparison_other_than_exact_to_the_caller(

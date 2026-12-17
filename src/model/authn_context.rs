@@ -7,6 +7,23 @@ use crate::util::Value;
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::fields::authn_request;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IssuedAuthnContext {
+    pub(crate) reference: AuthnContextReference,
+    pub(crate) declaration: Option<AuthnContextReference>,
+    pub(crate) authorities: Vec<String>,
+}
+
+impl Default for IssuedAuthnContext {
+    fn default() -> Self {
+        Self {
+            reference: AuthnContextReference::unspecified_class(),
+            declaration: None,
+            authorities: Vec::new(),
+        }
+    }
+}
+
 /// Whether an [`AuthnContextReference`] names a class or a declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[expect(
@@ -203,9 +220,14 @@ impl RequestedAuthnContext {
 
     pub(crate) fn ensure_met_by(
         &self,
-        achieved: &AuthnContextReference,
+        context: &IssuedAuthnContext,
         strengths: Option<&AuthnContextStrengths>,
     ) -> Result<(), SamlError> {
+        let achieved = context
+            .declaration
+            .as_ref()
+            .filter(|decl| self.references.iter().any(|r| r.kind() == decl.kind()))
+            .unwrap_or(&context.reference);
         let is_requested = self.references.contains(achieved);
         let met = match (self.comparison, strengths) {
             (AuthnContextComparison::Exact, _) => is_requested,
