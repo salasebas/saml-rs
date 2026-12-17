@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .post(response.post_form()?.fields().to_vec(), &mut replay_cache)?;
     println!(
         "SP  <- authenticated   = {}",
-        session.name_id().ok_or("missing NameID")?.value()
+        session.name_id_value().ok_or("missing NameID")?
     );
     Ok(())
 }
