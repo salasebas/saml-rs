@@ -14,12 +14,23 @@ pub(super) enum AuthnContextSelection {
     Conflict,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum RequestDelivery {
+    Browser(SsoRequestBinding),
+    Artifact(ArtifactDelivery),
+}
+
 /// Options for starting SP-initiated Web SSO.
+///
+/// ```
+/// use saml_rs::StartSso;
+/// let _set_relay_state = StartSso::relay_state;
+/// ```
 ///
 /// A request for a transient identifier omits `AllowCreate`.
 #[derive(Debug, Clone)]
-pub struct StartSso<Delivery = SsoRequestBinding> {
-    pub(super) binding: Delivery,
+pub struct StartSso {
+    pub(super) delivery: RequestDelivery,
     pub(super) response_binding: Option<SsoResponseBinding>,
     pub(super) relay_state: Option<RelayState>,
     pub(super) force_authn: Option<ForceAuthn>,
@@ -40,12 +51,12 @@ pub struct StartSso<Delivery = SsoRequestBinding> {
 impl StartSso {
     /// Start SSO with HTTP-Redirect AuthnRequest dispatch.
     pub fn redirect() -> Self {
-        Self::new(SsoRequestBinding::Redirect)
+        Self::new(RequestDelivery::Browser(SsoRequestBinding::Redirect))
     }
 
     /// Start SSO with HTTP-POST AuthnRequest dispatch.
     pub fn post() -> Self {
-        Self::new(SsoRequestBinding::Post)
+        Self::new(RequestDelivery::Browser(SsoRequestBinding::Post))
     }
 
     /// Start SSO with HTTP-POST-SimpleSign AuthnRequest dispatch.
@@ -56,19 +67,17 @@ impl StartSso {
     /// covers the request and its [`Self::relay_state`]. A request that the
     /// policy leaves unsigned has neither field.
     pub fn simple_sign() -> Self {
-        Self::new(SsoRequestBinding::SimpleSign)
+        Self::new(RequestDelivery::Browser(SsoRequestBinding::SimpleSign))
     }
 
     /// Deliver an artifact through [`crate::ServiceProvider::start_sso_artifact`].
-    pub fn artifact(delivery: ArtifactDelivery) -> StartSso<ArtifactDelivery> {
-        StartSso::new(delivery)
+    pub fn artifact(delivery: ArtifactDelivery) -> Self {
+        Self::new(RequestDelivery::Artifact(delivery))
     }
-}
 
-impl<Delivery> StartSso<Delivery> {
-    fn new(binding: Delivery) -> Self {
+    fn new(delivery: RequestDelivery) -> Self {
         Self {
-            binding,
+            delivery,
             response_binding: None,
             relay_state: None,
             force_authn: None,

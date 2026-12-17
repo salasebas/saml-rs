@@ -4,8 +4,8 @@ use crate::artifact::{self, ArtifactResolveSigning, ArtifactStore};
 use crate::constants::Binding;
 use crate::flow::{HttpRequest, Peer, ReceivedMessage};
 use crate::{
-    AnsweredArtifact, ArtifactChannelRequirement, ArtifactDelivery, ArtifactResolution,
-    AuthnRequest, DeliveredArtifact, EndpointUrl, IdentityProvider, IdpDescriptor, IssuedArtifacts,
+    AnsweredArtifact, ArtifactChannelRequirement, ArtifactResolution, AuthnRequest,
+    DeliveredArtifact, EndpointUrl, IdentityProvider, IdpDescriptor, IssuedArtifacts,
     MessageConfidentiality, Outbound, Received, RelayState, SamlError, SamlValidationContext,
     ServiceProvider, SoapChannel, SoapRequest, SpDescriptor, SsoRequestBinding, StartSso, Started,
 };
@@ -30,42 +30,43 @@ impl ServiceProvider {
     ///
     /// # Errors
     ///
+    /// Rejects options other than [`StartSso::artifact`] with [`SamlError::Invalid`].
     /// Returns request generation errors, an unpublished SOAP index, or storage errors.
     pub fn start_sso_artifact(
         &self,
         idp: &IdpDescriptor,
-        options: StartSso<ArtifactDelivery>,
+        options: StartSso,
         issued: &mut IssuedRequestArtifacts,
     ) -> Result<Started<AuthnRequest>, SamlError> {
-        self.start_request(
-            idp,
-            Binding::Artifact,
-            options,
-            |context, delivery, relay| {
-                let engine = self.engine();
-                let index = delivery.endpoint_index();
-                artifact::soap_service(engine.metadata.artifact_resolution_service(index)?)?;
-                let (xml, _) = artifact::stored_message(&context.context)?;
-                let (artifact, entry) = artifact::prepare_entry(
-                    engine.metadata.as_metadata(),
-                    idp.entity_id(),
-                    xml,
-                    ArtifactChannelRequirement::Confidential,
-                    index,
-                    &issued.0,
-                    &engine.setting,
-                )?;
-                let outbound = Outbound::artifact(
-                    context.id,
-                    relay,
-                    &context.entity_endpoint,
-                    &artifact,
-                    delivery.encoding(),
-                )?;
-                issued.0.store(&artifact, entry)?;
-                Ok(outbound)
-            },
-        )
+        let super::options::RequestDelivery::Artifact(delivery) = options.delivery else {
+            return Err(SamlError::Invalid(
+                "start_sso_artifact requires StartSso::artifact".into(),
+            ));
+        };
+        self.start_request(idp, Binding::Artifact, options, |context, relay| {
+            let engine = self.engine();
+            let index = delivery.endpoint_index();
+            artifact::soap_service(engine.metadata.artifact_resolution_service(index)?)?;
+            let (xml, _) = artifact::stored_message(&context.context)?;
+            let (artifact, entry) = artifact::prepare_entry(
+                engine.metadata.as_metadata(),
+                idp.entity_id(),
+                xml,
+                ArtifactChannelRequirement::Confidential,
+                index,
+                &issued.0,
+                &engine.setting,
+            )?;
+            let outbound = Outbound::artifact(
+                context.id,
+                relay,
+                &context.entity_endpoint,
+                &artifact,
+                delivery.encoding(),
+            )?;
+            issued.0.store(&artifact, entry)?;
+            Ok(outbound)
+        })
     }
 
     /// Answer a SOAP callback from the IdP authenticated by the channel.
@@ -115,6 +116,14 @@ pub struct RequestArtifactResolution<'a> {
     relay: Option<RelayState>,
 }
 
+impl std::fmt::Debug for RequestArtifactResolution<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestArtifactResolution")
+            .field("sp", self.sp.entity_id())
+            .finish_non_exhaustive()
+    }
+}
+
 impl IdentityProvider {
     /// Resolve an artifact against the selected SP's indexed SOAP endpoint.
     /// Use a confidential channel with mutual authentication and integrity.
@@ -124,6 +133,7 @@ impl IdentityProvider {
     ///
     /// Rejects insufficient channel protection, stale metadata, a different
     /// source, missing or ambiguous SOAP endpoints, and replay cache errors.
+    /// The IdP must publish an HTTP-Artifact SSO endpoint before resolution.
     pub fn resolve_request_artifact<'a>(
         &'a self,
         sp: &'a SpDescriptor,
@@ -132,6 +142,14 @@ impl IdentityProvider {
         mut validation: SamlValidationContext<'_>,
     ) -> Result<RequestArtifactResolution<'a>, SamlError> {
         require_channel(channel)?;
+        if self
+            .engine()
+            .metadata
+            .single_sign_on_service_locations(Binding::Artifact)
+            .is_empty()
+        {
+            return Err(SamlError::MissingMetadata("SingleSignOnService".into()));
+        }
         let artifact = delivered.artifact();
         let peer = Peer::from_sp(sp, validation.now())?;
         let resolution = artifact::resolve(

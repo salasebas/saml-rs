@@ -1,14 +1,5 @@
 //! Typed high-level API contract for `saml-rs`.
 //!
-//! Request artifacts require a store.
-//!
-//! ```compile_fail
-//! use saml_rs::{ArtifactDelivery, IdpDescriptor, ServiceProvider, StartSso};
-//! fn start(sp: &ServiceProvider, idp: &IdpDescriptor) {
-//!     let _ = sp.start_sso(idp, StartSso::artifact(ArtifactDelivery::redirect(0)));
-//! }
-//! ```
-//!
 //! ```compile_fail
 //! use saml_rs::{
 //!     AuthnRequest, NameId, Received, RespondSso, ServiceProvider, SpDescriptor, SsoAssertion,

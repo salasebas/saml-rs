@@ -78,6 +78,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             SsoRequestBinding::Redirect,
             SsoRequestBinding::Post,
             SsoRequestBinding::SimpleSign,
+            SsoRequestBinding::Artifact,
         ] {
             endpoint(
                 &mut lines,

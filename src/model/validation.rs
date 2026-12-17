@@ -83,7 +83,7 @@ pub enum ReplayKey {
     SsoResponse(MessageId),
     /// SAML assertion ID.
     Assertion(AssertionId),
-    /// SAML artifact resolved by a service provider.
+    /// SAML artifact resolved by either SSO role.
     Artifact(Artifact),
 }
 

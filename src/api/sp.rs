@@ -296,6 +296,9 @@ impl ServiceProvider {
 
     /// Start SP-initiated Web SSO.
     ///
+    /// For [`StartSso::artifact`], use [`Self::start_sso_artifact`] instead.
+    /// This method rejects artifact delivery with [`SamlError::Invalid`].
+    ///
     /// The request goes to the identity provider's first `SingleSignOnService`
     /// for the binding with an `https` `Location`. When none is `https`, it
     /// goes to the first one for the binding, even an `http` one.
@@ -362,19 +365,23 @@ impl ServiceProvider {
         idp: &IdpDescriptor,
         options: StartSso,
     ) -> Result<Started<AuthnRequest>, SamlError> {
-        self.start_request(idp, options.binding.into(), options, |context, _, _| {
+        let super::options::RequestDelivery::Browser(binding) = options.delivery else {
+            return Err(SamlError::Invalid(
+                "request artifacts require start_sso_artifact and a store".into(),
+            ));
+        };
+        self.start_request(idp, binding.into(), options, |context, _| {
             Outbound::<AuthnRequest>::from_context(context)
         })
     }
 
-    pub(super) fn start_request<D: Copy>(
+    pub(super) fn start_request(
         &self,
         idp: &IdpDescriptor,
         binding: Binding,
-        options: StartSso<D>,
+        options: StartSso,
         deliver: impl FnOnce(
             crate::entity::BindingContext,
-            D,
             Option<RelayState>,
         ) -> Result<Outbound<AuthnRequest>, SamlError>,
     ) -> Result<Started<AuthnRequest>, SamlError> {
@@ -428,7 +435,7 @@ impl ServiceProvider {
                 extensions: &options.extensions,
             },
         )?;
-        let outbound = deliver(context, options.binding, options.relay_state.clone())?;
+        let outbound = deliver(context, options.relay_state.clone())?;
         let pending = PendingAuthnRequest::new(
             outbound.id().clone(),
             options.relay_state,

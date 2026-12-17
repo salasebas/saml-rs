@@ -132,6 +132,11 @@ pub struct SpMetadataConfig {
 }
 
 impl SpMetadataConfig {
+    /// Published SOAP endpoints for request artifacts.
+    pub fn artifact_resolution_services(&self) -> &[ArtifactResolutionService] {
+        &self.artifact_resolution_services
+    }
+
     /// External discovery configuration, if enabled.
     pub fn discovery_service(&self) -> Option<&crate::DiscoveryService> {
         self.discovery_service.as_ref()

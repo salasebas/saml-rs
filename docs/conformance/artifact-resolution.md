@@ -46,8 +46,10 @@ on other channels or if the request declares a later major version.
 
 ### Artifact exchange
 
-A status covers the role's part in the feature: the identity provider issues
-and answers, and the service provider resolves.
+For an `AuthnRequest`, the SP issues and answers and the IdP resolves.
+For a `Response`, the IdP issues and answers and the SP resolves.
+The signed SOAP exchange without mutual channel authentication applies only
+to artifacts issued by the IdP.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
@@ -65,12 +67,15 @@ and answers, and the service provider resolves.
 | `Success` without the message, for an artifact that is not released | Core §3.5.3, Bindings §3.6.6 | Supported | Supported |
 | `Requester` with `RequestDenied` for a request whose signature does not verify, and `VersionMismatch` for a newer request version | Bindings §3.6.6, Core §4.1.3 | Supported | Supported |
 | `Requester` for a malformed request, and `Responder` for a request signature that the identity provider cannot verify | Core §3.2.1, §3.2.2.2, Profiles §5.3.2 | Supported | Supported |
-| Release to any presenter, for a message that any party may consume | Core §3.5.3 | Not supported | — |
-| Single use enforced by the artifact issuer | Core §3.5.3, Bindings §3.6.5.2 | Supported | — |
-| Single use enforced by the artifact receiver | Bindings §3.6.5.2 | — | Supported |
-| Time limit on the use of an artifact | Core §3.5.3 | Supported | — |
+| Release to any presenter, for a message that any party may consume | Core §3.5.3 | Not supported | Not supported |
+| Single use enforced by the artifact issuer | Core §3.5.3, Bindings §3.6.5.2 | Supported | Supported |
+| Single use enforced by the artifact receiver | Bindings §3.6.5.2 | Supported | Supported |
+| Time limit on the use of an artifact | Core §3.5.3 | Supported | Supported |
 
-A `SoapChannel` that attests mutual authentication and integrity
+Request artifacts require mutual authentication, integrity and confidentiality
+on the channel. Both parties verify any present SOAP signature.
+
+For IdP-issued artifacts, a `SoapChannel` that attests mutual authentication and integrity
 authenticates both parties. On any other channel, a signature on each message
 does. The service provider also requires a channel that attests
 confidentiality for every artifact. The [library policies](#library-policies)
