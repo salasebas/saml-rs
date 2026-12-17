@@ -471,10 +471,9 @@ The encryption keys are those that the
 from each `ds:X509Data` of the role, in document order.
 
 The identity provider encrypts with the configured `AlgorithmPolicy`
-algorithms and reads no `md:EncryptionMethod` of a `KeyDescriptor`
-(Metadata §2.4.1.1), so it neither chooses an algorithm from them nor prefers
-a key that lists the configured one. [Metadata and replay](metadata-and-replay.md#not-implemented)
-lists that gap. OpenSAML 5.2.0
+algorithms. [Metadata import](metadata-and-replay.md#encryption-methods)
+exposes the peer's `md:EncryptionMethod` values, but the identity provider
+does not use them to select an algorithm or prefer a key. OpenSAML 5.2.0
 [`SAMLMetadataEncryptionParametersResolver`](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.2.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/security/impl/SAMLMetadataEncryptionParametersResolver.java)
 also keeps a credential whose listed methods it cannot use and encrypts with
 its configured algorithms.

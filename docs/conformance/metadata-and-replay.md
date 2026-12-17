@@ -73,7 +73,7 @@ descriptor imports and `MetadataAggregate`.
 | `KeyDescriptor` without `use`, for signing and encryption | Metadata §2.4.1.1, E62 | Not supported | Supported |
 | A certificate chain in the `ds:X509Data` of a `KeyDescriptor` | Metadata §2.4.1.1, XML Signature §4.4.4 | Not supported | [Partial](#certificate-chains-in-one-x509data) |
 | Other `ds:KeyInfo` content, such as `ds:KeyValue` or `ds:KeyName` | Metadata §2.4.1.1, E69 | Not supported | Not supported |
-| `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1 | Not supported | Not supported |
+| `EncryptionMethod` in a `KeyDescriptor` | Metadata §2.4.1.1, Algorithm Support §2.3 | [Partial](#encryption-methods) | [Partial](#encryption-methods) |
 | `validUntil` | Metadata §2.3.1, §2.3.2, §2.4.1, E76, E94 | Supported | Supported |
 | `cacheDuration` | Metadata §2.3.1, §2.3.2, §2.4.1, §4.3.1, E76, E94 | Supported | [Partial](#cache-duration) |
 | Signature on the document root | Metadata §3, §4.3.3.2 | Supported | Supported |
@@ -119,6 +119,14 @@ in [Artifact resolution](artifact-resolution.md).
   exactly. In these cases `refresh_at` returns an error. Import still succeeds
   if the document passes the other checks.
 
+### Encryption methods
+
+- **Supported:** publish and read algorithm URIs in preference order per
+  X.509 encryption key descriptor. The publisher supplies the list and must
+  ensure each key transport or agreement algorithm fits the key.
+- **Not supported:** algorithm parameters, automatic publication of supported
+  algorithms, and selection based on peer declarations.
+
 ### Certificate chains in one X509Data
 
 - **Supported:** a chain in any order, with or without its root, whose
@@ -159,6 +167,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/description.rs`, `src/metadata/l
 | Write `isDefault` only on indexed endpoints. The generator supports the flag on `AssertionConsumerService` | Mandatory | Metadata §2.2.2, §2.2.3 | `Endpoint::is_default` |
 | Write each `NameIDFormat` as an absolute URI reference | Mandatory | Metadata §2.4.2, Core §1.3.2 | Always |
 | Write `errorURL` on the SSO role descriptor | Optional | Metadata §2.4.1 | `error_url` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Publish an `EncryptionMethod` for each configured URI after `ds:KeyInfo`, in caller preference order | Mandatory | Algorithm Support §2.3 | `X509Credential::with_encryption_methods` or `encryption_keys` on either metadata input |
 | Publish several signing and several encryption `KeyDescriptor` elements | Optional | Metadata §2.4.1, E68 | `Credentials::with_additional_signing_certificate`, `Credentials::with_decryption_credential` |
 | Check that every published `ds:X509Certificate` contains nonempty standard base64. The caller supplies the X.509 certificate bytes | Mandatory | Metadata §2.4.1.1, XML Signature §4.4.4, XML Schema Datatypes §3.2.16 | Always |
 
@@ -271,6 +280,7 @@ Code: `src/metadata/key_certificates.rs`, `src/crypto/keys.rs`, `src/flow.rs`, `
 | --- | --- | --- | --- |
 | Read the keys of a peer from the `KeyDescriptor` elements of the role it acts in. Verify its signatures and encrypt to it with that role's keys | Mandatory | Metadata §2.4.1 | Always |
 | Verify with the keys of a `KeyDescriptor` whose `use` is `signing` or absent, and encrypt with the keys of one whose `use` is `encryption` or absent | Mandatory | Metadata §2.4.1.1, E62 | Always |
+| Read the `Algorithm` attributes of direct `md:EncryptionMethod` children in document order with the certificates of each encryption or shared descriptor | Optional | Metadata §2.4.1.1, Algorithm Support §2.3 | `encryption_key_descriptors` on `Metadata`, `SpDescriptor`, or `IdpDescriptor` |
 | Read one key from each `ds:X509Data`: the validation key that its certificates contain or chain to. A certificate of that chain gives no other key | Mandatory | XML Signature §4.4, §4.4.4, Metadata IOP §2.6.1 | Always |
 | Read `use` only from the unqualified attribute. A prefixed attribute named `use` is another attribute | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
 | Read a certificate only from a `ds:X509Certificate` in a `ds:X509Data` of the `ds:KeyInfo` of a `KeyDescriptor`, each in its own namespace. An element of the same local name in another namespace holds no key | Mandatory | Metadata §2.4.1.1, `KeyDescriptorType`, XML Signature §4.4, §4.4.4 | Always |
@@ -621,12 +631,12 @@ session. The application's `OneTimeUse` duties still apply to those values.
   refuses a document that holds a signed one, under the
   [signature placement policy](#metadata-trust). `Unverified` ignores a signed
   one, and every policy ignores an unsigned one.
-- The algorithm support elements `alg:DigestMethod` and `alg:SigningMethod`,
-  and `EncryptionMethod` in a `KeyDescriptor` whose `use` is absent or
-  `encryption`, at the publisher and the consumer. Publishing them is Recommended, Algorithm Support §2.3 and §2.4. A
-  consumer that signs or encrypts with knowledge of the peer consults them,
-  Mandatory, Algorithm Support §2.5. The generators write none of them, import
-  ignores them, and the caller selects algorithms with `AlgorithmPolicy`.
+- The generators omit `EncryptionMethod` unless the caller supplies methods.
+  Algorithm Support §2.3 recommends advertising data encryption and key
+  transport or agreement algorithms for asymmetric keys. The generators
+  and import also omit `alg:DigestMethod` and `alg:SigningMethod` (§2.4).
+  The crate uses `AlgorithmPolicy` without consulting peer preferences
+  as §2.5 requires when the peer is known.
 - The login and discovery user interface elements `mdui:UIInfo` and
   `mdui:DiscoHints` (MDUI §2.1, §2.2), at the publisher and the consumer.
   The generators write none of them, and import ignores them.

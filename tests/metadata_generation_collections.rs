@@ -179,3 +179,39 @@ fn idp_metadata_input_plural_fields_preserve_order_and_empty_omission() -> TestR
 
     Ok(())
 }
+
+#[test]
+fn encryption_methods_stay_with_their_key_in_preference_order() -> TestResult {
+    use saml_rs::metadata::{EncryptionKey, SpMetadata};
+
+    let mut input = SpMetadataInput::default();
+    input.entity_id = "https://sp.example.org".into();
+    input.assertion_consumer_services =
+        vec![Endpoint::new(Binding::Post, "https://sp.example.org/acs")];
+    input.encryption_keys = vec![
+        EncryptionKey::new("QUJD", vec!["urn:z".into(), "urn:a".into()]),
+        EncryptionKey::new("REVG", vec!["urn:b?x=1&y=2".into()]),
+    ];
+    let xml = generate_sp_metadata(&input)?;
+    assert!(xml.contains(r#"</ds:KeyInfo><EncryptionMethod Algorithm="urn:z"/><EncryptionMethod Algorithm="urn:a"/></KeyDescriptor>"#));
+    let xml = xml.replacen(r#" use="encryption""#, "", 1).replacen(
+        "</ds:KeyInfo>",
+        r#"<EncryptionMethod Algorithm="urn:nested"/></ds:KeyInfo><ds:EncryptionMethod Algorithm="urn:foreign"/><EncryptionMethod ds:Algorithm="urn:qualified"/>"#, 1);
+    let peer = SpMetadata::from_xml(&xml)?;
+    let keys = peer
+        .as_metadata()
+        .encryption_key_descriptors()
+        .collect::<Vec<_>>();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0].certificates, ["QUJD"]);
+    assert_eq!(keys[0].algorithms, ["urn:z", "urn:a"]);
+    assert_eq!(keys[1].certificates, ["REVG"]);
+    assert_eq!(keys[1].algorithms, ["urn:b?x=1&y=2"]);
+
+    input.encryption_keys[0].algorithms = vec!["relative".into()];
+    assert!(matches!(
+        generate_sp_metadata(&input),
+        Err(saml_rs::SamlError::Invalid(_))
+    ));
+    Ok(())
+}

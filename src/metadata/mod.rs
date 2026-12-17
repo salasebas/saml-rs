@@ -26,9 +26,11 @@ pub use description::{ContactPerson, ContactType, LocalizedValue, Organization};
 pub(crate) use endpoints::LogoutDestination;
 pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};
 pub use generate::{
-    generate_idp_metadata, generate_sp_metadata, Endpoint, IdpMetadataInput, SpMetadataInput,
+    generate_idp_metadata, generate_sp_metadata, EncryptionKey, Endpoint, IdpMetadataInput,
+    SpMetadataInput,
 };
 pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, RefedsErrorCode};
+pub use key_certificates::EncryptionKeyDescriptor;
 pub use lifetime::MetadataLifetime;
 pub(crate) use read::ParsedMetadata;
 pub(crate) use role::SsoDescriptorRole;

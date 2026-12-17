@@ -248,9 +248,14 @@ impl Credentials {
 
     /// The certificates published for encryption, in metadata order.
     pub fn encryption_certificates(&self) -> impl Iterator<Item = &CertificatePem> {
+        self.published_decryption_credentials()
+            .map(X509Credential::certificate)
+    }
+
+    pub(super) fn published_decryption_credentials(&self) -> impl Iterator<Item = &X509Credential> {
         self.published_decryption_indices
             .iter()
-            .map(|&index| self.decryption[index].certificate())
+            .map(|&index| &self.decryption[index])
     }
 }
 
@@ -264,6 +269,7 @@ pub struct X509Credential {
     certificate: CertificatePem,
     key: PrivateKeyPem,
     passphrase: Option<Passphrase>,
+    encryption_methods: Vec<String>,
 }
 
 impl X509Credential {
@@ -273,7 +279,22 @@ impl X509Credential {
             certificate,
             key,
             passphrase: None,
+            encryption_methods: Vec::new(),
         }
+    }
+
+    /// Replace the algorithm URIs advertised when this certificate is
+    /// published for encryption. List compatible data and key transport
+    /// or agreement algorithms in preference order. This does not change
+    /// the algorithms the provider accepts or selects.
+    pub fn with_encryption_methods(mut self, algorithms: Vec<String>) -> Self {
+        self.encryption_methods = algorithms;
+        self
+    }
+
+    /// Algorithm URIs to publish in preference order.
+    pub fn encryption_methods(&self) -> &[String] {
+        &self.encryption_methods
     }
 
     /// Set the passphrase that unlocks the key, when the key is encrypted.
