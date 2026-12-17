@@ -299,6 +299,13 @@ might send email as `urn:oid:0.9.2342.19200300.100.1.3` with the URI format.
 Another might use `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
 or `email`.
 
+For an issuer that uses Shibboleth's `inetOrgPerson` rules, call
+`attribute.inet_org_person_name()` on each received attribute. For example,
+the mail OID with the URI format returns `Some("mail")`. An unknown name or
+any other format returns `None`. The SP groups repeated pairs and keeps all
+their values. If you also configure aliases, reject ambiguous matches before
+you use a field for account lookup.
+
 ```rust
 # use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
 # fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
