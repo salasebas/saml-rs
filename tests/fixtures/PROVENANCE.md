@@ -240,6 +240,14 @@ with the passphrase from upstream `test/key/keypass.txt`.
 The certificate SHA-256 fingerprint is
 `73:57:B0:45:7F:C6:2E:14:70:1F:12:08:A0:3B:D8:CD:7B:C4:C0:2E:13:AA:AB:13:6C:EF:03:2C:EB:88:EA:56`.
 
+## ITfoxtec SP metadata
+
+[ITfoxtec 4.23.1](https://github.com/ITfoxtec/ITfoxtec.Identity.Saml2/blob/4.23.1/src/ITfoxtec.Identity.Saml2/Schemas/Metadata/SsoDescriptorType.cs#L93-L99)
+wrote [sp.xml](interop/itfoxtec-4.23.1/sp.xml) with a certificate hash in
+each `KeyName`. The [generator](interop/itfoxtec-4.23.1/README.md) follows
+the [ASP.NET Core sample](https://github.com/ITfoxtec/ITfoxtec.Identity.Saml2/blob/4.23.1/test/TestWebAppCore/Controllers/MetadataController.cs#L34-L57)
+and supplies separate signing and encryption certificates.
+
 ## External SLO HTTP-Redirect fixtures
 
 The fixtures under `tests/fixtures/interop/` are immutable interoperability
