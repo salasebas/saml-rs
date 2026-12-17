@@ -1,0 +1,17 @@
+<SOAP-ENV:Envelope
+    xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+    <SOAP-ENV:Body>
+        <samlp:ArtifactResponse
+            xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+            xmlns="urn:oasis:names:tc:SAML:2.0:assertion"
+            ID="{0}" Version="2.0"
+            InResponseTo = "{1}"
+            IssueInstant = "{2}">
+            <Issuer>https://idp.example.com</Issuer>
+            <samlp:Status>
+                <samlp:StatusCode Value = "urn:oasis:names:tc:SAML:2.0:status:Success" />
+            </samlp:Status>
+            {3}
+        </samlp:ArtifactResponse>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

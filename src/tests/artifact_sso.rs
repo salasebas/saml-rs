@@ -32,6 +32,7 @@ use url::Url;
 mod elliptic_curve;
 mod login;
 mod soap_signatures;
+mod sustainsys;
 #[cfg(not(feature = "crypto-fips"))]
 mod unsigned_responses;
 

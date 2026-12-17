@@ -551,3 +551,39 @@ reply = client.parse_manage_name_id_request_response(xml, BINDING_SOAP).response
 assert reply.in_response_to == mid
 assert reply.status.status_code.value == STATUS_SUCCESS
 ```
+
+## Sustainsys StubIdP 2.12.0
+
+[Sustainsys recommends StubIdP for integration tests](https://github.com/Sustainsys/Saml2/blob/v2.12.0/nuget/README.md#L24).
+[Select Artifact instead of the default HTTP POST](https://github.com/Sustainsys/Saml2/blob/v2.12.0/Sustainsys.Saml2.StubIdp/Views/Home/Index.cshtml#L122-L126).
+The [response model](https://github.com/Sustainsys/Saml2/blob/v2.12.0/Sustainsys.Saml2.StubIdp/Models/AssertionModel.cs#L84-L93)
+uses the [metadata entity ID](https://github.com/Sustainsys/Saml2/blob/v2.12.0/Sustainsys.Saml2.StubIdp/Models/MetadataModel.cs#L16).
+The [artifact binding](https://github.com/Sustainsys/Saml2/blob/v2.12.0/Sustainsys.Saml2/WebSso/Saml2ArtifactBinding.cs#L148-L182)
+hashes that ID for the source and uses endpoint index zero.
+
+The [controller](https://github.com/Sustainsys/Saml2/blob/v2.12.0/Sustainsys.Saml2.StubIdp/Controllers/ArtifactResolveController.cs#L38-L75)
+signs the inner response when the certificate is set. Its unsigned wrapper
+always names `https://idp.example.com` as issuer in the default assertion
+namespace. The SP reads that value and returns `IssuerMismatch` before SSO.
+
+The offline test uses the controller template and a Rust response signed
+with the test key in `tests/fixtures/key/sp`. It supplies a fresh request ID
+and request time. Only the control with the metadata issuer and matching
+`InResponseTo` establishes a session for `user@example.com`. A different
+request ID yields `InResponseToMismatch`.
+
+`SoapChannel::mutually_authenticated_confidential()` records the caller's
+assurance of mutual authentication, integrity, and confidentiality.
+The test opens no connection. A live caller must provide those guarantees,
+for example with mutual TLS. The test makes no claim about the hosted
+service's transport or its signing key.
+
+Refresh the template from the repository root and run the test.
+
+```sh
+cd tests/fixtures/interop/sustainsys-2.12.0
+gh api 'repos/Sustainsys/Saml2/contents/Sustainsys.Saml2.StubIdp/Controllers/ArtifactResolveController.cs?ref=v2.12.0' -H 'Accept: application/vnd.github.raw+json' |
+  sed -n '59,75p' | sed 's/^@"//;s/";$//;s/""/"/g' > response.xml
+cd ../../../..
+cargo test --offline --locked --lib sustainsys_artifact_response
+```
