@@ -129,6 +129,11 @@ It encodes the original entity ID as one path segment under `entities/`.
 The application sends the GET with `Accept: application/samlmetadata+xml`,
 checks the HTTP response and limits redirects, response size and lookup volume.
 
+Use `MdqResolver::new` for one entity or `MdqFederation::new` to configure
+the base URL, signing certificates and maximum validity once. Each call to
+`federation.resolver(entity)?` starts with empty caches, even for the same
+entity. Keep the resolver for later queries and replace it when trust changes.
+
 Each resolver binds one federation base URL, entity ID and set of signing
 certificates. Import requires a single matching `EntityDescriptor`, a pinned
 root signature and a root `validUntil` within the caller's maximum lifetime
@@ -241,7 +246,7 @@ Code: `src/metadata/ui.rs`, `src/metadata/generate.rs`, `src/metadata/descriptio
 | Write `isDefault` only on indexed endpoints. The generator supports the flag on `AssertionConsumerService` | Mandatory | Metadata §2.2.2, §2.2.3 | `Endpoint::is_default` |
 | Write each `NameIDFormat` as an absolute URI reference | Mandatory | Metadata §2.4.2, Core §1.3.2 | Always |
 | Write `errorURL` on the SSO role descriptor | Optional | Metadata §2.4.1 | `error_url` on `SpConfigBuilder` and `IdpConfigBuilder` |
-| Publish an `EncryptionMethod` for each configured URI after `ds:KeyInfo`, in caller preference order | Mandatory | Algorithm Support §2.3 | `X509Credential::with_encryption_methods` or `encryption_keys` on either metadata input |
+| Publish an `EncryptionMethod` for each configured URI after `ds:KeyInfo`, in caller preference order | Mandatory | Algorithm Support §2.3 | `X509Credential::with_encryption_method` appends one URI, `with_encryption_methods` replaces the list, or set `encryption_keys` on either metadata input |
 | Publish several signing and several encryption `KeyDescriptor` elements | Optional | Metadata §2.4.1, E68 | `Credentials::with_additional_signing_certificate`, `Credentials::with_decryption_credential` |
 | Check that every published `ds:X509Certificate` contains nonempty standard base64. The caller supplies the X.509 certificate bytes | Mandatory | Metadata §2.4.1.1, XML Signature §4.4.4, XML Schema Datatypes §3.2.16 | Always |
 

@@ -353,6 +353,15 @@ impl X509Credential {
         }
     }
 
+    /// Append one algorithm URI to this key's advertised encryption preferences.
+    ///
+    /// Use [`Self::with_encryption_methods`] to replace the whole list.
+    /// Neither operation changes which algorithms the provider accepts or selects.
+    pub fn with_encryption_method(mut self, algorithm: impl Into<String>) -> Self {
+        self.encryption_methods.push(algorithm.into());
+        self
+    }
+
     /// Replace the algorithm URIs advertised when this certificate is
     /// published for encryption. List compatible data and key transport
     /// or agreement algorithms in preference order. This does not change

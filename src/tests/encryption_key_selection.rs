@@ -473,14 +473,18 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
     let current_key = signing_credentials()
         .signing_credential()
         .ok_or("missing test key")?
-        .clone();
+        .clone()
+        .with_encryption_method("urn:obsolete");
+    assert_eq!(current_key.encryption_methods(), ["urn:obsolete"]);
     let overlap = signing_credentials()
         .with_local_decryption_credential(
             next_decryption_key().with_encryption_methods(vec!["urn:retired".into()]),
         )
         .with_decryption_credential(
             current_key
-                .with_encryption_methods(vec!["http://www.w3.org/2009/xmlenc11#aes256-gcm".into()]),
+                .with_encryption_methods(vec!["http://www.w3.org/2009/xmlenc11#aes256-gcm".into()])
+                .with_encryption_method("http://www.w3.org/2009/xmlenc11#aes128-gcm")
+                .with_encryption_method("http://www.w3.org/2009/xmlenc11#rsa-oaep"),
         );
     let current = sp_with_credentials(encryption, sp_validation(), overlap.clone())?;
     let refreshed_peer = IdentityProvider::new(
@@ -512,9 +516,13 @@ fn encryption_rollover_keeps_the_old_key_until_cached_metadata_expires(
         assert_eq!(keys.len(), 1);
         assert_eq!(
             keys[0].algorithms,
-            ["http://www.w3.org/2009/xmlenc11#aes256-gcm"]
+            [
+                "http://www.w3.org/2009/xmlenc11#aes256-gcm",
+                "http://www.w3.org/2009/xmlenc11#aes128-gcm",
+                "http://www.w3.org/2009/xmlenc11#rsa-oaep",
+            ]
         );
-        assert_eq!(xml.matches("<EncryptionMethod ").count(), 1);
+        assert_eq!(xml.matches("<EncryptionMethod ").count(), 3);
     }
 
     let retired = sp(encryption)?;
