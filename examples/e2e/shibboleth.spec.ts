@@ -1,3 +1,10 @@
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:https";
+import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
+import { once } from "node:events";
+
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 const profile = "https://localhost:8447/idp/profile/SAML2/";
@@ -70,5 +77,78 @@ for (const [path, binding, method] of [
     await page.goto("/");
     await expect(page).toHaveURL((url) => url.href.startsWith(profile + "Redirect/SSO"));
     await expect(password).toBeVisible();
+  });
+}
+
+for (const method of ["GET", "POST"]) {
+  test(`Shibboleth resolves a ${method} request artifact`, async ({ page }) => {
+    const dir = process.env.SOAP_TLS_DIR;
+    if (!dir) throw new Error("Missing SOAP TLS credentials");
+    const sp = spawn("cargo", ["run", "--locked", "-p", "axum-sp", "--example", "request_artifact", "--", method],
+      { stdio: ["pipe", "pipe", "inherit"] });
+    const lines = createInterface({ input: sp.stdout })[Symbol.asyncIterator]();
+    async function readMessageFromSp() {
+      const headers: Record<string, string> = {};
+      while (true) {
+        const line = await lines.next();
+        if (line.done) throw new Error("Rust SP exited early");
+        const separator = line.value.indexOf(": ");
+        if (separator < 0) {
+          return { headers, body: Buffer.from(line.value, "base64").toString() };
+        }
+        headers[line.value.slice(0, separator)] = line.value.slice(separator + 2);
+      }
+    }
+    const server = createServer({
+      key: readFileSync(`${dir}/server.key`),
+      cert: readFileSync(`${dir}/server.crt`),
+      ca: readFileSync(`${dir}/client.crt`),
+      requestCert: true,
+      rejectUnauthorized: true,
+    });
+    const callbacks: string[] = [];
+    server.on("tlsClientError", (error) => console.error(error));
+    server.on("request", async (req, res) => {
+      callbacks.push(req.url ?? "");
+      if (req.method !== "POST" || req.url !== "/ars/7" || callbacks.length !== 1) {
+        res.writeHead(400).end();
+        return;
+      }
+      sp.stdin.write(Buffer.from(await text(req)).toString("base64") + "\n");
+      const reply = await readMessageFromSp();
+      res.writeHead(200, reply.headers).end(reply.body);
+    });
+    try {
+      server.listen(9447);
+      await once(server, "listening");
+      const action = await readMessageFromSp();
+      await page.route("**/saml/acs", async (route) => {
+        sp.stdin.end(route.request().postData() + "\n");
+        const result = await lines.next();
+        await route.fulfill({ contentType: "text/plain", body: result.value ?? "Login failed" });
+      });
+      await page.route("**/artifact-login", (route) =>
+        route.fulfill(method === "GET"
+          ? { status: 302, headers: { ...action.headers, Location: action.body } }
+          : { contentType: "text/html", ...action }),
+      );
+      const outbound = page.waitForRequest((req) =>
+        req.url().split("?")[0] === profile + "Artifact/SSO",
+      );
+      await page.goto("/artifact-login");
+      const request = await outbound;
+      expect(request.method()).toBe(method);
+      const fields = new URLSearchParams(request.postData() ?? new URL(request.url()).search);
+      expect(fields.get("SAMLart")).toBeTruthy();
+      expect(fields.get("RelayState")).toBe("login+a&b");
+      await page.getByLabel("Username", { exact: true }).fill("alice");
+      await page.getByLabel("Password", { exact: true }).fill("alice-password");
+      await page.getByRole("button", { name: "Login" }).click();
+      await expect(page.locator("body")).toHaveText("YOMDXWUCEQQXIYD2CZKJAQPTWOLANORF");
+      expect(callbacks).toEqual(["/ars/7"]);
+    } finally {
+      server.close();
+      sp.kill();
+    }
   });
 }

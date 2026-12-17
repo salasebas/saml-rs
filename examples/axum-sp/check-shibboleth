@@ -18,7 +18,15 @@ cleanup() {
 }
 container=
 trap cleanup EXIT
-container=$(docker create -p 127.0.0.1:8447:8447 "$image")
+container=$(docker create --add-host host.docker.internal:host-gateway -p 127.0.0.1:8447:8447 "$image")
 export SHIB_CONTAINER="$container" IDP_METADATA_FILE="$tmp/idp-metadata.xml"
 docker cp "$container:/opt/shibboleth-idp/metadata/idp-metadata.xml" "$IDP_METADATA_FILE"
+export SOAP_TLS_DIR="$tmp"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=host.docker.internal \
+    -addext subjectAltName=DNS:host.docker.internal -keyout "$tmp/server.key" -out "$tmp/server.crt"
+cert=$(awk '!/-----/ {printf "%s", $0}' "$tmp/server.crt")
+sed "s|SOAP_CERTIFICATE|$cert|" ../axum-sp/shibboleth/sp.xml > "$tmp/sp.xml"
+docker cp "$tmp/sp.xml" "$container:/opt/shibboleth-idp/metadata/sp.xml"
+
+docker cp "$container:/opt/shibboleth-idp/credentials/idp-signing.crt" "$tmp/client.crt"
 node_modules/.bin/playwright test --config shibboleth.config.ts

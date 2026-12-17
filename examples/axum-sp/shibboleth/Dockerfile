@@ -14,7 +14,8 @@ RUN cp war/idp.war "$CATALINA_HOME/webapps/" && \
     echo 'idp.persistentId.sourceAttribute = uid' >> conf/saml-nameid.properties && \
     echo 'idp.persistentId.salt = test-only-persistent-id-salt' >> credentials/secrets.properties && \
     sed -i 's|<ref bean="SAML2.SSO" />|<bean parent="SAML2.SSO" p:encryptAssertions="false" p:signResponses="true" />|' conf/relying-party.xml && \
-    sed -i '/^<\/MetadataProvider>/i\    <MetadataProvider id="axum" xsi:type="FilesystemMetadataProvider" metadataFile="%{idp.home}/metadata/sp.xml" />' conf/metadata-providers.xml
+    sed -i '/^<\/MetadataProvider>/i\    <MetadataProvider id="axum" indexesRef="ArtifactIndices" xsi:type="FilesystemMetadataProvider" metadataFile="%{idp.home}/metadata/sp.xml" />' conf/metadata-providers.xml
 COPY demo.htpasswd credentials/
-COPY sp.xml metadata/
 COPY attribute-filter.xml conf/
+RUN sed -i '/<\/md:IDPSSODescriptor>/i\        <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://localhost:8447/idp/profile/SAML2/Artifact/SSO" />' metadata/idp-metadata.xml
+RUN sed -i '/<\/beans>/i\    <util:list id="ArtifactIndices"><ref bean="shibboleth.Metadata.Index.SAMLArtifact" /></util:list>' conf/global.xml
