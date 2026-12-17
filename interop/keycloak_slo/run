@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+cid=
+cleanup() {
+    if [[ -n $cid ]]; then docker rm -f "$cid" >/dev/null; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+cargo build --locked -p saml-rs
+target=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)/debug
+rustc --edition=2024 -L "dependency=$target/deps" --extern "saml_rs=$target/libsaml_rs.rlib" \
+    interop/keycloak_slo/reply.rs -o "$work/reply"
+soap=http://host.docker.internal:18550/$(basename "$work")
+jq --arg soap "$soap" '.clients[0] |= (.frontchannelLogout = false |
+    .attributes.saml_idp_initiated_sso_url_name = "trial" |
+    .attributes.saml_single_logout_service_url_soap = $soap)' \
+    examples/axum-sp/keycloak/realm.json > "$work/saml-rs-realm.json"
+cid=$(docker run -d -p 127.0.0.1:8080:8080 --add-host host.docker.internal:host-gateway \
+    -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+    -e KC_HOSTNAME=http://127.0.0.1:8080 \
+    -v "$work/saml-rs-realm.json:/opt/keycloak/data/import/saml-rs-realm.json:ro" \
+    quay.io/keycloak/keycloak:26.8.3 start-dev --import-realm --log-level=INFO,org.keycloak.services.managers.AuthenticationManager:DEBUG)
+curl -fs --retry-all-errors --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/realms/saml-rs >/dev/null
+python3 -E interop/keycloak_slo/logout.py "$work/reply" "$soap" "$cid"
