@@ -181,6 +181,8 @@ puts Artifact last unless `outgoingBindings` overrides the order.
 stores the message for the recipient.
 [Shibboleth IdP 5.3.0](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/flows/saml/saml2/sso-artifact-beans.xml#L24-L39)
 uses OpenSAML's SOAP decoder with the SP role.
+The [live Shibboleth check](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/shibboleth/README.md#request-artifacts)
+covers both browser deliveries and the non-default SOAP endpoint.
 
 1. Publish `SsoEndpoint::artifact` at the IdP and an indexed SOAP service
    with `SpConfigBuilder::artifact_resolution_service` (Profiles §4.1.6, E2).
