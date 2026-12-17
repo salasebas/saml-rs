@@ -155,6 +155,12 @@ pub struct SpConfigBuilder {
 }
 
 impl SpConfigBuilder {
+    /// Set the external discovery service, publish its callback and enable [`ServiceProvider::discovery_request`](crate::ServiceProvider::discovery_request).
+    pub fn discovery_service(mut self, service: crate::DiscoveryService) -> Self {
+        self.metadata.discovery_service = Some(service);
+        self
+    }
+
     /// Set the GET endpoint to publish for [Request Initiation](crate::RequestInitiation).
     pub fn request_initiator(mut self, location: crate::EndpointUrl) -> Self {
         self.metadata.request_initiator = Some(location);

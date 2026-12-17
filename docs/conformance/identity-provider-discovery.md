@@ -1,6 +1,6 @@
 # Identity Provider Discovery
 
-Code: `src/discovery.rs`, `src/xml/any_uri.rs`
+Code: `src/discovery.rs`, `src/discovery_service.rs`, `src/metadata/generate.rs`, `src/xml/any_uri.rs`
 
 After authentication, the application can call
 `IdentityProvider::common_domain_cookie` and send the returned cookie.
@@ -14,6 +14,14 @@ still has a session at a listed provider. Core §8.3.6 defines entity
 identifiers. The
 [Identity Provider Discovery Service Protocol and Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-idp-discovery-cs-01.pdf)
 (SAMLDS, Committee Specification 01) is a separate exchange.
+
+For an external chooser, set `SpConfigBuilder::discovery_service`. Redirect
+the browser to `ServiceProvider::discovery_request`. At the dedicated GET
+callback, pass the raw query to `ServiceProvider::discovery_response`.
+A selection is an unauthenticated hint. Resolve it in your configured
+metadata with `MetadataAggregate::idp_descriptor` before calling `start_sso`.
+Bind the callback to the browser session. Stop on cancellation or an
+unknown selection. Never fetch metadata from the returned identifier.
 
 ## Support
 
@@ -32,10 +40,10 @@ identifiers. The
 
 | Feature | Section | Service provider | Discovery service |
 | --- | --- | --- | --- |
-| HTTP request to the discovery service | SAMLDS §2.4.1 | Not supported | Not supported |
+| Interactive single-selection request | SAMLDS §2.4.1 | Supported | Not supported |
 | Choice of the identity provider | SAMLDS §2.4.2 | — | Not supported |
-| HTTP redirect back to the service provider | SAMLDS §2.4.3 | Not supported | Not supported |
-| `idpdisc:DiscoveryResponse` endpoints in metadata | SAMLDS §2.5 | Not supported | — |
+| Single-selection redirect back to the service provider | SAMLDS §2.4.3 | Supported | Not supported |
+| Publish a single `idpdisc:DiscoveryResponse` in metadata | SAMLDS §2.5 | Supported | — |
 
 ## Rules
 
@@ -53,10 +61,34 @@ identifiers. The
 | Set `Path=/`, `Domain=.{common-domain}`, and `Secure` | Mandatory | Profiles §4.3.2 | Always |
 | Make the cookie session-only or persistent | Optional | Profiles §4.3.2, E63 | `CommonDomainCookieLifetime` |
 
+### Service provider with an external discovery service
+
+| Rule | Level | Section | Option |
+| --- | --- | --- | --- |
+| Send the URL-encoded SP `entityID` with a GET request | Mandatory | SAMLDS §2.4.1 | Always |
+| Include `return` when the service has no SP metadata | Mandatory | SAMLDS §2.4.1 | Always |
+| Include `return` even when the service has SP metadata | Optional | SAMLDS §2.4.1 | Always |
+| Exclude the response parameter from the callback query | Mandatory | SAMLDS §2.4.1 | Always |
+| Override the default `entityID` parameter with `returnIDParam` | Optional | SAMLDS §2.4.1 | `DiscoveryService::with_return_id_param` |
+| Support the single selection policy by omitting `policy` | Mandatory | SAMLDS Conformance (p. 6), §2.4.1 (p. 9) | Always |
+| Read the selected IdP identifier or report no selection when the parameter is absent | Mandatory | SAMLDS §2.4.3 | Always |
+| Publish a callback in the SP role's `Extensions` | Optional | SAMLDS §2.5 | `SpConfigBuilder::discovery_service` or `SpMetadataInput::discovery_response` |
+| Give each published `DiscoveryResponse` an index and set `Binding` to the discovery protocol URI | Mandatory | SAMLDS §2.5 | Always |
+
+[OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-api/src/main/java/org/opensaml/saml/ext/idpdisco/DiscoveryResponse.java#L25-L33)
+models the indexed endpoint. Shibboleth SP 3.6.1
+[starts at index 1 unless configured](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAMLDSSessionInitiator.cpp#L64-L103),
+[sends the configured response name](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAMLDSSessionInitiator.cpp#L288-L296)
+and [stops on a callback without a choice](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shibsp/handler/impl/SAMLDSSessionInitiator.cpp#L158-L175).
+
 ## Library policies
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Reject repeated, blank or non-UTF-8 selections | An invalid selection cannot identify one peer reliably and must remain distinct from cancellation | SAMLDS §2.4.3 | Always |
+| Require HTTPS URLs without credentials or fragments for `DiscoveryService` | Protect the browser exchange and keep all parameters visible to the server | SAMLDS §2.4.1 | Always |
+| Reserve discovery parameters on the service URL and use only unreserved ASCII in response names | Avoid conflicting parameters and delimiters when services append the name literally | SAMLDS §2.4.1 | Always |
+| Keep the callback query in `return` only. Publish one endpoint at index 1 | The service ignores that query when matching metadata. The index follows Shibboleth's first endpoint | SAMLDS §2.5 | `DiscoveryService` |
 | Require an ASCII host name of at most 253 characters without a leading or trailing period. Each label must contain 1 to 63 letters, digits, or hyphens and cannot start or end with a hyphen | Browsers match the cookie `Domain` against DNS host names. This check excludes `;`, spaces, and other header syntax from `Set-Cookie`. | Profiles §4.3.2 | Always |
 | Reject a final label of digits or a `0x` or `0X` prefix followed by zero or more hexadecimal digits | The WHATWG URL parser treats such hosts as IPv4 addresses (`1.2.3`, `2130706433`) or rejects them (`example.123`). Only host names allow cookie `Domain` matching across subdomains (RFC 6265 §5.1.3). | Profiles §4.3.2 | Always |
 | Accept a persistent lifetime from 1 to 2147483647 whole seconds | Other values would be written as `Max-Age=0`, truncated, or overflow a 32-bit cookie parser. | Profiles §4.3.2 | Always |
@@ -90,10 +122,9 @@ carry over an identifier that is not a URI.
 
 - Cookie retrieval by the SP (Profiles §4.3.4). Conformance Table 2 makes
   retrieval optional for SP and SP Lite.
-- The SP side of SAMLDS includes the §2.4.1 request, the §2.4.3
-  response, and `idpdisc:DiscoveryResponse` endpoints in SP metadata (§2.5).
-  The application chooses the identity provider and passes its
-  `IdpDescriptor` to `start_sso`.
+- Passive discovery and custom policies (optional, SAMLDS §2.4.1). The SP
+  omits `isPassive` and `policy` for interactive single selection.
+- Importing discovery endpoints (SAMLDS §2.5). The SP only publishes them.
 - The discovery service receives the request (§2.4.1), chooses the identity
   provider (§2.4.2), and redirects the browser (§2.4.3) back to
   the service provider.
