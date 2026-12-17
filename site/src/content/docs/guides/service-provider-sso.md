@@ -60,8 +60,10 @@ let indexes = session.session_indexes();
 The SP prefers HTTPS but accepts HTTP if the IdP offers no HTTPS endpoint
 for the chosen binding. To require HTTPS, use `provider.login().require_https().post()?`.
 
-`finish_login` uses the SP clock, five minutes of clock skew, and the pending ACS.
-For zero skew, set `ClockSkew::strict()` in a custom context. To override the receiving URL or validation context, use [`finish_sso`](#receive-post-and-simplesign-forms).
+`finish_login` uses the SP clock and defaults to five minutes of clock skew
+and the pending ACS. For zero skew, call `.clock_skew(ClockSkew::strict())`
+before you pass the response. To set the [receiving URL](#receive-post-and-simplesign-forms),
+call `.recipient_endpoint(public_acs)`.
 
 ### Restore the pending request
 
@@ -72,15 +74,16 @@ to store snapshots as JSON.
 If you use `RelayState` to locate a pending login on a POST-only route, treat
 it as an unverified key. Never use it as an identity or return URL.
 
-1. Build `let input = Inbound::post(form_fields);`.
-2. Compare `input.unverified_relay_state()?` with the pending-login cookie before you remove the record.
-3. Pass the same `input` to `finish_sso`.
+1. Build `let input = Inbound::post_pairs(pairs);` from all decoded name and value pairs.
+2. Use `input.unverified_relay_state()?` to look up the pending login. Check the browser cookie before you remove the record.
+3. Pass the same input to `provider.finish_login(&pending).inbound(input, cache)?`.
 
 ### Accept an IdP-initiated login
 
 Use `provider.accept_unsolicited_login().post(form_fields, cache)?` only on a
 route configured for IdP-initiated login. Never retry a failed response as an
-unsolicited login.
+unsolicited login. The SP expects the default ACS for the response binding.
+You can set `recipient_endpoint` and `clock_skew` here too.
 
 ## Choose the request binding and the response ACS
 
@@ -191,9 +194,9 @@ attributes you want. Publish the mapping with
 If the IdP chooses the registered endpoint, call `.omit_acs_url()` to send
 only `ProtocolBinding`. The `.acs_index(index)` option takes precedence.
 The pending request keeps the local default for the binding. If the IdP uses
-another endpoint,
-call `ServiceProvider::finish_sso` with the receiving handler's URL in
-`SamlValidationContext::with_recipient_endpoint`.
+another endpoint, call `provider.finish_login(&pending).recipient_endpoint(public_acs)`.
+If the handlers grant different access, compare the pending ACS with the
+handler's URL before you accept the login.
 
 Use `.acs_index(index)` to select the response endpoint. This SP keeps
 its POST endpoint and adds a SimpleSign endpoint at index 7.
@@ -223,37 +226,38 @@ even if its value is empty. At the ACS, also check the saved binding.
 A SimpleSign response can arrive without a detached signature.
 
 ```rust
-# use saml_rs::{EndpointUrl, FormField, IdpDescriptor, Inbound, PendingAuthnRequest, SamlError, SamlValidationContext, ServiceProvider, SsoResponseBinding};
-# fn shared(sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>, public_acs: EndpointUrl) -> Result<(), SamlError> {
+# use saml_rs::{EndpointUrl, IdentityProviderPeer, Inbound, PendingAuthnRequest, ReplayCache, SamlError, SsoResponseBinding};
+# fn shared(provider: IdentityProviderPeer<'_>, pending: &PendingAuthnRequest, pairs: Vec<(String, String)>, cache: &mut dyn ReplayCache, public_acs: EndpointUrl) -> Result<(), SamlError> {
 let input = if pending.acs().binding() == SsoResponseBinding::SimpleSign
-    || fields.iter().any(|field| field.name() == "Signature")
+	|| pairs.iter().any(|(name, _)| name == "Signature")
 {
-    Inbound::simple_sign(fields)
+	Inbound::simple_sign_pairs(pairs)
 } else {
-    Inbound::post(fields)
+	Inbound::post_pairs(pairs)
 };
-let session = sp.finish_sso(idp, pending, input, validation.with_recipient_endpoint(public_acs))?;
+let session = provider.finish_login(pending)
+	.recipient_endpoint(public_acs)
+	.inbound(input, cache)?;
 # Ok(()) }
 ```
 
 Set `public_acs` to the public URL of the receiving route from trusted
 configuration. It must be a published ACS for the pending binding. Without
-that override, `finish_sso` uses the pending ACS location.
+that override, `finish_login` uses the pending ACS location.
 
 On the dedicated route at index 7, always select SimpleSign.
 
 ```rust
-# use saml_rs::{EndpointUrl, FormField, IdpDescriptor, Inbound, PendingAuthnRequest, SamlError, SamlValidationContext, ServiceProvider};
-# fn dedicated(sp: &ServiceProvider, idp: &IdpDescriptor, pending: &PendingAuthnRequest, fields: Vec<FormField>, validation: SamlValidationContext<'_>) -> Result<(), SamlError> {
+# use saml_rs::{EndpointUrl, FormField, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError};
+# fn dedicated(provider: IdentityProviderPeer<'_>, pending: &PendingAuthnRequest, fields: Vec<FormField>, cache: &mut dyn ReplayCache) -> Result<(), SamlError> {
 let acs = EndpointUrl::try_new("https://sp.example.com/acs/simple")?;
-let input = Inbound::simple_sign(fields);
-let session = sp.finish_sso(idp, pending, input, validation.with_recipient_endpoint(acs))?;
+let session = provider.finish_login(pending).recipient_endpoint(acs).simple_sign(fields, cache)?;
 # Ok(()) }
 ```
 
 Without `Signature`, the library applies POST signature rules and still
-checks the SimpleSign destination. Use `ReplayPolicy::RequireCache` for
-both routes. A binding mismatch returns `SamlError::UnsupportedBinding`.
+checks the SimpleSign destination. Both routes require a replay cache.
+A binding mismatch returns `SamlError::UnsupportedBinding`.
 A checked error response returns `SamlError::StatusNotSuccess`. On either
 error, stop the login. Never retry a rejected form as POST.
 

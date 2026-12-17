@@ -55,6 +55,8 @@ The IdP echoes `RelayState` unchanged. Set `LoginResponse::relay_state` only if 
 ### Reject replays
 
 `receive_login` uses the IdP clock. This example accepts requests up to five minutes old plus five minutes of default clock skew.
+To allow no skew, call `app.receive_login(max_age).clock_skew(ClockSkew::strict())`.
+The replay deadline includes the configured tolerance for late requests.
 
 Use `InMemoryReplayCache` for one process. For a shared store, implement `ReplayCache::check_and_store_live`. In one transaction, reject expired deadlines and duplicates, then store the authenticated request ID until the deadline. The default implementation returns `SamlError::Unsupported`.
 
@@ -85,9 +87,19 @@ Confirm that the SP accepts unsolicited logins. After authentication, call `app.
 For HTTP-Redirect, add `.sso_redirect(url)` to the IdP builder. Pass the raw query string to `app.receive_login(max_age).redirect(query, &mut replay_cache)?`.
 
 Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
-a binding, call `receive_sso` with
-`validation.with_recipient_endpoint(receiving_url)`. Without that URL,
-destination validation returns `SamlError::RecipientEndpointAmbiguous`.
+a binding, supply the public URL of the receiving route from trusted configuration.
+Without that URL, the `Destination` check returns `SamlError::RecipientEndpointAmbiguous`.
+
+```rust
+# use saml_rs::{EndpointUrl, Inbound, ReplayCache, SamlError, ServiceProviderPeer};
+# use std::time::Duration;
+# fn receive(app: ServiceProviderPeer<'_>, max_age: Duration, receiving_url: EndpointUrl, pairs: Vec<(String, String)>, cache: &mut dyn ReplayCache) -> Result<(), SamlError> {
+let input = Inbound::post_pairs(pairs);
+let request = app.receive_login(max_age)
+	.recipient_endpoint(receiving_url)
+	.inbound(input, cache)?;
+# Ok(()) }
+```
 
 ### HTTP-POST-SimpleSign
 

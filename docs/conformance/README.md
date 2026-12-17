@@ -13,6 +13,10 @@ Library policies also state the reason.
 If you select a peer with `sp.identity_provider(&idp)` or
 `idp.service_provider(&sp)`, the same rules apply.
 
+For login requests and responses, pass an existing `Inbound` to
+`.inbound(input, cache)` or use the method for the binding. Both roles
+accept `recipient_endpoint` and `clock_skew` before validation.
+
 - The SP starts login with `login` and finishes it with `finish_login`.
   For IdP-initiated login, use `accept_unsolicited_login`. Both acceptance
   paths take `outstanding_logouts` before you choose a binding.
@@ -43,7 +47,7 @@ If you select a peer with `sp.identity_provider(&idp)` or
 | [Artifact resolution over SOAP](artifact-resolution.md) | `IdentityProvider::issue_artifact` and `answer_artifact_resolve`. `ServiceProvider::resolve_artifact`, `resolve_artifact_with_signed_request`, and `ArtifactResolution::finish` |
 | [Single Logout](single-logout.md) | `start_slo`, `receive_slo`, `respond_slo`, `respond_slo_refusal`, and `finish_slo` on both roles, over HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, and [SOAP](single-logout.md#soap-binding). `ServiceProvider::async_slo_support`, `ServiceProvider::start_async_slo`, and `IdentityProvider::receive_slo_with_async` for [asynchronous logout](single-logout.md#asynchronous-single-logout) over HTTP-Redirect, HTTP-POST, and HTTP-POST-SimpleSign |
 | [Name identifier management](name-id-management.md) | `IdentityProvider::start_name_id_management`, `receive_name_id_management`, and `respond_name_id_management`, and `StartedNameIdManagement::finish`, over SOAP. `start_name_id_management_redirect`, `receive_name_id_management_redirect`, `respond_name_id_management_redirect`, and `finish_name_id_management_redirect` on both roles |
-| [Browser bindings](browser-bindings.md) | `Outbound`, `PostForm::to_html_document`, `Inbound::redirect`, `Inbound::post`, `Inbound::simple_sign`, `Inbound::unverified_relay_state`, `DeliveredArtifact`, `RelayState`, and `Artifact` encoding, shared by every browser flow |
+| [Browser bindings](browser-bindings.md) | `Outbound`, `PostForm::to_html_document`, `Inbound::redirect`, `Inbound::post`, `Inbound::post_pairs`, `Inbound::simple_sign`, `Inbound::simple_sign_pairs`, `Inbound::unverified_relay_state`, `DeliveredArtifact`, `RelayState`, and `Artifact` encoding, shared by every browser flow |
 | [Identity Provider Discovery](identity-provider-discovery.md) | `IdentityProvider::common_domain_cookie` and SP discovery through an external service |
 | [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, `AttributeValue`, subject identifier attributes, and generated IDs |
 | [Metadata and replay](metadata-and-replay.md) | Peer descriptor and aggregate imports, `MetadataTrustPolicy`, and `ReplayPolicy` |

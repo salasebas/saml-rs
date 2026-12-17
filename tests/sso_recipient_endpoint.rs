@@ -269,6 +269,52 @@ fn at(location: &str) -> Result<SamlValidationContext<'static>, SamlError> {
 }
 
 #[test]
+fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::error::Error>> {
+    let receiver = sp(SsoResponseBinding::Post, ACS_A)?;
+    let first = "https://idp.example.com/sso";
+    let second = "https://idp.example.com/other";
+    let idp = IdentityProvider::builder(IDP_ENTITY_ID)
+        .sso_redirect(first)
+        .sso_redirect(second)
+        .credentials(signing_credentials())
+        .build()?;
+    let (sender_view, idp_descriptor) = descriptors(&sp(SsoResponseBinding::Post, ACS_B)?, &idp)?;
+    let peer = receiver.identity_provider(&idp_descriptor);
+    let app = idp.service_provider(&sender_view);
+    let started = peer.login().omit_acs_url().redirect()?;
+    assert_eq!(started.pending.acs().location().as_str(), ACS_A);
+    let url = Url::parse(started.outbound.redirect_url()?)?;
+    let query = url.query().ok_or("missing query")?;
+    let mut cache = saml_rs::InMemoryReplayCache::new();
+    let receive = || app.receive_login(Duration::from_secs(120));
+    assert!(matches!(
+        receive().recipient_endpoint(EndpointUrl::try_new(second)?).redirect(query, &mut cache),
+        Err(SamlError::DestinationMismatch { expected, actual, .. })
+            if expected == second && actual.as_deref() == Some(first)
+    ));
+    let request = receive()
+        .recipient_endpoint(EndpointUrl::try_new(first)?)
+        .inbound(Inbound::redirect(query), &mut cache)?;
+    for (login, request) in [
+        (peer.finish_login(&started.pending), Some(&request)),
+        (peer.accept_unsolicited_login(), None),
+    ] {
+        let input = response_input(
+            SsoResponseBinding::Post,
+            &receiver,
+            &idp,
+            (&sender_view, &idp_descriptor),
+            request,
+        )?;
+        let session = login
+            .recipient_endpoint(EndpointUrl::try_new(ACS_B)?)
+            .inbound(input, &mut cache)?;
+        assert_eq!(session.name_id(), Some(&principal()));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_response_to_the_supplied_non_default_consumer_is_accepted(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for (flow, binding) in FLOWS

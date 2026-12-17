@@ -4,8 +4,10 @@ Both roles use `Outbound` to send browser messages. It exposes the redirect
 URL (`redirect_url`), POST form (`post_form`), and HTTP headers (`headers`).
 `PostForm::to_html_document` renders the form as an HTML page.
 
-`Inbound::redirect`, `Inbound::post`, and `Inbound::simple_sign` read incoming
-messages. `DeliveredArtifact` reads an HTTP-Artifact delivery. `Artifact`
+`Inbound::redirect` takes the raw query. `Inbound::post` and `Inbound::simple_sign`
+take form fields. `Inbound::post_pairs` and `Inbound::simple_sign_pairs` take
+decoded name and value pairs and preserve their order and duplicates.
+`DeliveredArtifact` reads an HTTP-Artifact delivery. `Artifact`
 decodes the base64 value. `RelayState` holds the state for any browser exchange.
 
 Each flow defines when to sign, how to select an endpoint, and how to check

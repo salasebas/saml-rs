@@ -11,8 +11,8 @@ use axum::{
     Form,
 };
 use saml_rs::{
-    AttributeNameFormat, FormField, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest,
-    PostForm, RelayState, ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
+    AttributeNameFormat, HttpHeader, Inbound, OutboundDelivery, PendingAuthnRequest, PostForm,
+    RelayState, ReplayPolicy, SamlValidationContext, StartSlo, StartSso,
 };
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
@@ -105,11 +105,7 @@ pub(crate) async fn acs(
     Form(fields): Form<Vec<(String, String)>>,
 ) -> Result<Response, Failure> {
     const OPERATION: &str = "finish_sso";
-    let fields = fields
-        .into_iter()
-        .map(|(name, value)| FormField::new(name, value))
-        .collect();
-    let input = Inbound::post(fields);
+    let input = Inbound::post_pairs(fields);
     let relay_state = pending_key(OPERATION, &input)?;
     let key = relay_state.as_str();
     if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -131,10 +127,11 @@ pub(crate) async fn acs(
     let request_id = pending.request_id().as_str();
 
     let mut replay_cache = Arc::clone(&app.replay_cache);
-    let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut replay_cache));
     let sso = app
         .sp
-        .finish_sso(&app.idp, &pending, input, validation)
+        .identity_provider(&app.idp)
+        .finish_login(&pending)
+        .inbound(input, &mut replay_cache)
         .map_err(|error| refused(OPERATION, request_id, error))?;
     let Some(logout_subject) = sso.logout_subject() else {
         return Err(refused(

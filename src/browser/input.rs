@@ -37,7 +37,8 @@ pub trait RedirectMessage: sealed::Sealed {}
 
 /// A protocol message saml-rs receives over HTTP-POST or HTTP-POST-SimpleSign.
 ///
-/// It bounds [`Inbound::post`] and [`Inbound::simple_sign`]. The trait is
+/// It bounds [`Inbound::post`], [`Inbound::simple_sign`], [`Inbound::post_pairs`],
+/// and [`Inbound::simple_sign_pairs`]. The trait is
 /// sealed: saml-rs implements it for the messages it reads from both POST
 /// bindings, and other crates cannot.
 #[diagnostic::on_unimplemented(
@@ -104,20 +105,18 @@ impl SoapMessage for LogoutResponse {}
 ///
 /// ```
 /// use saml_rs::{
-///     FormField, IdpDescriptor, Inbound, PendingAuthnRequest, ReplayPolicy, SamlError,
-///     SamlValidationContext, ServiceProvider, SsoSession,
+///     IdpDescriptor, Inbound, PendingAuthnRequest, SamlError, ServiceProvider, SsoSession,
 /// };
-/// use std::time::SystemTime;
 ///
 /// fn finish(
 ///     sp: &ServiceProvider,
 ///     idp: &IdpDescriptor,
 ///     pending: &PendingAuthnRequest,
-///     fields: Vec<FormField>,
+///     fields: Vec<(String, String)>,
 ///     replay_cache: &mut dyn saml_rs::ReplayCache,
 /// ) -> Result<SsoSession, SamlError> {
-///     let validation = SamlValidationContext::new(SystemTime::now(), ReplayPolicy::RequireCache(replay_cache));
-///     sp.finish_sso(idp, pending, Inbound::post(fields), validation)
+///     let input = Inbound::post_pairs(fields);
+///     sp.identity_provider(idp).finish_login(pending).inbound(input, replay_cache)
 /// }
 /// # let _ = finish;
 /// ```
@@ -271,6 +270,30 @@ impl<Message> Inbound<Message> {
         Self::from_transport(Transport::Post { fields })
     }
 
+    /// Create [HTTP-POST input](Self::post) from decoded name and value pairs.
+    ///
+    /// Pass every field in order, including duplicates. A map can hide repeated names.
+    pub fn post_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self
+    where
+        Message: PostMessage,
+    {
+        Self::post(form_fields(pairs))
+    }
+
+    /// Create [HTTP-POST-SimpleSign input](Self::simple_sign) from decoded pairs.
+    ///
+    /// Pass every field in order, including duplicates. A map can hide repeated names.
+    pub fn simple_sign_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self
+    where
+        Message: PostMessage,
+    {
+        Self::simple_sign(form_fields(pairs))
+    }
+
     /// Create HTTP-POST-SimpleSign input from the parsed form fields.
     ///
     /// The receiving operation reads the same fields as [`Self::post`] and
@@ -372,6 +395,15 @@ impl<Message> Inbound<Message> {
             _message: PhantomData,
         }
     }
+}
+
+fn form_fields(
+    pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+) -> Vec<FormField> {
+    pairs
+        .into_iter()
+        .map(|(name, value)| FormField::new(name, value))
+        .collect()
 }
 
 impl Inbound<SsoResponse> {
