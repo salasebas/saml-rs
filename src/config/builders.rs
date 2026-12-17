@@ -211,7 +211,8 @@ impl SpConfigBuilder {
 
     /// Append an advertised NameID format.
     ///
-    /// The first configured format is the one its `AuthnRequest` requests.
+    /// The request uses the first configured format unless you call
+    /// [`StartSso::omit_name_id_policy`](crate::StartSso::omit_name_id_policy).
     /// With none configured, the service provider advertises no format and
     /// its `NameIDPolicy` has no `Format`, so the identity provider chooses
     /// the identifier format.

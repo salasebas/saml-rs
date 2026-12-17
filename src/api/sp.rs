@@ -234,7 +234,7 @@ impl ServiceProvider {
     /// `ProviderName` contains invalid XML characters or no non-whitespace
     /// character, the requested
     /// [`StartSso::sp_name_qualifier`] is invalid or cannot be combined with
-    /// the configured NameID format, or request creation fails
+    /// the configured NameID format or [`StartSso::omit_name_id_policy`], or request creation fails
     /// because required metadata, signing keys, or supported bindings are unavailable.
     /// Returns [`SamlError::SignedContentOnRedirect`] for
     /// [`StartSso::redirect`] when a [`StartSso::extension`] element holds an
@@ -317,6 +317,7 @@ impl ServiceProvider {
             &AuthnRequestPreferences {
                 is_passive: options.passive.map(super::IsPassive::as_bool),
                 provider_name: options.provider_name.as_deref(),
+                omit_name_id_policy: options.omit_name_id_policy,
                 sp_name_qualifier: options.sp_name_qualifier.as_ref().map(EntityId::as_str),
                 attribute_consuming_service_index: options.attribute_consuming_service_index,
                 requested_authn_context,
