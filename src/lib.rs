@@ -175,8 +175,8 @@ pub use error::{
 pub use flow::MessageAuthentication;
 pub use http_header::HttpHeader;
 pub use metadata::{
-    ContactPerson, ContactType, EntityAttributes, LocalizedValue, MetadataLifetime, MetadataScope,
-    Organization, RoleDescription, SubjectIdRequirement,
+    AdditionalMetadataLocation, ContactPerson, ContactType, EntityAttributes, LocalizedValue,
+    MetadataLifetime, MetadataScope, Organization, RoleDescription, SubjectIdRequirement,
 };
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,

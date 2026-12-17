@@ -51,7 +51,7 @@ descriptor imports and `MetadataAggregate`.
 | `EntitiesDescriptor` groups, nested groups included | Metadata §2.3.1 | Not supported | Supported |
 | `Organization` and `ContactPerson` of an entity | Metadata §2.3.2.1, §2.3.2.2 | Supported | Supported |
 | `Organization` and `ContactPerson` of an SSO role | Metadata §2.4.1 | Supported | Supported |
-| `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Not supported | Not supported |
+| `AdditionalMetadataLocation` | Metadata §2.3.2.3 | Supported | Supported |
 | `IDPSSODescriptor` with `SingleSignOnService` and `WantAuthnRequestsSigned` | Metadata §2.4.3 | Supported | Supported |
 | `NameIDMappingService`, `AssertionIDRequestService` and `AttributeProfile` in an `IDPSSODescriptor` | Metadata §2.4.3 | Not supported | Not supported |
 | `saml:Attribute` with no values or text values in an `IDPSSODescriptor` | Metadata §2.4.3 | Supported | Supported |
@@ -192,12 +192,15 @@ send responses to a nonempty `ResponseLocation` and fall back to `Location`.
 The [SWAMID metadata in PySAML2 7.5.5](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/tests/swamid-2.0.xml#L55055)
 shows a service provider with distinct HTTP-Redirect routes.
 
-#### Organization and contacts
+<a id="organization-and-contacts"></a>
+
+#### Organization, contacts and additional metadata
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Write the role's `Organization` and contacts after its keys and before its services. Omit both by default | Optional | Metadata §2.4.1 | `role_description` on both builders and raw metadata inputs |
 | Write entity-level `Organization`, then `ContactPerson`, after the role descriptors | Mandatory | Metadata §2.3.2 | `organization`, `contact`, `contacts` on `SpConfigBuilder` and `IdpConfigBuilder` |
+| Write each `AdditionalMetadataLocation` after the contacts in caller order. Require absolute URI references for the namespace and location | Mandatory | Metadata §2.3.2, §2.3.2.3, Core §1.3.2 | `additional_metadata_locations` on either builder or metadata input |
 | Write at least one name, display name, and URL, each with an `xml:lang` that matches the XML Schema 1.0 [language pattern](https://www.w3.org/TR/xmlschema-2/#language), in an `Organization`. Require an absolute `OrganizationURL` and `errorURL` | Mandatory | Metadata §2.2.4, §2.2.5, §2.3.2.1, Core §1.3.2 | Always |
 | Write a `ContactPerson` with one of the five `contactType` values and only `mailto:` email addresses | Mandatory | Metadata §2.3.2.2 | Always |
 | Write at least one child element in each `ContactPerson`: a company, given name, surname, email address, or telephone number. An empty contact carries no information. Import accepts a contact with none | Recommended | Metadata §2.3.2.2, E82 | Always |
@@ -282,7 +285,7 @@ signature shares are in
 
 ### Metadata consumer: entities and roles
 
-Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/descriptors/aggregate.rs`
+Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/metadata/description_read.rs`, `src/metadata/description.rs`, `src/config/descriptors/aggregate.rs`
 
 `SpMetadata`, `IdpMetadata`, and the descriptor imports built on them read
 only the role that the peer acts in. `Metadata::parse` has no role and reads
@@ -297,6 +300,7 @@ policy and role selection as the single-entity import.
 | Read one description per selected SAML 2.0 role in document order, including empty descriptions. Keep entity and role organizations and contacts separate | Optional | Metadata §2.4.1 | `role_descriptions()` on `SpMetadata`, `IdpMetadata`, `SpDescriptor` and `IdpDescriptor` |
 | Read direct `saml:Attribute` children of the selected SAML 2.0 IdP roles in document order. They describe SSO capabilities separately from entity attributes and user claims | Optional | Metadata §2.4.3 | `IdpMetadata::advertised_attributes`, `IdpDescriptor::advertised_attributes` |
 | Read `NameIDFormat` only from a child of a selected role descriptor in the metadata namespace | Mandatory | Metadata §2.4.2, `SSODescriptorType`, Namespaces in XML 1.0 §6.2 | Always |
+| Read the entity's `AdditionalMetadataLocation` pairs in document order with XML whitespace collapsed in both URIs | Optional | Metadata §2.3.2.3, XML Schema Part 2 §4.3.6 | `additional_metadata_locations()` on `Metadata`, `SpDescriptor` and `IdpDescriptor` |
 | Read the IdP support URI with `xs:anyURI` whitespace collapsed, without expanding it | Optional | Metadata §2.4.1, XML Schema Part 2 §4.3.6 | `IdpMetadata::error_url`, `IdpDescriptor::error_url` |
 | Replace all literal `ERRORURL_CODE` occurrences with a defined code. Leave optional placeholders unchanged | Optional | [REFEDS errorURL 1.0 §§2.1–2.3](https://refeds.org/specifications/errorurl-v1) | `RefedsErrorCode::expand` |
 
@@ -448,12 +452,13 @@ Code: `src/config/metadata_trust.rs`, `src/config/metadata_signature_shape.rs`, 
 
 ### Metadata consumer: entities and roles
 
-Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs`
+Code: `src/metadata/read.rs`, `src/metadata/role.rs`, `src/metadata/description_read.rs`, `src/metadata/description.rs`, `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Import a document with exactly one entity through the single-entity constructors | Those constructors require unambiguous input without searching an aggregate. | Metadata §2.3.1 | Use `MetadataAggregate` for several members |
 | Apply [XML Schema whitespace collapse](https://www.w3.org/TR/xmlschema-2/#rf-whiteSpace) to the published `entityID` during typed import and aggregate lookup | Padding does not change the `xs:anyURI` value that identifies the peer. | Metadata §2.2.1, §2.3.2, `entityIDType`, XML Schema Part 2 §4.3.6 | Always |
+| Report a malformed additional metadata location only when the caller reads the list. Never fetch the referenced document | A peer can use the entity's roles independently of these references. The application controls retrieval and trust for each document. | Metadata §2.3.2.3, §4.2.1 | `additional_metadata_locations()` |
 | Collapse XML whitespace in `NameIDFormat` | An indented `xs:anyURI` identifies the same format as one without indentation. | Metadata §2.4.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
 | Require the expected `EntityId` to equal the whitespace-collapsed `entityID` character for character, with no URI normalization or case folding | Federations register entity identifiers as opaque strings, so a normalized match could bind the caller to another registered entity. | Metadata §2.3.2, `entityIDType` | Always |
 | Require an `md:EntitiesDescriptor` root when loading an aggregate | The aggregate looks up members of a group, and a document whose root is one `EntityDescriptor` has the single-entity import. | Metadata §2.3.1 | `IdpDescriptor::from_metadata_xml`, `SpDescriptor::from_metadata_xml` |
@@ -627,6 +632,7 @@ session. The application's `OneTimeUse` duties still apply to those values.
 | Duty | Level | Section |
 | --- | --- | --- |
 | When caching peer metadata, store the copy and its original retrieval time. Base the next fetch on `cacheDuration`. After a failed refresh, pass the original time to `refresh_at` | Mandatory | Metadata §4.3.1, E94 |
+| Set each `namespace` to the XML namespace of the referenced document's root element. When publishing at the well-known location, use `AdditionalMetadataLocation` to describe other entities | Mandatory | Metadata §2.3.2.3, §4.1.1 |
 | Give the entity an `entityID` that no other entity in the deployment uses | Mandatory | Metadata §2.2.1 |
 | When publishing entity categories, use `http://macedir.org/entity-category` as the attribute `Name`. For category support, use `http://macedir.org/entity-category-support`. Set `AttributeNameFormat::Uri` for both and supply URI values | Mandatory | RFC 8409 §3.1, §4.1 |
 | Choose HTTP or HTTPS category and category support URIs that resolve to human-readable definitions | Recommended | RFC 8409 §3.1, §4.1 |

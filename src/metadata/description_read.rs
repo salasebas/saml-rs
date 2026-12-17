@@ -1,16 +1,19 @@
 use crate::constants::namespace;
 use crate::error::SamlError;
+use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::{Node, XmlLimits};
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 
 use super::description::{
-    ContactPerson, ContactType, LocalizedValue, Organization, REFEDS_NAMESPACE, SECURITY_CONTACT,
+    AdditionalMetadataLocation, ContactPerson, ContactType, LocalizedValue, Organization,
+    REFEDS_NAMESPACE, SECURITY_CONTACT,
 };
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct DescriptionElements {
     organizations: Vec<SamlElement>,
     contacts: Vec<SamlElement>,
+    locations: Vec<SamlElement>,
 }
 
 impl DescriptionElements {
@@ -22,11 +25,12 @@ impl DescriptionElements {
         let Some(entity) = entity else {
             return Ok(Self::default());
         };
-        if !entity
-            .children
-            .iter()
-            .any(|child| matches!(child.local_name.as_str(), "Organization" | "ContactPerson"))
-        {
+        if !entity.children.iter().any(|child| {
+            matches!(
+                child.local_name.as_str(),
+                "Organization" | "ContactPerson" | "AdditionalMetadataLocation"
+            )
+        }) {
             return Ok(Self::default());
         }
         let document = parse_saml_with_limits(xml, limits)?;
@@ -39,7 +43,14 @@ impl DescriptionElements {
         if !element.is(namespace::METADATA, "EntityDescriptor") {
             return Self::default();
         }
-        Self::from_descriptor(element)
+        let mut description = Self::from_descriptor(element);
+        description.locations = element
+            .children
+            .iter()
+            .filter(|child| child.is(namespace::METADATA, "AdditionalMetadataLocation"))
+            .cloned()
+            .collect();
+        description
     }
 
     pub(super) fn from_descriptor(element: &SamlElement) -> Self {
@@ -118,6 +129,59 @@ impl DescriptionElements {
                         .map(|child| child.text.clone())
                         .collect(),
                 })
+            })
+            .collect()
+    }
+}
+
+impl super::Metadata {
+    /// Read the entity-level organization without changing the imported XML.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for multiple organizations or a localized
+    /// value without `xml:lang`. Import itself does not reject these descriptions.
+    pub fn organization(&self) -> Result<Option<Organization>, SamlError> {
+        self.description.organization("entity")
+    }
+
+    /// Read entity-level contacts in document order without changing the XML.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a missing or unknown `contactType`.
+    /// Import itself does not reject these descriptions.
+    pub fn contacts(&self) -> Result<Vec<ContactPerson>, SamlError> {
+        self.description.contacts()
+    }
+
+    /// Read additional metadata locations in document order without fetching them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a missing namespace, a child element,
+    /// or a namespace or location that is not an absolute URI reference.
+    pub fn additional_metadata_locations(
+        &self,
+    ) -> Result<Vec<AdditionalMetadataLocation>, SamlError> {
+        self.description
+            .locations
+            .iter()
+            .map(|element| {
+                let namespace = element.attr("namespace").ok_or_else(|| {
+                    SamlError::Invalid("AdditionalMetadataLocation is missing namespace".into())
+                })?;
+                if !element.children.is_empty() {
+                    return Err(SamlError::Invalid(
+                        "AdditionalMetadataLocation must contain only text".into(),
+                    ));
+                }
+                let location = AdditionalMetadataLocation::new(
+                    collapse_whitespace(namespace),
+                    collapse_whitespace(&element.text),
+                );
+                location.validate()?;
+                Ok(location)
             })
             .collect()
     }

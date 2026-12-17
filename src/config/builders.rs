@@ -256,6 +256,18 @@ impl SpConfigBuilder {
         self
     }
 
+    /// Append additional metadata locations in iteration order.
+    /// The caller supplies the root namespace of each referenced document.
+    pub fn additional_metadata_locations(
+        mut self,
+        locations: impl IntoIterator<Item = crate::AdditionalMetadataLocation>,
+    ) -> Self {
+        self.metadata
+            .additional_metadata_locations
+            .extend(locations);
+        self
+    }
+
     /// Set the error information URI of the SSO role descriptor.
     ///
     /// [`Self::build`] rejects one that is not an absolute URI reference.
@@ -346,8 +358,8 @@ impl SpConfigBuilder {
     /// Returns [`SamlError`] when:
     ///
     /// - the entity ID is not an absolute URI reference of at most 1024
-    ///   characters, or the organization, contacts, error URI, or entity
-    ///   attributes are invalid;
+    ///   characters, or the organization, contacts, additional metadata locations,
+    ///   error URI, or entity attributes are invalid;
     /// - the selected policy needs a credential that is not set, or crypto
     ///   that a build without a crypto provider lacks. For
     ///   [`XmlEncryptionPolicy`](crate::XmlEncryptionPolicy), a missing
@@ -625,6 +637,18 @@ impl IdpConfigBuilder {
         self
     }
 
+    /// Append additional metadata locations in iteration order.
+    /// The caller supplies the root namespace of each referenced document.
+    pub fn additional_metadata_locations(
+        mut self,
+        locations: impl IntoIterator<Item = crate::AdditionalMetadataLocation>,
+    ) -> Self {
+        self.metadata
+            .additional_metadata_locations
+            .extend(locations);
+        self
+    }
+
     /// Set the error information URI of the SSO role descriptor.
     ///
     /// [`Self::build`] rejects one that is not an absolute URI reference.
@@ -775,8 +799,8 @@ impl IdpConfigBuilder {
     /// Returns [`SamlError`] when:
     ///
     /// - the entity ID is not an absolute URI reference of at most 1024
-    ///   characters, or the organization, contacts, error URI, entity
-    ///   attributes, or scope declarations are invalid;
+    ///   characters, or the organization, contacts, additional metadata locations,
+    ///   error URI, entity attributes, or scope declarations are invalid;
     /// - the issuance lifetime is zero or outside the internal supported
     ///   range;
     /// - the selected policy requires crypto that a build without a crypto

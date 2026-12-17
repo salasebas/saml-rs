@@ -118,6 +118,7 @@ pub struct SpMetadataConfig {
     pub(super) organization: Option<crate::metadata::Organization>,
     pub(super) role_description: crate::RoleDescription,
     pub(super) contacts: Vec<crate::metadata::ContactPerson>,
+    pub(super) additional_metadata_locations: Vec<crate::AdditionalMetadataLocation>,
     pub(super) error_url: Option<String>,
     pub(super) entity_algorithm_preferences: crate::metadata::AlgorithmPreferences,
     pub(super) role_algorithm_preferences: crate::metadata::AlgorithmPreferences,
@@ -137,6 +138,7 @@ impl SpMetadataConfig {
             organization: None,
             role_description: crate::RoleDescription::default(),
             contacts: Vec::new(),
+            additional_metadata_locations: Vec::new(),
             error_url: None,
             entity_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
             role_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
@@ -194,6 +196,11 @@ impl SpMetadataConfig {
         &self.contacts
     }
 
+    /// Additional metadata documents in publication order.
+    pub fn additional_metadata_locations(&self) -> &[crate::AdditionalMetadataLocation] {
+        &self.additional_metadata_locations
+    }
+
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub fn error_url(&self) -> Option<&str> {
         self.error_url.as_deref()
@@ -230,6 +237,7 @@ pub struct IdpMetadataConfig {
     pub(super) organization: Option<crate::metadata::Organization>,
     pub(super) role_description: crate::RoleDescription,
     pub(super) contacts: Vec<crate::metadata::ContactPerson>,
+    pub(super) additional_metadata_locations: Vec<crate::AdditionalMetadataLocation>,
     pub(super) error_url: Option<String>,
     pub(super) entity_algorithm_preferences: crate::metadata::AlgorithmPreferences,
     pub(super) role_algorithm_preferences: crate::metadata::AlgorithmPreferences,
@@ -251,6 +259,7 @@ impl IdpMetadataConfig {
             organization: None,
             role_description: crate::RoleDescription::default(),
             contacts: Vec::new(),
+            additional_metadata_locations: Vec::new(),
             error_url: None,
             entity_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
             role_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
@@ -304,6 +313,11 @@ impl IdpMetadataConfig {
     /// Entity-level contacts, in publication order.
     pub fn contacts(&self) -> &[crate::metadata::ContactPerson] {
         &self.contacts
+    }
+
+    /// Additional metadata documents in publication order.
+    pub fn additional_metadata_locations(&self) -> &[crate::AdditionalMetadataLocation] {
+        &self.additional_metadata_locations
     }
 
     /// Error information URI on the SSO role descriptor. `None` omits it.

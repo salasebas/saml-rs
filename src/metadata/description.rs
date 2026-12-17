@@ -7,6 +7,42 @@ use super::write::MetadataWriter;
 pub(super) const REFEDS_NAMESPACE: &str = "http://refeds.org/metadata";
 pub(super) const SECURITY_CONTACT: &str = "http://refeds.org/metadata/contactType/security";
 
+/// An entity's reference to another XML metadata document.
+///
+/// The caller decides whether to retrieve the document and how to trust it.
+/// The crate never fetches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "AdditionalMetadataLocationType carries only a namespace and a URI"
+)]
+pub struct AdditionalMetadataLocation {
+    /// XML namespace of the referenced document's root element.
+    pub namespace: String,
+    /// URI of the referenced document.
+    pub location: String,
+}
+
+impl AdditionalMetadataLocation {
+    /// Create a reference. Publication requires two absolute URI references.
+    pub fn new(namespace: impl Into<String>, location: impl Into<String>) -> Self {
+        Self {
+            namespace: namespace.into(),
+            location: location.into(),
+        }
+    }
+
+    pub(super) fn validate(&self) -> Result<(), SamlError> {
+        if !is_absolute_uri_reference(&self.namespace) || !is_absolute_uri_reference(&self.location)
+        {
+            return Err(SamlError::Invalid(
+                "AdditionalMetadataLocation requires an absolute namespace and location URI".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// A metadata value qualified by an XML Schema language tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(

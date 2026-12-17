@@ -1,5 +1,5 @@
 use super::{IdpDescriptor, SpDescriptor};
-use crate::{RoleDescription, SamlError};
+use crate::{AdditionalMetadataLocation, RoleDescription, SamlError};
 
 impl IdpDescriptor {
     /// Entity-level organization in the imported metadata.
@@ -19,6 +19,18 @@ impl IdpDescriptor {
     /// Returns [`SamlError::Invalid`] for a missing or unknown `contactType`.
     pub fn contacts(&self) -> Result<Vec<crate::metadata::ContactPerson>, SamlError> {
         self.raw_metadata().contacts()
+    }
+
+    /// Read additional metadata locations in document order without fetching them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a missing namespace, a child element,
+    /// or a namespace or location that is not an absolute URI reference.
+    pub fn additional_metadata_locations(
+        &self,
+    ) -> Result<Vec<AdditionalMetadataLocation>, SamlError> {
+        self.raw_metadata().additional_metadata_locations()
     }
 
     /// One description per selected SAML 2.0 role, including empty ones, in document order.
@@ -49,6 +61,18 @@ impl SpDescriptor {
     /// Returns [`SamlError::Invalid`] for a missing or unknown `contactType`.
     pub fn contacts(&self) -> Result<Vec<crate::metadata::ContactPerson>, SamlError> {
         self.raw_metadata().contacts()
+    }
+
+    /// Read additional metadata locations in document order without fetching them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a missing namespace, a child element,
+    /// or a namespace or location that is not an absolute URI reference.
+    pub fn additional_metadata_locations(
+        &self,
+    ) -> Result<Vec<AdditionalMetadataLocation>, SamlError> {
+        self.raw_metadata().additional_metadata_locations()
     }
 
     /// One description per selected SAML 2.0 role, including empty ones, in document order.
