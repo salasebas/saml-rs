@@ -144,9 +144,10 @@ response carries a detached signature and an embedded assertion signature.
   RustCrypto and `crypto-aws-lc` sign with Ed25519. A
   `SignatureAlgorithm::Custom` URI signs when the provider supports it.
 - **Not supported:** `crypto-fips` does not sign with Ed25519. Other curve
-  and digest combinations depend on the crypto provider. The signature method
-  selects the reference digest, so the signer writes SHA-1, SHA-256,
-  SHA-384, or SHA-512 and no other digest, such as SHA3-256.
+  and digest combinations depend on the crypto provider. By default the
+  signature method selects SHA-1, SHA-256, SHA-384 or SHA-512 for the reference.
+  [Peer selection](metadata-and-replay.md#signature-and-digest-preferences)
+  chooses a SHA-2 digest independently for embedded RSA signatures.
 
 | `SignatureMethod` or `SigAlg` | RustCrypto | `crypto-aws-lc` | `crypto-fips` |
 | --- | --- | --- | --- |

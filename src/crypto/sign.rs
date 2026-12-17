@@ -186,7 +186,7 @@ pub(crate) fn sign_saml_xml(
         sign_message,
         key,
         Some(cert),
-        sig_alg,
+        (sig_alg, None),
         transforms,
         prefix.unwrap_or("ds"),
     )
@@ -203,7 +203,7 @@ pub(crate) fn sign_metadata(
         true,
         &key,
         Some(publisher.certificate().as_str()),
-        crate::constants::signature_algorithm::RSA_SHA256,
+        (crate::constants::signature_algorithm::RSA_SHA256, None),
         &[],
         "ds",
     )
@@ -214,7 +214,7 @@ fn embed_signature(
     sign_message: bool,
     key: &Key,
     cert: Option<&str>,
-    sig_alg: &str,
+    methods: (&str, Option<&str>),
     transforms: &[String],
     prefix: &str,
 ) -> Result<String, SamlError> {
@@ -234,7 +234,8 @@ fn embed_signature(
         .attr("ID")
         .or_else(|| target.attr("AssertionID"))
         .ok_or_else(|| SamlError::Invalid("signing target has no ID".into()))?;
-    let digest = reference_digest_for_signature(sig_alg);
+    let (sig_alg, digest) = methods;
+    let digest = digest.unwrap_or_else(|| reference_digest_for_signature(sig_alg));
 
     validate_namespace_prefix("signature prefix", prefix)?;
     let key_info = cert
@@ -285,6 +286,7 @@ pub(crate) enum SigningCredential<'a> {
     PrivateKey {
         key: Key,
         certificate: Option<&'a str>,
+        digest: Option<&'a str>,
     },
     HmacSecret(Key),
 }
@@ -305,6 +307,10 @@ impl<'a> SigningCredential<'a> {
         Ok(Self::PrivateKey {
             key: read_private_key(pem, setting.private_key_pass.as_deref())?,
             certificate: setting.signing_cert.as_deref(),
+            digest: setting
+                .reference_digest
+                .as_ref()
+                .map(crate::DigestAlgorithm::as_uri),
         })
     }
 
@@ -341,7 +347,11 @@ impl<'a> SigningCredential<'a> {
         prefix: &str,
     ) -> Result<String, SamlError> {
         match self {
-            Self::PrivateKey { key, certificate } => {
+            Self::PrivateKey {
+                key,
+                certificate,
+                digest,
+            } => {
                 let certificate =
                     certificate.ok_or_else(|| SamlError::MissingKey("signing_cert".into()))?;
                 embed_signature(
@@ -349,14 +359,20 @@ impl<'a> SigningCredential<'a> {
                     sign_message,
                     key,
                     Some(certificate),
-                    sig_alg,
+                    (sig_alg, *digest),
                     transforms,
                     prefix,
                 )
             }
-            Self::HmacSecret(key) => {
-                embed_signature(xml, sign_message, key, None, sig_alg, transforms, prefix)
-            }
+            Self::HmacSecret(key) => embed_signature(
+                xml,
+                sign_message,
+                key,
+                None,
+                (sig_alg, None),
+                transforms,
+                prefix,
+            ),
         }
     }
 }
