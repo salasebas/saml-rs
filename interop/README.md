@@ -26,6 +26,7 @@ peer version or configuration changes. Fresh IDs and signatures can differ.
 | [OpenSAML 5.2.3 producer and Spring Security 7.2.0 SP](spring/selection.md) | `--lib opensaml_bearer_assertions_supply_only_the_first_session` checks the first role and session index in both orders. | Two POST responses and a clock |
 | [python3-saml 1.16.0 signer](python_slo/README.md#lowercase-percent-escapes) | `python_slo redirect_logout_verifies_the_original_percent_escapes` rejects a change in escape case. | One signed query |
 | [Keycloak 26.8.3 broker SP](../tests/fixtures/interop/REPRODUCING.md#signed-broker-request-over-http-redirect) | `keycloak_broker` requires the SP signing certificate despite the key ID. | One query and SP metadata |
+| [node-saml 5.2.0 SP](node-saml/README.md) | `single_logout_conformance node_saml_redirect` checks both NameID qualifiers and a locally prefixed session index. | One signed query |
 | [ruby-saml 1.18.1 SP](ruby-saml/README.md) | `single_logout_conformance ruby_saml_post` checks the session index and response correlation. | Two signed form values and a clock |
 | [PySAML2 7.5.5 SP](../tests/fixtures/PROVENANCE.md#pysaml2-755-persistent-name-identifier-change) | `name_id_management sp_initiated_new_id` checks a persistent ID change over trusted SOAP. Use the recipe to parse a fresh Rust reply in Python. | One SOAP request |
 

@@ -571,3 +571,35 @@ fn ruby_saml_post_correlates_the_response() -> Result<(), Box<dyn std::error::Er
         other => Err(format!("expected InResponseToMismatch, got {other:?}").into()),
     }
 }
+
+#[test]
+fn node_saml_redirect_preserves_qualified_name_id_and_session_index(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sp = sp(SP_SLO_HTTPS, SpValidationPolicy::default())?;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::post(IDP_SSO)?,
+        )
+        .slo_endpoint(SloEndpoint::redirect(
+            "https://idp.example.com/slo/redirect",
+        )?)
+        .build()?,
+    );
+    let (peer, _) = descriptors(&sp, &idp)?;
+    let query = include_str!("fixtures/interop/node-saml-5.2.0/logout.query").trim_end();
+    let received = idp.receive_slo(&peer, Inbound::redirect(query), validation())?;
+    assert_eq!(
+        received.authentication(),
+        saml_rs::MessageAuthentication::Authenticated
+    );
+    let expected = NameId::persistent("pairwise-alice")?
+        .with_name_qualifier(IDP_ENTITY_ID)
+        .with_sp_name_qualifier(SP_ENTITY_ID);
+    assert_eq!(received.message().name_id(), Some(&expected));
+    assert_eq!(
+        received.message().session_indexes(),
+        &[SessionIndex::try_new("_node_session")?]
+    );
+    Ok(())
+}
