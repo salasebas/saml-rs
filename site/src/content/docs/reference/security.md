@@ -12,7 +12,7 @@ For HTTP-POST SSO, your application must provide replay storage.
 - The crate rejects DOCTYPE declarations and external entities. It limits XML parsing before authentication and caps HTTP-Redirect DEFLATE output.
 - The crate escapes values in generated XML and HTML forms, including metadata endpoint locations and attribute values. Its root declares `#![forbid(unsafe_code)]`.
 
-Each local role can set `XmlPolicy::schema_validator` for received protocol XML, SOAP envelopes, and decrypted protocol documents. To apply the callback to metadata, use `IdpDescriptor::from_metadata_xml_with_xml_policy` or `SpDescriptor::from_metadata_xml_with_xml_policy`. See [XML schema validation](conformance/xml-schema-validation.md).
+Each local role can set `XmlPolicy::schema_validator` for received protocol XML, SOAP envelopes, and decrypted protocol documents. To apply the callback to signed IdP or SP metadata, use `from_signed_metadata_with_xml_policy`. To choose a different trust policy, use `from_metadata_xml_with_xml_policy`. See [XML schema validation](conformance/xml-schema-validation.md).
 
 ## Signature trust and coverage
 

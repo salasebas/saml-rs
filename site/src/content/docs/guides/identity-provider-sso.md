@@ -416,7 +416,7 @@ Use this filter only when exact text comparison is enough. It drops non-text val
 
 ### Apply federation release rules
 
-Trust entity categories only when the metadata source can vouch for them. An SP can claim any category in its own metadata. Import a federation aggregate with `MetadataAggregate` and `MetadataTrustPolicy::RequireSignature`. Use `MetadataTrustPolicy::Unverified` only after authenticating the aggregate through another channel.
+Trust entity categories only when the metadata source can vouch for them. An SP can claim any category in its own metadata. Import a signed federation aggregate with `MetadataAggregate::from_signed_metadata(xml, pins, limits)`. Obtain the federation's signing certificates independently. Use `MetadataTrustPolicy::Unverified` only after authenticating the aggregate through another channel.
 
 For REFEDS Research and Scholarship, put the attribute names your federation allows in `bundle`.
 

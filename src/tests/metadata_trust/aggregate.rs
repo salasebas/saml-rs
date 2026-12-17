@@ -174,7 +174,7 @@ fn federation_import_requires_a_root_signature_when_pinned(
     let certificates = [CertificatePem::new(CERT)];
     let limits = XmlLimits::default();
     assert!(matches!(
-        MetadataAggregate::from_xml(FEDERATION, trust(&certificates), limits),
+        MetadataAggregate::from_signed_metadata(FEDERATION, &certificates, limits),
         Err(SamlError::SignatureMissing)
     ));
     let signed_member = sign_root_metadata(idp_metadata_xml())?;
@@ -211,14 +211,14 @@ fn signed_federation_import_honors_raised_byte_limit() -> Result<(), Box<dyn std
     let signed = sign_metadata_root(&xml, &[])?;
     let certificates = [CertificatePem::new(CERT)];
     assert!(matches!(
-        MetadataAggregate::from_xml(&signed, trust(&certificates), limits),
+        MetadataAggregate::from_signed_metadata(&signed, &certificates, limits),
         Err(SamlError::LimitExceeded {
             limit: ResourceLimit::XmlBytes,
             ..
         })
     ));
     limits.max_bytes = signed.len();
-    let aggregate = MetadataAggregate::from_xml(&signed, trust(&certificates), limits)?;
+    let aggregate = MetadataAggregate::from_signed_metadata(&signed, &certificates, limits)?;
     let sp = aggregate.sp_descriptor(&EntityId::try_new(format!(
         "https://member-{}.example.com/metadata",
         index - 1
@@ -242,8 +242,9 @@ fn federation_checks_signed_members_without_losing_unsigned_peers(
         r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group" cacheDuration="PT1H"><EntitiesDescriptor>{idp}</EntitiesDescriptor>{unsigned_sp}</EntitiesDescriptor>"#
     );
     let certificates = [CertificatePem::new(CERT)];
-    let import =
-        |xml: &str| MetadataAggregate::from_xml(xml, trust(&certificates), XmlLimits::default());
+    let import = |xml: &str| {
+        MetadataAggregate::from_signed_metadata(xml, &certificates, XmlLimits::default())
+    };
     let signed = sign_root_metadata(&group)?;
     let aggregate = import(&signed)?;
     let idp_id = EntityId::try_new(IDP)?;
@@ -290,20 +291,25 @@ fn federation_checks_signed_members_without_losing_unsigned_peers(
 #[test]
 fn federation_does_not_trust_a_members_inline_certificate() -> Result<(), Box<dyn std::error::Error>>
 {
+    let member_cert = include_str!("../../../tests/fixtures/key/idp/cert.cer");
     let member = super::sign_idp_metadata_with(
         super::RSA_SHA256,
         super::SHA256,
         include_str!("../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"),
-        include_str!("../../../tests/fixtures/key/idp/cert.cer"),
+        member_cert,
     )?;
     let xml = sign_root_metadata(&format!(
         r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="_group" cacheDuration="PT1H">{member}</EntitiesDescriptor>"#
     ))?;
-    let aggregate = MetadataAggregate::from_xml(
-        &xml,
-        trust(&[CertificatePem::new(CERT)]),
-        XmlLimits::default(),
-    )?;
+    let limits = XmlLimits::default();
+    assert!(matches!(
+        MetadataAggregate::from_signed_metadata(&xml, &[CertificatePem::new(member_cert)], limits),
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::XmlSignature
+        })
+    ));
+    let aggregate =
+        MetadataAggregate::from_signed_metadata(&xml, &[CertificatePem::new(CERT)], limits)?;
     assert_eq!(aggregate.excluded_entity_ids(), [IDP]);
     assert!(matches!(
         aggregate.idp_descriptor(&EntityId::try_new(IDP)?),

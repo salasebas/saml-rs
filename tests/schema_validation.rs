@@ -75,6 +75,18 @@ fn configured_schema_validator_rejects_typed_peer_metadata(
         MetadataTrustPolicy::Unverified,
         &policy(Some(reject_xml)),
     ));
+    assert_rejected(&IdpDescriptor::from_signed_metadata_with_xml_policy(
+        IDP,
+        idp.metadata_xml(),
+        &[],
+        &policy(Some(reject_xml)),
+    ));
+    assert_rejected(&SpDescriptor::from_signed_metadata_with_xml_policy(
+        SP,
+        sp.metadata_xml(),
+        &[],
+        &policy(Some(reject_xml)),
+    ));
     IdpDescriptor::from_metadata_xml(
         EntityId::try_new(IDP)?,
         idp.metadata_xml(),

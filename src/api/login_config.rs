@@ -380,6 +380,7 @@ impl IdpDescriptor {
     ///
     /// Obtain the publisher's signing certificates independently of the XML.
     /// Any one of the pinned certificates can verify the signature.
+    /// For custom XML limits or schema validation, use [`Self::from_signed_metadata_with_xml_policy`].
     ///
     /// # Errors
     ///
@@ -392,12 +393,36 @@ impl IdpDescriptor {
         xml: &str,
         trusted_certificates: &[CertificatePem],
     ) -> Result<Self, SamlError> {
-        Self::from_metadata_xml(
+        Self::from_signed_metadata_with_xml_policy(
+            expected_entity_id,
+            xml,
+            trusted_certificates,
+            &crate::XmlPolicy::default(),
+        )
+    }
+
+    /// Verify signed IdP metadata with custom XML limits and optional schema validation.
+    ///
+    /// Supply the same independently pinned certificates as for [`Self::from_signed_metadata`].
+    /// The XML limits apply to both parsing and signature verification.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`EntityId::try_new`] and [`Self::from_metadata_xml_with_xml_policy`]
+    /// with [`MetadataTrustPolicy::RequireSignature`].
+    pub fn from_signed_metadata_with_xml_policy(
+        expected_entity_id: impl Into<String>,
+        xml: &str,
+        trusted_certificates: &[CertificatePem],
+        xml_policy: &crate::XmlPolicy,
+    ) -> Result<Self, SamlError> {
+        Self::from_metadata_xml_with_xml_policy(
             EntityId::try_new(expected_entity_id)?,
             xml,
             MetadataTrustPolicy::RequireSignature {
                 trusted_certificates,
             },
+            xml_policy,
         )
     }
 }
@@ -407,6 +432,7 @@ impl SpDescriptor {
     ///
     /// Obtain the publisher's signing certificates independently of the XML.
     /// Any one of the pinned certificates can verify the signature.
+    /// For custom XML limits or schema validation, use [`Self::from_signed_metadata_with_xml_policy`].
     ///
     /// # Errors
     ///
@@ -419,12 +445,36 @@ impl SpDescriptor {
         xml: &str,
         trusted_certificates: &[CertificatePem],
     ) -> Result<Self, SamlError> {
-        Self::from_metadata_xml(
+        Self::from_signed_metadata_with_xml_policy(
+            expected_entity_id,
+            xml,
+            trusted_certificates,
+            &crate::XmlPolicy::default(),
+        )
+    }
+
+    /// Verify signed SP metadata with custom XML limits and optional schema validation.
+    ///
+    /// Supply the same independently pinned certificates as for [`Self::from_signed_metadata`].
+    /// The XML limits apply to both parsing and signature verification.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`EntityId::try_new`] and [`Self::from_metadata_xml_with_xml_policy`]
+    /// with [`MetadataTrustPolicy::RequireSignature`].
+    pub fn from_signed_metadata_with_xml_policy(
+        expected_entity_id: impl Into<String>,
+        xml: &str,
+        trusted_certificates: &[CertificatePem],
+        xml_policy: &crate::XmlPolicy,
+    ) -> Result<Self, SamlError> {
+        Self::from_metadata_xml_with_xml_policy(
             EntityId::try_new(expected_entity_id)?,
             xml,
             MetadataTrustPolicy::RequireSignature {
                 trusted_certificates,
             },
+            xml_policy,
         )
     }
 }

@@ -2,6 +2,9 @@
 
 Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
 
+Import the authority with `AttributeAuthority::from_signed_metadata` or
+choose a trust policy with `AttributeAuthority::from_metadata_xml`.
+
 Select a trusted authority with `sp.attribute_authority(&aa)`. Call
 `query(subject, name)` to use the SP's entity ID and clock. Send
 `query.request()` over SOAP and pass the synchronous response to
@@ -34,7 +37,7 @@ encryption, multiple assertions and response extensions are outside this subset.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Select an AttributeService from AttributeAuthorityDescriptor | Optional | Metadata §2.4.7, Profiles §6.5 | `AttributeAuthority::from_metadata_xml` |
+| Select an AttributeService from AttributeAuthorityDescriptor | Optional | Metadata §2.4.7, Profiles §6.5 | `AttributeAuthority::from_signed_metadata` and `AttributeAuthority::from_metadata_xml` |
 | Send the requester issuer and subject | Mandatory | Profiles §6.4.1, Core §3.3.2 | `AttributeAuthority::query` |
 | Check the response issuer and its entity format, status and request ID | Mandatory | Profiles §6.4.2, Core §3.2.2 | `AttributeQuery::finish` |
 | Request one attribute without a value filter | Optional | Core §3.3.2.3 | `AttributeAuthority::query` |
