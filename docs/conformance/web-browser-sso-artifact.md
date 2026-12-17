@@ -221,6 +221,31 @@ also permits omission.
 | Keep the request available after a wrong presenter and release it only after atomic removal of the unchanged, unexpired entry | The intended IdP can retry on any replica. Concurrent callbacks can receive the XML at most once. | Core §3.5.3, Bindings §3.6.4.2, §3.6.5.2 | `RequestArtifactStore` |
 | Require one SOAP endpoint at the supplied index across selected SP roles | Each process may have a separate store. Another endpoint may not hold the request. Check indexes at resolution so unused services do not change metadata import. | Bindings §3.6.4.2, Metadata §2.2.3 | `resolve_request_artifact` |
 
+### Check single use across SP processes
+
+On Unix, run this command from the repository root with `sqlite3` on `PATH`.
+
+```sh
+cargo test --test artifact_resolution request_artifacts_across_processes -- --ignored
+```
+
+After the issuer exits, another SP resolves the artifact. The IdP checks
+the original request ID. On a fresh artifact, two processes read the same
+row before either deletes it. Only one returns the XML (Core §3.5.3).
+
+The test uses separate SQLite 3.51.0 connections with serializable isolation
+(`read_uncommitted=0`). It assumes protected SOAP and local storage.
+It does not test crash recovery, replication, failover, or clock skew.
+
+- Retry after an outage only while the artifact is live. If the delete
+  committed but the acknowledgement was lost, start a new login.
+- Use one clock. The test rejects artifacts after 60 seconds on the host
+  clock. Purge expired rows regularly.
+- Restrict storage to the SP. Protect XML and handles from disclosure and
+  tampering. Keep both out of logs.
+- Preserve replay records across restarts. Store the pending request snapshot
+  and RelayState separately from artifacts, bound to the browser session.
+
 ## Not supported
 
 - A successful `Response` without an XML signature, protected only by the
