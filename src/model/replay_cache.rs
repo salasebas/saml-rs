@@ -154,18 +154,18 @@ impl InMemoryReplayCache {
                 return Err(SamlError::ReplayDetected { key: key.clone() });
             }
             if *expires_at <= now && matches!(key, ReplayKey::Assertion(_)) {
-                return Err(SamlError::ReplayCacheUnavailable {
-                    source: Box::new(InMemoryReplayCacheError::Expired),
-                });
+                return Err(SamlError::replay_cache_unavailable(
+                    InMemoryReplayCacheError::Expired,
+                ));
             }
         }
         if let Some(max_entries) = self
             .max_entries
             .filter(|limit| pending.len() > limit.saturating_sub(self.entries.len()))
         {
-            return Err(SamlError::ReplayCacheUnavailable {
-                source: Box::new(InMemoryReplayCacheError::Full { max_entries }),
-            });
+            return Err(SamlError::replay_cache_unavailable(
+                InMemoryReplayCacheError::Full { max_entries },
+            ));
         }
         for (key, expires_at) in records {
             if *expires_at > now {
@@ -216,9 +216,7 @@ impl ReplayCache for &Mutex<InMemoryReplayCache> {
 }
 
 fn poisoned() -> SamlError {
-    SamlError::ReplayCacheUnavailable {
-        source: Box::new(InMemoryReplayCacheError::Poisoned),
-    }
+    SamlError::replay_cache_unavailable(InMemoryReplayCacheError::Poisoned)
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -15,6 +15,31 @@ fn assert_unwind_safe<T: UnwindSafe + RefUnwindSafe>() {}
 fn assert_eq_trait<T: Eq>() {}
 
 #[test]
+fn storage_errors_keep_the_backend_error_and_its_cause() -> Result<(), Box<dyn std::error::Error>> {
+    use std::{error::Error, io};
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("storage connection failed")]
+    struct ConnectionError(#[source] io::Error);
+
+    let failure = || ConnectionError(io::ErrorKind::TimedOut.into());
+    let cache = SamlError::replay_cache_unavailable(failure());
+    let boxed: Box<dyn Error + Send + Sync> = Box::new(failure());
+    let store = SamlError::artifact_store_unavailable(boxed);
+    assert!(matches!(cache, SamlError::ReplayCacheUnavailable { .. }));
+    assert!(matches!(store, SamlError::ArtifactStoreUnavailable { .. }));
+    for error in [cache, store] {
+        let backend = error.source().ok_or("missing backend error")?;
+        assert!(backend.is::<ConnectionError>());
+        let cause = backend
+            .source()
+            .and_then(|cause| cause.downcast_ref::<io::Error>());
+        assert_eq!(cause.map(io::Error::kind), Some(io::ErrorKind::TimedOut));
+    }
+    Ok(())
+}
+
+#[test]
 fn typed_api_contract_exposes_role_markers() {
     assert_send_sync::<ServiceProvider>();
     assert_send_sync::<IdentityProvider>();

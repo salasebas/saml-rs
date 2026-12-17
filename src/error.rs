@@ -804,6 +804,41 @@ pub enum SamlError {
 }
 
 impl SamlError {
+    /// Borrow the response status, including any subordinate code.
+    ///
+    /// Only [`Self::StatusNotSuccess`] carries a response status. All other
+    /// errors return `None`, even if a cause has a status.
+    pub fn status(&self) -> Option<&Status> {
+        if let Self::StatusNotSuccess { status, .. } = self {
+            Some(status)
+        } else {
+            None
+        }
+    }
+
+    /// Wrap a [`crate::ReplayCache`] failure as [`Self::ReplayCacheUnavailable`].
+    ///
+    /// Pass the original error to preserve its [source chain](std::error::Error::source).
+    /// For a duplicate key, return [`Self::ReplayDetected`] instead.
+    pub fn replay_cache_unavailable(
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::ReplayCacheUnavailable {
+            source: source.into(),
+        }
+    }
+
+    /// Wrap an [`crate::ArtifactStore`] failure as [`Self::ArtifactStoreUnavailable`].
+    ///
+    /// Pass the original error to preserve its [source chain](std::error::Error::source).
+    pub fn artifact_store_unavailable(
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::ArtifactStoreUnavailable {
+            source: source.into(),
+        }
+    }
+
     pub(crate) fn with_status_message(mut self, message: Option<StatusMessage>) -> Self {
         if let Self::StatusNotSuccess { status_message, .. } = &mut self {
             *status_message = message;

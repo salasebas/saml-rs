@@ -78,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .post(logout_response.post_form()?.fields().to_vec())?;
     println!(
         "SP  <- LogoutResponse status = {}",
-        completed.response().status().top_level().as_uri()
+        completed.status().top_level().as_uri()
     );
     Ok(())
 }

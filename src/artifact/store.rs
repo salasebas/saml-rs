@@ -107,6 +107,9 @@ impl IssuedArtifact {
 /// and remove it atomically in [`Self::consume`], returning `Ok(true)` to at
 /// most one concurrent caller.
 ///
+/// Use `.map_err(SamlError::artifact_store_unavailable)` to preserve the
+/// original store error as the [source](std::error::Error::source).
+///
 /// # Examples
 ///
 /// ```
@@ -404,9 +407,7 @@ enum IssuedArtifactsError {
 }
 
 fn poisoned_lock() -> SamlError {
-    SamlError::ArtifactStoreUnavailable {
-        source: Box::new(IssuedArtifactsError::Poisoned),
-    }
+    SamlError::artifact_store_unavailable(IssuedArtifactsError::Poisoned)
 }
 
 impl ArtifactStore for &Mutex<IssuedArtifacts> {

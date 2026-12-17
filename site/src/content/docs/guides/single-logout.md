@@ -54,12 +54,17 @@ store_with_session(logout.pending.snapshot());
 
 let pending = PendingLogoutRequest::from_snapshot(load_snapshot())?;
 let completed = provider.finish_logout(&pending, validation).post(response_fields)?;
-let status = completed.response().status();
+let status = completed.status();
 # Ok(()) }
 ```
 
 For HTTP-Redirect, start with `.redirect()?` and pass the raw response query to `.redirect(query)?`.
-A non-success status returns `SamlError::StatusNotSuccess`.
+
+Check `status.subordinate()` for `PartialLogout`. The IdP can end its own
+session even when another participant does not confirm logout.
+If a verified, correlated response reports a failure, you get
+`SamlError::StatusNotSuccess`. Use `error.status()` to read the top-level
+code and any subordinate code.
 
 The SP prefers the IdP's first HTTPS logout endpoint for the binding.
 If none uses HTTPS, it selects the first endpoint for that binding.

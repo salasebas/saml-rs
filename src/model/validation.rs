@@ -124,6 +124,8 @@ impl ReplayKey {
 ///
 /// Implementations must atomically reject duplicate keys and return
 /// [`SamlError::ReplayDetected`] for duplicate SAML messages.
+/// Use `.map_err(SamlError::replay_cache_unavailable)` to preserve the
+/// original storage error as the [source](std::error::Error::source).
 ///
 /// Use [`super::InMemoryReplayCache`] for a single process. Multiple processes
 /// or protection across restarts require shared durable storage.
