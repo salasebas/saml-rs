@@ -85,6 +85,25 @@ route configured for IdP-initiated login. Never retry a failed response as an
 unsolicited login. The SP expects the default ACS for the response binding.
 You can set `recipient_endpoint` and `clock_skew` here too.
 
+If several IdPs share a POST route for unsolicited login, use the issuer
+only to look up a trusted descriptor. Never fetch metadata from the issuer URL.
+Pass the route's configured public URL as `acs`.
+
+```rust
+# use saml_rs::{EndpointUrl, IdpDescriptor, Inbound, ReplayCache, SamlError, ServiceProvider, SsoResponse, SsoSession};
+# fn accept(sp: &ServiceProvider, trusted: &std::collections::HashMap<String, IdpDescriptor>,
+# input: Inbound<SsoResponse>, acs: EndpointUrl, cache: &mut dyn ReplayCache) -> Result<SsoSession, SamlError> {
+let session = sp.accept_unsolicited_login()
+    .resolve_with(|issuer| trusted.get(issuer))
+    .recipient_endpoint(acs)
+    .inbound(input, cache)?;
+# Ok(session) }
+```
+
+The SP verifies the response with the selected IdP. For SimpleSign,
+HTTP-Artifact, or [outstanding logout checks](single-logout.md), select
+the IdP first with `sp.identity_provider(&idp)`.
+
 ## Choose the request binding and the response ACS
 
 Match the request to a `SingleSignOnService` in the IdP metadata. The

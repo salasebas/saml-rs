@@ -287,6 +287,25 @@ fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::e
     let query = url.query().ok_or("missing query")?;
     let mut cache = saml_rs::InMemoryReplayCache::new();
     let receive = || app.receive_login(Duration::from_secs(120));
+    let resolve = || {
+        idp.receive_login(Duration::from_secs(120))
+            .resolve_with(|issuer| (issuer == SP_ENTITY_ID).then_some(&sender_view))
+    };
+    assert!(matches!(
+        resolve().recipient_endpoint(EndpointUrl::try_new(second)?)
+            .inbound(Inbound::redirect(query), &mut cache),
+        Err(SamlError::DestinationMismatch { expected, actual, .. })
+            if expected == second && actual.as_deref() == Some(first)
+    ));
+    let (selected, resolved) = resolve()
+        .recipient_endpoint(EndpointUrl::try_new(first)?)
+        .inbound(Inbound::redirect(query), &mut cache)?;
+    assert_eq!(selected.entity_id(), sender_view.entity_id());
+    assert_eq!(resolved.message().id(), started.pending.request_id());
+    assert_eq!(
+        resolved.authentication(),
+        saml_rs::MessageAuthentication::Unauthenticated
+    );
     assert!(matches!(
         receive().recipient_endpoint(EndpointUrl::try_new(second)?).redirect(query, &mut cache),
         Err(SamlError::DestinationMismatch { expected, actual, .. })
@@ -295,6 +314,19 @@ fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::e
     let request = receive()
         .recipient_endpoint(EndpointUrl::try_new(first)?)
         .inbound(Inbound::redirect(query), &mut cache)?;
+    let unsolicited = response_input(
+        SsoResponseBinding::Post,
+        &receiver,
+        &idp,
+        (&sender_view, &idp_descriptor),
+        None,
+    )?;
+    let session = receiver
+        .accept_unsolicited_login()
+        .resolve_with(|issuer| (issuer == IDP_ENTITY_ID).then_some(&idp_descriptor))
+        .recipient_endpoint(EndpointUrl::try_new(ACS_B)?)
+        .inbound(unsolicited, &mut cache)?;
+    assert_eq!(session.name_id(), Some(&principal()));
     for (login, request) in [
         (peer.finish_login(&started.pending), Some(&request)),
         (peer.accept_unsolicited_login(), None),
@@ -310,6 +342,40 @@ fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::e
             .recipient_endpoint(EndpointUrl::try_new(ACS_B)?)
             .inbound(input, &mut cache)?;
         assert_eq!(session.name_id(), Some(&principal()));
+    }
+    Ok(())
+}
+
+#[test]
+fn unsolicited_lookup_rejects_other_bindings_before_calling_the_resolver(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::Binding;
+    let idp = idp()?;
+    for (binding, expected) in [
+        (SsoResponseBinding::SimpleSign, Binding::SimpleSign),
+        (SsoResponseBinding::Artifact, Binding::Artifact),
+    ] {
+        let receiver = sp(binding, ACS_A)?;
+        let (sender_view, idp_descriptor) = descriptors(&receiver, &idp)?;
+        let input = response_input(
+            binding,
+            &receiver,
+            &idp,
+            (&sender_view, &idp_descriptor),
+            None,
+        )?;
+        let mut called = false;
+        let result = receiver
+            .accept_unsolicited_login()
+            .resolve_with(|_| {
+                called = true;
+                Some(&idp_descriptor)
+            })
+            .inbound(input, &mut saml_rs::InMemoryReplayCache::new());
+        assert!(
+            matches!(result, Err(SamlError::UnsupportedBinding { binding, .. }) if binding == expected)
+        );
+        assert!(!called);
     }
     Ok(())
 }

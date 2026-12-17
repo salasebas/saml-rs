@@ -289,6 +289,25 @@ fn distinguishes_unknown_idp_from_a_configured_idp_with_the_wrong_key() -> TestR
 
     let stale_metadata = identity_provider(SECOND_IDP, signing_credentials())?;
     let trusted = descriptor(&stale_metadata, SECOND_IDP)?;
+    let mut cache = saml_rs::InMemoryReplayCache::new();
+    let mut accept = |candidate: Option<&IdpDescriptor>| {
+        sp.accept_unsolicited_login()
+            .resolve_with(|issuer| candidate.filter(|idp| idp.entity_id().as_str() == issuer))
+            .inbound(Inbound::post(fields.clone()), &mut cache)
+    };
+    assert!(matches!(
+        accept(None),
+        Err(SamlError::IdpResolution {
+            reason: IdpResolutionReason::UnknownEntityId,
+            ..
+        })
+    ));
+    assert!(matches!(
+        accept(Some(&trusted)),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    let current = descriptor(&second, SECOND_IDP)?;
+    assert_eq!(accept(Some(&current))?.issuer().as_str(), SECOND_IDP);
     let invalid_signature = sp.accept_unsolicited_sso_with_resolver(
         Inbound::post(fields),
         post_validation(&mut Default::default()),

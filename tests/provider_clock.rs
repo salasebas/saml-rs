@@ -289,6 +289,19 @@ fn strict_unsolicited_login_rejects_the_session_at_its_deadline(
     let fields = response.post_form()?.fields();
     let mut cache = InMemoryReplayCache::with_clock(move || deadline);
     let peer = sp.identity_provider(&idp_descriptor);
+    let resolve = || {
+        sp.accept_unsolicited_login()
+            .resolve_with(|issuer| (issuer == IDP_ENTITY_ID).then_some(&idp_descriptor))
+    };
+    assert!(matches!(
+        resolve()
+            .clock_skew(ClockSkew::strict())
+            .inbound(Inbound::post(fields.to_vec()), &mut cache),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::SessionNotOnOrAfter,
+            ..
+        })
+    ));
     assert!(matches!(
         peer.accept_unsolicited_login()
             .clock_skew(ClockSkew::strict())
@@ -300,6 +313,44 @@ fn strict_unsolicited_login_rejects_the_session_at_its_deadline(
     ));
     peer.accept_unsolicited_login()
         .post(fields.to_vec(), &mut cache)?;
+    assert!(matches!(
+        resolve().inbound(Inbound::post(fields.to_vec()), &mut cache),
+        Err(SamlError::ReplayDetected {
+            key: ReplayKey::SsoResponse(_)
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn resolved_request_uses_the_idp_clock_and_retains_the_last_accepted_instant(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = providers()?;
+    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
+    let input = Inbound::post(started.outbound.post_form()?.fields().to_vec());
+    let last = || pinned() + MAX_AGE;
+    let idp = idp.with_clock(last);
+    let mut cache = InMemoryReplayCache::with_clock(last);
+    let mut receive = |age| {
+        idp.receive_login(age)
+            .resolve_with(|issuer| (issuer == SP_ENTITY_ID).then_some(&sp_descriptor))
+            .clock_skew(ClockSkew::strict())
+            .inbound(input.clone(), &mut cache)
+    };
+    assert!(matches!(
+        receive(MAX_AGE - Duration::from_secs(1)),
+        Err(SamlError::AuthnRequestRefused { refusal, .. })
+            if refusal.reason() == AuthnRequestRefusalReason::OutsideAgeWindow
+    ));
+    let (selected, request) = receive(MAX_AGE)?;
+    assert_eq!(selected.entity_id().as_str(), SP_ENTITY_ID);
+    assert_eq!(request.message().id(), started.pending.request_id());
+    assert!(matches!(
+        receive(MAX_AGE),
+        Err(SamlError::ReplayDetected { key: ReplayKey::AuthnRequest(id) })
+            if &id == started.pending.request_id()
+    ));
     Ok(())
 }
 

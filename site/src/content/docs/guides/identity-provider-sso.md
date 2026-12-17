@@ -128,18 +128,23 @@ If several SPs use one URL, look up the issuer in a local map of trusted descrip
 The issuer is unauthenticated at lookup time. Never fetch metadata from that URL.
 
 ```rust
-# use saml_rs::{AuthnRequest, IdentityProvider, Inbound, RespondSso, SamlError, SamlValidationContext, SpDescriptor, SsoAssertion};
+# use saml_rs::{AuthnRequest, EndpointUrl, IdentityProvider, Inbound, ReplayCache, SamlError, SpDescriptor, SsoAssertion};
 # fn answer(idp: &IdentityProvider, trusted: &std::collections::HashMap<String, SpDescriptor>,
-# input: Inbound<AuthnRequest>, validation: SamlValidationContext<'_>, assertion: SsoAssertion) -> Result<(), SamlError> {
-let (sp, request) = idp.receive_sso_with_resolver(input, validation, |issuer| {
-    trusted.get(issuer)
-})?;
-let response = idp.respond_sso(sp, &request, assertion, RespondSso::post())?;
+# input: Inbound<AuthnRequest>, login_url: EndpointUrl, cache: &mut dyn ReplayCache, assertion: SsoAssertion) -> Result<(), SamlError> {
+let max_age = std::time::Duration::from_secs(300);
+let (sp, request) = idp.receive_login(max_age)
+    .resolve_with(|issuer| trusted.get(issuer))
+    .recipient_endpoint(login_url)
+    .inbound(input, cache)?;
+let response = idp.service_provider(sp).respond_login(&request, assertion).post()?;
 # Ok(()) }
 ```
 
+Use the handler's configured public URL for `login_url`.
+Check `request.authentication()` before you rely on the contents of a request that can arrive unsigned.
 Keep the selected descriptor with the request across the login page.
 To answer an `AuthnRequestRefused` error, retain the descriptor in the lookup closure as well.
+For a custom replay retention period, pass your validation context to `receive_sso_with_resolver`.
 
 ## Receive a request or return a refusal
 
