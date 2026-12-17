@@ -223,43 +223,28 @@ also permits omission.
 
 ### Check single use across SP processes
 
-On Unix, run the test from the repository root with `sqlite3` on `PATH`.
-The test uses the SQLite shell only for this check.
+On Unix, run this command from the repository root with `sqlite3` on `PATH`.
 
 ```sh
 cargo test --test artifact_resolution request_artifacts_across_processes -- --ignored
 ```
 
-The issuing process exits before another SP resolves the first artifact.
-Both use the same entity ID and SOAP URL. The IdP checks the original
-request ID. To finish login after a restart, save the pending request
-snapshot separately, bound to the browser session. Preserve its integrity,
-the RelayState association, and replay records across replicas and restarts.
+After the issuer exits, another SP resolves the artifact. The IdP checks
+the original request ID. On a fresh artifact, two processes read the same
+row before either deletes it. Only one returns the XML (Core §3.5.3).
 
-For a fresh artifact, both callbacks reach `consume` before either can
-delete the row. Each operation opens a separate connection. SQLite 3.51.0
-ran with [serializable isolation](https://sqlite.org/isolation.html),
-`read_uncommitted=0`, and a five-second busy timeout. One conditional
-`DELETE` compares the issuer, full artifact, IdP, XML, and deadline.
-Only the process that confirms one deletion releases the XML (Core §3.5.3).
-A stale reader leaves a replacement intact.
+The test uses separate SQLite 3.51.0 connections with serializable isolation
+(`read_uncommitted=0`). It assumes protected SOAP and local storage.
+It does not test crash recovery, replication, failover, or clock skew.
 
-If the table is unavailable, the SP returns `Success` without a message.
-A later callback can still resolve a live row. The test also simulates
-losing the acknowledgement after SQLite commits the deletion. The SP
-withholds the request and a retry finds nothing. Never recreate an entry
-after an uncertain commit. Start a new login if resolution fails.
-
-SQLite reads the host clock in whole Unix seconds. The test uses a 60-second
-lifetime and rejects entries at or after expiry, even during deletion.
-Use one authoritative clock and purge expired rows periodically.
-The test removes its private directory on exit. Base64 leaves the data
-readable. Restrict access to the SP, protect XML and handles against
-disclosure and tampering in storage and transit, and omit them from logs.
-
-This check assumes a protected SOAP channel and a local filesystem.
-It cannot establish TLS authentication, crash durability, replication
-or failover guarantees, or clock agreement between hosts.
+- Retry after an outage only while the artifact is live. If the delete
+  committed but the acknowledgement was lost, start a new login.
+- Use one clock. The test rejects artifacts after 60 seconds on the host
+  clock. Purge expired rows regularly.
+- Restrict storage to the SP. Protect XML and handles from disclosure and
+  tampering. Keep both out of logs.
+- Preserve replay records across restarts. Store the pending request snapshot
+  and RelayState separately from artifacts, bound to the browser session.
 
 ## Not supported
 
