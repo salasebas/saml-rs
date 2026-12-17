@@ -17,15 +17,57 @@ pub struct EncryptionKeyDescriptor<'a> {
 }
 
 #[derive(Debug, Clone)]
-struct EncryptionDescriptor {
+pub(crate) struct EncryptionDescriptor {
     certificates: std::ops::Range<usize>,
     algorithms: Vec<String>,
+    #[cfg(crypto)]
+    parameterized: Vec<bool>,
+    #[cfg(crypto)]
+    pub(crate) keys: Vec<String>,
+}
+
+#[cfg(crypto)]
+impl EncryptionDescriptor {
+    pub(crate) fn supports(&self, data: &str, transport: &str) -> bool {
+        use crate::constants::{
+            is_xml_encryption_cbc_algorithm, is_xml_encryption_gcm_algorithm,
+            key_encryption_algorithm as key,
+        };
+
+        if self.parameterized.len() != self.algorithms.len() {
+            return false;
+        }
+        let mut declares_data = false;
+        let mut declares_transport = false;
+        let mut matches_data = false;
+        let mut matches_transport = false;
+        for (uri, parameterized) in self.algorithms.iter().zip(&self.parameterized) {
+            if uri == data
+                || is_xml_encryption_cbc_algorithm(uri)
+                || is_xml_encryption_gcm_algorithm(uri)
+            {
+                declares_data = true;
+                matches_data |= uri == data && !parameterized;
+            } else if uri == transport
+                || matches!(
+                    uri.as_str(),
+                    key::RSA_OAEP | key::RSA_OAEP_MGF1P | key::RSA_1_5
+                )
+            {
+                declares_transport = true;
+                matches_transport |= uri == transport && !parameterized;
+            } else {
+                declares_data = true;
+                declares_transport = true;
+            }
+        }
+        (!declares_data || matches_data) && (!declares_transport || matches_transport)
+    }
 }
 
 impl super::Metadata {
     /// X.509 descriptors with `use="encryption"` or omitted `use`, in
-    /// document order. The provider does not use these declarations to
-    /// select a key or negotiate algorithms.
+    /// document order. See [`crate::PeerEncryptionMethods`] for key selection.
     pub fn encryption_key_descriptors(&self) -> impl Iterator<Item = EncryptionKeyDescriptor<'_>> {
         let keys = &self.key_certificates;
         keys.descriptors.iter().map(|key| EncryptionKeyDescriptor {
@@ -43,7 +85,7 @@ pub(super) struct KeyCertificates {
     #[cfg(crypto)]
     signing_keys: Vec<String>,
     #[cfg(crypto)]
-    role_encryption_keys: Vec<Vec<String>>,
+    role_descriptors: Vec<std::ops::Range<usize>>,
 }
 
 impl KeyCertificates {
@@ -53,7 +95,7 @@ impl KeyCertificates {
         let mut chains = CertificateChains::default();
         for role in descriptors {
             #[cfg(crypto)]
-            let mut role_encryption_keys = Vec::new();
+            let role_start = certificates.descriptors.len();
             for key_descriptor in key_descriptors(role) {
                 let uses: &[CertUse] = match key_descriptor.attr("use") {
                     None => &[CertUse::Signing, CertUse::Encryption],
@@ -61,6 +103,8 @@ impl KeyCertificates {
                     Some(use_) if use_ == CertUse::Encryption.as_str() => &[CertUse::Encryption],
                     Some(_) => continue,
                 };
+                #[cfg(crypto)]
+                let mut keys = Vec::new();
                 let start = certificates.encryption.len();
                 for x509_data in key_infos(key_descriptor).flat_map(x509_data) {
                     let x509_certificates: Vec<&str> = x509_certificates(x509_data)
@@ -82,28 +126,40 @@ impl KeyCertificates {
                             CertUse::Encryption => {
                                 certificates.encryption.extend(all);
                                 #[cfg(crypto)]
-                                role_encryption_keys.push(key.to_owned());
+                                keys.push(key.to_owned());
                             }
                         }
                     }
                 }
                 let end = certificates.encryption.len();
                 if start != end {
-                    let algorithms = key_descriptor
+                    let methods = key_descriptor
                         .children
                         .iter()
-                        .filter(|child| child.is(namespace::METADATA, "EncryptionMethod"))
+                        .filter(|child| child.is(namespace::METADATA, "EncryptionMethod"));
+                    #[cfg(crypto)]
+                    let parameterized = methods
+                        .clone()
+                        .map(|method| !method.children.is_empty() || !method.text.trim().is_empty())
+                        .collect();
+                    let algorithms = methods
                         .filter_map(|child| child.attr("Algorithm"))
                         .map(crate::xml::any_uri::collapse_whitespace)
                         .collect();
                     certificates.descriptors.push(EncryptionDescriptor {
                         certificates: start..end,
                         algorithms,
+                        #[cfg(crypto)]
+                        parameterized,
+                        #[cfg(crypto)]
+                        keys,
                     });
                 }
             }
             #[cfg(crypto)]
-            certificates.role_encryption_keys.push(role_encryption_keys);
+            certificates
+                .role_descriptors
+                .push(role_start..certificates.descriptors.len());
         }
         Ok(certificates)
     }
@@ -120,10 +176,10 @@ impl KeyCertificates {
     }
 
     #[cfg(crypto)]
-    pub(super) fn role_encryption_keys(&self, role: usize) -> &[String] {
-        self.role_encryption_keys
+    pub(super) fn role_encryption_keys(&self, role: usize) -> &[EncryptionDescriptor] {
+        self.role_descriptors
             .get(role)
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[], |range| &self.descriptors[range.clone()])
     }
 
     pub(super) fn for_use(&self, use_: CertUse) -> &[String] {
@@ -225,7 +281,11 @@ mod tests {
                         metadata.x509_certificates(CertUse::Signing).to_vec(),
                         metadata.x509_certificates(CertUse::Encryption).to_vec(),
                         #[cfg(crypto)]
-                        metadata.role_encryption_key_certificates(0).to_vec(),
+                        metadata
+                            .role_encryption_descriptors(0)
+                            .iter()
+                            .flat_map(|descriptor| descriptor.keys.iter().cloned())
+                            .collect(),
                     ]
                 })
                 .collect())

@@ -715,6 +715,26 @@ impl Default for XmlPolicy {
     }
 }
 
+/// How outbound encryption uses the peer's metadata.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PeerEncryptionMethods {
+    /// Try keys in metadata order without checking advertised algorithms.
+    #[default]
+    Ignore,
+    /// Try only keys compatible with the configured data and transport algorithms.
+    ///
+    /// An omitted class leaves the local choice unrestricted. An unrecognized URI
+    /// requires explicit matches for both classes. Parameterized entries cannot
+    /// match. Local algorithms and OAEP parameters never change.
+    ///
+    /// Conflicting declarations on all candidate keys cause [`crate::SamlError::Crypto`].
+    /// A missing certificate still causes [`crate::SamlError::MissingMetadata`].
+    /// When the request alone requires an encrypted identifier, the IdP reports
+    /// either failure as [`crate::SamlError::NameIdPolicyRequiresEncryptedId`].
+    RequireCompatible,
+}
+
 /// Algorithm choices used by outgoing SAML messages.
 ///
 /// Start from [`Default`](Default::default) and assign the fields you change.
@@ -723,6 +743,8 @@ impl Default for XmlPolicy {
 pub struct AlgorithmPolicy {
     /// Signature algorithm URI.
     pub signature: SignatureAlgorithm,
+    /// How to select recipient keys from peer metadata.
+    pub peer_encryption_methods: PeerEncryptionMethods,
     /// Data encryption algorithm URI.
     pub data_encryption: DataEncryptionAlgorithm,
     /// Key encryption algorithm URI.
@@ -764,6 +786,7 @@ impl Default for AlgorithmPolicy {
     fn default() -> Self {
         Self {
             signature: SignatureAlgorithm::default(),
+            peer_encryption_methods: PeerEncryptionMethods::default(),
             data_encryption: DataEncryptionAlgorithm::default(),
             key_encryption: KeyEncryptionAlgorithm::default(),
             signed_reference_transforms: vec![

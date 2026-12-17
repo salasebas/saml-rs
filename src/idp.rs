@@ -492,7 +492,9 @@ impl Engine {
         let transforms = overrides.transforms(sp);
 
         let recipient = EncryptionRecipient::from_setting(
-            sp.metadata.encryption_key_certificates(acs),
+            sp.metadata
+                .as_metadata()
+                .role_encryption_descriptors(acs.role),
             &self.setting,
         );
         let mut element_encryption = self.setting.assertion_element_encryption;

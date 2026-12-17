@@ -4,6 +4,8 @@
 mod crewjam;
 #[path = "conformance_algorithms/keycloak.rs"]
 mod keycloak;
+#[path = "conformance_algorithms/peer_methods.rs"]
+mod peer_methods;
 #[path = "common/post_validation.rs"]
 mod post_validation;
 use post_validation::post_validation;

@@ -75,6 +75,8 @@ fn common_setting(
     EntitySetting {
         entity_id: Some(entity_id.as_str().to_string()),
         request_signature_algorithm: algorithms.signature.as_uri().to_string(),
+        #[cfg(crypto)]
+        peer_encryption_methods: algorithms.peer_encryption_methods,
         data_encryption_algorithm: algorithms.data_encryption.as_uri().to_string(),
         key_encryption_algorithm: algorithms.key_encryption.as_uri().to_string(),
         rsa_oaep_parameters: if let super::KeyEncryptionAlgorithm::RsaOaep { digest, mgf } =
