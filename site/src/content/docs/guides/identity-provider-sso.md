@@ -383,14 +383,16 @@ use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
 
 let app = idp.service_provider(sp);
 let selection = app.attribute_consuming_service(request, SsoResponseBinding::Post)?;
-let requested = match selection {
-    Selection::Requested(service) | Selection::Default(service) => service.requested_attributes,
-    _ => Vec::new(),
-};
+if let Selection::Requested(service) | Selection::Default(service) = &selection {
+    let requires_mail = service.requested_by_name("mail")
+        .any(|request| request.is_required == Some(true));
+}
 # Ok(()) }
 ```
 
 This example uses the default only when the SP omits the index. For `UnknownIndex`, inspect the index and optional fallback service or consult another trusted mapping.
+
+Use `service.requested_attributes` for the full list. `requested_by_name` matches the exact `Name` across formats and ignores `FriendlyName`. Check every declaration because a later one can require a specific value.
 
 ### Limit authorized text values to the service's requests
 

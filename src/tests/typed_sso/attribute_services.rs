@@ -453,6 +453,25 @@ fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn requested_by_name_preserves_each_declaration_in_service_order() {
+    let mut library = service(7);
+    let alias = RequestedAttribute::new(Attribute::new("uid", []).with_friendly_name("mail"));
+    let mut work = RequestedAttribute::new(
+        Attribute::new("mail", [AttributeValue::new("work")])
+            .with_name_format(AttributeNameFormat::Basic),
+    );
+    work.is_required = Some(true);
+    library.requested_attributes.extend([alias, work]);
+
+    let requests = &library.requested_attributes;
+    assert_eq!(
+        library.requested_by_name("mail").collect::<Vec<_>>(),
+        [&requests[0], &requests[2]]
+    );
+    assert_eq!(library.requested_by_name("Mail").next(), None);
+}
+
+#[test]
 fn required_request_needs_its_own_authorized_text_match() {
     let mut library = service(7);
     let mut required =

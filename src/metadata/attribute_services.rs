@@ -44,6 +44,38 @@ pub struct AttributeConsumingService {
 }
 
 impl AttributeConsumingService {
+    /// Iterate over all requests with this exact `Name` in service order.
+    ///
+    /// Ignore `FriendlyName` and include every format. Each declaration keeps
+    /// its own value constraints and `is_required` flag. A name match alone
+    /// never authorizes release. Use [`Self::filter_text_attributes`] only
+    /// with values you already authorized for the SP.
+    ///
+    /// # Examples
+    ///
+    /// Check whether any declaration in the selected service requires `mail`.
+    ///
+    /// ```
+    /// use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
+    ///
+    /// fn requires_mail(selection: &Selection) -> Option<bool> {
+    ///     match selection {
+    ///         Selection::Requested(service) | Selection::Default(service) => {
+    ///             Some(service.requested_by_name("mail").any(|r| r.is_required == Some(true)))
+    ///         }
+    ///         _ => None,
+    ///     }
+    /// }
+    /// ```
+    pub fn requested_by_name<'a, 'n>(
+        &'a self,
+        name: &'n str,
+    ) -> impl Iterator<Item = &'a RequestedAttribute> + use<'a, 'n> {
+        self.requested_attributes
+            .iter()
+            .filter(move |request| request.attribute.name() == name)
+    }
+
     /// Keep the text values this service requests from those you already
     /// authorized for the recipient SP. Never pass an unfiltered user record.
     /// Use authenticated metadata and the service selected for the response.
