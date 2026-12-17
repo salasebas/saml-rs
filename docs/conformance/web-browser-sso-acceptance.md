@@ -510,17 +510,24 @@ Code: `src/assertion_acceptance.rs`, `src/model/sso.rs`, `src/model/extract.rs`,
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Use the first bearer assertion with an `AuthnStatement` for the session, in document order, with each decrypted assertion in the place of its `EncryptedAssertion` | `SsoSession` exposes the fields of one assertion. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
+| Use the first bearer assertion with an `AuthnStatement` for the session, in document order, with each decrypted assertion in the place of its `EncryptedAssertion` | Combining roles across assertions could grant permissions absent from the assertion that authenticated the principal. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a response in which no bearer assertion has an `AuthnStatement` | Without one, the identity provider does not state that the principal authenticated, so the assertion cannot start a login session. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response, without falling back to another assertion, when the selected bearer assertion fails its confirmation, audience, or `Conditions` check, or breaks a statement-shape or `AuthnInstant` rule | Accepting another assertion would discard the authentication evidence selected for the session. | Profiles §4.1.4.3, E26 | Always |
 | Reject a response whose assertions repeat an unqualified `ID` after XML whitespace collapse, even after decryption or without an embedded signature. See also the [document-wide identifier check](xml-security-algorithms.md#reference-and-coverage-processing) | A signature `Reference` and the replay cache both use the `ID` to identify one assertion. | XML 1.0 VC: ID, `AssertionType`, XML Schema Part 2 §3.3.8 | Always |
-| Permit other assertions beside the selected one, with or without a bearer confirmation, whatever their `Subject`. Apply the issuer and signature rules to each. The session reads no value from them | E26 leaves their processing outside the profile and lets their `Subject` content differ, and these rules keep every assertion of one response tied to one IdP. | Profiles §4.1.4.2, E26 | Always |
+| Permit other assertions beside the selected one, with or without a bearer confirmation, whatever their `Subject`. Apply the issuer and signature rules to each. The session reads no value from them | E26 allows different identifiers for one principal. The SP need not infer whether they name the same person to discard the other statements. | Profiles §4.1.4.2, E26 | Always |
 | Reject the whole response if any assertion's `Issuer` differs from the responding identity provider's entity ID | All assertion IDs recorded for one session must belong to the same identity provider. | Profiles §4.1.4.2, §4.1.4.3, E26 | Always |
 | Reject a selected assertion whose `Subject` names the principal with a `BaseID` | Core §3.7.3.1 requires the SP to apply a logout that names this `BaseID`, and the library cannot interpret or compare an extension identifier. | Core §2.2.1, §2.4.1, §3.7.3.1 | Always |
 | Accept an `AuthnContextClassRef`, `AuthnContextDeclRef`, or `AuthenticatingAuthority` that is not an absolute URI reference, also an empty one, and report it | A login whose assertion names a relative or empty value, such as `local-context`, still succeeds, and the caller still sees that value. | Core §1.3.2, §2.7.2.2 | Always |
 | Require the selected assertion to carry a `NameID` that strongly matches the stored value, effective format and all qualifiers | An IdP can use the request to prefill an editable username. The SP must detect a switch to another account before it creates a session. | Core §3.3.4, §3.4.1.4, E75 | `StartSso::require_subject` |
 | For a solicited login, require at least one validated `AuthnStatement` of the consumed assertion to match a requested class or declaration reference stored in pending state | Core §3.3.2.2.1 obligates the IdP, and step-up logins need to reject weaker or missing contexts. | Core §3.3.2.2.1, E45 | `StartSso::require_exact_authn_context` |
 | With a replay cache, store every direct assertion `ID`. Use each sibling's latest bearer expiration plus skew, or the selected assertion's [replay deadline](metadata-and-replay.md#sso-replay-deadlines) when the sibling has no bearer expiration that is still ahead | A sibling could be presented again as the session assertion of a later response, so its identifier is kept at least as long as one of its bearer confirmations can still be satisfied. | Profiles §4.1.4.5 | `ReplayPolicy::RequireCache` |
+
+E26 requires independent evaluation of each assertion but leaves the semantics
+of multiple authentication statements open for both [POST](web-browser-sso-generation.md)
+and [Artifact](web-browser-sso-artifact.md). In the [OpenSAML POST comparison](../../interop/spring/selection.md),
+Spring Security 7.2.0 and saml-rs exposed only the first role and session index
+when both assertions qualified, even when the order reversed. The comparison
+does not cover Artifact or an invalid first assertion.
 
 ### Service provider: conditions and time windows
 
