@@ -3,13 +3,14 @@ use std::time::Duration;
 use crate::artifact::ArtifactStore;
 use crate::browser::{ArtifactDelivery, FormField, Inbound, Outbound, SsoResponseBinding};
 use crate::config::SpDescriptor;
+use crate::metadata::AttributeConsumingServiceSelection;
 use crate::model::{
     AuthnRequest, Received, RefusedAuthnRequest, RelayState, ReplayCache, SamlValidationContext,
     SsoResponse,
 };
 
 use super::idp::{ResponseTransport, SsoResponseTo};
-use super::{IdentityProvider, RespondSso, SamlError, SsoOutcome};
+use super::{IdentityProvider, RespondSso, SamlError, SsoAssertionLocation, SsoOutcome};
 
 /// An identity provider paired with one trusted service provider.
 #[derive(Debug, Clone, Copy)]
@@ -43,10 +44,46 @@ impl<'a> ServiceProviderPeer<'a> {
         }
     }
 
+    /// Check where this SP can receive an assertion before authenticating the user.
+    ///
+    /// Use the same binding with [`Self::respond_login`]. Issuance checks the
+    /// endpoint again. An unpublished selection calls for an error response.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::sso_assertion_location`].
+    pub fn sso_assertion_location(
+        self,
+        request: &Received<AuthnRequest>,
+        binding: SsoResponseBinding,
+    ) -> Result<SsoAssertionLocation, SamlError> {
+        self.idp.sso_assertion_location(self.sp, request, binding)
+    }
+
+    /// Look up the attributes requested by the SP role that would receive the assertion.
+    ///
+    /// Authenticate the metadata and check [`Received::authentication`] before
+    /// trusting the index. Only release values your application authorizes.
+    /// Use the same request and binding with [`Self::respond_login`]. If the
+    /// binding changes, repeat the lookup and filter the values again.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::attribute_consuming_service`].
+    pub fn attribute_consuming_service(
+        self,
+        request: &Received<AuthnRequest>,
+        binding: SsoResponseBinding,
+    ) -> Result<AttributeConsumingServiceSelection, SamlError> {
+        self.idp
+            .attribute_consuming_service(self.sp, request, binding)
+    }
+
     /// Answer a request received from this SP.
     ///
     /// Pass a [`crate::SsoAssertion`] with the time the subject authenticated
-    /// or [`SsoOutcome::Failure`] with the status to send.
+    /// or [`SsoOutcome::request_denied`] to decline login. Use
+    /// [`SsoOutcome::Failure`] for another error status.
     pub fn respond_login(
         self,
         request: &'a Received<AuthnRequest>,

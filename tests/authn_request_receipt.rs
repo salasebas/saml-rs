@@ -221,6 +221,7 @@ fn received_authn_request_exposes_force_authn_when_set_and_leaves_it_absent_when
 ) -> Result<(), Box<dyn std::error::Error>> {
     let omitted = receive(IdpValidationPolicy::default(), StartSso::post(), Ok)?;
     assert_eq!(omitted.received.message().force_authn(), None);
+    assert!(!omitted.received.message().requires_fresh_authentication());
 
     let required = receive(
         IdpValidationPolicy::default(),
@@ -231,6 +232,7 @@ fn received_authn_request_exposes_force_authn_when_set_and_leaves_it_absent_when
         required.received.message().force_authn(),
         Some(ForceAuthn::Required)
     );
+    assert!(required.received.message().requires_fresh_authentication());
 
     let not_required = receive(
         IdpValidationPolicy::default(),
@@ -241,6 +243,10 @@ fn received_authn_request_exposes_force_authn_when_set_and_leaves_it_absent_when
         not_required.received.message().force_authn(),
         Some(ForceAuthn::NotRequired)
     );
+    assert!(!not_required
+        .received
+        .message()
+        .requires_fresh_authentication());
 
     let numeric_true = receive(IdpValidationPolicy::default(), StartSso::post(), |xml| {
         insert_root_attribute(xml, "ForceAuthn", "1")
@@ -1009,16 +1015,23 @@ fn respond_sso_matches_the_declaration_and_writes_the_proxy_chain_in_order(
         assertion
             .clone()
             .authenticating_authority("https://origin.example/?a=1&b=2")?
-            .authenticating_authority("https://proxy.example/")?,
+            .authenticating_authorities(["https://broker.example/", "https://proxy.example/"])?,
     )?)?;
     assert!(response.contains(&format!(
         "<saml:AuthnContext><saml:AuthnContextClassRef>{SMARTCARD}</saml:AuthnContextClassRef>\
          <saml:AuthnContextDeclRef>{DECLARATION}</saml:AuthnContextDeclRef>\
          <saml:AuthenticatingAuthority>https://origin.example/?a=1&amp;b=2</saml:AuthenticatingAuthority>\
+         <saml:AuthenticatingAuthority>https://broker.example/</saml:AuthenticatingAuthority>\
          <saml:AuthenticatingAuthority>https://proxy.example/</saml:AuthenticatingAuthority></saml:AuthnContext>"
     )));
     assert!(matches!(
         assertion.clone().authenticating_authority("relative"),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        assertion
+            .clone()
+            .authenticating_authorities(["https://origin.example/", "relative"]),
         Err(SamlError::Invalid(_))
     ));
     assert!(matches!(

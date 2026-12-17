@@ -1,7 +1,7 @@
 use super::*;
 use saml_rs::metadata::AttributeConsumingServiceSelection as Selection;
 use saml_rs::metadata::{AttributeConsumingService, LocalizedValue, RequestedAttribute};
-use saml_rs::{Attribute, AttributeNameFormat, AttributeValue};
+use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, SsoAssertionLocation};
 
 fn service(index: u16) -> AttributeConsumingService {
     AttributeConsumingService::new(
@@ -249,13 +249,22 @@ fn attribute_service_comes_from_the_response_role_of_the_signed_aggregate(
         &sp.metadata_xml().replace(SP_ENTITY_ID, other_id),
         MetadataTrustPolicy::Unverified,
     )?;
+    let other_app = idp.service_provider(&other_peer);
+    let binding = SsoResponseBinding::Post;
     assert!(matches!(
-        idp.attribute_consuming_service(&other_peer, &received, SsoResponseBinding::Post),
+        other_app.sso_assertion_location(&received, binding),
         Err(SamlError::IssuerMismatch { .. })
     ));
-    let Selection::Requested(service) =
-        idp.attribute_consuming_service(resolved, &received, SsoResponseBinding::Post)?
-    else {
+    assert!(matches!(
+        other_app.attribute_consuming_service(&received, binding),
+        Err(SamlError::IssuerMismatch { .. })
+    ));
+    let app = idp.service_provider(resolved);
+    assert_eq!(
+        app.sso_assertion_location(&received, binding)?,
+        SsoAssertionLocation::Published(EndpointUrl::try_new(SP_ACS_POST)?)
+    );
+    let Selection::Requested(service) = app.attribute_consuming_service(&received, binding)? else {
         return Err("missing service in the response role".into());
     };
     let [attribute] = service.requested_attributes.as_slice() else {
@@ -266,6 +275,22 @@ fn attribute_service_comes_from_the_response_role_of_the_signed_aggregate(
     assert!(
         matches!(attribute.attribute.values(), [AttributeValue::Null, AttributeValue::Structured(value)] if value.xml().contains("reader"))
     );
+    let authorized = [Attribute::new("role", [AttributeValue::new("reader")])];
+    assert_eq!(service.filter_text_attributes(authorized), None);
+    let response = app
+        .respond_login(&received, SsoOutcome::request_denied())
+        .post()?;
+    assert_eq!(response.post_form()?.action().as_str(), SP_ACS_POST);
+    assert!(matches!(
+        sp.finish_sso(
+            &target,
+            &started.pending,
+            Inbound::post(post_fields(&response)?),
+            post_validation(&mut Default::default()),
+        ),
+        Err(SamlError::StatusNotSuccess { status, .. })
+            if status == Status::responder().with_subordinate(SubordinateStatusCode::request_denied())
+    ));
     Ok(())
 }
 
@@ -368,8 +393,9 @@ fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn s
             Inbound::post(post_fields(&started.outbound)?),
             validation(),
         )?;
+        let app = idp.service_provider(&peer);
         let Selection::Default(selected) =
-            idp.attribute_consuming_service(&peer, &received, SsoResponseBinding::Post)?
+            app.attribute_consuming_service(&received, SsoResponseBinding::Post)?
         else {
             return Err("missing default service".into());
         };
@@ -392,12 +418,8 @@ fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn s
         let released = selected
             .filter_text_attributes(authorized)
             .ok_or("missing required role")?;
-        let response = idp.respond_sso(
-            &peer,
-            &received,
-            SsoAssertion::new(principal(), SystemTime::now()).attributes(released),
-            RespondSso::post(),
-        )?;
+        let assertion = SsoAssertion::new(principal(), SystemTime::now()).attributes(released);
+        let response = app.respond_login(&received, assertion).post()?;
         let session = sp.finish_sso(
             &target,
             &started.pending,

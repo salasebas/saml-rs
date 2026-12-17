@@ -181,9 +181,19 @@ fn simple_sign_login_requires_the_saved_request_for_a_correlated_response(
     let request = app
         .receive_login(MAX_AGE)
         .simple_sign(started.outbound.post_form()?.fields().to_vec(), &mut cache)?;
+    let binding = SsoResponseBinding::SimpleSign;
+    let location = app.sso_assertion_location(&request, binding)?;
+    assert_eq!(
+        app.attribute_consuming_service(&request, binding)?,
+        saml_rs::metadata::AttributeConsumingServiceSelection::Unspecified
+    );
     let response = app
         .respond_login(&request, SsoAssertion::new(principal(), pinned()))
         .simple_sign()?;
+    assert_eq!(
+        location,
+        saml_rs::SsoAssertionLocation::Published(response.post_form()?.action().clone())
+    );
     let fields = response.post_form()?.fields();
     assert!(matches!(
         provider.accept_unsolicited_login().simple_sign(fields.to_vec(), &mut cache),

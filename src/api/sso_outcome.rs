@@ -5,7 +5,7 @@ use crate::config::NameIdFormat;
 use crate::entity::User;
 use crate::model::{
     Attribute, Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status,
-    TopLevelStatusCode,
+    SubordinateStatusCode, TopLevelStatusCode,
 };
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::OutboundNameIdQualifiers;
@@ -166,6 +166,23 @@ impl SsoAssertion {
         Ok(self)
     }
 
+    /// Append trusted authenticating authorities in iteration order.
+    ///
+    /// Keep any existing authorities and context references. When proxying,
+    /// append the upstream assertion's authorities before the IdP you contacted.
+    /// Issuance rejects the assertion issuer itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if any identifier is not an absolute URI reference.
+    pub fn authenticating_authorities(
+        self,
+        uris: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Self, SamlError> {
+        uris.into_iter()
+            .try_fold(self, Self::authenticating_authority)
+    }
+
     /// Set `SessionNotOnOrAfter` on the assertion's `AuthnStatement`.
     ///
     /// Pass the latest time the service provider's application session may
@@ -232,6 +249,14 @@ pub(super) struct OutcomeParts<'a> {
 }
 
 impl SsoOutcome {
+    /// Decline an accepted login request with `Responder` and `RequestDenied`.
+    ///
+    /// For [`SamlError::AuthnRequestRefused`], use
+    /// [`crate::ServiceProviderPeer::respond_login_refusal`] to preserve the refusal status.
+    pub fn request_denied() -> Self {
+        Self::Failure(Status::responder().with_subordinate(SubordinateStatusCode::request_denied()))
+    }
+
     pub(super) fn parts(&self) -> Result<OutcomeParts<'_>, SamlError> {
         match self {
             Self::Success(assertion) => Ok(OutcomeParts {

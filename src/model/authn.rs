@@ -326,7 +326,8 @@ impl AuthnRequest {
     }
 
     /// Requested `AttributeConsumingServiceIndex`, independent of the response endpoint.
-    /// Resolve it with [`crate::IdentityProvider::attribute_consuming_service`].
+    /// Resolve it with [`crate::ServiceProviderPeer::attribute_consuming_service`]
+    /// or [`crate::IdentityProvider::attribute_consuming_service`].
     pub fn attribute_consuming_service_index(&self) -> Option<u16> {
         self.attribute_consuming_service_index
     }
@@ -344,6 +345,15 @@ impl AuthnRequest {
     /// `ForceAuthn`, when set. See [`ForceAuthn`].
     pub fn force_authn(&self) -> Option<ForceAuthn> {
         self.force_authn
+    }
+
+    /// Whether the SP requires fresh authentication of the presenter.
+    ///
+    /// Omitted and false `ForceAuthn` both return `false`. Use [`Self::force_authn`]
+    /// to distinguish them. Honor [`Self::passive`] even when this returns `true`.
+    /// Check [`crate::Received::authentication`] separately to verify who sent the request.
+    pub fn requires_fresh_authentication(&self) -> bool {
+        self.force_authn == Some(ForceAuthn::Required)
     }
 
     /// `IsPassive`, when set. See [`IsPassive`].
