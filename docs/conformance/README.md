@@ -4,6 +4,7 @@ Each record covers a specific role, flow, and binding. Rule rows list the
 requirement, its level, the source section, and any controlling option.
 Library policies also state the reason.
 
+- [Approved Errata 05 by correction](approved-errata.md) maps each OASIS correction to the affected roles, records and tests.
 - [Validation defaults](https://samlrs.pages.dev/explanation/validation-presets/) lists the settings for `SpValidationPolicy::default()` and `IdpValidationPolicy::default()`.
 - [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#find-the-rule) explains how to apply the sources and [when the crate may depart from a requirement](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#depart-from-a-requirement).
 - The [SOAP envelope rules](artifact-resolution.md#soap-envelope-rules) apply to all supported SOAP exchanges.

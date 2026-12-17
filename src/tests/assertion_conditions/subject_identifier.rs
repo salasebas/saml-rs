@@ -29,6 +29,24 @@ fn with_department_attribute(xml: &str) -> Result<String, Box<dyn std::error::Er
 }
 
 #[test]
+fn the_bearer_identifier_does_not_become_the_session_subject(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exchange = exchange_for(SpValidationPolicy::default(), false)?;
+    let original = response_xml(&exchange.response_fields)?;
+    let mut xml = replace_name_id(&original, "")?;
+    let at = xml
+        .find("<saml:SubjectConfirmationData")
+        .ok_or("missing bearer confirmation data")?;
+    xml.insert_str(at, "<saml:NameID>delegate</saml:NameID>");
+
+    let session = accept(&exchange, &resigned(&xml)?)?;
+
+    assert_eq!(session.name_id(), None);
+    assert!(session.logout_subject().is_none());
+    Ok(())
+}
+
+#[test]
 fn a_confirmation_only_subject_signs_in_without_a_logout_subject(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for unsolicited in [false, true] {
