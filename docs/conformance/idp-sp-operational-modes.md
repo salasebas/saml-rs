@@ -40,7 +40,7 @@ Table 4 gives those of the SAML authorities and the requester.
 | IdP Lite | 2 | `IdentityProvider` | [1 of 8](#idp-lite), and the algorithms on some builds. 4 `MUST NOT` features to leave off |
 | SP | 2 | `ServiceProvider` | [4 of 11](#sp), §3.3 and §3.4, and the algorithms on some builds |
 | SP Lite | 2 | `ServiceProvider` | [2 of 7](#sp-lite), §3.3 and §3.4, and the algorithms on some builds. 2 `MUST NOT` features to leave off |
-| IdP Extended | 3 | Not implemented | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
+| IdP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
 | SP Extended | 3 | Not implemented | 2 of 2 in Table 3, with each gap of SP |
 | ECP | 2 | Not implemented | [1 of 1](#exchanges-not-implemented): Enhanced Client/Proxy SSO |
 | SAML Authentication Authority | 4 | Not implemented | [3 of 3](#saml-authorities-and-requester) |
@@ -198,9 +198,9 @@ with `StartSso::require_subject`. The requested `Subject` is optional
 The crate neither reads nor writes the identifier in a `SubjectConfirmation`
 (Core §2.4.1.1) or an assertion in `Advice` or `Evidence`. Section 3.4 adds
 no requirements for those elements or for unimplemented exchanges such as
-authentication and authorization decision queries, SOAP requests for
-assertions by identifier and name identifier mapping. The optional
-[URI responder](assertion-uri.md) returns only a plaintext assertion.
+authentication and authorization decision queries and SOAP requests for
+assertions by identifier. The optional [URI responder](assertion-uri.md)
+returns only a plaintext assertion.
 
 <a id="soap-and-uri-security-models"></a>
 <a id="tls"></a>
@@ -244,7 +244,8 @@ the item names one role.
 - Request for Assertion by Identifier over SOAP. `OPTIONAL`
   for IdP (E29) and `MUST` for every SAML authority.
 - The features of the IdP Extended, SP Extended, authority, and requester
-  modes except the attribute query requester, and the attribute profiles other than Basic, in the tables below.
+  modes except the attribute query requester and the name identifier mapping
+  responder, and the attribute profiles other than Basic, in the tables below.
 
 <a id="extended-authority-and-requester-modes"></a>
 
@@ -256,7 +257,7 @@ Extended or SP Extended.
 | Feature | IdP Extended | SP Extended | Identity provider | Service provider | Record |
 | --- | --- | --- | --- | --- | --- |
 | Identity Provider proxy (Core §3.4.1.5) | `MUST` | `MUST` | Not supported | Not supported | [SSO generation](web-browser-sso-generation.md#authnrequest), [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest) |
-| Name identifier mapping, SOAP (Core §3.8, Profiles §7) | `MUST` | `MUST` | Not supported | Not supported | [Metadata documents](metadata-and-replay.md#metadata-documents) |
+| Name identifier mapping, SOAP (Core §3.8, Profiles §7) | `MUST` | `MUST` | Partial | Not supported | [Name identifier mapping](name-id-mapping.md) |
 
 ### SAML authorities and requester
 

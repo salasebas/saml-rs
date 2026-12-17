@@ -53,6 +53,8 @@
 //! - For identifier changes and termination, see [`ManageNameId`], [`ReceiveManageNameId`],
 //!   [`RespondManageNameId`], and [`FinishManageNameId`]. Both roles support HTTP-Redirect.
 //!   Only the IdP supports SOAP, which finishes with [`StartedNameIdManagement::finish`].
+//! - To translate a persistent identifier for another SP, use
+//!   [`IdentityProvider::answer_name_id_mapping`].
 //!
 //! See [profile coverage](https://samlrs.pages.dev/next/reference/coverage/) for
 //! supported bindings and exclusions. The crate does not claim conformance

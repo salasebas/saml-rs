@@ -53,6 +53,10 @@ export const pages = {
 		description:
 			'Rules for typed name identifier management over SOAP at the identity provider and over HTTP-Redirect at the identity provider and the service provider.',
 	},
+	'name-id-mapping.md': {
+		title: 'Name identifier mapping',
+		description: 'How an identity provider authorizes and encrypts a persistent identifier for another service provider over SOAP.',
+	},
 	'single-logout.md': {
 		title: 'Logout',
 		description:

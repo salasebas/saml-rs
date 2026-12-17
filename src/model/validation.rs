@@ -75,6 +75,8 @@ pub enum ReplayKey {
     LogoutResponse(MessageId),
     /// SAML ManageNameIDRequest ID.
     ManageNameIdRequest(MessageId),
+    /// SAML NameIDMappingRequest ID.
+    NameIdMappingRequest(MessageId),
     /// SAML ManageNameIDResponse ID.
     ManageNameIdResponse(MessageId),
     /// SAML Response ID from a Web Browser SSO login.
@@ -93,6 +95,7 @@ impl ReplayKey {
             Self::LogoutRequest(_) => "logout_request_id",
             Self::LogoutResponse(_) => "logout_response_id",
             Self::ManageNameIdRequest(_) => "manage_name_id_request_id",
+            Self::NameIdMappingRequest(_) => "name_id_mapping_request_id",
             Self::ManageNameIdResponse(_) => "manage_name_id_response_id",
             Self::SsoResponse(_) => "response_id",
             Self::Assertion(_) => "assertion_id",
@@ -107,6 +110,7 @@ impl ReplayKey {
             | Self::LogoutRequest(id)
             | Self::LogoutResponse(id)
             | Self::ManageNameIdRequest(id)
+            | Self::NameIdMappingRequest(id)
             | Self::ManageNameIdResponse(id)
             | Self::SsoResponse(id) => id.as_str(),
             Self::Assertion(id) => id.as_str(),
@@ -340,7 +344,8 @@ impl<'a> SamlValidationContext<'a> {
     /// SOAP response, whose `Destination` is not compared. When omitted,
     /// `finish_sso` expects the assertion consumer of the pending request,
     /// `accept_unsolicited_sso` expects the default assertion consumer for the
-    /// incoming binding, and the other methods infer a unique published URL
+    /// incoming binding. `answer_name_id_mapping` requires an explicit endpoint.
+    /// Other methods infer a unique published URL
     /// and reject ambiguous metadata.
     pub fn with_recipient_endpoint(mut self, endpoint: EndpointUrl) -> Self {
         self.recipient_endpoint = Some(endpoint);

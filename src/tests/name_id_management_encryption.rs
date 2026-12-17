@@ -750,3 +750,132 @@ fn the_answer_to_a_refused_request_goes_to_an_http_only_endpoint_unless_https_is
         .starts_with("http://idp.example.com/manage-name-id?"));
     Ok(())
 }
+
+#[test]
+fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> TestResult {
+    const TARGET: &str = "https://target.example.com/metadata";
+    const FORMAT: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent";
+    let endpoint = EndpointUrl::try_new("https://idp.example.com/map")?;
+    let idp = idp()?;
+    let requester = sp_descriptor(&sp()?)?;
+    let target = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(TARGET)?,
+        &sp_with(IDP_ENCRYPTION_CERT, IDP_DECRYPTION_KEY)?
+            .metadata_xml()
+            .replace(SP_ENTITY_ID, TARGET),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let source = format!(
+        r#"<a:NameID Format=" {FORMAT} " NameQualifier="{IDP_ENTITY_ID}" SPNameQualifier="{SP_ENTITY_ID}">source-alice</a:NameID>"#
+    );
+    let policy = format!(
+        r#"<p:NameIDPolicy Format=" {FORMAT} " SPNameQualifier="{TARGET}" AllowCreate=" false "/>"#
+    );
+    let request = SoapRequest::try_new(
+        endpoint.clone(),
+        &format!(
+            r#"<p:NameIDMappingRequest xmlns:p="{PROTOCOL}" xmlns:a="{ASSERTION}" ID="_map" Version="2.0" IssueInstant="2026-01-01T00:00:00Z" Destination="https://idp.example.com/map"><a:Issuer Format=" urn:oasis:names:tc:SAML:2.0:nameid-format:entity ">{SP_ENTITY_ID}</a:Issuer>{source}{policy}</p:NameIDMappingRequest>"#
+        ),
+    )?;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let context = || validation().with_recipient_endpoint(endpoint.clone());
+    for malformed in [
+        request.envelope().replace(&policy, ""),
+        request.envelope().replace(&source, &policy),
+        request.envelope().replace(&policy, &policy.repeat(2)),
+        request.envelope().replace(" false ", "unknown"),
+    ] {
+        let refused = idp.answer_name_id_mapping(
+            &requester,
+            &target,
+            &malformed,
+            channel,
+            context(),
+            |_, _, _| unreachable!(),
+        )?;
+        assert!(refused.envelope().contains(status_code::REQUESTER));
+    }
+    let response = idp.answer_name_id_mapping(
+        &requester,
+        &target,
+        request.envelope(),
+        channel,
+        context(),
+        |from, subject, to| {
+            (from.as_str() == SP_ENTITY_ID && subject == "source-alice" && to.as_str() == TARGET)
+                .then(|| "target-alice".to_owned())
+        },
+    )?;
+    let body = SoapBodyElement::from_envelope(response.envelope())?;
+    assert_eq!(body.local_name(), "NameIDMappingResponse");
+    assert!(body.xml().contains("InResponseTo=\"_map\""));
+    assert!(body.xml().contains(status_code::SUCCESS));
+    assert!(!body.xml().contains("target-alice"));
+    let decrypt = |pem: &str| {
+        let keys = crate::crypto::keys::load_decryption_keys(pem, None, &[])?;
+        crate::crypto::enc::decrypt_root_child(
+            body.xml(),
+            crate::crypto::enc::MAPPED_NAME_ID,
+            &keys,
+            Default::default(),
+            Default::default(),
+        )
+    };
+    let clear = decrypt(IDP_DECRYPTION_KEY)?;
+    assert!(clear.contains(">target-alice</"));
+    assert!(clear.contains(&format!("SPNameQualifier=\"{TARGET}\"")));
+    assert!(matches!(
+        decrypt(SP_DECRYPTION_KEY),
+        Err(SamlError::Crypto { .. })
+    ));
+    let mismatch = idp.answer_name_id_mapping(
+        &requester,
+        &target,
+        &request.envelope().replace(TARGET, SP_ENTITY_ID),
+        channel,
+        context(),
+        |_, _, _| unreachable!(),
+    )?;
+    assert!(mismatch.envelope().contains("status:InvalidNameIDPolicy"));
+    let mut cache = InMemoryReplayCache::with_clock(|| SystemTime::UNIX_EPOCH);
+    fn cached(cache: &mut InMemoryReplayCache, endpoint: EndpointUrl) -> SamlValidationContext<'_> {
+        SamlValidationContext::with_cache(SystemTime::now(), cache)
+            .with_recipient_endpoint(endpoint)
+            .with_replay_retention(Duration::from_secs(300))
+    }
+    let denied = idp.answer_name_id_mapping(
+        &requester,
+        &target,
+        request.envelope(),
+        channel,
+        cached(&mut cache, endpoint.clone()),
+        |_, _, _| None,
+    )?;
+    assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
+    assert!(denied.envelope().contains(status_code::RESPONDER));
+    assert!(!denied.envelope().contains("EncryptedID"));
+    assert!(!denied.envelope().contains(":NameID "));
+    assert!(matches!(
+        idp.answer_name_id_mapping(
+            &requester,
+            &target,
+            request.envelope(),
+            channel,
+            cached(&mut cache, endpoint.clone()),
+            |_, _, _| unreachable!()
+        ),
+        Err(SamlError::ReplayDetected { .. })
+    ));
+    assert!(matches!(
+        idp.answer_name_id_mapping(
+            &requester,
+            &target,
+            request.envelope(),
+            SoapChannel::unattested(),
+            context(),
+            |_, _, _| unreachable!()
+        ),
+        Err(SamlError::SoapChannelProtection)
+    ));
+    Ok(())
+}

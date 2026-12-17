@@ -119,6 +119,7 @@ mod login_config;
 mod login_response;
 mod logout;
 mod name_id_management;
+mod name_id_mapping;
 mod options;
 mod peer;
 mod peer_name_id;

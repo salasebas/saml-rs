@@ -472,8 +472,8 @@ issuer, correlation, destination, and time checks.
 | Report whether the consumed assertion carries `OneTimeUse` | Optional | Core §2.5.1.5 | `SsoSession::is_one_time_use` |
 
 The [SSO replay policies](#sso-replay-deadlines) set the deadline of each
-stored key. Artifact and name identifier management replay rows are in
-[Artifact resolution](artifact-resolution.md) and
+stored key. Other replay rules appear in
+[Artifact resolution](artifact-resolution.md), [Name identifier mapping](name-id-mapping.md), and
 [Name identifier management](name-id-management.md). The `ReplayCache`
 contract defines the result when an assertion deadline passes before storage.
 
