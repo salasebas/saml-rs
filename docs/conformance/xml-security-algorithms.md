@@ -324,8 +324,9 @@ methods. The `xml_signatures` field of `SpValidationPolicy` and
 `IdpValidationPolicy` defaults to `ExcludeWeakAlgorithms`. That profile
 permits SHA-1 digests and RSAwithSHA1 when the provider supports them.
 
-Both roles verify embedded signatures on logout and SOAP artifact resolution
-messages. The service provider also verifies them on `Response` and
+Both roles verify embedded signatures on logout, SOAP artifact resolution
+and SOAP name identifier mapping messages.
+The service provider also verifies them on `Response` and
 `Assertion`. The identity provider verifies them on `AuthnRequest` and
 SOAP name identifier management messages.
 
@@ -520,8 +521,8 @@ and the service provider's rule is in
 #### SOAP body signatures
 
 This policy applies under every `XmlSignatureProfile` to SOAP artifact
-resolution and SOAP single logout, for both roles, and to SOAP name
-identifier management at the identity provider.
+resolution, SOAP single logout and SOAP name identifier mapping for both
+roles. It also applies to SOAP name identifier management at the IdP.
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

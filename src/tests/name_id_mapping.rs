@@ -478,53 +478,179 @@ fn mapping_validates_the_encrypted_source_before_lookup() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn mapping_binds_even_a_refusal_to_one_authenticated_exchange() -> TestResult {
-    use saml_rs::{
-        AcsEndpoint, IdpDescriptor, ServiceProvider, SpConfig, Status, SubordinateStatusCode,
-    };
-    let sp = ServiceProvider::new(
+fn mapping_sp() -> Result<saml_rs::ServiceProvider, SamlError> {
+    use saml_rs::{AcsEndpoint, ServiceProvider, SpConfig};
+    Ok(ServiceProvider::new(
         SpConfig::builder(
             EntityId::try_new(REQUESTER)?,
             AcsEndpoint::post("https://shop.example.org/acs")?,
         )
         .validation(saml_rs::tests::policies_without_crypto::sp_validation_without_crypto())
         .build()?,
-    );
-    let entity = EntityId::try_new("https://idp.example.org")?;
-    let idp = IdentityProvider::new(
-        IdpConfig::builder(
-            entity.clone(),
-            SsoEndpoint::redirect("https://idp.example.org/sso")?,
-        )
-        .name_id_mapping_service(EndpointUrl::try_new(ENDPOINT)?)
-        .build()?,
-    );
-    let descriptor = IdpDescriptor::from_metadata_xml(
-        entity,
+    ))
+}
+
+fn mapping_idp() -> Result<saml_rs::IdpConfigBuilder, SamlError> {
+    Ok(IdpConfig::builder(
+        EntityId::try_new("https://idp.example.org")?,
+        SsoEndpoint::redirect("https://idp.example.org/sso")?,
+    )
+    .name_id_mapping_service(EndpointUrl::try_new(ENDPOINT)?))
+}
+
+fn mapping_descriptor(idp: &IdentityProvider) -> Result<saml_rs::IdpDescriptor, SamlError> {
+    saml_rs::IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://idp.example.org")?,
         idp.metadata_xml(),
         MetadataTrustPolicy::Unverified,
-    )?;
-    let provider = sp.identity_provider(&descriptor);
-    let requester = peer(REQUESTER, "")?;
+    )
+}
+
+#[test]
+fn mapping_requires_current_idp_metadata_at_both_ends_of_the_exchange() -> TestResult {
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    let seconds = Arc::new(AtomicU64::new(0));
+    let clock = Arc::clone(&seconds);
+    let sp = mapping_sp()?
+        .with_clock(move || UNIX_EPOCH + Duration::from_secs(clock.load(Ordering::Relaxed)));
+    let idp = IdentityProvider::new(
+        mapping_idp()?
+            .metadata_lifetime(saml_rs::metadata::MetadataLifetime::ValidUntil(
+                UNIX_EPOCH + Duration::from_secs(1),
+            ))
+            .build()?,
+    );
+    let descriptor = mapping_descriptor(&idp)?;
+    let target = EntityId::try_new(TARGET)?;
+    let start = || {
+        sp.identity_provider(&descriptor)
+            .start_name_id_mapping("abc", &target)
+    };
+    let pending = start()?;
+    seconds.store(1, Ordering::Relaxed);
+    assert!(matches!(
+        start(),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::MetadataValidUntil
+        })
+    ));
+    assert!(matches!(
+        pending.finish("", SoapChannel::mutually_authenticated_confidential()),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::MetadataValidUntil
+        })
+    ));
+    Ok(())
+}
+
+fn denied_mapping<'a>(
+    provider: saml_rs::IdentityProviderPeer<'a>,
+    idp: &IdentityProvider,
+) -> Result<(saml_rs::StartedNameIdMapping<'a>, saml_rs::SoapResponse), SamlError> {
     let target = peer(TARGET, "")?;
-    let channel = SoapChannel::mutually_authenticated_confidential();
-    let start = || provider.start_name_id_mapping("a<&b", target.entity_id());
-    let exchange = || -> Result<_, SamlError> {
-        let pending = start()?;
-        assert_eq!(pending.request().endpoint().as_str(), ENDPOINT);
-        let response = idp.service_provider(&requester).answer_name_id_mapping(
+    let pending = provider.start_name_id_mapping("a<&b", target.entity_id())?;
+    assert_eq!(pending.request().endpoint().as_str(), ENDPOINT);
+    let response = idp
+        .service_provider(&peer(REQUESTER, "")?)
+        .answer_name_id_mapping(
             &target,
             pending.request().envelope(),
-            channel,
+            SoapChannel::mutually_authenticated_confidential(),
             validation()?,
             |mapping| {
                 assert_eq!(mapping.source_id, "a<&b");
                 None
             },
         )?;
-        Ok((pending, response))
+    Ok((pending, response))
+}
+
+#[cfg(crypto)]
+#[test]
+fn mapping_checks_the_idp_signature_before_reporting_a_refusal() -> TestResult {
+    let sp = mapping_sp()?;
+    let config = mapping_idp()?;
+    let key = include_str!("../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem");
+    let cert = include_str!("../../tests/fixtures/key/idp/cert.cer");
+    let config = config.credentials(saml_rs::Credentials::default().with_signing_credential(
+        saml_rs::X509Credential::new(
+            saml_rs::CertificatePem::new(cert),
+            saml_rs::PrivateKeyPem::new(key),
+        ),
+    ));
+    let idp = IdentityProvider::new(config.build()?);
+    let descriptor = mapping_descriptor(&idp)?;
+    let provider = sp.identity_provider(&descriptor);
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    use saml_rs::crypto::{keys::read_private_key, sign_saml_xml};
+    let signed = || -> Result<_, SamlError> {
+        let (pending, denied) = denied_mapping(provider, &idp)?;
+        let body = saml_rs::SoapBodyElement::from_envelope(denied.envelope())?;
+        let xml = sign_saml_xml(
+            body.xml(),
+            true,
+            &read_private_key(key, None)?,
+            cert,
+            saml_rs::constants::signature_algorithm::RSA_SHA256,
+            &[],
+            None,
+        )?;
+        Ok((pending, saml_rs::SoapResponse::try_new(&xml)?))
     };
+    let (pending, response) = signed()?;
+    assert!(matches!(
+        pending.finish(response.envelope(), channel),
+        Err(SamlError::StatusNotSuccess { .. })
+    ));
+    let (pending, response) = signed()?;
+    let altered = response
+        .envelope()
+        .replace("InvalidNameIDPolicy", "UnknownPrincipal");
+    assert!(matches!(
+        pending.finish(&altered, channel),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn mapping_binds_even_a_refusal_to_one_authenticated_exchange() -> TestResult {
+    use saml_rs::{Status, SubordinateStatusCode};
+    let sp = mapping_sp()?;
+    let idp = IdentityProvider::new(mapping_idp()?.build()?);
+    let descriptor = mapping_descriptor(&idp)?;
+    let provider = sp.identity_provider(&descriptor);
+    let requester = peer(REQUESTER, "")?;
+    let target = peer(TARGET, "")?;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let start = || provider.start_name_id_mapping("a<&b", target.entity_id());
+    let exchange = || denied_mapping(provider, &idp);
+    let (pending, denied) = exchange()?;
+    let addressed = denied.envelope().replacen(
+        "InResponseTo=",
+        r#"Destination="https://shop.example.org" InResponseTo="#,
+        1,
+    );
+    assert!(matches!(
+        pending.finish(&addressed, channel),
+        Err(SamlError::ProtocolProfile(_))
+    ));
+    #[cfg(not(crypto))]
+    {
+        let (pending, denied) = exchange()?;
+        let signed = denied.envelope().replacen(
+            ":Issuer><",
+            r##":Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"/><"##,
+            1,
+        );
+        assert!(matches!(
+            pending.finish(&signed, channel),
+            Err(SamlError::Unsupported(_))
+        ));
+    }
     let (pending, denied) = exchange()?;
     let body = saml_rs::SoapBodyElement::from_envelope(pending.request().envelope())?;
     let request = crate::xml::protocol_element::parse_saml(body.xml())?;
@@ -563,6 +689,7 @@ fn mapping_binds_even_a_refusal_to_one_authenticated_exchange() -> TestResult {
     ));
     for payload in ["<a:NameID>clear</a:NameID>", "<a:EncryptedID/>",
         "<a:EncryptedID><x:EncryptedData/></a:EncryptedID>",
+        r#"<a:EncryptedID><x:EncryptedData><x:CipherData><x:CipherValue>YQ==</x:CipherValue></x:CipherData></x:EncryptedData><x:EncryptedKey><x:CipherData><x:CipherReference URI="https://other.example.org/key"/></x:CipherData></x:EncryptedKey></a:EncryptedID>"#,
         r#"<a:EncryptedID><x:EncryptedData Type="http://www.w3.org/2001/04/xmlenc#Content"><x:CipherData><x:CipherValue>YQ==</x:CipherValue></x:CipherData></x:EncryptedData></a:EncryptedID>"#,
         "<a:EncryptedID><x:EncryptedData><x:CipherData><x:CipherValue> </x:CipherValue></x:CipherData></x:EncryptedData></a:EncryptedID>",
     ] {
