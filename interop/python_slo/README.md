@@ -70,3 +70,52 @@ re-encodes decoded values by default.
 uses uppercase escapes unless the caller selects lowercase.
 [The raw query path](https://github.com/SAML-Toolkits/python3-saml/blob/v1.16.0/src/onelogin/saml2/auth.py#L546-L559)
 preserves the spelling of each value.
+
+## Omitted NameID format
+
+[python-social-auth](https://github.com/python-social-auth/social-core/blob/26d5f2211e77f21eece9224c83adc9a7f5e0731a/social_core/backends/saml.py#L1077-L1084)
+passes the saved name and session index to OneLogin without a format or
+qualifiers. With the [default SP settings](https://github.com/SAML-Toolkits/python3-saml/blob/v1.16.0/src/onelogin/saml2/settings.py#L285),
+python3-saml 1.16.0 omits `Format`. A configured SP format can supply a
+different default. [OneLogin also omits an explicit `unspecified`](https://github.com/SAML-Toolkits/python3-saml/blob/v1.16.0/src/onelogin/saml2/logout_request.py#L74-L99).
+
+To repeat the qualified case in a disposable checkout, use the keys and
+settings from [signing certificate rotation](#signing-certificate-rotation).
+In [peer.py](peer.py), replace the line that prints `initiator.logout(...)`
+with the following code inside the loop.
+
+```python
+    from onelogin.saml2.constants import OneLogin_Saml2_Constants
+
+    url = initiator.logout(
+        name_id="alice@example.com",
+        name_id_format=OneLogin_Saml2_Constants.NAMEID_UNSPECIFIED,
+        nq="https://idp.example.com/metadata",
+        spnq="https://sp.example.com/metadata",
+    )
+    print(json.dumps(url), flush=True)
+```
+
+In [the Rust test](../../tests/python_slo.rs), insert these checks after
+`let received = receive(&both)?;`. Run `cargo test --test python_slo -- --ignored`.
+
+```rust,ignore
+let id = received.message().name_id().ok_or("missing NameID")?;
+assert_eq!(id.format(), None);
+let stored = NameId::new("alice@example.com")
+    .with_format(saml_rs::NameIdFormat::Unspecified)
+    .with_name_qualifier("https://idp.example.com/metadata")
+    .with_sp_name_qualifier("https://sp.example.com/metadata");
+assert!(id.strongly_matches(&stored));
+assert!(!id.strongly_matches(&stored.with_name_qualifier("https://other.example.com")));
+```
+
+With either signing key, the Rust IdP accepted the signed request.
+The identifier matched the stored session's explicit `unspecified` format
+only with matching qualifiers. Changing just `NameQualifier` prevented
+the match. The original unqualified request also failed to match that
+qualified session.
+
+This checks the identifier within one SP's sessions. The application
+handles session indexes. In the opposite direction, the Rust SP uses
+`matches_sp_session` to check the issuer, identifier, and indexes together.
