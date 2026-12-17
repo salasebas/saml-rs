@@ -46,7 +46,7 @@ Table 4 gives those of the SAML authorities and the requester.
 | SAML Authentication Authority | 4 | Not implemented | [3 of 3](#saml-authorities-and-requester) |
 | SAML Attribute Authority | 4 | Not implemented | 3 of 3 |
 | SAML Authorization Decision Authority | 4 | Not implemented | 3 of 3 |
-| SAML Requester | 4 | [AttributeQuery](attribute-query.md) | No cell is `MUST`. One of five requests has partial support |
+| SAML Requester | 4 | [AttributeQuery](attribute-query.md) and [assertion retrieval by URI](assertion-uri.md) | No cell is `MUST`. Two of five requests have partial support |
 
 <a id="metadata"></a>
 

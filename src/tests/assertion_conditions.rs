@@ -894,6 +894,7 @@ fn only_the_bearer_assertion_signature_is_consumed_assertion_evidence(
 
     let session = accept(&exchange, &xml)?;
 
+    assert!(session.assertion_digest.is_none());
     assert_ne!(session.assertion_id().as_str(), "_second_assertion");
     let [signature] = session.verified_xml_signatures() else {
         return Err(format!(
