@@ -9,12 +9,12 @@ Use your identity provider (IdP) signing credentials, a login URL, and signed me
 
 For HTTP-POST, pass every decoded form field to `receive_login`, including duplicates. If both parties allow unsigned requests, check `request.authentication()` before trusting the contents.
 
-Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Replace the example email with the authenticated user's identifier. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
+Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Replace the example email with the user's verified address. `NameId::email_address` sets the format without verifying ownership. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
 
 ```rust
 # use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     CertificatePem, Credentials, FormField, IdentityProvider, NameId, NameIdFormat,
+#     CertificatePem, Credentials, FormField, IdentityProvider, NameId,
 #     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
 # fn answer(
@@ -40,7 +40,7 @@ let app = idp.service_provider(&sp);
 let max_age = Duration::from_secs(300);
 let request = app.receive_login(max_age).post(request_fields, &mut replay_cache)?;
 
-let name_id = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
+let name_id = NameId::email_address("alice@example.com");
 let assertion = SsoAssertion::new(name_id, authenticated_at);
 let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
@@ -331,8 +331,8 @@ Use `with_name_format` for `Unspecified`, `Uri`, `Basic`, or a `Custom` URI. Omi
 ```rust
 # use std::time::SystemTime;
 # use saml_rs::{
-#     Attribute, AttributeNameFormat, AttributeValue, Attributes, AuthnRequest, IdentityProvider, NameId,
-#     Received, RespondSso, SamlError, SpDescriptor, SsoAssertion,
+#     Attribute, AttributeNameFormat, Attributes, AuthnRequest, IdentityProvider, NameId,
+#     Received, RespondSso, SpDescriptor, SsoAssertion,
 # };
 # fn respond(
 #     idp: IdentityProvider,
@@ -340,19 +340,13 @@ Use `with_name_format` for `Unspecified`, `Uri`, `Basic`, or a `Custom` URI. Omi
 #     request: Received<AuthnRequest>,
 #     name_id: NameId,
 #     authenticated_at: SystemTime,
-# ) -> Result<(), SamlError> {
+# ) -> Result<(), Box<dyn std::error::Error>> {
+let mail = Attribute::from_inet_org_person_text("mail", ["alice@example.com"])
+    .ok_or("unknown inetOrgPerson name")?;
 let attributes = Attributes::new([
-    Attribute::new(
-        "urn:oid:0.9.2342.19200300.100.1.3",
-        [AttributeValue::new("alice@example.com")],
-    )
-    .with_name_format(AttributeNameFormat::Uri)
-    .with_friendly_name("mail"),
-    Attribute::new(
-        "eduPersonAffiliation",
-        [AttributeValue::new("member"), AttributeValue::new("staff")],
-    )
-    .with_name_format(AttributeNameFormat::Basic),
+    mail.with_friendly_name("mail"),
+    Attribute::text("eduPersonAffiliation", ["member", "staff"])
+        .with_name_format(AttributeNameFormat::Basic),
 ]);
 
 let response = idp.respond_sso(
@@ -364,6 +358,10 @@ let response = idp.respond_sso(
 # Ok(()) }
 ```
 
+`Attribute::from_inet_org_person_text` maps `mail` to `urn:oid:0.9.2342.19200300.100.1.3` with the URI format.
+Local names are case-sensitive. Unknown names return `None`.
+
+Use `Attribute::new` for mixed values.
 If the service provider distinguishes a null value from empty text, call
 `SsoAssertion::allow_null_attribute_values()` on that assertion. The IdP
 then writes `AttributeValue::Null` as an empty element with `xsi:nil="true"`.
@@ -397,12 +395,12 @@ This example uses the default only when the SP omits the index. For `UnknownInde
 Choose the values you authorize for the recipient before filtering. Here the library may receive a role and an email address. The archive may receive only a role, even if both services request both attributes. An unknown SP gets no values.
 
 ```rust
-# use saml_rs::{Attribute, Attributes, AttributeValue, SpDescriptor};
+# use saml_rs::{Attribute, Attributes, SpDescriptor};
 # use saml_rs::metadata::AttributeConsumingService;
 # fn release(sp: &SpDescriptor, service: &AttributeConsumingService, role: &str, mail: &str) -> Option<Attributes> {
-let role = Attribute::new("role", [AttributeValue::new(role)]);
+let role = Attribute::text("role", [role]);
 let authorized = match sp.entity_id().as_str() {
-    "https://library.example.org" => vec![role, Attribute::new("mail", [AttributeValue::new(mail)])],
+    "https://library.example.org" => vec![role, Attribute::text("mail", [mail])],
     "https://archive.example.org" => vec![role],
     _ => vec![],
 };

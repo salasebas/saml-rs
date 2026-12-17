@@ -45,7 +45,7 @@ one URI-named `Attribute` without values in an
 | The `pairwise-id` attribute | Subject Identifier §3.4 | Supported | Supported |
 | An `AttributeValue` whose content is a `NameID`, the SAML 2.0 form of `eduPersonTargetedID` | Core §2.7.3.1.1, §2.2.3 | Supported | Supported |
 
-`Attribute::from_inet_org_person` and `Attribute::inet_org_person_name`
+`Attribute::from_inet_org_person`, `Attribute::from_inet_org_person_text`, and `Attribute::inet_org_person_name`
 use the SAML 2 names in [Shibboleth IdP 5.3.0's inetOrgPerson rules](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/attributes/inetOrgPerson.xml#L13-L559).
 The rules use the `uri` format, even for `postOfficeBox`, whose name is
 `urn:mace:dir:attribute-def:postOfficeBox`.
@@ -60,6 +60,7 @@ of Subject Identifier §3.5, as the
 
 ### Attribute values
 
+`Attribute::text` creates one `AttributeValue::Text` per string in iteration order.
 The IdP writes `AttributeValue::Text` as escaped `xs:string` text and
 `AttributeValue::NameId` as a `NameID` element. Use `AttributeValue::from`
 to convert a `NameId`. The SP distinguishes text, null, a `NameID`, and
@@ -333,7 +334,7 @@ Code: `src/model/attributes.rs`, `src/idp/login_response.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Map local `inetOrgPerson` names to Shibboleth SAML 2 names with the `uri` format | Applications can issue the same name and format that Shibboleth IdP publishes without maintaining a second copy of its rules. | Core §8.2.2 | `Attribute::from_inet_org_person` |
+| Map local `inetOrgPerson` names to Shibboleth SAML 2 names with the `uri` format | Applications can issue the same name and format that Shibboleth IdP publishes without maintaining a second copy of its rules. | Core §8.2.2 | `Attribute::from_inet_org_person`, `Attribute::from_inet_org_person_text` |
 | Reject a null value by default | Forwarding attributes from a session can lose the distinction between null and empty text at the peer. For example, [crewjam 0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/samlsp/session_jwt.go#L142-L153) maps both to empty text in JWT sessions. | Core §2.7.3.1.1 | Unless `SsoAssertion::allow_null_attribute_values` |
 | Reject `AttributeValue::Structured` | The writer cannot reproduce arbitrary element content. Rejecting the response prevents sending it as empty text. | Core §2.7.3.1.1 | Always |
 

@@ -69,7 +69,7 @@ IAM SAML provider ARN.
 In this example, Alice can assume the Support and Billing roles.
 
 ```rust
-use saml_rs::{Attribute, AttributeValue, Attributes, SsoAssertion};
+use saml_rs::{Attribute, Attributes, SsoAssertion};
 
 fn alice_aws_assertion(assertion: SsoAssertion) -> SsoAssertion {
     let provider = "arn:aws:iam::123456789012:saml-provider/Company";
@@ -77,13 +77,13 @@ fn alice_aws_assertion(assertion: SsoAssertion) -> SsoAssertion {
         "arn:aws:iam::123456789012:role/Support",
         "arn:aws:iam::123456789012:role/Billing",
     ];
-    let pairs = authorized_roles.map(|role| AttributeValue::new(format!("{role},{provider}")));
+    let pairs = authorized_roles.map(|role| format!("{role},{provider}"));
 
     assertion.attributes(Attributes::new([
-        Attribute::new("https://aws.amazon.com/SAML/Attributes/Role", pairs),
-        Attribute::new(
+        Attribute::text("https://aws.amazon.com/SAML/Attributes/Role", pairs),
+        Attribute::text(
             "https://aws.amazon.com/SAML/Attributes/RoleSessionName",
-            [AttributeValue::new("alice@example.com")],
+            ["alice@example.com"],
         ),
     ]))
 }

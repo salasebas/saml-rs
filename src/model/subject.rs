@@ -130,7 +130,7 @@ fn validate_issued_entity_name_id(
 /// ```
 /// use saml_rs::{NameId, NameIdFormat};
 ///
-/// let mail = NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress);
+/// let mail = NameId::email_address("alice@example.com");
 /// assert_eq!(mail.format(), Some(&NameIdFormat::EmailAddress));
 /// assert_eq!(mail.sp_name_qualifier(), None);
 ///
@@ -225,6 +225,15 @@ impl NameId {
         let value = value.into();
         validate_issued_name_id_length(Some(name_id_format::PERSISTENT), &value)?;
         Ok(Self::new(value).with_format(NameIdFormat::Persistent))
+    }
+
+    /// Create a NameID with the [`NameIdFormat::EmailAddress`] format.
+    ///
+    /// Supply the address without a display name or angle brackets.
+    /// This sets the format without checking the address syntax or verifying
+    /// that the subject owns the address.
+    pub fn email_address(value: impl Into<String>) -> Self {
+        Self::new(value).with_format(NameIdFormat::EmailAddress)
     }
 
     /// Replace the `Format`.
