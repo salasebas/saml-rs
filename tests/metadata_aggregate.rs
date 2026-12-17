@@ -1,4 +1,5 @@
 use saml_rs::constants::CertUse;
+use saml_rs::metadata::{generate_metadata_aggregate, MetadataMember};
 use saml_rs::{EntityId, MetadataAggregate, MetadataTrustPolicy, SamlError, XmlLimits};
 
 const FEDERATION: &str = include_str!("fixtures/metadata/federation-aggregate.xml");
@@ -154,5 +155,73 @@ fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
         "dual"
     );
     assert!(members.next().is_none());
+    Ok(())
+}
+
+#[test]
+fn published_members_keep_their_endpoints_and_inherit_the_group_cache_duration(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::Binding;
+    use saml_rs::metadata::{Endpoint, IdpMetadataInput, MetadataLifetime, SpMetadataInput};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let acs = "https://sp.example/acs?a=1&b=2";
+    let sso = "https://idp.example/sso";
+    let mut sp = SpMetadataInput::default();
+    sp.entity_id = "https://sp.example".into();
+    sp.assertion_consumer_services
+        .push(Endpoint::new(Binding::Post, acs));
+    let mut idp = IdpMetadataInput::default();
+    idp.entity_id = "https://idp.example".into();
+    idp.single_sign_on_services
+        .push(Endpoint::new(Binding::Redirect, sso));
+    let hour = Duration::from_secs(3600);
+    let two_days = Duration::from_secs(172800);
+    idp.lifetime = Some(MetadataLifetime::CacheDuration(hour));
+    let xml = generate_metadata_aggregate(
+        &[MetadataMember::Sp(&sp), MetadataMember::Idp(&idp)],
+        Some(MetadataLifetime::CacheDuration(two_days)),
+    )?;
+    let aggregate =
+        MetadataAggregate::from_xml(&xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
+    let service = aggregate.sp_descriptor(&EntityId::try_new(&sp.entity_id)?)?;
+    let identity = aggregate.idp_descriptor(&EntityId::try_new(&idp.entity_id)?)?;
+    assert_eq!(
+        service.assertion_consumer_location(saml_rs::SsoResponseBinding::Post)?,
+        Some(saml_rs::EndpointUrl::try_new(acs)?)
+    );
+    assert_eq!(
+        identity.single_sign_on_location(saml_rs::SsoRequestBinding::Redirect)?,
+        Some(saml_rs::EndpointUrl::try_new(sso)?)
+    );
+    assert_eq!(service.refresh_at(UNIX_EPOCH)?, Some(UNIX_EPOCH + two_days));
+    assert_eq!(identity.refresh_at(UNIX_EPOCH)?, Some(UNIX_EPOCH + hour));
+    Ok(())
+}
+
+#[test]
+fn an_aggregate_requires_at_least_one_member_and_distinct_ids(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::constants::Binding;
+    use saml_rs::metadata::{Endpoint, SpMetadataInput};
+
+    assert!(matches!(
+        generate_metadata_aggregate(&[], None),
+        Err(SamlError::MissingMetadata(name)) if name == "EntityDescriptor"
+    ));
+    let mut sp = SpMetadataInput::default();
+    sp.entity_id = "https://sp.example".into();
+    sp.assertion_consumer_services
+        .push(Endpoint::new(Binding::Post, "https://sp.example/acs"));
+    let member = MetadataMember::Sp(&sp);
+    let xml = generate_metadata_aggregate(&[member], None)?;
+    let document = roxmltree::Document::parse(&xml)?;
+    let root = document.root_element();
+    assert_eq!(root.tag_name().name(), "EntitiesDescriptor");
+    assert_eq!(root.attribute("cacheDuration"), Some("PT86400S"));
+    let duplicate = generate_metadata_aggregate(&[member; 2], None);
+    assert!(
+        matches!(duplicate, Err(SamlError::DuplicateMetadataEntity { entity_id, .. }) if entity_id.as_str() == sp.entity_id)
+    );
     Ok(())
 }

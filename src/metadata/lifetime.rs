@@ -5,9 +5,10 @@ use crate::error::SamlError;
 use crate::validator::offset_datetime_from_system_time;
 use crate::xml::parse_generated_saml_utc_date_time;
 
-const DEFAULT_CACHE_DURATION: Duration = Duration::from_secs(86_400);
+pub(super) const DEFAULT_LIFETIME: MetadataLifetime =
+    MetadataLifetime::CacheDuration(Duration::from_secs(86_400));
 
-/// Lifetime written on the root `EntityDescriptor` of generated metadata.
+/// Lifetime written on the document root of generated metadata.
 ///
 /// `validUntil` is when consumers must stop using the metadata.
 /// `cacheDuration` is how long they should cache it before trying to refresh.
@@ -43,8 +44,7 @@ pub(super) struct LifetimeAttributes {
 }
 
 impl LifetimeAttributes {
-    pub(super) fn new(lifetime: Option<MetadataLifetime>) -> Result<Self, SamlError> {
-        let lifetime = lifetime.unwrap_or(MetadataLifetime::CacheDuration(DEFAULT_CACHE_DURATION));
+    pub(super) fn new(lifetime: MetadataLifetime) -> Result<Self, SamlError> {
         let (valid_until, cache_duration) = match lifetime {
             MetadataLifetime::ValidUntil(valid_until) => (Some(valid_until), None),
             MetadataLifetime::CacheDuration(cache_duration) => (None, Some(cache_duration)),
