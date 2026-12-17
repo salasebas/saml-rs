@@ -144,7 +144,9 @@ wc -c <"$WORK/signature"
 openssl base64 -A -in "$WORK/signature" | wc -c
 verify_signature
 printf x >>"$WORK/message"
-if verify_signature; then exit 1; fi
+if result=$(verify_signature); then exit 1; fi
+printf '%s\n' "$result"
+test "$result" = "Signature Verification Failure"
 ```
 
 ## Conditions for a SAML trial
