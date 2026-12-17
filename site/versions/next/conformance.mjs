@@ -1,3 +1,7 @@
+export const pagesOutsideRecords = {
+	'../../site/src/content/docs/reference/coverage.md': '../coverage.md',
+};
+
 export const pages = {
 	'approved-errata.md': {
 		title: 'Approved Errata 05 by correction',

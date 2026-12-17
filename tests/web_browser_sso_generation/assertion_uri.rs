@@ -115,13 +115,29 @@ fn assertion_uri_requires_one_exact_id() -> Result<(), SamlError> {
 #[test]
 fn assertion_uri_cannot_export_a_response_only_signature() -> Result<(), SamlError> {
     let sp = sp_with(SpValidationPolicy::default())?;
-    let idp = idp_with(IdpValidationPolicy::default(), false)?;
-    let (peer, _) = descriptors(&sp, &idp)?;
+    let idp = IdentityProvider::builder(IDP_ENTITY_ID)
+        .sso_post(IDP_SSO_POST)
+        .credentials(signing_credentials())
+        .assertion_id_request_service(saml_rs::EndpointUrl::try_new(
+            "https://idp.example.com/assertions",
+        )?)
+        .build()?;
+    let (peer, issuer) = descriptors(&sp, &idp)?;
     let response = idp
         .service_provider(&peer)
         .initiate_login(SsoAssertion::new(principal(), SystemTime::now()))
         .post()?;
     assert!(response.issued_assertion()?.is_none());
+    let session = sp.accept_unsolicited_sso(
+        &issuer,
+        Inbound::post(response.post_form()?.fields().to_vec()),
+        post_validation(&mut Default::default()),
+    )?;
+    assert!(matches!(
+        sp.identity_provider(&issuer)
+            .start_assertion_retrieval(&session),
+        Err(SamlError::Invalid(_))
+    ));
     Ok(())
 }
 
