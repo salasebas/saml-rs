@@ -16,6 +16,7 @@ use crate::xml::XmlLimits;
 pub(crate) struct EntitySetting {
     pub entity_id: Option<String>,
     pub request_signature_algorithm: String,
+    pub(crate) login_signing_role: Option<usize>,
     #[cfg(crypto)]
     pub peer_encryption_methods: crate::PeerEncryptionMethods,
     #[cfg(crypto)]
@@ -133,6 +134,18 @@ impl fmt::Debug for EntitySetting {
 }
 
 impl EntitySetting {
+    pub(crate) fn check_login_signing_role(&self, endpoint_role: usize) -> Result<(), SamlError> {
+        if self
+            .login_signing_role
+            .is_some_and(|role| role != endpoint_role)
+        {
+            return Err(SamlError::Invalid(
+                "login endpoint belongs to a different role than the selected signing role".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn default_name_id_format(&self) -> Option<&str> {
         self.name_id_format.first().map(String::as_str)
     }
@@ -143,6 +156,7 @@ impl Default for EntitySetting {
         Self {
             entity_id: None,
             request_signature_algorithm: signature_algorithm::RSA_SHA256.to_string(),
+            login_signing_role: None,
             #[cfg(crypto)]
             peer_encryption_methods: crate::PeerEncryptionMethods::default(),
             #[cfg(crypto)]

@@ -9,15 +9,6 @@ pub(super) fn role_endpoints(role: &SamlElement, name: &str, attributes: &[&str]
     Value::Array(endpoint_values(role, name, attributes).collect())
 }
 
-pub(super) fn roles_endpoints(roles: &[SamlElement], name: &str, attributes: &[&str]) -> Value {
-    Value::Array(
-        roles
-            .iter()
-            .flat_map(|role| endpoint_values(role, name, attributes))
-            .collect(),
-    )
-}
-
 pub(super) fn check_indexed_endpoints(role: &SamlElement, name: &str) -> Result<(), SamlError> {
     for endpoint in endpoint_elements(role, name) {
         let fault = if endpoint.attr("Binding").is_none() {

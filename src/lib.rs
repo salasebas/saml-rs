@@ -149,6 +149,8 @@ pub use api::{
     SsoAssertionLocation, SsoOutcome, StartNameIdManagement, StartSlo, StartSso,
 };
 pub use api::{FinishManageNameId, ReceiveManageNameId, RespondManageNameId};
+#[cfg(crypto)]
+pub use api::{SigningIdentityProviderPeer, SigningServiceProviderPeer};
 pub use artifact::{
     AnsweredArtifact, Artifact, ArtifactChannelRequirement, ArtifactRelease, ArtifactResolution,
     ArtifactStore, ArtifactWithheld, IssuedArtifact, IssuedArtifacts, ResolvedProtocolMessage,

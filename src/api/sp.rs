@@ -146,8 +146,8 @@ impl ResponseParseInput {
 /// is given as [`IdpDescriptor`]s. It can also query an [`AttributeAuthority`].
 #[derive(Debug)]
 pub struct ServiceProvider {
-    config: SpConfig,
-    clock: ProviderClock,
+    pub(super) config: SpConfig,
+    pub(super) clock: ProviderClock,
 }
 
 impl ServiceProvider {

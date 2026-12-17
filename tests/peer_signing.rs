@@ -50,6 +50,165 @@ fn config_with_credentials(credentials: saml_rs::Credentials) -> Result<SpConfig
     .build()
 }
 
+fn login_methods(
+    form: &saml_rs::PostForm,
+    field: &str,
+) -> Result<(String, String), Box<dyn std::error::Error>> {
+    let encoded = form.value(field).ok_or("missing message")?;
+    let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
+    let doc = roxmltree::Document::parse(&xml)?;
+    let algorithm = |name: &str| {
+        doc.descendants()
+            .find(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", name)))
+            .and_then(|n| n.attribute("Algorithm"))
+            .map(str::to_owned)
+            .ok_or("missing algorithm")
+    };
+    Ok((algorithm("SignatureMethod")?, algorithm("DigestMethod")?))
+}
+
+#[test]
+fn login_signing_stays_with_the_selected_peer_and_https_role() -> TestResult {
+    let second_id = "https://another-idp.example.org";
+    let xml = format!(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="urn:oasis:names:tc:SAML:metadata:algsupport" entityID="{second_id}">
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://idp.example.org/first"/>
+        </IDPSSODescriptor>
+        <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><a:SigningMethod Algorithm="{RSA512}"/><a:DigestMethod Algorithm="{SHA384}"/></Extensions>
+          <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{second_id}/second"/>
+        </IDPSSODescriptor></EntityDescriptor>"#
+    );
+    let idp = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(second_id)?,
+        &xml,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let other = peer("", "")?;
+    let sp = ServiceProvider::new(config()?);
+    let signatures = &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512];
+    let digests = &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384];
+    let selected = sp
+        .identity_provider(&idp)
+        .signing_for_role(1, signatures, digests)?;
+    let first = sp
+        .identity_provider(&idp)
+        .signing_for_role(0, signatures, digests)?;
+    let ordinary = sp.identity_provider(&other);
+    let other_signing = ordinary.signing_for_role(0, signatures, &[DigestAlgorithm::Sha384])?;
+    assert!(
+        matches!(first.login().post(), Err(SamlError::Invalid(message)) if message.contains("signing role"))
+    );
+    let request = selected.login().post()?;
+    let form = request.outbound.post_form()?;
+    assert_eq!(form.action().as_str(), format!("{second_id}/second"));
+    assert_eq!(request.pending.idp_entity_id().as_str(), second_id);
+    assert_eq!(
+        login_methods(form, "SAMLRequest")?,
+        (RSA512.into(), SHA384.into())
+    );
+    for (login, digest) in [(ordinary.login(), SHA256), (other_signing.login(), SHA384)] {
+        let request = login.post()?;
+        assert_eq!(request.pending.idp_entity_id().as_str(), ID);
+        let form = request.outbound.post_form()?;
+        assert_eq!(form.action().as_str(), format!("{ID}/sso"));
+        assert_eq!(
+            login_methods(form, "SAMLRequest")?,
+            (RSA256.into(), digest.into())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn selecting_algorithms_does_not_enable_request_signing() -> TestResult {
+    let idp = peer("", "")?;
+    let mut validation = SpValidationPolicy::default();
+    validation.authn_request_signing = AuthnRequestSigningPolicy::DoNotSign;
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new("https://sp.example.org")?,
+            AcsEndpoint::post("https://sp.example.org/acs")?,
+        )
+        .credentials(common::signing_credentials())
+        .validation(validation)
+        .build()?,
+    );
+    let request = sp
+        .identity_provider(&idp)
+        .signing_for_role(
+            0,
+            &[SignatureAlgorithm::RsaSha512],
+            &[DigestAlgorithm::Sha384],
+        )?
+        .login()
+        .post()?;
+    let encoded = request
+        .outbound
+        .post_form()?
+        .value("SAMLRequest")
+        .ok_or("missing request")?;
+    let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
+    let doc = roxmltree::Document::parse(&xml)?;
+    assert!(!doc
+        .descendants()
+        .any(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", "Signature"))));
+    Ok(())
+}
+
+#[test]
+fn response_signing_checks_the_receiving_acs_role() -> TestResult {
+    let xml = format!(
+        r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="urn:oasis:names:tc:SAML:metadata:algsupport" entityID="https://sp.example.org">
+        <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><a:SigningMethod Algorithm="{RSA256}"/><a:DigestMethod Algorithm="{SHA256}"/></Extensions>
+          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://sp.example.org/artifact" index="5"/>
+        </SPSSODescriptor>
+        <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+          <Extensions><a:SigningMethod Algorithm="{RSA512}"/><a:DigestMethod Algorithm="{SHA384}"/></Extensions>
+          <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.org/post" index="7"/>
+        </SPSSODescriptor></EntityDescriptor>"#
+    );
+    let sp = SpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://sp.example.org")?,
+        &xml,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let idp = saml_rs::IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(ID)?,
+            SsoEndpoint::post("https://idp.example.org/sso")?,
+        )
+        .credentials(common::signing_credentials())
+        .build()?,
+    );
+    let app = idp.service_provider(&sp);
+    let bind = |role| {
+        app.signing_for_role(
+            role,
+            &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512],
+            &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384],
+        )
+    };
+    let assertion =
+        || saml_rs::SsoAssertion::new(saml_rs::NameId::new("alice"), std::time::SystemTime::now());
+    assert!(
+        matches!(bind(0)?.initiate_login(assertion()).post(), Err(SamlError::Invalid(message)) if message.contains("signing role"))
+    );
+    let response = bind(1)?.initiate_login(assertion()).post()?;
+    assert_eq!(
+        login_methods(response.post_form()?, "SAMLResponse")?,
+        (RSA512.into(), SHA384.into())
+    );
+    let ordinary = app.initiate_login(assertion()).post()?;
+    assert_eq!(
+        login_methods(ordinary.post_form()?, "SAMLResponse")?,
+        (RSA256.into(), SHA256.into())
+    );
+    Ok(())
+}
+
 #[test]
 fn signs_with_role_method_and_independent_entity_digest() -> TestResult {
     let idp = peer(
@@ -71,26 +230,21 @@ fn signs_with_role_method_and_independent_entity_digest() -> TestResult {
         (config()?, RSA512),
         (config_with_credentials(external)?, RSA256),
     ] {
-        let sp = ServiceProvider::new(config.with_peer_signing(
-            &idp,
-            0,
-            &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512],
-            &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384],
-        )?);
-        let request = sp.start_sso(&idp, StartSso::post())?;
-        let encoded = request
-            .outbound
-            .post_form()?
-            .value("SAMLRequest")
-            .ok_or("missing request")?;
-        let xml = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded)?)?;
-        let doc = roxmltree::Document::parse(&xml)?;
-        for (name, expected) in [("SignatureMethod", signature), ("DigestMethod", SHA384)] {
-            let method = doc
-                .descendants()
-                .find(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", name)))
-                .ok_or("missing method")?;
-            assert_eq!(method.attribute("Algorithm"), Some(expected));
+        let signatures = &[SignatureAlgorithm::RsaSha256, SignatureAlgorithm::RsaSha512];
+        let digests = &[DigestAlgorithm::Sha256, DigestAlgorithm::Sha384];
+        let provider = ServiceProvider::new(config.clone());
+        let selected = provider
+            .identity_provider(&idp)
+            .signing_for_role(0, signatures, digests)?;
+        let sp = ServiceProvider::new(config.with_peer_signing(&idp, 0, signatures, digests)?);
+        for request in [
+            sp.start_sso(&idp, StartSso::post())?,
+            selected.login().post()?,
+        ] {
+            assert_eq!(
+                login_methods(request.outbound.post_form()?, "SAMLRequest")?,
+                (signature.into(), SHA384.into())
+            );
         }
     }
     Ok(())

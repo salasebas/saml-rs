@@ -197,6 +197,10 @@ interpretation to the caller.
   over the entity. The first method that fits the local list and the actual
   RSA key wins. An absent list uses local order (Algorithm Support §2.5).
   Use the resulting configuration only for that peer.
+- **Supported with crypto:** `signing_for_role` on either selected peer
+  applies the same selection to outgoing login messages. The result binds
+  the descriptor and the role index. Endpoint selection and the policy
+  that decides whether to sign stay unchanged.
 - **Not supported:** algorithm-specific child elements, automatic selection
   across peers and negotiation for other key types.
 
@@ -327,10 +331,10 @@ Code: `src/config/builders/signing.rs`, `src/crypto/sign.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Intersect peer methods and signing key limits with local capabilities | Mandatory | Algorithm Support §2.5 | `with_peer_signing` |
-| For each method type, use role declarations before entity declarations without combining lists | Mandatory | Algorithm Support §2.5 | `with_peer_signing` |
-| Select the first permitted method in peer order | Recommended | Algorithm Support §2.5 | `with_peer_signing` |
-| Use local order for each absent list | Optional | Algorithm Support §2.5 | `with_peer_signing` |
+| Intersect peer methods and signing key limits with local capabilities | Mandatory | Algorithm Support §2.5 | `with_peer_signing` or `signing_for_role` |
+| For each method type, use role declarations before entity declarations without combining lists | Mandatory | Algorithm Support §2.5 | `with_peer_signing` or `signing_for_role` |
+| Select the first permitted method in peer order | Recommended | Algorithm Support §2.5 | `with_peer_signing` or `signing_for_role` |
+| Use local order for each absent list | Optional | Algorithm Support §2.5 | `with_peer_signing` or `signing_for_role` |
 
 ### Metadata consumer: signed metadata
 
@@ -510,7 +514,8 @@ Code: `src/metadata/algorithms.rs`, `src/config/builders/signing.rs`
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Require absolute algorithm URIs and positive key sizes that fit in `u32`, with the minimum at most the maximum | A relative reference cannot identify the method independently of a base URI. A bounded integer represents practical key sizes without truncation. An inverted interval admits no key. | Algorithm Support §2.4 | Generation and `algorithm_support()` |
-| Reject a declared list without a permitted match and require at least 2048 RSA bits | Falling back could ignore a key limit or select a method the peer cannot verify. The minimum also applies when the peer omits limits. | Algorithm Support §2.5, §2.6, XMLDSig 1.1 §6.4.2 | `with_peer_signing` on either config |
+| Reject a declared list without a permitted match and require at least 2048 RSA bits | Falling back could ignore a key limit or select a method the peer cannot verify. The minimum also applies when the peer omits limits. | Algorithm Support §2.5, §2.6, XMLDSig 1.1 §6.4.2 | `with_peer_signing` or `signing_for_role` |
+| Refuse to issue a login message when the selected SSO endpoint or ACS belongs to another role | The other role can advertise different algorithms or key limits. A signing choice must not change the destination. | Algorithm Support §2.5 | `signing_for_role` |
 | Report invalid declarations only when the caller reads them | An unused extension need not prevent import of the peer's endpoints and keys. | Algorithm Support §2.5 | `algorithm_support()` |
 
 <a id="generating-metadata"></a>

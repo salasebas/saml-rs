@@ -10,6 +10,7 @@ use crate::{DigestAlgorithm, IdpDescriptor, SamlError, SignatureAlgorithm, SpDes
 
 impl SpConfig {
     /// Select signing algorithms for one trusted IdP. Use this config only with that peer.
+    /// For login on a shared SP, use [`crate::IdentityProviderPeer::signing_for_role`].
     ///
     /// The lists replace the fixed signature choice and its derived reference digest.
     /// Each list follows the peer's order, or local order if the peer omits it.
@@ -46,6 +47,7 @@ impl SpConfig {
 
 impl IdpConfig {
     /// Select signing algorithms for one trusted SP. Use this config only with that peer.
+    /// For login on a shared IdP, use [`crate::ServiceProviderPeer::signing_for_role`].
     ///
     /// See [`SpConfig::with_peer_signing`] for role indexing, local policy and digest selection.
     ///
