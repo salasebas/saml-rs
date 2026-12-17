@@ -600,14 +600,11 @@ fn a_name_id_format_that_is_not_an_absolute_uri_is_not_sent() -> TestResult {
 fn sp_initiated_new_id_is_received_and_answered() -> TestResult {
     let idp = identity_provider(Some(IDP_NIM_URL))?;
     let sp = soap_service_provider()?;
-    let envelope = sp_request(&format!(
-        "{}<samlp:NewID>sp-alias</samlp:NewID>",
-        current_name_id_xml()
-    ))?;
+    let envelope = include_str!("fixtures/interop/pysaml2-7.5.5/manage-name-id.xml");
 
     let request = received_request(idp.receive_name_id_management(
         &sp,
-        &envelope,
+        envelope,
         authenticated(),
         validation(),
     )?)?;
@@ -625,6 +622,7 @@ fn sp_initiated_new_id_is_received_and_answered() -> TestResult {
     assert_eq!(message.change(), &NameIdChange::NewId("sp-alias".into()));
 
     let response = idp.respond_name_id_management(&sp, &request, &Status::success())?;
+    println!("{}", response.envelope());
     let headers: Vec<(&str, &str)> = response
         .headers()
         .iter()

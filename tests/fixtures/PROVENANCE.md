@@ -490,3 +490,56 @@ See [how to reproduce the captures](interop/REPRODUCING.md#keycloak-2683).
 Redirect parameters, including the synthetic session's RelayState. The
 broker's private key stayed in the disposable container.
 See [how to reproduce the request](interop/REPRODUCING.md#signed-broker-request-over-http-redirect).
+
+## PySAML2 7.5.5 persistent name identifier change
+
+[The SOAP request](interop/pysaml2-7.5.5/manage-name-id.xml) adapts
+[PySAML2's SP flow](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/tests/test_67_manage_name_id.py#L37)
+to a persistent identifier. All values are synthetic. PySAML2 binds
+`ns0` to SOAP on the envelope and rebinds it to SAML on the request.
+[OpenAM](https://doc.openidentityplatform.org/openam/admin-guide/chap-federation)
+supports this operation to change the SP identifier for linked accounts.
+
+Run this snippet with Python 3.12, `pysaml2==7.5.5`, and `xmlsec1` on
+`PATH`. The printed request differs from the capture only in `IssueInstant`.
+
+```python
+from saml2 import BINDING_SOAP
+from saml2.client import Saml2Client
+from saml2.config import SPConfig
+from saml2.saml import NAMEID_FORMAT_PERSISTENT, NameID
+from saml2.samlp import NewID
+
+sp = "https://sp.example.com/metadata"
+dest = "https://idp.example.com/nameid"
+client = Saml2Client(config=SPConfig().load({"entityid": sp, "service": {"sp": {}}}))
+mid, req = client.create_manage_name_id_request(
+    dest, message_id="_sp_manage_request",
+    name_id=NameID(format=NAMEID_FORMAT_PERSISTENT, text="current-value",
+                   name_qualifier="https://idp.example.com/metadata", sp_name_qualifier=sp),
+    new_id=NewID(text="sp-alias"),
+)
+print(client.apply_binding(BINDING_SOAP, str(req), dest, "")["data"])
+```
+
+From the repository root, capture the Rust IdP's reply to the checked-in
+request. The test assumes a mutually authenticated, integrity-protected
+channel. It checks that the application receives `sp-alias` as the new ID.
+
+```sh
+cargo test -p saml-rs --test name_id_management sp_initiated_new_id -- --nocapture |
+    rg '^<soap:Envelope' > response.xml
+```
+
+In the same Python session, read the fresh reply. PySAML2 parsed a
+`Success` response to `_sp_manage_request`. Check the correlation explicitly.
+
+```python
+from pathlib import Path
+from saml2.samlp import STATUS_SUCCESS
+
+xml = Path("response.xml").read_text()
+reply = client.parse_manage_name_id_request_response(xml, BINDING_SOAP).response
+assert reply.in_response_to == mid
+assert reply.status.status_code.value == STATUS_SUCCESS
+```
