@@ -43,16 +43,12 @@ Consider alternatives to the proposed fix, including existing dependency
 APIs. Explain the strongest objection to your recommendation. Check prior
 decisions on the same proposal and identify what evidence has changed.
 
-For a feature, show what a caller cannot do with the current API. Check
-whether the use case is still valid. A search that finds no deployment
-leaves demand uncertain. That alone does not justify rejection or delay.
-
-Evaluate the smallest useful change. If the proposal requires a redesign
-or breaks compatibility, check whether an opt-in feature can preserve
-defaults and meet the need. Weigh implementation complexity, public API
-changes, maintenance cost, and security risks against the benefit to callers.
-For implementation requests, proceed by default when the change fills a
-confirmed gap, is small and compatible, and poses little risk.
+For a use case the API cannot meet, weigh the benefit against complexity,
+maintenance, and security risks. Before a redesign or breaking change,
+consider an opt-in that preserves defaults. For implementation requests,
+make small, compatible, low-risk changes even if you find no deployment.
+If you defer or reject the request, explain what rules out the smallest
+useful change or what evidence would settle the decision.
 
 Before implementing a SAML behaviour change, briefly state the decision
 and its basis in a progress update. Cite the governing section or explain
@@ -60,25 +56,19 @@ where the standard leaves a choice. Summarize the default and configured
 behaviour with those citations. Include any prior decision and new evidence.
 Flag unverified claims.
 
-If you reject or defer the request, explain what rules out even the
-smallest useful change. If a missing fact blocks the decision, state
-what evidence would settle it.
-
 ## Challenge the decision
 
-For changes to SAML behaviour, features, and architecture, ask an
-independent agent to challenge the decision to proceed, defer, or reject.
-Skip this step for documentation alone and for trivial fixes that involve
-none of these decisions.
+For SAML behaviour, features, or architecture, ask an independent agent
+to challenge the decision to proceed, defer, or reject. Skip documentation
+changes and trivial fixes that involve none of these decisions.
 
 Send the problem, proposal, evidence, and alternatives. Ask the agent to
 look for misread requirements, faulty assumptions about implementations,
 existing functionality, simpler alternatives, compatibility risks, and
 evidence against your recommendation.
 
-Wait for the response. Resolve each substantive objection with evidence
-or revise the decision before you implement or report it. This step
-requires no human approval.
+Wait for the response. Before acting or reporting, resolve each substantive
+objection with evidence or revise the decision. No human approval is needed.
 
 ## Implement and verify
 
