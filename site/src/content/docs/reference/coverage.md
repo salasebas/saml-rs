@@ -26,6 +26,11 @@ The application handles HTTP transport for each exchange.
 
 ## Assertion retrieval by URI
 
+Set `SpValidationPolicy::assertion_signatures` to
+`AssertionSignaturePolicy::RequireSigned` and share the SP metadata with the IdP.
+If only the response is signed, `issued_assertion()` returns `None`.
+
+
 Publish the HTTPS endpoint only when your IdP serves it. Keep each signed
 assertion in a private store for that issuer. Never replace an entry or reuse
 its ID. Delete it at the exclusive deadline, even if nobody requests it.
