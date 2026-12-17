@@ -15,7 +15,7 @@ const PRIVATE_KEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unen
 const CERTIFICATE: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
 
 #[test]
-fn signed_login_request_rejects_soap_and_artifact_after_credentials(
+fn login_request_checks_credentials_before_rejecting_soap_or_signing_artifact(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for binding in [Binding::Soap, Binding::Artifact] {
         let mut idp_config = IdpMetadataInput {
@@ -44,10 +44,19 @@ fn signed_login_request_rejects_soap_and_artifact_after_credentials(
             Err(SamlError::MissingKey(key)) if key == "signing_cert"
         ));
         sp.setting.signing_cert = Some(CERTIFICATE.into());
-        assert!(matches!(
-            sp.create_login_request(&idp, binding, &LoginRequestOptions::default()),
-            Err(SamlError::UnsupportedBinding { binding: rejected, .. }) if rejected == binding
-        ));
+        let request = sp.create_login_request(&idp, binding, &LoginRequestOptions::default());
+        if binding == Binding::Soap {
+            assert!(matches!(
+                request,
+                Err(SamlError::UnsupportedBinding {
+                    binding: Binding::Soap
+                })
+            ));
+        } else {
+            let (verified, _) =
+                saml_rs::crypto::verify_signature(&request?.context, &[CERTIFICATE.to_owned()])?;
+            assert!(verified);
+        }
     }
     Ok(())
 }
