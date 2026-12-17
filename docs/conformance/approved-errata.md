@@ -13,17 +13,23 @@ These counts describe the index. The linked records define support by role,
 binding and provider. A test demonstrates the named case only. A dash means
 the row cites no runtime test. No test here proves deployment policy.
 
-- **40 Applied** rows trace a rule to crate behavior and tests.
-- **8 Limited** rows identify boundaries. E24 lacks general assertion
-  retrieval. E26 covers one session. E41 distinguishes publication from
-  import. E50 identifies provider limits. E43 and E69 limit key references and representations. E76 covers
-  selected roles. E94 covers a subset of duration syntax.
-- **4 Caller** rows leave session state, error selection,
-  identifier storage or redirect safety to the application. Tests in these
-  rows exercise only the crate's part.
-- **13 Excluded** rows concern unsupported exchanges or deprecated profiles.
-- **3 Matrix** rows change how to assess operational modes.
-- **17 Text** rows correct terminology, examples, references or descriptions.
+| Disposition | Count | Meaning |
+| --- | ---: | --- |
+| Applied | 40 | The crate implements the rule for the stated scope. The row links a test. |
+| Limited | 8 | The crate handles part of the scope. The row identifies the boundary to assess. |
+| Caller | 4 | The application owns the decision or action. Tests cover only the crate's part. |
+| Excluded | 13 | The correction concerns a feature the crate lacks or a profile OASIS deprecated. |
+| Matrix | 3 | The correction identifies which features are required, optional or inapplicable for each role. |
+| Text | 17 | The correction clarifies a name, reference, example or description without adding a separate implementation requirement. |
+
+The eight limits concern assertion retrieval (E24), session selection (E26),
+response routing (E41), key references (E43), algorithms (E50), key formats
+(E69), inherited lifetimes (E76) and cache duration syntax (E94).
+
+The 13 exclusions cover ECP over PAOS (7), authorization decisions (2),
+holder of key (1) and the legacy LDAP rules and their XACML example (3).
+E53 points to the [replacement X.500/LDAP profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf).
+It puts `x500:Encoding` on `Attribute`. E39 describes the older example.
 
 The index does not establish full conformance. In particular, keep the
 [encryption limits](xml-security-algorithms.md) in view when peers use
