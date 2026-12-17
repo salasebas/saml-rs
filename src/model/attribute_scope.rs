@@ -39,6 +39,33 @@ pub struct ScopedAttributeViolation<'a> {
 }
 
 impl SsoSession {
+    /// Require every value of the named attributes to pass the issuer's scope policy.
+    ///
+    /// Checks all formats. Missing attributes and attributes without values
+    /// pass, but the policy must still be valid. To validate the full
+    /// identifier syntax, call [`Self::subject_id`] or [`Self::pairwise_id`]. Use
+    /// [`Self::scoped_attribute_violations`] to inspect individual failures.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::AttributeScopeViolation`] for the first attribute
+    /// with a value outside the `value@scope` form or an unauthorized scope.
+    /// Propagates policy errors from
+    /// [`Self::scoped_attribute_violations`].
+    pub fn check_attribute_scopes(
+        &self,
+        attribute_names: &[&str],
+        policy: AttributeScopePolicy<'_>,
+    ) -> Result<(), SamlError> {
+        let violations = self.scoped_attribute_violations(attribute_names, policy)?;
+        if let Some(first) = violations.first() {
+            return Err(SamlError::AttributeScopeViolation {
+                name: first.attribute.name().to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     /// Report values of the named attributes whose scopes the issuer cannot assert.
     ///
     /// Selects attributes by exact SAML `Name`, across all `NameFormat` values.

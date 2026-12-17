@@ -177,7 +177,8 @@ fn respell_once(xml: &str, signed: &str, respelling: &str) -> TestResult<String>
 fn role_values(session: &SsoSession) -> TestResult<&[AttributeValue]> {
     Ok(session
         .attributes()
-        .get("role")
+        .by_name("role")
+        .next()
         .ok_or("missing role attribute")?
         .values())
 }
@@ -248,7 +249,8 @@ fn signed_attribute_value_whitespace_reaches_the_model_as_a_space() -> TestResul
 
         let role = session
             .attributes()
-            .get("role")
+            .by_name("role")
+            .next()
             .ok_or("missing role attribute")?;
         assert_eq!(role.friendly_name(), Some(ROLE_LABEL), "{whitespace:?}");
     }
@@ -265,7 +267,8 @@ fn signed_attribute_whitespace_reference_respelled_as_a_literal_fails_verificati
         let session = exchange.finish(&signed)?;
         let role = session
             .attributes()
-            .get("role")
+            .by_name("role")
+            .next()
             .ok_or("missing role attribute")?;
         assert_eq!(
             role.friendly_name(),

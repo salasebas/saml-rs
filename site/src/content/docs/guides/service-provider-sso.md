@@ -333,14 +333,18 @@ A statement can have a declaration without a class. In that case,
 ### Verify scoped identifiers
 
 Before account lookup, pass the SAML attribute names and the issuer's policy
-to `session.scoped_attribute_violations()`. Discard or reject each reported
+to `session.check_attribute_scopes()`. Across all formats, each value must
+be text of the form `value@scope` with a scope the issuer may assert.
+The check does not require the attributes to be present. To inspect individual failures, use
+`session.scoped_attribute_violations()` and discard or reject each reported
 value. Check literal scopes case-sensitively before you normalize identifiers.
 
 - For local configuration, use `AttributeScopePolicy::Explicit` with the issuer and allowed scopes.
 - For federation metadata, pin the registration authority's certificate independently of the IdP. Import the descriptor with `MetadataTrustPolicy::RequireRegistrationAuthoritySignature` and pass it to `AttributeScopePolicy::RegistrationAuthority`.
 
-Read `session.subject_id()?` or `session.pairwise_id()?` for the configured
-kind. Both return `None` for an absent attribute and `SamlError::ProtocolProfile`
+To validate the full identifier syntax, call `session.subject_id()?` or
+`session.pairwise_id()?` for the configured kind. Both return `None` for
+an absent attribute and `SamlError::ProtocolProfile`
 for malformed values. Compare identifiers without regard to case and include
 the issuer in the [account key](#store-subject-and-pairwise-identifiers).
 See [scoped attributes](../reference/conformance/web-browser-sso-acceptance.md#scoped-attributes).
@@ -377,9 +381,11 @@ struct IdpAttributeNames {
 
 let names = load_attribute_names(session.issuer())?;
 let email = session.attributes()
-    .single_text(&names.email.name, &names.email.name_format)?
-    .filter(|value| !value.is_empty())
-    .ok_or("the identity provider sent no email address")?;
+    .in_format(&names.email.name_format)
+    .require_text(&names.email.name)?;
+if email.is_empty() {
+    return Err("the identity provider sent an empty email address".into());
+}
 let groups = match names.groups {
     Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
     None => None,
@@ -388,20 +394,28 @@ let groups = match names.groups {
 ```
 
 Reject a login if a required field is missing. Ignore unconfigured names.
-Choose the lookup that matches the field.
+When several fields share a format, select it once with
+`let fields = session.attributes().in_format(&format);`. Each lookup on
+`fields` takes the exact SAML name and rejects duplicate matches.
 
-| Field | Method on `session.attributes()` | Checks |
+| Field | Method on `fields` | Checks |
 | --- | --- | --- |
-| Email | `single_text` | Requires one text value if present. The example also rejects missing and empty addresses. |
+| Email | `require_text` | Requires one text value. Check for an empty string separately. |
+| Optional text | `single_text` | Requires one text value if present. |
 | Groups | `text_values` | Rejects any non-text value. Returns `None` for a missing attribute and `Some(vec![])` for zero values. |
-| Other content | `get_by_name_and_format` | Matches an omitted format as `AttributeNameFormat::Unspecified`. Check each value's variant. |
+| Other content | `get` | Matches an omitted format as `AttributeNameFormat::Unspecified`. Check each value's variant. |
 
 `AttributeValue` distinguishes `Text`, `Null` for `xsi:nil`, a nested `NameId`,
 and `Structured` XML. For a nested identifier, use `AttributeValue::name_id()`
 and compare the issuer and full [identifier](../reference/conformance/identifiers.md).
 
-Avoid `first_value("mail")` for account lookup. It ignores the format and
-additional values. Use `FriendlyName` only for display because labels can repeat.
+Use `attribute.values_with_types()` to keep each value with its declared
+`xsi:type` when filtering. Use the type only as a decoding hint. Never
+authorize access based on it.
+
+To inspect every match across formats, iterate over `attributes.by_name(name)`.
+For account lookup, always select the format. Both `by_name` and `first_value`
+ignore it. Use `by_friendly_name` only for display because labels can repeat.
 
 ## Cap the application session
 
@@ -475,10 +489,7 @@ fn account_keys(
 	scopes: &[&str],
 ) -> Result<(String, String), Box<dyn std::error::Error>> {
 	let policy = AttributeScopePolicy::Explicit { issuer, scopes };
-	let violations = session.scoped_attribute_violations(&[SUBJECT_ID, PAIRWISE_ID], policy)?;
-	if !violations.is_empty() {
-		return Err("unauthorized or malformed scope".into());
-	}
+	session.check_attribute_scopes(&[SUBJECT_ID, PAIRWISE_ID], policy)?;
 	let subject: SubjectId = session.subject_id()?.ok_or("missing subject-id")?;
 	let pairwise: PairwiseId = session.pairwise_id()?.ok_or("missing pairwise-id")?;
 	Ok((subject.as_str().to_ascii_lowercase(), pairwise.as_str().to_ascii_lowercase()))

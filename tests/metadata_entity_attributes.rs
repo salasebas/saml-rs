@@ -604,7 +604,7 @@ fn metadata_keeps_resolvable_names_aligned_when_filtering_text() -> TestResult {
     let filtered = service
         .filter_text_attributes([code.clone()])
         .ok_or("missing attributes")?;
-    let kept = filtered.get("code").ok_or("missing code")?;
+    let kept = filtered.by_name("code").next().ok_or("missing code")?;
     assert_eq!(kept.declared_type(0), Some((None, "local")));
     assert_eq!(kept.declared_type(2), None);
     Ok(())

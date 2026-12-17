@@ -40,7 +40,8 @@ fn accept_values(values: &[&str]) -> Result<SsoSession, Box<dyn std::error::Erro
 fn values(session: &SsoSession, name: &str) -> Result<Vec<AttributeValue>, String> {
     Ok(session
         .attributes()
-        .get(name)
+        .by_name(name)
+        .next()
         .ok_or_else(|| format!("missing attribute {name}"))?
         .values()
         .to_vec())
@@ -81,22 +82,31 @@ fn text_lookups_enforce_cardinality_for_the_requested_name_and_format(
            <saml:Attribute Name="role"><saml:AttributeValue>admin</saml:AttributeValue></saml:Attribute>"#,
     ))?;
     let attributes = session.attributes();
-    let text = |name| attributes.single_text(name, &AttributeNameFormat::Unspecified);
-    assert_eq!(text("mail")?, Some("alice@example.org"));
+    let fields = attributes.in_format(&AttributeNameFormat::Unspecified);
+    assert_eq!(fields.single_text("mail")?, Some("alice@example.org"));
+    assert_eq!(fields.require_text("mail")?, "alice@example.org");
+    assert_eq!(fields.require_text("empty")?, "");
+    assert_eq!(fields.single_text("missing")?, None);
+    assert!(matches!(
+        fields.require_text("missing"),
+        Err(SamlError::MissingAttribute { name, name_format: AttributeNameFormat::Unspecified, .. })
+            if name == "missing"
+    ));
     assert_eq!(
         attributes.single_text("mail", &AttributeNameFormat::Basic)?,
         None
     );
-    assert_eq!(text("empty")?, Some(""));
-    let texts = |name| attributes.text_values(name, &AttributeNameFormat::Unspecified);
-    assert_eq!(texts("mail")?, Some(vec!["alice@example.org"]));
-    assert_eq!(texts("missing")?, None);
-    assert_eq!(texts("no-values")?, Some(vec![]));
-    assert_eq!(texts("empty")?, Some(vec![""]));
-    assert_eq!(texts("role")?, Some(vec!["staff", "admin"]));
-    assert!(matches!(texts("nil"), Err(SamlError::Invalid(message)) if message.contains("nil")));
+    assert_eq!(fields.single_text("empty")?, Some(""));
+    assert_eq!(fields.text_values("mail")?, Some(vec!["alice@example.org"]));
+    assert_eq!(fields.text_values("missing")?, None);
+    assert_eq!(fields.text_values("no-values")?, Some(vec![]));
+    assert_eq!(fields.text_values("empty")?, Some(vec![""]));
+    assert_eq!(fields.text_values("role")?, Some(vec!["staff", "admin"]));
+    assert!(
+        matches!(fields.text_values("nil"), Err(SamlError::Invalid(message)) if message.contains("nil"))
+    );
     for name in ["no-values", "nil", "id", "xml", "role"] {
-        let result = text(name);
+        let result = fields.require_text(name);
         assert!(
             matches!(result, Err(SamlError::Invalid(ref message)) if message.contains(name)),
             "{name}: {result:?}"
@@ -121,6 +131,32 @@ fn text_lookups_reject_duplicate_attributes_in_a_local_collection() {
         matches!(result, Err(SamlError::Invalid(ref message)) if message.contains("mail")),
         "{result:?}"
     );
+    let fields = attributes.in_format(&AttributeNameFormat::Unspecified);
+    assert!(matches!(
+        fields.get("mail"),
+        Err(SamlError::Invalid(message)) if message.contains("mail")
+    ));
+    assert!(matches!(
+        fields.require_text("mail"),
+        Err(SamlError::Invalid(message)) if message.contains("multiple attributes")
+    ));
+}
+
+#[test]
+fn lookups_keep_all_matches_in_order_and_separate_names_from_labels() {
+    let attributes = Attributes::new([
+        Attribute::new("uid", []).with_friendly_name("mail"),
+        Attribute::new("mail", []),
+        Attribute::new("mail", [AttributeValue::new("second")])
+            .with_name_format(AttributeNameFormat::Basic)
+            .with_friendly_name("mail"),
+    ]);
+    let all = attributes.as_slice();
+    let named: Vec<_> = attributes.by_name("mail").collect();
+    let labelled: Vec<_> = attributes.by_friendly_name("mail").collect();
+    assert_eq!(named, [&all[1], &all[2]]);
+    assert_eq!(labelled, [&all[0], &all[2]]);
+    assert_eq!(attributes.first_value("mail"), None);
 }
 
 #[test]
@@ -279,6 +315,40 @@ fn subject_identifiers_are_read_only_from_text_values() -> Result<(), Box<dyn st
         session.subject_id()?.map(|id| id.to_string()),
         Some("alice@example.org".to_string())
     );
+    Ok(())
+}
+
+#[test]
+fn strict_scope_check_covers_all_formats_without_requiring_presence(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&statement(
+        r#"<saml:Attribute Name="role"><saml:AttributeValue>staff@example.org</saml:AttributeValue></saml:Attribute>
+           <saml:Attribute Name="role" NameFormat="urn:example:other"><saml:AttributeValue>admin@other.org</saml:AttributeValue></saml:Attribute>"#,
+    ))?;
+    let issuer = EntityId::try_new(IDP_ENTITY_ID)?;
+    let policy = AttributeScopePolicy::Explicit {
+        issuer: &issuer,
+        scopes: &["example.org"],
+    };
+    session.check_attribute_scopes(&["missing"], policy)?;
+    assert!(matches!(
+        session.check_attribute_scopes(&["role"], policy),
+        Err(SamlError::AttributeScopeViolation { name, .. }) if name == "role"
+    ));
+    session.check_attribute_scopes(
+        &["role", "missing"],
+        AttributeScopePolicy::Explicit {
+            issuer: &issuer,
+            scopes: &["example.org", "other.org"],
+        },
+    )?;
+    let other = EntityId::try_new(SP_ENTITY_ID)?;
+    assert!(matches!(
+        session.check_attribute_scopes(&["missing"], AttributeScopePolicy::Explicit {
+            issuer: &other, scopes: &[],
+        }),
+        Err(SamlError::Invalid(message)) if message.contains("issuer")
+    ));
     Ok(())
 }
 
@@ -442,7 +512,10 @@ fn declared_types_distinguish_equal_text_after_attributes_merge(
           <saml:Attribute Name="custom"><saml:AttributeValue xmlns:t="urn:custom" i:type="t:integer">42</saml:AttributeValue></saml:Attribute>
         </saml:AttributeStatement>"#
     ))?;
-    let code = session.attributes().get("code").ok_or("missing code")?;
+    let fields = session
+        .attributes()
+        .in_format(&AttributeNameFormat::Unspecified);
+    let code = fields.get("code")?.ok_or("missing code")?;
     assert_eq!(
         code.values(),
         [AttributeValue::new("42"), AttributeValue::new("42")]
@@ -450,12 +523,26 @@ fn declared_types_distinguish_equal_text_after_attributes_merge(
     assert_eq!(code.declared_type(0), Some((Some(schema), "integer")));
     assert_eq!(code.declared_type(1), Some((Some(schema), "string")));
     assert_eq!(code.declared_type(2), None);
+    let local = Attribute::new("code", [AttributeValue::new("42")]);
+    assert_eq!(
+        local.values_with_types().collect::<Vec<_>>(),
+        [(&AttributeValue::new("42"), None)]
+    );
     assert!(!format!("{code:?}").contains(schema));
-    let flag = session.attributes().get("flag").ok_or("missing flag")?;
+    let flag = fields.get("flag")?.ok_or("missing flag")?;
     assert_eq!(flag.declared_type(0), None);
     assert_eq!(flag.declared_type(1), Some((Some(schema), "boolean")));
     assert_eq!(flag.values()[1].as_str(), Some(" 1 "));
-    let custom = session.attributes().get("custom").ok_or("missing custom")?;
+    assert_eq!(
+        flag.values_with_types().next(),
+        Some((&AttributeValue::Null, None))
+    );
+    let typed_text: Vec<_> = flag
+        .values_with_types()
+        .filter_map(|(value, hint)| Some((value.as_str()?, hint)))
+        .collect();
+    assert_eq!(typed_text, [(" 1 ", Some((Some(schema), "boolean")))]);
+    let custom = fields.get("custom")?.ok_or("missing custom")?;
     assert_eq!(
         custom.declared_type(0),
         Some((Some("urn:custom"), "integer"))

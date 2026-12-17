@@ -9,15 +9,16 @@ against a live provider.
 ## Read Microsoft Entra groups as a service provider
 
 Configure Entra to send group object IDs under the default claim name.
-Pass the session that `finish_sso` returns for your trusted tenant to
-`entra_groups`.
+Pass the session that `finish_sso` returns for your trusted tenant and the
+configured name format for the group list to `entra_groups`. Use
+`AttributeNameFormat::Unspecified` if the tenant omits the format.
 
 [Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity-platform/reference-saml-tokens)
 can replace the group list with `groups.link` when a user belongs to more
-than 150 groups. Check for `groups.link` first.
+than 150 groups. Check for `groups.link` first, regardless of its format.
 
 ```rust
-use saml_rs::{SamlError, SsoSession};
+use saml_rs::{AttributeNameFormat, SamlError, SsoSession};
 
 enum Groups<'a> {
     Listed(Vec<&'a str>),
@@ -25,14 +26,19 @@ enum Groups<'a> {
     Overage,
 }
 
-fn entra_groups(session: &SsoSession) -> Result<Groups<'_>, SamlError> {
+fn entra_groups<'a>(
+    session: &'a SsoSession,
+    format: &AttributeNameFormat,
+) -> Result<Groups<'a>, SamlError> {
     let attributes = session.attributes();
-    if attributes.get("http://schemas.microsoft.com/claims/groups.link").is_some() {
+    let overage = "http://schemas.microsoft.com/claims/groups.link";
+    if attributes.by_name(overage).next().is_some() {
         return Ok(Groups::Overage);
     }
 
-    match attributes.get("http://schemas.microsoft.com/ws/2008/06/identity/claims/groups") {
-        Some(groups) => Ok(Groups::Listed(groups.text_values()?)),
+    let groups = "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups";
+    match attributes.text_values(groups, format)? {
+        Some(groups) => Ok(Groups::Listed(groups)),
         None => Ok(Groups::Absent),
     }
 }

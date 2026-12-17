@@ -179,7 +179,8 @@ fn attribute<'a>(
 ) -> Result<&'a Attribute, Box<dyn std::error::Error>> {
     session
         .attributes()
-        .get(name)
+        .by_name(name)
+        .next()
         .ok_or_else(|| format!("missing attribute {name}").into())
 }
 
@@ -658,6 +659,9 @@ fn attributes_are_found_by_name_and_name_format() -> Result<(), Box<dyn std::err
             .get_by_name_and_format("role", &format)
             .ok_or_else(|| format!("missing role in {format:?}"))?;
         assert_eq!(found.values(), values(&expected).as_slice(), "{format:?}");
+        let fields = attributes.in_format(&format);
+        assert_eq!(fields.get("role")?, Some(found), "{format:?}");
+        assert_eq!(fields.get("Role")?, None);
     }
     assert_eq!(
         received.get_by_name_and_format(

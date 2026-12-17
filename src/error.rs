@@ -407,6 +407,22 @@ pub enum SamlError {
     /// Input failed validation.
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// A required attribute is absent in the selected name format.
+    #[error("missing attribute `{name}` with NameFormat `{}`", name_format.as_uri())]
+    #[non_exhaustive]
+    MissingAttribute {
+        /// Requested SAML name.
+        name: String,
+        /// Requested name format.
+        name_format: crate::AttributeNameFormat,
+    },
+    /// A value lacks the `value@scope` form or its issuer cannot assert its scope.
+    #[error("attribute `{name}` failed the scope check")]
+    #[non_exhaustive]
+    AttributeScopeViolation {
+        /// Name of the first attribute with a violation.
+        name: String,
+    },
     /// XML violates SAML protocol requirements such as QName, version, required
     /// attributes, or their lexical forms.
     #[error("SAML protocol profile violation: {0}")]

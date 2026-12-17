@@ -1268,7 +1268,8 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
     let session = ParsedSsoSession::from_flow(flow, Vec::new(), None)?.session;
     let affiliation = session
         .attributes()
-        .get("eduPersonAffiliation")
+        .by_name("eduPersonAffiliation")
+        .next()
         .ok_or("missing affiliation")?;
 
     assert_eq!(session.response_id().as_str(), "_response123");
@@ -1738,7 +1739,8 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
     let session = ParsedSsoSession::from_flow(parsed, Vec::new(), None)?.session;
     let affiliation = session
         .attributes()
-        .get("eduPersonAffiliation")
+        .by_name("eduPersonAffiliation")
+        .next()
         .ok_or("missing affiliation")?;
 
     assert_eq!(
