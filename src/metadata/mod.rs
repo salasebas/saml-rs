@@ -24,7 +24,7 @@ mod write;
 pub use algorithms::{AlgorithmPreferences, AlgorithmSupport, SigningMethod};
 pub use attribute_services::{AttributeConsumingService, RequestedAttribute};
 pub use attribute_services_read::AttributeConsumingServiceSelection;
-pub use description::{ContactPerson, ContactType, LocalizedValue, Organization};
+pub use description::{ContactPerson, ContactType, LocalizedValue, Organization, RoleDescription};
 pub(crate) use endpoints::LogoutDestination;
 pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};
 pub use generate::{
@@ -148,7 +148,7 @@ pub struct Metadata {
     lifetime_bounds: validity::LifetimeBounds,
     signing_flags: SigningFlags,
     scope_elements: Vec<SamlElement>,
-    description: description_read::EntityDescription,
+    description: description_read::DescriptionElements,
     algorithm_support: Result<AlgorithmSupport, &'static str>,
     bound_extensions: Vec<SamlElement>,
 }
@@ -230,7 +230,7 @@ impl Metadata {
     /// Returns [`SamlError::Invalid`] for multiple organizations or a localized
     /// value without `xml:lang`. Import itself does not reject these descriptions.
     pub fn organization(&self) -> Result<Option<Organization>, SamlError> {
-        self.description.organization()
+        self.description.organization("entity")
     }
 
     /// Read entity-level contacts in document order without changing the XML.

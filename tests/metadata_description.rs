@@ -339,6 +339,17 @@ fn imported_descriptions_use_entity_scope_and_resolved_namespaces() -> TestResul
 
 #[test]
 fn malformed_optional_descriptions_do_not_change_import_acceptance() -> TestResult {
+    let invalid_role = IDP_XML.replace(
+        "<NameIDFormat>",
+        "<Organization/><Organization/><NameIDFormat>",
+    );
+    let idp = IdpMetadata::from_xml(&invalid_role)?;
+    assert!(matches!(
+        idp.role_descriptions(),
+        Err(SamlError::Invalid(_))
+    ));
+    assert_eq!(idp.as_metadata().organization()?, Some(organization()));
+
     let xml = IDP_XML
         .replace("contactType=\"technical\"", "contactType=\"unknown\"")
         .replace("xml:lang=\"en\"", "lang=\"en\"");
@@ -401,4 +412,131 @@ fn refeds_expansion_replaces_only_literal_error_codes() {
             format!("https://idp.example.org/{expected}?code={expected}&rp=ERRORURL_RP&ctx=ERRORURL%5FCODE")
         );
     }
+}
+
+fn support(name: &str) -> saml_rs::RoleDescription {
+    let mut description = saml_rs::RoleDescription::default();
+    let mut org = organization();
+    org.names = vec![LocalizedValue::new("en", name)];
+    description.organization = Some(org);
+    let mut contact = ContactPerson::new(ContactType::Support);
+    contact
+        .email_addresses
+        .push(format!("mailto:{name}@example.com"));
+    description.contacts.push(contact);
+    description
+}
+
+#[test]
+fn role_descriptions_follow_keys_and_precede_services() -> TestResult {
+    let mut sp = raw_sp();
+    sp.signing_certs.push("AQID".into());
+    sp.role_description = support("sp");
+    let mut idp = raw_idp();
+    idp.signing_certs.push("AQID".into());
+    idp.role_description = support("idp");
+    for (xml, name, next) in [
+        (generate_sp_metadata(&sp)?, "sp", "AssertionConsumerService"),
+        (generate_idp_metadata(&idp)?, "idp", "NameIDFormat"),
+    ] {
+        assert!(xml.contains(&format!(r#"</KeyDescriptor><Organization><OrganizationName xml:lang="en">{name}</OrganizationName>"#)));
+        assert!(xml.contains(&format!(r#"</Organization><ContactPerson contactType="support"><EmailAddress>mailto:{name}@example.com</EmailAddress></ContactPerson><{next}"#)));
+    }
+    sp.role_description.contacts[0].email_addresses.clear();
+    assert!(matches!(
+        generate_sp_metadata(&sp),
+        Err(SamlError::Invalid(_))
+    ));
+    idp.role_description.organization = Some(Organization::default());
+    assert!(matches!(
+        generate_idp_metadata(&idp),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn typed_publishers_keep_role_support_separate_from_entity_support() -> TestResult {
+    let entity = EntityId::try_new("https://example.com/metadata")?;
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            entity.clone(),
+            AcsEndpoint::post("https://example.com/acs")?,
+        )
+        .validation(sp_validation_without_crypto())
+        .contacts(contacts())
+        .role_description(support("sp"))
+        .build()?,
+    );
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            entity.clone(),
+            SsoEndpoint::post("https://example.com/sso")?,
+        )
+        .organization(organization())
+        .role_description(support("idp"))
+        .build()?,
+    );
+    let sp_peer = SpDescriptor::from_metadata_xml(
+        entity.clone(),
+        sp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let idp_peer = IdpDescriptor::from_metadata_xml(
+        entity,
+        idp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert_eq!(sp_peer.role_descriptions()?, [support("sp")]);
+    assert_eq!(sp_peer.contacts()?, contacts());
+    assert_eq!(sp_peer.organization()?, None);
+    assert_eq!(idp_peer.role_descriptions()?, [support("idp")]);
+    assert_eq!(idp_peer.organization()?, Some(organization()));
+    assert!(idp_peer.contacts()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn selected_roles_keep_their_own_descriptions_in_document_order() -> TestResult {
+    let xml = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:f="urn:foreign" entityID="https://example.com">
+      <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <ContactPerson contactType="support"><GivenName>SP</GivenName></ContactPerson>
+      </SPSSODescriptor>
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <ContactPerson contactType="support"><GivenName>IdP</GivenName></ContactPerson>
+      </IDPSSODescriptor>
+      <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+      <SPSSODescriptor protocolSupportEnumeration="urn:other"><ContactPerson/></SPSSODescriptor>
+      <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <f:ContactPerson/><f:Organization/>
+      </SPSSODescriptor>
+      <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+        <ContactPerson contactType="support"><GivenName>Second SP</GivenName></ContactPerson>
+      </SPSSODescriptor>
+      <Organization>
+        <OrganizationName xml:lang="en">Entity</OrganizationName>
+        <OrganizationDisplayName xml:lang="en">Entity</OrganizationDisplayName>
+        <OrganizationURL xml:lang="en">https://example.com</OrganizationURL>
+      </Organization>
+      <ContactPerson contactType="support"><GivenName>Entity</GivenName></ContactPerson>
+    </EntityDescriptor>"#;
+    let sp = SpMetadata::from_xml(xml)?;
+    let idp = IdpMetadata::from_xml(xml)?;
+    let roles = sp.role_descriptions()?;
+    assert_eq!(roles.len(), 3);
+    assert_eq!(roles[0].contacts[0].given_name.as_deref(), Some("SP"));
+    assert_eq!(roles[1], saml_rs::RoleDescription::default());
+    assert_eq!(
+        roles[2].contacts[0].given_name.as_deref(),
+        Some("Second SP")
+    );
+    let roles = idp.role_descriptions()?;
+    assert_eq!(roles.len(), 2);
+    assert_eq!(roles[1], saml_rs::RoleDescription::default());
+    assert_eq!(roles[0].contacts[0].given_name.as_deref(), Some("IdP"));
+    assert_eq!(
+        idp.as_metadata().contacts()?[0].given_name.as_deref(),
+        Some("Entity")
+    );
+    Ok(())
 }

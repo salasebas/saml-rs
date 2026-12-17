@@ -111,6 +111,8 @@ pub struct SpMetadataInput {
     pub organization: Option<crate::metadata::Organization>,
     /// Entity-level contacts, in publication order.
     pub contacts: Vec<crate::metadata::ContactPerson>,
+    /// Organization and contacts for the SSO role only.
+    pub role_description: super::RoleDescription,
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
@@ -155,6 +157,8 @@ pub struct IdpMetadataInput {
     pub organization: Option<crate::metadata::Organization>,
     /// Entity-level contacts, in publication order.
     pub contacts: Vec<crate::metadata::ContactPerson>,
+    /// Organization and contacts for the SSO role only.
+    pub role_description: super::RoleDescription,
     /// Error information URI on the SSO role descriptor. `None` omits it.
     pub error_url: Option<String>,
     /// Entity attributes, in publication order, written in one
@@ -506,6 +510,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
         &cfg.encrypt_certs,
         &cfg.encryption_keys,
     )?;
+    cfg.role_description.write(w)?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
@@ -600,6 +605,7 @@ fn write_idp_role(w: &mut MetadataWriter, cfg: &IdpMetadataInput) -> Result<(), 
         &cfg.encrypt_certs,
         &cfg.encryption_keys,
     )?;
+    cfg.role_description.write(w)?;
     write_artifact_resolution_service(w, &cfg.artifact_resolution_services)?;
     write_logout_services(w, &cfg.single_logout_services)?;
     write_endpoints(w, "ManageNameIDService", &cfg.manage_name_id_services)?;

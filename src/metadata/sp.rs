@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::description_read::DescriptionElements;
 use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
 use crate::constants::Binding;
 use crate::error::SamlError;
@@ -42,11 +43,26 @@ pub struct SpMetadata {
 
 #[derive(Debug, Clone)]
 struct SpRole {
+    description: DescriptionElements,
     endpoints: Value,
     attribute_services: Vec<SamlElement>,
 }
 
 impl SpMetadata {
+    /// One description per selected SAML 2.0 SP role in document order.
+    /// A role without its own details has an empty description.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for multiple organizations on one role,
+    /// missing `xml:lang` or a missing or unknown `contactType`.
+    pub fn role_descriptions(&self) -> Result<Vec<super::RoleDescription>, SamlError> {
+        self.roles
+            .iter()
+            .map(|role| role.description.role_description())
+            .collect()
+    }
+
     /// Borrow shared metadata fields selected from this SAML 2.0 role.
     pub fn as_metadata(&self) -> &Metadata {
         &self.inner
@@ -111,6 +127,7 @@ impl SpMetadata {
         let roles = roles
             .into_iter()
             .map(|mut role| SpRole {
+                description: DescriptionElements::from_descriptor(&role),
                 endpoints: super::endpoints::role_endpoints(
                     &role,
                     "AssertionConsumerService",
