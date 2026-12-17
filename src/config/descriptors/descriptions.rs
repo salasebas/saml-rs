@@ -2,6 +2,26 @@ use super::{IdpDescriptor, SpDescriptor};
 use crate::{AdditionalMetadataLocation, RoleDescription, SamlError};
 
 impl IdpDescriptor {
+    /// Login and discovery information per selected SAML 2.0 role in document order.
+    /// Absent extensions yield empty values. Treat the results as untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed UiInfo data.
+    pub fn ui_info(&self) -> Result<Vec<crate::UiInfo>, SamlError> {
+        self.metadata().ui_info()
+    }
+
+    /// Discovery suggestions per selected SAML 2.0 role in document order.
+    /// Absent extensions yield empty values. Treat the results as untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed DiscoHints data.
+    pub fn disco_hints(&self) -> Result<Vec<crate::DiscoHints>, SamlError> {
+        self.metadata().disco_hints()
+    }
+
     /// Entity-level organization in the imported metadata.
     ///
     /// # Errors
@@ -44,6 +64,16 @@ impl IdpDescriptor {
 }
 
 impl SpDescriptor {
+    /// Login and discovery information per selected SAML 2.0 role in document order.
+    /// Absent extensions yield empty values. Treat the results as untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed UiInfo data.
+    pub fn ui_info(&self) -> Result<Vec<crate::UiInfo>, SamlError> {
+        self.metadata().ui_info()
+    }
+
     /// Entity-level organization in the imported metadata.
     ///
     /// # Errors
@@ -82,5 +112,23 @@ impl SpDescriptor {
     /// Returns [`SamlError::Invalid`] for malformed role organizations or contacts.
     pub fn role_descriptions(&self) -> Result<Vec<RoleDescription>, SamlError> {
         self.metadata().role_descriptions()
+    }
+}
+
+impl super::SpMetadataConfig {
+    /// Login and discovery information configured for publication.
+    pub fn ui_info(&self) -> &crate::UiInfo {
+        &self.ui_info
+    }
+}
+
+impl super::IdpMetadataConfig {
+    /// Login and discovery information configured for publication.
+    pub fn ui_info(&self) -> &crate::UiInfo {
+        &self.ui_info
+    }
+    /// Discovery suggestions configured for publication.
+    pub fn disco_hints(&self) -> &crate::DiscoHints {
+        &self.disco_hints
     }
 }

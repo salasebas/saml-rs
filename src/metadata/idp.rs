@@ -92,6 +92,32 @@ impl IdpMetadata {
             .collect()
     }
 
+    /// Login and discovery information per selected SAML 2.0 role in document order.
+    /// Absent extensions yield empty values. Treat the results as untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed UiInfo data.
+    pub fn ui_info(&self) -> Result<Vec<crate::UiInfo>, SamlError> {
+        self.descriptions
+            .iter()
+            .map(|role| crate::UiInfo::read(&role.ui))
+            .collect()
+    }
+
+    /// Discovery suggestions per selected SAML 2.0 role in document order.
+    /// Absent extensions yield empty values. Treat the results as untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for malformed DiscoHints data.
+    pub fn disco_hints(&self) -> Result<Vec<crate::DiscoHints>, SamlError> {
+        self.descriptions
+            .iter()
+            .map(|role| crate::DiscoHints::read(&role.ui))
+            .collect()
+    }
+
     /// Borrow shared metadata fields selected from this SAML 2.0 role.
     pub fn as_metadata(&self) -> &Metadata {
         &self.inner
