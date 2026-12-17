@@ -22,13 +22,13 @@ test('public install and SP guide describe the published API', async () => {
 
 test('Next describes the API and installation from main', async () => {
 	assert.match(await excerpt('next/start/install/'), /^cargo add saml-rs --git .* --branch main$/m);
-	assert.match(await excerpt('next/guides/service-provider-sso/'), /ServiceProvider::new\(/);
+	assert.match(await excerpt('next/guides/service-provider-sso/'), /session\.session_indexes\(/);
 	assert.ok((await page('next/guides/upgrade/')).includes('/tree/main/docs/migrations/0.8.x-to-0.9.0'));
 });
 
 test('Next guides show no rustdoc setup lines', async () => {
 	const code = await excerpt('next/guides/service-provider-sso/');
-	assert.match(code, /ServiceProvider::new\(/);
+	assert.match(code, /ServiceProvider::builder\(/);
 	assert.ok(!code.includes('# use '), 'A hidden import is rendered');
 	assert.ok(!code.includes('# Ok(()) }'), 'A hidden function end is rendered');
 });
