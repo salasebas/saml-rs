@@ -183,6 +183,16 @@ def main() -> None:
     req.test_profile_spid_sp()
     report("request", req.results)
     if level:
+        with requests.Session() as session:
+            generator = SpidSpResponseCheck(
+                metadata_etree=md.doc,
+                authn_request_url=LOGIN,
+                requests_session=session,
+                request_method="GET",
+            )
+            generator.do_authnrequest()
+            if generator.response_attrs["Audience"] != METADATA:
+                raise RuntimeError("SPID generator selected the wrong SP audience")
         return
     responses(md)
     control("1")

@@ -9,6 +9,7 @@ use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
 
 #[derive(Default)]
 pub(crate) struct AuthnRequestPreferences<'a> {
+    pub(crate) spid_issuer: bool,
     pub(crate) is_passive: Option<bool>,
     pub(crate) provider_name: Option<&'a str>,
     pub(crate) required_subject: Option<&'a NameId>,
@@ -82,6 +83,7 @@ pub(super) struct AuthnRequestXml<'a> {
     pub(super) scoping: Option<&'a crate::Scoping>,
     pub(super) extensions: &'a [ExtensionElement],
     pub(super) issuer: &'a str,
+    pub(super) spid_issuer: bool,
     pub(super) name_id_format: Option<&'a str>,
     pub(super) required_subject: Option<&'a NameId>,
     pub(super) omit_name_id_policy: bool,
@@ -145,7 +147,15 @@ pub(super) fn render_default_authn_request_xml(
 
     let mut writer = XmlWriter::new();
     writer.start(&prefixes.protocol("AuthnRequest"), &attrs);
-    writer.text_element(&prefixes.assertion("Issuer"), &[], input.issuer);
+    let issuer_attrs: &[(&str, &str)] = if input.spid_issuer {
+        &[
+            ("Format", name_id_format::ENTITY),
+            ("NameQualifier", input.issuer),
+        ]
+    } else {
+        &[]
+    };
+    writer.text_element(&prefixes.assertion("Issuer"), issuer_attrs, input.issuer);
     if !input.extensions.is_empty() {
         let name = prefixes.protocol("Extensions");
         writer.start(&name, &[]);

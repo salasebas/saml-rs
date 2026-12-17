@@ -23,6 +23,7 @@ cargo test -p axum-sp
 
 Follow the [Docker instructions](../../interop/spid/README.md#public-sp-fixture)
 to run `SPID_LEVEL=1`, `2`, or `3` with synthetic metadata and POST login.
+The fixture calls [`spid_issuer()`](../../interop/spid/issuer.md) before signing.
 Leave this variable unset for the ordinary example below.
 
 ## Mount SAML routes in an existing app

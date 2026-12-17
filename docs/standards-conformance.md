@@ -92,10 +92,15 @@ for exceptions to these two levels.
 
 | Level | Keywords | Implementation |
 | --- | --- | --- |
-| Mandatory | `MUST`, `REQUIRED`, `SHALL` | Enforce whenever the condition holds. Provide no switch to disable the rule. Return an explicit `SamlError` for a required rejection. |
+| Mandatory | `MUST`, `REQUIRED`, `SHALL` | Enforce whenever the condition holds, except for the SPID issuer below. Provide no general switch to disable the rule. Return an explicit `SamlError` for a required rejection. |
 | Recommended | `SHOULD`, `RECOMMENDED` | Enable by default. Give each deviation a narrowly named option. Document its interoperability or security consequences in rustdoc. |
 | Optional | `MAY`, `OPTIONAL` | Provide an explicit API, option, or feature. |
 | Library policy | None | Label stricter rules, resource limits, and choices the standard leaves open as library policy. Never attribute them to OASIS. |
+
+The [Italian SPID login profile](../interop/spid/issuer.md) requires one
+exception to Core §8.3.6. Only an explicit `spid_issuer()` call may add the
+SP's entity ID as `Issuer/@NameQualifier` on an outbound `AuthnRequest`.
+This exception does not apply to logout or received messages.
 
 Core §1.1 uses the schema documents and normative text to define the syntax
 of assertions and protocol messages. The documents take precedence over

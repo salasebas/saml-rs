@@ -42,6 +42,7 @@ and `SpConfigBuilder::build` rejects `AuthnRequestSigningPolicy::Sign`.
 | `AuthnRequest` over HTTP-POST-SimpleSign | CS-01 §2 | Supported |
 | `AuthnRequest` over HTTP-POST-SimpleSign without `SigAlg` and `Signature` | CS-01 §2.4 | Supported |
 | `AuthnRequest` by HTTP-Artifact | Bindings §3.6, Profiles §4.1.3.3 | Supported |
+| Entity issuer with the Italian SPID qualifier | Core §8.3.6 | [Partial](../../interop/spid/issuer.md) |
 | `RelayState` with the request | Bindings §3.4.3, §3.5.3, CS-01 §2.3 | Supported |
 | XML signature on the request over HTTP-POST | Profiles §4.1.3.3, §4.1.4.1, Bindings §3.5.5.2 | Supported |
 | `SigAlg` and `Signature` on the request over HTTP-Redirect and HTTP-POST-SimpleSign | Profiles §4.1.3.3, §4.1.4.1, Bindings §3.4.4.1, CS-01 §2.4 | [Partial](browser-bindings.md#detached-signatures) |
@@ -124,7 +125,8 @@ Code: `src/api/sp.rs`, `src/api/peer.rs`, `src/sp.rs`, `src/sp/authn_request.rs`
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Write `Issuer` as the service provider identifier, with `Format` omitted (the profile also permits `entity`) | Mandatory | Profiles §4.1.4.1 | Always |
+| Write `Issuer` as the service provider identifier, with `Format` omitted by default or set to `entity` | Mandatory | Profiles §4.1.4.1 | Always |
+| Omit issuer qualifiers | Mandatory | Core §2.2.5, §8.3.6 | Except for the [SPID issuer](../../interop/spid/issuer.md) |
 | Write `ID`, `Version` `2.0`, and `IssueInstant` | Mandatory | Core §3.2.1, `RequestAbstractType` | Always |
 | Write every time value in UTC, and never a leap second | Mandatory | Core §1.3.3 | Always |
 | Write `Destination` on a signed request as the URL the user agent is sent to | Mandatory | Bindings §3.4.5.2, §3.5.5.2, CS-01 §2.4 | Always |
@@ -360,6 +362,7 @@ Code: `src/sp.rs`, `src/sp/authn_request.rs`, `src/browser/outbound.rs`, `src/co
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Write the entity format and the SP entity ID as `Issuer/@NameQualifier` | AgID requires both attributes. The SPID test generator uses the qualifier as the audience. | [Exception to Core §8.3.6](../../interop/spid/issuer.md) | `StartSso::spid_issuer`, `Login::spid_issuer` |
 | Write `Destination` on an unsigned request too | Without it, the identity provider cannot discard a request that reaches an endpoint other than the one the service provider chose. | Core §3.2.1 | Always |
 | Send the request to the first identity provider `SingleSignOnService` for the binding with an `https` `Location` | An earlier `http` entry would otherwise hide an advertised `https` one. | Metadata §2.2.2, Profiles §4.1.3.3 | Always |
 | When no `SingleSignOnService` for the binding has an `https` `Location`, send the request to the first one, even an `http` one | Login keeps working with an identity provider that publishes only `http` endpoints, and a refusal would not move the exchange onto TLS. | Profiles §4.1.3.3 | `StartSso::require_https` |

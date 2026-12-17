@@ -36,6 +36,7 @@ pub struct StartSso {
     pub(super) force_authn: Option<ForceAuthn>,
     pub(super) acs_index: Option<u16>,
     pub(super) omit_acs_url: bool,
+    pub(super) spid_issuer: bool,
     pub(super) attribute_consuming_service_index: Option<u16>,
     pub(super) passive: Option<IsPassive>,
     pub(super) provider_name: Option<String>,
@@ -83,6 +84,7 @@ impl StartSso {
             force_authn: None,
             acs_index: None,
             omit_acs_url: false,
+            spid_issuer: false,
             attribute_consuming_service_index: None,
             passive: None,
             provider_name: None,
@@ -143,6 +145,25 @@ impl StartSso {
     /// visible control of the user interface. Omitted by default.
     pub fn passive(mut self, passive: IsPassive) -> Self {
         self.passive = Some(passive);
+        self
+    }
+
+    /// Write the Italian SPID issuer on this authentication request.
+    ///
+    /// The default issuer has no attributes. SPID requires the entity format
+    /// and a `NameQualifier` set here to the service provider's entity ID.
+    /// This qualifier violates SAML Core §8.3.6. Other peers may reject it.
+    /// This option changes neither the binding nor the signing policy.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::StartSso;
+    ///
+    /// let options = StartSso::post().spid_issuer();
+    /// ```
+    pub fn spid_issuer(mut self) -> Self {
+        self.spid_issuer = true;
         self
     }
 
