@@ -29,9 +29,8 @@ fn assertion_uri_releases_only_the_original_to_its_audience_during_validity(
     )?;
     let id = AssertionId::from_uri_query(&format!("ID={}", session.assertion_id()))?;
     assert_eq!(issued.id(), &id);
-    let body = idp
-        .resolve_assertion(&peer, &id, &issued)?
-        .ok_or("missing body")?;
+    let app = idp.service_provider(&peer);
+    let body = app.resolve_assertion(&id, &issued)?.ok_or("missing body")?;
     let doc = roxmltree::Document::parse(body)?;
     let root = doc.root_element();
     assert!(root.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")));
@@ -63,9 +62,13 @@ fn assertion_uri_releases_only_the_original_to_its_audience_during_validity(
         other.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
-    assert_eq!(idp.resolve_assertion(&other_peer, &id, &issued)?, None);
     assert_eq!(
-        idp.resolve_assertion(&peer, &AssertionId::try_new("_other")?, &issued)?,
+        idp.service_provider(&other_peer)
+            .resolve_assertion(&id, &issued)?,
+        None
+    );
+    assert_eq!(
+        app.resolve_assertion(&AssertionId::try_new("_other")?, &issued)?,
         None
     );
     let other_idp = IdentityProvider::builder("https://other.example.com")
@@ -176,7 +179,8 @@ fn assertion_uri_refuses_expired_sp_metadata_before_the_assertion_expires(
     assert!(expired < entry.not_on_or_after());
     let idp = idp.with_clock(move || expired);
     assert!(matches!(
-        idp.resolve_assertion(&peer, entry.id(), &entry),
+        idp.service_provider(&peer)
+            .resolve_assertion(entry.id(), &entry),
         Err(SamlError::TimeWindowInvalid {
             field: saml_rs::TimeWindowField::MetadataValidUntil,
             ..

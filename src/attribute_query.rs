@@ -40,6 +40,8 @@ impl AttributeAuthority {
     /// Request all values of one URI-named attribute for a known subject.
     /// Use a NameID that the authority recognizes for this requester.
     /// Send the request only over a confidential, mutually authenticated channel.
+    /// To use an SP's entity ID and clock, select the authority with
+    /// [`ServiceProvider::attribute_authority`](crate::ServiceProvider::attribute_authority).
     ///
     /// # Errors
     ///

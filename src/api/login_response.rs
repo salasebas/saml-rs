@@ -19,7 +19,7 @@ pub struct ServiceProviderPeer<'a> {
 }
 
 impl IdentityProvider {
-    /// Select the service provider for login, logout, and identifier changes.
+    /// Select a trusted SP for login, logout, identifier changes, artifact resolution, or assertion retrieval.
     pub fn service_provider<'a>(&'a self, sp: &'a SpDescriptor) -> ServiceProviderPeer<'a> {
         ServiceProviderPeer { idp: self, sp }
     }

@@ -15,6 +15,7 @@ use crate::model::{
 };
 use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginResponseParseOptions};
 use crate::xml::XmlLimits;
+use crate::AttributeAuthority;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
 
@@ -23,7 +24,7 @@ use super::options::AuthnContextSelection;
 use super::peer::{
     ensure_entity_id, ensure_relay_state, ensure_sso_response_binding, idp_engine_at, selected_acs,
 };
-use super::{ForceAuthn, SamlError, StartSso};
+use super::{AttributeAuthorityPeer, ForceAuthn, SamlError, StartSso};
 
 fn ensure_required_authn_context(
     required: Option<&[AuthnContextReference]>,
@@ -142,7 +143,7 @@ impl ResponseParseInput {
 ///
 /// It starts and finishes Web Browser SSO, single logout, artifact
 /// resolution, and name identifier management with the identity providers it
-/// is given as [`IdpDescriptor`]s.
+/// is given as [`IdpDescriptor`]s. It can also query an [`AttributeAuthority`].
 #[derive(Debug)]
 pub struct ServiceProvider {
     config: SpConfig,
@@ -164,10 +165,13 @@ impl ServiceProvider {
     /// Replace the time source this provider reads, [`SystemTime::now`] by
     /// default.
     ///
-    /// An operation that takes no [`SamlValidationContext`] reads `clock`
-    /// once and checks the identity provider's metadata `validUntil` at that
-    /// instant. Every operation writes the `IssueInstant` of the message it
-    /// sends from `clock`. An operation that takes a context checks what it
+    /// Each operation with an IdP that takes no [`SamlValidationContext`] reads
+    /// `clock` once and checks the IdP's metadata `validUntil` at that instant.
+    /// An attribute query reads the clock and checks the authority's metadata
+    /// when you create the query and again when you finish it.
+    ///
+    /// Every operation writes the `IssueInstant` of the message it sends
+    /// from `clock`. An operation that takes a context checks what it
     /// receives at [`SamlValidationContext::now`], so build each context from
     /// the same time source. A closure can read a shared test clock without
     /// sleeps.
@@ -184,6 +188,34 @@ impl ServiceProvider {
 
     pub(super) fn now(&self) -> SystemTime {
         self.clock.now()
+    }
+
+    /// Select an authority you trust for the subject and attribute you want to query.
+    ///
+    /// Use [`AttributeAuthority::query`] directly to supply your own requester and times.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use saml_rs::{Attribute, AttributeAuthority, NameId, SamlError, ServiceProvider, SoapChannel, SoapRequest};
+    /// # fn mail(sp: &ServiceProvider, authority: &AttributeAuthority, subject: NameId,
+    /// #     post_mtls: impl FnOnce(&SoapRequest) -> Result<(String, SoapChannel), SamlError>,
+    /// # ) -> Result<Option<Attribute>, SamlError> {
+    /// let peer = sp.attribute_authority(authority);
+    /// let query = peer.query(subject, "urn:oid:0.9.2342.19200300.100.1.3")?;
+    /// let (envelope, channel) = post_mtls(query.request())?;
+    /// query.finish(&envelope, channel)
+    /// # }
+    /// ```
+    pub fn attribute_authority<'a>(
+        &'a self,
+        authority: &'a AttributeAuthority,
+    ) -> AttributeAuthorityPeer<'a> {
+        AttributeAuthorityPeer {
+            requester: self.config.entity_id(),
+            clock: &self.clock,
+            authority,
+        }
     }
 
     fn discovery_service(&self) -> Result<&crate::DiscoveryService, SamlError> {

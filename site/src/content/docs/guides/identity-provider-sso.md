@@ -102,8 +102,13 @@ For [HTTP-Artifact](../reference/conformance/web-browser-sso-artifact.md),
 configure a SOAP resolution endpoint with `IdpConfigBuilder::artifact_resolution_service`.
 Use its index in the delivery settings. The SP must advertise an
 `AcsEndpoint::artifact`. Then call
-`app.respond_login(&request, assertion).artifact(delivery, store)?` and
-serve the resolution endpoint with `idp.answer_artifact_resolve`.
+`app.respond_login(&request, assertion).artifact(delivery, store)?`.
+
+At the resolution endpoint, select the SP you authenticated and authorized.
+Call `app.answer_artifact_resolve(xml, received_at, store, channel)?` with the
+handler's URL and the actual channel protection. For authentication by XML
+signature, select a trusted descriptor for [signature verification](../reference/conformance/artifact-resolution.md).
+The issuer alone does not authenticate the SP.
 
 ## Share a login URL across service providers
 

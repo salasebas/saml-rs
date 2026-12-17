@@ -1,10 +1,13 @@
 # Attribute query over SOAP
 
-Code: `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
+Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
 
-Import the authority with `AttributeAuthority::from_metadata_xml`. Start a
-synchronous SOAP exchange with `AttributeAuthority::query` and pass its
-response to `AttributeQuery::finish`. Browser login never starts a query.
+Select a trusted authority with `sp.attribute_authority(&aa)`. Call
+`query(subject, name)` to use the SP's entity ID and clock. Send
+`query.request()` over SOAP and pass the synchronous response to
+`query.finish(xml, channel)`. The SP reads the clock again at receipt.
+To supply the requester and both times yourself, use `AttributeAuthority::query`
+and `AttributeQuery::finish`. Browser login never starts a query.
 Core §3.3 and Profiles §6 define the exchange. Approved Errata 05 E49
 identifies an attribute by both its name and its name format.
 

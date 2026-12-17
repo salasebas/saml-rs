@@ -110,6 +110,7 @@
 
 mod artifact;
 mod assertion_uri;
+mod attribute_query;
 mod clock;
 mod idp;
 mod login;
@@ -131,6 +132,7 @@ mod sso_outcome;
 use crate::error::SamlError;
 
 pub use assertion_uri::IssuedAssertion;
+pub use attribute_query::{AttributeAuthorityPeer, BoundAttributeQuery};
 pub use idp::IdentityProvider;
 pub use login::{FinishLogin, IdentityProviderPeer, Login};
 pub use login_artifact::ResolveArtifact;

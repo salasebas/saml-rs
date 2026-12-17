@@ -1,8 +1,13 @@
+#[cfg(not(crypto))]
+#[path = "common/policies_without_crypto.rs"]
+mod policies_without_crypto;
+
 use saml_rs::{
     AttributeAuthority, AttributeQuery, EntityId, MetadataTrustPolicy, NameId, SamlError,
-    SoapChannel, SoapResponse,
+    ServiceProvider, SoapChannel, SoapRequest, SoapResponse, TimeWindowField,
 };
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
 
 const METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://aa.example">
 <AttributeAuthorityDescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
@@ -11,22 +16,46 @@ const METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:m
 const MAIL: &str = "urn:oid:0.9.2342.19200300.100.1.3";
 const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
-fn query() -> Result<AttributeQuery, SamlError> {
+fn authority(metadata: &str) -> Result<AttributeAuthority, SamlError> {
     AttributeAuthority::from_metadata_xml(
         EntityId::try_new("https://aa.example")?,
-        METADATA,
+        metadata,
         MetadataTrustPolicy::Unverified,
-    )?
-    .query(
+    )
+}
+
+fn sp(received_at: SystemTime) -> Result<ServiceProvider, SamlError> {
+    let sent = AtomicBool::new(false);
+    let builder = ServiceProvider::builder("https://sp.example")
+        .acs_post("https://sp.example/acs")
+        .into_config_builder()?;
+    #[cfg(not(crypto))]
+    let builder = builder.validation(policies_without_crypto::sp_validation_without_crypto());
+    let sp = ServiceProvider::new(builder.build()?);
+    Ok(sp.with_clock(move || {
+        if sent.swap(true, Ordering::Relaxed) {
+            received_at
+        } else {
+            NOW
+        }
+    }))
+}
+
+fn subject() -> NameId {
+    NameId::new("a&b").with_name_qualifier("school")
+}
+
+fn query() -> Result<AttributeQuery, SamlError> {
+    authority(METADATA)?.query(
         EntityId::try_new("https://sp.example")?,
-        NameId::new("a&b").with_name_qualifier("school"),
+        subject(),
         MAIL,
         NOW,
     )
 }
 
-fn response(query: &AttributeQuery) -> Result<String, Box<dyn std::error::Error>> {
-    let doc = roxmltree::Document::parse(query.request().envelope())?;
+fn response(request: &SoapRequest) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = roxmltree::Document::parse(request.envelope())?;
     let id = doc
         .descendants()
         .find(|n| n.has_tag_name(("urn:oasis:names:tc:SAML:2.0:protocol", "AttributeQuery")))
@@ -45,12 +74,29 @@ fn response(query: &AttributeQuery) -> Result<String, Box<dyn std::error::Error>
 
 #[test]
 fn asks_for_one_attribute_and_reads_both_values() -> Result<(), Box<dyn std::error::Error>> {
-    let query = query()?;
+    let sp = sp(NOW)?;
+    let aa = authority(METADATA)?;
+    let query = sp.attribute_authority(&aa).query(subject(), MAIL)?;
     assert_eq!(
         query.request().endpoint().as_str(),
         "https://aa.example:8443/query"
     );
     let doc = roxmltree::Document::parse(query.request().envelope())?;
+    let message = doc
+        .descendants()
+        .find(|n| n.has_tag_name("AttributeQuery"))
+        .ok_or("missing query")?;
+    assert_eq!(
+        message.attribute("IssueInstant"),
+        Some("1970-01-01T00:00:00Z")
+    );
+    assert_eq!(
+        message
+            .children()
+            .find(|n| n.has_tag_name("Issuer"))
+            .and_then(|n| n.text()),
+        Some("https://sp.example")
+    );
     let attrs: Vec<_> = doc
         .descendants()
         .filter(|n| n.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "Attribute")))
@@ -63,12 +109,11 @@ fn asks_for_one_attribute_and_reads_both_values() -> Result<(), Box<dyn std::err
             .and_then(|n| n.text()),
         Some("a&b")
     );
-    let reply = SoapResponse::try_new(&response(&query)?)?;
+    let reply = SoapResponse::try_new(&response(query.request())?)?;
     let mail = query
         .finish(
             reply.envelope(),
             SoapChannel::mutually_authenticated_confidential(),
-            NOW,
         )?
         .ok_or("missing mail")?;
     assert_eq!(mail.text_values()?, ["a@example.org", "b@example.org"]);
@@ -78,10 +123,12 @@ fn asks_for_one_attribute_and_reads_both_values() -> Result<(), Box<dyn std::err
 #[test]
 fn requires_authenticated_exchange_and_original_request() -> Result<(), Box<dyn std::error::Error>>
 {
-    let original = query()?;
-    let reply = SoapResponse::try_new(&response(&original)?)?;
+    let sp = sp(NOW)?;
+    let aa = authority(METADATA)?;
+    let original = sp.attribute_authority(&aa).query(subject(), MAIL)?;
+    let reply = SoapResponse::try_new(&response(original.request())?)?;
     assert!(matches!(
-        original.finish(reply.envelope(), SoapChannel::unattested(), NOW),
+        original.finish(reply.envelope(), SoapChannel::unattested()),
         Err(SamlError::SoapChannelProtection)
     ));
     assert!(matches!(
@@ -123,7 +170,7 @@ fn rejects_unrelated_or_expired_attributes() -> Result<(), Box<dyn std::error::E
         ),
     ] {
         let query = query()?;
-        let reply = SoapResponse::try_new(&response(&query)?.replace(field, wrong))?;
+        let reply = SoapResponse::try_new(&response(query.request())?.replace(field, wrong))?;
         assert!(
             matches!(
                 query.finish(
@@ -176,24 +223,72 @@ fn accepts_authority_confirmation_and_distinguishes_no_release(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let channel = SoapChannel::mutually_authenticated_confidential();
     let shib = query()?;
-    let xml = response(&shib)?.replace("</Subject>",r#"<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:sender-vouches"/></Subject>"#);
+    let xml = response(shib.request())?.replace("</Subject>",r#"<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:sender-vouches"/></Subject>"#);
     let soap = SoapResponse::try_new(&xml)?;
     assert!(shib.finish(soap.envelope(), channel, NOW)?.is_some());
-    let withheld = query()?;
-    let xml = response(&withheld)?;
+    let sp = sp(NOW)?;
+    let aa = authority(METADATA)?;
+    let withheld = sp.attribute_authority(&aa).query(subject(), MAIL)?;
+    let soap = empty_response(withheld.request())?;
+    assert_eq!(withheld.finish(soap.envelope(), channel)?, None);
+    Ok(())
+}
+
+fn empty_response(request: &SoapRequest) -> Result<SoapResponse, Box<dyn std::error::Error>> {
+    let xml = response(request)?;
     let (status, _) = xml.split_once("<Assertion ").ok_or("no assertion")?;
-    let soap = SoapResponse::try_new(&format!("{status}</p:Response>"))?;
-    assert_eq!(withheld.finish(soap.envelope(), channel, NOW)?, None);
+    Ok(SoapResponse::try_new(&format!("{status}</p:Response>"))?)
+}
+
+#[test]
+fn authority_metadata_can_expire_while_the_query_is_in_flight(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let aa = authority(&METADATA.replace(
+        "entityID=",
+        r#"validUntil="1970-01-01T00:00:01Z" entityID="#,
+    ))?;
+    let sp = sp(NOW + Duration::from_secs(1))?;
+    let peer = sp.attribute_authority(&aa);
+    let query = peer.query(subject(), MAIL)?;
+    let reply = SoapResponse::try_new(&response(query.request())?)?;
+    assert!(matches!(
+        query.finish(
+            reply.envelope(),
+            SoapChannel::mutually_authenticated_confidential()
+        ),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::MetadataValidUntil,
+            ..
+        })
+    ));
+    assert!(matches!(
+        peer.query(subject(), MAIL),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::MetadataValidUntil,
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn an_empty_query_response_still_requires_a_valid_provider_clock(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let before_year_one = NOW - Duration::from_secs(62_200_000_000);
+    let sp = sp(before_year_one)?;
+    let aa = authority(METADATA)?;
+    let query = sp.attribute_authority(&aa).query(subject(), MAIL)?;
+    let soap = empty_response(query.request())?;
+    assert!(matches!(
+        query.finish(soap.envelope(), SoapChannel::mutually_authenticated_confidential()),
+        Err(SamlError::Invalid(message)) if message.contains("provider clock")
+    ));
     Ok(())
 }
 
 #[test]
 fn rejects_reserved_name_id_format_after_whitespace_collapse() -> Result<(), SamlError> {
-    let aa = AttributeAuthority::from_metadata_xml(
-        EntityId::try_new("https://aa.example")?,
-        METADATA,
-        MetadataTrustPolicy::Unverified,
-    )?;
+    let aa = authority(METADATA)?;
     let subject = NameId::new("alice").with_format(saml_rs::NameIdFormat::Custom(
         " urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted ".into(),
     ));

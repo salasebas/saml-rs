@@ -9,7 +9,33 @@ use crate::model::{
 use crate::soap::SoapChannel;
 
 use super::idp::{ResponseTransport, SsoResponseTo};
-use super::{IdentityProvider, RespondSso, SamlError, ServiceProvider, SsoOutcome};
+use super::{
+    IdentityProvider, RespondSso, SamlError, ServiceProvider, ServiceProviderPeer, SsoOutcome,
+};
+
+impl ServiceProviderPeer<'_> {
+    /// Answer an `ArtifactResolve` from the selected SP at the actual receiving URL.
+    ///
+    /// For a mutually authenticated channel with integrity protection, select
+    /// the SP you authenticated and authorized. Otherwise select a trusted
+    /// descriptor for signature verification as described by
+    /// [`IdentityProvider::answer_artifact_resolve`]. The issuer alone proves no identity.
+    /// Check [`AnsweredArtifact::release`] to see whether the answer includes the message.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`IdentityProvider::answer_artifact_resolve`].
+    pub fn answer_artifact_resolve(
+        self,
+        request_envelope: &str,
+        received_at: &EndpointUrl,
+        issued: &mut (impl ArtifactStore + ?Sized),
+        channel: SoapChannel,
+    ) -> Result<AnsweredArtifact, SamlError> {
+        self.idp
+            .answer_artifact_resolve(self.sp, request_envelope, received_at, issued, channel)
+    }
+}
 
 impl IdentityProvider {
     /// Store the SAML protocol element `protocol_xml` for `service_provider`
