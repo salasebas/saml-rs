@@ -1,3 +1,5 @@
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use saml_rs::constants::Binding;
 use saml_rs::metadata::Endpoint;
 use saml_rs::SamlError;
@@ -8,6 +10,16 @@ use saml_rs::{
     SloEndpoint, SoapChannel, SsoEndpoint, SsoRequestBinding, SsoResponseBinding,
     MAX_RECEIVED_RELAY_STATE_BYTES, MAX_RELAY_STATE_BYTES,
 };
+
+#[test]
+fn artifact_rejects_a_legacy_type_code_even_at_the_expected_length() {
+    let mut bytes = [0u8; 44];
+    bytes[1] = 1;
+    assert!(matches!(
+        saml_rs::Artifact::try_new(STANDARD.encode(bytes)),
+        Err(SamlError::Invalid(_))
+    ));
+}
 
 #[test]
 fn decoded_pairs_keep_the_binding_order_and_repeated_fields() {
