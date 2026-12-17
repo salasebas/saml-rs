@@ -41,6 +41,7 @@ no files to the crate.
 | [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the Rust IdP's encrypted assertion and read the attributes. Share one image and Maven descriptor with the selection check. | Docker |
 | [Scaler Tech Laravel SAML2 2.7.2 and OneLogin PHP 4.6.0 SP](laravel/README.md) | Observe rejection or loss of format distinctions for repeated names at the ACS. Keep the Rust producer under `examples`. | Docker with Composer |
 | [python3-saml 1.16.0 SP and Rust IdP](python_slo/README.md) | Initiate and answer Redirect logout on both sides during signing key overlap and after retirement. | uv with Python 3.14 |
+| [Keycloak 26.8.3 IdP](keycloak_slo/README.md) | Check a signed SOAP logout reply against the current request and a previous one. | Docker, jq, curl and Python 3.10+ |
 
 The [Axum SP](../examples/axum-sp/README.md) and [Axum IdP](../examples/axum-idp/README.md)
 trials exercise routes and application mapping. Keep their setup with those
