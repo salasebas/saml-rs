@@ -36,13 +36,15 @@ handler's HTTP 400 response. This probe does not score a response case.
 | Generic | 33/48 | 31/42 |
 | Indexed services | 44/56 | 31/41 |
 | Plus organization and contact | 68/75 | 31/41 |
-| Plus transient ID and SpidL1 | 69/76 | 42/47 |
-| Plus transient ID and SpidL2 or SpidL3 | 69/76 | 44/49 |
+| Plus transient ID, SPID issuer, and SpidL1 | 69/76 | 47/47 |
+| Plus transient ID, SPID issuer, and SpidL2 or SpidL3 | 69/76 | 49/49 |
 
 The middle two rows record intermediate measurements. The command compares
 the final runs with [metadata](public-metadata.txt), [L1](request-l1.txt)
 and [L2 and L3](request-l2-l3.txt) row by row. No checks skipped or blocked
-in these two phases. The public runs stop before response generation.
+in these two phases. Each public run starts a fresh login and checks that
+the response generator selects the SP entity ID as its audience. It stops
+before rendering or posting a response.
 
 - Baseline metadata rows 28, 35 and 36 now pass. Eight new rows check the
   attribute service. Three index checks replace six URL and binding checks.
@@ -51,9 +53,10 @@ in these two phases. The public runs stop before response generation.
   11 rows. Email, contact type and extensions add eight net rows.
 - Request rows 38 to 42 no longer fail. The context adds six rows and L2
   and L3 add two more for `ForceAuthn`. Metadata gains a transient format check.
-- Metadata rows 7 to 13 still fail on the missing signature. Request rows
-  16 to 20 still fail on the Issuer. The checker supplies no IDs for those
-  Issuer rows. The fixture does not enforce the returned authentication level.
+- The [SPID issuer](issuer.md) makes request rows 16 to 20 pass. The
+  checker supplies no IDs for those rows.
+- Metadata rows 7 to 13 still fail on the missing signature. The fixture
+  does not enforce the returned authentication level.
 
 ### Profile choices
 

@@ -81,3 +81,28 @@ fn simplesign_does_not_trust_the_key_in_a_key_info_field() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+#[test]
+fn spid_issuer_is_scoped_to_one_login() -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (_, target) = descriptors(&sp, &idp)?;
+    for (options, qualifier) in [
+        (StartSso::post().spid_issuer(), Some(SP_ENTITY_ID)),
+        (StartSso::post(), None),
+    ] {
+        let xml = authn_request_xml(&sp.start_sso(&target, options)?.outbound)?;
+        let document = roxmltree::Document::parse(&xml)?;
+        let issuer = document
+            .root_element()
+            .children()
+            .find(|node| node.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "Issuer")))
+            .ok_or("missing Issuer")?;
+        assert_eq!(issuer.text(), Some(SP_ENTITY_ID));
+        assert_eq!(issuer.attribute("NameQualifier"), qualifier);
+        assert_eq!(
+            issuer.attribute("Format"),
+            qualifier.map(|_| "urn:oasis:names:tc:SAML:2.0:nameid-format:entity")
+        );
+    }
+    Ok(())
+}

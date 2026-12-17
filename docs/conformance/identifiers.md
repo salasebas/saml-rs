@@ -98,7 +98,7 @@ Both roles read and write name identifiers in `LogoutRequest` and
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| The provider's own entity identifier, written as `entityID` and `Issuer` | Core §2.2.5, §8.3.6, Metadata §2.2.1 | Supported | Supported |
+| The provider's own entity identifier, written as `entityID` and `Issuer` | Core §2.2.5, §8.3.6, Metadata §2.2.1 | Supported | [Partial](../../interop/spid/issuer.md) with `StartSso::spid_issuer`, supported otherwise |
 | A peer's entity identifier, read from metadata and `Issuer` | Core §2.2.5, §8.3.6, Metadata §2.2.1 | Supported | Supported |
 | The `ID` of each request, response, and assertion the provider writes | Core §1.3.4 | Supported | Supported |
 | The value of each `SessionIndex` on an `AuthnStatement` | Core §2.7.2 | Supported | — |

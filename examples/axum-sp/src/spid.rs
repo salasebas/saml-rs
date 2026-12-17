@@ -48,6 +48,7 @@ pub fn spid_router(
                 login
             };
             login
+                .spid_issuer()
                 .acs_index(POST_ACS)
                 .attribute_consuming_service_index(EMAIL_SERVICE)
                 .requested_authn_context(context)

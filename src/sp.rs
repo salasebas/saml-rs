@@ -163,6 +163,7 @@ impl Engine {
             scoping: preferences.scoping,
             extensions: preferences.extensions,
             issuer: &issuer,
+            spid_issuer: preferences.spid_issuer,
             required_subject: preferences.required_subject,
             omit_name_id_policy: preferences.omit_name_id_policy,
             name_id_format,

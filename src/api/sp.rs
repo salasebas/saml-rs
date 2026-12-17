@@ -424,6 +424,7 @@ impl ServiceProvider {
             binding,
             &raw_options,
             &AuthnRequestPreferences {
+                spid_issuer: options.spid_issuer,
                 is_passive: options.passive.map(super::IsPassive::as_bool),
                 provider_name: options.provider_name.as_deref(),
                 required_subject: options.required_subject.as_ref(),

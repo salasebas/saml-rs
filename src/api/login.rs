@@ -191,6 +191,14 @@ impl<'a> Login<'a> {
         self
     }
 
+    /// Use the [Italian SPID issuer](StartSso::spid_issuer) for this login.
+    ///
+    /// Its `NameQualifier` violates SAML Core §8.3.6. Use only with SPID peers.
+    pub fn spid_issuer(mut self) -> Self {
+        self.options = self.options.spid_issuer();
+        self
+    }
+
     /// Set the index of the assertion consumer that should receive the response.
     pub fn acs_index(mut self, index: u16) -> Self {
         self.options = self.options.acs_index(index);
