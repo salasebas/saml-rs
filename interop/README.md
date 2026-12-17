@@ -50,6 +50,7 @@ no files to the crate.
 | [Shibboleth SP 3.5.0](shibboleth/README.md) | Resolve a Rust login artifact at the indexed SOAP service and retry it with and without the SP replay cache. | Docker |
 | [Scaler Tech Laravel SAML2 2.7.2 and OneLogin PHP 4.6.0 SP](laravel/README.md) | Observe rejection or loss of format distinctions for repeated names at the ACS. Keep the Rust producer under `examples`. | Docker with Composer |
 | [python3-saml 1.16.0 SP and Rust IdP](python_slo/README.md) | Initiate and answer Redirect logout on both sides during signing key overlap and after retirement. | uv with Python 3.14 |
+| [PySAML2 7.5.5 SP and Rust IdP](python_slo/README.md#signed-soap-logout-with-pysaml2) | Verify RSA-SHA512 signatures and correlate SOAP logout replies with each peer as initiator. | uv with Python 3.14 and xmlsec1 |
 | [Keycloak 26.8.3 IdP](keycloak_slo/README.md) | Check a signed SOAP logout reply against the current request and a previous one. | Docker, jq, curl and Python 3.10+ |
 
 The [Axum SP](../examples/axum-sp/README.md) and [Axum IdP](../examples/axum-idp/README.md)

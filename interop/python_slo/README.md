@@ -1,4 +1,4 @@
-# HTTP-Redirect logout with python3-saml
+# Single Logout with Python service providers
 
 ## Signing certificate rotation
 
@@ -6,7 +6,7 @@ Run this test from the repository root with Cargo and uv installed.
 uv runs Python 3.14 and installs the dependencies pinned in [peer.py](peer.py).
 
 ```sh
-cargo test --test python_slo -- --ignored
+cargo test --test python_slo redirect_logout_during_signing_key_rotation -- --ignored
 ```
 
 The saml-rs IdP and the python3-saml 1.16.0 SP each start logout and
@@ -97,7 +97,7 @@ with the following code inside the loop.
 ```
 
 In [the Rust test](../../tests/python_slo.rs), insert these checks after
-`let received = receive(&both)?;`. Run `cargo test --test python_slo -- --ignored`.
+`let received = receive(&both)?;`. Run `cargo test --test python_slo redirect_logout_during_signing_key_rotation -- --ignored`.
 
 ```rust,ignore
 let id = received.message().name_id().ok_or("missing NameID")?;
@@ -119,3 +119,38 @@ qualified session.
 This checks the identifier within one SP's sessions. The application
 handles session indexes. In the opposite direction, the Rust SP uses
 `matches_sp_session` to check the issuer, identifier, and indexes together.
+
+## Signed SOAP logout with PySAML2
+
+Run from the repository root with uv and `xmlsec1` on `PATH`.
+The test uses Python 3.14 and [PySAML2 7.5.5](soap.py).
+
+```sh
+cargo test --locked --test python_slo signed_soap_logout_with_pysaml2 -- --ignored
+```
+
+[djangosaml2 calls `global_logout`](https://github.com/IdentityPython/djangosaml2/blob/5e8d80a26659799df7811494905c21806a96cacf/djangosaml2/views.py#L769).
+PySAML2 [prefers SOAP](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/config.py#L146-L149)
+when the IdP advertises it. Its [logout path](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/client.py#L262-L355)
+uses `logout_requests_signed`, which [defaults to false](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/client_base.py#L163).
+The test explicitly signs both Python messages with RSA-SHA512 and SHA-512
+as in [PySAML2's request example](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/tests/test_50_server.py#L2301-L2312).
+
+The peers exchange metadata and SOAP envelopes over pipes. They use the
+synthetic keys in `tests/fixtures/key` and the reissued SP certificate.
+The Rust IdP selects RSA-SHA512 and uses `SoapChannel::unattested()`.
+The Python SP trusts only keys from metadata.
+
+With xmlsec1 1.3.13, PySAML2 rejected the Rust reply by default.
+[PySAML2 serializes the SOAP body again](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/soap.py#L119-L150)
+[before signature verification](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L1438-L1451).
+ElementTree replaced `samlp`, `saml`, and `ds` with numbered prefixes.
+That changed the signed XML and xmlsec1 reported `REFERENCE`.
+To reproduce the failure, omit the three `register_namespace` calls
+in the Python script and rerun the command.
+
+Registering the Rust prefixes in the Python process preserved the signature.
+Both peers verified the other's request and accepted a signed success reply.
+The SP compared `InResponseTo` with its request ID. The IdP passed the
+pending request to `finish_slo`. The Rust-only SOAP round trips cover
+both initiators but cannot detect changes in Python's serialization.
