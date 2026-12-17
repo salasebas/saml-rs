@@ -247,3 +247,39 @@ fn inclusive_signature_keeps_the_soap_body_language() -> Result<(), Box<dyn std:
         .is_none());
     Ok(())
 }
+
+#[test]
+fn response_signature_must_reference_the_response() -> Result<(), Box<dyn std::error::Error>> {
+    use bergshamra::{DsigContext, KeysManager, VerifyResult};
+    use saml_rs::crypto::keys::load_certificate;
+
+    let (query, xml) = signed_exchange(&role("", CERT, 1, "query"), true, false, false)?;
+    let doc = roxmltree::Document::parse(&xml)?;
+    let signature = doc
+        .descendants()
+        .find(|n| n.has_tag_name((DSIG, "Signature")))
+        .ok_or("missing signature")?
+        .range();
+    let mut moved = xml.clone();
+    moved.replace_range(signature.clone(), "");
+    let moved = moved.replacen("<p:Status>", &format!("{}<p:Status>", &xml[signature]), 1);
+
+    let mut keys = KeysManager::new();
+    keys.add_key(load_certificate(CERT)?);
+    let context = DsigContext::new(keys)
+        .with_trusted_keys_only(true)
+        .with_insecure(true);
+    assert!(matches!(
+        bergshamra::verify(&context, &moved)?,
+        VerifyResult::Valid { .. }
+    ));
+    assert!(matches!(
+        query.finish(
+            &moved,
+            SoapChannel::mutually_authenticated_confidential(),
+            NOW
+        ),
+        Err(SamlError::SignedReferenceMismatch)
+    ));
+    Ok(())
+}

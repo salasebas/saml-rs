@@ -301,7 +301,7 @@ fn rejects_reserved_name_id_format_after_whitespace_collapse() -> Result<(), Sam
 
 #[cfg(crypto)]
 #[test]
-#[ignore = "run uv run interop/attribute_query.py"]
+#[ignore = "run uv run --python 3.12 interop/attribute_query.py"]
 fn pysaml2_over_mutual_tls() -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs};
     let dir = env::var("AA_DIR")?;

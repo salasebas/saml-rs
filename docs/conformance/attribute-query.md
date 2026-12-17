@@ -1,6 +1,6 @@
 # Attribute query over SOAP
 
-Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
+Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/metadata/key_certificates.rs`, `src/crypto/verify.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
 
 Import the authority with `AttributeAuthority::from_signed_metadata` or
 choose a trust policy with `AttributeAuthority::from_metadata_xml`.
@@ -36,7 +36,8 @@ this subset.
 ## Verify a signed reply
 
 Use the same API for signed and unsigned replies. The SP applies
-`SpValidationPolicy::xml_signatures` to every signature in the SOAP body.
+`SpValidationPolicy::xml_signatures` to each direct signature on the
+`Response` or `Assertion`.
 The default and the standalone query use `ExcludeWeakAlgorithms`.
 Select `StrictRsaSha2` on the SP to require RSA with SHA-2.
 [Algorithm support](xml-security-algorithms.md#signature-algorithms-by-build)

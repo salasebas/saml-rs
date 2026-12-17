@@ -49,6 +49,7 @@ no files to the crate.
 | Consumer and commands | What requires a live peer | Setup |
 | --- | --- | --- |
 | [crewjam/saml v0.6.3 SP and IdP](crewjam/README.md) | Verify signed SimpleSign requests and responses with each peer as sender. | Go 1.25 or later |
+| [PySAML2 7.5.5 attribute authority](../docs/conformance/attribute-query.md#verify-a-signed-reply) | Send fresh SOAP queries over mutual TLS and verify signed releases, empty success and an error. | uv with Python 3.12, OpenSSL, curl and xmlsec1 |
 | [saml-rs SP with ITfoxtec 4.23.1](itfoxtec/README.md) | Sign both responses for fresh request IDs and compare login with and without a SOAP header. | Docker |
 | [SimpleSAMLphp 2.5.6 SP](simplesamlphp/README.md) | Resolve a Rust artifact over SOAP, verify both response signatures independently, and recover RelayState. | Docker |
 | [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the encrypted assertion, read the attributes and complete signed Redirect logout with the Rust IdP. | Docker |

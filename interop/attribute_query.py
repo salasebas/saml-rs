@@ -1,4 +1,5 @@
 # /// script
+# requires-python = ">=3.12"
 # dependencies = ["pysaml2==7.5.5"]
 # ///
 """Run the Rust requester against PySAML2 on a private mutual TLS channel."""
@@ -80,9 +81,14 @@ with tempfile.TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), Ha
         "service": {"aa": {"endpoints": {"attribute_service": [(endpoint, BINDING_SOAP)]}}},
     })
     aa = Server(config=config, stype="aa")
-    Thread(target=http.serve_forever, daemon=True).start()
-    subprocess.run(
-        ["cargo", "test", "--locked", "--test", "attribute_query", "--", "--ignored", "pysaml2"],
-        env=dict(os.environ, AA_DIR=directory, AA_ENDPOINT=endpoint),
-        check=True,
-    )
+    worker = Thread(target=http.serve_forever)
+    worker.start()
+    try:
+        subprocess.run(
+            ["cargo", "test", "--locked", "--test", "attribute_query", "--", "--ignored", "pysaml2"],
+            env=dict(os.environ, AA_DIR=directory, AA_ENDPOINT=endpoint),
+            check=True,
+        )
+    finally:
+        http.shutdown()
+        worker.join()
