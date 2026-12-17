@@ -152,21 +152,54 @@ fn mapping_refuses_unsupported_sources_before_lookup() -> TestResult {
 
 #[test]
 fn mapping_refuses_missing_grants_and_never_falls_back_to_plaintext() -> TestResult {
+    use saml_rs::constants::{namespace::PROTOCOL, status_code};
+
     let request = SoapRequest::try_new(EndpointUrl::try_new(ENDPOINT)?, REQUEST)?;
     let idp = idp()?;
     let requester = peer(REQUESTER, "")?;
     let target = peer(TARGET, "")?;
     let channel = SoapChannel::mutually_authenticated_confidential();
-    let denied = idp.answer_name_id_mapping(
-        &requester,
-        &target,
-        request.envelope(),
-        channel,
-        validation()?,
-        |_| None,
-    )?;
-    assert!(denied.envelope().contains("status:InvalidNameIDPolicy"));
-    assert!(!denied.envelope().contains("EncryptedID"));
+    let refusal = |subject: &str| -> Result<String, Box<dyn std::error::Error>> {
+        let mut looked_up = None;
+        let reply = idp.answer_name_id_mapping(
+            &requester,
+            &target,
+            &request.envelope().replace(">abc<", &format!(">{subject}<")),
+            channel,
+            validation()?,
+            |mapping| {
+                looked_up = Some(mapping.source_id.to_owned());
+                None
+            },
+        )?;
+        assert_eq!(looked_up.as_deref(), Some(subject));
+        let body = saml_rs::SoapBodyElement::from_envelope(reply.envelope())?;
+        let doc = roxmltree::Document::parse(body.xml())?;
+        let root = doc.root_element();
+        assert_eq!(body.local_name(), "NameIDMappingResponse");
+        assert_eq!(root.attribute("InResponseTo"), Some("_map"));
+        let status = root
+            .children()
+            .find(|node| node.has_tag_name((PROTOCOL, "Status")))
+            .ok_or("missing Status")?;
+        let code = status.first_element_child().ok_or("missing StatusCode")?;
+        assert!(code.has_tag_name((PROTOCOL, "StatusCode")));
+        assert_eq!(code.attribute("Value"), Some(status_code::RESPONDER));
+        let subcode = code
+            .first_element_child()
+            .ok_or("missing nested StatusCode")?;
+        assert!(subcode.has_tag_name((PROTOCOL, "StatusCode")));
+        assert_eq!(
+            subcode.attribute("Value"),
+            Some(status_code::INVALID_NAME_ID_POLICY)
+        );
+        assert!(!root
+            .descendants()
+            .any(|node| matches!(node.tag_name().name(), "NameID" | "EncryptedID")));
+        let id = root.attribute("ID").ok_or("missing response ID")?;
+        Ok(body.xml().replace(id, "_response"))
+    };
+    assert_eq!(refusal("abc")?, refusal("unknown")?);
     let authorized = idp.answer_name_id_mapping(
         &requester,
         &target,
