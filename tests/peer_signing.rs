@@ -63,7 +63,7 @@ fn signs_with_role_method_and_independent_entity_digest() -> TestResult {
         <a:SigningMethod Algorithm="{RSA256}"/>"#
         ),
     )?;
-    let external = saml_rs::Credentials::default().with_rsa_sha256_signer(
+    let external = saml_rs::Credentials::rsa_sha256_signer(
         saml_rs::CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer")),
         external_signer::sign,
     );

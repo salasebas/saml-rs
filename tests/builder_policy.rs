@@ -708,8 +708,8 @@ fn external_signing_rejects_a_weak_key_or_another_rsa_method_at_build(
     let build = |cert, signature| -> Result<_, SamlError> {
         let mut algorithms = AlgorithmPolicy::default();
         algorithms.signature = signature;
-        let credentials = Credentials::default()
-            .with_rsa_sha256_signer(saml_rs::CertificatePem::new(cert), |_| {
+        let credentials =
+            Credentials::rsa_sha256_signer(saml_rs::CertificatePem::new(cert), |_| {
                 Err(std::io::Error::other("offline"))
             });
         IdpConfig::builder(

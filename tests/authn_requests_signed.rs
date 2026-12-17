@@ -926,10 +926,10 @@ fn external_signatures_authenticate_with_the_published_certificate(
                 .build()?,
         ))
     };
-    let sp = build(
-        saml_rs::Credentials::default()
-            .with_rsa_sha256_signer(certificate.clone(), external_signer::sign),
-    )?;
+    let sp = build(saml_rs::Credentials::rsa_sha256_signer(
+        certificate.clone(),
+        external_signer::sign,
+    ))?;
     let idp = idp(IdpValidationPolicy::default())?;
     let (peer, destination) = descriptors(&sp, &idp)?;
     let post = sp.start_sso(&destination, StartSso::post())?;
@@ -946,6 +946,12 @@ fn external_signatures_authenticate_with_the_published_certificate(
             MessageAuthentication::Authenticated
         );
     }
+    let mismatched = build(saml_rs::Credentials::rsa_sha256_signer(
+        saml_rs::CertificatePem::new(include_str!(
+            "fixtures/key/sp/cert.encrypted.pkcs8.reissued.cer"
+        )),
+        external_signer::sign,
+    ))?;
     let offline = build(
         signing_credentials().with_rsa_sha256_signer(certificate.clone(), |_| {
             Err(std::io::Error::from(std::io::ErrorKind::NotConnected))
@@ -972,6 +978,10 @@ fn external_signatures_authenticate_with_the_published_certificate(
             source = cause.source();
         }
         assert!(source.is_some());
+        assert!(matches!(
+            mismatched.start_sso(&destination, options.clone()),
+            Err(SamlError::Crypto { .. })
+        ));
         assert!(matches!(
             broken.start_sso(&destination, options),
             Err(SamlError::Crypto { .. })
