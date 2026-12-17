@@ -253,19 +253,22 @@ pub(super) fn entity_attributes(
     bound: &[SamlElement],
     xml: &str,
 ) -> Result<EntityAttributes, SamlError> {
-    let elements: Vec<&SamlElement> = bound
+    let elements = bound
         .iter()
         .filter(|extension| extension.is(NAMESPACE, "EntityAttributes"))
         .flat_map(|entity_attributes| &entity_attributes.children)
-        .filter(|attribute| attribute.is(namespace::ASSERTION, "Attribute"))
-        .collect();
-    let mut structured =
-        StructuredValues::read(xml, elements.iter().copied().flat_map(attribute_values))?;
+        .filter(|attribute| attribute.is(namespace::ASSERTION, "Attribute"));
+    read_attributes(elements, xml).map(EntityAttributes)
+}
+
+pub(super) fn read_attributes<'a>(
+    elements: impl Iterator<Item = &'a SamlElement> + Clone,
+    xml: &str,
+) -> Result<Vec<Attribute>, SamlError> {
+    let mut structured = StructuredValues::read(xml, elements.clone().flat_map(attribute_values))?;
     elements
-        .into_iter()
         .map(|element| read_attribute(element, &mut structured))
-        .collect::<Result<Vec<_>, SamlError>>()
-        .map(EntityAttributes)
+        .collect()
 }
 
 pub(super) fn read_attribute(

@@ -226,6 +226,7 @@ pub struct IdpMetadataConfig {
     pub(super) role_algorithm_preferences: crate::metadata::AlgorithmPreferences,
     pub(super) entity_attributes: Vec<crate::Attribute>,
     pub(super) scopes: Vec<crate::metadata::MetadataScope>,
+    pub(super) advertised_attributes: Vec<crate::Attribute>,
     pub(super) allow_uppercase_scopes: bool,
 }
 
@@ -245,6 +246,7 @@ impl IdpMetadataConfig {
             role_algorithm_preferences: crate::metadata::AlgorithmPreferences::default(),
             entity_attributes: Vec::new(),
             scopes: Vec::new(),
+            advertised_attributes: Vec::new(),
             allow_uppercase_scopes: false,
         }
     }
@@ -307,6 +309,11 @@ impl IdpMetadataConfig {
     /// Entity attributes, in publication order.
     pub fn entity_attributes(&self) -> &[crate::Attribute] {
         &self.entity_attributes
+    }
+
+    /// Attributes advertised on the IdP role, in publication order.
+    pub fn advertised_attributes(&self) -> &[crate::Attribute] {
+        &self.advertised_attributes
     }
 
     /// Scope declarations to publish, in order.
@@ -503,6 +510,16 @@ impl IdpDescriptor {
     /// applies has no `registrationAuthority`.
     pub fn registration_authority(&self) -> Result<Option<&str>, SamlError> {
         self.raw_metadata().registration_authority()
+    }
+
+    /// Attributes the selected IdP roles can include in SSO assertions.
+    /// These declarations give no information about a particular user.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`crate::metadata::IdpMetadata::advertised_attributes`].
+    pub fn advertised_attributes(&self) -> Result<Vec<crate::Attribute>, SamlError> {
+        self.metadata().advertised_attributes()
     }
 
     /// Scope declarations on the entity and its selected SAML 2.0 IdP roles.

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
-use crate::constants::Binding;
+use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
 use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
@@ -43,9 +43,26 @@ pub struct IdpMetadata {
     inner: Metadata,
     error_url: Option<String>,
     artifact_resolution_roles: Vec<Value>,
+    advertised_attributes: Vec<SamlElement>,
 }
 
 impl IdpMetadata {
+    /// Attributes the selected SAML 2.0 IdP roles can include in SSO assertions,
+    /// in document order. These declarations do not guarantee release to a user.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for a missing `Name` and
+    /// [`SamlError::ProtocolProfile`] when an `AttributeValue` has an invalid
+    /// `xsi:nil` boolean or has content with `xsi:nil` set to true.
+    /// Propagates errors reading structured attribute values.
+    pub fn advertised_attributes(&self) -> Result<Vec<crate::Attribute>, SamlError> {
+        super::entity_attributes::read_attributes(
+            self.advertised_attributes.iter(),
+            self.inner.metadata_xml(),
+        )
+    }
+
     /// Scope declarations on the entity and its selected SAML 2.0 IdP roles,
     /// entity first, then role declarations in document order.
     ///
@@ -146,6 +163,11 @@ impl IdpMetadata {
                 .map(crate::xml::any_uri::collapse_whitespace)
                 .find(|url| !url.is_empty()),
             artifact_resolution_roles,
+            advertised_attributes: roles
+                .into_iter()
+                .flat_map(|mut role| std::mem::take(&mut role.children))
+                .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
+                .collect(),
         })
     }
 
