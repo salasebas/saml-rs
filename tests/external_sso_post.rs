@@ -53,7 +53,7 @@ fn check_posts(
         MetadataTrustPolicy::Unverified,
     )?;
     let now = UNIX_EPOCH + Duration::from_secs(1_797_465_880);
-    let mut cache = InMemoryReplayCache::new();
+    let mut cache = InMemoryReplayCache::with_clock(move || now);
     for (xml, policy, expected) in [
         (
             response_only,
