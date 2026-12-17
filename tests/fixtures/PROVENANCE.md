@@ -408,3 +408,32 @@ their partner only upstream, in samlify at the pinned commit:
 | `key/sp/cert.cer` | `test/key/sp/privkey.pem` |
 | `key/idp/cert2.cer` | `test/key/idp/privkey2.pem` |
 | `key/idp/encryptionCert.cer` | `test/key/idp/encryptKey.pem` |
+
+## Two connections with PySAML2 7.5.4
+
+[Scaler Tech Laravel SAML2 2.7.2](https://github.com/scaler-tech/laravel-saml2/tree/765b4bb0c56c1fb13b14779e843cd935c5b2eb6a#default-routes)
+uses a tenant UUID in each metadata and ACS route. The application selects
+the connection. The fixtures in `interop/pysaml2-7.5.4/` use `first` and
+`second` as synthetic route keys. PySAML2 produced both responses.
+
+Run the captures through the public SP API with
+`cargo test --locked --test unsolicited_idp_resolution each_connection`.
+Each connection accepts its own POST. The other connection rejects the XML
+signature. With the original IdP descriptor, the other SP rejects the
+destination. The test checks both refusals before accepting the response
+so a replay cannot explain either refusal.
+
+To capture fresh XML, use PySAML2 7.5.4 with xmlsec1 1.3.13 and the
+`Server.create_authn_response` call in `examples/axum-sp/pysaml2_idp.py`.
+
+1. For each route key, set the IdP entity ID to
+   `https://<key>.example.com/metadata`. Use the signing credentials from
+   `signing_credentials()` for `first` and `second_credentials()` for `second`.
+2. Load SP metadata with entity ID `https://service.example.com/saml2/<key>/metadata`
+   and one HTTP-POST ACS at `https://service.example.com/saml2/<key>/acs`,
+   index 0. Pass those URLs as `sp_entity_id` and `destination`.
+3. Set `in_response_to=None` and `identity={}`. Keep the example's email
+   NameID, password context, and RSA-SHA256 signatures on both elements.
+4. Save `str(response)` as `<key>.xml` before binding. Update the test clock
+   to a Unix timestamp inside both assertions' validity windows. The committed
+   captures use 2026-12-17 00:03:20 UTC for validation.
