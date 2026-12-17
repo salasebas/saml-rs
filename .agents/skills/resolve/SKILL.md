@@ -43,30 +43,32 @@ Consider alternatives to the proposed fix, including existing dependency
 APIs. Explain the strongest objection to your recommendation. Check prior
 decisions on the same proposal and identify what evidence has changed.
 
+For a use case the API cannot meet, weigh the benefit against complexity,
+maintenance, and security risks. Before a redesign or breaking change,
+consider an opt-in that preserves defaults. For implementation requests,
+make small, compatible, low-risk changes even if you find no deployment.
+If you defer or reject the request, explain what rules out the smallest
+useful change or what evidence would settle the decision.
+
 Before implementing a SAML behaviour change, briefly state the decision
 and its basis in a progress update. Cite the governing section or explain
 where the standard leaves a choice. Summarize the default and configured
 behaviour with those citations. Include any prior decision and new evidence.
 Flag unverified claims.
 
-If the evidence rules out a change, explain why. If a missing fact could
-change the decision, say what would settle it and leave the question open.
+## Challenge the decision
 
-## Challenge the decision before implementation
-
-Before changing SAML behaviour, adding a feature, or implementing an
-architectural decision, ask an independent agent to try to refute the
-decision. Skip this step for documentation alone and for trivial fixes
-that involve none of these decisions.
+For SAML behaviour, features, or architecture, ask an independent agent
+to challenge the decision to proceed, defer, or reject. Skip documentation
+changes and trivial fixes that involve none of these decisions.
 
 Send the problem, proposal, evidence, and alternatives. Ask the agent to
 look for misread requirements, faulty assumptions about implementations,
 existing functionality, simpler alternatives, compatibility risks, and
-evidence against the proposal.
+evidence against your recommendation.
 
-Wait for the response. Before implementing, resolve each substantive
-objection with evidence or revise the decision. This step requires no
-human approval.
+Wait for the response. Before acting or reporting, resolve each substantive
+objection with evidence or revise the decision. No human approval is needed.
 
 ## Implement and verify
 
