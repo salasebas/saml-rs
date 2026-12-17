@@ -412,7 +412,7 @@ Code: `src/metadata/endpoints.rs`, `src/metadata/mod.rs`, `src/metadata/idp.rs`,
 | Read an endpoint only from a child of a selected role descriptor in the metadata namespace. A child with the same local name in another namespace is not an endpoint | Mandatory | Metadata §2.4.2, §2.4.3, §2.4.4, `SSODescriptorType`, `IDPSSODescriptorType`, `SPSSODescriptorType`, E37 | Always |
 | Read the standard `Binding`, `Location`, `ResponseLocation`, `index`, and `isDefault` attributes only when unqualified. A prefixed attribute with the same local name belongs to another namespace | Mandatory | Metadata §2.2.2, §2.2.3, Namespaces in XML 1.0 §6.2 | Always |
 | Choose the default of an indexed set as the first endpoint with `isDefault` true, else the first without `isDefault` false, else the first | Mandatory | Metadata §2.2.3, E37 | Always |
-| For `single_logout_response_location`, use a nonempty `ResponseLocation` on the selected endpoint, falling back to `Location` | Optional | Metadata §2.2.2, E41 | Always |
+| Read each logout endpoint's nonempty `ResponseLocation` as its published response URL, falling back to its own `Location` | Optional | Metadata §2.2.2, E41 | `single_logout_response_location`, `SingleLogoutService::effective_response_location` |
 
 <a id="attribute-services"></a>
 
@@ -626,7 +626,7 @@ verify with every certificate.
 
 ### Metadata consumer: endpoints
 
-Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, `src/xml/schema_value.rs`, `src/config/descriptors.rs`, `src/artifact.rs`
+Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, `src/xml/schema_value.rs`, `src/config/descriptors.rs`, `src/config/descriptors/endpoints.rs`, `src/artifact.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -634,6 +634,7 @@ Code: `src/metadata/sp.rs`, `src/metadata/idp.rs`, `src/metadata/endpoints.rs`, 
 | Report an unknown index with the default listed separately | A caller can distinguish an explicit request from a fallback and consult another trusted mapping. | Core §3.4.1, E87 | `AttributeConsumingServiceSelection::UnknownIndex` |
 | Fail lookup for missing, invalid or duplicate indices or invalid default flags in that role. Require localized names and named attributes and check boolean flags on the selected service. Import stays unchanged | Skipping malformed entries could change the selection or lose an attribute requirement. | Metadata §2.4.4.1, §2.4.4.2 | `IdentityProvider::attribute_consuming_service` |
 | Collapse XML whitespace in `Binding` and `Location`, and in `ResponseLocation` on logout and name identifier management services | Padding an `xs:anyURI` changes neither the binding nor the endpoint address. | Metadata §2.2.2, XML Schema Part 2 §3.2.17, §4.3.6 | Always |
+| List every matching SSO and logout endpoint with a nonempty location in document order, including repeats | A later URL can receive a message. Repeated request URLs can have different response URLs. | Metadata §2.2.2, E41 | `single_sign_on_locations`, `single_logout_services` |
 | Ignore surrounding XML whitespace in `index` and `isDefault` on artifact resolution and assertion consumer services | Padding changes neither the integer index nor the boolean flag. | Metadata §2.2.3, XML Schema Part 2 §4.3.6 | Always |
 | Select a default `AssertionConsumerService` within one SAML 2.0 `SPSSODescriptor`: the first one that publishes the binding | E37 defines the default within one role, and Metadata §2.3.2 leaves the choice among roles undefined. | Metadata §2.2.3, §2.3.2, E37 | Always |
 | For an `AssertionConsumerServiceIndex`, take the first match in document order within each selected `SPSSODescriptor`, across all bindings | The index names an endpoint. Choosing it before checking the binding keeps the response binding and `isDefault` from changing the destination. | Core §3.4.1, Metadata §2.2.3 | Always |

@@ -20,8 +20,11 @@
 //!   < tests/fixtures/interop/simplesamlphp-2.5.2/sp-metadata.xml
 //! ```
 //!
-//! The report shows selected locations per binding. SOAP logout responses
-//! travel on the request exchange. Import reports `validUntil` without
+//! The report lists every SSO and logout location per binding and the
+//! default ACS. Browser delivery can prefer a later HTTPS URL. For logout,
+//! an absent `ResponseLocation` defaults to the same row's `Location`.
+//! SOAP replies travel on the request exchange. A malformed URL stops
+//! the report before it prints. Import reports `validUntil` without
 //! enforcing freshness. The report groups certificate fingerprints by
 //! declared use and includes chain issuers.
 //! Moving an issuer into a separate `X509Data` can add a verification key
@@ -34,6 +37,7 @@ use std::time::SystemTime;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use saml_rs::constants::CertUse;
+use saml_rs::metadata::SingleLogoutService;
 use saml_rs::{
     CertificatePem, EndpointUrl, EntityId, IdpDescriptor, LogoutBinding, MetadataTrustPolicy,
     SamlError, SpDescriptor, SsoRequestBinding, SsoResponseBinding, XmlPolicy,
@@ -80,19 +84,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             SsoRequestBinding::SimpleSign,
             SsoRequestBinding::Artifact,
         ] {
-            endpoint(
-                &mut lines,
-                "SSO",
-                binding,
-                peer.single_sign_on_location(binding)?,
-            );
+            for location in peer.single_sign_on_locations(binding) {
+                lines.push(format!("SSO {binding:?} {:?}", location?.as_str()));
+            }
         }
-        logout(&mut lines, |b| {
-            Ok((
-                peer.single_logout_location(b)?,
-                peer.single_logout_response_location(b)?,
-            ))
-        })?;
+        logout(&mut lines, |b| peer.single_logout_services(b))?;
         deadlines(
             &mut lines,
             peer.root_valid_until()?,
@@ -107,19 +103,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             SsoResponseBinding::SimpleSign,
             SsoResponseBinding::Artifact,
         ] {
-            endpoint(
-                &mut lines,
-                "default ACS",
-                binding,
-                peer.assertion_consumer_location(binding)?,
-            );
+            if let Some(url) = peer.assertion_consumer_location(binding)? {
+                lines.push(format!("default ACS {binding:?} {:?}", url.as_str()));
+            }
         }
-        logout(&mut lines, |b| {
-            Ok((
-                peer.single_logout_location(b)?,
-                peer.single_logout_response_location(b)?,
-            ))
-        })?;
+        logout(&mut lines, |b| peer.single_logout_services(b))?;
         deadlines(
             &mut lines,
             peer.root_valid_until()?,
@@ -139,30 +127,30 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn endpoint(
+fn logout<I>(
     lines: &mut Vec<String>,
-    service: &str,
-    binding: impl std::fmt::Debug,
-    location: Option<EndpointUrl>,
-) {
-    if let Some(url) = location {
-        lines.push(format!("{service} {binding:?} {:?}", url.as_str()));
-    }
-}
-
-fn logout(
-    lines: &mut Vec<String>,
-    locations: impl Fn(LogoutBinding) -> Result<(Option<EndpointUrl>, Option<EndpointUrl>), SamlError>,
-) -> Result<(), SamlError> {
+    services: impl Fn(LogoutBinding) -> I,
+) -> Result<(), SamlError>
+where
+    I: Iterator<Item = Result<SingleLogoutService<EndpointUrl>, SamlError>>,
+{
+    let display = |url: Option<EndpointUrl>| {
+        url.map_or_else(|| "absent".to_owned(), |url| format!("{:?}", url.as_str()))
+    };
     for binding in [
         LogoutBinding::Redirect,
         LogoutBinding::Post,
         LogoutBinding::SimpleSign,
         LogoutBinding::Soap,
     ] {
-        let (request, response) = locations(binding)?;
-        endpoint(lines, "SLO request", binding, request);
-        endpoint(lines, "SLO published response", binding, response);
+        for service in services(binding) {
+            let service = service?;
+            lines.push(format!(
+                "SLO {binding:?} Location={} ResponseLocation={}",
+                display(service.location),
+                display(service.response_location),
+            ));
+        }
     }
     Ok(())
 }

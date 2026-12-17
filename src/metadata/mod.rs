@@ -32,6 +32,7 @@ pub use description::{
     RoleDescription,
 };
 pub(crate) use endpoints::LogoutDestination;
+pub use endpoints::SingleLogoutService;
 pub use entity_attributes::{EntityAttributes, SubjectIdRequirement};
 pub use generate::{
     generate_idp_metadata, generate_metadata_aggregate, generate_sp_metadata, EncryptionKey,
@@ -316,7 +317,7 @@ impl Metadata {
         binding: Binding,
         direction: EndpointDirection,
     ) -> Option<String> {
-        self.single_logout_services(binding, direction)
+        self.single_logout_destinations(binding, direction)
             .into_iter()
             .next()
             .map(|endpoint| endpoint.location)
@@ -327,7 +328,7 @@ impl Metadata {
         binding: Binding,
         direction: EndpointDirection,
     ) -> Vec<String> {
-        self.single_logout_services(binding, direction)
+        self.single_logout_destinations(binding, direction)
             .into_iter()
             .map(|endpoint| endpoint.location)
             .collect()

@@ -62,12 +62,33 @@ fn endpoint_value(endpoint: &SamlElement, attributes: &[&str]) -> Value {
     )
 }
 
+/// The locations published together on one `SingleLogoutService`.
+///
+/// Raw metadata uses strings. Peer descriptors validate each URL as an
+/// [`EndpointUrl`](crate::EndpointUrl). Empty attributes count as absent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SingleLogoutService<T> {
+    /// The request `Location`. Absent if the peer supplied only a response URL.
+    pub location: Option<T>,
+    /// The explicit `ResponseLocation`, before fallback.
+    pub response_location: Option<T>,
+}
+
+impl<T> SingleLogoutService<T> {
+    /// The response location, falling back to this declaration's request location.
+    ///
+    /// SOAP replies use the original HTTP exchange regardless of this value.
+    pub fn effective_response_location(&self) -> Option<&T> {
+        self.response_location.as_ref().or(self.location.as_ref())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct LogoutService {
     role: usize,
     binding: crate::constants::Binding,
-    location: Option<String>,
-    response_location: Option<String>,
+    locations: SingleLogoutService<String>,
     asynchronous: Option<Result<bool, ()>>,
 }
 
@@ -105,8 +126,10 @@ pub(super) fn logout_services(roles: &[SamlElement]) -> Vec<LogoutService> {
                     binding: crate::constants::Binding::from_urn(&collapse_whitespace(
                         endpoint.attr("Binding")?,
                     ))?,
-                    location: location("Location"),
-                    response_location: location("ResponseLocation"),
+                    locations: SingleLogoutService {
+                        location: location("Location"),
+                        response_location: location("ResponseLocation"),
+                    },
                     asynchronous: endpoint
                         .attr_ns(crate::logout::ASYNC_SLO_NAMESPACE, "supportsAsynchronous")
                         .map(|value| xs_boolean(Some(value)).ok_or(())),
@@ -117,22 +140,43 @@ pub(super) fn logout_services(roles: &[SamlElement]) -> Vec<LogoutService> {
 }
 
 impl super::Metadata {
-    pub(crate) fn single_logout_services(
+    /// Every logout declaration for `binding` with at least one non-empty location.
+    ///
+    /// Keeps document order and repeats. The strings have XML whitespace
+    /// collapsed and undergo no URL validation or HTTPS selection.
+    pub fn single_logout_services(
+        &self,
+        binding: crate::constants::Binding,
+    ) -> impl Iterator<Item = &SingleLogoutService<String>> {
+        self.logout_services_for(binding)
+            .map(|service| &service.locations)
+            .filter(|locations| {
+                locations.location.is_some() || locations.response_location.is_some()
+            })
+    }
+
+    fn logout_services_for(
+        &self,
+        binding: crate::constants::Binding,
+    ) -> impl Iterator<Item = &LogoutService> {
+        self.logout_services
+            .iter()
+            .filter(move |service| service.binding == binding)
+    }
+
+    pub(crate) fn single_logout_destinations(
         &self,
         binding: crate::constants::Binding,
         direction: super::EndpointDirection,
     ) -> Vec<LogoutDestination> {
         let mut seen = std::collections::HashSet::new();
-        self.logout_services
-            .iter()
-            .filter(|service| service.binding == binding)
+        self.logout_services_for(binding)
             .filter_map(|service| {
                 let location = match direction {
-                    super::EndpointDirection::Request => service.location.as_ref(),
-                    super::EndpointDirection::Response => service
-                        .response_location
-                        .as_ref()
-                        .or(service.location.as_ref()),
+                    super::EndpointDirection::Request => service.locations.location.as_ref(),
+                    super::EndpointDirection::Response => {
+                        service.locations.effective_response_location()
+                    }
                 }?;
                 seen.insert(location).then(|| LogoutDestination {
                     role: service.role,

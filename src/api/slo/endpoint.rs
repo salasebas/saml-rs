@@ -50,7 +50,7 @@ pub(super) fn peer_logout_endpoint(
     direction: EndpointDirection,
     transport: PeerEndpointTransport,
 ) -> Result<LogoutDestination, SamlError> {
-    let endpoints = peer_metadata.single_logout_services(Binding::from(binding), direction);
+    let endpoints = peer_metadata.single_logout_destinations(Binding::from(binding), direction);
     match binding {
         LogoutBinding::Soap => endpoints
             .into_iter()

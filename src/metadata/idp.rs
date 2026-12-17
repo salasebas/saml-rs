@@ -268,9 +268,23 @@ impl IdpMetadata {
     /// the request to the first `https` location for `binding`, which can be
     /// a later one.
     pub fn single_sign_on_location(&self, binding: Binding) -> Option<String> {
-        self.single_sign_on_services(binding)
+        self.single_sign_on_locations(binding)
             .next()
-            .map(|endpoint| endpoint.location)
+            .map(str::to_owned)
+    }
+
+    /// All non-empty SSO locations for `binding` in document order, including repeats.
+    ///
+    /// This reads the published strings after XML whitespace collapse, without
+    /// validating URLs or preferring HTTPS.
+    pub fn single_sign_on_locations(&self, binding: Binding) -> impl Iterator<Item = &str> {
+        self.roles.iter().flat_map(move |role| {
+            super::published_locations(
+                &role.single_sign_on_services,
+                binding,
+                super::EndpointDirection::Request,
+            )
+        })
     }
 
     pub(crate) fn single_sign_on_service_locations(&self, binding: Binding) -> Vec<String> {
