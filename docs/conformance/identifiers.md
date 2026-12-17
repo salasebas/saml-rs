@@ -45,6 +45,13 @@ protocol message.
 | The `pairwise-id` attribute | Subject Identifier §3.4 | Supported | Supported |
 | An `AttributeValue` whose content is a `NameID`, the SAML 2.0 form of `eduPersonTargetedID` | Core §2.7.3.1.1, §2.2.3 | Supported | Supported |
 
+`Attribute::from_inet_org_person` and `Attribute::inet_org_person_name`
+use the SAML 2 names in [Shibboleth IdP 5.3.0's inetOrgPerson rules](https://codeberg.org/Shibboleth/java-identity-provider/src/tag/5.3.0/idp-conf-impl/src/main/resources/net/shibboleth/idp/module/conf/attributes/inetOrgPerson.xml#L13-L559).
+The rules use the `uri` format, even for `postOfficeBox`, whose name is
+`urn:mace:dir:attribute-def:postOfficeBox`.
+These helpers map names only. The [X.500/LDAP profile](idp-sp-operational-modes.md#attribute-profiles)
+also requires `x500:Encoding`, which the crate does not write.
+
 Metadata carries the `subject-id:req` requirement and the scope declarations
 of Subject Identifier §3.5, as the
 [metadata extensions](metadata-and-replay.md#metadata-extensions) show.
@@ -318,6 +325,7 @@ Code: `src/model/attributes.rs`, `src/idp/login_response.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Map local `inetOrgPerson` names to Shibboleth SAML 2 names with the `uri` format | Applications can issue the same name and format that Shibboleth IdP publishes without maintaining a second copy of its rules. | Core §8.2.2 | `Attribute::from_inet_org_person` |
 | Reject a null value by default | Forwarding attributes from a session can lose the distinction between null and empty text at the peer. For example, [crewjam 0.6.3](https://github.com/crewjam/saml/blob/v0.6.3/samlsp/session_jwt.go#L142-L153) maps both to empty text in JWT sessions. | Core §2.7.3.1.1 | Unless `SsoAssertion::allow_null_attribute_values` |
 | Reject `AttributeValue::Structured` | The writer cannot reproduce arbitrary element content. Rejecting the response prevents sending it as empty text. | Core §2.7.3.1.1 | Always |
 
@@ -329,6 +337,7 @@ Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Map a Shibboleth `inetOrgPerson` name only with the `uri` format | A fallback for `unspecified` could assign two distinct attributes to the same local field. | Core §2.7.3.1, E49, §8.2.2 | `Attribute::inet_org_person_name` |
 | Accept `Name=""`, and a `basic` name that is not an `xs:Name` | A response with such an attribute, such as a `basic` attribute named `given name`, still logs the principal in with all its attributes. | Core §8.2.3, `AttributeType` | Always |
 | Read a SAML `NameID` that is the only child of its `AttributeValue`, apart from XML whitespace, as `AttributeValue::NameId`, like the `NameID` of an assertion `Subject`. Report other element content as `AttributeValue::Structured` with its standalone XML | An `eduPersonTargetedID` value, and a structured value that the application never reads, keep the login working, and element content never reads like a text or null value. | Core §2.7.3.1.1 | Always |
 | Collapse XML whitespace in a received `NameFormat` and preserve the parsed `Name` | Lookup respects the `whiteSpace` facet of each type, `collapse` for `xs:anyURI` and `preserve` for `xs:string`. | `AttributeType`, E49, XML Schema Part 2 §3.2.1, §3.2.17, §4.3.6 | Always |

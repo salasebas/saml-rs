@@ -184,6 +184,29 @@ fn attribute<'a>(
 }
 
 #[test]
+fn inet_org_person_uses_the_saml2_name_for_post_office_box(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let attribute = Attribute::from_inet_org_person("postOfficeBox", [])
+        .ok_or("missing postOfficeBox mapping")?;
+    assert_eq!(attribute.name(), "urn:mace:dir:attribute-def:postOfficeBox");
+    assert_eq!(attribute.inet_org_person_name(), Some("postOfficeBox"));
+    Ok(())
+}
+
+#[test]
+fn inet_org_person_requires_the_mapped_name_and_uri_format() {
+    assert!(Attribute::from_inet_org_person("Mail", []).is_none());
+    let omitted = Attribute::new(MAIL_OID, []).with_friendly_name("mail");
+    let unknown = Attribute::new("urn:example:other", [])
+        .with_name_format(AttributeNameFormat::Uri)
+        .with_friendly_name("mail");
+    assert_eq!(omitted.inet_org_person_name(), None);
+    let other = omitted.with_name_format(AttributeNameFormat::Custom(DEPLOYMENT_FORMAT.into()));
+    assert_eq!(other.inet_org_person_name(), None);
+    assert_eq!(unknown.inet_org_person_name(), None);
+}
+
+#[test]
 fn attribute_name_format_identifiers_are_the_core_uris() {
     assert_eq!(AttributeNameFormat::Unspecified.as_uri(), UNSPECIFIED);
     assert_eq!(AttributeNameFormat::Uri.as_uri(), URI);
@@ -200,8 +223,8 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
     let attributes = Attributes::new(vec![
         Attribute::new("displayName", values(&["Alice Example"]))
             .with_name_format(AttributeNameFormat::Unspecified),
-        Attribute::new(MAIL_OID, values(&["a@example.com"]))
-            .with_name_format(AttributeNameFormat::Uri)
+        Attribute::from_inet_org_person("mail", values(&["a@example.com", "b@example.com"]))
+            .ok_or("missing mail mapping")?
             .with_friendly_name("mail"),
         Attribute::new("eduPersonAffiliation", values(&["member", "staff"]))
             .with_name_format(AttributeNameFormat::Basic),
@@ -239,7 +262,11 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
             AttributeNameFormat::Unspecified,
             vec!["Alice Example"],
         ),
-        (MAIL_OID, AttributeNameFormat::Uri, vec!["a@example.com"]),
+        (
+            MAIL_OID,
+            AttributeNameFormat::Uri,
+            vec!["a@example.com", "b@example.com"],
+        ),
         (
             "eduPersonAffiliation",
             AttributeNameFormat::Basic,
@@ -255,6 +282,10 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
         assert_eq!(consumed.name_format(), Some(&format), "{name}");
         assert_eq!(consumed.values(), values(&expected).as_slice(), "{name}");
     }
+    assert_eq!(
+        attribute(&exchange.session, MAIL_OID)?.inet_org_person_name(),
+        Some("mail")
+    );
     let locale = attribute(&exchange.session, "locale")?;
     assert_eq!(locale.name_format(), None);
     assert_eq!(locale.values(), values(&["en"]).as_slice());

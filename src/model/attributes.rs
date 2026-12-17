@@ -51,6 +51,34 @@ impl AttributeNameFormat {
     }
 }
 
+const INET_ORG_PERSON: &[(&str, &str)] = &[
+    ("cn", "urn:oid:2.5.4.3"),
+    ("departmentNumber", "urn:oid:2.16.840.1.113730.3.1.2"),
+    ("displayName", "urn:oid:2.16.840.1.113730.3.1.241"),
+    ("employeeNumber", "urn:oid:2.16.840.1.113730.3.1.3"),
+    ("employeeType", "urn:oid:2.16.840.1.113730.3.1.4"),
+    ("givenName", "urn:oid:2.5.4.42"),
+    ("homePhone", "urn:oid:0.9.2342.19200300.100.1.20"),
+    ("homePostalAddress", "urn:oid:0.9.2342.19200300.100.1.39"),
+    ("initials", "urn:oid:2.5.4.43"),
+    ("l", "urn:oid:2.5.4.7"),
+    ("mail", "urn:oid:0.9.2342.19200300.100.1.3"),
+    ("mobile", "urn:oid:0.9.2342.19200300.100.1.41"),
+    ("o", "urn:oid:2.5.4.10"),
+    ("ou", "urn:oid:2.5.4.11"),
+    ("pager", "urn:oid:0.9.2342.19200300.100.1.42"),
+    ("postalAddress", "urn:oid:2.5.4.16"),
+    ("postalCode", "urn:oid:2.5.4.17"),
+    ("postOfficeBox", "urn:mace:dir:attribute-def:postOfficeBox"),
+    ("preferredLanguage", "urn:oid:2.16.840.1.113730.3.1.39"),
+    ("sn", "urn:oid:2.5.4.4"),
+    ("st", "urn:oid:2.5.4.8"),
+    ("street", "urn:oid:2.5.4.9"),
+    ("telephoneNumber", "urn:oid:2.5.4.20"),
+    ("title", "urn:oid:2.5.4.12"),
+    ("uid", "urn:oid:0.9.2342.19200300.100.1.1"),
+];
+
 /// A SAML `<Attribute>`: a name, an optional `NameFormat`, an optional
 /// `FriendlyName`, and its values.
 ///
@@ -94,6 +122,51 @@ impl Attribute {
             friendly_name: None,
             values: values.into_iter().collect(),
         }
+    }
+
+    /// Create an attribute with the SAML 2 name and URI format from
+    /// Shibboleth IdP 5.3.0's `inetOrgPerson.xml` rules.
+    ///
+    /// Local names are case-sensitive. Unknown names return `None`.
+    /// Each call creates a separate attribute. Pass all values for a name
+    /// together to preserve their order. The mapping sets no `FriendlyName`
+    /// and performs no LDAP value conversion.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Attribute, AttributeValue};
+    ///
+    /// let mail = Attribute::from_inet_org_person("mail", [
+    ///     AttributeValue::new("alice@example.org"),
+    ///     AttributeValue::new("alice@example.net"),
+    /// ]).ok_or("unknown local name")?;
+    /// assert_eq!(mail.name(), "urn:oid:0.9.2342.19200300.100.1.3");
+    /// assert_eq!(mail.inet_org_person_name(), Some("mail"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn from_inet_org_person(
+        local_name: &str,
+        values: impl IntoIterator<Item = AttributeValue>,
+    ) -> Option<Self> {
+        let &(_, name) = INET_ORG_PERSON
+            .iter()
+            .find(|&&(local, _)| local == local_name)?;
+        Some(Self::new(name, values).with_name_format(AttributeNameFormat::Uri))
+    }
+
+    /// Return the local name for a pair issued by [`Self::from_inet_org_person`].
+    ///
+    /// Unknown names and formats other than [`AttributeNameFormat::Uri`]
+    /// return `None`, even when `FriendlyName` matches a local name.
+    /// The original attribute retains its name, format and values.
+    pub fn inet_org_person_name(&self) -> Option<&'static str> {
+        if self.name_format() != Some(&AttributeNameFormat::Uri) {
+            return None;
+        }
+        INET_ORG_PERSON
+            .iter()
+            .find_map(|&(local, name)| (name == self.name()).then_some(local))
     }
 
     /// Replace the `NameFormat`.
