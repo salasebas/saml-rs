@@ -110,7 +110,8 @@ Both roles read and write name identifiers in `LogoutRequest` and
   type as `AttributeValue::Text`, with its text as received.
   `Attribute::declared_type(index)` reports the namespace URI and local
   name of a resolvable `xsi:type`, including unknown types, in assertions
-  and metadata. A missing or invalid name gives no hint.
+  and metadata. `Attribute::values_with_types()` pairs each value with
+  that hint. A missing or invalid name gives no hint.
   [Exclusive canonicalization](https://www.w3.org/TR/xml-exc-c14n/#sec-Limitations)
   can omit a namespace used only in a value. Never base authorization on
   the hint.
@@ -173,8 +174,8 @@ Code: `src/model/attributes.rs`, `src/model/attribute_value.rs`
 | Read an `AttributeValue` whose `xsi:nil` is `true` or `1` as `AttributeValue::Null`, and an empty one without it as the empty string | Mandatory | Core §2.7.3.1.1, XML Schema Part 1 §2.6.2 | Always |
 | Read an `AttributeValue` that has child elements as element content, never as its text | Mandatory | Core §2.7.3.1.1, `AttributeValue` of type `anyType` | Always |
 | Read the `FriendlyName` of an accepted `<Attribute>`, also one decrypted from an `<EncryptedAttribute>`, as sent | Optional | Core §2.7.3.1 | Always |
-| Match the `Name` in `Attributes::get`, never the `FriendlyName`. `Attributes::get_by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
-| Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format` |
+| Match the `Name` in `Attributes::by_name`, never the `FriendlyName`. `Attributes::by_friendly_name` is a separate lookup | Mandatory | Core §2.7.3.1 | Always |
+| Find an attribute by its `Name` and `NameFormat`, reading an omitted `NameFormat` as `unspecified` and comparing the format after XML Schema whitespace collapse | Optional | Core §2.7.3.1, E49 | `Attributes::get_by_name_and_format`, `Attributes::in_format` |
 | Read an `AttributeValue` whose content is a `NameID` as `AttributeValue::NameId`, which `AttributeValue::name_id` also returns. Read its `Format` with XML Schema whitespace collapse, and its value and qualifiers as sent | Optional | Core §2.7.3.1.1, §2.2.3, `NameIDType` | Always |
 
 <a id="subject-identifier-attributes"></a>
@@ -473,8 +474,8 @@ The crate has no identifier store or log.
 | Identity provider: bind a `subject-id` or `pairwise-id` value to one subject and never reassign it. For a pairwise value, keep it stable within each relying party, vary it across relying parties, and prevent mapping to a non-pairwise identifier | Mandatory | Subject Identifier §3.3.2, §3.4.2 |
 | Service provider: omit `NameQualifier`, `SPNameQualifier`, and `SPProvidedID` on an `entity`-format `NameId` that it builds for a `LogoutRequest` or a `ManageNameIDRequest`, which write every qualifier they are given | Mandatory | Core §8.3.6 |
 | Service provider: treat a transient value as opaque and temporary | Recommended | Core §8.3.8 |
-| Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::get_by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
-| Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::scoped_attribute_violations` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |
+| Service provider: identify an attribute by its `Name` and `NameFormat`, as `Attributes::get_by_name_and_format` does, not by its `FriendlyName`. Use `Attributes::by_friendly_name` for display only | Mandatory | Core §2.7.3.1, E49 |
+| Service provider: before using `SsoSession::subject_id` or `SsoSession::pairwise_id`, check its scope with `SsoSession::check_attribute_scopes` or another policy, and discard a value whose scope the issuer may not assert | Recommended | Subject Identifier §3.5.2 |
 
 [Metadata and replay](metadata-and-replay.md#entity-attributes) describes
 where the generator writes `subject-id:req` and how that differs from

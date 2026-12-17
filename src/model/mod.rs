@@ -40,7 +40,7 @@ pub(crate) use subject_identifier::{check_issued_subject_identifiers, is_subject
 pub use attribute_scope::{AttributeScopePolicy, ScopedAttributeViolation};
 pub(crate) use attribute_value::{attribute_values, received_name_id, StructuredValues};
 pub use attribute_value::{AttributeValue, StructuredValue};
-pub use attributes::{Attribute, AttributeNameFormat, Attributes};
+pub use attributes::{Attribute, AttributeNameFormat, Attributes, AttributesInFormat};
 pub use audience_restriction::AudienceRestriction;
 pub use authn::{
     AuthnRequest, AuthnRequestRefusalReason, ForceAuthn, IsPassive, RefusedAuthnRequest,

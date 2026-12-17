@@ -191,6 +191,7 @@ pub use metadata::{
     LocalizedValue, Logo, MetadataDeadlines, MetadataLifetime, MetadataScope, Organization,
     RoleDescription, SubjectIdRequirement, UiInfo,
 };
+pub use model::AttributesInFormat;
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,
     AudienceRestriction, AuthnContext, AuthnContextComparison, AuthnContextReference,

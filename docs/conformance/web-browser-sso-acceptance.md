@@ -351,6 +351,8 @@ for later assertions.
 
 Code: `src/model/attribute_scope.rs`
 
+The same rules apply to `SsoSession::check_attribute_scopes`.
+
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Check the named attributes after acceptance against the assertion issuer's explicit policy or its unexpired registration-authority-signed metadata. Compare literal scopes case-sensitively | Mandatory | Subject Identifier §3.5.2, §4.2, saml2int SDP-SP17, E94 | Always |
@@ -565,7 +567,7 @@ Code: `src/model/attribute_scope.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
-| Report unscoped and unauthorized values, and leave the decision on them to the application | Applications choose which attributes they use and how to handle violations. | Subject Identifier §3.5.2 | Always |
+| Report unscoped and unauthorized values across all formats. With `SsoSession::check_attribute_scopes`, fail on any violation. Neither method requires a named attribute to be present | Applications choose which attributes they require and how to handle violations. | Subject Identifier §3.5.2 | After acceptance |
 
 ### Service provider: error responses
 
@@ -689,7 +691,7 @@ and assertions containing CBC ciphertext. It does not cover the requested
 | --- | --- | --- |
 | Service provider: choose a default destination for the browser after a successful unsolicited login | Recommended | Profiles §4.1.5 |
 | Service provider: end the application session at the earliest `SessionNotOnOrAfter`, which `SsoSession::session_not_on_or_after` returns, unless the principal signs in again | Recommended | Profiles §4.1.4.3, E26 |
-| Service provider: in a saml2int deployment, accept a scoped identifier only from an identity provider authorized to assert its scope, with `SsoSession::scoped_attribute_violations` or a policy set another way | Mandatory | saml2int SDP-SP17 |
+| Service provider: in a saml2int deployment, accept a scoped identifier only from an identity provider authorized to assert its scope, with `SsoSession::check_attribute_scopes` or a policy set another way | Mandatory | saml2int SDP-SP17 |
 | Identity provider: treat the content of an unauthenticated `AuthnRequest` as advisory. `Received::authentication` reports `MessageAuthentication::Unauthenticated` when no verified signature covers the request | Mandatory | Profiles §4.1.4.1 |
 | Identity provider: read an absent `AllowCreate`, or an absent `NameIDPolicy`, as `false`. `NameIdCreationRequest::Unspecified` and a `None` policy report the absence | Mandatory | Core §3.4.1.1, E14 |
 | Identity provider: ignore `AllowCreate` in a request for the transient format | Recommended | Core §3.4.1.1, E14 |

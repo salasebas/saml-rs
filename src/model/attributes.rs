@@ -223,7 +223,7 @@ impl Attribute {
     /// `mail` for an OID name.
     ///
     /// A friendly name labels the attribute and does not identify it.
-    /// [`Attributes::get_by_friendly_name`] finds an attribute by its label.
+    /// [`Attributes::by_friendly_name`] finds attributes by their label.
     /// [`crate::SsoAssertion::attributes`] rejects one with no
     /// non-whitespace character.
     pub fn with_friendly_name(mut self, friendly_name: impl Into<String>) -> Self {
@@ -296,6 +296,19 @@ impl Attribute {
     pub fn declared_type(&self, index: usize) -> Option<(Option<&str>, &str)> {
         let name = self.declared_types.get(index)?.as_ref()?;
         Some((name.namespace.as_deref(), &name.local))
+    }
+
+    /// Pair each value with its optional [declared type](Self::declared_type) in order.
+    ///
+    /// Filter the pairs together to keep each hint with its original value.
+    /// Use the hint only for decoding. Never base authorization on it.
+    pub fn values_with_types(
+        &self,
+    ) -> impl Iterator<Item = (&AttributeValue, Option<(Option<&str>, &str)>)> {
+        self.values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| (value, self.declared_type(index)))
     }
 
     pub(crate) fn effective_name_format(&self) -> String {
@@ -465,6 +478,62 @@ fn is_blank(value: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes(Vec<Attribute>);
 
+/// Look up attributes by exact name within one effective `NameFormat`.
+///
+/// [`Attributes::in_format`] borrows the collection and the requested format.
+/// Results borrow only the collection.
+#[derive(Debug, Clone, Copy)]
+pub struct AttributesInFormat<'a, 'format> {
+    attributes: &'a Attributes,
+    format: &'format AttributeNameFormat,
+}
+
+impl<'a> AttributesInFormat<'a, '_> {
+    /// Return the matching attribute or `None` if absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if multiple attributes match.
+    pub fn get(&self, name: &str) -> Result<Option<&'a Attribute>, SamlError> {
+        self.attributes.unique(name, self.format)
+    }
+
+    /// Borrow all text values in order, including empty strings.
+    ///
+    /// Returns `None` for an absent attribute and `Some(vec![])` for one without values.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for duplicate matches or any non-text value.
+    pub fn text_values(&self, name: &str) -> Result<Option<Vec<&'a str>>, SamlError> {
+        self.attributes.text_values(name, self.format)
+    }
+
+    /// Borrow one text value, including an empty string, or return `None` if absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for duplicate matches or a matching
+    /// attribute without exactly one text value.
+    pub fn single_text(&self, name: &str) -> Result<Option<&'a str>, SamlError> {
+        self.attributes.single_text(name, self.format)
+    }
+
+    /// Require exactly one text value. An empty string counts as one value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::MissingAttribute`] if absent. Propagates
+    /// [`Self::single_text`] errors for ambiguous or non-text values.
+    pub fn require_text(&self, name: &str) -> Result<&'a str, SamlError> {
+        self.single_text(name)?
+            .ok_or_else(|| SamlError::MissingAttribute {
+                name: name.to_owned(),
+                name_format: self.format.clone(),
+            })
+    }
+}
+
 impl Attributes {
     /// Create an attribute collection in the given order.
     pub fn new(attributes: impl IntoIterator<Item = Attribute>) -> Self {
@@ -481,13 +550,53 @@ impl Attributes {
         self.0.iter()
     }
 
-    /// Find the first attribute with `name`.
+    /// Select a format for repeated lookups that reject duplicate matches.
     ///
-    /// A received response has one attribute for each `Name` and `NameFormat`
-    /// pair, so the same name can appear more than once.
-    /// [`Self::get_by_name_and_format`] selects an attribute by both.
+    /// Formats compare as in [`Self::get_by_name_and_format`]. An omitted
+    /// format matches [`AttributeNameFormat::Unspecified`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use saml_rs::{Attribute, AttributeNameFormat, AttributeValue, Attributes};
+    ///
+    /// let attributes = Attributes::new([
+    ///     Attribute::new("mail", [AttributeValue::new("alice@example.org")]),
+    ///     Attribute::new("role", ["staff", "admin"].map(AttributeValue::new)),
+    /// ]);
+    /// let fields = attributes.in_format(&AttributeNameFormat::Unspecified);
+    /// assert_eq!(fields.require_text("mail")?, "alice@example.org");
+    /// assert_eq!(fields.text_values("role")?, Some(vec!["staff", "admin"]));
+    /// # Ok::<(), saml_rs::SamlError>(())
+    /// ```
+    pub fn in_format<'a, 'format>(
+        &'a self,
+        format: &'format AttributeNameFormat,
+    ) -> AttributesInFormat<'a, 'format> {
+        AttributesInFormat {
+            attributes: self,
+            format,
+        }
+    }
+
+    /// Iterate over all attributes with this exact `Name` in collection order.
+    ///
+    /// The same name can occur in several formats. For account lookup,
+    /// select the configured format with [`Self::in_format`].
+    pub fn by_name<'a, 'n>(
+        &'a self,
+        name: &'n str,
+    ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
+        self.iter()
+            .filter(move |attribute| attribute.name() == name)
+    }
+
+    /// Find the first attribute with `name` across all formats.
+    #[deprecated(
+        note = "use by_name(name).next() for the first match or in_format(&format).get(name) for a unique match"
+    )]
     pub fn get(&self, name: &str) -> Option<&Attribute> {
-        self.0.iter().find(|attribute| attribute.name() == name)
+        self.by_name(name).next()
     }
 
     /// Find the first attribute with `name` and `name_format`, the pair that
@@ -534,9 +643,8 @@ impl Attributes {
         name_format: &AttributeNameFormat,
     ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
         let name_format = collapse_whitespace(name_format.as_uri());
-        self.iter().filter(move |attribute| {
-            attribute.name() == name && attribute.effective_name_format() == name_format
-        })
+        self.by_name(name)
+            .filter(move |attribute| attribute.effective_name_format() == name_format)
     }
 
     fn unique(
@@ -601,7 +709,7 @@ impl Attributes {
         Ok(Some(text))
     }
 
-    /// Find the first attribute whose `FriendlyName` is `friendly_name`.
+    /// Iterate over all attributes with this exact `FriendlyName` in collection order.
     ///
     /// A friendly name is a label, not an identifier. The identity provider
     /// chooses it, attributes with different names can share it, and it can
@@ -622,20 +730,28 @@ impl Attributes {
     ///     .with_friendly_name("mail"),
     /// ]);
     ///
-    /// let labelled = attributes.get_by_friendly_name("mail");
-    /// assert_eq!(labelled.map(Attribute::name), Some("urn:oid:0.9.2342.19200300.100.1.3"));
+    /// let labelled = attributes.by_friendly_name("mail").map(Attribute::name);
+    /// assert_eq!(labelled.collect::<Vec<_>>(), ["urn:oid:0.9.2342.19200300.100.1.3"]);
     /// assert_eq!(
     ///     attributes.first_value("mail"),
     ///     Some(&AttributeValue::new("shared@example.com"))
     /// );
     /// ```
-    pub fn get_by_friendly_name(&self, friendly_name: &str) -> Option<&Attribute> {
-        self.0
-            .iter()
-            .find(|attribute| attribute.friendly_name() == Some(friendly_name))
+    pub fn by_friendly_name<'a, 'n>(
+        &'a self,
+        friendly_name: &'n str,
+    ) -> impl Iterator<Item = &'a Attribute> + use<'a, 'n> {
+        self.iter()
+            .filter(move |attribute| attribute.friendly_name() == Some(friendly_name))
     }
 
-    /// The first value of the attribute [`Self::get`] finds for `name`.
+    /// Find the first attribute with this display label.
+    #[deprecated(note = "use by_friendly_name(label).next() for the first match")]
+    pub fn get_by_friendly_name(&self, friendly_name: &str) -> Option<&Attribute> {
+        self.by_friendly_name(friendly_name).next()
+    }
+
+    /// The first value of the first attribute [`Self::by_name`] finds for `name`.
     ///
     /// `None` when no attribute has `name` or that attribute has no value.
     /// The other values are ignored; read [`Attribute::values`] for an
@@ -643,7 +759,7 @@ impl Attributes {
     /// text of a text value. Use [`Self::single_text`] to require exactly one
     /// text value for a specific name and format.
     pub fn first_value(&self, name: &str) -> Option<&AttributeValue> {
-        self.get(name)?.values().first()
+        self.by_name(name).next()?.values().first()
     }
 
     pub(crate) fn received(assertion: &SamlElement, xml: &str) -> Result<Self, SamlError> {

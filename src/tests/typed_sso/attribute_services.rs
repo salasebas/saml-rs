@@ -429,7 +429,8 @@ fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn s
         let attributes = session.attributes();
         assert_eq!(
             attributes
-                .get("role")
+                .by_name("role")
+                .next()
                 .ok_or("missing role")?
                 .text_values()?,
             ["reader"]
@@ -438,7 +439,8 @@ fn releases_only_requested_text_authorized_for_each_sp() -> Result<(), Box<dyn s
             assert_eq!(attributes.as_slice().len(), 2);
             assert_eq!(
                 attributes
-                    .get("mail")
+                    .by_name("mail")
+                    .next()
                     .ok_or("missing mail")?
                     .text_values()?,
                 ["alice@example.org"]

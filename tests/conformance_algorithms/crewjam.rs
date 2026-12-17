@@ -49,7 +49,8 @@ fn encrypted_post_preserves_both_affiliations() -> Result<(), Box<dyn std::error
     assert_eq!(
         session
             .attributes()
-            .get("urn:oid:1.3.6.1.4.1.5923.1.1.1.1")
+            .by_name("urn:oid:1.3.6.1.4.1.5923.1.1.1.1")
+            .next()
             .ok_or("missing eduPersonAffiliation")?
             .text_values()?,
         ["member", "staff"]
