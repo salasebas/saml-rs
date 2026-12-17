@@ -9,7 +9,7 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
-## [0.10.0](https://github.com/salasebas/saml-rs/compare/v0.9.0...v0.10.0) - 2026-12-17
+## [0.9.1](https://github.com/salasebas/saml-rs/compare/v0.9.0...v0.9.1) - 2026-12-17
 
 ### Added
 
@@ -21,7 +21,7 @@ Entries before the rebrand use the package names that were current at the time.
 - *(metadata)* share MDQ federation settings and append encryption preferences ([#1654](https://github.com/salasebas/saml-rs/pull/1654))
 - *(sso)* send AuthnRequests by one-time HTTP artifact ([#1623](https://github.com/salasebas/saml-rs/pull/1623))
 - *(idp)* authorize persistent NameID mapping over SOAP ([#1622](https://github.com/salasebas/saml-rs/pull/1622))
-- *(attributes)* [**breaking**] select a name format or iterate over all matching attributes ([#1652](https://github.com/salasebas/saml-rs/pull/1652))
+- *(attributes)* select a name format or iterate over all matching attributes ([#1652](https://github.com/salasebas/saml-rs/pull/1652))
 - *(metadata)* import signed authority and federation metadata with pinned certificates ([#1651](https://github.com/salasebas/saml-rs/pull/1651))
 - *(api)* finish name identifier management with a selected peer ([#1649](https://github.com/salasebas/saml-rs/pull/1649))
 - *(sso)* reuse browser input and validate login at the receiving URL ([#1648](https://github.com/salasebas/saml-rs/pull/1648))

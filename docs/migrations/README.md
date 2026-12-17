@@ -13,7 +13,8 @@ additions.
 - [How to upgrade from 0.6 to 0.7](0.6.x-to-0.7.0/README.md)
 - [How to upgrade from 0.7 to 0.8](0.7.x-to-0.8.0/README.md)
 - [How to upgrade from 0.8 to 0.9](0.8.x-to-0.9.0/README.md)
-- [How to upgrade from 0.9 to 0.10](0.9.x-to-0.10.0/README.md)
+
+For deprecated methods, see [Choose how to match an attribute](../attribute-lookups.md).
 
 ## Add a topic for a caller-visible change
 
