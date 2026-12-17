@@ -97,3 +97,17 @@ export const pages = {
 			'The Conformance §4 algorithms a typed identity provider and service provider sign, verify, encrypt, and decrypt with, and the `AlgorithmPolicy` defaults.',
 	},
 };
+
+const repositoryFiles = [
+	'interop/spid/issuer.md',
+	'interop/spring/selection.md',
+	'src/crypto/enc/encrypt.rs',
+	'tests/conformance_algorithms.rs',
+	'tests/fixtures/PROVENANCE.md',
+	'tests/fixtures/interop/itfoxtec-4.23.1/sp.xml',
+	'tests/metadata_x509data_keys.rs',
+];
+
+export const pagesOutsideRecords = Object.fromEntries(
+	repositoryFiles.map((file) => [`../../${file}`, `https://github.com/salasebas/saml-rs/blob/main/${file}`]),
+);
