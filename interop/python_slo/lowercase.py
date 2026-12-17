@@ -42,4 +42,4 @@ for raw in (query, query.replace("%2fhome", "%2Fhome")):
     for options in ({}, {"lowercase_urlencoding": True}, {"validate_signature_from_qs": True}):
         auth = OneLogin_Saml2_Auth({"query_string": raw, **options}, settings)
         print(options, auth.validate_request_signature(data))
-Path("tests/python_slo/lowercase.query").write_text(query + "\n")
+Path("tests/fixtures/interop/python3-saml-1.16.0/lowercase.query").write_text(query + "\n")

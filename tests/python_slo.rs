@@ -49,7 +49,7 @@ fn check_after_removal<T>(result: Result<T, SamlError>, new: bool) -> Result<(),
 }
 
 #[test]
-#[ignore = "requires uv and python3-saml"]
+#[ignore = "requires a checkout and uv (interop/python_slo/README.md)"]
 fn redirect_logout_during_signing_key_rotation() -> Result<(), Box<dyn std::error::Error>> {
     let old = idp(Credentials::signing(
         CertificatePem::new(include_str!("fixtures/key/idp/cert.cer")),
@@ -67,7 +67,7 @@ fn redirect_logout_during_signing_key_rotation() -> Result<(), Box<dyn std::erro
 
     let mut peer = Command::new("uv")
         .env_remove("PYTHONOPTIMIZE")
-        .args(["run", "--python", "3.14", "tests/python_slo/peer.py"])
+        .args(["run", "--python", "3.14", "interop/python_slo/peer.py"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -148,7 +148,7 @@ fn redirect_logout_verifies_the_original_percent_escapes() -> Result<(), Box<dyn
             ),
         )
     };
-    let query = include_str!("python_slo/lowercase.query").trim_end();
+    let query = include_str!("fixtures/interop/python3-saml-1.16.0/lowercase.query").trim_end();
     let received = receive(query)?;
     assert_eq!(
         received.authentication(),

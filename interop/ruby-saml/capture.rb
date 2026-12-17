@@ -1,7 +1,7 @@
 gem "ruby-saml", "1.18.1"
 require "onelogin/ruby-saml"
 
-Dir.chdir(__dir__)
+Dir.chdir("tests/fixtures/interop/ruby-saml-1.18.1")
 settings = OneLogin::RubySaml::Settings.new
 settings.sp_entity_id = "https://sp.example.com/metadata"
 settings.idp_slo_service_url = "https://idp.example.com/slo/post"

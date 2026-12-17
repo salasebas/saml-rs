@@ -1,0 +1,64 @@
+# Reproduce interoperability checks
+
+Run commands from the repository root. With Cargo dependencies cached,
+run the offline cases with the default features in a checkout or an
+extracted crate. Each row names a test target and an optional filter.
+
+```sh
+cargo test --offline --locked --test keycloak_broker
+cargo test --offline --locked --test python_slo redirect_logout_verifies_the_original_percent_escapes
+cargo test --offline --locked --lib opensaml_bearer_assertions_supply_only_the_first_session
+```
+
+## What runs in ordinary Rust tests
+
+Keep these captures in [tests/fixtures/interop](../tests/fixtures/interop).
+The cost column counts packaged inputs, excluding shared keys and test code.
+Follow the peer links to refresh them in a disposable checkout when the
+peer version or configuration changes. Fresh IDs and signatures can differ.
+
+| Producer and recipe | Rust target and failure it detects | Packaged inputs |
+| --- | --- | --- |
+| [Keycloak 26.8.3 IdP](../tests/fixtures/interop/REPRODUCING.md#keycloak-2683) | `conformance_algorithms keycloak` checks decryption across SP key rotation with SHA-256 and SHA-512 OAEP. | Four POSTs, metadata and an Axum key pair |
+| [PySAML2 7.5.4 IdPs](../tests/fixtures/PROVENANCE.md#two-connections-with-pysaml2-754) | `unsolicited_idp_resolution each_connection` rejects the other connection's signer and destination independently. | Two POSTs |
+| [ITfoxtec 4.23.1 SP](../tests/fixtures/interop/itfoxtec-4.23.1/README.md) | `metadata_x509data_keys itfoxtec` assigns certificates by use even with swapped key names. | One metadata document |
+| [Shibboleth 5.3.0 with OpenSAML 5.3.0 and SimpleSAMLphp 2.5.2 IdPs](../tests/fixtures/interop/POST.md) | `external_sso_post` checks response-only and dual signatures from each IdP. | Four POSTs and two metadata documents |
+| [OpenSAML 5.2.3 producer and Spring Security 7.2.0 SP](spring/selection.md) | `--lib opensaml_bearer_assertions_supply_only_the_first_session` checks the first role and session index in both orders. | Two POST responses and a clock |
+| [python3-saml 1.16.0 signer](python_slo/README.md#lowercase-percent-escapes) | `python_slo redirect_logout_verifies_the_original_percent_escapes` rejects a change in escape case. | One signed query |
+| [Keycloak 26.8.3 broker SP](../tests/fixtures/interop/REPRODUCING.md#signed-broker-request-over-http-redirect) | `keycloak_broker` requires the SP signing certificate despite the key ID. | One query and SP metadata |
+| [ruby-saml 1.18.1 SP](ruby-saml/README.md) | `single_logout_conformance ruby_saml_post` checks the session index and response correlation. | Two signed form values and a clock |
+| [PySAML2 7.5.5 SP](../tests/fixtures/PROVENANCE.md#pysaml2-755-persistent-name-identifier-change) | `name_id_management sp_initiated_new_id` checks a persistent ID change over trusted SOAP. Use the recipe to parse a fresh Rust reply in Python. | One SOAP request |
+
+## When to run a peer
+
+Run these checks from a checkout when changing the relevant Rust output,
+peer settings or dependencies. Cargo skips the two ignored tests. The
+Laravel example generates a response only. The peer programs here add
+no files to the crate.
+
+| Consumer and commands | What requires a live peer | Setup |
+| --- | --- | --- |
+| [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the Rust IdP's encrypted assertion and read the attributes. Share one image and Maven descriptor with the selection check. | Docker |
+| [Scaler Tech Laravel SAML2 2.7.2 and OneLogin PHP 4.6.0 SP](laravel/README.md) | Observe rejection or loss of format distinctions for repeated names at the ACS. Keep the Rust producer under `examples`. | Docker with Composer |
+| [python3-saml 1.16.0 SP and Rust IdP](python_slo/README.md) | Initiate and answer Redirect logout on both sides during signing key overlap and after retirement. | uv with Python 3.14 |
+
+The [Axum SP](../examples/axum-sp/README.md) and [Axum IdP](../examples/axum-idp/README.md)
+trials exercise routes and application mapping. Keep their setup with those
+examples. Cargo already omits the nested packages. The Keycloak copies
+let the extracted crate run without either example.
+
+## Add a case
+
+Name the failure that existing Rust tests and Axum trials miss. For inbound
+messages, save one canonical input per distinct case and replay it through
+the public API. Record the peer version, settings, synthetic key source,
+capture time if needed, and refresh command in
+[fixture provenance](../tests/fixtures/PROVENANCE.md) or a linked recipe.
+Keep a generator here when signing or peer configuration makes manual
+reproduction difficult. Keep a live consumer when only that peer can
+show the result. Record a one-time observation with its settings when an
+existing test already protects the Rust behavior.
+
+Check the package boundary with `cargo package --list --allow-dirty -p saml-rs`.
+Compare archive sizes with `wc -c target/package/saml-rs-*.crate` after
+`cargo package --allow-dirty --no-verify -p saml-rs`.

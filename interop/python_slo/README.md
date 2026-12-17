@@ -48,7 +48,7 @@ verifier, run the second command.
 
 ```sh
 cargo test --test python_slo redirect_logout_verifies_the_original_percent_escapes
-uv run --python 3.14 tests/python_slo/lowercase.py
+uv run --python 3.14 interop/python_slo/lowercase.py
 ```
 
 The script signs a synthetic `LogoutRequest` with RSA-SHA256 and the test SP

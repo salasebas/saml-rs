@@ -23,7 +23,7 @@ or database. Use the repository's public test key only for local tests.
 
 ```sh
 work=$(mktemp -d)
-cp examples/laravel/check.php "$work/"
+cp interop/laravel/check.php "$work/"
 cp tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer "$work/idp.cer"
 docker run --rm -v "$work:/app" composer:2.11.4 require --no-plugins --no-scripts --no-interaction \
   scaler-tech/laravel-saml2:2.7.2 onelogin/php-saml:4.6.0

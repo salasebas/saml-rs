@@ -8,18 +8,14 @@ another SP combined both assertions' roles.
 
 ## Reproduce the comparison
 
-Run these commands from the repository root with JDK 17 and Maven 3.9.11.
-Maven downloads Spring Security and its OpenSAML 5.2.3 dependencies.
+[Build the shared Spring image](README.md) from the repository root.
+The image includes OpenSAML 5.2.3.
 The capture replaces both XML files and `issued.txt` with a fresh run.
 
 ```sh
-(
-  set -e
-  cd tests/fixtures/interop/spring-security-7.2.0
-  classpath=$(mktemp)
-  mvn dependency:build-classpath -Dmdep.outputFile="$classpath"
-  java -cp "$(cat "$classpath")" Capture.java
-)
+docker run --rm --network none -v "$PWD/tests/fixtures:/fixtures" \
+  -w /fixtures/interop/spring-security-7.2.0 --entrypoint java \
+  saml-rs-spring:7.2.0 -cp '/peer:/peer/target/dependency/*' Capture
 cargo test --locked --lib opensaml_bearer_assertions_supply_only_the_first_session
 ```
 
