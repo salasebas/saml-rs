@@ -19,7 +19,7 @@ mod authn_request_options;
 #[cfg(crypto)]
 mod authn_request_version;
 #[cfg(all(crypto, not(feature = "crypto-fips")))]
-mod benchmarks;
+pub(crate) mod benchmarks;
 mod binding;
 mod browser_namespace_profile;
 mod browser_signing_bindings;

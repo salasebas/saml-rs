@@ -26,7 +26,10 @@ const CERT: &str =
     include_str!("../../tests/fixtures/interop/simplesamlphp-2.5.2/sp-signing-cert.pem");
 
 #[cfg(saml_bench_allocations)]
-fn measure<T>(name: &str, mut run: impl FnMut() -> Result<T, SamlError>) -> Result<(), SamlError> {
+pub(crate) fn measure<T>(
+    name: &str,
+    mut run: impl FnMut() -> Result<T, SamlError>,
+) -> Result<(), SamlError> {
     drop(black_box(run()?));
     for _ in 0..3 {
         let mut result = Ok(());
@@ -43,7 +46,10 @@ fn measure<T>(name: &str, mut run: impl FnMut() -> Result<T, SamlError>) -> Resu
 }
 
 #[cfg(not(saml_bench_allocations))]
-fn measure<T>(name: &str, mut run: impl FnMut() -> Result<T, SamlError>) -> Result<(), SamlError> {
+pub(crate) fn measure<T>(
+    name: &str,
+    mut run: impl FnMut() -> Result<T, SamlError>,
+) -> Result<(), SamlError> {
     let mut iterations = 1;
     let mut batch = |n| {
         let start = Instant::now();
@@ -179,3 +185,5 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
     measure("crypto/decrypt", decrypt)?;
     Ok(())
 }
+
+mod aggregate;

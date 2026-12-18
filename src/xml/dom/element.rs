@@ -149,10 +149,12 @@ pub(super) fn read_element<N, A>(
         return Err(SamlError::xml("element names cannot use the xmlns prefix"));
     }
     let namespace = element_namespace(namespace, local_name.into_inner());
-    let mut expanded_names: Vec<(&str, Resolved<'_>)> = Vec::with_capacity(attrs.len());
+    let mut expanded_names: Vec<(&str, Resolved<'_>)> =
+        Vec::with_capacity(attrs.len().saturating_sub(1));
     let mut attributes = Vec::with_capacity(attrs.len());
     let mut xsi_type = None;
-    for (name, value) in attrs {
+    let mut attrs = attrs.into_iter();
+    while let Some((name, value)) = attrs.next() {
         if name.as_namespace_binding().is_some() {
             continue;
         }
@@ -174,7 +176,9 @@ pub(super) fn read_element<N, A>(
             xsi_type = scopes.expand_qname(&value);
         }
         attributes.push(attribute(name, attr_namespace, value));
-        expanded_names.push((local_name, resolved));
+        if !attrs.as_slice().is_empty() {
+            expanded_names.push((local_name, resolved));
+        }
     }
 
     Ok(Element {
