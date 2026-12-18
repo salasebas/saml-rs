@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn absent_conditions_remain_unbounded() -> Result<(), Box<dyn std::error::Error>> {
-        let extracted = Value::Object(vec![("conditions".into(), Value::Array(Vec::new()))]);
+        let extracted = Value::Object(vec![("conditions", Value::Array(Vec::new()))]);
 
         assert_eq!(conditions_time_window(&extracted)?, window(None, None));
         Ok(())

@@ -606,7 +606,7 @@ fn receive(
     require_redirect_input(&input)?;
     let relay_state = input.unverified_relay_state()?;
     let locations = local_locations(local.metadata, EndpointDirection::Request)?;
-    let expected_recipient = validation.resolve_recipient_endpoint(&locations)?;
+    let expected_recipient = validation.resolve_recipient_endpoint(locations)?;
     let request = input.into_http_request()?;
     let flow = parse_request(
         local.setting,
@@ -727,7 +727,7 @@ fn finish(
     let relay_state = input.unverified_relay_state()?;
     ensure_relay_state(pending.relay_state(), relay_state.as_ref())?;
     let locations = local_locations(local.metadata, EndpointDirection::Response)?;
-    let expected_recipient = validation.resolve_recipient_endpoint(&locations)?;
+    let expected_recipient = validation.resolve_recipient_endpoint(locations)?;
     let request = input.into_http_request()?;
     let flow = parse_response(
         local.setting,

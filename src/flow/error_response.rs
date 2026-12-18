@@ -29,7 +29,7 @@ pub(super) fn validate_error_response(
         xml,
         &root,
         None,
-        &fields::login_error_response_fields(),
+        fields::LOGIN_ERROR_RESPONSE_FIELDS,
         opts.xml_limits,
     )?;
     if let Some(actual) = extracted.get_str(fields::response::IN_RESPONSE_TO) {

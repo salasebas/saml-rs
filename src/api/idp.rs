@@ -342,18 +342,19 @@ impl IdentityProvider {
             }
         };
         if authn.destination().is_some() || authentication == MessageAuthentication::Authenticated {
-            let locations = self
+            let mut locations = self
                 .engine()
                 .metadata
-                .single_sign_on_service_locations(Binding::from(binding));
-            if locations.is_empty() {
+                .single_sign_on_locations(Binding::from(binding))
+                .peekable();
+            if locations.peek().is_none() {
                 return Err(SamlError::MissingMetadata("SingleSignOnService".into()));
             }
-            let expected = validation.resolve_recipient_endpoint(&locations)?;
+            let expected = validation.resolve_recipient_endpoint(locations)?;
             let actual = authn.destination().map(EndpointUrl::as_str);
             let required = binding != SsoRequestBinding::Artifact;
-            if actual.map_or(required, |url| url != expected.as_str()) {
-                return Err(SamlError::destination_mismatch(&expected, actual));
+            if actual.map_or(required, |url| url != expected) {
+                return Err(SamlError::destination_mismatch(expected, actual));
             }
         }
         let mut validation = validation;

@@ -1,5 +1,6 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use flate2::{write::DeflateEncoder, Compression};
 use saml_rs::binding::{deflate_raw_encode, MAX_DEFLATE_RAW_DECODE_BYTES};
 use saml_rs::constants::{Binding, ParserType};
 use saml_rs::entity::EntitySetting;
@@ -14,6 +15,7 @@ use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::test_flow_options;
 use saml_rs::tests::engine::{IdpMessages, SpMessages};
 use saml_rs::{EntityId, ResourceLimit, SamlError};
+use std::io::Write as _;
 use url::Url;
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -103,6 +105,40 @@ fn flow_options_custom_redirect_inflate_limit_is_enforced() -> Result<(), Box<dy
             limit: ResourceLimit::InflatedBytes,
             ..
         }
+    ));
+    Ok(())
+}
+
+#[test]
+fn redirect_reports_the_output_limit_before_a_corrupt_later_block(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&[b'A'; 1024])?;
+    encoder.flush()?;
+    let mut compressed = encoder.get_ref().clone();
+
+    // RFC 1951 §3.2.4 gives a stored block a five-byte header at a byte boundary.
+    let stored_len = u16::try_from(32 * 1024 - compressed.len() - 5)?;
+    compressed.push(0);
+    compressed.extend_from_slice(&stored_len.to_le_bytes());
+    compressed.extend_from_slice(&(!stored_len).to_le_bytes());
+    compressed.resize(32 * 1024, b'B');
+    compressed.extend_from_slice(&[0b111, 0xff, 0xff, 0xff]);
+
+    let request = redirect_query(vec![("SAMLRequest".into(), STANDARD.encode(&compressed))]);
+    let sp = EntityId::try_new(SP_ENTITY_ID)?;
+    let mut opts = test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp);
+    assert!(matches!(
+        flow(&opts, &request),
+        Err(SamlError::Deflate { .. })
+    ));
+    opts.redirect_inflate_max_bytes = compressed.len();
+    assert!(matches!(
+        flow(&opts, &request),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::InflatedBytes,
+            maximum,
+        }) if maximum == compressed.len()
     ));
     Ok(())
 }

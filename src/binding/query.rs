@@ -88,6 +88,9 @@ fn query_segments(query: &str) -> impl Iterator<Item = (&str, &str)> {
 }
 
 fn parameter_name(encoded_name: &str, names: &[&'static str]) -> Option<&'static str> {
+    if !encoded_name.contains('%') && !encoded_name.contains('+') {
+        return names.iter().copied().find(|name| *name == encoded_name);
+    }
     let name = form_decode(encoded_name);
     names
         .iter()
@@ -96,29 +99,22 @@ fn parameter_name(encoded_name: &str, names: &[&'static str]) -> Option<&'static
 }
 
 fn form_decode(encoded: &str) -> Vec<u8> {
-    let bytes = encoded.as_bytes();
+    let mut bytes = encoded.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        let escaped = match (byte, bytes.get(index + 1..index + 3)) {
-            (b'%', Some(&[high, low])) => hex_value(high).zip(hex_value(low)),
-            _ => None,
-        };
-        match (escaped, byte) {
-            (Some((high, low)), _) => {
+    while let Some(offset) = bytes.iter().position(|byte| matches!(byte, b'%' | b'+')) {
+        decoded.extend_from_slice(&bytes[..offset]);
+        bytes = &bytes[offset..];
+        if let [b'%', high, low, tail @ ..] = bytes {
+            if let Some((high, low)) = hex_value(*high).zip(hex_value(*low)) {
                 decoded.push((high << 4) | low);
-                index += 3;
-            }
-            (None, b'+') => {
-                decoded.push(b' ');
-                index += 1;
-            }
-            (None, _) => {
-                decoded.push(byte);
-                index += 1;
+                bytes = tail;
+                continue;
             }
         }
+        decoded.push(if bytes[0] == b'+' { b' ' } else { b'%' });
+        bytes = &bytes[1..];
     }
+    decoded.extend_from_slice(bytes);
     decoded
 }
 
@@ -136,6 +132,7 @@ mod tests {
     fn form_decode_matches_the_urlencoded_parser() {
         for encoded in [
             "a+b%2Bc",
+            "start%+%%2Bmiddle+%0%end",
             "%41%4a%zz%",
             "%",
             "%4",

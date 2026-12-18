@@ -275,6 +275,7 @@ fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::e
     let second = "https://idp.example.com/other";
     let idp = IdentityProvider::builder(IDP_ENTITY_ID)
         .sso_redirect(first)
+        .sso_redirect(first)
         .sso_redirect(second)
         .credentials(signing_credentials())
         .build()?;
@@ -286,7 +287,21 @@ fn login_checks_the_receiving_route_on_both_roles() -> Result<(), Box<dyn std::e
     let url = Url::parse(started.outbound.redirect_url()?)?;
     let query = url.query().ok_or("missing query")?;
     let mut cache = saml_rs::InMemoryReplayCache::new();
+    let repeated = IdentityProvider::builder(IDP_ENTITY_ID)
+        .sso_redirect(first)
+        .sso_redirect(first)
+        .credentials(signing_credentials())
+        .build()?;
+    let received = repeated
+        .service_provider(&sender_view)
+        .receive_login(Duration::from_secs(120))
+        .redirect(query, &mut cache)?;
+    assert_eq!(received.message().id(), started.pending.request_id());
     let receive = || app.receive_login(Duration::from_secs(120));
+    assert!(matches!(
+        receive().redirect(query, &mut cache),
+        Err(SamlError::RecipientEndpointAmbiguous)
+    ));
     let resolve = || {
         idp.receive_login(Duration::from_secs(120))
             .resolve_with(|issuer| (issuer == SP_ENTITY_ID).then_some(&sender_view))

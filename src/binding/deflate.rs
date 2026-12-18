@@ -20,7 +20,8 @@ pub(crate) fn deflate_raw_decode(
     input: &[u8],
     max_output_len: usize,
 ) -> Result<Vec<u8>, SamlError> {
-    let decoder = DeflateDecoder::new(input);
+    // Keep flate2's 32 KiB read boundaries so later corruption cannot mask an output limit.
+    let decoder = DeflateDecoder::new_with_buf(input, vec![0; input.len().min(32 * 1024)]);
     let mut out = Vec::with_capacity(input.len().min(max_output_len));
     let read_limit = max_output_len.saturating_add(1);
     let mut limited = decoder.take(read_limit as u64);
