@@ -281,6 +281,9 @@ impl Attribute {
         element: &SamlElement,
         structured: &mut StructuredValues,
     ) -> Result<(), SamlError> {
+        let count = attribute_values(element).count();
+        self.values.reserve(count);
+        self.declared_types.reserve(count);
         for child in attribute_values(element) {
             let value = AttributeValue::received(child, structured)?;
             self.declared_types

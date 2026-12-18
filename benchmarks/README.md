@@ -114,8 +114,15 @@ milliseconds per call by calls per second and dividing by 1,000.
 
 ## Recorded run
 
-The [timings](RESULTS.md) use the command above on 2026-12-17 with the
-library at `45f2dbfb`. The host was an Apple M5 Pro with 48 GiB of memory
+The [timings](RESULTS.md) and [heap measurements](MEMORY.md) combine two
+runs. The historical baseline and the other libraries come from the command
+above on 2026-12-17 with saml-rs at `45f2dbfb`. On 2026-12-18 we measured
+saml-rs at `73b6fbe2f` and `622da310e` with the same short settings.
+To repeat the Rust measurements, omit the Go and Java flags and append
+`/saml-rs$` to the arguments after `--` in each public benchmark invocation
+in `run.py`. Keep both private component tests.
+
+The host was an Apple M5 Pro with 48 GiB of memory
 running macOS 26.7.3 on arm64. The Rust builds used rustc 1.99.1,
 saml-rs 0.9.0, Bergshamra 0.12.3 with RustCrypto and Gamlastan 0.12.0.
 The public benchmarks enable serde. The private test uses default features.

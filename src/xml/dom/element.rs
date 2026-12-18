@@ -155,9 +155,6 @@ pub(super) fn read_element<N, A>(
     let mut xsi_type = None;
     let mut attrs = attrs.into_iter();
     while let Some((name, value)) = attrs.next() {
-        if name.as_namespace_binding().is_some() {
-            continue;
-        }
         let (local_name, prefix) = name.decompose();
         let local_name = local_name.into_inner();
         let resolved = scopes.attribute(prefix.map(Prefix::into_inner))?;
@@ -225,8 +222,8 @@ fn read_attrs<'a>(
     limits: XmlLimits,
 ) -> Result<Vec<(QName<'a>, String)>, SamlError> {
     let mut out = Vec::new();
-    for attr in e.attributes() {
-        if out.len() >= limits.max_attributes_per_element {
+    for (index, attr) in e.attributes().enumerate() {
+        if index >= limits.max_attributes_per_element {
             return Err(SamlError::LimitExceeded {
                 limit: ResourceLimit::XmlAttributesPerElement,
                 maximum: limits.max_attributes_per_element,
@@ -239,8 +236,7 @@ fn read_attrs<'a>(
         }
         let value = attr
             .normalized_value(XmlVersion::Implicit1_0)
-            .map_err(xml_err)?
-            .into_owned();
+            .map_err(xml_err)?;
         if value.len() > limits.max_attribute_value_bytes {
             return Err(SamlError::LimitExceeded {
                 limit: ResourceLimit::XmlAttributeValueBytes,
@@ -250,8 +246,9 @@ fn read_attrs<'a>(
         check_xml_chars(&value)?;
         if let Some(declaration) = attr.key.as_namespace_binding() {
             scopes.declare(declaration, &value, &attr.value)?;
+        } else {
+            out.push((attr.key, value.into_owned()));
         }
-        out.push((attr.key, value));
     }
     Ok(out)
 }

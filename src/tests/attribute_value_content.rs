@@ -536,7 +536,7 @@ fn declared_types_distinguish_equal_text_after_attributes_merge(
           <saml:Attribute Name="code"><saml:AttributeValue i:type=" t:integer ">42</saml:AttributeValue></saml:Attribute>
           <saml:Attribute Name="code"><saml:AttributeValue i:type="t:string">42</saml:AttributeValue></saml:Attribute>
           <saml:Attribute Name="flag"><saml:AttributeValue i:nil="true" i:type="t:boolean"/><saml:AttributeValue xmlns="{schema}" i:type="boolean"> 1 </saml:AttributeValue></saml:Attribute>
-          <saml:Attribute Name="custom"><saml:AttributeValue xmlns:t="urn:custom" i:type="t:integer">42</saml:AttributeValue></saml:Attribute>
+          <saml:Attribute Name="custom"><saml:AttributeValue i:type="t:integer">41</saml:AttributeValue><saml:AttributeValue xmlns:t="urn:custom" i:type="t:integer">42</saml:AttributeValue></saml:Attribute>
         </saml:AttributeStatement>"#
     ))?;
     let fields = session
@@ -570,8 +570,9 @@ fn declared_types_distinguish_equal_text_after_attributes_merge(
         .collect();
     assert_eq!(typed_text, [(" 1 ", Some((Some(schema), "boolean")))]);
     let custom = fields.get("custom")?.ok_or("missing custom")?;
+    assert_eq!(custom.declared_type(0), Some((Some(schema), "integer")));
     assert_eq!(
-        custom.declared_type(0),
+        custom.declared_type(1),
         Some((Some("urn:custom"), "integer"))
     );
     Ok(())

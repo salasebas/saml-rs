@@ -5,6 +5,7 @@ use quick_xml::name::{NamespaceError, PrefixDeclaration};
 
 use super::{namespace_error, XmlLimits};
 use crate::error::{ResourceLimit, SamlError};
+use crate::xml::name::{is_ncname, ExpandedName};
 
 pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
@@ -29,6 +30,7 @@ pub(super) enum Resolved<'n> {
 /// canonicalization can repeat.
 pub(super) struct Scopes {
     names: HashSet<NamespaceName>,
+    last_type: Option<Arc<ExpandedName>>,
     xml: NamespaceName,
     xmlns: NamespaceName,
     declarations: Vec<Declaration>,
@@ -62,6 +64,7 @@ impl Scopes {
         let xml = NamespaceName::from(XML_NAMESPACE);
         let xmlns = NamespaceName::from(XMLNS_NAMESPACE);
         Self {
+            last_type: None,
             names: HashSet::from([Arc::clone(&xml), Arc::clone(&xmlns)]),
             xml,
             xmlns,
@@ -224,9 +227,7 @@ impl Scopes {
         Ok(())
     }
 
-    pub(super) fn expand_qname(&self, value: &str) -> Option<Arc<crate::xml::name::ExpandedName>> {
-        use crate::xml::name::{is_ncname, ExpandedName};
-
+    pub(super) fn expand_qname(&mut self, value: &str) -> Option<Arc<ExpandedName>> {
         let value = value.trim_matches(super::is_xml_whitespace_char);
         let (namespace, local) = match value.split_once(':') {
             Some(("xml", local)) => (Some(self.xml.clone()), local),
@@ -241,12 +242,25 @@ impl Scopes {
                 value,
             ),
         };
-        is_ncname(local).then(|| {
-            Arc::new(ExpandedName {
-                namespace,
-                local: local.to_owned(),
-            })
-        })
+        if !is_ncname(local) {
+            return None;
+        }
+        if let Some(previous) = &self.last_type {
+            let same_namespace = match (&previous.namespace, &namespace) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if same_namespace && previous.local == local {
+                return Some(Arc::clone(previous));
+            }
+        }
+        let name = Arc::new(ExpandedName {
+            namespace,
+            local: local.to_owned(),
+        });
+        self.last_type = Some(Arc::clone(&name));
+        Some(name)
     }
 
     fn innermost(&self, prefix: Option<&str>) -> Option<usize> {
