@@ -6,7 +6,7 @@ use crate::model::{
     AttributeValue, AuthnContextReferenceKind, IssuedAuthnContext, Status,
 };
 use crate::xml::name::check_in_response_to;
-use crate::xml::write::{write_name_id, Prefixes, XmlWriter};
+use crate::xml::write::{element, write_name_id, Prefixes, XmlWriter};
 use crate::xml::{is_xml_char, OutboundNameIdQualifiers};
 
 const VERSION: &str = "2.0";
@@ -263,7 +263,8 @@ fn write_attribute_statement(
     let schema = (schema_declaration, XMLNS_XS);
     let instance = (instance_declaration, XMLNS_XSI);
     let datatype = (type_attribute, string_type);
-    let string_value_attrs = [schema, instance, datatype];
+    let string_tag = element(&value_name, &[schema, instance, datatype]);
+    let untyped_tag = element(&value_name, &[]);
     let nil = (nil_attribute, "true");
     writer.start(&statement_name, &[]);
     for attribute in attributes {
@@ -285,11 +286,11 @@ fn write_attribute_statement(
                 .values()
                 .iter()
                 .any(|value| value.name_id().is_some());
-        let value_attrs: &[(&str, &str)] = if untyped { &[] } else { &string_value_attrs };
+        let text_tag = if untyped { &untyped_tag } else { &string_tag };
         writer.start(&attribute_name, &attrs);
         for value in attribute.values() {
             match value {
-                AttributeValue::Text(text) => writer.text_element(&value_name, value_attrs, text),
+                AttributeValue::Text(text) => writer.text_in_element(text_tag, text),
                 AttributeValue::NameId(name_id) => {
                     writer.start(&value_name, &[]);
                     write_name_id(

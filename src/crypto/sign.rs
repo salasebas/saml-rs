@@ -6,7 +6,7 @@ use crate::constants::{digest_algorithm, namespace, signature_algorithm, transfo
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, xml_err, SamlError};
 use crate::util::normalize_cert_string;
-use crate::xml::dom::{self, is_xml_whitespace_char, Node, QualifiedElement, XmlLimits};
+use crate::xml::dom::{self, is_xml_whitespace_char, QualifiedElement};
 use crate::xml::name::{is_ncname, validate_namespace_prefix};
 use bergshamra::keys::Key;
 use bergshamra::{sign, DsigContext, KeysManager};
@@ -36,7 +36,7 @@ fn require_operation_key<T>(
         .ok_or_else(|| SamlError::MissingKey(missing.into()))
 }
 
-fn find_assertion(root: &Node) -> Option<&Node> {
+fn find_assertion(root: &QualifiedElement) -> Option<&QualifiedElement> {
     if root.local_name == "Assertion" {
         return Some(root);
     }
@@ -48,7 +48,7 @@ enum SignatureSlot {
     ExpandEmpty { name: String, end: usize },
 }
 
-fn signature_slot(xml: &str, target: &Node) -> Result<SignatureSlot, SamlError> {
+fn signature_slot(xml: &str, target: &QualifiedElement) -> Result<SignatureSlot, SamlError> {
     if let Some(issuer) = target
         .children
         .first()
@@ -86,23 +86,14 @@ fn signature_slot(xml: &str, target: &Node) -> Result<SignatureSlot, SamlError> 
 /// Exclusive canonicalization renders a namespace declaration only where an
 /// element or attribute name uses its prefix, so a declaration that only a
 /// QName value uses is in the digest only when the `PrefixList` names it.
-fn xsi_type_prefixes(xml: &str, target: &Node) -> Result<BTreeSet<String>, SamlError> {
-    let root = dom::parse_qualified_document(xml, XmlLimits::default())?;
-    let mut signed = &root;
-    while signed.start != target.start {
-        signed = signed
-            .children
-            .iter()
-            .find(|child| child.start <= target.start && target.start < child.end)
-            .ok_or_else(|| SamlError::xml("signing target is not an element of the document"))?;
-    }
+fn xsi_type_prefixes(target: &QualifiedElement) -> Result<BTreeSet<&str>, SamlError> {
     let mut prefixes = BTreeSet::new();
-    let mut pending: Vec<&QualifiedElement> = vec![signed];
+    let mut pending = vec![target];
     while let Some(element) = pending.pop() {
-        let xsi_types = element.attrs.iter().filter(|(namespace, name, _)| {
-            namespace.as_deref() == Some(XML_SCHEMA_INSTANCE_NAMESPACE) && name == "type"
-        });
-        for prefix in xsi_types.filter_map(|(_, _, value)| qname_prefix(value)) {
+        if let Some(prefix) = element
+            .attr_ns(XML_SCHEMA_INSTANCE_NAMESPACE, "type")
+            .and_then(qname_prefix)
+        {
             // Bergshamra splits a `PrefixList` at every Unicode whitespace
             // character, and U+1680 is also an XML name character.
             if prefix.chars().any(char::is_whitespace) {
@@ -110,7 +101,7 @@ fn xsi_type_prefixes(xml: &str, target: &Node) -> Result<BTreeSet<String>, SamlE
                     "the xsi:type prefix `{prefix}` holds a character that the signature provider reads as a PrefixList separator"
                 )));
             }
-            prefixes.insert(prefix.to_owned());
+            prefixes.insert(prefix);
         }
         pending.extend(&element.children);
     }
@@ -139,14 +130,14 @@ fn is_exclusive_canonicalization(algorithm: &str) -> bool {
     )
 }
 
-fn transform_xml(prefix: &str, algorithm: &str, inclusive_prefixes: &BTreeSet<String>) -> String {
+fn transform_xml(prefix: &str, algorithm: &str, inclusive_prefixes: &BTreeSet<&str>) -> String {
     let algorithm_attribute = xml_escape(algorithm);
     if !is_exclusive_canonicalization(algorithm) || inclusive_prefixes.is_empty() {
         return format!("<{prefix}:Transform Algorithm=\"{algorithm_attribute}\"/>");
     }
     let prefix_list = inclusive_prefixes
         .iter()
-        .map(String::as_str)
+        .copied()
         .collect::<Vec<_>>()
         .join(" ");
     format!(
@@ -223,11 +214,11 @@ fn embed_signature(
         max_depth: super::document::MAX_DEPTH,
         ..crate::XmlLimits::default()
     };
-    let doc = dom::parse_document(xml, limits)?;
+    let root = dom::parse_qualified_document(xml, limits)?;
     let target = if sign_message {
-        &doc.root
+        &root
     } else {
-        find_assertion(&doc.root)
+        find_assertion(&root)
             .ok_or_else(|| SamlError::MissingMetadata("Assertion to sign".into()))?
     };
     let id = target
@@ -259,7 +250,7 @@ fn embed_signature(
         .iter()
         .any(|algorithm| is_exclusive_canonicalization(algorithm))
     {
-        xsi_type_prefixes(xml, target)?
+        xsi_type_prefixes(target)?
     } else {
         BTreeSet::new()
     };
@@ -274,7 +265,9 @@ fn embed_signature(
         exc = transform_algorithm::EXC_C14N,
     );
 
-    let templated = insert_signature(xml, signature_slot(xml, target)?, &signature)?;
+    let slot = signature_slot(xml, target)?;
+    drop(root);
+    let templated = insert_signature(xml, slot, &signature)?;
 
     sign(&ctx, &templated).map_err(crypto_err)
 }

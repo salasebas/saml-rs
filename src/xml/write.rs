@@ -125,9 +125,13 @@ impl XmlWriter {
         attrs: &[(&'a str, &'a str)],
         text: &str,
     ) {
-        self.start(name, attrs);
+        self.text_in_element(&element(name, attrs), text);
+    }
+
+    pub(crate) fn text_in_element(&mut self, tag: &BytesStart<'_>, text: &str) {
+        self.write(Event::Start(tag.borrow()));
         self.text(text);
-        self.end(name);
+        self.write(Event::End(tag.to_end()));
     }
 
     fn write<'a>(&mut self, event: Event<'a>) {
@@ -136,7 +140,7 @@ impl XmlWriter {
     }
 }
 
-fn element<'a>(name: &'a str, attrs: &[(&'a str, &'a str)]) -> BytesStart<'a> {
+pub(crate) fn element<'a>(name: &'a str, attrs: &[(&str, &str)]) -> BytesStart<'a> {
     let mut elem = BytesStart::new(name);
     for attr in attrs {
         elem.push_attribute(*attr);
