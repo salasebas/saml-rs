@@ -8,7 +8,7 @@ use super::{
 use crate::constants::{Binding, ParserType};
 use crate::error::SamlError;
 use crate::model::StatusMessage;
-use crate::xml::{extract_with_limits, fields};
+use crate::xml::{extract::extract_from_root, fields};
 
 pub(super) fn validate_error_response(
     opts: &FlowOptions<'_>,
@@ -20,9 +20,14 @@ pub(super) fn validate_error_response(
     signed_destination: SignedMessageDestination,
 ) -> Result<Option<StatusMessage>, SamlError> {
     let authentication = verify_present_signature(opts, request, binding, xml, root)?;
-    validate_response_issuer(opts.from_issuer.as_str(), xml, opts.xml_limits)?;
-    let extracted =
-        extract_with_limits(xml, &fields::login_error_response_fields(), opts.xml_limits)?;
+    validate_response_issuer(opts.from_issuer.as_str(), xml, Some(root), opts.xml_limits)?;
+    let extracted = extract_from_root(
+        xml,
+        root,
+        None,
+        &fields::login_error_response_fields(),
+        opts.xml_limits,
+    )?;
     if let Some(actual) = extracted.get_str(fields::response::IN_RESPONSE_TO) {
         validate_in_response_to(Some(actual), opts.message.request_id())?;
     }
@@ -63,7 +68,7 @@ fn verify_present_signature(
     }
     if uses_detached_signature(binding, request) {
         verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
-        verify_present_signatures(xml, opts, &mut 0)?;
+        verify_present_signatures(xml, root, opts, &mut 0)?;
         return Ok(MessageAuthentication::Authenticated);
     }
     let mut signature_only = opts.clone();

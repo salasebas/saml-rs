@@ -9,10 +9,14 @@ use crate::xml::{extract_with_limits, fields, ExtractorField, XmlLimits};
 pub(super) fn validate_response_issuer(
     expected: &str,
     xml: &str,
+    root: Option<&crate::xml::dom::Node>,
     limits: XmlLimits,
 ) -> Result<(), SamlError> {
     let issuer = [ExtractorField::new(fields::ISSUER, &["Response", "Issuer"])];
-    let extracted = extract_with_limits(xml, &issuer, limits)?;
+    let extracted = match root {
+        Some(root) => crate::xml::extract::extract_from_root(xml, root, None, &issuer, limits)?,
+        None => extract_with_limits(xml, &issuer, limits)?,
+    };
     match sole_issuer(&extracted, fields::ISSUER, "Response")? {
         None => Ok(()),
         Some(actual) if actual == expected => Ok(()),

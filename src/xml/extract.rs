@@ -128,16 +128,30 @@ pub(crate) fn extract_with_limits(
     limits: XmlLimits,
 ) -> Result<Value, SamlError> {
     let root_doc = dom::parse_fragment_with_limits(xml, limits)?;
+    extract_from_root(xml, &root_doc.root, None, fields, limits)
+}
+
+pub(crate) fn extract_from_root(
+    xml: &str,
+    root: &Node,
+    selected: Option<&Node>,
+    fields: &[ExtractorField<'_>],
+    limits: XmlLimits,
+) -> Result<Value, SamlError> {
     let mut shortcut_docs: Vec<(&str, dom::Document)> = Vec::new();
     let mut out: Vec<(String, Value)> = Vec::with_capacity(fields.len());
     for field in fields {
         let value = match field.shortcut {
-            Some(shortcut) if shortcut == xml => extract_field(xml, &root_doc.root, field),
+            Some(shortcut) if shortcut == xml => extract_field(xml, root, field),
             Some(shortcut) => {
-                let doc = cached_shortcut(&mut shortcut_docs, shortcut, limits)?;
-                extract_field(shortcut, &doc.root, field)
+                if let Some(node) = selected.filter(|node| &xml[node.start..node.end] == shortcut) {
+                    extract_field(xml, node, field)
+                } else {
+                    let doc = cached_shortcut(&mut shortcut_docs, shortcut, limits)?;
+                    extract_field(shortcut, &doc.root, field)
+                }
             }
-            None => extract_field(xml, &root_doc.root, field),
+            None => extract_field(xml, root, field),
         };
         out.push((field.key.clone(), value));
     }
@@ -346,6 +360,35 @@ mod tests {
         assert_eq!(result.get_str("otherName"), Some("other"));
         assert_eq!(result.get_str("issuer"), Some("root-issuer"));
         assert_eq!(result.get_str("sharedContext"), Some(shared));
+        Ok(())
+    }
+
+    #[test]
+    fn reused_assertion_preserves_source_and_does_not_replace_other_shortcuts(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let first = "<s:Assertion><s:Issuer>first</s:Issuer></s:Assertion>";
+        let second = "<s:Assertion><s:Issuer>second</s:Issuer></s:Assertion>";
+        let xml = format!(
+            r#"<Response xmlns:s="urn:oasis:names:tc:SAML:2.0:assertion">{first}{second}</Response>"#
+        );
+        let limits = XmlLimits::default();
+        let document = dom::parse_document(&xml, limits)?;
+        let selected = document
+            .root
+            .children_named("Assertion")
+            .nth(1)
+            .ok_or("second assertion")?;
+        let fields = [
+            ExtractorField::new("issuer", &["Assertion", "Issuer"]).source_xml(second),
+            ExtractorField::new("source", &["Assertion", "Issuer"])
+                .capture_source()
+                .source_xml(second),
+            ExtractorField::new("other", &["Assertion", "Issuer"]).source_xml(first),
+        ];
+        assert_eq!(
+            extract_from_root(&xml, &document.root, Some(selected), &fields, limits)?,
+            extract(&xml, &fields)?
+        );
         Ok(())
     }
 
