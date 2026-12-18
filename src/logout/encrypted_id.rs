@@ -122,14 +122,12 @@ fn read_decrypted_request(
     saml_content: &str,
     setting: &EntitySetting,
 ) -> Result<crate::util::Value, SamlError> {
-    crate::schema::document(saml_content, setting.xml_limits, setting.schema_validator)?;
-    crate::xml::validate_protocol_profile(
+    let root = crate::schema::document(saml_content, setting.xml_limits, setting.schema_validator)?;
+    crate::xml::validate_protocol_profile(&root, crate::constants::ParserType::LogoutRequest)?;
+    crate::xml::extract::extract_from_root(
         saml_content,
-        crate::constants::ParserType::LogoutRequest,
-        setting.xml_limits,
-    )?;
-    crate::xml::extract_with_limits(
-        saml_content,
+        &root,
+        None,
         &crate::xml::fields::logout_request_fields(),
         setting.xml_limits,
     )

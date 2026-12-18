@@ -273,15 +273,15 @@ impl Engine {
         ))
     }
 
-    pub(crate) fn decode_login_response<'a>(
+    pub(crate) fn decode_login_response(
         &self,
         binding: Binding,
-        request: &'a HttpRequest,
-    ) -> Result<ReceivedMessage<'a>, SamlError> {
+        request: HttpRequest,
+    ) -> Result<ReceivedMessage<'static>, SamlError> {
         ReceivedMessage::decode(
             binding,
             ParserType::SamlResponse,
-            request,
+            std::borrow::Cow::Owned(request),
             self.setting.redirect_inflate_max_bytes,
             self.setting.xml_limits,
         )

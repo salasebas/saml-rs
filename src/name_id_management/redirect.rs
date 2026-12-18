@@ -250,8 +250,7 @@ fn parse_signed(
         ResponseSignatureRequirement::Optional,
         SignedMessageDestination::Required,
     )?
-    .into_parts()
-    .0)
+    .into_flow_result())
 }
 
 fn bind_signed(

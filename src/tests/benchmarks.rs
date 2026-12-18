@@ -9,7 +9,11 @@ use crate::constants::{
     data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
     signature_algorithm::RSA_SHA256, CertUse, ParserType,
 };
-use crate::crypto::{self, keys, verify::verify_signatures_detailed_with_profile};
+use crate::crypto::verify::{
+    metadata_verification_context, verify_signatures_detailed_with_profile,
+    verify_signatures_in_document, SignatureSource,
+};
+use crate::crypto::{self, keys};
 use crate::metadata::IdpMetadata;
 use crate::xml::{
     dom, extract_with_limits, fields::login_response_fields, validate_protocol_profile,
@@ -98,6 +102,7 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (name, source, certs, count) in cases {
         let xml = source.as_str();
+        let profile = XmlSignatureProfile::ExcludeWeakAlgorithms;
         let verify = || {
             verify_signatures_detailed_with_profile(
                 &mut 0,
@@ -105,7 +110,7 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
                 certs,
                 None,
                 limits,
-                XmlSignatureProfile::ExcludeWeakAlgorithms,
+                profile,
             )?
             .require_verified()
         };
@@ -117,23 +122,54 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
             dom::parse_document(black_box(xml), limits)
         })?;
         measure(&format!("verify/{name}"), verify)?;
+        let read = || dom::parse_qualified_document(black_box(xml), limits);
+        let root = read()?;
+        measure(&format!("parse-qualified/{name}"), read)?;
+        measure(&format!("verify-tree/{name}"), || {
+            verify_signatures_in_document(
+                &mut 0,
+                &mut SignatureSource::new(black_box(xml)),
+                black_box(&root),
+                certs,
+                None,
+                profile,
+            )?
+            .require_verified()
+        })?;
+        let context = metadata_verification_context(certs, None, profile)?;
+        let provider =
+            || bergshamra::verify_all(&context, black_box(xml)).map_err(crate::error::crypto_err);
+        let signatures = provider()?;
+        assert_eq!(signatures.len(), count);
+        for signature in signatures {
+            assert!(matches!(
+                signature,
+                bergshamra::VerifyResult::Valid { references, .. }
+                    if !references.is_empty() && references.iter().all(|reference| reference.digest_verified)
+            ));
+        }
+        measure(&format!("verify-provider/{name}"), provider)?;
+        measure(&format!("verify-provider-keys/{name}"), || {
+            let context = metadata_verification_context(certs, None, profile)?;
+            bergshamra::verify_all(&context, black_box(xml)).map_err(crate::error::crypto_err)
+        })?;
         if count == 1 {
             let suffix = if name == "signatures-1" {
                 String::new()
             } else {
                 format!("-{name}")
             };
-            let assertion = verified.into_content();
-            measure(&format!("xml/profile{suffix}"), || {
-                validate_protocol_profile(black_box(xml), ParserType::SamlResponse, limits)
+            let assertion = &xml[verified.into_content_range()];
+            measure(&format!("xml/profile-tree{suffix}"), || {
+                validate_protocol_profile(black_box(&root), ParserType::SamlResponse)
             })?;
-            measure(&format!("xml/status{suffix}"), || {
-                crate::validator::check_status(black_box(xml), ParserType::SamlResponse, limits)
+            measure(&format!("xml/status-tree{suffix}"), || {
+                crate::xml::status::status_from_root(black_box(&root))?.require_success()
             })?;
             measure(&format!("xml/fields{suffix}"), || {
-                Ok(login_response_fields(black_box(&assertion)))
+                Ok(login_response_fields(black_box(assertion)))
             })?;
-            let fields = login_response_fields(&assertion);
+            let fields = login_response_fields(assertion);
             measure(&format!("xml/extract{suffix}"), || {
                 extract_with_limits(black_box(xml), &fields, limits)
             })?;

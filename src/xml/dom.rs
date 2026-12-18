@@ -156,8 +156,8 @@ mod element;
 mod namespaces;
 
 pub(crate) use element::push_normalized_namespaces;
-use element::{Element, LocalAttribute};
-pub(crate) use element::{Node, QualifiedElement};
+use element::LocalAttribute;
+pub(crate) use element::{Attribute, Element, Node, QualifiedElement};
 use namespaces::{NamespaceName, Scopes};
 
 #[derive(Debug, Clone)]

@@ -1,9 +1,10 @@
-use super::dom::Node;
+use super::dom::Element;
 
-pub(crate) fn saml_signature_candidates(root: &Node) -> Vec<&Node> {
-    let mut signatures: Vec<_> = root.children_named("Signature").collect();
-    for assertion in root.children_named("Assertion") {
-        signatures.extend(assertion.children_named("Signature"));
-    }
-    signatures
+pub(crate) fn saml_signature_candidates<N, A>(
+    root: &Element<N, A>,
+) -> impl Iterator<Item = &Element<N, A>> {
+    root.children_named("Signature").chain(
+        root.children_named("Assertion")
+            .flat_map(|assertion| assertion.children_named("Signature")),
+    )
 }

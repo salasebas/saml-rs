@@ -1,6 +1,6 @@
 use crate::constants::{name_id_format, namespace, ParserType};
 use crate::error::{xml_err, SamlError};
-use crate::xml::dom::{push_normalized_namespaces, reader_err, XmlLimits};
+use crate::xml::dom::{push_normalized_namespaces, reader_err, QualifiedElement};
 use crate::xml::parse_saml_utc_date_time;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{NamespaceResolver, ResolveResult};
@@ -28,18 +28,6 @@ enum NamespaceKind {
     Unknown,
 }
 
-#[derive(Debug)]
-struct ExpandedName {
-    local: Vec<u8>,
-    namespace: NamespaceKind,
-}
-
-impl ExpandedName {
-    fn is(&self, local: &[u8], namespace: NamespaceKind) -> bool {
-        self.local == local && self.namespace == namespace
-    }
-}
-
 fn classify_namespace(resolved: &ResolveResult<'_>) -> NamespaceKind {
     match resolved {
         ResolveResult::Bound(value) if value.into_inner() == namespace::PROTOCOL => {
@@ -62,14 +50,14 @@ fn profile_error(message: impl Into<String>) -> SamlError {
     SamlError::ProtocolProfile(message.into())
 }
 
-fn parser_root(parser_type: ParserType) -> &'static [u8] {
+fn parser_root(parser_type: ParserType) -> &'static str {
     match parser_type {
-        ParserType::SamlRequest => b"AuthnRequest",
-        ParserType::SamlResponse => b"Response",
-        ParserType::LogoutRequest => b"LogoutRequest",
-        ParserType::LogoutResponse => b"LogoutResponse",
-        ParserType::ManageNameIdRequest => b"ManageNameIDRequest",
-        ParserType::ManageNameIdResponse => b"ManageNameIDResponse",
+        ParserType::SamlRequest => "AuthnRequest",
+        ParserType::SamlResponse => "Response",
+        ParserType::LogoutRequest => "LogoutRequest",
+        ParserType::LogoutResponse => "LogoutResponse",
+        ParserType::ManageNameIdRequest => "ManageNameIDRequest",
+        ParserType::ManageNameIdResponse => "ManageNameIDResponse",
     }
 }
 
@@ -77,19 +65,11 @@ fn element_label(element: &BytesStart<'_>) -> String {
     element.local_name().into_inner().to_owned()
 }
 
-#[derive(Debug, Clone, Copy)]
-enum UnexpectedAttributePolicy {
-    Ignore,
-    Reject,
-    AllowForeignAssertionAttributes,
-}
-
-fn validate_attributes(
+fn validate_closed_unqualified_attributes(
     resolver: &NamespaceResolver,
     element: &BytesStart<'_>,
     consumed: &[&[u8]],
     required: &[&[u8]],
-    unexpected: UnexpectedAttributePolicy,
 ) -> Result<Vec<(Vec<u8>, String)>, SamlError> {
     let mut values = Vec::new();
     for attribute in element.attributes() {
@@ -99,28 +79,18 @@ fn validate_attributes(
         }
         let (resolved, local) = resolver.resolve_attribute(attribute.key);
         if !consumed.contains(&local.into_inner().as_bytes()) {
-            if matches!(unexpected, UnexpectedAttributePolicy::Reject) {
-                return Err(profile_error(format!(
-                    "unexpected attribute {} on {}",
-                    attribute.key.into_inner(),
-                    element_label(element),
-                )));
-            }
-            continue;
+            return Err(profile_error(format!(
+                "unexpected attribute {} on {}",
+                attribute.key.into_inner(),
+                element_label(element),
+            )));
         }
-        match (resolved, unexpected) {
-            (ResolveResult::Unbound, _) => {}
-            (
-                ResolveResult::Bound(namespace),
-                UnexpectedAttributePolicy::AllowForeignAssertionAttributes,
-            ) if namespace.into_inner() != namespace::ASSERTION => continue,
-            _ => {
-                return Err(profile_error(format!(
-                    "attribute {} on {} must be unqualified",
-                    local.into_inner(),
-                    element_label(element),
-                )));
-            }
+        if !matches!(resolved, ResolveResult::Unbound) {
+            return Err(profile_error(format!(
+                "attribute {} on {} must be unqualified",
+                local.into_inner(),
+                element_label(element),
+            )));
         }
         let value = attribute
             .normalized_value(XmlVersion::Implicit1_0)
@@ -141,70 +111,15 @@ fn validate_attributes(
     Ok(values)
 }
 
-fn validate_unqualified_attributes(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    consumed: &[&[u8]],
-    required: &[&[u8]],
-) -> Result<Vec<(Vec<u8>, String)>, SamlError> {
-    validate_attributes(
-        resolver,
-        element,
-        consumed,
-        required,
-        UnexpectedAttributePolicy::Ignore,
-    )
-}
-
-fn validate_closed_unqualified_attributes(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    consumed: &[&[u8]],
-    required: &[&[u8]],
-) -> Result<Vec<(Vec<u8>, String)>, SamlError> {
-    validate_attributes(
-        resolver,
-        element,
-        consumed,
-        required,
-        UnexpectedAttributePolicy::Reject,
-    )
-}
-
 fn attribute_value<'a>(values: &'a [(Vec<u8>, String)], name: &[u8]) -> Option<&'a str> {
     values
         .iter()
         .find_map(|(candidate, value)| (candidate == name).then_some(value.as_str()))
 }
 
-fn require_version_2(
-    values: &[(Vec<u8>, String)],
-    element: &BytesStart<'_>,
-) -> Result<(), SamlError> {
-    if attribute_value(values, b"Version") != Some("2.0") {
-        return Err(profile_error(format!(
-            "{} Version must be 2.0",
-            element_label(element),
-        )));
-    }
-    Ok(())
-}
-
-fn require_issue_instant(
-    values: &[(Vec<u8>, String)],
-    element: &BytesStart<'_>,
-) -> Result<(), SamlError> {
-    let issue_instant = attribute_value(values, b"IssueInstant").ok_or_else(|| {
-        profile_error(format!(
-            "{} is missing required unqualified attribute IssueInstant",
-            element_label(element),
-        ))
-    })?;
-    if parse_saml_utc_date_time(issue_instant).is_none() {
-        return Err(profile_error(format!(
-            "{} IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z",
-            element_label(element),
-        )));
+fn require_version_2(version: Option<&str>, element: &str) -> Result<(), SamlError> {
+    if version != Some("2.0") {
+        return Err(profile_error(format!("{element} Version must be 2.0")));
     }
     Ok(())
 }
@@ -344,340 +259,303 @@ fn enter_element(
     Ok(classify_namespace(&resolved))
 }
 
-fn root_consumed_attributes(parser_type: ParserType) -> &'static [&'static [u8]] {
+fn root_consumed_attributes(parser_type: ParserType) -> &'static [&'static str] {
     match parser_type {
         ParserType::SamlRequest => &[
-            b"ID",
-            b"Version",
-            b"IssueInstant",
-            b"Destination",
-            b"AssertionConsumerServiceURL",
-            b"ProtocolBinding",
-            b"AssertionConsumerServiceIndex",
-            b"AttributeConsumingServiceIndex",
-            b"ForceAuthn",
-            b"IsPassive",
+            "ID",
+            "Version",
+            "IssueInstant",
+            "Destination",
+            "AssertionConsumerServiceURL",
+            "ProtocolBinding",
+            "AssertionConsumerServiceIndex",
+            "AttributeConsumingServiceIndex",
+            "ForceAuthn",
+            "IsPassive",
         ],
         ParserType::SamlResponse => &[
-            b"ID",
-            b"Version",
-            b"IssueInstant",
-            b"Destination",
-            b"InResponseTo",
+            "ID",
+            "Version",
+            "IssueInstant",
+            "Destination",
+            "InResponseTo",
         ],
         ParserType::LogoutRequest => &[
-            b"ID",
-            b"Version",
-            b"IssueInstant",
-            b"Destination",
-            b"NotOnOrAfter",
+            "ID",
+            "Version",
+            "IssueInstant",
+            "Destination",
+            "NotOnOrAfter",
         ],
         ParserType::LogoutResponse | ParserType::ManageNameIdResponse => &[
-            b"ID",
-            b"Version",
-            b"IssueInstant",
-            b"Destination",
-            b"InResponseTo",
+            "ID",
+            "Version",
+            "IssueInstant",
+            "Destination",
+            "InResponseTo",
         ],
-        ParserType::ManageNameIdRequest => &[b"ID", b"Version", b"IssueInstant", b"Destination"],
+        ParserType::ManageNameIdRequest => &["ID", "Version", "IssueInstant", "Destination"],
     }
 }
 
-fn validate_root(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    element_namespace: NamespaceKind,
-    parser_type: ParserType,
+fn check_attributes(
+    element: &QualifiedElement,
+    consumed: &[&str],
+    allow_foreign: bool,
 ) -> Result<(), SamlError> {
-    let expected = parser_root(parser_type);
-    if element.local_name().into_inner().as_bytes() != expected
-        || element_namespace != NamespaceKind::Protocol
-    {
-        return Err(profile_error(format!(
-            "expected root {{{}}}{}, got {}",
-            namespace::PROTOCOL,
-            String::from_utf8_lossy(expected),
-            element_label(element),
-        )));
-    }
-    let required: &[&[u8]] = match parser_type {
-        ParserType::LogoutRequest | ParserType::ManageNameIdRequest => &[],
-        ParserType::SamlRequest
-        | ParserType::SamlResponse
-        | ParserType::LogoutResponse
-        | ParserType::ManageNameIdResponse => &[b"ID", b"Version", b"IssueInstant"],
-    };
-    let attributes = validate_unqualified_attributes(
-        resolver,
-        element,
-        root_consumed_attributes(parser_type),
-        required,
-    )?;
-    match parser_type {
-        ParserType::LogoutRequest | ParserType::ManageNameIdRequest => Ok(()),
-        ParserType::SamlRequest => require_issue_instant(&attributes, element),
-        ParserType::SamlResponse
-        | ParserType::LogoutResponse
-        | ParserType::ManageNameIdResponse => {
-            require_version_2(&attributes, element)?;
-            require_issue_instant(&attributes, element)
+    for (ns, name, _) in element.attrs.iter() {
+        if let Some(uri) = ns {
+            if (!allow_foreign || &**uri == namespace::ASSERTION)
+                && consumed.contains(&name.as_str())
+            {
+                return Err(profile_error(format!(
+                    "attribute {name} on {} must be unqualified",
+                    element.local_name,
+                )));
+            }
         }
     }
+    Ok(())
 }
 
-fn expected_child_namespace(stack: &[ExpandedName], child: &[u8]) -> Option<NamespaceKind> {
+fn require_message_attributes(
+    element: &QualifiedElement,
+    require_version: bool,
+) -> Result<(), SamlError> {
+    for name in ["ID", "Version", "IssueInstant"] {
+        if element.attr(name).is_none() {
+            return Err(profile_error(format!(
+                "{} is missing required unqualified attribute {name}",
+                element.local_name,
+            )));
+        }
+    }
+    if require_version {
+        require_version_2(element.attr("Version"), &element.local_name)?;
+    }
+    if element
+        .attr("IssueInstant")
+        .and_then(parse_saml_utc_date_time)
+        .is_none()
+    {
+        return Err(profile_error(format!(
+            "{} IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z",
+            element.local_name,
+        )));
+    }
+    Ok(())
+}
+
+fn validate_root(element: &QualifiedElement, parser_type: ParserType) -> Result<(), SamlError> {
+    let expected = parser_root(parser_type);
+    if !element.is(namespace::PROTOCOL, expected) {
+        return Err(profile_error(format!(
+            "expected root {{{}}}{expected}, got {}",
+            namespace::PROTOCOL,
+            element.local_name,
+        )));
+    }
+    check_attributes(element, root_consumed_attributes(parser_type), false)?;
+    match parser_type {
+        ParserType::LogoutRequest | ParserType::ManageNameIdRequest => Ok(()),
+        ParserType::SamlRequest => require_message_attributes(element, false),
+        ParserType::SamlResponse
+        | ParserType::LogoutResponse
+        | ParserType::ManageNameIdResponse => require_message_attributes(element, true),
+    }
+}
+
+fn expected_child_namespace(stack: &[&QualifiedElement], child: &str) -> Option<&'static str> {
     let parent = stack.last()?;
     let root = stack.first()?;
 
-    if stack.len() == 1 && parent.namespace == NamespaceKind::Protocol {
-        if matches!(child, b"Issuer") {
-            return Some(NamespaceKind::Assertion);
+    if stack.len() == 1 && &*parent.namespace == namespace::PROTOCOL {
+        if matches!(child, "Issuer") {
+            return Some(namespace::ASSERTION);
         }
-        if matches!(child, b"Signature") {
-            return Some(NamespaceKind::Dsig);
+        if matches!(child, "Signature") {
+            return Some(namespace::DSIG);
         }
-        if root.is(b"AuthnRequest", NamespaceKind::Protocol) {
+        if root.is(namespace::PROTOCOL, "AuthnRequest") {
             return match child {
-                b"NameIDPolicy" | b"RequestedAuthnContext" => Some(NamespaceKind::Protocol),
-                b"Subject" => Some(NamespaceKind::Assertion),
+                "NameIDPolicy" | "RequestedAuthnContext" => Some(namespace::PROTOCOL),
+                "Subject" => Some(namespace::ASSERTION),
                 _ => None,
             };
         }
-        if root.is(b"Response", NamespaceKind::Protocol) {
+        if root.is(namespace::PROTOCOL, "Response") {
             return match child {
-                b"Status" => Some(NamespaceKind::Protocol),
-                b"Assertion" | b"EncryptedAssertion" => Some(NamespaceKind::Assertion),
+                "Status" => Some(namespace::PROTOCOL),
+                "Assertion" | "EncryptedAssertion" => Some(namespace::ASSERTION),
                 _ => None,
             };
         }
-        if root.is(b"LogoutRequest", NamespaceKind::Protocol) {
+        if root.is(namespace::PROTOCOL, "LogoutRequest") {
             return match child {
-                b"NameID" => Some(NamespaceKind::Assertion),
-                b"SessionIndex" => Some(NamespaceKind::Protocol),
+                "NameID" => Some(namespace::ASSERTION),
+                "SessionIndex" => Some(namespace::PROTOCOL),
                 _ => None,
             };
         }
-        if root.is(b"ManageNameIDRequest", NamespaceKind::Protocol) {
+        if root.is(namespace::PROTOCOL, "ManageNameIDRequest") {
             return match child {
-                b"NameID" | b"EncryptedID" => Some(NamespaceKind::Assertion),
-                b"NewID" | b"NewEncryptedID" | b"Terminate" => Some(NamespaceKind::Protocol),
+                "NameID" | "EncryptedID" => Some(namespace::ASSERTION),
+                "NewID" | "NewEncryptedID" | "Terminate" => Some(namespace::PROTOCOL),
                 _ => None,
             };
         }
-        if (root.is(b"LogoutResponse", NamespaceKind::Protocol)
-            || root.is(b"ManageNameIDResponse", NamespaceKind::Protocol))
-            && child == b"Status"
+        if (root.is(namespace::PROTOCOL, "LogoutResponse")
+            || root.is(namespace::PROTOCOL, "ManageNameIDResponse"))
+            && child == "Status"
         {
-            return Some(NamespaceKind::Protocol);
+            return Some(namespace::PROTOCOL);
         }
     }
 
-    if parent.is(b"Status", NamespaceKind::Protocol)
-        || parent.is(b"StatusCode", NamespaceKind::Protocol)
-    {
-        return (child == b"StatusCode").then_some(NamespaceKind::Protocol);
+    if parent.is(namespace::PROTOCOL, "Status") || parent.is(namespace::PROTOCOL, "StatusCode") {
+        return (child == "StatusCode").then_some(namespace::PROTOCOL);
     }
-    if parent.is(b"RequestedAuthnContext", NamespaceKind::Protocol) {
-        return matches!(child, b"AuthnContextClassRef" | b"AuthnContextDeclRef")
-            .then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::PROTOCOL, "RequestedAuthnContext") {
+        return matches!(child, "AuthnContextClassRef" | "AuthnContextDeclRef")
+            .then_some(namespace::ASSERTION);
     }
-    if parent.is(b"Assertion", NamespaceKind::Assertion) {
+    if parent.is(namespace::ASSERTION, "Assertion") {
         return match child {
-            b"Signature" => Some(NamespaceKind::Dsig),
-            b"Issuer" | b"Subject" | b"Conditions" | b"AuthnStatement" | b"AttributeStatement" => {
-                Some(NamespaceKind::Assertion)
+            "Signature" => Some(namespace::DSIG),
+            "Issuer" | "Subject" | "Conditions" | "AuthnStatement" | "AttributeStatement" => {
+                Some(namespace::ASSERTION)
             }
             _ => None,
         };
     }
-    if root.is(b"AuthnRequest", NamespaceKind::Protocol)
-        && parent.is(b"Subject", NamespaceKind::Assertion)
-        && matches!(child, b"BaseID" | b"EncryptedID")
+    if root.is(namespace::PROTOCOL, "AuthnRequest")
+        && parent.is(namespace::ASSERTION, "Subject")
+        && matches!(child, "BaseID" | "EncryptedID")
     {
-        return Some(NamespaceKind::Assertion);
+        return Some(namespace::ASSERTION);
     }
-    if parent.is(b"Subject", NamespaceKind::Assertion) {
+    if parent.is(namespace::ASSERTION, "Subject") {
         return match child {
-            b"NameID" | b"SubjectConfirmation" => Some(NamespaceKind::Assertion),
+            "NameID" | "SubjectConfirmation" => Some(namespace::ASSERTION),
             _ => None,
         };
     }
-    if parent.is(b"SubjectConfirmation", NamespaceKind::Assertion) {
-        return (child == b"SubjectConfirmationData").then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::ASSERTION, "SubjectConfirmation") {
+        return (child == "SubjectConfirmationData").then_some(namespace::ASSERTION);
     }
-    if parent.is(b"Conditions", NamespaceKind::Assertion) {
-        return (child == b"AudienceRestriction").then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::ASSERTION, "Conditions") {
+        return (child == "AudienceRestriction").then_some(namespace::ASSERTION);
     }
-    if parent.is(b"AudienceRestriction", NamespaceKind::Assertion) {
-        return (child == b"Audience").then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::ASSERTION, "AudienceRestriction") {
+        return (child == "Audience").then_some(namespace::ASSERTION);
     }
-    if parent.is(b"AttributeStatement", NamespaceKind::Assertion) {
-        return (child == b"Attribute").then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::ASSERTION, "AttributeStatement") {
+        return (child == "Attribute").then_some(namespace::ASSERTION);
     }
-    if parent.is(b"Attribute", NamespaceKind::Assertion) {
-        return (child == b"AttributeValue").then_some(NamespaceKind::Assertion);
+    if parent.is(namespace::ASSERTION, "Attribute") {
+        return (child == "AttributeValue").then_some(namespace::ASSERTION);
     }
-    if parent.is(b"EncryptedAssertion", NamespaceKind::Assertion) {
-        return (child == b"EncryptedData").then_some(NamespaceKind::XmlEncryption);
+    if parent.is(namespace::ASSERTION, "EncryptedAssertion") {
+        return (child == "EncryptedData").then_some(XML_ENCRYPTION_NS);
     }
     None
 }
 
 fn consumed_attributes_for(
-    element: &ExpandedName,
-    stack: &[ExpandedName],
-) -> &'static [&'static [u8]] {
-    if element.is(b"NameID", NamespaceKind::Assertion)
+    element: &QualifiedElement,
+    stack: &[&QualifiedElement],
+) -> &'static [&'static str] {
+    if element.is(namespace::ASSERTION, "NameID")
         && (authn_request_subject(stack) || manage_name_id_request_child(stack))
     {
-        return &[
-            b"Format",
-            b"NameQualifier",
-            b"SPNameQualifier",
-            b"SPProvidedID",
-        ];
+        return &["Format", "NameQualifier", "SPNameQualifier", "SPProvidedID"];
     }
     consumed_attributes(element)
 }
 
-fn manage_name_id_request_child(stack: &[ExpandedName]) -> bool {
-    matches!(stack, [root] if root.is(b"ManageNameIDRequest", NamespaceKind::Protocol))
+fn manage_name_id_request_child(stack: &[&QualifiedElement]) -> bool {
+    matches!(stack, [root] if root.is(namespace::PROTOCOL, "ManageNameIDRequest"))
 }
 
-fn authn_request_subject(stack: &[ExpandedName]) -> bool {
+fn authn_request_subject(stack: &[&QualifiedElement]) -> bool {
     stack
         .first()
-        .is_some_and(|root| root.is(b"AuthnRequest", NamespaceKind::Protocol))
+        .is_some_and(|root| root.is(namespace::PROTOCOL, "AuthnRequest"))
         && stack
             .iter()
-            .any(|parent| parent.is(b"Subject", NamespaceKind::Assertion))
+            .any(|parent| parent.is(namespace::ASSERTION, "Subject"))
 }
 
-fn consumed_attributes(element: &ExpandedName) -> &'static [&'static [u8]] {
-    match (element.namespace, element.local.as_slice()) {
-        (NamespaceKind::Assertion, b"Assertion") => &[b"ID", b"Version", b"IssueInstant"],
-        (NamespaceKind::Protocol, b"StatusCode") => &[b"Value"],
-        (NamespaceKind::Protocol, b"NameIDPolicy") => {
-            &[b"Format", b"SPNameQualifier", b"AllowCreate"]
+fn consumed_attributes(element: &QualifiedElement) -> &'static [&'static str] {
+    match (&*element.namespace, element.local_name.as_str()) {
+        (namespace::ASSERTION, "Assertion") => &["ID", "Version", "IssueInstant"],
+        (namespace::PROTOCOL, "StatusCode") => &["Value"],
+        (namespace::PROTOCOL, "NameIDPolicy") => &["Format", "SPNameQualifier", "AllowCreate"],
+        (namespace::PROTOCOL, "RequestedAuthnContext") => &["Comparison"],
+        (namespace::ASSERTION, "Conditions") => &["NotBefore", "NotOnOrAfter"],
+        (namespace::ASSERTION, "NameID") => &["Format"],
+        (namespace::ASSERTION, "SubjectConfirmation") => &["Method"],
+        (namespace::ASSERTION, "SubjectConfirmationData") => {
+            &["NotBefore", "NotOnOrAfter", "Recipient", "InResponseTo"]
         }
-        (NamespaceKind::Protocol, b"RequestedAuthnContext") => &[b"Comparison"],
-        (NamespaceKind::Assertion, b"Conditions") => &[b"NotBefore", b"NotOnOrAfter"],
-        (NamespaceKind::Assertion, b"NameID") => &[b"Format"],
-        (NamespaceKind::Assertion, b"SubjectConfirmation") => &[b"Method"],
-        (NamespaceKind::Assertion, b"SubjectConfirmationData") => {
-            &[b"NotBefore", b"NotOnOrAfter", b"Recipient", b"InResponseTo"]
+        (namespace::ASSERTION, "AuthnStatement") => {
+            &["AuthnInstant", "SessionNotOnOrAfter", "SessionIndex"]
         }
-        (NamespaceKind::Assertion, b"AuthnStatement") => {
-            &[b"AuthnInstant", b"SessionNotOnOrAfter", b"SessionIndex"]
-        }
-        (NamespaceKind::Assertion, b"Attribute") => &[b"Name"],
+        (namespace::ASSERTION, "Attribute") => &["Name"],
         _ => &[],
     }
 }
 
 fn validate_element(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    element_namespace: NamespaceKind,
-    stack: &[ExpandedName],
+    element: &QualifiedElement,
+    stack: &[&QualifiedElement],
     parser_type: ParserType,
 ) -> Result<(), SamlError> {
-    if stack.is_empty() {
-        return validate_root(resolver, element, element_namespace, parser_type);
-    }
-
-    let local = element.local_name();
-    let expected_namespace = expected_child_namespace(stack, local.into_inner().as_bytes());
-    if let Some(expected) = expected_namespace {
-        if element_namespace != expected {
-            return Err(profile_error(format!(
-                "{} has an invalid namespace",
-                element_label(element),
-            )));
-        }
-    }
-    if expected_namespace.is_none() {
+    let Some(expected) = expected_child_namespace(stack, &element.local_name) else {
         return Ok(());
-    }
-
-    let expanded = ExpandedName {
-        local: local.into_inner().as_bytes().to_vec(),
-        namespace: element_namespace,
     };
-    let consumed = consumed_attributes_for(&expanded, stack);
-    if expanded.is(b"Assertion", NamespaceKind::Assertion) {
-        let attributes = validate_unqualified_attributes(
-            resolver,
-            element,
-            consumed,
-            &[b"ID", b"Version", b"IssueInstant"],
-        )?;
-        require_version_2(&attributes, element)?;
-        require_issue_instant(&attributes, element)?;
-    } else if !consumed.is_empty() {
-        let unexpected = if matches!(
+    if &*element.namespace != expected {
+        return Err(profile_error(format!(
+            "{} has an invalid namespace",
+            element.local_name
+        )));
+    }
+    let consumed = consumed_attributes_for(element, stack);
+    if !consumed.is_empty() {
+        let allow_foreign = matches!(
             parser_type,
             ParserType::SamlRequest | ParserType::SamlResponse
-        ) && expanded.namespace == NamespaceKind::Assertion
+        ) && expected == namespace::ASSERTION
             && matches!(
-                expanded.local.as_slice(),
-                b"SubjectConfirmationData" | b"Attribute"
-            ) {
-            UnexpectedAttributePolicy::AllowForeignAssertionAttributes
-        } else {
-            UnexpectedAttributePolicy::Ignore
-        };
-        validate_attributes(resolver, element, consumed, &[], unexpected)?;
+                element.local_name.as_str(),
+                "SubjectConfirmationData" | "Attribute"
+            );
+        check_attributes(element, consumed, allow_foreign)?;
+    }
+    if element.is(namespace::ASSERTION, "Assertion") {
+        require_message_attributes(element, true)?;
     }
     Ok(())
 }
 
 pub(crate) fn validate_protocol_profile(
-    xml: &str,
+    root: &QualifiedElement,
     parser_type: ParserType,
-    limits: XmlLimits,
 ) -> Result<(), SamlError> {
-    limits.check_input_bytes(xml.len())?;
-    let mut reader = Reader::from_str(xml);
-    let mut resolver = NamespaceResolver::default();
-    resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
-    let mut stack = Vec::new();
-    let mut saw_root = false;
-
-    loop {
-        let event = reader.read_event().map_err(reader_err)?;
-        match event {
-            Event::Start(ref element) | Event::Empty(ref element) => {
-                let element_namespace = enter_element(&mut resolver, element)?;
-                validate_element(&resolver, element, element_namespace, &stack, parser_type)?;
-                let local = element.local_name().into_inner().as_bytes();
-                if matches!(event, Event::Empty(_)) {
-                    resolver.pop();
-                } else {
-                    stack.push(ExpandedName {
-                        local: local.to_vec(),
-                        namespace: element_namespace,
-                    });
-                }
-                saw_root = true;
-            }
-            Event::End(_) => {
-                stack.pop();
-                resolver.pop();
-            }
-            Event::Eof => break,
-            Event::Decl(_)
-            | Event::Text(_)
-            | Event::CData(_)
-            | Event::Comment(_)
-            | Event::PI(_)
-            | Event::DocType(_)
-            | Event::GeneralRef(_) => {}
+    validate_root(root, parser_type)?;
+    let mut parents = vec![root];
+    let mut children = vec![root.children.iter()];
+    while let Some(siblings) = children.last_mut() {
+        let Some(element) = siblings.next() else {
+            children.pop();
+            parents.pop();
+            continue;
+        };
+        validate_element(element, &parents, parser_type)?;
+        if !element.children.is_empty() {
+            children.push(element.children.iter());
+            parents.push(element);
         }
-    }
-
-    if !saw_root {
-        return Err(profile_error("missing SAML protocol root"));
     }
     Ok(())
 }
@@ -685,6 +563,15 @@ pub(crate) fn validate_protocol_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::xml::dom::{parse_qualified_document, XmlLimits};
+
+    fn validate_xml(
+        xml: &str,
+        parser_type: ParserType,
+        limits: XmlLimits,
+    ) -> Result<(), SamlError> {
+        validate_protocol_profile(&parse_qualified_document(xml, limits)?, parser_type)
+    }
 
     #[test]
     fn compares_namespace_names_after_normalizing_the_declaration(
@@ -727,7 +614,7 @@ mod tests {
             ),
         ];
         for (parser_type, xml) in cases {
-            validate_protocol_profile(&xml, parser_type, XmlLimits::default())
+            validate_xml(&xml, parser_type, XmlLimits::default())
                 .map_err(|error| format!("{parser_type:?}: {error}"))?;
         }
 
@@ -736,7 +623,7 @@ mod tests {
             &assertion(r#"<a:SubjectConfirmationData a:Recipient="https://sp.example.com/acs"/>"#),
         );
         assert!(matches!(
-            validate_protocol_profile(
+            validate_xml(
                 &assertion_namespace_attribute,
                 ParserType::SamlResponse,
                 XmlLimits::default(),
@@ -771,23 +658,23 @@ mod tests {
 
     #[test]
     fn in_scope_namespace_budget_counts_nested_bindings_not_siblings() {
-        let limits = limits_with_attribute_budget(2);
+        let limits = limits_with_attribute_budget(4);
         let siblings = format!(
             "{AUTHN_REQUEST_START}\
-             <p0 xmlns:p0=\"urn:test:0\"/>\
+             <p0 xmlns:p0=\"urn:test:0\" xmlns:p2=\"urn:test:2\" xmlns:p3=\"urn:test:3\"/>\
              <p1 xmlns:p1=\"urn:test:1\"/>\
              </samlp:AuthnRequest>"
         );
         let nested = format!(
             "{AUTHN_REQUEST_START}\
-             <p0 xmlns:p0=\"urn:test:0\">\
+             <p0 xmlns:p0=\"urn:test:0\" xmlns:p2=\"urn:test:2\" xmlns:p3=\"urn:test:3\">\
              <p1 xmlns:p1=\"urn:test:1\"/>\
              </p0>\
              </samlp:AuthnRequest>"
         );
 
-        assert!(validate_protocol_profile(&siblings, ParserType::SamlRequest, limits).is_ok());
-        assert!(namespace_binding_limit(&validate_protocol_profile(
+        assert!(validate_xml(&siblings, ParserType::SamlRequest, limits).is_ok());
+        assert!(namespace_binding_limit(&validate_xml(
             &nested,
             ParserType::SamlRequest,
             limits,

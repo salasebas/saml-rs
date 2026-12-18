@@ -114,7 +114,10 @@ fn validate_root(
         ],
         &[b"ID", b"Version", b"IssueInstant", b"Destination"],
     )?;
-    require_version_2(&attributes, element)?;
+    require_version_2(
+        attribute_value(&attributes, b"Version"),
+        element.local_name().into_inner(),
+    )?;
 
     let id = attribute_value(&attributes, b"ID").ok_or_else(|| {
         profile_error("LogoutRequest is missing required unqualified attribute ID")

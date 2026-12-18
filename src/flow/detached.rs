@@ -72,17 +72,12 @@ fn ensure_simplesign_octet_matches_consumed_fields(
         .body_get(direction)?
         .ok_or_else(|| missing_binding_parameter(direction))?;
 
-    let message_and_sig_alg = format!("{direction}={xml}&SigAlg={sig_alg}");
-    let message_empty_relay_and_sig_alg = format!("{direction}={xml}&RelayState=&SigAlg={sig_alg}");
-    let matches = match request.body_get("RelayState")? {
-        Some(relay_state) => {
-            let expected = format!("{direction}={xml}&RelayState={relay_state}&SigAlg={sig_alg}");
-            octet == expected
-        }
-        // Older saml-rs outbound SimpleSign signed an empty RelayState field
-        // even when the form body omitted RelayState.
-        None => octet == message_and_sig_alg || octet == message_empty_relay_and_sig_alg,
-    };
+    let relay_state = request.body_get("RelayState")?;
+    let expected = crate::binding::build_simplesign_octet(direction, xml, relay_state, sig_alg);
+    // Older saml-rs versions signed an empty RelayState even when the form omitted it.
+    let matches = octet == expected
+        || (relay_state.is_none()
+            && octet == crate::binding::build_simplesign_octet(direction, xml, Some(""), sig_alg));
 
     if matches {
         Ok(())

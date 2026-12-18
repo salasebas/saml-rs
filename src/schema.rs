@@ -36,8 +36,8 @@ pub(crate) fn document(
     xml: &str,
     limits: crate::XmlLimits,
     validator: Option<SchemaValidator>,
-) -> Result<crate::xml::dom::Document, SamlError> {
-    let document = crate::xml::dom::parse_document(xml, limits)?;
+) -> Result<crate::xml::dom::QualifiedElement, SamlError> {
+    let root = crate::xml::dom::parse_qualified_document(xml, limits)?;
     validate(xml, validator)?;
-    Ok(document)
+    Ok(root)
 }

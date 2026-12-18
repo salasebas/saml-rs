@@ -7,7 +7,7 @@ use super::signature_profile::{
 use crate::assertion_acceptance::consumed_assertion;
 use crate::config::{HmacSecret, XmlSignatureProfile};
 use crate::error::{ReferenceResolutionReason, SamlError, SignatureVerificationReason};
-use crate::xml::dom::{self, Node, XmlLimits};
+use crate::xml::dom::{self, Attribute, Element, Node, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
 use bergshamra::core::ns as bergshamra_ns;
 use bergshamra::dsig::verify::{verify_document, verify_document_with_source};
@@ -25,7 +25,7 @@ use processing::{
     verify_all_signatures, SignatureSelection,
 };
 
-fn wrapping_detected(root: &Node) -> bool {
+fn wrapping_detected<N, A: Attribute>(root: &Element<N, A>) -> bool {
     for assertion in root.children_named("Assertion") {
         for subject in assertion.children_named("Subject") {
             for sc in subject.children_named("SubjectConfirmation") {
@@ -44,11 +44,12 @@ fn wrapping_detected(root: &Node) -> bool {
 
 const SAML_ID_ATTRIBUTES: [&str; 2] = ["ID", "AssertionID"];
 
-fn saml_ids(root: &Node) -> impl Iterator<Item = &str> {
+fn saml_ids<N, A: Attribute>(root: &Element<N, A>) -> impl Iterator<Item = &str> {
     root.descendants()
-        .flat_map(|element| &element.attrs)
-        .filter(|attribute| SAML_ID_ATTRIBUTES.contains(&attribute.name.as_str()))
-        .map(|attribute| attribute.value.as_str())
+        .flat_map(|element| element.attrs.iter())
+        .map(Attribute::parts)
+        .filter(|(_, name, _)| SAML_ID_ATTRIBUTES.contains(name))
+        .map(|(_, _, value)| value)
 }
 
 fn duplicate_saml_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
@@ -118,11 +119,11 @@ fn verified_targets(
     Ok(targets)
 }
 
-fn node_saml_id(node: &Node) -> Option<&str> {
+fn node_saml_id<N, A: Attribute>(node: &Element<N, A>) -> Option<&str> {
     node.attr("ID").or_else(|| node.attr("AssertionID"))
 }
 
-fn target_matches_node(targets: &[VerifiedTarget], node: &Node) -> bool {
+fn target_matches_node<N, A: Attribute>(targets: &[VerifiedTarget], node: &Element<N, A>) -> bool {
     targets
         .iter()
         .any(|target| target.start == node.start && node_saml_id(node) == Some(target.id.as_str()))
@@ -132,73 +133,56 @@ fn verified_content_not_covered() -> SamlError {
     SamlError::SignedReferenceMismatch
 }
 
-fn covered_root<'a>(root: &'a Node, targets: &[VerifiedTarget]) -> Result<&'a Node, SamlError> {
+fn covered_root<'a, N, A: Attribute>(
+    root: &'a Element<N, A>,
+    targets: &[VerifiedTarget],
+) -> Result<&'a Element<N, A>, SamlError> {
     if target_matches_node(targets, root) {
         return Ok(root);
     }
     Err(verified_content_not_covered())
 }
 
-fn response_assertions_covered(root: &Node, targets: &[VerifiedTarget]) -> bool {
-    let assertions: Vec<_> = root.children_named("Assertion").collect();
-    !assertions.is_empty()
-        && (target_matches_node(targets, root)
-            || assertions
-                .iter()
-                .all(|assertion| target_matches_node(targets, assertion)))
+fn direct_assertions_covered<N, A: Attribute>(
+    root: &Element<N, A>,
+    targets: &[VerifiedTarget],
+) -> bool {
+    let mut assertions = root.children_named("Assertion").peekable();
+    assertions.peek().is_some()
+        && assertions.all(|assertion| target_matches_node(targets, assertion))
 }
 
-fn covered_content<'a>(
-    root: &'a Node,
+fn covered_content<'a, N, A: Attribute>(
+    root: &'a Element<N, A>,
     targets: &[VerifiedTarget],
     protocol_response: bool,
-) -> Result<&'a Node, SamlError> {
-    if protocol_response {
-        let assertions: Vec<_> = root.children_named("Assertion").collect();
-        if !assertions.is_empty() {
-            if !response_assertions_covered(root, targets) {
-                if assertions.len() > 1 {
-                    return Err(SamlError::PotentialWrappingAttack);
-                }
-                return Err(verified_content_not_covered());
+) -> Result<&'a Element<N, A>, SamlError> {
+    if protocol_response && root.child_named("Assertion").is_some() {
+        if !target_matches_node(targets, root) && !direct_assertions_covered(root, targets) {
+            if root.children_named("Assertion").nth(1).is_some() {
+                return Err(SamlError::PotentialWrappingAttack);
             }
-            return consumed_assertion(root).ok_or_else(verified_content_not_covered);
+            return Err(verified_content_not_covered());
         }
+        return consumed_assertion(root).ok_or_else(verified_content_not_covered);
     }
     covered_root(root, targets)
 }
 
-fn verified_content(
-    root: &Node,
-    xml: &str,
-    targets: &[VerifiedTarget],
-    protocol_response: bool,
-) -> Result<String, SamlError> {
-    let node = covered_content(root, targets, protocol_response)?;
-    Ok(xml[node.start..node.end].to_string())
-}
-
-fn assertion_is_directly_covered(
-    root: &Node,
+fn assertion_is_directly_covered<N, A: Attribute>(
+    root: &Element<N, A>,
     targets: &[VerifiedTarget],
     protocol_response: bool,
 ) -> bool {
     if root.local_name == "Assertion" {
         return target_matches_node(targets, root);
     }
-    if protocol_response {
-        let assertions: Vec<_> = root.children_named("Assertion").collect();
-        return !assertions.is_empty()
-            && assertions
-                .iter()
-                .all(|assertion| target_matches_node(targets, assertion));
-    }
-    false
+    protocol_response && direct_assertions_covered(root, targets)
 }
 
-fn targets_cover_direct_assertion(
+fn targets_cover_direct_assertion<N, A: Attribute>(
     document: &BergshamraDocument<'_>,
-    root: &Node,
+    root: &Element<N, A>,
     targets: &[VerifiedTarget],
 ) -> bool {
     let Some(root_id) = document.document_element() else {
@@ -278,12 +262,12 @@ fn child_assertion_at(
     })
 }
 
-fn verified_embedded_signature(
+fn verified_embedded_signature<N, A: Attribute>(
     document: &BergshamraDocument<'_>,
     signature_node: BergshamraNodeId,
     targets: &[VerifiedTarget],
-    root: &Node,
-    consumed_assertion: Option<&Node>,
+    root: &Element<N, A>,
+    consumed_assertion: Option<&Element<N, A>>,
 ) -> Result<Option<VerifiedEmbeddedSignature>, SamlError> {
     let Some(root_id) = document.document_element() else {
         return Ok(None);
@@ -329,13 +313,13 @@ pub(crate) fn verify_signature(
     verify_signature_with_limits(xml, metadata_certs, XmlLimits::default())
 }
 
-struct PreparedSignatureVerification<'a> {
-    root: &'a Node,
+struct PreparedSignatureVerification<'a, N, A> {
+    root: &'a Element<N, A>,
     protocol_response: bool,
     context: DsigContext,
 }
 
-fn metadata_verification_context(
+pub(crate) fn metadata_verification_context(
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
@@ -371,13 +355,13 @@ fn metadata_verification_context(
         .with_insecure(true))
 }
 
-fn prepare_signature_verification<'a>(
+fn prepare_signature_verification<'a, N, A: Attribute>(
     xml: &str,
-    root: &'a Node,
+    root: &'a Element<N, A>,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
-) -> Result<Option<PreparedSignatureVerification<'a>>, SamlError> {
+) -> Result<Option<PreparedSignatureVerification<'a, N, A>>, SamlError> {
     let protocol_response = root_uses_protocol_response_rules(xml)?;
     if protocol_response && wrapping_detected(root) {
         return Err(SamlError::PotentialWrappingAttack);
@@ -386,8 +370,7 @@ fn prepare_signature_verification<'a>(
         return Err(SamlError::PotentialWrappingAttack);
     }
 
-    let signature_candidates = saml_signature_candidates(root);
-    if signature_candidates.is_empty() {
+    if saml_signature_candidates(root).next().is_none() {
         return Ok(None);
     }
 
@@ -446,8 +429,8 @@ fn verify_first_signature_in_document(
         } => {
             enforce_profile_on_verified_signature(&document, signature_node, &references, profile)?;
             let targets = verified_targets(&document, &references)?;
-            let content = verified_content(root, xml, &targets, prepared.protocol_response)?;
-            Ok((true, Some(content)))
+            let node = covered_content(root, &targets, prepared.protocol_response)?;
+            Ok((true, Some(xml[node.start..node.end].to_string())))
         }
         VerifyResult::Invalid { reason } => {
             Err(invalid_signature(&document, signature, &reason)?.into())
@@ -455,8 +438,8 @@ fn verify_first_signature_in_document(
     }
 }
 
-fn reject_present_signature_that_does_not_verify(
-    prepared: &PreparedSignatureVerification<'_>,
+fn reject_present_signature_that_does_not_verify<N, A: Attribute>(
+    prepared: &PreparedSignatureVerification<'_, N, A>,
     document: &BergshamraDocument<'_>,
     results: &[VerifyResult],
 ) -> Result<(), SamlError> {
@@ -466,7 +449,6 @@ fn reject_present_signature_that_does_not_verify(
         return Ok(());
     }
     let placed: Vec<usize> = saml_signature_candidates(root)
-        .into_iter()
         .map(|signature| signature.start)
         .collect();
     let signatures = document_signatures(document);
@@ -485,15 +467,15 @@ fn reject_present_signature_that_does_not_verify(
     Ok(())
 }
 
-pub(crate) fn verify_present_signatures(
+pub(crate) fn verify_present_signatures<N, A: Attribute>(
     processed: &mut usize,
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
-    root: &Node,
+    root: &Element<N, A>,
     profile: XmlSignatureProfile,
 ) -> Result<Vec<VerifiedEmbeddedSignature>, SamlError> {
-    if saml_signature_candidates(root).is_empty() {
+    if saml_signature_candidates(root).next().is_none() {
         return Ok(Vec::new());
     }
     let Some(prepared) =
@@ -682,14 +664,14 @@ impl From<SignatureFailure> for SamlError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct VerifiedSignedContent {
-    content: String,
+    content: std::ops::Range<usize>,
     assertion_directly_covered: bool,
     response_covered: bool,
     signatures: Vec<VerifiedEmbeddedSignature>,
 }
 
 impl VerifiedSignedContent {
-    pub(crate) fn into_content(self) -> String {
+    pub(crate) fn into_content_range(self) -> std::ops::Range<usize> {
         self.content
     }
 
@@ -706,6 +688,24 @@ impl VerifiedSignedContent {
     }
 }
 
+pub(crate) struct SignatureSource<'a> {
+    xml: &'a str,
+    parsed: Option<BergshamraDocument<'a>>,
+}
+
+impl<'a> SignatureSource<'a> {
+    pub(crate) fn new(xml: &'a str) -> Self {
+        Self { xml, parsed: None }
+    }
+
+    pub(crate) fn document(&mut self) -> Result<&BergshamraDocument<'a>, SamlError> {
+        match &mut self.parsed {
+            Some(document) => Ok(document),
+            empty @ None => Ok(empty.insert(parse_document(self.xml)?)),
+        }
+    }
+}
+
 pub(crate) fn verify_signatures_detailed_with_profile(
     processed: &mut usize,
     xml: &str,
@@ -717,7 +717,7 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     let document = dom::parse_document(xml, limits)?;
     verify_signatures_in_document(
         processed,
-        xml,
+        &mut SignatureSource::new(xml),
         &document.root,
         metadata_certs,
         hmac_secret,
@@ -725,47 +725,47 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     )
 }
 
-pub(crate) fn verify_signatures_in_document(
+pub(crate) fn verify_signatures_in_document<N, A: Attribute>(
     processed: &mut usize,
-    xml: &str,
-    root: &Node,
+    source: &mut SignatureSource<'_>,
+    root: &Element<N, A>,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<SignatureVerification, SamlError> {
+    let xml = source.xml;
     let Some(prepared) =
         prepare_signature_verification(xml, root, metadata_certs, hmac_secret, profile)?
     else {
         return Ok(SignatureVerification::Absent);
     };
-    // Verification results index this DOM. Read signature evidence from it.
-    let document = parse_document(xml)?;
-    let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
+    let document = source.document()?;
+    let results = verify_all_signatures(&prepared.context, document, xml, profile, processed)?;
     let xml_signature_failure =
         SignatureFailure::Invalid(SignatureVerificationReason::XmlSignature);
     let (results, first_signature_failure) = if root.local_name == "AuthnRequest" {
-        match authn_request_signature_result(&document, &results) {
+        match authn_request_signature_result(document, &results) {
             Some((_, signature @ VerifyResult::Valid { .. })) => {
                 (std::slice::from_ref(signature), None)
             }
             Some((signature, VerifyResult::Invalid { reason })) => {
                 return Ok(SignatureVerification::Unverified(invalid_signature(
-                    &document, signature, reason,
+                    document, signature, reason,
                 )?));
             }
             None => return Ok(SignatureVerification::Unverified(xml_signature_failure)),
         }
     } else {
-        let first_signature_failure = match document_signatures(&document).zip(&results).next() {
+        let first_signature_failure = match document_signatures(document).zip(&results).next() {
             Some((_, VerifyResult::Valid { .. })) => None,
             Some((signature, VerifyResult::Invalid { reason })) => {
-                Some(invalid_signature(&document, signature, reason)?)
+                Some(invalid_signature(document, signature, reason)?)
             }
             None => Some(xml_signature_failure),
         };
         (results.as_slice(), first_signature_failure)
     };
-    let (targets, signatures) = verified_coverage(&prepared, &document, results, profile)?;
+    let (targets, signatures) = verified_coverage(&prepared, document, results, profile)?;
     if let Some(failure) = first_signature_failure {
         return Ok(SignatureVerification::Unverified(failure));
     }
@@ -776,16 +776,17 @@ pub(crate) fn verify_signatures_in_document(
     let assertion_directly_covered =
         assertion_is_directly_covered(root, &targets, protocol_response);
     let response_covered = protocol_response && target_matches_node(&targets, root);
+    let node = covered_content(root, &targets, protocol_response)?;
     Ok(SignatureVerification::Verified(VerifiedSignedContent {
-        content: verified_content(root, xml, &targets, protocol_response)?,
+        content: node.start..node.end,
         assertion_directly_covered,
         response_covered,
         signatures,
     }))
 }
 
-fn verified_coverage(
-    prepared: &PreparedSignatureVerification<'_>,
+fn verified_coverage<N, A: Attribute>(
+    prepared: &PreparedSignatureVerification<'_, N, A>,
     document: &BergshamraDocument<'_>,
     results: &[VerifyResult],
     profile: XmlSignatureProfile,

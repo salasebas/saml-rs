@@ -253,10 +253,11 @@ fn uses_gcm(document: &XmlDocument<'_>, encrypted: NodeId) -> bool {
         .is_ok_and(crate::constants::is_xml_encryption_gcm_algorithm)
 }
 
-pub(crate) fn carries_encrypted_assertion_elements(xml: &str) -> Result<bool, SamlError> {
-    let document = parse_document(xml)?;
+pub(crate) fn carries_encrypted_assertion_elements(
+    document: &XmlDocument<'_>,
+) -> Result<bool, SamlError> {
     for kind in [ENCRYPTED_ID, ENCRYPTED_ATTRIBUTE] {
-        if !assertion_elements(&document, kind.parent, kind.encrypted)?.is_empty() {
+        if !assertion_elements(document, kind.parent, kind.encrypted)?.is_empty() {
             return Ok(true);
         }
     }

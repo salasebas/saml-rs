@@ -9,7 +9,7 @@ use crate::flow::{
 };
 use crate::model::{ClockSkew, Status, StatusMessage};
 use crate::soap::{SoapBody, SoapChannel};
-use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
+use crate::xml::protocol_element::SamlElement;
 use crate::xml::status::read_status;
 use crate::xml::validate_protocol_profile;
 use std::time::SystemTime;
@@ -92,17 +92,12 @@ impl LogoutReceipt {
         let Self::Soap(message) = self else {
             return Ok(());
         };
-        crate::schema::document(
+        let element = crate::schema::document(
             &message.body.xml,
             options.xml_limits,
             options.schema_validator,
         )?;
-        validate_protocol_profile(
-            &message.body.xml,
-            options.message.parser_type(),
-            options.xml_limits,
-        )?;
-        let element = parse_saml_with_limits(&message.body.xml, options.xml_limits)?;
+        validate_protocol_profile(&element, options.message.parser_type())?;
         let signed = element
             .children
             .iter()
@@ -186,13 +181,19 @@ pub(crate) fn parse_logout_response_at(
     )?;
     let status = read_status(&flow.saml_content, self_setting.xml_limits)
         .and_then(|status| status.clone().require_success().map(|()| status));
-    let status_message = correlated_status_message(
+    let status_message = crate::xml::protocol_element::parse_saml_with_limits(
         &flow.saml_content,
         self_setting.xml_limits,
-        Some(request_id),
-        validation.expected_recipient,
-        receipt.signed_destination(),
-    );
+    )
+    .ok()
+    .and_then(|response| {
+        correlated_status_message(
+            response,
+            Some(request_id),
+            validation.expected_recipient,
+            receipt.signed_destination(),
+        )
+    });
     match status {
         Ok(status) => Ok(ParsedLogoutResponse {
             flow,
@@ -219,7 +220,7 @@ fn run_logout_flow(
                 ResponseSignatureRequirement::Optional,
                 signed_destination,
             )?;
-            Ok(result.into_parts().0)
+            Ok(result.into_flow_result())
         }
         None => Ok(flow_with_authentication(options, request)?.into_flow_result()),
     }

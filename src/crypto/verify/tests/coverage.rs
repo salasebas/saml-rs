@@ -200,7 +200,10 @@ fn assert_both_verifiers_agree(
     let detailed = verified(&detailed)?;
     assert_eq!(detailed.response_covered(), response_covered);
     assert!(!detailed.assertion_directly_covered());
-    assert_eq!(content, Some(detailed.clone().into_content()));
+    assert_eq!(
+        content.as_deref(),
+        Some(&signed[detailed.clone().into_content_range()])
+    );
     Ok(content)
 }
 

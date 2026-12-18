@@ -108,7 +108,7 @@ impl<N: fmt::Debug, A: fmt::Debug> fmt::Debug for Element<N, A> {
     }
 }
 
-impl Node {
+impl<N, A> Element<N, A> {
     pub(crate) fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Self> {
         self.children
             .iter()
@@ -118,13 +118,30 @@ impl Node {
     pub(crate) fn child_named(&self, name: &str) -> Option<&Self> {
         self.children.iter().find(|child| child.local_name == name)
     }
+}
 
-    /// The value of the attribute named `name` that is in no namespace.
+pub(crate) trait Attribute {
+    fn parts(&self) -> (bool, &str, &str);
+}
+
+impl Attribute for LocalAttribute {
+    fn parts(&self) -> (bool, &str, &str) {
+        (self.qualified, &self.name, &self.value)
+    }
+}
+
+impl<S: AsRef<str>> Attribute for (Option<NamespaceName>, S, S) {
+    fn parts(&self) -> (bool, &str, &str) {
+        (self.0.is_some(), self.1.as_ref(), self.2.as_ref())
+    }
+}
+
+impl<N, A: Attribute> Element<N, A> {
     pub(crate) fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
-            .find(|attribute| !attribute.qualified && attribute.name == name)
-            .map(|attribute| attribute.value.as_str())
+            .map(Attribute::parts)
+            .find_map(|(qualified, local, value)| (!qualified && local == name).then_some(value))
     }
 }
 

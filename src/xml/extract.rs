@@ -1,33 +1,29 @@
-use super::dom::{self, Node, XmlLimits};
+use super::dom::{self, Attribute, Element, XmlLimits};
 use crate::error::SamlError;
 use crate::util::{camel_case, Value};
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExtractorField<'src> {
-    pub key: String,
-    local_path: Vec<String>,
-    pub attributes: Vec<String>,
-    pub context: bool,
+    key: &'static str,
+    local_path: &'static [&'static str],
+    attributes: &'static [&'static str],
+    context: bool,
     shortcut: Option<&'src str>,
 }
 
-fn to_vec(items: &[&str]) -> Vec<String> {
-    items.iter().map(ToString::to_string).collect()
-}
-
 impl<'src> ExtractorField<'src> {
-    pub(crate) fn new(key: &str, path: &[&str]) -> Self {
+    pub(crate) fn new(key: &'static str, path: &'static [&'static str]) -> Self {
         Self {
-            key: key.to_string(),
-            local_path: to_vec(path),
-            attributes: Vec::new(),
+            key,
+            local_path: path,
+            attributes: &[],
             context: false,
             shortcut: None,
         }
     }
 
-    pub(crate) fn attrs(mut self, attributes: &[&str]) -> Self {
-        self.attributes = to_vec(attributes);
+    pub(crate) fn attrs(mut self, attributes: &'static [&'static str]) -> Self {
+        self.attributes = attributes;
         self
     }
 
@@ -42,22 +38,24 @@ impl<'src> ExtractorField<'src> {
     }
 }
 
-fn select_path<'a>(root: &'a Node, path: &[String]) -> Vec<&'a Node> {
+fn select_path<'a, N, A>(
+    root: &'a Element<N, A>,
+    path: &[&str],
+    matches: &mut Vec<&'a Element<N, A>>,
+) {
     let Some((first, rest)) = path.split_first() else {
-        return Vec::new();
+        return;
     };
     if root.local_name != *first {
-        return Vec::new();
+        return;
     }
-    let mut current = vec![root];
-    for seg in rest {
-        current = current
-            .iter()
-            .flat_map(|n| n.children.iter())
-            .filter(|c| c.local_name == *seg)
-            .collect();
+    if rest.is_empty() {
+        matches.push(root);
+    } else {
+        for child in &root.children {
+            select_path(child, rest, matches);
+        }
     }
-    current
 }
 
 fn one_or_array(mut values: Vec<Value>) -> Value {
@@ -68,8 +66,13 @@ fn one_or_array(mut values: Vec<Value>) -> Value {
     }
 }
 
-fn extract_field(src: &str, root: &Node, field: &ExtractorField<'_>) -> Value {
-    let nodes = select_path(root, &field.local_path);
+fn extract_field<N, A: Attribute>(
+    src: &str,
+    root: &Element<N, A>,
+    field: &ExtractorField<'_>,
+) -> Value {
+    let mut nodes = Vec::new();
+    select_path(root, field.local_path, &mut nodes);
 
     if field.context {
         return match nodes.len() {
@@ -103,7 +106,7 @@ fn extract_field(src: &str, root: &Node, field: &ExtractorField<'_>) -> Value {
     }
 
     if field.attributes.len() == 1 {
-        let attr = &field.attributes[0];
+        let attr = field.attributes[0];
         return match nodes.iter().find_map(|n| n.attr(attr)) {
             Some(v) => Value::Str(v.to_string()),
             None => Value::Null,
@@ -112,8 +115,13 @@ fn extract_field(src: &str, root: &Node, field: &ExtractorField<'_>) -> Value {
 
     match nodes.len() {
         0 => Value::Null,
-        1 => Value::Str(nodes[0].text.clone()),
-        _ => Value::Array(nodes.iter().map(|n| Value::Str(n.text.clone())).collect()),
+        1 => Value::Str(nodes[0].text.to_string()),
+        _ => Value::Array(
+            nodes
+                .iter()
+                .map(|n| Value::Str(n.text.to_string()))
+                .collect(),
+        ),
     }
 }
 
@@ -131,10 +139,10 @@ pub(crate) fn extract_with_limits(
     extract_from_root(xml, &root_doc.root, None, fields, limits)
 }
 
-pub(crate) fn extract_from_root(
+pub(crate) fn extract_from_root<N, A: Attribute>(
     xml: &str,
-    root: &Node,
-    selected: Option<&Node>,
+    root: &Element<N, A>,
+    selected: Option<&Element<N, A>>,
     fields: &[ExtractorField<'_>],
     limits: XmlLimits,
 ) -> Result<Value, SamlError> {
@@ -144,7 +152,10 @@ pub(crate) fn extract_from_root(
         let value = match field.shortcut {
             Some(shortcut) if shortcut == xml => extract_field(xml, root, field),
             Some(shortcut) => {
-                if let Some(node) = selected.filter(|node| &xml[node.start..node.end] == shortcut) {
+                if let Some(node) = selected.filter(|node| {
+                    let source = &xml[node.start..node.end];
+                    std::ptr::eq(source, shortcut) || source == shortcut
+                }) {
                     extract_field(xml, node, field)
                 } else {
                     let doc = cached_shortcut(&mut shortcut_docs, shortcut, limits)?;
@@ -153,7 +164,7 @@ pub(crate) fn extract_from_root(
             }
             None => extract_field(xml, root, field),
         };
-        out.push((field.key.clone(), value));
+        out.push((field.key.to_string(), value));
     }
     Ok(Value::Object(out))
 }

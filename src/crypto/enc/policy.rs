@@ -1,14 +1,14 @@
 use super::{root_children, ENC};
 use crate::constants::{self, namespace};
-use crate::crypto::document::parse_document;
 use crate::error::SamlError;
 use bergshamra::xml::{Document as XmlDocument, NodeId};
 
-pub(crate) fn response_uses_cbc_encrypted_assertion(xml: &str) -> Result<bool, SamlError> {
-    let document = parse_document(xml)?;
+pub(crate) fn response_uses_cbc_encrypted_assertion(
+    document: &XmlDocument<'_>,
+) -> Result<bool, SamlError> {
     let mut uses_cbc = false;
-    for assertion in root_children(&document, namespace::ASSERTION, "EncryptedAssertion")? {
-        let algorithm = encrypted_data_algorithm(&document, assertion)?;
+    for assertion in root_children(document, namespace::ASSERTION, "EncryptedAssertion")? {
+        let algorithm = encrypted_data_algorithm(document, assertion)?;
         if constants::is_xml_encryption_cbc_algorithm(algorithm) {
             uses_cbc = true;
         } else if !constants::is_xml_encryption_gcm_algorithm(algorithm) {
@@ -74,7 +74,8 @@ mod tests {
             assertion = namespace::ASSERTION,
         );
         CANONICALIZATIONS.set(0);
-        assert!(response_uses_cbc_encrypted_assertion(&xml)?);
+        let document = crate::crypto::document::parse_document(&xml)?;
+        assert!(response_uses_cbc_encrypted_assertion(&document)?);
         assert_eq!(CANONICALIZATIONS.get(), 0);
         Ok(())
     }
