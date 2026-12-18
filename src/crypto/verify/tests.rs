@@ -947,7 +947,7 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
             xml,
             &[SP_SIGNING_CERT.to_string()],
             None,
-            XmlLimits::default(),
+            &dom::parse_document(xml, XmlLimits::default())?.root,
             XmlSignatureProfile::AllowWeakAlgorithms,
         )
     };

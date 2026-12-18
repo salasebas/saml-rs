@@ -329,8 +329,8 @@ pub(crate) fn verify_signature(
     verify_signature_with_limits(xml, metadata_certs, XmlLimits::default())
 }
 
-struct PreparedSignatureVerification {
-    dom: dom::Document,
+struct PreparedSignatureVerification<'a> {
+    root: &'a Node,
     protocol_response: bool,
     context: DsigContext,
 }
@@ -371,22 +371,22 @@ fn metadata_verification_context(
         .with_insecure(true))
 }
 
-fn prepare_signature_verification(
+fn prepare_signature_verification<'a>(
     xml: &str,
-    dom: dom::Document,
+    root: &'a Node,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
-) -> Result<Option<PreparedSignatureVerification>, SamlError> {
+) -> Result<Option<PreparedSignatureVerification<'a>>, SamlError> {
     let protocol_response = root_uses_protocol_response_rules(xml)?;
-    if protocol_response && wrapping_detected(&dom.root) {
+    if protocol_response && wrapping_detected(root) {
         return Err(SamlError::PotentialWrappingAttack);
     }
-    if duplicate_saml_id(saml_ids(&dom.root)).is_some() {
+    if duplicate_saml_id(saml_ids(root)).is_some() {
         return Err(SamlError::PotentialWrappingAttack);
     }
 
-    let signature_candidates = saml_signature_candidates(&dom.root);
+    let signature_candidates = saml_signature_candidates(root);
     if signature_candidates.is_empty() {
         return Ok(None);
     }
@@ -394,7 +394,7 @@ fn prepare_signature_verification(
     super::provider::ensure_crypto_provider_initialized()?;
     let context = metadata_verification_context(metadata_certs, hmac_secret, profile)?;
     Ok(Some(PreparedSignatureVerification {
-        dom,
+        root,
         protocol_response,
         context,
     }))
@@ -421,11 +421,11 @@ fn verify_first_signature_in_document(
     profile: XmlSignatureProfile,
 ) -> Result<(bool, Option<String>), SamlError> {
     let Some(prepared) =
-        prepare_signature_verification(xml, document, metadata_certs, None, profile)?
+        prepare_signature_verification(xml, &document.root, metadata_certs, None, profile)?
     else {
         return Ok((false, None));
     };
-    let root = &prepared.dom.root;
+    let root = prepared.root;
     let document = parse_document(xml)?;
     preflight_signature_processing(&document, SignatureSelection::First, profile)?;
     let Some(signature) = document_signatures(&document).next() else {
@@ -456,11 +456,11 @@ fn verify_first_signature_in_document(
 }
 
 fn reject_present_signature_that_does_not_verify(
-    prepared: &PreparedSignatureVerification,
+    prepared: &PreparedSignatureVerification<'_>,
     document: &BergshamraDocument<'_>,
     results: &[VerifyResult],
 ) -> Result<(), SamlError> {
-    let root = &prepared.dom.root;
+    let root = prepared.root;
     let response_or_assertion = root.local_name == "Assertion" || root.local_name == "Response";
     if !response_or_assertion {
         return Ok(());
@@ -490,15 +490,14 @@ pub(crate) fn verify_present_signatures(
     xml: &str,
     metadata_certs: &[String],
     hmac_secret: Option<&HmacSecret>,
-    limits: XmlLimits,
+    root: &Node,
     profile: XmlSignatureProfile,
 ) -> Result<Vec<VerifiedEmbeddedSignature>, SamlError> {
-    let dom = dom::parse_document(xml, limits)?;
-    if saml_signature_candidates(&dom.root).is_empty() {
+    if saml_signature_candidates(root).is_empty() {
         return Ok(Vec::new());
     }
     let Some(prepared) =
-        prepare_signature_verification(xml, dom, metadata_certs, hmac_secret, profile)?
+        prepare_signature_verification(xml, root, metadata_certs, hmac_secret, profile)?
     else {
         return Ok(Vec::new());
     };
@@ -715,18 +714,30 @@ pub(crate) fn verify_signatures_detailed_with_profile(
     limits: XmlLimits,
     profile: XmlSignatureProfile,
 ) -> Result<SignatureVerification, SamlError> {
-    let Some(prepared) = prepare_signature_verification(
+    let document = dom::parse_document(xml, limits)?;
+    verify_signatures_in_document(
+        processed,
         xml,
-        dom::parse_document(xml, limits)?,
+        &document.root,
         metadata_certs,
         hmac_secret,
         profile,
-    )?
+    )
+}
+
+pub(crate) fn verify_signatures_in_document(
+    processed: &mut usize,
+    xml: &str,
+    root: &Node,
+    metadata_certs: &[String],
+    hmac_secret: Option<&HmacSecret>,
+    profile: XmlSignatureProfile,
+) -> Result<SignatureVerification, SamlError> {
+    let Some(prepared) =
+        prepare_signature_verification(xml, root, metadata_certs, hmac_secret, profile)?
     else {
         return Ok(SignatureVerification::Absent);
     };
-    let root = &prepared.dom.root;
-
     // Verification results index this DOM. Read signature evidence from it.
     let document = parse_document(xml)?;
     let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
@@ -774,13 +785,13 @@ pub(crate) fn verify_signatures_detailed_with_profile(
 }
 
 fn verified_coverage(
-    prepared: &PreparedSignatureVerification,
+    prepared: &PreparedSignatureVerification<'_>,
     document: &BergshamraDocument<'_>,
     results: &[VerifyResult],
     profile: XmlSignatureProfile,
 ) -> Result<(Vec<VerifiedTarget>, Vec<VerifiedEmbeddedSignature>), SamlError> {
     reject_present_signature_that_does_not_verify(prepared, document, results)?;
-    let root = &prepared.dom.root;
+    let root = prepared.root;
     let protocol_response = prepared.protocol_response;
     let consumed = consumed_assertion(root);
     let mut targets = Vec::new();

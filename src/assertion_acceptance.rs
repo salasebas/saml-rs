@@ -6,7 +6,9 @@ use crate::util::Value;
 use crate::validator::{conditions_time_window, TimeWindow};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::{self, push_normalized_namespaces, reader_err, Node};
-use crate::xml::{extract_with_limits, fields, parse_saml_utc_instant, utf8_bom_len, XmlLimits};
+use crate::xml::{
+    extract::extract_from_root, fields, parse_saml_utc_instant, utf8_bom_len, XmlLimits,
+};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{NamespaceResolver, ResolveResult};
 use quick_xml::Reader;
@@ -28,18 +30,26 @@ enum ElementNamespace {
 
 pub(crate) fn accept_response_assertions(
     response_xml: &str,
+    received_root: Option<&Node>,
     opts: &FlowOptions<'_>,
     audience: ExpectedAudience<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
-    let document = dom::parse_document(response_xml, opts.xml_limits)?;
+    let document;
+    let root = match received_root {
+        Some(root) => root,
+        None => {
+            document = dom::parse_document(response_xml, opts.xml_limits)?;
+            &document.root
+        }
+    };
     if opts.message.request_id().is_none() {
-        if let Some(actual) = document.root.attr("InResponseTo") {
+        if let Some(actual) = root.attr("InResponseTo") {
             return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
         }
     }
-    let assertions: Vec<_> = document.root.children_named("Assertion").collect();
-    let Some(selected) = consumed_assertion(&document.root) else {
+    let assertions: Vec<_> = root.children_named("Assertion").collect();
+    let Some(selected) = consumed_assertion(root) else {
         return Err(SamlError::AssertionMissing);
     };
     require_understood_conditions(response_xml, selected, opts.xml_limits)?;
@@ -70,8 +80,10 @@ pub(crate) fn accept_response_assertions(
         ));
     }
     let assertion_xml = &response_xml[selected.start..selected.end];
-    let extracted = extract_with_limits(
-        assertion_xml,
+    let extracted = extract_from_root(
+        response_xml,
+        selected,
+        Some(selected),
         &fields::login_response_fields(assertion_xml),
         opts.xml_limits,
     )?;

@@ -260,30 +260,29 @@ pub enum MessageAuthentication {
 }
 
 #[derive(Debug)]
-struct PreparedMessage {
+struct PreparedMessage<'a> {
+    received_root: Option<&'a crate::xml::dom::Node>,
     saml_content: String,
     assertion: Option<String>,
     authentication: MessageAuthentication,
     verified_xml_signatures: Vec<VerifiedXmlSignatureEvidence>,
 }
 
-impl PreparedMessage {
-    fn received(
-        xml: String,
-        parser_type: ParserType,
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
+impl<'a> PreparedMessage<'a> {
+    fn received(xml: String, root: &'a crate::xml::dom::Node, parser_type: ParserType) -> Self {
         let assertion = if parser_type == ParserType::SamlResponse {
-            first_login_assertion_xml(&xml, limits)?
+            crate::assertion_acceptance::consumed_assertion(root)
+                .map(|node| xml[node.start..node.end].to_string())
         } else {
             None
         };
-        Ok(Self {
+        Self {
+            received_root: Some(root),
             saml_content: xml,
             assertion,
             authentication: MessageAuthentication::Unauthenticated,
             verified_xml_signatures: Vec::new(),
-        })
+        }
     }
 }
 
@@ -429,6 +428,7 @@ impl<'a> ReceivedMessage<'a> {
 #[cfg(not(crypto))]
 fn verify_present_signatures(
     _xml: &str,
+    _root: &crate::xml::dom::Node,
     _opts: &FlowOptions<'_>,
     _processed: &mut usize,
 ) -> Result<Vec<VerifiedXmlSignatureEvidence>, SamlError> {
@@ -438,27 +438,27 @@ fn verify_present_signatures(
 }
 
 #[cfg(not(crypto))]
-fn prepare_after_detached_signature(
+fn prepare_after_detached_signature<'a>(
     _xml: String,
-    _root: &crate::xml::dom::Node,
+    _root: &'a crate::xml::dom::Node,
     _parser_type: ParserType,
     _opts: &FlowOptions<'_>,
     _assertion_signature: AssertionSignatureRequirement,
-) -> Result<PreparedMessage, SamlError> {
+) -> Result<PreparedMessage<'a>, SamlError> {
     Err(SamlError::Unsupported(
         "signature verification requires a crypto provider feature".into(),
     ))
 }
 
 #[cfg(not(crypto))]
-fn verify_and_prepare(
+fn verify_and_prepare<'a>(
     _xml: String,
-    _root: &crate::xml::dom::Node,
+    _root: &'a crate::xml::dom::Node,
     _parser_type: ParserType,
     _opts: &FlowOptions<'_>,
     _assertion_signature: AssertionSignatureRequirement,
     _response_signature: ResponseSignatureRequirement,
-) -> Result<PreparedMessage, SamlError> {
+) -> Result<PreparedMessage<'a>, SamlError> {
     Err(SamlError::Unsupported(
         "signature verification requires a crypto provider feature".into(),
     ))
@@ -550,13 +550,14 @@ pub(crate) fn correlated_status_message(
 
 fn validate_context(
     parser_type: ParserType,
-    saml_content: &str,
+    prepared: &PreparedMessage<'_>,
     extracted: &Value,
     opts: &FlowOptions<'_>,
     expected_recipient: Option<&str>,
-    authentication: MessageAuthentication,
     signed_destination: SignedMessageDestination,
 ) -> Result<(), SamlError> {
+    let saml_content = &prepared.saml_content;
+    let authentication = prepared.authentication;
     let expected = opts.from_issuer.as_str();
     let (issuer, element) = match parser_type {
         ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
@@ -577,7 +578,12 @@ fn validate_context(
         return Err(SamlError::issuer_mismatch(expected, actual));
     }
     if parser_type == ParserType::SamlResponse {
-        response_issuer::validate_response_issuer(expected, saml_content, opts.xml_limits)?;
+        response_issuer::validate_response_issuer(
+            expected,
+            saml_content,
+            prepared.received_root,
+            opts.xml_limits,
+        )?;
     }
     validate_in_response_to(
         extracted.get_str(fields::response::IN_RESPONSE_TO),
@@ -593,6 +599,7 @@ fn validate_context(
     if let ExpectedMessage::LoginResponse { audience, .. } = opts.message {
         crate::assertion_acceptance::accept_response_assertions(
             saml_content,
+            prepared.received_root,
             opts,
             audience,
             expected_recipient,
@@ -644,12 +651,12 @@ fn signature_is_present(
     detached_signature_is_present(binding, request) || !saml_signature_candidates(root).is_empty()
 }
 
-fn decrypt_assertion_elements(
-    prepared: PreparedMessage,
+fn decrypt_assertion_elements<'a>(
+    prepared: PreparedMessage<'a>,
     parser_type: ParserType,
     signature_verified: bool,
     opts: &FlowOptions<'_>,
-) -> Result<PreparedMessage, SamlError> {
+) -> Result<PreparedMessage<'a>, SamlError> {
     let decrypt = parser_type == ParserType::SamlResponse
         && (opts.assertion_elements.is_selected()
             || (signature_verified
@@ -671,6 +678,7 @@ fn decrypt_assertion_elements(
         opts,
     )?;
     Ok(PreparedMessage {
+        received_root: None,
         saml_content,
         assertion,
         ..prepared
@@ -740,7 +748,7 @@ pub(crate) fn validate_received_message(
     };
     let (prepared, sig_alg) = match (verify_signature, uses_detached_signature(binding, request)) {
         (false, _) => (
-            PreparedMessage::received(xml, parser_type, opts.xml_limits)?,
+            PreparedMessage::received(xml, &document.root, parser_type),
             None,
         ),
         (true, true) => {
@@ -791,26 +799,32 @@ pub(crate) fn validate_received_message(
     } else {
         None
     };
-    drop(document);
-    let PreparedMessage {
-        saml_content,
-        assertion,
-        authentication,
-        verified_xml_signatures,
-    } = decrypt_assertion_elements(prepared, parser_type, verify_signature, opts)?;
-
-    let fields = default_fields(parser_type, assertion.as_deref())?;
-    let extracted = extract_with_limits(&saml_content, &fields, opts.xml_limits)?;
+    let prepared = decrypt_assertion_elements(prepared, parser_type, verify_signature, opts)?;
+    let fields = default_fields(parser_type, prepared.assertion.as_deref())?;
+    let extracted = match prepared.received_root {
+        Some(root) => crate::xml::extract::extract_from_root(
+            &prepared.saml_content,
+            root,
+            crate::assertion_acceptance::consumed_assertion(root),
+            &fields,
+            opts.xml_limits,
+        )?,
+        None => extract_with_limits(&prepared.saml_content, &fields, opts.xml_limits)?,
+    };
     validate_context(
         parser_type,
-        &saml_content,
+        &prepared,
         &extracted,
         opts,
         expected_recipient,
-        authentication,
         signed_destination,
     )?;
-
+    let PreparedMessage {
+        saml_content,
+        authentication,
+        verified_xml_signatures,
+        ..
+    } = prepared;
     Ok(FlowResultWithSignatureEvidence {
         #[cfg(not(crypto))]
         assertion_digest: None,
