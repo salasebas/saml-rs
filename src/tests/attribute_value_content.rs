@@ -530,7 +530,8 @@ fn writers_refuse_a_value_they_do_not_write() -> Result<(), Box<dyn std::error::
 fn declared_types_distinguish_equal_text_after_attributes_merge(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let schema = "http://www.w3.org/2001/XMLSchema";
-    let custom = r#"<saml:AttributeValue xmlns:t="urn:custom" i:type="t:integer">"#;
+    let custom =
+        format!(r#"<saml:AttributeValue xmlns:i="{XSI}" xmlns:t="urn:custom" i:type="t:integer">"#);
     let session = accept_peer_attribute_statement(&format!(
         r#"
         <saml:AttributeStatement xmlns:t="{schema}" xmlns:i="{XSI}">
