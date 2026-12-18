@@ -189,7 +189,7 @@ impl UiInfo {
             let value = if child.local_name.ends_with("URL") {
                 collapse_whitespace(&child.text)
             } else {
-                child.text.clone()
+                child.text.to_string()
             };
             values.push(LocalizedValue::new(lang, value));
         }
@@ -268,8 +268,8 @@ impl DiscoHints {
         let mut hints = Self::default();
         for child in children(elements, "DiscoHints")? {
             match child.local_name.as_str() {
-                "IPHint" => hints.ip_hints.push(child.text.clone()),
-                "DomainHint" => hints.domain_hints.push(child.text.clone()),
+                "IPHint" => hints.ip_hints.push(child.text.to_string()),
+                "DomainHint" => hints.domain_hints.push(child.text.to_string()),
                 "GeolocationHint" => hints
                     .geolocation_hints
                     .push(collapse_whitespace(&child.text)),

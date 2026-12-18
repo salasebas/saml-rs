@@ -51,7 +51,7 @@ pub(super) fn read_scopes(elements: &[SamlElement]) -> Result<Vec<MetadataScope>
                     SamlError::Invalid("shibmd:Scope regexp must be an xs:boolean".into())
                 })?;
             Ok(MetadataScope {
-                value: element.text.clone(),
+                value: element.text.to_string(),
                 regexp,
             })
         })

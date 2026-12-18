@@ -223,3 +223,4 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 mod aggregate;
+mod xml;

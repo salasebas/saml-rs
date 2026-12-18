@@ -198,7 +198,7 @@ pub(super) fn authority_signing_chains(role: &SamlElement) -> std::sync::Arc<[Ve
         .flat_map(x509_data)
         .map(|data| {
             x509_certificates(data)
-                .map(|cert| cert.text.clone())
+                .map(|cert| cert.text.to_string())
                 .collect::<Vec<_>>()
         })
         .filter(|certs| !certs.is_empty())

@@ -362,7 +362,7 @@ impl ArtifactResolution {
             ));
         }
         Ok(ResolvedProtocolMessage {
-            local_name: message.local_name.clone(),
+            local_name: message.local_name.to_string(),
             xml: standalone_element(&body.xml, message.start, message.end)?,
             identity_provider: self.identity_provider.clone(),
             artifact: self.artifact.clone(),
@@ -503,7 +503,10 @@ pub(crate) fn stored_message(xml: &str) -> Result<(String, String), SamlError> {
     }
     let payload = &xml[element.start..element.end];
     reject_processing_instructions(payload)?;
-    Ok((payload.to_owned(), std::mem::take(&mut element.local_name)))
+    Ok((
+        payload.to_owned(),
+        std::mem::take(&mut element.local_name).into_string(),
+    ))
 }
 
 #[derive(Clone, Copy)]
@@ -846,7 +849,7 @@ fn parse_resolve(element: &SamlElement) -> Result<ResolveRequest, SamlError> {
         .children
         .iter()
         .find(|child| child.is(namespace::PROTOCOL, "Artifact"))
-        .map(|child| child.text.clone())
+        .map(|child| child.text.to_string())
         .ok_or_else(|| {
             SamlError::ProtocolProfile("ArtifactResolve requires one Artifact element".into())
         })?;

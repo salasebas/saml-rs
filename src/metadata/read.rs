@@ -133,7 +133,7 @@ impl ParsedMetadata {
                     .iter()
                     .flat_map(|descriptor| &descriptor.children)
                     .filter(|child| child.is(namespace::METADATA, "NameIDFormat"))
-                    .map(|format| Value::Str(format.text.clone()))
+                    .map(|format| Value::Str(format.text.to_string()))
                     .collect(),
             ),
         );

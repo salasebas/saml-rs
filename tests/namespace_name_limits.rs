@@ -25,6 +25,16 @@ fn metadata_import_bounds_repeated_namespace_declarations() -> Result<(), Box<dy
     };
     let at_limit = r#"<peer:e peer:a="1"/>"#.repeat(512);
     import(&at_limit)?;
+    let leaves = "<peer:e>x</peer:e>".repeat(512);
+    import(&leaves)?;
+    assert!(matches!(
+        import(&format!("{leaves}<peer:e>y</peer:e>")),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlNamespaceRedeclarationBytes,
+            maximum: 1_048_576,
+            ..
+        })
+    ));
     import(&format!("<peer:group>{at_limit}</peer:group>"))?;
 
     let over = import(&format!(r#"{at_limit}<e peer:a="1"/>"#));

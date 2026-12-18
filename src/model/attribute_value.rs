@@ -98,7 +98,7 @@ impl AttributeValue {
             return Ok(Self::Null);
         }
         if element.children.is_empty() {
-            return Ok(Self::Text(element.text.clone()));
+            return Ok(Self::Text(element.text.to_string()));
         }
         if let Some(name_id) = lone_name_id(element) {
             return Ok(Self::NameId(received_name_id(name_id)));

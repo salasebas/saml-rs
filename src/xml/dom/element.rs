@@ -1,38 +1,54 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 
-use quick_xml::events::{BytesDecl, BytesStart};
+use compact_str::CompactString;
+use quick_xml::events::{attributes::Attributes, BytesDecl, BytesStart};
 use quick_xml::name::{
     Namespace, NamespaceError, NamespaceResolver, Prefix, PrefixDeclaration, QName,
 };
-use quick_xml::XmlVersion;
+use quick_xml::{utils::is_whitespace, XmlVersion};
 
 use super::namespaces::{
     check_declaration, same_namespace, NamespaceName, Resolved, Scopes, XMLNS_NAMESPACE,
 };
-use super::{check_xml_chars, is_xml_whitespace_char, namespace_error, ParseMode, XmlLimits};
+use super::{check_xml_chars, namespace_error, ParseMode, XmlLimits};
 use crate::error::{xml_err, ResourceLimit, SamlError};
-use crate::xml::name::is_ncname;
+use crate::xml::name::{is_ncname, ExpandedName};
 
 pub(crate) struct Element<N, A> {
     pub(crate) namespace: N,
-    pub(crate) local_name: String,
-    pub(crate) xsi_type: Option<std::sync::Arc<crate::xml::name::ExpandedName>>,
-    pub(crate) attrs: Vec<A>,
+    pub(crate) local_name: CompactString,
+    pub(crate) xsi_type: Option<Arc<ExpandedName>>,
+    pub(crate) attrs: Arc<[A]>,
     pub(crate) children: Vec<Self>,
-    pub(crate) text: String,
+    pub(crate) text: CompactString,
     pub(crate) start: usize,
     pub(crate) end: usize,
 }
 
 pub(crate) type Node = Element<(), LocalAttribute>;
-pub(crate) type QualifiedElement = Element<NamespaceName, (Option<NamespaceName>, String, String)>;
+pub(crate) type QualifiedElement =
+    Element<NamespaceName, (Option<NamespaceName>, CompactString, CompactString)>;
 
 #[derive(Debug, Clone)]
 pub(crate) struct LocalAttribute {
-    pub(crate) name: String,
-    pub(crate) value: String,
+    pub(crate) name: CompactString,
+    pub(crate) value: CompactString,
     pub(super) qualified: bool,
+}
+
+pub(super) fn local_attribute(
+    name: QName<'_>,
+    namespace: Option<NamespaceName>,
+    value: CompactString,
+) -> LocalAttribute {
+    LocalAttribute {
+        name: name.local_name().into_inner().into(),
+        qualified: namespace.is_some() || name.prefix().is_some(),
+        value,
+    }
 }
 
 impl<N, A> Element<N, A> {
@@ -47,7 +63,7 @@ impl<N, A> Element<N, A> {
     }
 }
 
-impl<N: Clone, A: Clone> Element<N, A> {
+impl<N: Clone, A> Element<N, A> {
     fn clone_without_children(&self) -> Self {
         Self {
             namespace: self.namespace.clone(),
@@ -62,7 +78,7 @@ impl<N: Clone, A: Clone> Element<N, A> {
     }
 }
 
-impl<N: Clone, A: Clone> Clone for Element<N, A> {
+impl<N: Clone, A> Clone for Element<N, A> {
     fn clone(&self) -> Self {
         let mut root = self.clone_without_children();
         let mut open: Vec<(Self, std::slice::Iter<'_, Self>)> = Vec::new();
@@ -89,6 +105,10 @@ impl<N, A> Drop for Element<N, A> {
     fn drop(&mut self) {
         let mut pending = std::mem::take(&mut self.children);
         while let Some(mut element) = pending.pop() {
+            let available = element.children.capacity() - element.children.len();
+            if element.children.capacity() > pending.capacity() && available >= pending.len() {
+                std::mem::swap(&mut pending, &mut element.children);
+            }
             pending.append(&mut element.children);
         }
     }
@@ -145,66 +165,141 @@ impl<N, A: Attribute> Element<N, A> {
     }
 }
 
-pub(super) fn read_element<N, A>(
-    e: &BytesStart,
-    scopes: &mut Scopes,
-    limits: XmlLimits,
+struct PendingAttribute<'xml> {
+    name: QName<'xml>,
+    local: &'xml str,
+    value: CompactString,
+    namespace: Resolved<'xml>,
+}
+
+pub(super) struct StartTags<'xml> {
+    xml: &'xml str,
     mode: ParseMode,
-    span: Range<usize>,
-    element_namespace: impl FnOnce(Option<NamespaceName>, &str) -> N,
-    attribute: impl Fn(QName<'_>, Option<NamespaceName>, String) -> A,
-) -> Result<Element<N, A>, SamlError> {
-    scopes.begin()?;
-    check_qname(e.name().into_inner())?;
-    check_attribute_separation(e.attributes_raw())?;
-    let attrs = read_attrs(e, scopes, limits)?;
+    limits: XmlLimits,
+    pub(super) scopes: Scopes<'xml>,
+    pending: Vec<PendingAttribute<'xml>>,
+}
 
-    let (local_name, prefix) = e.name().decompose();
-    let namespace = bound_namespace(&scopes.element(prefix.map(Prefix::into_inner))?, mode)?;
-    if matches!(mode, ParseMode::StandaloneElement) && namespace.as_deref() == Some(XMLNS_NAMESPACE)
-    {
-        return Err(SamlError::xml("element names cannot use the xmlns prefix"));
+impl<'xml> StartTags<'xml> {
+    pub(super) fn new(xml: &'xml str, limits: XmlLimits, mode: ParseMode) -> Self {
+        Self {
+            xml,
+            mode,
+            limits,
+            scopes: Scopes::new(limits),
+            pending: Vec::new(),
+        }
     }
-    let namespace = element_namespace(namespace, local_name.into_inner());
-    let mut expanded_names: Vec<(&str, Resolved<'_>)> =
-        Vec::with_capacity(attrs.len().saturating_sub(1));
-    let mut attributes = Vec::with_capacity(attrs.len());
-    let mut xsi_type = None;
-    let mut attrs = attrs.into_iter();
-    while let Some((name, value)) = attrs.next() {
+
+    pub(super) fn read<N, A>(
+        &mut self,
+        element: &BytesStart<'_>,
+        span: Range<usize>,
+        element_namespace: impl FnOnce(Option<NamespaceName>, &str) -> N,
+        attribute: impl Fn(QName<'_>, Option<NamespaceName>, CompactString) -> A,
+    ) -> Result<Element<N, A>, SamlError> {
+        self.scopes.begin()?;
+        let name = element.name();
+        check_qname(name.into_inner())?;
+        check_attribute_separation(element.attributes_raw())?;
+        // BytesStart::attributes borrows the event. Use the same tag and
+        // offset in the source so prefixes can live until their end tag.
+        let tag = &self.xml[span.start + 1..][..element.len()];
+        self.read_attrs(Attributes::new(tag, name.into_inner().len()))?;
+
         let (local_name, prefix) = name.decompose();
-        let local_name = local_name.into_inner();
-        let resolved = scopes.attribute(prefix.map(Prefix::into_inner))?;
-        if expanded_names.iter().any(|(known, known_namespace)| {
-            *known == local_name && same_namespace(known_namespace, &resolved)
-        }) {
-            return Err(SamlError::xml(format!(
-                "duplicate attribute `{}`",
-                name.into_inner()
-            )));
-        }
-        let attr_namespace = bound_namespace(&resolved, mode)?;
-        if local_name == "type"
-            && attr_namespace.as_deref() == Some("http://www.w3.org/2001/XMLSchema-instance")
+        let resolution = self.scopes.element(prefix.map(Prefix::into_inner))?;
+        let namespace = bound_namespace(&resolution, self.mode)?.cloned();
+        if matches!(self.mode, ParseMode::StandaloneElement)
+            && namespace.as_deref() == Some(XMLNS_NAMESPACE)
         {
-            xsi_type = scopes.expand_qname(&value);
+            return Err(SamlError::xml("element names cannot use the xmlns prefix"));
         }
-        attributes.push(attribute(name, attr_namespace, value));
-        if !attrs.as_slice().is_empty() {
-            expanded_names.push((local_name, resolved));
+        let namespace = element_namespace(namespace, local_name.into_inner());
+        let mut xsi_type = None;
+        for i in 0..self.pending.len() {
+            let (previous, remaining) = self.pending.split_at_mut(i);
+            let current = &mut remaining[0];
+            current.namespace = self
+                .scopes
+                .attribute(current.name.prefix().map(Prefix::into_inner))?;
+            if previous.iter().any(|known| {
+                known.local == current.local && same_namespace(&known.namespace, &current.namespace)
+            }) {
+                let name = current.name.into_inner();
+                return Err(SamlError::xml(format!("duplicate attribute `{name}`")));
+            }
+            let attr_namespace = bound_namespace(&current.namespace, self.mode)?;
+            if current.local == "type"
+                && attr_namespace.map(AsRef::as_ref)
+                    == Some("http://www.w3.org/2001/XMLSchema-instance")
+            {
+                xsi_type = self.scopes.expand_qname(&current.value);
+            }
         }
+        Ok(Element {
+            local_name: local_name.into_inner().into(),
+            namespace,
+            xsi_type,
+            attrs: if self.pending.is_empty() {
+                Arc::default()
+            } else {
+                self.pending
+                    .drain(..)
+                    .map(|attr| {
+                        let namespace = match attr.namespace {
+                            Resolved::Bound(name) => Some(name),
+                            Resolved::Unbound | Resolved::Unknown(_) => None,
+                        };
+                        attribute(attr.name, namespace, attr.value)
+                    })
+                    .collect()
+            },
+            children: Vec::new(),
+            text: CompactString::default(),
+            start: span.start,
+            end: span.end,
+        })
     }
 
-    Ok(Element {
-        local_name: local_name.into_inner().to_owned(),
-        namespace,
-        xsi_type,
-        attrs: attributes,
-        children: Vec::new(),
-        text: String::new(),
-        start: span.start,
-        end: span.end,
-    })
+    fn read_attrs(&mut self, attrs: Attributes<'xml>) -> Result<(), SamlError> {
+        for (index, attr) in attrs.enumerate() {
+            if index >= self.limits.max_attributes_per_element {
+                return Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::XmlAttributesPerElement,
+                    maximum: self.limits.max_attributes_per_element,
+                });
+            }
+            let attr = attr.map_err(xml_err)?;
+            check_qname(attr.key.into_inner())?;
+            if attr.value.contains('<') {
+                return Err(SamlError::xml("`<` is not allowed in an attribute value"));
+            }
+            let value = attr
+                .normalized_value(XmlVersion::Implicit1_0)
+                .map_err(xml_err)?;
+            if value.len() > self.limits.max_attribute_value_bytes {
+                return Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::XmlAttributeValueBytes,
+                    maximum: self.limits.max_attribute_value_bytes,
+                });
+            }
+            if let Cow::Owned(decoded) = &value {
+                check_xml_chars(decoded)?;
+            }
+            if let Some(declaration) = attr.key.as_namespace_binding() {
+                self.scopes.declare(declaration, &value, &attr.value)?;
+            } else {
+                self.pending.push(PendingAttribute {
+                    name: attr.key,
+                    local: attr.key.local_name().into_inner(),
+                    value: value.into(),
+                    namespace: Resolved::Unbound,
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 fn begin_scope(resolver: &mut NamespaceResolver) -> Result<(), SamlError> {
@@ -231,43 +326,6 @@ pub(crate) fn push_normalized_namespaces(
         }
     }
     Ok(())
-}
-
-fn read_attrs<'a>(
-    e: &'a BytesStart,
-    scopes: &mut Scopes,
-    limits: XmlLimits,
-) -> Result<Vec<(QName<'a>, String)>, SamlError> {
-    let mut out = Vec::new();
-    for (index, attr) in e.attributes().enumerate() {
-        if index >= limits.max_attributes_per_element {
-            return Err(SamlError::LimitExceeded {
-                limit: ResourceLimit::XmlAttributesPerElement,
-                maximum: limits.max_attributes_per_element,
-            });
-        }
-        let attr = attr.map_err(xml_err)?;
-        check_qname(attr.key.into_inner())?;
-        if attr.value.contains('<') {
-            return Err(SamlError::xml("`<` is not allowed in an attribute value"));
-        }
-        let value = attr
-            .normalized_value(XmlVersion::Implicit1_0)
-            .map_err(xml_err)?;
-        if value.len() > limits.max_attribute_value_bytes {
-            return Err(SamlError::LimitExceeded {
-                limit: ResourceLimit::XmlAttributeValueBytes,
-                maximum: limits.max_attribute_value_bytes,
-            });
-        }
-        check_xml_chars(&value)?;
-        if let Some(declaration) = attr.key.as_namespace_binding() {
-            scopes.declare(declaration, &value, &attr.value)?;
-        } else {
-            out.push((attr.key, value.into_owned()));
-        }
-    }
-    Ok(out)
 }
 
 fn check_qname(name: &str) -> Result<(), SamlError> {
@@ -321,32 +379,21 @@ pub(super) fn validate_declaration(declaration: &BytesDecl<'_>) -> Result<(), Sa
 }
 
 fn check_attribute_separation(attributes: &str) -> Result<(), SamlError> {
-    let mut open_quote = None;
-    let mut after_value = false;
-    for ch in attributes.chars() {
-        if after_value && !is_xml_whitespace_char(ch) {
+    let mut bytes = attributes.bytes();
+    while let Some(quote) = bytes.find(|&b| matches!(b, b'"' | b'\'')) {
+        if bytes.any(|b| b == quote) && bytes.next().is_some_and(|b| !is_whitespace(b)) {
             return Err(SamlError::xml("attributes must be separated by whitespace"));
-        }
-        after_value = false;
-        match open_quote {
-            Some(quote) if ch == quote => {
-                open_quote = None;
-                after_value = true;
-            }
-            Some(_) => {}
-            None if matches!(ch, '"' | '\'') => open_quote = Some(ch),
-            None => {}
         }
     }
     Ok(())
 }
 
-fn bound_namespace(
-    resolved: &Resolved<'_>,
+fn bound_namespace<'r>(
+    resolved: &'r Resolved<'_>,
     mode: ParseMode,
-) -> Result<Option<NamespaceName>, SamlError> {
+) -> Result<Option<&'r NamespaceName>, SamlError> {
     match (resolved, mode) {
-        (Resolved::Bound(namespace), _) => Ok(Some(NamespaceName::clone(namespace))),
+        (Resolved::Bound(namespace), _) => Ok(Some(namespace)),
         (Resolved::Unbound, _) | (Resolved::Unknown(_), ParseMode::Fragment) => Ok(None),
         (
             Resolved::Unknown(prefix),

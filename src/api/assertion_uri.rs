@@ -131,8 +131,8 @@ impl Outbound<SsoResponse> {
                 .child_named("Issuer")
                 .ok_or_else(invalid)?
                 .text
-                .clone(),
-            audience: audience.text.clone(),
+                .to_string(),
+            audience: audience.text.to_string(),
             not_before: instant("NotBefore")?,
             not_on_or_after: instant("NotOnOrAfter")?,
             xml: standalone_element(&xml, assertion.start, assertion.end)?,
