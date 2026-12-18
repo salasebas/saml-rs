@@ -6,7 +6,7 @@ use super::{
     ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
 use super::{policy::encrypted_data_algorithm, work};
-use crate::config::{AssertionElementEncryption, X509Credential};
+use crate::config::AssertionElementEncryption;
 use crate::constants::{key_encryption_algorithm, namespace};
 use crate::crypto::document::parse_document;
 use crate::entity::EntitySetting;
@@ -204,56 +204,47 @@ pub(crate) fn decrypt_root_child(
 
 pub(crate) fn decrypt_authn_request_encrypted_id(
     xml: &str,
-    key_pem: &str,
-    key_pass: Option<&str>,
-    additional: &[X509Credential],
+    keys: &[crate::entity::PrivateKey],
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
     authentication: MessageAuthentication,
 ) -> Result<Option<String>, SamlError> {
-    let decrypted = decrypt_selected(
-        xml,
-        limits,
-        additional.len().saturating_add(1),
-        options,
-        |document| {
-            let [subject] = root_children(document, namespace::ASSERTION, "Subject")?[..] else {
-                return Ok(None);
-            };
-            let encrypted_ids: Vec<NodeId> =
-                assertion_children(document, subject, "EncryptedID").collect();
-            let [encrypted_id] = encrypted_ids[..] else {
-                return Ok(None);
-            };
-            match authentication {
-                MessageAuthentication::Authenticated => {}
-                MessageAuthentication::Unauthenticated => {
-                    if !uses_gcm(document, encrypted_id) {
-                        return Ok(None);
-                    }
+    let decrypted = decrypt_selected(xml, limits, keys.len(), options, |document| {
+        let [subject] = root_children(document, namespace::ASSERTION, "Subject")?[..] else {
+            return Ok(None);
+        };
+        let encrypted_ids: Vec<NodeId> =
+            assertion_children(document, subject, "EncryptedID").collect();
+        let [encrypted_id] = encrypted_ids[..] else {
+            return Ok(None);
+        };
+        match authentication {
+            MessageAuthentication::Authenticated => {}
+            MessageAuthentication::Unauthenticated => {
+                if !uses_gcm(document, encrypted_id) {
+                    return Ok(None);
                 }
             }
-            let enc_keys =
-                crate::crypto::keys::load_decryption_keys(key_pem, key_pass, additional)?;
-            let Ok(
-                replacement @ DecryptedElement {
-                    revealed_elements: 0,
-                    ..
-                },
-            ) = decrypted_element(
-                document,
-                encrypted_id,
-                ENCRYPTED_ID,
-                &enc_keys,
-                options,
-                limits,
-            )
-            else {
-                return Ok(None);
-            };
-            Ok(Some(vec![replacement]))
-        },
-    )?;
+        }
+        let enc_keys = crate::crypto::keys::load_decryption_keys(keys)?;
+        let Ok(
+            replacement @ DecryptedElement {
+                revealed_elements: 0,
+                ..
+            },
+        ) = decrypted_element(
+            document,
+            encrypted_id,
+            ENCRYPTED_ID,
+            &enc_keys,
+            options,
+            limits,
+        )
+        else {
+            return Ok(None);
+        };
+        Ok(Some(vec![replacement]))
+    })?;
     Ok(decrypted.map(|decrypted| decrypted.xml))
 }
 

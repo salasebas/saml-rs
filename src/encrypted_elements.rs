@@ -23,14 +23,13 @@ pub(crate) fn carries_encrypted_elements(_saml_content: &str) -> Result<bool, Sa
 pub(crate) fn decrypt_verified_assertion_elements(
     saml_content: &str,
     assertion: Option<&str>,
-    key_pem: &str,
     opts: &FlowOptions<'_>,
 ) -> Result<(String, Option<String>), SamlError> {
     use crate::constants::ParserType;
     use crate::crypto::{enc::decrypt_assertion_elements, keys::load_decryption_keys};
     use crate::xml::validate_protocol_profile;
 
-    let keys = load_decryption_keys(key_pem, opts.decrypt_key_pass, opts.additional_decrypt_keys)?;
+    let keys = load_decryption_keys(opts.decryption_keys)?;
     let content = decrypt_assertion_elements(
         saml_content,
         &keys,
@@ -85,7 +84,6 @@ fn direct_assertion(
 pub(crate) fn decrypt_verified_assertion_elements(
     _saml_content: &str,
     _assertion: Option<&str>,
-    _key_pem: &str,
     _opts: &FlowOptions<'_>,
 ) -> Result<(String, Option<String>), SamlError> {
     Err(SamlError::Unsupported(
@@ -94,36 +92,42 @@ pub(crate) fn decrypt_verified_assertion_elements(
 }
 
 #[cfg(crypto)]
-pub(crate) fn encrypted_assertion_key<'a>(
+pub(crate) fn should_decrypt_assertions(
     root: &crate::xml::dom::Node,
     parser_type: ParserType,
-    opts: &FlowOptions<'a>,
-) -> Option<&'a str> {
-    if parser_type == ParserType::SamlResponse
+    opts: &FlowOptions<'_>,
+) -> bool {
+    !opts.decryption_keys.is_empty()
+        && parser_type == ParserType::SamlResponse
         && (opts.require_encrypted_assertions || root.child_named("EncryptedAssertion").is_some())
-    {
-        opts.decrypt_key
-    } else {
-        None
-    }
+}
+
+#[cfg(crypto)]
+pub(crate) struct DecryptedResponse {
+    pub xml: String,
+    pub document: crate::xml::dom::Document,
+    pub assertions: Vec<std::ops::Range<usize>>,
 }
 
 #[cfg(crypto)]
 pub(crate) fn decrypt_assertions(
     xml: &str,
-    key_pem: &str,
     parser_type: ParserType,
     opts: &FlowOptions<'_>,
-) -> Result<(String, Vec<std::ops::Range<usize>>), SamlError> {
+) -> Result<DecryptedResponse, SamlError> {
     use crate::crypto::{enc::decrypt_assertions_with_limits, keys::load_decryption_keys};
 
     let (content, assertions) = decrypt_assertions_with_limits(
         xml,
-        &load_decryption_keys(key_pem, opts.decrypt_key_pass, opts.additional_decrypt_keys)?,
+        &load_decryption_keys(opts.decryption_keys)?,
         opts.into(),
         opts.xml_limits,
     )?;
-    crate::schema::document(&content, opts.xml_limits, opts.schema_validator)?;
+    let document = crate::schema::document(&content, opts.xml_limits, opts.schema_validator)?;
     crate::xml::validate_protocol_profile(&content, parser_type, opts.xml_limits)?;
-    Ok((content, assertions))
+    Ok(DecryptedResponse {
+        xml: content,
+        document,
+        assertions,
+    })
 }

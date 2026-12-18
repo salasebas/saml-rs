@@ -87,7 +87,7 @@ fn sp(want_assertions_signed: bool, enc: bool) -> Result<sp::Engine, SamlError> 
     let mut setting = signing();
     if enc {
         setting.is_assertion_encrypted = true;
-        setting.enc_private_key = Some(PRIVKEY.into());
+        setting.decryption_keys = vec![PRIVKEY.into()];
     }
     sp::Engine::from_config(&sp_config(false, want_assertions_signed, enc), setting)
 }
@@ -415,9 +415,9 @@ fn signed_request_with_key(
     pass: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let setting = EntitySetting {
-        private_key: Some(crate::crypto::keys::SigningKey::Pem(
-            key.into(),
-            pass.map(str::to_string),
+        private_key: Some(crate::entity::PrivateKey::Pem(
+            crate::PrivateKeyPem::new(key),
+            pass.map(crate::Passphrase::new),
         )),
         signing_cert: Some(CERT.into()),
         request_signature_algorithm: RSA_SHA256.into(),
@@ -996,7 +996,7 @@ fn encrypted_signed(custom: bool, with_message: bool) -> Result<(), Box<dyn std:
     let idp = idp::Engine::from_config(&idp_config(false), idp_setting)?;
     let mut sp_setting = signing();
     sp_setting.is_assertion_encrypted = true;
-    sp_setting.enc_private_key = Some(PRIVKEY.into());
+    sp_setting.decryption_keys = vec![PRIVKEY.into()];
     sp_setting.want_message_signed = with_message;
     let sp = sp::Engine::from_config(&sp_config(false, true, true), sp_setting)?;
     let idp_id = "https://idp.example.com/metadata";
@@ -1041,7 +1041,7 @@ fn flow_conformance_required_response_signature_rejects_encrypted_assertion_only
     let assertion_only_sp = sp(true, true)?;
     let mut required_setting = signing();
     required_setting.is_assertion_encrypted = true;
-    required_setting.enc_private_key = Some(PRIVKEY.into());
+    required_setting.decryption_keys = vec![PRIVKEY.into()];
     required_setting.want_message_signed = true;
     let required_sp = sp::Engine::from_config(&sp_config(false, true, true), required_setting)?;
     let mut ctx = idp.create_login_response(

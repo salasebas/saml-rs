@@ -2,7 +2,7 @@ use crate::entity::EntitySetting;
 
 use super::algorithms::{name_id_format_uris, transform_algorithm_uris, NameIdFormat};
 use super::builders::{IdpConfigBuilder, SpConfigBuilder};
-use super::credentials::{Credentials, X509Credential};
+use super::credentials::Credentials;
 use super::descriptors::EntityId;
 use super::policies::{
     assertion_signature_required, audience_restriction_required,
@@ -68,11 +68,14 @@ fn common_setting(
     templates: &TemplatePolicy,
 ) -> Result<EntitySetting, crate::SamlError> {
     #[cfg(crypto)]
-    let private_key = crate::crypto::keys::check_credentials(credentials, &algorithms.signature)?;
-    let (decryption, additional_decryption) = match credentials.decryption_credentials() {
-        [first, rest @ ..] => (Some(first), rest),
-        [] => (None, &[][..]),
-    };
+    let (private_key, decryption_keys) =
+        crate::crypto::keys::check_credentials(credentials, &algorithms.signature)?;
+    #[cfg(not(crypto))]
+    let decryption_keys = credentials
+        .decryption_credentials()
+        .iter()
+        .map(crate::entity::PrivateKey::pem)
+        .collect();
     Ok(EntitySetting {
         entity_id: Some(entity_id.as_str().to_string()),
         request_signature_algorithm: algorithms.signature.as_uri().to_string(),
@@ -103,12 +106,11 @@ fn common_setting(
         #[cfg(crypto)]
         external_signer: credentials.external_signer().cloned(),
         hmac_secret: credentials.hmac_secret().cloned(),
-        encrypt_cert: decryption.map(|credential| credential.certificate().as_str().to_string()),
-        enc_private_key: decryption.map(|credential| credential.key().as_str().to_string()),
-        enc_private_key_pass: decryption
-            .and_then(X509Credential::passphrase)
-            .map(|passphrase| passphrase.as_str().to_string()),
-        additional_decryption_keys: additional_decryption.to_vec(),
+        encrypt_cert: credentials
+            .decryption_credentials()
+            .first()
+            .map(|credential| credential.certificate().as_str().to_string()),
+        decryption_keys,
         redirect_inflate_max_bytes: xml.redirect_inflate_max_bytes,
         xml_limits: xml.limits,
         schema_validator: xml.schema_validator,

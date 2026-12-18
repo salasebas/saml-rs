@@ -66,7 +66,7 @@ rejected the generated response, so that timing is absent.
 
 Both Rust libraries reuse loaded RSA keys. saml-rs keeps the validated RSA
 key in the SP or IdP when the credential has no passphrase. The last clone
-releases the key. Other local keys load on each signature. Flow timings
+releases the key. Other local keys load on each signature or decryption. Flow timings
 include the credential work
 performed by the API and the cost of building pending state or a POST form. Gamlastan
 returns a URL or an encoded response. XML parsing builds a limited DOM in

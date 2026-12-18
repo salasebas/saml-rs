@@ -3,13 +3,36 @@ use std::time::SystemTime;
 
 use crate::binding::MAX_DEFLATE_RAW_DECODE_BYTES;
 use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
-use crate::config::{DigestAlgorithm, HmacSecret, MaskGenerationFunction, X509Credential};
+use crate::config::{DigestAlgorithm, HmacSecret, MaskGenerationFunction};
 use crate::constants::{
     data_encryption_algorithm, key_encryption_algorithm, signature_algorithm, transform_algorithm,
 };
 use crate::error::{SamlError, TimeWindowField};
 use crate::validator::offset_datetime_from_system_time;
 use crate::xml::XmlLimits;
+
+#[derive(Clone)]
+pub(crate) enum PrivateKey {
+    #[cfg(crypto)]
+    Rsa(bergshamra::keys::Key),
+    Pem(crate::PrivateKeyPem, Option<crate::Passphrase>),
+}
+
+impl fmt::Debug for PrivateKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            #[cfg(crypto)]
+            Self::Rsa(_) => f.write_str("Rsa(<redacted>)"),
+            Self::Pem(key, pass) => f.debug_tuple("Pem").field(key).field(pass).finish(),
+        }
+    }
+}
+
+impl PrivateKey {
+    pub(crate) fn pem(credential: &crate::X509Credential) -> Self {
+        Self::Pem(credential.key().clone(), credential.passphrase().cloned())
+    }
+}
 
 #[non_exhaustive]
 #[derive(Clone)]
@@ -38,15 +61,13 @@ pub(crate) struct EntitySetting {
     pub(crate) want_encrypted_cbc_response_signed: bool,
     pub name_id_format: Vec<String>,
     #[cfg(crypto)]
-    pub private_key: Option<crate::crypto::keys::SigningKey>,
+    pub private_key: Option<PrivateKey>,
     #[cfg(crypto)]
     pub external_signer: Option<crate::crypto::sign::ExternalSigner>,
     pub signing_cert: Option<String>,
     pub hmac_secret: Option<HmacSecret>,
     pub encrypt_cert: Option<String>,
-    pub enc_private_key: Option<String>,
-    pub enc_private_key_pass: Option<String>,
-    pub additional_decryption_keys: Vec<X509Credential>,
+    pub decryption_keys: Vec<PrivateKey>,
     pub redirect_inflate_max_bytes: usize,
     pub xml_limits: XmlLimits,
     pub schema_validator: Option<crate::SchemaValidator>,
@@ -105,18 +126,7 @@ impl fmt::Debug for EntitySetting {
             .field("signing_cert", &redacted_option(self.signing_cert.as_ref()))
             .field("hmac_secret", &redacted_option(self.hmac_secret.as_ref()))
             .field("encrypt_cert", &redacted_option(self.encrypt_cert.as_ref()))
-            .field(
-                "enc_private_key",
-                &redacted_option(self.enc_private_key.as_ref()),
-            )
-            .field(
-                "enc_private_key_pass",
-                &redacted_option(self.enc_private_key_pass.as_ref()),
-            )
-            .field(
-                "additional_decryption_keys",
-                &self.additional_decryption_keys,
-            )
+            .field("decryption_keys", &self.decryption_keys)
             .field(
                 "redirect_inflate_max_bytes",
                 &self.redirect_inflate_max_bytes,
@@ -182,9 +192,7 @@ impl Default for EntitySetting {
             signing_cert: None,
             hmac_secret: None,
             encrypt_cert: None,
-            enc_private_key: None,
-            enc_private_key_pass: None,
-            additional_decryption_keys: Vec::new(),
+            decryption_keys: Vec::new(),
             redirect_inflate_max_bytes: MAX_DEFLATE_RAW_DECODE_BYTES,
             xml_limits: XmlLimits::default(),
             schema_validator: None,

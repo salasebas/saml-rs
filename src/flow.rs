@@ -1,7 +1,7 @@
 use crate::assertion_acceptance::first_login_assertion_xml;
 use crate::binding::{decode_base64_with_limit, deflate_raw_decode, single_parameter};
 use crate::config::{AssertionElementEncryption, XmlSignatureProfile};
-use crate::config::{EntityId, HmacSecret, X509Credential};
+use crate::config::{EntityId, HmacSecret};
 use crate::constants::{Binding, ParserType};
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
@@ -164,9 +164,7 @@ pub(crate) struct FlowOptions<'a> {
     pub(crate) from_issuer: &'a EntityId,
     pub signing_certs: &'a [String],
     pub hmac_secret: Option<&'a HmacSecret>,
-    pub decrypt_key: Option<&'a str>,
-    pub decrypt_key_pass: Option<&'a str>,
-    pub additional_decrypt_keys: &'a [X509Credential],
+    pub decryption_keys: &'a [crate::entity::PrivateKey],
     pub(crate) require_encrypted_assertions: bool,
     pub(crate) assertion_elements: AssertionElementEncryption,
     pub allow_rsa15_key_transport_decryption: bool,
@@ -202,9 +200,7 @@ impl<'a> FlowOptions<'a> {
             from_issuer: peer.entity_id,
             signing_certs: peer.metadata.signing_key_certificates(),
             hmac_secret: peer.hmac_secret,
-            decrypt_key: None,
-            decrypt_key_pass: None,
-            additional_decrypt_keys: &[],
+            decryption_keys: &[],
             require_encrypted_assertions: false,
             assertion_elements: AssertionElementEncryption::default(),
             allow_rsa15_key_transport_decryption: false,
@@ -271,8 +267,7 @@ struct PreparedMessage<'a> {
 impl<'a> PreparedMessage<'a> {
     fn received(xml: String, root: &'a crate::xml::dom::Node, parser_type: ParserType) -> Self {
         let assertion = if parser_type == ParserType::SamlResponse {
-            crate::assertion_acceptance::consumed_assertion(root)
-                .map(|node| xml[node.start..node.end].to_string())
+            crate::assertion_acceptance::selected_assertion(&xml, root)
         } else {
             None
         };
@@ -660,7 +655,7 @@ fn decrypt_assertion_elements<'a>(
     let decrypt = parser_type == ParserType::SamlResponse
         && (opts.assertion_elements.is_selected()
             || (signature_verified
-                && opts.decrypt_key.is_some()
+                && !opts.decryption_keys.is_empty()
                 && crate::encrypted_elements::carries_encrypted_elements(&prepared.saml_content)?));
     if !decrypt {
         return Ok(prepared);
@@ -668,13 +663,12 @@ fn decrypt_assertion_elements<'a>(
     if !signature_verified {
         return Err(SamlError::SignatureMissing);
     }
-    let key_pem = opts
-        .decrypt_key
-        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
+    if opts.decryption_keys.is_empty() {
+        return Err(SamlError::MissingKey("decryption_key".into()));
+    }
     let (saml_content, assertion) = crate::encrypted_elements::decrypt_verified_assertion_elements(
         &prepared.saml_content,
         prepared.assertion.as_deref(),
-        key_pem,
         opts,
     )?;
     Ok(PreparedMessage {

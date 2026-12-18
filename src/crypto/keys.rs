@@ -1,6 +1,7 @@
 use crate::config::{
     CertificatePem, Credentials, HmacSecret, Passphrase, SignatureAlgorithm, X509Credential,
 };
+use crate::entity::PrivateKey;
 use crate::error::{crypto_err, ResourceLimit, SamlError};
 use crate::util::normalize_cert_string;
 use bergshamra::crypto::sign::{
@@ -17,26 +18,40 @@ pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key,
     load_pem_auto(pem.as_bytes(), password).map_err(crypto_err)
 }
 
-#[derive(Clone)]
-pub(crate) enum SigningKey {
-    Rsa(Key),
-    Pem(String, Option<String>),
+impl PrivateKey {
+    fn validated(credential: &X509Credential, key: Key) -> Self {
+        if credential.passphrase().is_none()
+            && key.data.algorithm() == kryptering::KeyAlgorithm::Rsa
+        {
+            Self::Rsa(key)
+        } else {
+            Self::pem(credential)
+        }
+    }
+
+    fn load(&self) -> Result<Key, SamlError> {
+        match self {
+            Self::Rsa(key) => Ok(key.clone()),
+            Self::Pem(pem, pass) => {
+                read_private_key(pem.as_str(), pass.as_ref().map(Passphrase::as_str))
+            }
+        }
+    }
 }
 
 impl crate::entity::EntitySetting {
     pub(crate) fn signing_key(&self) -> Result<Key, SamlError> {
-        match self.private_key.as_ref() {
-            Some(SigningKey::Rsa(key)) => Ok(key.clone()),
-            Some(SigningKey::Pem(pem, pass)) => read_private_key(pem, pass.as_deref()),
-            None => Err(SamlError::MissingKey("private_key".into())),
-        }
+        self.private_key
+            .as_ref()
+            .ok_or_else(|| SamlError::MissingKey("private_key".into()))?
+            .load()
     }
 }
 
 pub(crate) fn check_credentials(
     credentials: &Credentials,
     signature: &SignatureAlgorithm,
-) -> Result<Option<SigningKey>, SamlError> {
+) -> Result<(Option<PrivateKey>, Vec<PrivateKey>), SamlError> {
     if cfg!(feature = "crypto-fips") && *signature == SignatureAlgorithm::Ed25519 {
         return Err(SamlError::Unsupported(
             "Ed25519 signing is unavailable with crypto-fips".into(),
@@ -65,17 +80,7 @@ pub(crate) fn check_credentials(
                 key.algorithm_name()
             )));
         }
-        let signing_key = if credential.passphrase().is_none()
-            && key.data.algorithm() == kryptering::KeyAlgorithm::Rsa
-        {
-            SigningKey::Rsa(key)
-        } else {
-            SigningKey::Pem(
-                credential.key().as_str().to_owned(),
-                credential.passphrase().map(|pass| pass.as_str().to_owned()),
-            )
-        };
-        Some(signing_key)
+        Some(PrivateKey::validated(credential, key))
     } else {
         None
     };
@@ -89,13 +94,15 @@ pub(crate) fn check_credentials(
             &format!("additional signing certificate at index {index}"),
         )?;
     }
+    let mut decryption = Vec::with_capacity(credentials.decryption_credentials().len());
     for (index, credential) in credentials.decryption_credentials().iter().enumerate() {
-        check_credential(
+        let key = check_credential(
             credential,
             &format!("decryption credential at index {index}"),
         )?;
+        decryption.push(PrivateKey::validated(credential, key));
     }
-    Ok(signing)
+    Ok((signing, decryption))
 }
 
 pub(super) fn check_credential(credential: &X509Credential, name: &str) -> Result<Key, SamlError> {
@@ -145,19 +152,11 @@ fn credential_error(
     }
 }
 
-pub(crate) fn load_decryption_keys(
-    pem: &str,
-    password: Option<&str>,
-    additional: &[X509Credential],
-) -> Result<Vec<Key>, SamlError> {
-    std::iter::once(read_private_key(pem, password))
-        .chain(additional.iter().map(|credential| {
-            read_private_key(
-                credential.key().as_str(),
-                credential.passphrase().map(Passphrase::as_str),
-            )
-        }))
-        .collect()
+pub(crate) fn load_decryption_keys(keys: &[PrivateKey]) -> Result<Vec<Key>, SamlError> {
+    if keys.is_empty() {
+        return Err(SamlError::MissingKey("decryption_key".into()));
+    }
+    keys.iter().map(PrivateKey::load).collect()
 }
 
 pub(crate) fn load_hmac_secret(secret: &HmacSecret) -> Result<Key, SamlError> {
@@ -365,15 +364,12 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::config::{CertificatePem, Passphrase, PrivateKeyPem};
 
-        let keys = load_decryption_keys(
-            SP_PRIVKEY,
-            None,
-            &[X509Credential::new(
-                CertificatePem::new(SP_CERT),
-                PrivateKeyPem::new(SP_PRIVKEY_ENC),
-            )
-            .with_passphrase(Passphrase::new(SP_PASS))],
-        )?;
+        let protected = X509Credential::new(
+            CertificatePem::new(SP_CERT),
+            PrivateKeyPem::new(SP_PRIVKEY_ENC),
+        )
+        .with_passphrase(Passphrase::new(SP_PASS));
+        let keys = load_decryption_keys(&[SP_PRIVKEY.into(), PrivateKey::pem(&protected)])?;
         assert_eq!(keys.len(), 2);
         assert!(keys.iter().all(Key::has_private_key));
         Ok(())

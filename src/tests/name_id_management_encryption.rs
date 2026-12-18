@@ -808,7 +808,7 @@ fn name_id_mapping_releases_only_an_authorized_subject_to_the_target_key() -> Te
     assert!(body.xml().contains(status_code::SUCCESS));
     assert!(!body.xml().contains("target-alice"));
     let decrypt = |pem: &str| {
-        let keys = crate::crypto::keys::load_decryption_keys(pem, None, &[])?;
+        let keys = crate::crypto::keys::load_decryption_keys(&[pem.into()])?;
         crate::crypto::enc::decrypt_root_child(
             body.xml(),
             crate::crypto::enc::MAPPED_NAME_ID,
@@ -937,7 +937,7 @@ fn name_id_mapping_forwards_standalone_ciphertext_to_the_target_only() -> TestRe
     assert!(!encrypted.contains("target-alice"));
     let forwarded = format!("<Subject>{encrypted}</Subject>");
     let decrypt = |pem: &str| {
-        let keys = crate::crypto::keys::load_decryption_keys(pem, None, &[])?;
+        let keys = crate::crypto::keys::load_decryption_keys(&[pem.into()])?;
         crate::crypto::enc::decrypt_root_child(
             &forwarded,
             crate::crypto::enc::MAPPED_NAME_ID,

@@ -15,6 +15,7 @@ impl PrivateKeyPem {
         Self(value.into())
     }
 
+    #[cfg(crypto)]
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
@@ -67,6 +68,7 @@ impl Passphrase {
         Self(value.into())
     }
 
+    #[cfg(crypto)]
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }

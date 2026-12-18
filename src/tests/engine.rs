@@ -23,10 +23,9 @@ use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginRespons
 use crate::tests::template::LOGIN_RESPONSE_TEMPLATE;
 use crate::xml::XmlLimits;
 
-#[cfg(crypto)]
-impl From<&str> for saml_rs::crypto::keys::SigningKey {
+impl From<&str> for saml_rs::entity::PrivateKey {
     fn from(pem: &str) -> Self {
-        Self::Pem(pem.into(), None)
+        Self::Pem(crate::PrivateKeyPem::new(pem), None)
     }
 }
 
@@ -467,9 +466,7 @@ pub(crate) fn test_flow_options(
         from_issuer: issuer,
         signing_certs: &[],
         hmac_secret: None,
-        decrypt_key: None,
-        decrypt_key_pass: None,
-        additional_decrypt_keys: &[],
+        decryption_keys: &[],
         require_encrypted_assertions: false,
         assertion_elements: AssertionElementEncryption::default(),
         allow_rsa15_key_transport_decryption: false,

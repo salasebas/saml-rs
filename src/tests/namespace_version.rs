@@ -211,7 +211,7 @@ fn expect_decrypted_assertion_profile_rejection_with_context(
     let peer = EntityId::try_new(PEER)?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        decrypt_key: Some(PRIVATE_KEY),
+        decryption_keys: &[PRIVATE_KEY.into()],
         ..test_flow_options(Binding::Post, ParserType::SamlResponse, &peer)
     };
 
@@ -908,7 +908,8 @@ fn decrypted_assertion_honors_xml_depth_limit_before_profile(
         }
     }
 
-    options.decrypt_key = Some(PRIVATE_KEY);
+    let keys = [PRIVATE_KEY.into()];
+    options.decryption_keys = &keys;
     match flow(&options, &request) {
         Err(SamlError::LimitExceeded {
             limit: saml_rs::ResourceLimit::XmlDepth,

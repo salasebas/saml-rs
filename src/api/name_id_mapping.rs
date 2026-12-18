@@ -260,15 +260,7 @@ fn decrypt_source(
     use crate::crypto::enc::{decrypt_root_child, MAPPING_SOURCE};
     use crate::crypto::keys::load_decryption_keys;
 
-    let key = setting
-        .enc_private_key
-        .as_deref()
-        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
-    let keys = load_decryption_keys(
-        key,
-        setting.enc_private_key_pass.as_deref(),
-        &setting.additional_decryption_keys,
-    )?;
+    let keys = load_decryption_keys(&setting.decryption_keys)?;
     let xml = decrypt_root_child(
         xml,
         MAPPING_SOURCE,

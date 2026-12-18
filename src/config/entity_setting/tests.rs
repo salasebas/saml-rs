@@ -19,6 +19,10 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
     };
     use crate::xml::XmlLimits;
 
+    const ENC_CERT: &str = include_str!("../../../tests/fixtures/key/idp/cert.cer");
+    const ENC_KEY: &str =
+        include_str!("../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem");
+
     let limits = XmlLimits {
         max_bytes: 32_768,
         max_depth: 64,
@@ -33,10 +37,15 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
     )
     .name_id_format(NameIdFormat::EmailAddress)
     .credentials(
-        Credentials::default().with_signing_credential(X509Credential::new(
-            CertificatePem::new(CERT),
-            PrivateKeyPem::new(PRIVKEY),
-        )),
+        Credentials::default()
+            .with_signing_credential(X509Credential::new(
+                CertificatePem::new(CERT),
+                PrivateKeyPem::new(PRIVKEY),
+            ))
+            .with_decryption_credential(X509Credential::new(
+                CertificatePem::new(ENC_CERT),
+                PrivateKeyPem::new(ENC_KEY),
+            )),
     )
     .validation(SpValidationPolicy {
         assertion_signatures: AssertionSignaturePolicy::RequireSigned,
@@ -65,7 +74,7 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
         setting.entity_id.as_deref(),
         Some("https://sp.example.com/metadata")
     );
-    let Some(crate::crypto::keys::SigningKey::Rsa(key)) = setting.private_key else {
+    let Some(crate::entity::PrivateKey::Rsa(key)) = setting.private_key else {
         return Err("expected a prepared RSA key".into());
     };
     let certificate = crate::crypto::keys::load_certificate(CERT)?;
@@ -73,6 +82,17 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(
         key.to_spki_der().ok_or("missing public key")?,
         certificate.to_spki_der().ok_or("missing certificate key")?
+    );
+    let [crate::entity::PrivateKey::Rsa(decryption)] = setting.decryption_keys.as_slice() else {
+        return Err("expected a prepared RSA decryption key".into());
+    };
+    assert!(decryption.has_private_key());
+    let encryption_certificate = crate::crypto::keys::load_certificate(ENC_CERT)?;
+    assert_eq!(
+        decryption.to_spki_der().ok_or("missing decryption key")?,
+        encryption_certificate
+            .to_spki_der()
+            .ok_or("missing encryption certificate key")?
     );
     assert_eq!(setting.signing_cert.as_deref(), Some(CERT));
     assert_eq!(

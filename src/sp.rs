@@ -350,10 +350,8 @@ impl Engine {
                 from_issuer: idp.entity_id,
                 signing_certs: idp.metadata.signing_key_certificates(),
                 hmac_secret: idp.hmac_secret,
-                decrypt_key: self.setting.enc_private_key.as_deref(),
+                decryption_keys: &self.setting.decryption_keys,
                 require_encrypted_assertions: self.setting.is_assertion_encrypted,
-                decrypt_key_pass: self.setting.enc_private_key_pass.as_deref(),
-                additional_decrypt_keys: &self.setting.additional_decryption_keys,
                 assertion_elements: self.setting.assertion_element_encryption,
                 allow_rsa15_key_transport_decryption: self
                     .setting
