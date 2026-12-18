@@ -430,17 +430,12 @@ pub(super) enum SignatureSelection<'a> {
 }
 
 // `verify_all_document_with_source` returns one result per ds:Signature in this order.
-pub(super) fn document_signatures<'a>(
-    document: &'a BergshamraDocument<'_>,
-) -> impl Iterator<Item = BergshamraNodeId> + 'a {
+pub(super) fn document_signatures(
+    document: &BergshamraDocument<'_>,
+) -> impl Iterator<Item = BergshamraNodeId> {
     document
-        .descendants(document.root())
+        .get_elements_by_tag_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::SIGNATURE)
         .into_iter()
-        .filter(|node| {
-            document.element(*node).is_some_and(|element| {
-                element.matches_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::SIGNATURE)
-            })
-        })
 }
 
 pub(super) fn preflight_signature_processing(
