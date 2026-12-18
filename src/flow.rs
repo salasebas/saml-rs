@@ -354,7 +354,7 @@ impl FlowResultWithSignatureEvidence {
 fn default_fields(
     parser_type: ParserType,
     assertion: Option<&str>,
-) -> Result<Vec<ExtractorField>, SamlError> {
+) -> Result<Vec<ExtractorField<'_>>, SamlError> {
     Ok(match parser_type {
         ParserType::SamlRequest => fields::login_request_fields(),
         ParserType::SamlResponse => {

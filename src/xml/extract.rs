@@ -3,19 +3,19 @@ use crate::error::SamlError;
 use crate::util::{camel_case, Value};
 
 #[derive(Debug, Clone)]
-pub(crate) struct ExtractorField {
+pub(crate) struct ExtractorField<'src> {
     pub key: String,
     local_path: Vec<String>,
     pub attributes: Vec<String>,
     pub context: bool,
-    pub shortcut: Option<String>,
+    shortcut: Option<&'src str>,
 }
 
 fn to_vec(items: &[&str]) -> Vec<String> {
     items.iter().map(ToString::to_string).collect()
 }
 
-impl ExtractorField {
+impl<'src> ExtractorField<'src> {
     pub(crate) fn new(key: &str, path: &[&str]) -> Self {
         Self {
             key: key.to_string(),
@@ -36,8 +36,8 @@ impl ExtractorField {
         self
     }
 
-    pub(crate) fn source_xml(mut self, xml: &str) -> Self {
-        self.shortcut = Some(xml.to_string());
+    pub(crate) fn source_xml(mut self, xml: &'src str) -> Self {
+        self.shortcut = Some(xml);
         self
     }
 }
@@ -68,7 +68,7 @@ fn one_or_array(mut values: Vec<Value>) -> Value {
     }
 }
 
-fn extract_field(src: &str, root: &Node, field: &ExtractorField) -> Value {
+fn extract_field(src: &str, root: &Node, field: &ExtractorField<'_>) -> Value {
     let nodes = select_path(root, &field.local_path);
 
     if field.context {
@@ -118,20 +118,20 @@ fn extract_field(src: &str, root: &Node, field: &ExtractorField) -> Value {
 }
 
 #[cfg(test)]
-pub(crate) fn extract(xml: &str, fields: &[ExtractorField]) -> Result<Value, SamlError> {
+pub(crate) fn extract(xml: &str, fields: &[ExtractorField<'_>]) -> Result<Value, SamlError> {
     extract_with_limits(xml, fields, XmlLimits::default())
 }
 
 pub(crate) fn extract_with_limits(
     xml: &str,
-    fields: &[ExtractorField],
+    fields: &[ExtractorField<'_>],
     limits: XmlLimits,
 ) -> Result<Value, SamlError> {
     let root_doc = dom::parse_fragment_with_limits(xml, limits)?;
     let mut shortcut_docs: Vec<(&str, dom::Document)> = Vec::new();
     let mut out: Vec<(String, Value)> = Vec::with_capacity(fields.len());
     for field in fields {
-        let value = match field.shortcut.as_deref() {
+        let value = match field.shortcut {
             Some(shortcut) if shortcut == xml => extract_field(xml, &root_doc.root, field),
             Some(shortcut) => {
                 let doc = cached_shortcut(&mut shortcut_docs, shortcut, limits)?;
