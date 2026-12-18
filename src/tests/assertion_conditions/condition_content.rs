@@ -60,6 +60,16 @@ fn selected_conditions_carry_only_their_declared_attributes(
                 "ext:Count",
             ),
             (
+                insert_after_audience_restriction(
+                    &with_start_tag_attributes(&xml, "<saml:Conditions", EXTENSION)?,
+                    &format!(
+                        r#"<saml:ProxyRestriction Count="0"{XSI} xsi:nil="false" ext:Count="1" Extra="2"/>"#
+                    ),
+                )?,
+                "ProxyRestriction",
+                "ext:Count",
+            ),
+            (
                 insert_after_audience_restriction(&xml, r#"<saml:OneTimeUse Count="0"/>"#)?,
                 "OneTimeUse",
                 "Count",

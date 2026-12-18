@@ -15,13 +15,6 @@ impl SamlElement {
             .map(|(_, _, value)| value.as_str())
     }
 
-    pub(crate) fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs
-            .iter()
-            .find(|(ns, key, _)| ns.is_none() && key == name)
-            .map(|(_, _, value)| value.as_str())
-    }
-
     pub(crate) fn required_attr(&self, name: &str) -> Result<String, SamlError> {
         self.attr(name)
             .filter(|value| !value.is_empty())

@@ -3,25 +3,19 @@ use crate::constants::namespace;
 use crate::error::{IdpResolutionReason, SamlError};
 use crate::util::Value;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::protocol_element::{issuer_format_is_entity, parse_saml_with_limits, SamlElement};
-use crate::xml::{extract_with_limits, fields, ExtractorField, XmlLimits};
+use crate::xml::protocol_element::{at_most_one_child, issuer_format_is_entity, SamlElement};
 
 pub(super) fn validate_response_issuer(
     expected: &str,
-    xml: &str,
-    root: Option<&crate::xml::dom::Node>,
-    limits: XmlLimits,
+    root: &SamlElement,
 ) -> Result<(), SamlError> {
-    let issuer = [ExtractorField::new(fields::ISSUER, &["Response", "Issuer"])];
-    let extracted = match root {
-        Some(root) => crate::xml::extract::extract_from_root(xml, root, None, &issuer, limits)?,
-        None => extract_with_limits(xml, &issuer, limits)?,
+    let Some(issuer) = at_most_one_child(root, namespace::ASSERTION, "Issuer")? else {
+        return Ok(());
     };
-    match sole_issuer(&extracted, fields::ISSUER, "Response")? {
-        None => Ok(()),
-        Some(actual) if actual == expected => Ok(()),
-        Some(actual) => Err(SamlError::issuer_mismatch(expected, Some(actual))),
+    if issuer.text != expected {
+        return Err(SamlError::issuer_mismatch(expected, Some(&issuer.text)));
     }
+    Ok(())
 }
 
 pub(super) fn sole_issuer<'a>(
@@ -38,28 +32,23 @@ pub(super) fn sole_issuer<'a>(
     }
 }
 
-pub(crate) fn issuer_for_idp_resolution(xml: &str, limits: XmlLimits) -> Result<String, SamlError> {
-    let response = parse_saml_with_limits(xml, limits)?;
+pub(crate) fn issuer_for_idp_resolution(response: &SamlElement) -> Result<&str, SamlError> {
     if !response.is(namespace::PROTOCOL, "Response") {
         return Err(SamlError::ProtocolProfile(
             "expected a SAML protocol Response".into(),
         ));
     }
-    lookup_issuer(&response)
-        .map(str::to_owned)
-        .map_err(|reason| SamlError::IdpResolution { reason })
+    lookup_issuer(response).map_err(|reason| SamlError::IdpResolution { reason })
 }
 
-pub(crate) fn issuer_for_sp_resolution(xml: &str, limits: XmlLimits) -> Result<String, SamlError> {
-    let request = parse_saml_with_limits(xml, limits)?;
+pub(crate) fn issuer_for_sp_resolution(request: &SamlElement) -> Result<&str, SamlError> {
     if !request.is(namespace::PROTOCOL, "AuthnRequest") {
         return Err(SamlError::ProtocolProfile(
             "expected a SAML protocol AuthnRequest".into(),
         ));
     }
-    direct_entity_issuer(&request)
+    direct_entity_issuer(request)
         .and_then(|issuer| issuer.ok_or(IdpResolutionReason::MissingIssuer))
-        .map(str::to_owned)
         .map_err(|reason| SamlError::SpResolution { reason })
 }
 

@@ -5,7 +5,7 @@ use quick_xml::{Reader, XmlVersion};
 use crate::constants::namespace;
 use crate::error::{xml_err, SamlError};
 use crate::model::Status;
-use crate::xml::dom::{push_normalized_namespaces, reader_err, XmlLimits};
+use crate::xml::dom::{push_normalized_namespaces, reader_err, QualifiedElement, XmlLimits};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
@@ -58,11 +58,40 @@ pub(crate) fn read_status(xml: &str, limits: XmlLimits) -> Result<Status, SamlEr
             | Event::GeneralRef(_) => {}
         }
     }
-    let top_level = shape.top_level.ok_or(SamlError::StatusMissing)?;
-    Status::received(&top_level, shape.subordinate.as_deref())
+    shape.status()
+}
+
+pub(crate) fn status_from_root(root: &QualifiedElement) -> Result<Status, SamlError> {
+    let mut shape = Shape::default();
+    shape.read_element(root, None)?;
+    shape.status()
 }
 
 impl Shape {
+    fn status(self) -> Result<Status, SamlError> {
+        let top_level = self.top_level.ok_or(SamlError::StatusMissing)?;
+        Status::received(&top_level, self.subordinate.as_deref())
+    }
+
+    fn read_element(
+        &mut self,
+        element: &QualifiedElement,
+        parent: Option<Position>,
+    ) -> Result<(), SamlError> {
+        let position = self.record(
+            parent,
+            &element.local_name,
+            &*element.namespace == namespace::PROTOCOL,
+            || Ok(element.attr("Value").map(str::to_owned)),
+        )?;
+        if position != Position::Other {
+            for child in &element.children {
+                self.read_element(child, Some(position))?;
+            }
+        }
+        Ok(())
+    }
+
     fn observe(
         &mut self,
         resolver: &NamespaceResolver,
@@ -70,17 +99,29 @@ impl Shape {
         parent: Option<Position>,
     ) -> Result<Position, SamlError> {
         let (resolved, local_name) = resolver.resolve_element(element.name());
+        self.record(
+            parent,
+            local_name.as_ref(),
+            matches!(
+                resolved,
+                ResolveResult::Bound(Namespace(namespace::PROTOCOL))
+            ),
+            || value(element),
+        )
+    }
+
+    fn record(
+        &mut self,
+        parent: Option<Position>,
+        local_name: &str,
+        protocol: bool,
+        value: impl FnOnce() -> Result<Option<String>, SamlError>,
+    ) -> Result<Position, SamlError> {
         let Some(parent) = parent else {
-            self.root = local_name.as_ref().to_owned();
+            self.root = local_name.to_owned();
             return Ok(Position::Root);
         };
-        let is_protocol = |name: &str| {
-            local_name.as_ref() == name
-                && matches!(
-                    resolved,
-                    ResolveResult::Bound(Namespace(namespace::PROTOCOL))
-                )
-        };
+        let is_protocol = |name: &str| protocol && local_name == name;
         match parent {
             Position::Root if is_protocol("Status") => {
                 self.statuses = self.statuses.saturating_add(1);
@@ -90,13 +131,13 @@ impl Shape {
             Position::Status if is_protocol("StatusCode") => {
                 self.top_level_codes = self.top_level_codes.saturating_add(1);
                 at_most_one(self.top_level_codes, "Status", "StatusCode")?;
-                self.top_level = value(element)?;
+                self.top_level = value()?;
                 Ok(Position::TopLevelCode)
             }
             Position::TopLevelCode if is_protocol("StatusCode") => {
                 self.subordinate_codes = self.subordinate_codes.saturating_add(1);
                 at_most_one(self.subordinate_codes, "StatusCode", "StatusCode")?;
-                self.subordinate = Some(value(element)?.ok_or_else(|| {
+                self.subordinate = Some(value()?.ok_or_else(|| {
                     SamlError::ProtocolProfile(
                         "subordinate StatusCode is missing required attribute Value".into(),
                     )

@@ -3,7 +3,7 @@ pub use store::{IssuedRequestArtifact, IssuedRequestArtifacts, RequestArtifactSt
 
 use crate::artifact::{self, ArtifactResolveSigning, ArtifactStore};
 use crate::constants::Binding;
-use crate::flow::{HttpRequest, Peer, ReceivedMessage};
+use crate::flow::{Peer, ReceivedMessage};
 use crate::{
     AnsweredArtifact, ArtifactChannelRequirement, ArtifactResolution, AuthnRequest,
     DeliveredArtifact, EndpointUrl, IdentityProvider, IdpDescriptor, MessageConfidentiality,
@@ -190,8 +190,7 @@ impl RequestArtifactResolution<'_> {
                 "artifact must resolve to an AuthnRequest".into(),
             ));
         }
-        let request = HttpRequest::default();
-        let decoded = ReceivedMessage::resolved_request(&request, message.xml().to_owned());
+        let decoded = ReceivedMessage::resolved_request(message.xml().to_owned());
         self.idp.validate_sso_request(
             self.sp,
             peer,

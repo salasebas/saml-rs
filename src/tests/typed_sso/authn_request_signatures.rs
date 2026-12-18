@@ -5,6 +5,42 @@ const OTHER_PRIVKEY: &str =
 const OTHER_CERT: &str = include_str!("../../../tests/fixtures/key/idp/cert.cer");
 
 #[test]
+fn signed_post_preserves_confirmation_xml_with_or_without_a_document_prolog(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = unsigned_request_facades()?;
+    let (peer, target) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&target, StartSso::post())?;
+    let confirmation =
+        r#"<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"/>"#;
+    let xml = authn_request_xml(&started.outbound)?.replacen(
+        "<samlp:NameIDPolicy",
+        &format!(
+            "<saml:Subject><saml:NameID>alice</saml:NameID>{confirmation}</saml:Subject><samlp:NameIDPolicy"
+        ),
+        1,
+    );
+    let key = read_private_key(PRIVKEY, None)?;
+    let signed = sign_saml_xml(&xml, true, &key, CERT, RSA_SHA256, &[], None)?;
+    let document = format!(r#"<?xml version="1.0"?><!-- before -->{signed}<!-- after -->"#);
+    for input in [&signed, &document] {
+        let received = idp.receive_sso(
+            &peer,
+            post_authn_request_input_with_xml(input),
+            validation(),
+        )?;
+        let subject = received
+            .message()
+            .requested_subject()
+            .ok_or("missing Subject")?;
+        let [actual] = subject.confirmations() else {
+            return Err("expected one SubjectConfirmation".into());
+        };
+        assert_eq!(actual.raw_xml(), confirmation);
+    }
+    Ok(())
+}
+
+#[test]
 fn simplesign_checks_the_xml_signing_key_during_rollover() -> Result<(), Box<dyn std::error::Error>>
 {
     let (sp, idp) = facades()?;

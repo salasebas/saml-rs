@@ -119,12 +119,11 @@ impl SpMessages for sp::Engine {
                 Ok(self
                     .parse_login_response_with_request_id_at(
                         idp,
-                        self.decode_login_response(binding, request)?,
+                        self.decode_login_response(binding, request.clone())?,
                         request_id,
                         LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
                     )?
-                    .into_parts()
-                    .0)
+                    .into_flow_result())
             },
         )
     }
@@ -142,11 +141,10 @@ impl SpMessages for sp::Engine {
                 Ok(self
                     .parse_unsolicited_login_response_at(
                         idp,
-                        self.decode_login_response(binding, request)?,
+                        self.decode_login_response(binding, request.clone())?,
                         LoginResponseParseOptions::at(SystemTime::now(), ClockSkew::strict()),
                     )?
-                    .into_parts()
-                    .0)
+                    .into_flow_result())
             },
         )
     }
@@ -245,7 +243,7 @@ impl IdpMessages for idp::Engine {
                 Ok(self
                     .parse_login_request_at(
                         sp,
-                        self.decode_login_request(binding, request)?,
+                        self.decode_login_request(binding, request.clone())?,
                         SystemTime::now(),
                         ClockSkew::strict(),
                     )?
@@ -403,7 +401,7 @@ pub(crate) fn parse_logout_request(
             self_setting,
             peer,
             &LogoutReceipt::Browser(binding),
-            request,
+            request.clone(),
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
     })
@@ -421,7 +419,7 @@ pub(crate) fn parse_logout_response(
             self_setting,
             peer,
             &LogoutReceipt::Browser(binding),
-            request,
+            request.clone(),
             request_id,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
@@ -478,7 +476,7 @@ pub(crate) fn test_flow_options(
 }
 
 pub(crate) fn flow(opts: &FlowOptions<'_>, request: &HttpRequest) -> Result<FlowResult, SamlError> {
-    Ok(flow_with_authentication(opts, request)?.into_flow_result())
+    Ok(flow_with_authentication(opts, request.clone())?.into_flow_result())
 }
 
 pub(crate) fn redirect_query(query: Vec<(String, String)>) -> HttpRequest {

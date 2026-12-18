@@ -3,7 +3,8 @@ use super::{
     correlated_status_message, signature_is_present, uses_detached_signature,
     validate_in_response_to, validate_message_destination, verify_and_prepare, verify_detached,
     verify_present_signatures, AssertionSignatureRequirement, FlowOptions, HttpRequest,
-    MessageAuthentication, ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
+    MessageAuthentication, PreparedMessage, ResponseSignatureRequirement, SignatureCheck,
+    SignedMessageDestination,
 };
 use crate::constants::{Binding, ParserType};
 use crate::error::SamlError;
@@ -14,16 +15,19 @@ pub(super) fn validate_error_response(
     opts: &FlowOptions<'_>,
     request: &HttpRequest,
     binding: Binding,
-    xml: &str,
-    root: &crate::xml::dom::Node,
+    xml: String,
+    root: crate::xml::dom::QualifiedElement,
     expected_recipient: Option<&str>,
     signed_destination: SignedMessageDestination,
 ) -> Result<Option<StatusMessage>, SamlError> {
-    let authentication = verify_present_signature(opts, request, binding, xml, root)?;
-    validate_response_issuer(opts.from_issuer.as_str(), xml, Some(root), opts.xml_limits)?;
+    let prepared = verify_present_signature(opts, request, binding, xml, root)?;
+    let root = prepared.root.ok_or(SamlError::AssertionMissing)?;
+    let xml = &prepared.saml_content;
+    let authentication = prepared.authentication;
+    validate_response_issuer(opts.from_issuer.as_str(), &root)?;
     let extracted = extract_from_root(
         xml,
-        root,
+        &root,
         None,
         &fields::login_error_response_fields(),
         opts.xml_limits,
@@ -40,8 +44,7 @@ pub(super) fn validate_error_response(
     )?;
     if authentication == MessageAuthentication::Authenticated && expected_recipient.is_some() {
         return Ok(correlated_status_message(
-            xml,
-            opts.xml_limits,
+            root,
             opts.message.request_id(),
             expected_recipient,
             signed_destination,
@@ -54,32 +57,38 @@ fn verify_present_signature(
     opts: &FlowOptions<'_>,
     request: &HttpRequest,
     binding: Binding,
-    xml: &str,
-    root: &crate::xml::dom::Node,
-) -> Result<MessageAuthentication, SamlError> {
+    xml: String,
+    root: crate::xml::dom::QualifiedElement,
+) -> Result<PreparedMessage, SamlError> {
     let verify = match opts.signature_check {
         SignatureCheck::Skip => false,
         SignatureCheck::VerifyIfPresent | SignatureCheck::Require => {
-            signature_is_present(binding, request, root)
+            signature_is_present(binding, request, &root)
         }
     };
     if !verify {
-        return Ok(MessageAuthentication::Unauthenticated);
+        return Ok(PreparedMessage::received(
+            xml,
+            root,
+            ParserType::SamlResponse,
+        ));
     }
     if uses_detached_signature(binding, request) {
-        verify_detached(binding, ParserType::SamlResponse, request, opts, xml)?;
-        verify_present_signatures(xml, root, opts, &mut 0)?;
-        return Ok(MessageAuthentication::Authenticated);
+        verify_detached(binding, ParserType::SamlResponse, request, opts, &xml)?;
+        verify_present_signatures(&xml, &root, opts, &mut 0)?;
+        return Ok(PreparedMessage {
+            authentication: MessageAuthentication::Authenticated,
+            ..PreparedMessage::received(xml, root, ParserType::SamlResponse)
+        });
     }
     let mut signature_only = opts.clone();
     signature_only.decryption_keys = &[];
-    Ok(verify_and_prepare(
-        xml.to_string(),
+    verify_and_prepare(
+        xml,
         root,
         ParserType::SamlResponse,
         &signature_only,
         AssertionSignatureRequirement::Compatible,
         ResponseSignatureRequirement::Optional,
-    )?
-    .authentication)
+    )
 }

@@ -5,12 +5,9 @@ use crate::model::{authn_statement_not_on_or_after_values, earliest_authn_sessio
 use crate::util::Value;
 use crate::validator::{conditions_time_window, TimeWindow};
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::dom::{self, push_normalized_namespaces, reader_err, Node};
-use crate::xml::{
-    extract::extract_from_root, fields, parse_saml_utc_instant, utf8_bom_len, XmlLimits,
-};
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::{NamespaceResolver, ResolveResult};
+use crate::xml::dom::{is_xml_whitespace_char, Attribute, Element, QualifiedElement as Node};
+use crate::xml::{extract::extract_from_root, fields, parse_saml_utc_instant};
+use quick_xml::events::Event;
 use quick_xml::Reader;
 use std::collections::HashSet;
 use time::{Duration, OffsetDateTime};
@@ -21,50 +18,35 @@ const XML_SCHEMA_INSTANCE_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-in
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ElementNamespace {
-    Protocol,
-    Assertion,
-    Other,
-}
-
 pub(crate) fn accept_response_assertions(
     response_xml: &str,
-    received_root: Option<&Node>,
+    root: &Node,
+    assertion_fields: Option<(&std::ops::Range<usize>, &Value)>,
     opts: &FlowOptions<'_>,
     audience: ExpectedAudience<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
-    let document;
-    let root = match received_root {
-        Some(root) => root,
-        None => {
-            document = dom::parse_document(response_xml, opts.xml_limits)?;
-            &document.root
-        }
-    };
     if opts.message.request_id().is_none() {
         if let Some(actual) = root.attr("InResponseTo") {
             return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
         }
     }
-    let assertions: Vec<_> = root.children_named("Assertion").collect();
     let Some(selected) = consumed_assertion(root) else {
         return Err(SamlError::AssertionMissing);
     };
-    require_understood_conditions(response_xml, selected, opts.xml_limits)?;
+    require_understood_conditions(response_xml, selected)?;
     require_text_only_values(selected)?;
-    if assertions.len() > 1 {
+    if root.children_named("Assertion").nth(1).is_some() {
         let mut ids = HashSet::new();
-        if assertions
-            .iter()
+        if root
+            .children_named("Assertion")
             .filter_map(|assertion| assertion.attr("ID"))
             .any(|id| !ids.insert(collapse_whitespace(id)))
         {
             return Err(SamlError::PotentialWrappingAttack);
         }
         let expected = opts.from_issuer.as_str();
-        for assertion in &assertions {
+        for assertion in root.children_named("Assertion") {
             let actual = issuer_text(assertion);
             if actual != Some(expected) {
                 return Err(SamlError::issuer_mismatch(expected, actual));
@@ -72,33 +54,39 @@ pub(crate) fn accept_response_assertions(
         }
     }
     if !node_has_bearer(selected) {
-        return Err(missing_bearer_error(&assertions, opts, expected_recipient));
+        return Err(missing_bearer_error(root, opts, expected_recipient));
     }
     if selected.child_named("AuthnStatement").is_none() {
         return Err(SamlError::ProtocolProfile(
             "no bearer assertion has an AuthnStatement".into(),
         ));
     }
-    let assertion_xml = &response_xml[selected.start..selected.end];
-    let extracted = extract_from_root(
-        response_xml,
-        selected,
-        Some(selected),
-        &fields::login_response_fields(assertion_xml),
-        opts.xml_limits,
-    )?;
+    let extracted;
+    let time_fields = match assertion_fields {
+        Some((span, fields)) if *span == (selected.start..selected.end) => fields,
+        _ => {
+            let assertion_xml = &response_xml[selected.start..selected.end];
+            extracted = extract_from_root(
+                response_xml,
+                selected,
+                Some(selected),
+                &fields::login_response_fields(assertion_xml),
+                opts.xml_limits,
+            )?;
+            &extracted
+        }
+    };
     validate_subject_confirmation(selected, opts, expected_recipient)?;
     validate_audience(selected, audience)?;
-    validate_assertion_time(&extracted, opts)
+    validate_assertion_time(time_fields, opts)
 }
 
 fn missing_bearer_error(
-    assertions: &[&Node],
+    root: &Node,
     opts: &FlowOptions<'_>,
     expected_recipient: Option<&str>,
 ) -> SamlError {
-    assertions
-        .iter()
+    root.children_named("Assertion")
         .filter(|assertion| subject_confirmations(assertion).next().is_some())
         .find_map(|assertion| {
             validate_subject_confirmation(assertion, opts, expected_recipient).err()
@@ -108,16 +96,8 @@ fn missing_bearer_error(
         })
 }
 
-pub(crate) fn first_login_assertion_xml(
-    xml: &str,
-    limits: XmlLimits,
-) -> Result<Option<String>, SamlError> {
-    let document = dom::parse_document(xml, limits)?;
-    Ok(selected_assertion(xml, &document.root))
-}
-
-pub(crate) fn selected_assertion(xml: &str, root: &Node) -> Option<String> {
-    consumed_assertion(root).map(|chosen| xml[chosen.start..chosen.end].to_string())
+pub(crate) fn selected_assertion_range(root: &Node) -> Option<std::ops::Range<usize>> {
+    consumed_assertion(root).map(|chosen| chosen.start..chosen.end)
 }
 
 #[cfg(crypto)]
@@ -139,7 +119,9 @@ pub(crate) fn assertion_digest(body: &str) -> Result<Vec<u8>, SamlError> {
         .map_err(crate::error::crypto_err)
 }
 
-pub(crate) fn consumed_assertion(response: &Node) -> Option<&Node> {
+pub(crate) fn consumed_assertion<N, A: Attribute>(
+    response: &Element<N, A>,
+) -> Option<&Element<N, A>> {
     let mut assertions = response.children_named("Assertion").peekable();
     let first = assertions.peek().copied()?;
     let mut first_bearer = None;
@@ -152,35 +134,30 @@ pub(crate) fn consumed_assertion(response: &Node) -> Option<&Node> {
     first_bearer.or(Some(first))
 }
 
+#[derive(Debug)]
 pub(crate) struct AssertionReplayId {
     pub id: String,
     pub bearer_not_on_or_after: Option<String>,
 }
 
-pub(crate) fn assertion_replays(
-    xml: &str,
-    limits: XmlLimits,
-) -> Result<Vec<AssertionReplayId>, SamlError> {
-    let document = dom::parse_fragment_with_limits(xml, limits)?;
-    let nodes = if document.root.local_name == "Assertion" {
-        vec![&document.root]
-    } else {
-        document.root.children_named("Assertion").collect()
-    };
-    Ok(nodes
-        .into_iter()
+pub(crate) fn assertion_replays(root: &Node, selected_id: &str) -> Vec<AssertionReplayId> {
+    root.children_named("Assertion")
         .filter_map(|assertion| {
+            let id = assertion.attr("ID")?;
+            if id == selected_id {
+                return None;
+            }
             Some(AssertionReplayId {
-                id: assertion.attr("ID")?.to_string(),
+                id: id.to_owned(),
                 bearer_not_on_or_after: latest_bearer_not_on_or_after(subject_confirmations(
                     assertion,
                 )),
             })
         })
-        .collect())
+        .collect()
 }
 
-fn subject_confirmations(assertion: &Node) -> impl Iterator<Item = &Node> {
+fn subject_confirmations<N, A>(assertion: &Element<N, A>) -> impl Iterator<Item = &Element<N, A>> {
     assertion
         .children
         .iter()
@@ -189,18 +166,18 @@ fn subject_confirmations(assertion: &Node) -> impl Iterator<Item = &Node> {
         .filter(|child| child.local_name == "SubjectConfirmation")
 }
 
-fn node_has_bearer(assertion: &Node) -> bool {
+fn node_has_bearer<N, A: Attribute>(assertion: &Element<N, A>) -> bool {
     subject_confirmations(assertion).any(is_bearer_confirmation)
 }
 
-pub(crate) fn is_bearer_confirmation(confirmation: &Node) -> bool {
-    confirmation
-        .attr("Method")
-        .is_some_and(|method| collapse_whitespace(method) == BEARER_SUBJECT_CONFIRMATION_METHOD)
+pub(crate) fn is_bearer_confirmation<N, A: Attribute>(confirmation: &Element<N, A>) -> bool {
+    confirmation.attr("Method").is_some_and(|method| {
+        method.trim_matches(is_xml_whitespace_char) == BEARER_SUBJECT_CONFIRMATION_METHOD
+    })
 }
 
-pub(crate) fn latest_bearer_not_on_or_after<'a>(
-    confirmations: impl IntoIterator<Item = &'a Node>,
+pub(crate) fn latest_bearer_not_on_or_after<'a, N: 'a, A: Attribute + 'a>(
+    confirmations: impl IntoIterator<Item = &'a Element<N, A>>,
 ) -> Option<String> {
     let mut latest: Option<(OffsetDateTime, String)> = None;
     let mut unparsed = None;
@@ -239,164 +216,62 @@ fn issuer_text(assertion: &Node) -> Option<&str> {
         .map(|issuer| issuer.text.as_str())
 }
 
-struct OpenElement {
-    namespace: ElementNamespace,
-    local: String,
-    start: usize,
-}
-
-fn require_understood_conditions(
-    response_xml: &str,
-    assertion: &Node,
-    limits: XmlLimits,
-) -> Result<(), SamlError> {
-    limits.check_input_bytes(response_xml.len())?;
-    let mut reader = Reader::from_str(response_xml);
-    let mut resolver = NamespaceResolver::default();
-    resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
-    let bom_len = utf8_bom_len(response_xml);
-    let mut stack = Vec::new();
-    loop {
-        let start = bom_len + reader.buffer_position() as usize;
-        match reader.read_event().map_err(reader_err)? {
-            Event::Start(element) => {
-                push_normalized_namespaces(&mut resolver, &element)?;
-                let open = open_element(&resolver, &element, start);
-                require_understood_element(&stack, assertion, &open, &element, &resolver)?;
-                stack.push(open);
-            }
-            Event::Empty(element) => {
-                push_normalized_namespaces(&mut resolver, &element)?;
-                let open = open_element(&resolver, &element, start);
-                require_understood_element(&stack, assertion, &open, &element, &resolver)?;
-                resolver.pop();
-            }
-            Event::End(_) => {
-                stack.pop();
-                resolver.pop();
-            }
-            Event::Eof => break,
-            Event::Decl(_)
-            | Event::Text(_)
-            | Event::CData(_)
-            | Event::Comment(_)
-            | Event::PI(_)
-            | Event::DocType(_)
-            | Event::GeneralRef(_) => {}
+fn require_understood_conditions(xml: &str, assertion: &Node) -> Result<(), SamlError> {
+    for conditions in assertion
+        .children
+        .iter()
+        .filter(|node| node.is(namespace::ASSERTION, "Conditions"))
+    {
+        check_condition_attributes(xml, conditions, &["NotBefore", "NotOnOrAfter"])?;
+        for condition in &conditions.children {
+            let declared: &[&str] = match (&*condition.namespace, condition.local_name.as_str()) {
+                (namespace::ASSERTION, "AudienceRestriction" | "OneTimeUse") => &[],
+                (namespace::ASSERTION, "ProxyRestriction") => &["Count"],
+                _ => {
+                    return Err(SamlError::UnrecognizedCondition {
+                        element: condition.local_name.to_string(),
+                        attribute: None,
+                    })
+                }
+            };
+            check_condition_attributes(xml, condition, declared)?;
         }
     }
     Ok(())
 }
 
-fn open_element(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    start: usize,
-) -> OpenElement {
-    let (resolved, _) = resolver.resolve_element(element.name());
-    OpenElement {
-        namespace: element_namespace(&resolved),
-        local: String::from_utf8_lossy(element.local_name().into_inner().as_bytes()).into_owned(),
-        start,
-    }
-}
-
-fn element_namespace(resolved: &quick_xml::name::ResolveResult<'_>) -> ElementNamespace {
-    match resolved {
-        quick_xml::name::ResolveResult::Bound(bound)
-            if bound.into_inner() == namespace::PROTOCOL =>
-        {
-            ElementNamespace::Protocol
-        }
-        quick_xml::name::ResolveResult::Bound(bound)
-            if bound.into_inner() == namespace::ASSERTION =>
-        {
-            ElementNamespace::Assertion
-        }
-        quick_xml::name::ResolveResult::Bound(_)
-        | quick_xml::name::ResolveResult::Unbound
-        | quick_xml::name::ResolveResult::Unknown(_) => ElementNamespace::Other,
-    }
-}
-
-fn is_selected_assertion(response: &OpenElement, open: &OpenElement, assertion: &Node) -> bool {
-    response.namespace == ElementNamespace::Protocol
-        && response.local == "Response"
-        && open.namespace == ElementNamespace::Assertion
-        && open.local == "Assertion"
-        && open.start == assertion.start
-}
-
-fn require_understood_element(
-    stack: &[OpenElement],
-    assertion: &Node,
-    open: &OpenElement,
-    element: &BytesStart<'_>,
-    resolver: &NamespaceResolver,
-) -> Result<(), SamlError> {
-    let (namespace, local) = (open.namespace, open.local.as_str());
-    let declared: &[&str] = match stack {
-        [.., response, open_assertion]
-            if is_selected_assertion(response, open_assertion, assertion)
-                && namespace == ElementNamespace::Assertion
-                && local == "Conditions" =>
-        {
-            &["NotBefore", "NotOnOrAfter"]
-        }
-        [.., response, open_assertion, conditions]
-            if is_selected_assertion(response, open_assertion, assertion)
-                && conditions.namespace == ElementNamespace::Assertion
-                && conditions.local == "Conditions" =>
-        {
-            match (namespace, local) {
-                (ElementNamespace::Assertion, "AudienceRestriction" | "OneTimeUse") => &[],
-                (ElementNamespace::Assertion, "ProxyRestriction") => &["Count"],
-                (
-                    ElementNamespace::Assertion
-                    | ElementNamespace::Protocol
-                    | ElementNamespace::Other,
-                    _,
-                ) => {
-                    return Err(SamlError::UnrecognizedCondition {
-                        element: local.to_string(),
-                        attribute: None,
-                    });
-                }
-            }
-        }
-        _ => return Ok(()),
-    };
-    match undeclared_attribute(element, declared, resolver)? {
-        Some(attribute) => Err(SamlError::UnrecognizedCondition {
-            element: local.to_string(),
-            attribute: Some(attribute),
-        }),
-        None => Ok(()),
-    }
-}
-
-fn undeclared_attribute(
-    element: &BytesStart<'_>,
+fn check_condition_attributes(
+    xml: &str,
+    element: &Node,
     declared: &[&str],
-    resolver: &NamespaceResolver,
-) -> Result<Option<String>, SamlError> {
-    for attribute in element.attributes() {
-        let key = attribute.map_err(xml_err)?.key;
-        if key.as_namespace_binding().is_some() {
-            continue;
-        }
-        let understood = match resolver.resolve_attribute(key) {
-            (ResolveResult::Unbound, local) => declared.contains(&local.into_inner()),
-            (ResolveResult::Bound(namespace), _) => {
-                namespace.into_inner() == XML_SCHEMA_INSTANCE_NAMESPACE
+) -> Result<(), SamlError> {
+    for (index, (namespace, local, _)) in element.attrs.iter().enumerate() {
+        match namespace.as_deref() {
+            None if declared.contains(&local.as_str()) => continue,
+            Some(XML_SCHEMA_INSTANCE_NAMESPACE) => continue,
+            _ => {
+                return Err(SamlError::UnrecognizedCondition {
+                    element: element.local_name.to_string(),
+                    attribute: Some(attribute_qname(&xml[element.start..element.end], index)?),
+                })
             }
-            (ResolveResult::Unknown(_), _) => false,
-        };
-        if !understood {
-            return Ok(Some(key.into_inner().to_owned()));
         }
     }
-    Ok(None)
+    Ok(())
+}
+
+fn attribute_qname(xml: &str, index: usize) -> Result<String, SamlError> {
+    let mut reader = Reader::from_str(xml);
+    if let Event::Start(tag) | Event::Empty(tag) = reader.read_event().map_err(xml_err)? {
+        let mut names = tag.attributes().filter_map(|attribute| match attribute {
+            Ok(attribute) if attribute.key.as_namespace_binding().is_some() => None,
+            other => Some(other),
+        });
+        if let Some(attribute) = names.nth(index) {
+            return Ok(attribute.map_err(xml_err)?.key.into_inner().to_owned());
+        }
+    }
+    Err(SamlError::xml("missing condition attribute"))
 }
 
 fn require_text_only_values(assertion: &Node) -> Result<(), SamlError> {
@@ -473,10 +348,8 @@ fn check_bearer_subject_confirmation(
         ));
     }
 
-    let data: Vec<&Node> = confirmation
-        .children_named("SubjectConfirmationData")
-        .collect();
-    let [data] = data[..] else {
+    let mut data = confirmation.children_named("SubjectConfirmationData");
+    let (Some(data), None) = (data.next(), data.next()) else {
         return Ok(SubjectConfirmationCheck::Invalid(
             SubjectConfirmationReason::MissingNotOnOrAfter,
         ));

@@ -562,11 +562,11 @@ impl Engine {
         ))
     }
 
-    pub(crate) fn decode_login_request<'a>(
+    pub(crate) fn decode_login_request(
         &self,
         binding: Binding,
-        request: &'a HttpRequest,
-    ) -> Result<ReceivedMessage<'a>, SamlError> {
+        request: HttpRequest,
+    ) -> Result<ReceivedMessage, SamlError> {
         ReceivedMessage::decode(
             binding,
             crate::constants::ParserType::SamlRequest,
@@ -579,7 +579,7 @@ impl Engine {
     pub(crate) fn parse_login_request_at(
         &self,
         sp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         now: SystemTime,
         clock_skew: ClockSkew,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {

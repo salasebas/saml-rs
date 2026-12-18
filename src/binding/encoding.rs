@@ -16,7 +16,6 @@ pub(crate) fn decode_base64_with_limit(
     input: &str,
     max_output_len: usize,
 ) -> Result<Vec<u8>, SamlError> {
-    let normalized_len = non_whitespace_bytes(input).count();
     let max_encoded_len = max_output_len
         .saturating_add(2)
         .saturating_div(3)
@@ -25,13 +24,18 @@ pub(crate) fn decode_base64_with_limit(
         limit: ResourceLimit::Base64DecodedBytes,
         maximum: max_output_len,
     };
-    if normalized_len > max_encoded_len {
-        return Err(limit_exceeded);
-    }
-
-    let mut normalized = Vec::with_capacity(normalized_len);
-    normalized.extend(non_whitespace_bytes(input));
-    let out = decode_normalized(&normalized)?;
+    let out =
+        if input.len() <= max_encoded_len && input.bytes().min().is_none_or(|byte| byte > b' ') {
+            decode_normalized(input.as_bytes())?
+        } else {
+            let normalized_len = non_whitespace_bytes(input).count();
+            if normalized_len > max_encoded_len {
+                return Err(limit_exceeded);
+            }
+            let mut normalized = Vec::with_capacity(normalized_len);
+            normalized.extend(non_whitespace_bytes(input));
+            decode_normalized(&normalized)?
+        };
     if out.len() > max_output_len {
         return Err(limit_exceeded);
     }

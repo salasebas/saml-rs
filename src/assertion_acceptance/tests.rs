@@ -3,6 +3,7 @@ use crate::config::EntityId;
 use crate::constants::{Binding, ParserType};
 use crate::flow::{ExpectedMessage, LoginResponseCorrelation};
 use crate::tests::engine::test_flow_options;
+use crate::xml::dom;
 use std::time::{Duration, SystemTime};
 
 const AUDIENCE: ExpectedAudience<'static> = ExpectedAudience {
@@ -32,13 +33,27 @@ fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn s
         },
         ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
-    accept_response_assertions(xml, None, &opts, AUDIENCE, Some("https://sp/acs"))?;
+    accept_response_assertions(
+        xml,
+        &dom::parse_qualified_document(xml, opts.xml_limits)?,
+        None,
+        &opts,
+        AUDIENCE,
+        Some("https://sp/acs"),
+    )?;
 
     let reversed = xml.replace(
         "Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\" extra:Method=\"other\"",
         "extra:Method=\"other\" Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"",
     );
-    accept_response_assertions(&reversed, None, &opts, AUDIENCE, Some("https://sp/acs"))?;
+    accept_response_assertions(
+        &reversed,
+        &dom::parse_qualified_document(&reversed, opts.xml_limits)?,
+        None,
+        &opts,
+        AUDIENCE,
+        Some("https://sp/acs"),
+    )?;
     Ok(())
 }
 
@@ -57,10 +72,24 @@ fn an_unsolicited_confirmation_with_a_request_id_in_a_second_data_child_is_unsat
         ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
     assert!(matches!(
-        accept_response_assertions(xml, None, &opts, AUDIENCE, Some("https://sp/acs")),
+        accept_response_assertions(
+            xml,
+            &dom::parse_qualified_document(xml, opts.xml_limits)?,
+            None,
+            &opts,
+            AUDIENCE,
+            Some("https://sp/acs")
+        ),
         Err(SamlError::SubjectConfirmationInvalid { .. })
     ));
     let single = xml.replace("<SubjectConfirmationData InResponseTo=\"_req1\"/>", "");
-    accept_response_assertions(&single, None, &opts, AUDIENCE, Some("https://sp/acs"))?;
+    accept_response_assertions(
+        &single,
+        &dom::parse_qualified_document(&single, opts.xml_limits)?,
+        None,
+        &opts,
+        AUDIENCE,
+        Some("https://sp/acs"),
+    )?;
     Ok(())
 }

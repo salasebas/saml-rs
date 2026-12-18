@@ -273,11 +273,11 @@ impl Engine {
         ))
     }
 
-    pub(crate) fn decode_login_response<'a>(
+    pub(crate) fn decode_login_response(
         &self,
         binding: Binding,
-        request: &'a HttpRequest,
-    ) -> Result<ReceivedMessage<'a>, SamlError> {
+        request: HttpRequest,
+    ) -> Result<ReceivedMessage, SamlError> {
         ReceivedMessage::decode(
             binding,
             ParserType::SamlResponse,
@@ -290,7 +290,7 @@ impl Engine {
     pub(crate) fn parse_unsolicited_login_response_at(
         &self,
         idp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
         self.parse_login_response_inner_with_signature_evidence(
@@ -304,7 +304,7 @@ impl Engine {
     pub(crate) fn parse_login_response_with_request_id_at(
         &self,
         idp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         request_id: &str,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
@@ -322,7 +322,7 @@ impl Engine {
     fn parse_login_response_inner_with_signature_evidence(
         &self,
         idp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         correlation: LoginResponseCorrelation<'_>,
         options: LoginResponseParseOptions<'_>,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {

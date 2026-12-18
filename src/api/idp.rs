@@ -250,7 +250,7 @@ impl IdentityProvider {
         let binding = SsoRequestBinding::try_from(input.binding())?;
         let peer_sp = Peer::from_sp(sp, validation.now())?;
         let (encoding, request) = input.into_http_request(self.engine().setting.xml_limits)?;
-        let decoded = self.engine().decode_login_request(encoding, &request)?;
+        let decoded = self.engine().decode_login_request(encoding, request)?;
         self.validate_sso_request(sp, peer_sp, decoded, binding, relay_state, validation)
     }
 
@@ -278,16 +278,17 @@ impl IdentityProvider {
         let binding = SsoRequestBinding::try_from(input.binding())?;
         let engine = self.engine();
         let (encoding, request) = input.into_http_request(engine.setting.xml_limits)?;
-        let decoded = engine.decode_login_request(encoding, &request)?;
-        let issuer =
-            crate::flow::issuer_for_sp_resolution(decoded.xml(), engine.setting.xml_limits)?;
-        let sp = resolve_sp(&issuer).ok_or(SamlError::SpResolution {
+        let mut decoded = engine.decode_login_request(encoding, request)?;
+        let issuer = crate::flow::issuer_for_sp_resolution(
+            decoded.root_for_resolution(engine.setting.xml_limits)?,
+        )?;
+        let sp = resolve_sp(issuer).ok_or(SamlError::SpResolution {
             reason: crate::SpResolutionReason::UnknownEntityId,
         })?;
         if issuer != sp.entity_id().as_str() {
             return Err(SamlError::issuer_mismatch(
                 sp.entity_id().as_str(),
-                Some(&issuer),
+                Some(issuer),
             ));
         }
         let peer = Peer::from_sp(sp, validation.now())?;
@@ -300,7 +301,7 @@ impl IdentityProvider {
         &self,
         sp: &SpDescriptor,
         peer_sp: Peer<'_>,
-        decoded: crate::flow::ReceivedMessage<'_>,
+        decoded: crate::flow::ReceivedMessage,
         binding: SsoRequestBinding,
         relay_state: Option<RelayState>,
         validation: SamlValidationContext<'_>,

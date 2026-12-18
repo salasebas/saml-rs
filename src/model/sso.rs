@@ -14,12 +14,15 @@ use super::{
     earliest_authn_session_expiration, LogoutSubject, RelayState, ReplayKey, ReplayPolicy,
     SamlValidationContext,
 };
-use crate::assertion_acceptance::{assertion_replays, latest_bearer_not_on_or_after};
+use crate::assertion_acceptance::{
+    assertion_replays, latest_bearer_not_on_or_after, AssertionReplayId,
+};
 use crate::config::EntityId;
 use crate::error::{SamlError, TimeWindowField};
 use crate::flow::FlowResult;
 use crate::util::Value;
 use crate::xml::fields::{login_response, response};
+#[cfg(test)]
 use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::{dom, parse_saml_utc_instant, XmlLimits};
 use std::time::SystemTime;
@@ -131,7 +134,7 @@ pub struct SsoSession {
 #[derive(Debug)]
 pub(crate) struct ParsedSsoSession {
     pub(crate) session: SsoSession,
-    response_xml: String,
+    other_assertions: Vec<AssertionReplayId>,
 }
 
 impl SsoSession {
@@ -404,7 +407,6 @@ impl ParsedSsoSession {
         match validation.replay_policy() {
             ReplayPolicy::NoCache => Ok(()),
             ReplayPolicy::RequireCache(cache) => {
-                let replays = assertion_replays(&self.response_xml, limits)?;
                 let session = &self.session;
                 let bearer_expires = session.bearer_subject_confirmation_expires_at(limits)?;
                 let earliest = session.earliest_replay_instant(bearer_expires)?;
@@ -422,18 +424,15 @@ impl ParsedSsoSession {
                     ReplayKey::SsoResponse(session.response_id.clone()),
                     response_expires,
                 );
-                let mut assertions = Vec::with_capacity(replays.len() + 1);
+                let mut assertions = Vec::with_capacity(self.other_assertions.len() + 1);
                 assertions.push((
                     ReplayKey::Assertion(session.assertion_id.clone()),
                     assertion_expires,
                 ));
-                for replay in replays {
-                    if replay.id == session.assertion_id.as_str() {
-                        continue;
-                    }
-                    let bearer_expires = match replay.bearer_not_on_or_after {
+                for replay in &self.other_assertions {
+                    let bearer_expires = match replay.bearer_not_on_or_after.as_deref() {
                         Some(instant) => bearer_confirmable_until(
-                            &instant,
+                            instant,
                             validation_now,
                             not_on_or_after_skew_ms,
                         )?,
@@ -444,7 +443,7 @@ impl ParsedSsoSession {
                         None => assertion_expires,
                     };
                     assertions.push((
-                        ReplayKey::Assertion(AssertionId::try_new(replay.id)?),
+                        ReplayKey::Assertion(AssertionId::try_new(replay.id.as_str())?),
                         expires_at,
                     ));
                 }
@@ -543,7 +542,18 @@ fn parse_replay_expiration(value: &str) -> Result<OffsetDateTime, SamlError> {
 }
 
 impl ParsedSsoSession {
+    #[cfg(test)]
     pub(crate) fn from_flow(
+        raw_flow: FlowResult,
+        verified_xml_signatures: Vec<VerifiedXmlSignature>,
+        relay_state: Option<RelayState>,
+    ) -> Result<Self, SamlError> {
+        let root = parse_saml_with_limits(&raw_flow.saml_content, XmlLimits::unbounded());
+        Self::from_response(root, raw_flow, verified_xml_signatures, relay_state)
+    }
+
+    pub(crate) fn from_response(
+        root: Result<dom::QualifiedElement, SamlError>,
         raw_flow: FlowResult,
         verified_xml_signatures: Vec<VerifiedXmlSignature>,
         relay_state: Option<RelayState>,
@@ -574,8 +584,8 @@ impl ParsedSsoSession {
         let subject_confirmations = subject_confirmations_from_extract(&raw_flow.extract);
         let audience_restrictions = audience_restrictions_from_extract(&raw_flow.extract)?;
         let (not_before, not_on_or_after) = conditions_instants(&raw_flow.extract)?;
-        let document = parse_saml_with_limits(&raw_flow.saml_content, XmlLimits::unbounded())?;
-        let assertion = extracted_assertion(&document, &raw_flow.extract)?;
+        let root = root?;
+        let assertion = extracted_assertion(&root, &raw_flow.extract)?;
         let attributes = Attributes::received(assertion, &raw_flow.saml_content)?;
         let authn_statements = authn_statements_from_extract(&raw_flow.extract, assertion)?;
         let session_not_on_or_after = earliest_session_not_on_or_after(&authn_statements)?;
@@ -606,8 +616,8 @@ impl ParsedSsoSession {
             verified_xml_signatures,
         };
         Ok(Self {
+            other_assertions: assertion_replays(&root, session.assertion_id.as_str()),
             session,
-            response_xml: raw_flow.saml_content,
         })
     }
 }

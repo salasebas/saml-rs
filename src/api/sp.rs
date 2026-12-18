@@ -58,7 +58,14 @@ pub(super) fn session_from_verified_flow(
     result: FlowResultWithSignatureEvidence,
     relay_state: Option<RelayState>,
 ) -> Result<ParsedSsoSession, SamlError> {
-    let (flow, evidence, digest) = result.into_parts();
+    let FlowResultWithSignatureEvidence {
+        response,
+        flow_result,
+        verified_xml_signatures: evidence,
+        assertion_digest,
+        ..
+    } = result;
+    let root = response.ok_or(SamlError::AssertionMissing);
     let verified_xml_signatures = evidence
         .into_iter()
         .filter_map(|signature| {
@@ -69,8 +76,9 @@ pub(super) fn session_from_verified_flow(
             )
         })
         .collect();
-    let mut parsed = ParsedSsoSession::from_flow(flow, verified_xml_signatures, relay_state)?;
-    parsed.session.assertion_digest = digest;
+    let mut parsed =
+        ParsedSsoSession::from_response(root, flow_result, verified_xml_signatures, relay_state)?;
+    parsed.session.assertion_digest = assertion_digest;
     Ok(parsed)
 }
 
@@ -769,20 +777,17 @@ impl ServiceProvider {
         }
         let relay_state = input.unverified_relay_state()?;
         let engine = self.engine();
-        let parse = ResponseParseInput {
-            binding,
-            request: input.into_http_request(engine.setting.xml_limits)?,
-            signed_destination: SignedMessageDestination::Required,
-        };
-        let received = engine.decode_login_response(parse.binding, &parse.request)?;
-        let issuer = issuer_for_idp_resolution(received.xml(), engine.setting.xml_limits)?;
-        let idp = resolve_idp(&issuer).ok_or(SamlError::IdpResolution {
+        let request = input.into_http_request(engine.setting.xml_limits)?;
+        let mut received = engine.decode_login_response(binding, request)?;
+        let issuer =
+            issuer_for_idp_resolution(received.root_for_resolution(engine.setting.xml_limits)?)?;
+        let idp = resolve_idp(issuer).ok_or(SamlError::IdpResolution {
             reason: IdpResolutionReason::UnknownEntityId,
         })?;
         if issuer != idp.entity_id().as_str() {
             return Err(SamlError::issuer_mismatch(
                 idp.entity_id().as_str(),
-                Some(&issuer),
+                Some(issuer),
             ));
         }
         let peer_idp = Peer::from_idp(idp, validation.now())?;
@@ -791,7 +796,8 @@ impl ServiceProvider {
         let session = self.validate_unsolicited_response(
             peer_idp,
             received,
-            parse.options(&validation, &expected_recipient),
+            LoginResponseParseOptions::at(validation.now(), validation.clock_skew())
+                .expected_recipient(&expected_recipient),
             binding,
             relay_state,
             &validation,
@@ -867,12 +873,13 @@ impl ServiceProvider {
         let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.solicited_recipient(pending.acs(), validation)?;
         let parse = ResponseParseInput::try_new(idp, input, self.engine().setting.xml_limits)?;
+        let options = parse.options(validation, &expected_recipient);
         let parsed = self.engine().parse_login_response_with_request_id_at(
             peer_idp,
             self.engine()
-                .decode_login_response(parse.binding, &parse.request)?,
+                .decode_login_response(parse.binding, parse.request)?,
             pending.request_id().as_str(),
-            parse.options(validation, &expected_recipient),
+            options,
         );
         let relay_state_check = ensure_relay_state(pending.relay_state(), relay_state.as_ref());
         let flow = parsed.map_err(|error| match relay_state_check {
@@ -895,11 +902,12 @@ impl ServiceProvider {
         let peer_idp = Peer::from_idp(idp, validation.now())?;
         let expected_recipient = self.unsolicited_recipient(binding, validation)?;
         let parse = ResponseParseInput::try_new(idp, input, self.engine().setting.xml_limits)?;
+        let options = parse.options(validation, &expected_recipient);
         self.validate_unsolicited_response(
             peer_idp,
             self.engine()
-                .decode_login_response(parse.binding, &parse.request)?,
-            parse.options(validation, &expected_recipient),
+                .decode_login_response(parse.binding, parse.request)?,
+            options,
             binding,
             relay_state,
             validation,
@@ -941,7 +949,7 @@ impl ServiceProvider {
     fn validate_unsolicited_response(
         &self,
         peer_idp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         options: LoginResponseParseOptions<'_>,
         binding: SsoResponseBinding,
         relay_state: Option<RelayState>,

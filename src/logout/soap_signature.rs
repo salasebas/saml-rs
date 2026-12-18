@@ -5,7 +5,7 @@ use crate::metadata::Metadata;
 use crate::model::{answerable_statuses, AnswerableStatuses, RefusedLogoutRequest};
 use crate::soap::{read_soap_body, RequestSignature};
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::protocol_element::{issuer, parse_saml_with_limits};
+use crate::xml::protocol_element::issuer;
 use crate::xml::validate_protocol_profile;
 
 pub(crate) fn refuse_failed_signature(
@@ -21,9 +21,9 @@ pub(crate) fn refuse_failed_signature(
     if body.local_name != "LogoutRequest" || body.namespace != namespace::PROTOCOL {
         return None;
     }
-    crate::schema::document(&body.xml, limits, local_setting.schema_validator).ok()?;
-    validate_protocol_profile(&body.xml, ParserType::LogoutRequest, limits).ok()?;
-    let request = parse_saml_with_limits(&body.xml, limits).ok()?;
+    let request =
+        crate::schema::document(&body.xml, limits, local_setting.schema_validator).ok()?;
+    validate_protocol_profile(&request, ParserType::LogoutRequest).ok()?;
     let RequestSignature::Rejected(error) = body.check_request_signature(
         envelope,
         &request,

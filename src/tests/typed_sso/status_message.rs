@@ -35,6 +35,22 @@ fn assert_diagnostic(
 }
 
 #[test]
+fn a_missing_subordinate_value_precedes_a_second_status() -> Result<(), Box<dyn std::error::Error>>
+{
+    let exchange = error_response_exchange()?;
+    let xml = strip_embedded_signatures(&response_xml_from_fields(&exchange.response_fields)?)?
+        .replacen(&format!(r#" Value="{}""#, status_code::AUTHN_FAILED), "", 1)
+        .replacen("</samlp:Status>", "</samlp:Status><samlp:Status/>", 1);
+    let result = finish_sso_with_response_xml(&exchange, &xml);
+    assert!(matches!(
+        result,
+        Err(SamlError::ProtocolProfile(message))
+            if message == "subordinate StatusCode is missing required attribute Value"
+    ));
+    Ok(())
+}
+
+#[test]
 fn post_error_exposes_diagnostic_only_with_response_signature_and_matching_request(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let exchange = start_receive_respond_with(
