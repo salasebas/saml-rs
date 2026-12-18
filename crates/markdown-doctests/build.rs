@@ -11,23 +11,23 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+mod discovery;
+
 const README: &str = "README.md";
 const SITE_DOCS: &str = "site/src/content/docs";
-const SITE_GUIDES_FOR_PAST_RELEASES: &str = "site/src/content/docs/guides/upgrade";
 const MIGRATION_GUIDES: &str = "docs/migrations";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()?;
-    let mut files = vec![root.join(README)];
-    collect_markdown(&root.join(SITE_DOCS), &mut files)?;
-    collect_markdown(
+    let mut files = discovery::site_docs(&root.join(SITE_DOCS))?;
+    files.push(root.join(README));
+    discovery::collect_markdown(
         &newest_migration_guide(&root.join(MIGRATION_GUIDES))?,
+        &[],
         &mut files,
     )?;
-    let past_releases = root.join(SITE_GUIDES_FOR_PAST_RELEASES);
-    files.retain(|file| !file.starts_with(&past_releases));
     files.sort();
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
@@ -72,21 +72,6 @@ fn target_version(guide: &Path) -> Option<(u64, u64)> {
     let (_, target) = guide.file_name()?.to_str()?.split_once(".x-to-")?;
     let (major, minor) = target.strip_suffix(".0")?.split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
-}
-
-fn collect_markdown(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
-    for entry in fs::read_dir(directory)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            collect_markdown(&path, files)?;
-        } else if matches!(
-            path.extension().and_then(|extension| extension.to_str()),
-            Some("md" | "mdx")
-        ) {
-            files.push(path);
-        }
-    }
-    Ok(())
 }
 
 fn module_name(relative: &Path) -> String {

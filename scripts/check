@@ -89,7 +89,7 @@ run cargo test -p saml-rs --doc
 run cargo test -p saml-rs --doc --no-default-features
 run cargo test -p opensaml --doc
 run cargo test -p opensaml --doc --no-default-features
-run cargo test -p markdown-doctests --doc --features serde
+run cargo test -p markdown-doctests --features serde
 
 run cargo run -p saml-rs --example sso
 run cargo run -p saml-rs --example slo

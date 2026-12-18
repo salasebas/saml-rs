@@ -87,11 +87,15 @@ decides whether to merge.
 ## How to keep the Rust code blocks compiling
 
 ```bash
-cargo test --doc -p markdown-doctests --features serde
+cargo test -p markdown-doctests --features serde
 ```
 
-The command compiles each `rust` block in `README.md`, in the site guides under
-`site/src/content/docs/`, and in the newest directory under `docs/migrations/`.
+The command tests which files the build script selects and compiles each
+`rust` block in `README.md`, the site docs under `site/src/content/docs/`, and
+the newest directory under `docs/migrations/`. It skips past upgrade guides
+under `guides/upgrade/` and the generated `reference/conformance.md` index and
+`reference/conformance/` pages.
+
 Each block must compile, or be marked `rust,ignore`. GitHub shows the lines
 that rustdoc hides, so a block in `README.md` or `docs/` has no line that
 starts with `# `.
