@@ -401,7 +401,7 @@ pub(crate) fn parse_logout_request(
             self_setting,
             peer,
             &LogoutReceipt::Browser(binding),
-            request,
+            request.clone(),
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
     })
@@ -419,7 +419,7 @@ pub(crate) fn parse_logout_response(
             self_setting,
             peer,
             &LogoutReceipt::Browser(binding),
-            request,
+            request.clone(),
             request_id,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
@@ -476,7 +476,7 @@ pub(crate) fn test_flow_options(
 }
 
 pub(crate) fn flow(opts: &FlowOptions<'_>, request: &HttpRequest) -> Result<FlowResult, SamlError> {
-    Ok(flow_with_authentication(opts, request)?.into_flow_result())
+    Ok(flow_with_authentication(opts, request.clone())?.into_flow_result())
 }
 
 pub(crate) fn redirect_query(query: Vec<(String, String)>) -> HttpRequest {

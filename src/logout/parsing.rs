@@ -119,7 +119,7 @@ pub(crate) fn parse_logout_request_at(
     self_setting: &EntitySetting,
     peer: Peer<'_>,
     receipt: &LogoutReceipt,
-    request: &HttpRequest,
+    request: HttpRequest,
     validation: LogoutFlowValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     let options = FlowOptions::for_message_without_assertion(
@@ -152,7 +152,7 @@ pub(crate) fn parse_logout_response_at(
     self_setting: &EntitySetting,
     peer: Peer<'_>,
     receipt: &LogoutReceipt,
-    request: &HttpRequest,
+    request: HttpRequest,
     request_id: &str,
     validation: LogoutFlowValidation<'_>,
 ) -> Result<ParsedLogoutResponse, SamlError> {
@@ -206,7 +206,7 @@ pub(crate) fn parse_logout_response_at(
 
 fn run_logout_flow(
     options: &FlowOptions<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     expected_recipient: Option<&str>,
     signed_destination: SignedMessageDestination,
 ) -> Result<FlowResult, SamlError> {

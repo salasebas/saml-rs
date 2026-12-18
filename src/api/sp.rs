@@ -949,7 +949,7 @@ impl ServiceProvider {
     fn validate_unsolicited_response(
         &self,
         peer_idp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         options: LoginResponseParseOptions<'_>,
         binding: SsoResponseBinding,
         relay_state: Option<RelayState>,

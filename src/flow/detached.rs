@@ -68,10 +68,6 @@ fn ensure_simplesign_octet_matches_consumed_fields(
     octet: &str,
 ) -> Result<(), SamlError> {
     let direction = parser_type.query_param();
-    request
-        .body_get(direction)?
-        .ok_or_else(|| missing_binding_parameter(direction))?;
-
     let relay_state = request.body_get("RelayState")?;
     let expected = crate::binding::build_simplesign_octet(direction, xml, relay_state, sig_alg);
     // Older saml-rs versions signed an empty RelayState even when the form omitted it.

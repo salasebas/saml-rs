@@ -15,7 +15,6 @@ use crate::xml::signature_placement::saml_signature_candidates;
 use crate::xml::{
     extract_with_limits, fields, validate_protocol_profile, ExtractorField, XmlLimits,
 };
-use std::borrow::Cow;
 use std::time::SystemTime;
 use time::OffsetDateTime;
 
@@ -362,18 +361,18 @@ fn default_fields(
     })
 }
 
-pub(crate) struct ReceivedMessage<'a> {
-    request: Cow<'a, HttpRequest>,
+pub(crate) struct ReceivedMessage {
+    request: HttpRequest,
     binding: Binding,
     xml: String,
     parsed: Option<(XmlLimits, QualifiedElement)>,
 }
 
-impl<'a> ReceivedMessage<'a> {
+impl ReceivedMessage {
     pub(crate) fn decode(
         binding: Binding,
         parser_type: ParserType,
-        mut request: Cow<'a, HttpRequest>,
+        mut request: HttpRequest,
         redirect_inflate_max_bytes: usize,
         xml_limits: XmlLimits,
     ) -> Result<Self, SamlError> {
@@ -391,17 +390,16 @@ impl<'a> ReceivedMessage<'a> {
                 let content = request
                     .body_get(direction)?
                     .ok_or_else(|| missing_binding_parameter(direction))?;
-                decode_base64_with_limit(content, xml_limits.max_bytes)?
+                let bytes = decode_base64_with_limit(content, xml_limits.max_bytes)?;
+                request
+                    .body
+                    .retain(|(key, _)| binding == Binding::SimpleSign && key != direction);
+                bytes
             }
             Binding::Artifact | Binding::Soap => return Err(unsupported_binding(binding)),
         };
         xml_limits.check_input_bytes(bytes.len())?;
         let xml = crate::xml::decode_received_bytes(bytes)?;
-        if binding == Binding::Post {
-            if let Cow::Owned(request) = &mut request {
-                request.body.clear();
-            }
-        }
         Ok(Self {
             request,
             binding,
@@ -410,9 +408,9 @@ impl<'a> ReceivedMessage<'a> {
         })
     }
 
-    pub(crate) fn resolved_request(request: &'a HttpRequest, xml: String) -> Self {
+    pub(crate) fn resolved_request(xml: String) -> Self {
         Self {
-            request: Cow::Borrowed(request),
+            request: HttpRequest::default(),
             binding: Binding::Artifact,
             xml,
             parsed: None,
@@ -692,7 +690,7 @@ fn decrypt_assertion_elements(
 
 fn flow_inner(
     opts: &FlowOptions<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     expected_recipient: Option<&str>,
     assertion_signature: AssertionSignatureRequirement,
     response_signature: ResponseSignatureRequirement,
@@ -701,7 +699,7 @@ fn flow_inner(
     let received = ReceivedMessage::decode(
         opts.binding,
         opts.message.parser_type(),
-        Cow::Borrowed(request),
+        request,
         opts.redirect_inflate_max_bytes,
         opts.xml_limits,
     )?;
@@ -717,7 +715,7 @@ fn flow_inner(
 
 pub(crate) fn validate_received_message(
     opts: &FlowOptions<'_>,
-    received: ReceivedMessage<'_>,
+    received: ReceivedMessage,
     expected_recipient: Option<&str>,
     assertion_signature: AssertionSignatureRequirement,
     response_signature: ResponseSignatureRequirement,
@@ -729,7 +727,6 @@ pub(crate) fn validate_received_message(
         xml,
         parsed,
     } = received;
-    let request = request.as_ref();
     let parser_type = opts.message.parser_type();
     let root = match parsed {
         Some((limits, root)) if limits == opts.xml_limits => {
@@ -745,7 +742,7 @@ pub(crate) fn validate_received_message(
         {
             let status_message = error_response::validate_error_response(
                 opts,
-                request,
+                &request,
                 binding,
                 xml,
                 root,
@@ -758,17 +755,17 @@ pub(crate) fn validate_received_message(
 
     let verify_signature = match opts.signature_check {
         SignatureCheck::Skip => false,
-        SignatureCheck::VerifyIfPresent => signature_is_present(binding, request, &root),
+        SignatureCheck::VerifyIfPresent => signature_is_present(binding, &request, &root),
         SignatureCheck::Require => true,
     };
     let plaintext_assertion_forbidden =
         opts.require_encrypted_assertions && root.child_named("Assertion").is_some();
     #[cfg(crypto)]
     let encrypted_assertion = root.child_named("EncryptedAssertion").is_some();
-    let (prepared, sig_alg) = match (verify_signature, uses_detached_signature(binding, request)) {
+    let (prepared, sig_alg) = match (verify_signature, uses_detached_signature(binding, &request)) {
         (false, _) => (PreparedMessage::received(xml, root, parser_type), None),
         (true, true) => {
-            let sig_alg = verify_detached(binding, parser_type, request, opts, &xml)?;
+            let sig_alg = verify_detached(binding, parser_type, &request, opts, &xml)?;
             let prepared = prepare_after_detached_signature(
                 xml,
                 root,
@@ -796,6 +793,7 @@ pub(crate) fn validate_received_message(
             None,
         ),
     };
+    drop(request);
     if plaintext_assertion_forbidden {
         return Err(SamlError::EncryptionRequired {
             element: "Assertion",
@@ -863,7 +861,7 @@ pub(crate) fn validate_received_message(
 
 pub(crate) fn flow_with_authentication(
     opts: &FlowOptions<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
 ) -> Result<FlowResultWithSignatureEvidence, SamlError> {
     flow_inner(
         opts,
@@ -877,7 +875,7 @@ pub(crate) fn flow_with_authentication(
 
 pub(crate) fn flow_with_expected_recipient_and_signature_evidence(
     opts: &FlowOptions<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     expected_recipient: &str,
     assertion_signature: AssertionSignatureRequirement,
     response_signature: ResponseSignatureRequirement,

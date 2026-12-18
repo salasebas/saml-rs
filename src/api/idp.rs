@@ -301,7 +301,7 @@ impl IdentityProvider {
         &self,
         sp: &SpDescriptor,
         peer_sp: Peer<'_>,
-        decoded: crate::flow::ReceivedMessage<'_>,
+        decoded: crate::flow::ReceivedMessage,
         binding: SsoRequestBinding,
         relay_state: Option<RelayState>,
         validation: SamlValidationContext<'_>,

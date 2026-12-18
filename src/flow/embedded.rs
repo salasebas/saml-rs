@@ -348,13 +348,21 @@ fn prepare_verified(
         | ParserType::LogoutRequest
         | ParserType::LogoutResponse
         | ParserType::ManageNameIdRequest
-        | ParserType::ManageNameIdResponse => Ok(PreparedMessage {
-            root: None,
-            encrypted_elements: None,
-            saml_content: xml[verified.into_content_range()].to_owned(),
-            assertion: None,
-            authentication: MessageAuthentication::Authenticated,
-            verified_xml_signatures,
-        }),
+        | ParserType::ManageNameIdResponse => {
+            let content = verified.into_content_range();
+            let (saml_content, root) = if content == (0..xml.len()) {
+                (xml, Some(root))
+            } else {
+                (xml[content].to_owned(), None)
+            };
+            Ok(PreparedMessage {
+                root,
+                encrypted_elements: None,
+                saml_content,
+                assertion: None,
+                authentication: MessageAuthentication::Authenticated,
+                verified_xml_signatures,
+            })
+        }
     }
 }

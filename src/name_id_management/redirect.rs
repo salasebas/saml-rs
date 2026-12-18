@@ -81,7 +81,7 @@ pub(crate) fn create_response(
 pub(crate) fn parse_request(
     setting: &EntitySetting,
     peer: Peer<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
     parse_signed(
@@ -96,7 +96,7 @@ pub(crate) fn parse_request(
 pub(crate) fn parse_response(
     setting: &EntitySetting,
     peer: Peer<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     request_id: &str,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {
@@ -225,7 +225,7 @@ pub(crate) fn response_id_from_flow(
 fn parse_signed(
     setting: &EntitySetting,
     peer: Peer<'_>,
-    request: &HttpRequest,
+    request: HttpRequest,
     message: ExpectedMessage<'_>,
     validation: InboundValidation<'_>,
 ) -> Result<FlowResult, SamlError> {

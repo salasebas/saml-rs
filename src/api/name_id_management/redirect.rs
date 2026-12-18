@@ -611,7 +611,7 @@ fn receive(
     let flow = parse_request(
         local.setting,
         peer,
-        &request,
+        request,
         InboundValidation {
             expected_recipient: &expected_recipient,
             now: validation.now(),
@@ -732,7 +732,7 @@ fn finish(
     let flow = parse_response(
         local.setting,
         peer,
-        &request,
+        request,
         pending.request_id().as_str(),
         InboundValidation {
             expected_recipient: &expected_recipient,

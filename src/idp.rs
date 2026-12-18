@@ -566,11 +566,11 @@ impl Engine {
         &self,
         binding: Binding,
         request: HttpRequest,
-    ) -> Result<ReceivedMessage<'static>, SamlError> {
+    ) -> Result<ReceivedMessage, SamlError> {
         ReceivedMessage::decode(
             binding,
             crate::constants::ParserType::SamlRequest,
-            std::borrow::Cow::Owned(request),
+            request,
             self.setting.redirect_inflate_max_bytes,
             self.setting.xml_limits,
         )
@@ -579,7 +579,7 @@ impl Engine {
     pub(crate) fn parse_login_request_at(
         &self,
         sp: Peer<'_>,
-        received: ReceivedMessage<'_>,
+        received: ReceivedMessage,
         now: SystemTime,
         clock_skew: ClockSkew,
     ) -> Result<FlowResultWithSignatureEvidence, SamlError> {

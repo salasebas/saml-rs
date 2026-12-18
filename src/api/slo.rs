@@ -910,7 +910,7 @@ fn receive_slo_impl(
         local_setting,
         peer,
         &receipt,
-        &request,
+        request,
         LogoutFlowValidation::typed(
             expected_recipient.as_deref(),
             validation.now(),
@@ -1106,7 +1106,7 @@ fn finish_slo_impl(
         local_setting,
         peer,
         &receipt,
-        &request,
+        request,
         pending.request_id().as_str(),
         LogoutFlowValidation::typed(
             expected_recipient.as_deref(),
