@@ -221,7 +221,7 @@ also send the bare URI.
 
 ### SOAP receiver: SOAP receive operations
 
-Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/fragment.rs`
+Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/reader.rs`, `src/xml/fragment.rs`
 
 These rows cover `SoapBodyElement::from_envelope` and every typed operation
 that reads a SOAP request or response.
@@ -392,7 +392,7 @@ Code: `src/soap.rs`
 
 ### SOAP receiver: SOAP receive operations
 
-Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/schema_value.rs`
+Code: `src/soap.rs`, `src/xml/dom.rs`, `src/xml/dom/reader.rs`, `src/xml/schema_value.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
