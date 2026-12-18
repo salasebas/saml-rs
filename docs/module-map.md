@@ -37,5 +37,6 @@ Put new behaviour in a focused file. Large modules to avoid extending include
 `crates/opensaml` re-exports `saml-rs`.
 
 The unpublished `crates/markdown-doctests` crate builds doctests from the README,
-the site docs except past upgrade guides, and the newest migration guide.
+the site docs except past upgrade guides and generated conformance pages,
+and the newest migration guide.
 See [how to compile the examples](../CONTRIBUTING.md#how-to-keep-the-rust-code-blocks-compiling).
