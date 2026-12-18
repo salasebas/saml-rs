@@ -3391,10 +3391,10 @@ fn logout_request_name_id(xml: &str) -> Result<NameIdView, Box<dyn std::error::E
     let mut attrs: Vec<_> = name_id
         .attrs
         .iter()
-        .map(|attribute| (attribute.name.clone(), attribute.value.clone()))
+        .map(|attribute| (attribute.name.to_string(), attribute.value.to_string()))
         .collect();
     attrs.sort();
-    Ok((name_id.text.clone(), attrs))
+    Ok((name_id.text.to_string(), attrs))
 }
 
 #[test]
@@ -3658,10 +3658,10 @@ fn assertion_name_id(xml: &str) -> Result<NameIdView, Box<dyn std::error::Error>
     let mut attrs: Vec<_> = name_id
         .attrs
         .iter()
-        .map(|attribute| (attribute.name.clone(), attribute.value.clone()))
+        .map(|attribute| (attribute.name.to_string(), attribute.value.to_string()))
         .collect();
     attrs.sort();
-    Ok((name_id.text.clone(), attrs))
+    Ok((name_id.text.to_string(), attrs))
 }
 
 #[test]

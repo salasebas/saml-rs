@@ -28,12 +28,12 @@ pub(super) enum Resolved<'n> {
 /// [`XmlLimits::max_bytes`] independently bounds the normalized namespace
 /// names the signature parser can copy and the declarations exclusive
 /// canonicalization can repeat.
-pub(super) struct Scopes {
+pub(super) struct Scopes<'xml> {
     names: HashSet<NamespaceName>,
     last_type: Option<Arc<ExpandedName>>,
     xml: NamespaceName,
     xmlns: NamespaceName,
-    declarations: Vec<Declaration>,
+    declarations: Vec<Declaration<'xml>>,
     depth: usize,
     element_declares: bool,
     bindings: usize,
@@ -51,15 +51,15 @@ struct BindingUse {
     declaration: usize,
 }
 
-struct Declaration {
+struct Declaration<'xml> {
     depth: usize,
-    prefix: Option<Box<str>>,
+    prefix: Option<&'xml str>,
     name: Option<NamespaceName>,
     bytes: usize,
     copied_per_use: bool,
 }
 
-impl Scopes {
+impl<'xml> Scopes<'xml> {
     pub(super) fn new(limits: XmlLimits) -> Self {
         let xml = NamespaceName::from(XML_NAMESPACE);
         let xmlns = NamespaceName::from(XMLNS_NAMESPACE);
@@ -82,6 +82,10 @@ impl Scopes {
         }
     }
 
+    pub(super) fn cumulative_bytes(&self) -> (usize, usize) {
+        (self.decoded_bytes, self.redeclared_bytes)
+    }
+
     pub(super) fn begin(&mut self) -> Result<(), SamlError> {
         if self.depth >= usize::from(u16::MAX) {
             return Err(namespace_error(NamespaceError::TooDeeplyNested(
@@ -100,7 +104,7 @@ impl Scopes {
             .pop_if(|declaration| declaration.depth == self.depth)
         {
             self.name_bytes -= declaration.bytes;
-            if declaration.prefix.as_deref() != Some("xml") {
+            if declaration.prefix != Some("xml") {
                 self.bindings -= 1;
             }
         }
@@ -111,7 +115,7 @@ impl Scopes {
     /// `written`, in the scope of the innermost open element.
     pub(super) fn declare(
         &mut self,
-        declaration: PrefixDeclaration<'_>,
+        declaration: PrefixDeclaration<'xml>,
         name: &str,
         written: &str,
     ) -> Result<(), SamlError> {
@@ -121,10 +125,10 @@ impl Scopes {
             self.count_default_name()?;
         }
         let prefix = match declaration {
-            PrefixDeclaration::Named(prefix) => Some(Box::from(prefix)),
+            PrefixDeclaration::Named(prefix) => Some(prefix),
             PrefixDeclaration::Default => None,
         };
-        if prefix.as_deref() != Some("xml") {
+        if prefix != Some("xml") {
             if self.bindings >= self.max_bindings {
                 return Err(SamlError::LimitExceeded {
                     limit: ResourceLimit::XmlNamespaceBindings,
@@ -133,7 +137,7 @@ impl Scopes {
             }
             self.bindings += 1;
         }
-        let bytes = prefix.as_deref().map_or(0, str::len) + name.len();
+        let bytes = prefix.map_or(0, str::len) + name.len();
         self.name_bytes = self
             .name_bytes
             .checked_add(bytes)
@@ -142,7 +146,7 @@ impl Scopes {
                 limit: ResourceLimit::XmlNamespaceNameBytesInScope,
                 maximum: self.max_name_bytes,
             })?;
-        let copied_per_use = written.contains(['&', '\t', '\n', '\r']) || name.contains('"');
+        let copied_per_use = name != written || name.contains('"');
         let name = (!name.is_empty()).then(|| self.intern(name));
         self.declarations.push(Declaration {
             depth: self.depth,
@@ -266,7 +270,7 @@ impl Scopes {
     fn innermost(&self, prefix: Option<&str>) -> Option<usize> {
         self.declarations
             .iter()
-            .rposition(|declaration| declaration.prefix.as_deref() == prefix)
+            .rposition(|declaration| declaration.prefix == prefix)
     }
 
     fn count_default_name(&mut self) -> Result<(), SamlError> {
@@ -395,6 +399,12 @@ mod tests {
                 "<p:e/>".repeat(children)
             )
         };
+        let leaves: fn(&str, usize) -> String = |name, children| {
+            format!(
+                r#"<p:r xmlns:p="{name}">{}</p:r>"#,
+                "<p:e>x</p:e>".repeat(children)
+            )
+        };
         let attributes: fn(&str, usize) -> String = |name, count| {
             let attributes: String = (0..count)
                 .map(|index| format!(r#" p:a{index}="""#))
@@ -418,6 +428,7 @@ mod tests {
 
         for (document, counted, uncounted, most) in [
             (elements, reference.as_str(), literal.as_str(), 19),
+            (leaves, &reference, &literal, 19),
             (attributes, &reference, &literal, 20),
             (declaring_children, &reference, &literal, 19),
             (single_quoted, &quoted, &literal, 19),

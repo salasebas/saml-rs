@@ -61,6 +61,7 @@ serde = ["dep:serde"]
 
 [dependencies]
 base64 = "0.23"
+compact_str = { version = "0.10", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 quick-xml = "0.42"
 sha1 = { version = "0.11.0", default-features = false }

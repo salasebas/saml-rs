@@ -37,7 +37,7 @@ namespace declarations, and unprefixed attributes.
 
 ### XML processor: browser binding receive operations
 
-Code: `src/flow.rs`, `src/browser/input.rs`, `src/xml/encoding.rs`, `src/xml/dom.rs`
+Code: `src/flow.rs`, `src/browser/input.rs`, `src/xml/encoding.rs`, `src/xml/dom/reader.rs`
 
 The browser bindings decode the base64 or DEFLATE payload to bytes and read
 them as XML, with no transport information about their encoding. SOAP
@@ -64,7 +64,7 @@ so it refuses UTF-16.
 
 ### XML processor: received messages, SOAP envelopes, and metadata
 
-Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/xml/name.rs`, `src/xml/profile.rs`, `src/xml/status.rs`, `src/soap.rs`, `src/assertion_acceptance.rs`, `src/crypto/document.rs`
+Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/xml/dom/reader.rs`, `src/xml/name.rs`, `src/xml/profile.rs`, `src/xml/status.rs`, `src/soap.rs`, `src/assertion_acceptance.rs`, `src/crypto/document.rs`
 
 Signature verification and decryption read received XML with the uppsala
 parser, and the crate reads it with its own DOM. Both apply the line-end and
@@ -85,7 +85,7 @@ attribute-value rules, so a signature covers the values the crate returns.
 
 ### Document type declarations
 
-Code: `src/xml/dom.rs`, `src/crypto/enc/decrypt.rs`
+Code: `src/xml/dom/reader.rs`, `src/crypto/enc/decrypt.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ document type declaration in a SOAP message.
 
 ### Stylesheet processing instructions
 
-Code: `src/xml/dom.rs`
+Code: `src/xml/dom/reader.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Code: `src/xml/dom.rs`
 
 ### Resource limits
 
-Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/crypto/document.rs`
+Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/xml/dom/reader.rs`, `src/crypto/document.rs`
 
 The table lists `XmlLimits::default()`. The parser counts UTF-8 bytes after
 it decodes entity and character references in attribute values and text.
@@ -129,7 +129,7 @@ byte count before decoding.
 
 ### Character encoding
 
-Code: `src/xml/encoding.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`
+Code: `src/xml/encoding.rs`, `src/xml/dom/reader.rs`, `src/xml/dom/element.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |

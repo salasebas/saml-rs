@@ -59,7 +59,7 @@ pub(crate) fn issuer(element: &SamlElement) -> Result<Option<PartyName>, SamlErr
         return Ok(None);
     }
     Ok(Some(PartyName {
-        value: issuer.text.clone(),
+        value: issuer.text.to_string(),
         format: issuer.attr("Format").map(collapse_whitespace),
     }))
 }
@@ -96,7 +96,9 @@ pub(crate) fn read_status_message(response: SamlElement) -> Option<StatusMessage
     if !message.children.is_empty() || !message.attrs.is_empty() || message.text.is_empty() {
         return None;
     }
-    Some(StatusMessage(std::mem::take(&mut message.text)))
+    Some(StatusMessage(
+        std::mem::take(&mut message.text).into_string(),
+    ))
 }
 
 fn sole_protocol_child(mut parent: SamlElement, name: &str) -> Option<SamlElement> {

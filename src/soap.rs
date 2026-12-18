@@ -537,7 +537,7 @@ fn read_envelope_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, Sam
         ));
     }
     Ok(SoapBody {
-        local_name: child.local_name.clone(),
+        local_name: child.local_name.to_string(),
         namespace: child_namespace.namespace,
         xml: standalone_element(envelope, child.start, child.end)?,
         message_start: child.start,

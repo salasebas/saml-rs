@@ -128,18 +128,18 @@ impl DescriptionElements {
                     contact_type,
                     company: children(element, "Company")
                         .next()
-                        .map(|child| child.text.clone()),
+                        .map(|child| child.text.to_string()),
                     given_name: children(element, "GivenName")
                         .next()
-                        .map(|child| child.text.clone()),
+                        .map(|child| child.text.to_string()),
                     surname: children(element, "SurName")
                         .next()
-                        .map(|child| child.text.clone()),
+                        .map(|child| child.text.to_string()),
                     email_addresses: children(element, "EmailAddress")
-                        .map(|child| child.text.clone())
+                        .map(|child| child.text.to_string())
                         .collect(),
                     telephone_numbers: children(element, "TelephoneNumber")
-                        .map(|child| child.text.clone())
+                        .map(|child| child.text.to_string())
                         .collect(),
                 })
             })
@@ -209,7 +209,7 @@ pub(super) fn localized(
             let lang = child
                 .attr_ns("http://www.w3.org/XML/1998/namespace", "lang")
                 .ok_or_else(|| SamlError::Invalid(format!("{name} is missing xml:lang")))?;
-            Ok(LocalizedValue::new(lang, &child.text))
+            Ok(LocalizedValue::new(lang, child.text.as_str()))
         })
         .collect::<Result<Vec<_>, SamlError>>()
 }

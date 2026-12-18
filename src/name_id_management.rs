@@ -667,7 +667,9 @@ pub(crate) fn identifier_and_change(
         return Err(malformed());
     };
     let change = if change.is(namespace::PROTOCOL, "NewID") {
-        Change::Plain(NameIdChange::NewId(simple_content(change)?.text.clone()))
+        Change::Plain(NameIdChange::NewId(
+            simple_content(change)?.text.to_string(),
+        ))
     } else if change.is(namespace::PROTOCOL, "Terminate") {
         if !simple_content(change)?
             .text
@@ -732,7 +734,7 @@ fn simple_content(element: &SamlElement) -> Result<&SamlElement, SamlError> {
 fn name_id(element: &SamlElement) -> NameId {
     let attr = |name| element.attr(name).map(str::to_string);
     NameId::received(
-        element.text.clone(),
+        element.text.to_string(),
         element
             .attr("Format")
             .map(|format| NameIdFormat::from_uri(&collapse_whitespace(format))),

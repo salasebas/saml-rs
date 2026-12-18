@@ -1,10 +1,7 @@
+use quick_xml::name::NamespaceError;
+
 use crate::error::{xml_err, ResourceLimit, SamlError};
-use crate::xml::name::is_ncname;
-use crate::xml::{is_xml_char, utf8_bom_len};
-use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::{BytesRef, Event};
-use quick_xml::name::{NamespaceError, QName};
-use quick_xml::Reader;
+use crate::xml::is_xml_char;
 
 const DEFAULT_XML_MAX_BYTES: usize = 1024 * 1024;
 const DEFAULT_XML_MAX_DEPTH: usize = 1024;
@@ -154,53 +151,30 @@ impl Default for XmlLimits {
 
 mod element;
 mod namespaces;
+mod reader;
 
+use element::local_attribute;
 pub(crate) use element::push_normalized_namespaces;
-use element::LocalAttribute;
 pub(crate) use element::{Attribute, Element, Node, QualifiedElement};
-use namespaces::{NamespaceName, Scopes};
+use namespaces::NamespaceName;
+use reader::parse_roots_inner;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Document {
     pub root: Node,
 }
 
-fn local_attribute(
-    name: QName<'_>,
-    namespace: Option<NamespaceName>,
-    value: String,
-) -> LocalAttribute {
-    LocalAttribute {
-        name: name.local_name().into_inner().to_owned(),
-        qualified: namespace.is_some() || name.prefix().is_some(),
-        value,
-    }
-}
-
-fn checked_append_text(
-    target: &mut String,
-    text: &str,
-    limits: XmlLimits,
-) -> Result<(), SamlError> {
-    let next_len =
-        target
-            .len()
-            .checked_add(text.len())
-            .ok_or_else(|| SamlError::LimitExceeded {
-                limit: ResourceLimit::XmlElementTextBytes,
-                maximum: limits.max_element_text_bytes,
-            })?;
-    if next_len > limits.max_element_text_bytes {
-        return Err(SamlError::LimitExceeded {
-            limit: ResourceLimit::XmlElementTextBytes,
-            maximum: limits.max_element_text_bytes,
-        });
-    }
-    target.push_str(text);
-    Ok(())
-}
-
 fn check_xml_chars(text: &str) -> Result<(), SamlError> {
+    // A str cannot contain surrogates. Above U+001F, XML 1.0 §2.2
+    // excludes only U+FFFE and U+FFFF, both starting with 0xEF in UTF-8.
+    let mut plain = true;
+    for byte in text.bytes() {
+        plain &=
+            ((byte >= b' ') & (byte != 0xef)) | (byte == b'\n') | (byte == b'\r') | (byte == b'\t');
+    }
+    if plain {
+        return Ok(());
+    }
     match text.chars().find(|&ch| !is_xml_char(ch)) {
         Some(ch) => Err(SamlError::xml(format!(
             "character U+{:04X} is not allowed in XML",
@@ -240,17 +214,6 @@ fn namespace_error(error: NamespaceError) -> SamlError {
     }
 }
 
-fn push_child<N, A>(
-    stack: &mut [Element<N, A>],
-    roots: &mut Vec<Element<N, A>>,
-    node: Element<N, A>,
-) {
-    match stack.last_mut() {
-        Some(parent) => parent.children.push(node),
-        None => roots.push(node),
-    }
-}
-
 #[derive(Clone, Copy)]
 enum ParseMode {
     Document,
@@ -261,39 +224,6 @@ enum ParseMode {
 
 pub(crate) fn is_xml_whitespace_char(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\r' | '\n')
-}
-
-fn is_xml_whitespace(text: &str) -> bool {
-    text.chars().all(is_xml_whitespace_char)
-}
-
-fn reject_non_document_content(mode: ParseMode) -> Result<(), SamlError> {
-    match mode {
-        ParseMode::Document | ParseMode::StandaloneElement | ParseMode::Fragment => Err(
-            SamlError::xml("content is not allowed outside the document element"),
-        ),
-        ParseMode::Roots => Ok(()),
-    }
-}
-
-fn push_general_ref(
-    text_content: &mut String,
-    e: &BytesRef,
-    limits: XmlLimits,
-) -> Result<(), SamlError> {
-    if let Some(ch) = e.resolve_char_ref().map_err(xml_err)? {
-        let mut buf = [0; 4];
-        let text = ch.encode_utf8(&mut buf);
-        check_xml_chars(text)?;
-        checked_append_text(text_content, text, limits)?;
-        return Ok(());
-    }
-
-    let entity = e.as_ref();
-    let resolved = resolve_predefined_entity(entity)
-        .ok_or_else(|| SamlError::xml(format!("unrecognized entity `{entity}`")))?;
-    checked_append_text(text_content, resolved, limits)?;
-    Ok(())
 }
 
 pub(crate) fn parse_document(xml: &str, limits: XmlLimits) -> Result<Document, SamlError> {
@@ -310,7 +240,7 @@ pub(crate) fn parse_standalone_element(
         limits,
         ParseMode::StandaloneElement,
         |_, uri, _| {
-            namespace.get_or_insert_with(|| uri.as_deref().unwrap_or_default().to_owned());
+            namespace.get_or_insert_with(|| uri.map_or("", AsRef::as_ref).to_owned());
         },
         local_attribute,
     )?;
@@ -354,7 +284,7 @@ pub(crate) fn parse_roots_with_element_names(
         xml,
         limits,
         ParseMode::Roots,
-        |start, namespace, name| on_name(start, namespace.as_deref(), name),
+        |start, namespace, name| on_name(start, namespace.map(AsRef::as_ref), name),
         local_attribute,
     )
 }
@@ -368,127 +298,9 @@ pub(crate) fn parse_qualified_document(
         xml,
         limits,
         ParseMode::Document,
-        |_, namespace, _| namespace.unwrap_or_else(|| NamespaceName::clone(&no_namespace)),
-        |name, namespace, value| (namespace, name.local_name().into_inner().to_owned(), value),
+        |_, namespace, _| NamespaceName::clone(namespace.unwrap_or(&no_namespace)),
+        |name, namespace, value| (namespace, name.local_name().into_inner().into(), value),
     )?)
-}
-
-fn parse_roots_inner<N, A>(
-    xml: &str,
-    limits: XmlLimits,
-    mode: ParseMode,
-    mut element_namespace: impl FnMut(usize, Option<NamespaceName>, &str) -> N,
-    attribute: impl Fn(QName<'_>, Option<NamespaceName>, String) -> A,
-) -> Result<Vec<Element<N, A>>, SamlError> {
-    limits.check_input_bytes(xml.len())?;
-    check_xml_chars(xml)?;
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().check_comments = true;
-    let mut scopes = Scopes::new(limits);
-    let bom_len = utf8_bom_len(xml);
-    let mut stack: Vec<Element<N, A>> = Vec::new();
-    let mut roots = Vec::new();
-    let mut element_count = 0usize;
-
-    loop {
-        let before = bom_len + reader.buffer_position() as usize;
-        let event = reader.read_event().map_err(xml_err)?;
-        let after = bom_len + reader.buffer_position() as usize;
-        match event {
-            Event::Start(ref e) | Event::Empty(ref e) => {
-                limits.count_element(&mut element_count)?;
-                limits.check_depth(stack.len().saturating_add(1))?;
-                let node = element::read_element(
-                    e,
-                    &mut scopes,
-                    limits,
-                    mode,
-                    before..after,
-                    |ns, name| element_namespace(before, ns, name),
-                    &attribute,
-                )?;
-                if matches!(event, Event::Empty(_)) {
-                    scopes.end();
-                    push_child(&mut stack, &mut roots, node);
-                } else {
-                    stack.push(node);
-                }
-            }
-            Event::End(_) => {
-                scopes.end();
-                if let Some(mut node) = stack.pop() {
-                    node.end = after;
-                    push_child(&mut stack, &mut roots, node);
-                }
-            }
-            Event::Text(e) => {
-                if e.contains("]]>") {
-                    return Err(SamlError::xml("`]]>` is not allowed in text"));
-                }
-                if let Some(top) = stack.last_mut() {
-                    checked_append_text(&mut top.text, &e.xml10_content(), limits)?;
-                } else if !is_xml_whitespace(e.as_ref()) {
-                    reject_non_document_content(mode)?;
-                }
-            }
-            Event::CData(e) => {
-                if let Some(top) = stack.last_mut() {
-                    checked_append_text(&mut top.text, &e.xml10_content(), limits)?;
-                } else {
-                    reject_non_document_content(mode)?;
-                }
-            }
-            Event::GeneralRef(e) => {
-                if let Some(top) = stack.last_mut() {
-                    push_general_ref(&mut top.text, &e, limits)?;
-                } else {
-                    reject_non_document_content(mode)?;
-                }
-            }
-            Event::DocType(_) => {
-                return Err(SamlError::xml("DOCTYPE is not allowed"));
-            }
-            Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
-                return Err(SamlError::xml(
-                    "xml-stylesheet processing instructions are not allowed",
-                ));
-            }
-            Event::Decl(_) if before != bom_len => {
-                return Err(SamlError::xml(
-                    "an XML declaration is allowed only at the start of the input",
-                ));
-            }
-            Event::Decl(declaration) => match mode {
-                ParseMode::Document | ParseMode::StandaloneElement | ParseMode::Roots => {
-                    element::validate_declaration(&declaration)?;
-                }
-                ParseMode::Fragment => {}
-            },
-            Event::PI(instruction) if instruction.target().eq_ignore_ascii_case("xml") => {
-                return Err(SamlError::xml(format!(
-                    "processing instruction target `{}` is reserved",
-                    instruction.target()
-                )));
-            }
-            Event::PI(instruction) if !is_ncname(instruction.target()) => {
-                return Err(SamlError::xml(
-                    "processing instruction target must be an XML NCName",
-                ));
-            }
-            Event::Eof => match stack.last() {
-                Some(node) => {
-                    return Err(SamlError::xml(format!(
-                        "element `{}` is not closed",
-                        node.local_name
-                    )));
-                }
-                None => break,
-            },
-            Event::Comment(_) | Event::PI(_) => {}
-        }
-    }
-
-    Ok(roots)
 }
 
 #[cfg(test)]
@@ -814,6 +626,7 @@ mod tests {
             "<Root>\u{1}</Root>",
             "<Root value=\"\u{1F}\"/>",
             "<Root>\u{FFFE}</Root>",
+            "<Root>四\u{FFFF}</Root>",
             "<Root>&#1;</Root>",
             "<Root value=\"&#x1F;\"/>",
             "<Root>&#xFFFF;</Root>",
@@ -835,6 +648,12 @@ mod tests {
     fn parse_rejects_remaining_well_formedness_errors() {
         for xml in [
             "<a>]]></a>",
+            "<a><b>one</b><b>two</b><b>]]></b></a>",
+            "<a><b>one</b><b>&bad;</b></a>",
+            "<a><b>one</b><b>two</c></a>",
+            "<a><b>one</b><c>two</b></a>",
+            "<p:a xmlns:p='u'><p:b>x</p:b><p:1>y</p:1></p:a>",
+            "<p:a xmlns:p='u'><p:b>x</p:b><p:c:d>y</p:c:d></p:a>",
             "<a x=\"1\"y=\"2\"/>",
             "<1a/>",
             "<a 1x=\"v\"/>",
@@ -854,6 +673,7 @@ mod tests {
     fn parse_rejects_undeclared_namespace_prefix() {
         for xml in [
             "<p:Root/>",
+            "<a><b>x</b><p:b>y</p:b></a>",
             "<Root p:value=\"1\"/>",
             "<a:Root xmlns:a=\"urn:a\"><b:Child/></a:Root>",
             "<Root><a:Child xmlns:a=\"urn:a\"/><a:Child/></Root>",
@@ -974,6 +794,27 @@ mod tests {
     }
 
     #[test]
+    fn element_names_include_each_sibling_at_its_source_offset() -> Result<(), SamlError> {
+        let xml = "\u{feff}<r xmlns='u'><a>1</a><a>四</a><é>3</é><a xmlns='v'>4</a></r>";
+        let mut names = Vec::new();
+        parse_roots_with_element_names(xml, XmlLimits::default(), |offset, uri, name| {
+            names.push((offset, uri.map(str::to_owned), name.to_owned()));
+        })?;
+        let expected = [
+            (3, "u", "r"),
+            (16, "u", "a"),
+            (24, "u", "a"),
+            (34, "u", "é"),
+            (44, "v", "a"),
+        ];
+        assert_eq!(
+            names,
+            expected.map(|(offset, uri, name)| (offset, Some(uri.to_owned()), name.to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn parse_roots_preserves_multiple_root_collection() -> Result<(), SamlError> {
         let roots = parse_all_roots("<Root/><Second/>", XmlLimits::default())?;
 
@@ -1029,6 +870,10 @@ mod tests {
             }
         ));
         assert_eq!(error.to_string(), "XML elements limit exceeded (maximum 2)");
+        assert!(limit_hit(
+            &parse_document("<a><b>x</b><b>y</b></a>", limits),
+            ResourceLimit::XmlElements
+        ));
         Ok(())
     }
 
@@ -1131,6 +976,11 @@ mod tests {
             ..Default::default()
         };
 
+        parse_document("<a><b>x</b><b>四</b></a>", limits)?;
+        assert!(limit_hit(
+            &parse_document("<a><b>x</b><b>四x</b></a>", limits),
+            ResourceLimit::XmlElementTextBytes
+        ));
         let error = parse_document("<a>1234</a>", limits)
             .err()
             .ok_or("expected the XML element text limit to be exceeded")?;

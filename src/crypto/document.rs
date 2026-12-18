@@ -53,17 +53,17 @@ mod tests {
                     .map(|(namespace, local_name, value)| {
                         (
                             namespace.as_deref().map(str::to_owned),
-                            local_name.clone(),
-                            value.clone(),
+                            local_name.to_string(),
+                            value.to_string(),
                         )
                     })
                     .collect();
                 attributes.sort();
                 ElementReading {
                     namespace: element.namespace.to_string(),
-                    local_name: element.local_name.clone(),
+                    local_name: element.local_name.to_string(),
                     attributes,
-                    text: element.text.clone(),
+                    text: element.text.to_string(),
                     span: Some(element.start..element.end),
                 }
             })
@@ -128,6 +128,16 @@ mod tests {
             "<a>1<!--c-->2<?p d?>3<b/>4</a>",
             "<p:a xmlns:p=\"urn:1\" xmlns=\"urn:d\">\n  <b p:x=\"1\" y=\"2\"><p:c xmlns:p=\"urn:2\"/></b>\n  <d xmlns=\"\"/>\n</p:a>",
             "<a xml:lang=\"en\"/>",
+            concat!(
+                "\u{feff}<p:a xmlns:p='urn:1'>",
+                "<p:b p:x='a&#10;b'>one</p:b><p:b p:x='a&#10;b'>四</p:b>",
+                "<p:é p:x='a&#10;b'>five</p:é><p:b p:x='a&#10;b'>six</p:b>",
+                "<p:b p:x='a&#10;b'>longer</p:b><p:b p:x='a&#10;b'>x&amp;y</p:b>",
+                "<p:b p:x='a&#10;b'>a\rb</p:b><p:b p:x='a&#10;b'>a<![CDATA[<]]>b</p:b>",
+                "<p:b p:x='a&#10;b'>before<c/>after</p:b>",
+                "<p:b xmlns:p='urn:2' p:x='a&#10;b'>two</p:b><p:b p:x='a&#10;b'>one</p:b>",
+                "</p:a>",
+            ),
             "\u{feff}<?xml version=\"1.0\"?>\n<!--c-->\n<a><b>1</b></a>",
         ];
         for xml in inputs {

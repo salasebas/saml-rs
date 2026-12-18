@@ -42,7 +42,7 @@ elements that the validator's schemas do not declare.
 
 ### Receiver: typed receive operations
 
-Code: `src/model/identifiers.rs`, `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id_mapping.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/model/attribute_value.rs`, `src/assertion_acceptance.rs`, `src/xml/protocol_element.rs`, `src/xml/schema_value.rs`, `src/xml/date_time.rs`, `src/xml/profile.rs`, `src/xml/extract.rs`, `src/xml/dom.rs`
+Code: `src/model/identifiers.rs`, `src/config/descriptors.rs`, `src/name_id_management.rs`, `src/api/name_id_mapping.rs`, `src/model/authn.rs`, `src/model/extract.rs`, `src/model/attribute_value.rs`, `src/assertion_acceptance.rs`, `src/xml/protocol_element.rs`, `src/xml/schema_value.rs`, `src/xml/date_time.rs`, `src/xml/profile.rs`, `src/xml/extract.rs`, `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `src/xml/dom/reader.rs`
 
 Without a `SchemaValidator`, typed operations check only the values they
 read and return. These request types require stricter `ID` checks because
