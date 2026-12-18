@@ -195,6 +195,7 @@ pub(super) fn run(c: &mut Criterion) {
 fn logout(c: &mut Criterion) {
     use crate::login::{IDP, USER};
     use gamlastan::{
+        bindings::soap::{soap_envelope_unwrap, soap_envelope_wrap},
         core::{
             assertion::name_id::NameId,
             protocol::logout::{LogoutRequestRef, LogoutResponseRef},
@@ -220,6 +221,11 @@ fn logout(c: &mut Criterion) {
     let verifier = SamlVerifier::new(keys);
     for (binding, idp_url, sp_url) in [
         ("redirect", SLO_IDP, SLO_SP),
+        (
+            "soap",
+            "https://idp.example/soap",
+            "https://sp.example/soap",
+        ),
         (
             "post",
             "https://idp.example/logout",
@@ -270,8 +276,14 @@ fn logout(c: &mut Criterion) {
                     .range()
                     .end;
                 xml.insert_str(end, &template);
-                let body = base64_encode(signer.sign_enveloped_owned(xml).unwrap().as_bytes());
-                xml = String::from_utf8(base64_decode(&body).unwrap()).unwrap();
+                let signed = signer.sign_enveloped_owned(xml).unwrap();
+                xml = if binding == "soap" {
+                    let envelope = soap_envelope_wrap(&signed, None);
+                    soap_envelope_unwrap(envelope.as_bytes()).unwrap().body_xml
+                } else {
+                    let body = base64_encode(signed.as_bytes());
+                    String::from_utf8(base64_decode(&body).unwrap()).unwrap()
+                };
                 None
             };
             assert!(verify_request_signatures(Some(verifier), decoded.as_ref(), &xml, id).unwrap());

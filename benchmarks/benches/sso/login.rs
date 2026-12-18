@@ -8,7 +8,7 @@ use saml_rs::{
     InMemoryReplayCache, Inbound, KeyEncryptionAlgorithm, LogoutSubject, MaskGenerationFunction,
     MessageAuthentication, MetadataTrustPolicy, NameId, NameIdFormat, Outbound,
     PendingAuthnRequest, PrivateKeyPem, Received, RespondSlo, SamlError, SamlValidationContext,
-    ServiceProvider, SessionIndex, SignatureAlgorithm, SloEndpoint, SpDescriptor,
+    ServiceProvider, SessionIndex, SignatureAlgorithm, SloEndpoint, SoapChannel, SpDescriptor,
     SpValidationPolicy, SsoAssertion, SsoEndpoint, SsoResponse, SsoResponseBinding, SsoSession,
     StartSlo, Status, XmlPolicy,
 };
@@ -30,7 +30,6 @@ enum Case {
     EncryptedAttributes,
     Ecdsa,
     SimpleSign,
-    Groups(usize),
 }
 
 struct Peers {
@@ -48,16 +47,16 @@ fn query(url: &str) -> &str {
     url.split_once('?').unwrap().1
 }
 
-fn assertion(case: Case) -> SsoAssertion {
+fn assertion(groups: usize) -> SsoAssertion {
     let mut attrs = vec![
         Attribute::text("mail", [USER]),
         Attribute::text("givenName", ["Alice"]),
         Attribute::text("sn", ["Smith"]),
     ];
-    if let Case::Groups(n) = case {
+    if groups > 0 {
         attrs.push(Attribute::text(
             "groups",
-            (0..n).map(|i| format!("engineering-team-{i:04}")),
+            (0..groups).map(|i| format!("engineering-team-{i:04}")),
         ));
     }
     SsoAssertion::new(
@@ -82,6 +81,7 @@ impl Peers {
             .acs_endpoint(AcsEndpoint::simple_sign("https://sp.example/simple")?.with_index(1))
             .slo_redirect("https://sp.example/slo")
             .slo_endpoint(SloEndpoint::post("https://sp.example/logout")?)
+            .slo_endpoint(SloEndpoint::soap("https://sp.example/soap")?)
             .credentials(sp_credentials().with_decryption_credential(decryption))
             .validation(policy)
             .build()?
@@ -115,6 +115,7 @@ impl Peers {
             .sso_endpoint(SsoEndpoint::simple_sign("https://idp.example/simple")?)
             .slo_redirect("https://idp.example/slo")
             .slo_endpoint(SloEndpoint::post("https://idp.example/logout")?)
+            .slo_endpoint(SloEndpoint::soap("https://idp.example/soap")?)
             .credentials(credentials)
             .xml(xml)
             .into_config_builder()?
@@ -196,20 +197,22 @@ impl Peers {
 
 pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
     requests(c)?;
-    for (name, case) in [
-        ("rsa", Case::Standard),
-        ("signed-request", Case::SignedRequest),
-        ("two-signatures", Case::TwoSignatures),
-        ("encrypted-assertion", Case::EncryptedAssertion),
-        ("encrypted-name-id", Case::EncryptedNameId),
-        ("encrypted-attributes", Case::EncryptedAttributes),
-        ("ecdsa-p256", Case::Ecdsa),
-        ("simple-sign", Case::SimpleSign),
-        ("groups-100", Case::Groups(100)),
-        ("groups-500", Case::Groups(500)),
+    for (name, case, groups) in [
+        ("rsa", Case::Standard, 0),
+        ("signed-request", Case::SignedRequest, 0),
+        ("two-signatures", Case::TwoSignatures, 0),
+        ("encrypted-assertion", Case::EncryptedAssertion, 0),
+        ("encrypted-name-id", Case::EncryptedNameId, 0),
+        ("encrypted-attributes", Case::EncryptedAttributes, 0),
+        ("ecdsa-p256", Case::Ecdsa, 0),
+        ("simple-sign", Case::SimpleSign, 0),
+        ("groups-100", Case::Standard, 100),
+        ("groups-500", Case::Standard, 500),
+        ("two-signatures-groups-500", Case::TwoSignatures, 500),
+        ("encrypted-groups-500", Case::EncryptedAssertion, 500),
     ] {
         let peers = Peers::new(case)?;
-        let user = assertion(case);
+        let user = assertion(groups);
         let (pending, request) = peers.request(case)?;
         let issue = || peers.issue(case, &request, user.clone()).unwrap();
         let response = issue();
@@ -218,20 +221,24 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         assert_eq!(session.name_id_value(), Some(USER));
         assert_eq!(session.in_response_to(), Some(pending.request_id()));
         assert_eq!(
+            session.attributes().as_slice().len(),
+            3 + usize::from(groups > 0)
+        );
+        assert_eq!(
             session.attributes().first_value("mail").unwrap().as_str(),
             Some(USER)
         );
-        if let Case::Groups(n) = case {
-            assert_eq!(
-                session
-                    .attributes()
-                    .by_name("groups")
-                    .next()
-                    .unwrap()
-                    .values()
-                    .len(),
-                n
-            );
+        if groups > 0 {
+            let values = session
+                .attributes()
+                .by_name("groups")
+                .next()
+                .unwrap()
+                .values();
+            assert_eq!(values.len(), groups);
+            for (i, value) in values.iter().enumerate() {
+                assert_eq!(value.as_str().unwrap(), format!("engineering-team-{i:04}"));
+            }
         }
         let count = match case {
             Case::SimpleSign => 0,
@@ -245,7 +252,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         if let Some(directory) = std::env::var_os("SAML_BENCH_CORPUS").filter(|_| {
             matches!(
                 case,
-                Case::Standard | Case::TwoSignatures | Case::Groups(_) | Case::EncryptedAssertion
+                Case::Standard | Case::TwoSignatures | Case::EncryptedAssertion
             )
         }) {
             let directory = std::path::Path::new(&directory);
@@ -263,12 +270,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         }
         #[cfg(feature = "gamlastan")]
         if case == Case::EncryptedAssertion {
-            crate::encryption::run(
-                c,
-                body,
-                peers.idp.metadata_xml(),
-                pending.request_id().as_str(),
-            );
+            crate::encryption::run(c, name, body, peers.idp.metadata_xml(), &session);
         }
         let doc = roxmltree::Document::parse(std::str::from_utf8(&xml)?)?;
         let encrypted = doc
@@ -284,10 +286,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
             }
         );
         #[cfg(feature = "gamlastan")]
-        if matches!(
-            case,
-            Case::Standard | Case::TwoSignatures | Case::Groups(_) | Case::Ecdsa
-        ) {
+        if matches!(case, Case::Standard | Case::TwoSignatures | Case::Ecdsa) {
             crate::reference::correlated(
                 c,
                 name,
@@ -310,7 +309,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
                 peers.finish(case, &pending, &response).unwrap()
             });
         }
-        if case == Case::Standard {
+        if case == Case::Standard && groups == 0 {
             measure(c, "post/render-html/saml-rs", || {
                 black_box(form).to_html_document()
             });
@@ -387,11 +386,17 @@ fn logout(c: &mut Criterion, peers: &Peers) -> Result<(), SamlError> {
     for (name, start, respond) in [
         ("redirect", StartSlo::redirect(), RespondSlo::redirect()),
         ("post", StartSlo::post(), RespondSlo::post()),
+        ("soap", StartSlo::soap(), RespondSlo::soap()),
     ] {
         let exchange = || -> Result<_, SamlError> {
             let started = peers.sp.start_slo(&peers.issuer, &subject, start.clone())?;
             let input = if name == "redirect" {
                 Inbound::redirect(query(started.outbound.redirect_url()?))
+            } else if name == "soap" {
+                Inbound::soap(
+                    started.outbound.soap_request()?.envelope(),
+                    SoapChannel::unattested(),
+                )
             } else {
                 Inbound::post(started.outbound.post_form()?.fields().to_vec())
             };
@@ -409,6 +414,11 @@ fn logout(c: &mut Criterion, peers: &Peers) -> Result<(), SamlError> {
             )?;
             let input = if name == "redirect" {
                 Inbound::redirect(query(response.redirect_url()?))
+            } else if name == "soap" {
+                Inbound::soap(
+                    response.soap_response()?.envelope(),
+                    SoapChannel::unattested(),
+                )
             } else {
                 Inbound::post(response.post_form()?.fields().to_vec())
             };

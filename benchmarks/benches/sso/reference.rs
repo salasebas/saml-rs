@@ -283,6 +283,20 @@ pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
     measure(c, &format!("verify/signatures-{count}/gamlastan"), verify);
 }
 
+pub(super) fn check_attributes(result: &AuthnResult, session: &saml_rs::SsoSession) {
+    assert_eq!(
+        result.attributes.len(),
+        session.attributes().as_slice().len()
+    );
+    for (attribute, expected) in result.attributes.iter().zip(session.attributes().iter()) {
+        assert_eq!(attribute.name, expected.name());
+        assert_eq!(attribute.values.len(), expected.values().len());
+        for (value, expected) in attribute.values.iter().zip(expected.values()) {
+            assert_eq!(value.as_str(), expected.as_str());
+        }
+    }
+}
+
 pub(super) fn correlated(
     c: &mut Criterion,
     name: &str,
@@ -319,14 +333,7 @@ pub(super) fn correlated(
     let accepted = process();
     assert_eq!(accepted.name_id, login::USER);
     assert_eq!(accepted.response_id, session.response_id().as_str());
-    assert_eq!(
-        accepted.attributes.len(),
-        session.attributes().as_slice().len()
-    );
-    for (attribute, expected) in accepted.attributes.iter().zip(session.attributes().iter()) {
-        assert_eq!(attribute.name, expected.name());
-        assert_eq!(attribute.values.len(), expected.values().len());
-    }
+    check_attributes(&accepted, session);
     measure(c, &format!("finish/{name}/gamlastan"), process);
 
     if name == "rsa" || name.starts_with("groups-") {
@@ -387,11 +394,11 @@ pub(super) fn correlated(
         .process(&issue(), &FixtureCache::default())
         .unwrap();
     assert_eq!(result.name_id, login::USER);
-    assert_eq!(result.attributes.len(), opts.attributes.len());
+    check_attributes(&result, session);
     measure(c, &format!("issue/{name}/gamlastan"), issue);
-    if matches!(name, "rsa" | "two-signatures") {
+    if name != "ecdsa-p256" {
         for signed in [false, true] {
-            if signed && sign_assertion {
+            if signed && name != "rsa" {
                 continue;
             }
             let exchange = crate::requests::exchange(signed);
