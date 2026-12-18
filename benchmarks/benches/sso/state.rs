@@ -63,6 +63,13 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), SamlError> {
     measure(c, "metadata/cached-mdq/saml-rs", || {
         black_box(&resolver).cached_idp(black_box(now())).unwrap()
     });
+    measure(c, "metadata/refresh-mdq/saml-rs", || {
+        black_box(
+            resolver
+                .import_idp(black_box(&signed), black_box(now()))
+                .unwrap(),
+        );
+    });
     aggregate(c)?;
     replay(c)
 }

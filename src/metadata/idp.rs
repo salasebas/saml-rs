@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use super::description_read::DescriptionElements;
-use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
+use super::endpoints::{IndexedService, Service};
+use super::{Metadata, MetadataDocument, ParsedMetadata, SsoDescriptorRole};
 use crate::constants::{namespace, Binding};
 use crate::error::SamlError;
-use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::{xs_unsigned_short, XmlLimits};
+use crate::xml::xs_unsigned_short;
 
 /// One `ArtifactResolutionService` endpoint read from IdP metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,10 +52,10 @@ pub struct IdpRole {
     error_url: Option<String>,
     advertised_attributes: Vec<SamlElement>,
     description: DescriptionElements,
-    single_sign_on_services: Value,
-    name_id_mapping_services: Value,
-    assertion_id_request_services: Value,
-    artifact_resolution_services: Value,
+    single_sign_on_services: Vec<Service>,
+    name_id_mapping_services: Vec<Service>,
+    assertion_id_request_services: Vec<Service>,
+    artifact_resolution_services: Vec<IndexedService>,
 }
 
 impl std::fmt::Debug for IdpRole {
@@ -238,60 +238,43 @@ impl IdpMetadata {
     /// Returns the errors from [`Self::from_xml`] and any schema validation
     /// error from `policy`.
     pub fn from_xml_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
-        Self::from_parsed(ParsedMetadata::parse(
-            xml,
-            SsoDescriptorRole::IdentityProvider,
-            policy,
-        )?)
+        Self::from_parsed(
+            MetadataDocument::parse(xml, policy)?.select(SsoDescriptorRole::IdentityProvider)?,
+        )
     }
 
-    pub(crate) fn from_aggregate_entity(
-        xml: &Arc<str>,
-        path: &[&SamlElement],
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
-        Self::from_parsed(ParsedMetadata::from_aggregate_entity(
-            xml,
-            path,
-            SsoDescriptorRole::IdentityProvider,
-            limits,
-        )?)
-    }
-
-    pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
+    pub(crate) fn from_parsed(parsed: ParsedMetadata<'_>) -> Result<Self, SamlError> {
         let (inner, roles) = parsed.into_metadata()?;
         let roles = roles
             .into_iter()
-            .map(|mut role| IdpRole {
+            .map(|role| IdpRole {
                 xml: Arc::clone(&inner.xml),
                 error_url: role
                     .attr("errorURL")
                     .map(crate::xml::any_uri::collapse_whitespace)
                     .filter(|url| !url.is_empty()),
-                description: DescriptionElements::from_descriptor(&role),
+                description: DescriptionElements::from_descriptor(role),
                 single_sign_on_services: super::endpoints::role_endpoints(
-                    &role,
+                    role,
                     "SingleSignOnService",
-                    &["Binding", "Location"],
                 ),
                 name_id_mapping_services: super::endpoints::role_endpoints(
-                    &role,
+                    role,
                     "NameIDMappingService",
-                    &["Binding", "Location", "ResponseLocation"],
                 ),
                 assertion_id_request_services: super::endpoints::role_endpoints(
-                    &role,
+                    role,
                     "AssertionIDRequestService",
-                    &["Binding", "Location", "ResponseLocation"],
                 ),
-                artifact_resolution_services: super::endpoints::role_endpoints(
-                    &role,
+                artifact_resolution_services: super::endpoints::indexed_services(
+                    role,
                     "ArtifactResolutionService",
-                    &["Binding", "Location", "index"],
                 ),
-                advertised_attributes: std::mem::take(&mut role.children)
-                    .into_iter()
+                advertised_attributes: role
+                    .children
+                    .iter()
                     .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
+                    .cloned()
                     .collect(),
             })
             .collect();
@@ -354,7 +337,9 @@ impl IdpMetadata {
         binding: Binding,
     ) -> impl Iterator<Item = super::RoleLocation> + '_ {
         super::role_locations(
-            self.roles.iter().map(|role| &role.single_sign_on_services),
+            self.roles
+                .iter()
+                .map(|role| role.single_sign_on_services.as_slice()),
             binding,
             super::EndpointDirection::Request,
         )
@@ -365,17 +350,17 @@ impl IdpMetadata {
         let mut services = self
             .roles
             .iter()
-            .flat_map(|role| as_object_list(&role.assertion_id_request_services))
-            .filter(|service| service.get_str("binding") == Some(super::endpoints::URI_BINDING));
+            .flat_map(|role| &role.assertion_id_request_services)
+            .filter(|service| service.binding.as_deref() == Some(super::endpoints::URI_BINDING));
         let service = services
             .next()
             .ok_or_else(|| SamlError::MissingMetadata("URI AssertionIDRequestService".into()))?;
-        if services.next().is_some() || service.get_str("responseLocation").is_some() {
+        if services.next().is_some() || service.response_location.is_some() {
             return Err(SamlError::Invalid(
                 "expected one URI AssertionIDRequestService without ResponseLocation".into(),
             ));
         }
-        let location = service.get_str("location").ok_or_else(|| {
+        let location = service.location.as_deref().ok_or_else(|| {
             SamlError::Invalid("AssertionIDRequestService has no Location".into())
         })?;
         let endpoint = crate::EndpointUrl::try_new(location)?;
@@ -387,8 +372,8 @@ impl IdpMetadata {
         let mut services = self
             .roles
             .iter()
-            .flat_map(|role| as_object_list(&role.name_id_mapping_services))
-            .filter(|service| service.get_str("binding") == Some(Binding::Soap.urn()));
+            .flat_map(|role| &role.name_id_mapping_services)
+            .filter(|service| service.binding.as_deref() == Some(Binding::Soap.urn()));
         let service = services
             .next()
             .ok_or_else(|| SamlError::MissingMetadata("SOAP NameIDMappingService".into()))?;
@@ -397,13 +382,14 @@ impl IdpMetadata {
                 "multiple SOAP NameIDMappingService endpoints".into(),
             ));
         }
-        if service.get_str("responseLocation").is_some() {
+        if service.response_location.is_some() {
             return Err(SamlError::Invalid(
                 "NameIDMappingService forbids ResponseLocation".into(),
             ));
         }
         let location = service
-            .get_str("location")
+            .location
+            .as_deref()
             .ok_or_else(|| SamlError::Invalid("NameIDMappingService has no Location".into()))?;
         let endpoint = crate::EndpointUrl::try_new(location)?;
         super::endpoints::mapping_location(&endpoint)?;
@@ -498,11 +484,11 @@ fn indexed_service(
 }
 
 pub(super) fn role_artifact_resolution_endpoints(
-    services: &Value,
+    services: &[IndexedService],
 ) -> Result<Vec<ArtifactResolutionServiceEndpoint>, SamlError> {
     let mut endpoints = Vec::new();
-    for value in as_object_list(services) {
-        let endpoint = artifact_resolution_service_from_value(value)?;
+    for value in services {
+        let endpoint = artifact_resolution_service(value)?;
         if endpoints
             .iter()
             .any(|existing: &ArtifactResolutionServiceEndpoint| existing.index == endpoint.index)
@@ -517,29 +503,29 @@ pub(super) fn role_artifact_resolution_endpoints(
     Ok(endpoints)
 }
 
-fn artifact_resolution_service_from_value(
-    value: &Value,
+fn artifact_resolution_service(
+    value: &IndexedService,
 ) -> Result<ArtifactResolutionServiceEndpoint, SamlError> {
-    let binding = required_artifact_attribute(value, "Binding")?;
-    let location = required_artifact_attribute(value, "Location")?;
-    let index_text = required_artifact_attribute(value, "index")?;
-    let index = xs_unsigned_short(&index_text).ok_or_else(|| {
+    let binding = required_artifact_attribute(value.binding.as_deref(), "Binding")?;
+    let location = required_artifact_attribute(value.location.as_deref(), "Location")?;
+    let index_text = required_artifact_attribute(value.index.as_deref(), "index")?;
+    let index = xs_unsigned_short(index_text).ok_or_else(|| {
         SamlError::Invalid(format!(
             "ArtifactResolutionService index is not a 16-bit integer: {index_text}"
         ))
     })?;
     Ok(ArtifactResolutionServiceEndpoint {
         index,
-        binding,
-        location,
+        binding: binding.to_owned(),
+        location: location.to_owned(),
     })
 }
 
-fn required_artifact_attribute(value: &Value, name: &str) -> Result<String, SamlError> {
-    value
-        .get_str(&name.to_ascii_lowercase())
-        .map(str::to_string)
-        .ok_or_else(|| SamlError::Invalid(format!("ArtifactResolutionService is missing {name}")))
+fn required_artifact_attribute<'a>(
+    value: Option<&'a str>,
+    name: &str,
+) -> Result<&'a str, SamlError> {
+    value.ok_or_else(|| SamlError::Invalid(format!("ArtifactResolutionService is missing {name}")))
 }
 
 /// Error categories from the [REFEDS errorURL profile §2.2](https://refeds.org/specifications/errorurl-v1).

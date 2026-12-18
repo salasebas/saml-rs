@@ -1,12 +1,10 @@
-use std::sync::Arc;
-
 use super::description_read::DescriptionElements;
-use super::{as_object_list, Metadata, ParsedMetadata, SsoDescriptorRole};
+use super::endpoints::IndexedService;
+use super::{Metadata, MetadataDocument, ParsedMetadata, SsoDescriptorRole};
 use crate::constants::Binding;
 use crate::error::SamlError;
-use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::{xs_unsigned_short, XmlLimits};
+use crate::xml::xs_unsigned_short;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AcsMetadataEndpoint {
@@ -25,8 +23,8 @@ pub(crate) enum DefaultMarking {
 }
 
 impl DefaultMarking {
-    fn from_attribute(is_default: Option<&str>) -> Self {
-        match crate::xml::xs_boolean(is_default) {
+    fn from_attribute(is_default: Option<bool>) -> Self {
+        match is_default {
             Some(true) => Self::Default,
             Some(false) => Self::NotDefault,
             None => Self::Unmarked,
@@ -45,8 +43,8 @@ pub struct SpMetadata {
 #[derive(Debug, Clone)]
 pub struct SpRole {
     description: DescriptionElements,
-    endpoints: Value,
-    artifact_services: Value,
+    endpoints: Vec<IndexedService>,
+    artifact_services: Vec<IndexedService>,
     attribute_services: Vec<SamlElement>,
 }
 
@@ -165,51 +163,32 @@ impl SpMetadata {
     /// Returns the errors from [`Self::from_xml`] and any schema validation
     /// error from `policy`.
     pub fn from_xml_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
-        Self::from_parsed(ParsedMetadata::parse(
-            xml,
-            SsoDescriptorRole::ServiceProvider,
-            policy,
-        )?)
+        Self::from_parsed(
+            MetadataDocument::parse(xml, policy)?.select(SsoDescriptorRole::ServiceProvider)?,
+        )
     }
 
-    pub(crate) fn from_aggregate_entity(
-        xml: &Arc<str>,
-        path: &[&SamlElement],
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
-        Self::from_parsed(ParsedMetadata::from_aggregate_entity(
-            xml,
-            path,
-            SsoDescriptorRole::ServiceProvider,
-            limits,
-        )?)
-    }
-
-    pub(crate) fn from_parsed(parsed: ParsedMetadata) -> Result<Self, SamlError> {
+    pub(crate) fn from_parsed(parsed: ParsedMetadata<'_>) -> Result<Self, SamlError> {
         let (inner, roles) = parsed.into_metadata()?;
         let roles = roles
             .into_iter()
-            .map(|mut role| SpRole {
-                description: DescriptionElements::from_descriptor(&role),
-                artifact_services: super::endpoints::role_endpoints(
-                    &role,
+            .map(|role| SpRole {
+                description: DescriptionElements::from_descriptor(role),
+                artifact_services: super::endpoints::indexed_services(
+                    role,
                     "ArtifactResolutionService",
-                    &["Binding", "Location", "index"],
                 ),
-                endpoints: super::endpoints::role_endpoints(
-                    &role,
-                    "AssertionConsumerService",
-                    &["Binding", "Location", "isDefault", "index"],
-                ),
+                endpoints: super::endpoints::indexed_services(role, "AssertionConsumerService"),
                 attribute_services: role
                     .children
-                    .drain(..)
+                    .iter()
                     .filter(|child| {
                         child.is(
                             crate::constants::namespace::METADATA,
                             "AttributeConsumingService",
                         )
                     })
+                    .cloned()
                     .collect(),
             })
             .collect();
@@ -284,7 +263,7 @@ impl SpMetadata {
             }
             found = Some((role, endpoint));
         }
-        Ok(found.and_then(|(role, endpoint)| acs_metadata_endpoint_from_value(role, endpoint)))
+        Ok(found.and_then(|(role, endpoint)| acs_metadata_endpoint(role, endpoint)))
     }
 
     pub(crate) fn assertion_consumer_service_locations(&self, binding: Binding) -> Vec<String> {
@@ -313,35 +292,35 @@ impl SpMetadata {
     }
 }
 
-fn role_endpoints(role: usize, services: &Value) -> impl Iterator<Item = AcsMetadataEndpoint> + '_ {
-    as_object_list(services)
-        .into_iter()
-        .filter_map(move |value| acs_metadata_endpoint_from_value(role, value))
+fn role_endpoints(
+    role: usize,
+    services: &[IndexedService],
+) -> impl Iterator<Item = AcsMetadataEndpoint> + '_ {
+    services
+        .iter()
+        .filter_map(move |value| acs_metadata_endpoint(role, value))
 }
 
-fn role_endpoint_at_index(services: &Value, index: u16) -> Option<&Value> {
-    as_object_list(services)
-        .into_iter()
+fn role_endpoint_at_index(services: &[IndexedService], index: u16) -> Option<&IndexedService> {
+    services
+        .iter()
         .find(|value| endpoint_index(value) == Some(index))
 }
 
-fn acs_metadata_endpoint_from_value(
-    role: usize,
-    value: &crate::util::Value,
-) -> Option<AcsMetadataEndpoint> {
-    let binding = Binding::from_urn(value.get_str("binding")?)?;
-    let location = value.get_str("location")?.to_string();
+fn acs_metadata_endpoint(role: usize, value: &IndexedService) -> Option<AcsMetadataEndpoint> {
+    let binding = Binding::from_urn(value.binding.as_deref()?)?;
+    let location = value.location.clone()?;
     Some(AcsMetadataEndpoint {
         binding,
         location,
         index: endpoint_index(value),
-        is_default: DefaultMarking::from_attribute(value.get_str("isDefault")),
+        is_default: DefaultMarking::from_attribute(value.is_default),
         role,
     })
 }
 
-fn endpoint_index(value: &Value) -> Option<u16> {
-    value.get_str("index").and_then(xs_unsigned_short)
+fn endpoint_index(value: &IndexedService) -> Option<u16> {
+    value.index.as_deref().and_then(xs_unsigned_short)
 }
 
 fn select_indexed_default(endpoints: Vec<AcsMetadataEndpoint>) -> Option<AcsMetadataEndpoint> {

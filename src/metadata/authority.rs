@@ -1,7 +1,8 @@
 use super::{role::lists_saml2, validity::LifetimeBounds, MetadataValidity};
+use crate::config::MetadataSignatureScope;
 use crate::constants::{namespace::METADATA, Binding};
 use crate::xml::{any_uri::collapse_whitespace, protocol_element::parse_saml};
-use crate::{CertificatePem, EndpointUrl, EntityId, MetadataTrustPolicy, SamlError, XmlLimits};
+use crate::{CertificatePem, EndpointUrl, EntityId, MetadataTrustPolicy, SamlError};
 
 /// The SOAP service of a SAML attribute authority.
 #[derive(Debug, Clone)]
@@ -76,7 +77,7 @@ impl AttributeAuthority {
                 "expected the configured attribute authority's EntityDescriptor".into(),
             ));
         }
-        crate::config::ensure_metadata_trust(xml, trust, XmlLimits::default(), None)?;
+        crate::config::ensure_metadata_trust(xml, &entity, trust, MetadataSignatureScope::Root)?;
         for role in entity
             .children
             .iter()

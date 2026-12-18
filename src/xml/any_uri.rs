@@ -4,7 +4,7 @@
 //! collapse, then the XLink 1.0 §5.4 escaping, then a URI reference of RFC 2396
 //! as amended by RFC 2732.
 
-use std::{fmt::Write as _, net::Ipv6Addr};
+use std::{borrow::Cow, fmt::Write as _, net::Ipv6Addr};
 
 use super::is_xml_char;
 
@@ -16,20 +16,26 @@ use super::is_xml_char;
 /// octet is. Characters that XML 1.0 cannot carry are rejected.
 pub(crate) fn is_absolute_uri_reference(value: &str) -> bool {
     value.chars().all(is_xml_char)
-        && is_absolute_uri_reference_ascii(&escape_disallowed(&collapse_whitespace(value)))
+        && is_absolute_uri_reference_ascii(&escape_disallowed(&collapse_whitespace_cow(value)))
 }
 
 /// The `xs:anyURI` whitespace collapse: XML whitespace runs become one space,
 /// and leading and trailing whitespace is removed.
 pub(crate) fn collapse_whitespace(value: &str) -> String {
+    collapse_whitespace_cow(value).into_owned()
+}
+
+pub(crate) fn collapse_whitespace_cow(value: &str) -> Cow<'_, str> {
     if !value.contains(is_xml_whitespace) {
-        return value.to_owned();
+        return Cow::Borrowed(value);
     }
-    value
-        .split(is_xml_whitespace)
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    Cow::Owned(
+        value
+            .split(is_xml_whitespace)
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 fn is_xml_whitespace(value: char) -> bool {

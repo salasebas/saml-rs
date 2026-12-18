@@ -7,7 +7,8 @@ use crate::entity::EntitySetting;
 use crate::error::SamlError;
 use crate::idp;
 use crate::metadata::{
-    IdpMetadata, Metadata, MetadataLifetime, MetadataValidity, SpMetadata, SsoDescriptorRole,
+    IdpMetadata, Metadata, MetadataDocument, MetadataLifetime, MetadataValidity, SpMetadata,
+    SsoDescriptorRole,
 };
 use crate::model::EndpointUrl;
 use crate::sp;
@@ -54,7 +55,7 @@ impl ArtifactResolutionService {
 use super::algorithms::NameIdFormat;
 use super::credentials::HmacSecret;
 use super::metadata_trust::{
-    ensure_metadata_trust, parse_peer_metadata, AppliedMetadataTrust, MetadataTrustPolicy,
+    ensure_metadata_trust, select_peer_metadata, AppliedMetadataTrust, MetadataTrustPolicy,
 };
 
 /// Local SP metadata inputs used by typed configuration.
@@ -350,12 +351,11 @@ impl ImportedMetadata {
         })
     }
 
-    fn signed_metadata_xml(&self) -> Option<&str> {
+    fn signed_metadata_xml<'a>(&self, xml: &'a str) -> Option<&'a str> {
         match &self.trust {
-            AppliedMetadataTrust::SignedByPinnedCertificates {
-                signed_metadata_xml,
-                ..
-            } => Some(signed_metadata_xml),
+            AppliedMetadataTrust::SignedByPinnedCertificates { signed_root, .. } => {
+                Some(&xml[signed_root.clone()])
+            }
             AppliedMetadataTrust::Unverified => None,
         }
     }
@@ -421,12 +421,20 @@ impl IdpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let (parsed, trust) = parse_peer_metadata(
+        let document = MetadataDocument::parse(xml, xml_policy)?;
+        Self::from_metadata_document(expected_entity_id, &document, trust)
+    }
+
+    pub(crate) fn from_metadata_document(
+        expected_entity_id: EntityId,
+        document: &MetadataDocument,
+        trust: MetadataTrustPolicy<'_>,
+    ) -> Result<Self, SamlError> {
+        let (parsed, trust) = select_peer_metadata(
             &expected_entity_id,
-            xml,
+            document,
             SsoDescriptorRole::IdentityProvider,
             trust,
-            xml_policy,
         )?;
         let metadata = IdpMetadata::from_parsed(parsed)?;
         let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
@@ -603,7 +611,7 @@ impl IdpDescriptor {
     /// document carries a signature. It reports verification at import and
     /// does not check metadata expiration.
     pub fn signed_metadata_xml(&self) -> Option<&str> {
-        self.imported.signed_metadata_xml()
+        self.imported.signed_metadata_xml(self.metadata_xml())
     }
 
     /// The imported document's root `validUntil`, or `None` if absent.
@@ -731,12 +739,20 @@ impl SpDescriptor {
         trust: MetadataTrustPolicy<'_>,
         xml_policy: &crate::XmlPolicy,
     ) -> Result<Self, SamlError> {
-        let (parsed, trust) = parse_peer_metadata(
+        let document = MetadataDocument::parse(xml, xml_policy)?;
+        Self::from_metadata_document(expected_entity_id, &document, trust)
+    }
+
+    pub(crate) fn from_metadata_document(
+        expected_entity_id: EntityId,
+        document: &MetadataDocument,
+        trust: MetadataTrustPolicy<'_>,
+    ) -> Result<Self, SamlError> {
+        let (parsed, trust) = select_peer_metadata(
             &expected_entity_id,
-            xml,
+            document,
             SsoDescriptorRole::ServiceProvider,
             trust,
-            xml_policy,
         )?;
         let metadata = SpMetadata::from_parsed(parsed)?;
         let imported = ImportedMetadata::new(expected_entity_id, metadata.as_metadata(), trust)?;
@@ -860,7 +876,7 @@ impl SpDescriptor {
     /// The signed metadata root verified at import, or `None` under [`MetadataTrustPolicy::Unverified`].
     /// As with [`IdpDescriptor::signed_metadata_xml`], this does not check expiry.
     pub fn signed_metadata_xml(&self) -> Option<&str> {
-        self.imported.signed_metadata_xml()
+        self.imported.signed_metadata_xml(self.metadata_xml())
     }
 
     /// The imported document's root `validUntil`, or `None` if absent.

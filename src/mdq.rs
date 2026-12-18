@@ -1,6 +1,9 @@
 use std::time::{Duration, SystemTime};
 
-use crate::{CertificatePem, EntityId, IdpDescriptor, SamlError, SpDescriptor};
+use crate::metadata::MetadataDocument;
+use crate::{
+    CertificatePem, EntityId, IdpDescriptor, MetadataTrustPolicy, SamlError, SpDescriptor,
+};
 
 /// Shared Metadata Query Protocol (MDQ) settings for a federation.
 ///
@@ -149,9 +152,14 @@ impl<'a> MdqResolver<'a> {
         xml: &str,
         retrieved: SystemTime,
     ) -> Result<&IdpDescriptor, SamlError> {
-        require_entity_root(xml)?;
-        let descriptor = IdpDescriptor::from_signed_metadata(self.entity.as_str(), xml, self.pins)?
-            .require_root_valid_until(retrieved, self.max_validity)?;
+        let descriptor = IdpDescriptor::from_metadata_document(
+            self.entity.clone(),
+            &MetadataDocument::from_mdq(xml)?,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates: self.pins,
+            },
+        )?
+        .require_root_valid_until(retrieved, self.max_validity)?;
         descriptor.ensure_valid_at(retrieved)?;
         let refresh = descriptor
             .refresh_at(retrieved)?
@@ -176,9 +184,14 @@ impl<'a> MdqResolver<'a> {
         xml: &str,
         retrieved: SystemTime,
     ) -> Result<&SpDescriptor, SamlError> {
-        require_entity_root(xml)?;
-        let descriptor = SpDescriptor::from_signed_metadata(self.entity.as_str(), xml, self.pins)?
-            .require_root_valid_until(retrieved, self.max_validity)?;
+        let descriptor = SpDescriptor::from_metadata_document(
+            self.entity.clone(),
+            &MetadataDocument::from_mdq(xml)?,
+            MetadataTrustPolicy::RequireSignature {
+                trusted_certificates: self.pins,
+            },
+        )?
+        .require_root_valid_until(retrieved, self.max_validity)?;
         descriptor.ensure_valid_at(retrieved)?;
         let refresh = descriptor
             .refresh_at(retrieved)?
@@ -192,14 +205,4 @@ impl<'a> MdqResolver<'a> {
             })
             .descriptor)
     }
-}
-
-fn require_entity_root(xml: &str) -> Result<(), SamlError> {
-    let root = crate::xml::protocol_element::parse_saml(xml)?;
-    if !root.is(crate::constants::namespace::METADATA, "EntityDescriptor") {
-        return Err(SamlError::Invalid(
-            "MDQ requires an EntityDescriptor root".into(),
-        ));
-    }
-    Ok(())
 }

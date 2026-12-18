@@ -125,6 +125,7 @@ fn aggregate_member_reads_its_nearest_registrar() -> TestResult {
                 &idp_entity(OTHER_IDP, ""),
             )
             .replacen(&format!(" {NAMESPACES}"), "", 1),
+            sp_entity(""),
         ]
         .concat(),
     );
@@ -135,6 +136,8 @@ fn aggregate_member_reads_its_nearest_registrar() -> TestResult {
         let idp = aggregate.idp_descriptor(&EntityId::try_new(entity_id)?)?;
         assert_eq!(idp.registration_authority()?, Some(expected), "{entity_id}");
     }
+    let sp = aggregate.sp_descriptor(&EntityId::try_new(SP)?)?;
+    assert_eq!(sp.registration_authority()?, Some(INTERFEDERATION));
     Ok(())
 }
 

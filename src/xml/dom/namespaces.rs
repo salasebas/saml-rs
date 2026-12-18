@@ -356,6 +356,30 @@ mod tests {
     use crate::xml::dom::{parse_document, parse_qualified_document, XmlLimits};
 
     #[test]
+    fn identical_tags_resolve_names_in_the_current_scope() -> Result<(), SamlError> {
+        let xml = r#"<r xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+            <g xmlns:p="urn:first"><p:e id="1"/></g>
+            <g xmlns:p="urn:second"><p:e id="1"/></g>
+            <g xmlns:p="urn:first"><e p:id="1" xsi:type="p:Type"/></g>
+            <g xmlns:p="urn:second"><e p:id="1" xsi:type="p:Type"/></g>
+        </r>"#;
+        let root = parse_qualified_document(xml, XmlLimits::default())?;
+        let elements = &root.children[1].children;
+        assert!(elements[0].is("urn:second", "e"));
+        assert_eq!(elements[0].attr("id"), Some("1"));
+        let typed = &root.children[3].children[0];
+        assert_eq!(typed.attr_ns("urn:second", "id"), Some("1"));
+        assert_eq!(
+            typed
+                .xsi_type
+                .as_ref()
+                .and_then(|name| name.namespace.as_deref()),
+            Some("urn:second")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_qualified_tree_keeps_one_copy_of_each_namespace_name() -> Result<(), SamlError> {
         let name = format!("urn:example:{}", "n".repeat(4_000));
         let xml = format!(
@@ -405,6 +429,12 @@ mod tests {
                 "<p:e>x</p:e>".repeat(children)
             )
         };
+        let with_attributes: fn(&str, usize) -> String = |name, children| {
+            format!(
+                r#"<p:r xmlns:p="{name}">{}</p:r>"#,
+                r#"<p:e id="1"/>"#.repeat(children)
+            )
+        };
         let attributes: fn(&str, usize) -> String = |name, count| {
             let attributes: String = (0..count)
                 .map(|index| format!(r#" p:a{index}="""#))
@@ -429,6 +459,7 @@ mod tests {
         for (document, counted, uncounted, most) in [
             (elements, reference.as_str(), literal.as_str(), 19),
             (leaves, &reference, &literal, 19),
+            (with_attributes, &reference, &literal, 19),
             (attributes, &reference, &literal, 20),
             (declaring_children, &reference, &literal, 19),
             (single_quoted, &quoted, &literal, 19),

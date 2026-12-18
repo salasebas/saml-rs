@@ -20,7 +20,7 @@
 | Status extraction from a SOAP response body | `src/soap.rs`, `src/xml/status.rs` |
 | Received SOAP fault codes | `src/soap/fault.rs` |
 | Selection of SAML 2.0 roles in peer metadata | `src/metadata/role.rs` |
-| Signature trust for imported metadata and selection of an entity in a signed aggregate | `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs` |
+| Signature trust for imported metadata and selection of an entity in a signed aggregate | `src/config/metadata_trust.rs`, `src/config/descriptors/aggregate.rs`, `src/metadata/members.rs` |
 | Per-entity MDQ request URLs and verified descriptor reuse | `src/mdq.rs` |
 | Metadata refresh and expiry from group, entity, and role bounds | `src/metadata/refresh.rs`, `src/metadata/role.rs`, `src/metadata/validity.rs` |
 | Entity attributes and registrar inherited from an enclosing `EntitiesDescriptor` | `src/metadata/bound_extensions.rs` |

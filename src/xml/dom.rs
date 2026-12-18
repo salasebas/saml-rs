@@ -156,8 +156,8 @@ mod reader;
 use element::local_attribute;
 pub(crate) use element::push_normalized_namespaces;
 pub(crate) use element::{Attribute, Element, Node, QualifiedElement};
-use namespaces::NamespaceName;
 use reader::parse_roots_inner;
+pub(crate) use reader::{parse_qualified_document, parse_qualified_roots};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Document {
@@ -239,12 +239,12 @@ pub(crate) fn parse_standalone_element(
         xml,
         limits,
         ParseMode::StandaloneElement,
-        |_, uri, _| {
-            namespace.get_or_insert_with(|| uri.map_or("", AsRef::as_ref).to_owned());
+        |uri| {
+            namespace.get_or_insert_with(|| uri.as_deref().unwrap_or_default().to_owned());
         },
         local_attribute,
     )?;
-    Ok((single_root(roots)?, namespace.unwrap_or_default()))
+    Ok((roots.single()?, namespace.unwrap_or_default()))
 }
 
 pub(crate) fn parse_fragment_with_limits(
@@ -255,52 +255,16 @@ pub(crate) fn parse_fragment_with_limits(
 }
 
 fn parse_single_root(xml: &str, limits: XmlLimits, mode: ParseMode) -> Result<Document, SamlError> {
-    let roots = parse_roots_inner(xml, limits, mode, |_, _, _| {}, local_attribute)?;
+    let roots = parse_roots_inner(xml, limits, mode, |_| (), local_attribute)?;
     Ok(Document {
-        root: single_root(roots)?,
+        root: roots.single()?,
     })
-}
-
-fn single_root<T>(mut roots: Vec<T>) -> Result<T, SamlError> {
-    if roots.len() > 1 {
-        return Err(SamlError::xml("multiple document elements"));
-    }
-    roots
-        .pop()
-        .ok_or_else(|| SamlError::xml("no document element"))
 }
 
 #[cfg(test)]
 pub(crate) fn parse_all_roots(xml: &str, limits: XmlLimits) -> Result<Vec<Node>, SamlError> {
-    parse_roots_with_element_names(xml, limits, |_, _, _| {})
-}
-
-pub(crate) fn parse_roots_with_element_names(
-    xml: &str,
-    limits: XmlLimits,
-    mut on_name: impl FnMut(usize, Option<&str>, &str),
-) -> Result<Vec<Node>, SamlError> {
-    parse_roots_inner(
-        xml,
-        limits,
-        ParseMode::Roots,
-        |start, namespace, name| on_name(start, namespace.map(AsRef::as_ref), name),
-        local_attribute,
-    )
-}
-
-pub(crate) fn parse_qualified_document(
-    xml: &str,
-    limits: XmlLimits,
-) -> Result<QualifiedElement, SamlError> {
-    let no_namespace = NamespaceName::from("");
-    single_root(parse_roots_inner(
-        xml,
-        limits,
-        ParseMode::Document,
-        |_, namespace, _| NamespaceName::clone(namespace.unwrap_or(&no_namespace)),
-        |name, namespace, value| (namespace, name.local_name().into_inner().into(), value),
-    )?)
+    parse_roots_inner(xml, limits, ParseMode::Roots, |_| (), local_attribute)
+        .map(|roots| roots.elements)
 }
 
 #[cfg(test)]
@@ -796,10 +760,17 @@ mod tests {
     #[test]
     fn element_names_include_each_sibling_at_its_source_offset() -> Result<(), SamlError> {
         let xml = "\u{feff}<r xmlns='u'><a>1</a><a>四</a><é>3</é><a xmlns='v'>4</a></r>";
-        let mut names = Vec::new();
-        parse_roots_with_element_names(xml, XmlLimits::default(), |offset, uri, name| {
-            names.push((offset, uri.map(str::to_owned), name.to_owned()));
-        })?;
+        let root = parse_qualified_roots(xml, XmlLimits::default())?.single()?;
+        let names: Vec<_> = root
+            .descendants()
+            .map(|node| {
+                (
+                    node.start,
+                    node.namespace.as_ref(),
+                    node.local_name.as_str(),
+                )
+            })
+            .collect();
         let expected = [
             (3, "u", "r"),
             (16, "u", "a"),
@@ -807,10 +778,7 @@ mod tests {
             (34, "u", "é"),
             (44, "v", "a"),
         ];
-        assert_eq!(
-            names,
-            expected.map(|(offset, uri, name)| (offset, Some(uri.to_owned()), name.to_owned()))
-        );
+        assert_eq!(names, expected);
         Ok(())
     }
 

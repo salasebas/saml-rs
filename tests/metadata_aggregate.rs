@@ -137,6 +137,7 @@ fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
     let aggregate =
         MetadataAggregate::from_xml(xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
     let mut members = aggregate.idp_descriptors();
+    let _: &dyn std::panic::UnwindSafe = &members;
     assert!(
         matches!(members.next(), Some(Err(SamlError::DuplicateMetadataEntity {entity_id, ..})) if entity_id.as_str() == "same")
     );
