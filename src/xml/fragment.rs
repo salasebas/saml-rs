@@ -14,6 +14,15 @@ struct Declaration {
     value: String,
 }
 
+impl Declaration {
+    fn serialized_len(&self) -> usize {
+        " xmlns=\"\"".len()
+            + usize::from(!self.prefix.is_empty())
+            + self.prefix.len()
+            + self.value.len()
+    }
+}
+
 /// Return the element at `start..end` of `xml` as standalone XML.
 ///
 /// Each namespace an ancestor declares, that is in scope at the element and
@@ -34,7 +43,11 @@ pub(crate) fn standalone_element(xml: &str, start: usize, end: usize) -> Result<
         .pop()
         .ok_or_else(|| SamlError::xml("element is outside the document"))?;
     let (element, name_end) = element_at(xml, start..end)?;
-    Ok(declared_on(element, name_end, in_scope(&context)))
+    Ok(declared_on(
+        element,
+        name_end,
+        in_scope(&context).iter().copied(),
+    ))
 }
 
 type Declarations = Arc<[Declaration]>;
@@ -57,7 +70,11 @@ impl Fragment {
     }
 
     fn render(&self) -> String {
-        declared_on(&self.element, self.name_end, in_scope(&self.context))
+        declared_on(
+            &self.element,
+            self.name_end,
+            in_scope(&self.context).iter().copied(),
+        )
     }
 }
 
@@ -145,15 +162,19 @@ pub(crate) fn with_namespace_declarations<'b>(
             value: crate::binding::xml_escape(uri),
         })
         .collect();
-    Ok(declared_on(element, name_end(element)?, &added))
+    Ok(declared_on(element, name_end(element)?, added.iter()))
 }
 
 fn declared_on<'a>(
     element: &str,
     name_end: usize,
-    declarations: impl IntoIterator<Item = &'a Declaration>,
+    declarations: impl Iterator<Item = &'a Declaration> + Clone,
 ) -> String {
-    let mut declared = String::with_capacity(element.len());
+    let added_len = declarations
+        .clone()
+        .map(Declaration::serialized_len)
+        .sum::<usize>();
+    let mut declared = String::with_capacity(element.len() + added_len);
     declared.push_str(&element[..name_end]);
     for declaration in declarations {
         declared.push_str(" xmlns");
@@ -165,9 +186,7 @@ fn declared_on<'a>(
         declared.push_str(&declaration.value);
         declared.push('"');
     }
-    let rest = &element[name_end..];
-    declared.reserve_exact(rest.len());
-    declared.push_str(rest);
+    declared.push_str(&element[name_end..]);
     declared
 }
 
