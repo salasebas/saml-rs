@@ -46,7 +46,8 @@ pub struct MetadataAggregate {
 
 #[derive(Debug)]
 enum EntityMatch {
-    Unique(Vec<usize>),
+    Direct(usize),
+    Nested(Box<[usize]>),
     Duplicate,
     Excluded,
 }
@@ -249,7 +250,8 @@ impl MetadataAggregate {
 
     fn entity_path(&self, entity_id: &EntityId) -> Result<Vec<&SamlElement>, SamlError> {
         let indices = match self.entities.get(entity_id.as_str()) {
-            Some(EntityMatch::Unique(indices)) => indices,
+            Some(EntityMatch::Direct(index)) => std::slice::from_ref(index),
+            Some(EntityMatch::Nested(indices)) => indices.as_ref(),
             Some(EntityMatch::Duplicate) => {
                 return Err(SamlError::DuplicateMetadataEntity {
                     entity_id: entity_id.clone(),
@@ -293,7 +295,10 @@ fn index_members(
                     if failed_signature {
                         EntityMatch::Excluded
                     } else {
-                        EntityMatch::Unique(members.path.clone())
+                        match members.path.as_slice() {
+                            [index] => EntityMatch::Direct(*index),
+                            path => EntityMatch::Nested(path.into()),
+                        }
                     }
                 });
         }

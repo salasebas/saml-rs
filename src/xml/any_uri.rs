@@ -22,6 +22,9 @@ pub(crate) fn is_absolute_uri_reference(value: &str) -> bool {
 /// The `xs:anyURI` whitespace collapse: XML whitespace runs become one space,
 /// and leading and trailing whitespace is removed.
 pub(crate) fn collapse_whitespace(value: &str) -> String {
+    if !value.contains(is_xml_whitespace) {
+        return value.to_owned();
+    }
     value
         .split(is_xml_whitespace)
         .filter(|part| !part.is_empty())
