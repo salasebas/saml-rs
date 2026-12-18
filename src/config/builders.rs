@@ -401,8 +401,6 @@ impl SpConfigBuilder {
     ///   `unsignedShort` indexes, a contact with no detail, or a `validUntil`
     ///   outside the years 0001 through 9999.
     pub fn build(self) -> Result<SpConfig, SamlError> {
-        #[cfg(crypto)]
-        crate::crypto::keys::check_credentials(&self.credentials, &self.algorithms.signature)?;
         let engine = self.engine()?;
         validate_sp_policy(&self)?;
         Ok(SpConfig {
@@ -829,8 +827,6 @@ impl IdpConfigBuilder {
     ///   through 9999.
     pub fn build(self) -> Result<IdpConfig, SamlError> {
         let issuance_lifetime = validated_idp_issuance_lifetime(self.issuance_lifetime)?;
-        #[cfg(crypto)]
-        crate::crypto::keys::check_credentials(&self.credentials, &self.algorithms.signature)?;
         let engine = self.engine()?;
         validate_idp_policy(&self)?;
         Ok(IdpConfig {

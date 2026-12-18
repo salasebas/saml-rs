@@ -1,4 +1,4 @@
-use super::keys::{load_certificate, load_hmac_secret, read_private_key};
+use super::keys::{load_certificate, load_hmac_secret};
 use super::signature_profile::check_verification_key;
 use crate::binding::{encode_base64, xml_escape};
 use crate::config::{HmacSecret, XmlSignatureProfile};
@@ -383,12 +383,8 @@ impl<'a> SigningCredential<'a> {
         if let Some(signer) = &setting.external_signer {
             return Ok(Self::External(signer, digest));
         }
-        let pem = setting
-            .private_key
-            .as_deref()
-            .ok_or_else(|| SamlError::MissingKey("private_key".into()))?;
         Ok(Self::PrivateKey {
-            key: read_private_key(pem, setting.private_key_pass.as_deref())?,
+            key: setting.signing_key()?,
             certificate: setting.signing_cert.as_deref(),
             digest,
         })

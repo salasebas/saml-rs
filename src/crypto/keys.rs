@@ -17,10 +17,26 @@ pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key,
     load_pem_auto(pem.as_bytes(), password).map_err(crypto_err)
 }
 
+#[derive(Clone)]
+pub(crate) enum SigningKey {
+    Rsa(Key),
+    Pem(String, Option<String>),
+}
+
+impl crate::entity::EntitySetting {
+    pub(crate) fn signing_key(&self) -> Result<Key, SamlError> {
+        match self.private_key.as_ref() {
+            Some(SigningKey::Rsa(key)) => Ok(key.clone()),
+            Some(SigningKey::Pem(pem, pass)) => read_private_key(pem, pass.as_deref()),
+            None => Err(SamlError::MissingKey("private_key".into())),
+        }
+    }
+}
+
 pub(crate) fn check_credentials(
     credentials: &Credentials,
     signature: &SignatureAlgorithm,
-) -> Result<(), SamlError> {
+) -> Result<Option<SigningKey>, SamlError> {
     if cfg!(feature = "crypto-fips") && *signature == SignatureAlgorithm::Ed25519 {
         return Err(SamlError::Unsupported(
             "Ed25519 signing is unavailable with crypto-fips".into(),
@@ -37,7 +53,7 @@ pub(crate) fn check_credentials(
         }
         super::signature_profile::check_rsa_key_size(&key, "external signing requires")?;
     }
-    if let Some(credential) = credentials.signing_credential() {
+    let signing = if let Some(credential) = credentials.signing_credential() {
         let key = check_credential(credential, "signing credential")?;
         let method = signature.as_uri();
         if !is_hmac_algorithm(method)
@@ -49,7 +65,20 @@ pub(crate) fn check_credentials(
                 key.algorithm_name()
             )));
         }
-    }
+        let signing_key = if credential.passphrase().is_none()
+            && key.data.algorithm() == kryptering::KeyAlgorithm::Rsa
+        {
+            SigningKey::Rsa(key)
+        } else {
+            SigningKey::Pem(
+                credential.key().as_str().to_owned(),
+                credential.passphrase().map(|pass| pass.as_str().to_owned()),
+            )
+        };
+        Some(signing_key)
+    } else {
+        None
+    };
     for (index, certificate) in credentials
         .additional_signing_certificates()
         .iter()
@@ -66,7 +95,7 @@ pub(crate) fn check_credentials(
             &format!("decryption credential at index {index}"),
         )?;
     }
-    Ok(())
+    Ok(signing)
 }
 
 pub(super) fn check_credential(credential: &X509Credential, name: &str) -> Result<Key, SamlError> {

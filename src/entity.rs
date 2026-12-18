@@ -37,8 +37,8 @@ pub(crate) struct EntitySetting {
     pub(crate) xml_signatures: XmlSignatureProfile,
     pub(crate) want_encrypted_cbc_response_signed: bool,
     pub name_id_format: Vec<String>,
-    pub private_key: Option<String>,
-    pub private_key_pass: Option<String>,
+    #[cfg(crypto)]
+    pub private_key: Option<crate::crypto::keys::SigningKey>,
     #[cfg(crypto)]
     pub external_signer: Option<crate::crypto::sign::ExternalSigner>,
     pub signing_cert: Option<String>,
@@ -62,7 +62,10 @@ fn redacted_option<T>(value: Option<&T>) -> Option<&'static str> {
 
 impl fmt::Debug for EntitySetting {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EntitySetting")
+        let mut debug = f.debug_struct("EntitySetting");
+        #[cfg(crypto)]
+        debug.field("private_key", &redacted_option(self.private_key.as_ref()));
+        debug
             .field("entity_id", &self.entity_id)
             .field(
                 "request_signature_algorithm",
@@ -99,11 +102,6 @@ impl fmt::Debug for EntitySetting {
                 &self.want_encrypted_cbc_response_signed,
             )
             .field("name_id_format", &self.name_id_format)
-            .field("private_key", &redacted_option(self.private_key.as_ref()))
-            .field(
-                "private_key_pass",
-                &redacted_option(self.private_key_pass.as_ref()),
-            )
             .field("signing_cert", &redacted_option(self.signing_cert.as_ref()))
             .field("hmac_secret", &redacted_option(self.hmac_secret.as_ref()))
             .field("encrypt_cert", &redacted_option(self.encrypt_cert.as_ref()))
@@ -177,8 +175,8 @@ impl Default for EntitySetting {
             xml_signatures: XmlSignatureProfile::AllowWeakAlgorithms,
             want_encrypted_cbc_response_signed: false,
             name_id_format: Vec::new(),
+            #[cfg(crypto)]
             private_key: None,
-            private_key_pass: None,
             #[cfg(crypto)]
             external_signer: None,
             signing_cert: None,

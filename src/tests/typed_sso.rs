@@ -1808,7 +1808,7 @@ fn typed_facades_accept_a_peer_entity_id_that_is_not_a_uri(
         MetadataTrustPolicy::Unverified,
     )?;
     let signing_setting = EntitySetting {
-        private_key: Some(PRIVKEY.to_string()),
+        private_key: Some(PRIVKEY.into()),
         signing_cert: Some(CERT.to_string()),
         want_assertions_signed: true,
         ..EntitySetting::default()

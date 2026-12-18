@@ -64,8 +64,11 @@ The Go form is already parsed. Crewjam verifies signatures present in the
 two-signature fixture, but its policy does not require both. Its P-256 check
 rejected the generated response, so that timing is absent.
 
-Gamlastan can reuse loaded keys. saml-rs includes the credential work
-performed by its API and constructs pending state or a POST form. Gamlastan
+Both Rust libraries reuse loaded RSA keys. saml-rs keeps the validated RSA
+key in the SP or IdP when the credential has no passphrase. The last clone
+releases the key. Other local keys load on each signature. Flow timings
+include the credential work
+performed by the API and the cost of building pending state or a POST form. Gamlastan
 returns a URL or an encoded response. XML parsing builds a limited DOM in
 saml-rs and typed objects in the other libraries. OpenSAML checks the XML
 signature profile and signatures against a pinned credential. It does not

@@ -415,8 +415,10 @@ fn signed_request_with_key(
     pass: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let setting = EntitySetting {
-        private_key: Some(key.into()),
-        private_key_pass: pass.map(str::to_string),
+        private_key: Some(crate::crypto::keys::SigningKey::Pem(
+            key.into(),
+            pass.map(str::to_string),
+        )),
         signing_cert: Some(CERT.into()),
         request_signature_algorithm: RSA_SHA256.into(),
         ..EntitySetting::default()

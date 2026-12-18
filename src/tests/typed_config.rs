@@ -159,8 +159,11 @@ fn typed_config_certificate_debug_does_not_dump_pem() {
 #[test]
 fn typed_config_entity_setting_debug_redacts_credential_material() {
     let setting = EntitySetting {
-        private_key: Some("dummy-private-key-for-entity-debug-test".to_string()),
-        private_key_pass: Some("dummy-private-key-pass-for-entity-debug-test".to_string()),
+        #[cfg(crypto)]
+        private_key: Some(crate::crypto::keys::SigningKey::Pem(
+            "dummy-private-key-for-entity-debug-test".into(),
+            Some("dummy-private-key-pass-for-entity-debug-test".into()),
+        )),
         signing_cert: Some("dummy-signing-cert-for-entity-debug-test".to_string()),
         encrypt_cert: Some("dummy-encrypt-cert-for-entity-debug-test".to_string()),
         enc_private_key: Some("dummy-enc-private-key-for-entity-debug-test".to_string()),

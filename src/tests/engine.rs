@@ -23,6 +23,13 @@ use crate::sp::{self, AuthnRequestPreferences, LoginRequestOptions, LoginRespons
 use crate::tests::template::LOGIN_RESPONSE_TEMPLATE;
 use crate::xml::XmlLimits;
 
+#[cfg(crypto)]
+impl From<&str> for saml_rs::crypto::keys::SigningKey {
+    fn from(pem: &str) -> Self {
+        Self::Pem(pem.into(), None)
+    }
+}
+
 pub(crate) fn with_peer<T>(
     metadata: &Metadata,
     hmac_secret: Option<&HmacSecret>,

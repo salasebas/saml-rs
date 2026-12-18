@@ -1632,7 +1632,7 @@ fn idp(setting: EntitySetting) -> Result<idp::Engine, SamlError> {
 #[cfg(crypto)]
 fn signing_setting() -> EntitySetting {
     EntitySetting {
-        private_key: Some(IDP_PRIVATE_KEY.to_string()),
+        private_key: Some(IDP_PRIVATE_KEY.into()),
         signing_cert: Some(IDP_CERT.to_string()),
         ..EntitySetting::default()
     }
