@@ -113,7 +113,11 @@ pub(crate) fn first_login_assertion_xml(
     limits: XmlLimits,
 ) -> Result<Option<String>, SamlError> {
     let document = dom::parse_document(xml, limits)?;
-    Ok(consumed_assertion(&document.root).map(|chosen| xml[chosen.start..chosen.end].to_string()))
+    Ok(selected_assertion(xml, &document.root))
+}
+
+pub(crate) fn selected_assertion(xml: &str, root: &Node) -> Option<String> {
+    consumed_assertion(root).map(|chosen| xml[chosen.start..chosen.end].to_string())
 }
 
 #[cfg(crypto)]

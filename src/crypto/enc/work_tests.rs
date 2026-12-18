@@ -1,5 +1,4 @@
 use super::*;
-use crate::config::X509Credential;
 use crate::constants::{
     data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
 };
@@ -30,9 +29,7 @@ fn unsigned_requested_subject_uses_the_canonicalized_data_algorithm(
     let request = format!("<samlp:AuthnRequest xmlns:samlp=\"{}\" xmlns:saml=\"{}\"><saml:Subject><saml:EncryptedID>{shadowed}</saml:EncryptedID></saml:Subject></samlp:AuthnRequest>", namespace::PROTOCOL, namespace::ASSERTION);
     assert!(decrypt_authn_request_encrypted_id(
         &request,
-        KEY,
-        None,
-        &[],
+        &[KEY.into()],
         AssertionDecryptionOptions::default(),
         XmlLimits::default(),
         MessageAuthentication::Unauthenticated,
@@ -40,9 +37,7 @@ fn unsigned_requested_subject_uses_the_canonicalized_data_algorithm(
     .is_none());
     assert!(decrypt_authn_request_encrypted_id(
         &request,
-        KEY,
-        None,
-        &[],
+        &[KEY.into()],
         AssertionDecryptionOptions::default(),
         XmlLimits::default(),
         MessageAuthentication::Authenticated,
@@ -102,9 +97,7 @@ fn other_inbound_encrypted_elements_preflight_the_document(
         for result in [
             decrypt_authn_request_encrypted_id(
                 &request,
-                KEY,
-                None,
-                &[] as &[X509Credential],
+                &[KEY.into()],
                 options,
                 limits,
                 MessageAuthentication::Unauthenticated,

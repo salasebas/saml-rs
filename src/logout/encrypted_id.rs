@@ -59,9 +59,9 @@ pub(crate) fn decrypt_encrypted_id(
     setting: &EntitySetting,
     document: &SamlElement,
 ) -> Result<LogoutRequestContent, SamlError> {
-    let Some(key_pem) = setting.enc_private_key.as_deref() else {
+    if setting.decryption_keys.is_empty() {
         return Ok(LogoutRequestContent::Readable(Box::new(request)));
-    };
+    }
     let carries_encrypted_id = document
         .children
         .iter()
@@ -69,23 +69,18 @@ pub(crate) fn decrypt_encrypted_id(
     if !carries_encrypted_id {
         return Ok(LogoutRequestContent::Readable(Box::new(request)));
     }
-    decrypt(request, key_pem, setting)
+    decrypt(request, setting)
 }
 
 #[cfg(crypto)]
 fn decrypt(
     request: LogoutRequest,
-    key_pem: &str,
     setting: &EntitySetting,
 ) -> Result<LogoutRequestContent, SamlError> {
     use crate::crypto::enc::{decrypt_logout_request_encrypted_id, LogoutRequestEncryptedId};
     use crate::flow::FlowResult;
 
-    let keys = crate::crypto::keys::load_decryption_keys(
-        key_pem,
-        setting.enc_private_key_pass.as_deref(),
-        &setting.additional_decryption_keys,
-    )?;
+    let keys = crate::crypto::keys::load_decryption_keys(&setting.decryption_keys)?;
     let flow = request.raw_flow();
     let saml_content = match decrypt_logout_request_encrypted_id(
         &flow.saml_content,
@@ -141,11 +136,7 @@ fn read_decrypted_request(
 }
 
 #[cfg(not(crypto))]
-fn decrypt(
-    _: LogoutRequest,
-    _: &str,
-    _: &EntitySetting,
-) -> Result<LogoutRequestContent, SamlError> {
+fn decrypt(_: LogoutRequest, _: &EntitySetting) -> Result<LogoutRequestContent, SamlError> {
     Err(SamlError::Unsupported(
         "XML decryption requires a crypto provider feature".into(),
     ))

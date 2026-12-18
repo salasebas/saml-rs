@@ -2,14 +2,13 @@ use super::{
     AssertionSignatureRequirement, FlowOptions, MessageAuthentication, PreparedMessage,
     ResponseSignatureRequirement, VerifiedXmlSignatureEvidence,
 };
-use std::ops::Range;
 
-use crate::assertion_acceptance::{consumed_assertion, first_login_assertion_xml};
+use crate::assertion_acceptance::{consumed_assertion, selected_assertion};
 use crate::constants::ParserType;
 use crate::crypto::verify::{
     SignatureVerification, VerifiedEmbeddedSignature, VerifiedSignedContent,
 };
-use crate::encrypted_elements::{decrypt_assertions, encrypted_assertion_key};
+use crate::encrypted_elements::{decrypt_assertions, should_decrypt_assertions, DecryptedResponse};
 use crate::error::SamlError;
 use crate::xml::dom::{self, Node};
 use crate::xml::fragment::standalone_element;
@@ -69,17 +68,14 @@ pub(super) fn verify_present_signatures(
 }
 
 fn verify_decrypted_assertions(
-    response: &str,
-    decrypted: &[Range<usize>],
+    response: &DecryptedResponse,
     requirement: AssertionSignatureRequirement,
     opts: &FlowOptions<'_>,
     evidence: &mut Vec<VerifiedXmlSignatureEvidence>,
     processed: &mut usize,
 ) -> Result<(), SamlError> {
-    if decrypted.is_empty() {
-        return Ok(());
-    }
-    let document = dom::parse_document(response, opts.xml_limits)?;
+    let document = &response.document;
+    let decrypted = &response.assertions;
     let consumed_start = consumed_assertion(&document.root).map(|assertion| assertion.start);
     let consumed = decrypted
         .iter()
@@ -102,7 +98,7 @@ fn verify_decrypted_assertions(
                 return Err(SamlError::SignatureMissing);
             }
             (AssertionSignatureRequirement::Direct, true) => {
-                let assertion = standalone_element(response, range.start, range.end)?;
+                let assertion = standalone_element(&response.xml, range.start, range.end)?;
                 let verified =
                     verify_embedded_signature(&assertion, opts, processed)?.require_verified()?;
                 require_direct_assertion_coverage(&verified)?;
@@ -110,7 +106,7 @@ fn verify_decrypted_assertions(
             }
             (AssertionSignatureRequirement::Compatible, false) => Vec::new(),
             (AssertionSignatureRequirement::Compatible, true) => {
-                let assertion = standalone_element(response, range.start, range.end)?;
+                let assertion = standalone_element(&response.xml, range.start, range.end)?;
                 let standalone = dom::parse_document(&assertion, opts.xml_limits)?;
                 verify_present_signatures(&assertion, &standalone.root, opts, processed)?
             }
@@ -179,17 +175,16 @@ pub(super) fn prepare_after_detached_signature<'a>(
     }
     let mut processed = 0;
     let mut verified_xml_signatures = verify_present_signatures(&xml, root, opts, &mut processed)?;
-    let Some(key) = encrypted_assertion_key(root, parser_type, opts) else {
+    if !should_decrypt_assertions(root, parser_type, opts) {
         return Ok(PreparedMessage {
             verified_xml_signatures,
             ..PreparedMessage::received(xml, root, parser_type)
         });
-    };
-    let (saml_content, assertions) = decrypt_assertions(&xml, key, parser_type, opts)?;
-    let assertion = first_login_assertion_xml(&saml_content, opts.xml_limits)?;
+    }
+    let response = decrypt_assertions(&xml, parser_type, opts)?;
+    let assertion = selected_assertion(&response.xml, &response.document.root);
     verify_decrypted_assertions(
-        &saml_content,
-        &assertions,
+        &response,
         assertion_signature,
         opts,
         &mut verified_xml_signatures,
@@ -197,7 +192,7 @@ pub(super) fn prepare_after_detached_signature<'a>(
     )?;
     Ok(PreparedMessage {
         received_root: None,
-        saml_content,
+        saml_content: response.xml,
         assertion,
         authentication: MessageAuthentication::Authenticated,
         verified_xml_signatures,
@@ -222,23 +217,21 @@ pub(super) fn verify_and_prepare<'a>(
         opts.xml_signatures,
     )?;
     let response_signature_required = response_signature_is_required(response_signature, &xml)?;
-    let key = encrypted_assertion_key(root, parser_type, opts);
-    let verified = match (verification, key) {
-        (SignatureVerification::Verified(verified), Some(key)) if verified.response_covered() => {
+    let decrypt = should_decrypt_assertions(root, parser_type, opts);
+    let verified = match (verification, decrypt) {
+        (SignatureVerification::Verified(verified), true) if verified.response_covered() => {
             return prepare_verified_then_decrypted(
                 &xml,
                 &verified,
                 root,
-                key,
                 opts,
                 assertion_signature,
                 &mut processed,
             );
         }
-        (_, Some(key)) if !response_signature_required => {
+        (_, true) if !response_signature_required => {
             return prepare_decrypted_then_verified(
                 &xml,
-                key,
                 opts,
                 assertion_signature,
                 &mut processed,
@@ -254,17 +247,24 @@ pub(super) fn verify_and_prepare<'a>(
 
 fn prepare_decrypted_then_verified(
     xml: &str,
-    key: &str,
     opts: &FlowOptions<'_>,
     assertion_signature: AssertionSignatureRequirement,
     processed: &mut usize,
 ) -> Result<PreparedMessage<'static>, SamlError> {
-    let (content, _) = decrypt_assertions(xml, key, ParserType::SamlResponse, opts)?;
-    let verified = verify_embedded_signature(&content, opts, processed)?.require_verified()?;
+    let response = decrypt_assertions(xml, ParserType::SamlResponse, opts)?;
+    let verified = crate::crypto::verify::verify_signatures_in_document(
+        processed,
+        &response.xml,
+        &response.document.root,
+        opts.signing_certs,
+        opts.hmac_secret,
+        opts.xml_signatures,
+    )?
+    .require_verified()?;
     meet_assertion_signature_requirement(assertion_signature, &verified)?;
     Ok(PreparedMessage {
         received_root: None,
-        saml_content: content,
+        saml_content: response.xml,
         verified_xml_signatures: xml_signature_evidence(verified.signatures()),
         assertion: Some(verified.into_content()),
         authentication: MessageAuthentication::Unauthenticated,
@@ -275,20 +275,18 @@ fn prepare_verified_then_decrypted(
     xml: &str,
     verified: &VerifiedSignedContent,
     root: &Node,
-    key: &str,
     opts: &FlowOptions<'_>,
     assertion_signature: AssertionSignatureRequirement,
     processed: &mut usize,
 ) -> Result<PreparedMessage<'static>, SamlError> {
-    let (content, assertions) = decrypt_assertions(xml, key, ParserType::SamlResponse, opts)?;
-    let assertion = first_login_assertion_xml(&content, opts.xml_limits)?;
+    let response = decrypt_assertions(xml, ParserType::SamlResponse, opts)?;
+    let assertion = selected_assertion(&response.xml, &response.document.root);
     if root.child_named("Assertion").is_some() {
         meet_assertion_signature_requirement(assertion_signature, verified)?;
     }
     let mut verified_xml_signatures = xml_signature_evidence(verified.signatures());
     verify_decrypted_assertions(
-        &content,
-        &assertions,
+        &response,
         assertion_signature,
         opts,
         &mut verified_xml_signatures,
@@ -297,7 +295,7 @@ fn prepare_verified_then_decrypted(
     Ok(PreparedMessage {
         received_root: None,
         assertion,
-        saml_content: content,
+        saml_content: response.xml,
         authentication: response_authentication(verified),
         verified_xml_signatures,
     })

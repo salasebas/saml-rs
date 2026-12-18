@@ -160,20 +160,28 @@ fn typed_config_certificate_debug_does_not_dump_pem() {
 fn typed_config_entity_setting_debug_redacts_credential_material() {
     let setting = EntitySetting {
         #[cfg(crypto)]
-        private_key: Some(crate::crypto::keys::SigningKey::Pem(
-            "dummy-private-key-for-entity-debug-test".into(),
-            Some("dummy-private-key-pass-for-entity-debug-test".into()),
+        private_key: Some(crate::entity::PrivateKey::Pem(
+            crate::PrivateKeyPem::new("dummy-private-key-for-entity-debug-test"),
+            Some(crate::Passphrase::new(
+                "dummy-private-key-pass-for-entity-debug-test",
+            )),
         )),
         signing_cert: Some("dummy-signing-cert-for-entity-debug-test".to_string()),
         encrypt_cert: Some("dummy-encrypt-cert-for-entity-debug-test".to_string()),
-        enc_private_key: Some("dummy-enc-private-key-for-entity-debug-test".to_string()),
-        enc_private_key_pass: Some("dummy-enc-pass-for-entity-debug-test".to_string()),
+        decryption_keys: vec![crate::entity::PrivateKey::Pem(
+            crate::PrivateKeyPem::new("dummy-enc-private-key-for-entity-debug-test"),
+            Some(crate::Passphrase::new(
+                "dummy-enc-pass-for-entity-debug-test",
+            )),
+        )],
         ..EntitySetting::default()
     };
 
     let debug = format!("{setting:?}");
 
+    #[cfg(crypto)]
     assert!(debug.contains("private_key"));
+    assert!(debug.contains("decryption_keys"));
     assert!(debug.contains("redacted"));
     assert!(!debug.contains("dummy-private-key-for-entity-debug-test"));
     assert!(!debug.contains("dummy-private-key-pass-for-entity-debug-test"));

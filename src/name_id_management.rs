@@ -701,7 +701,7 @@ pub(crate) fn plaintext_content(
 ) -> Result<(NameId, NameIdChange), Undecryptable> {
     let encrypted =
         matches!(identifier, Identifier::Encrypted) || matches!(change, Change::Encrypted);
-    if encrypted && setting.enc_private_key.is_some() {
+    if encrypted && !setting.decryption_keys.is_empty() {
         decryption_available().map_err(Undecryptable::Unavailable)?;
     }
     let name_id = match identifier {

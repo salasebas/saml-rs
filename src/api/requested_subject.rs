@@ -61,14 +61,12 @@ fn decrypted_content(
 ) -> Result<Option<String>, SamlError> {
     use crate::crypto::enc::decrypt_authn_request_encrypted_id;
 
-    let Some(key_pem) = setting.enc_private_key.as_deref() else {
+    if setting.decryption_keys.is_empty() {
         return Ok(None);
-    };
+    }
     decrypt_authn_request_encrypted_id(
         &flow.saml_content,
-        key_pem,
-        setting.enc_private_key_pass.as_deref(),
-        &setting.additional_decryption_keys,
+        &setting.decryption_keys,
         setting.into(),
         setting.xml_limits,
         authentication,

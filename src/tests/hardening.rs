@@ -640,7 +640,7 @@ fn hardening_encrypted_message_signed_response_verifies() -> Result<(), Box<dyn 
     )?;
     let mut sp_setting = signing();
     sp_setting.is_assertion_encrypted = true;
-    sp_setting.enc_private_key = Some(PRIVKEY.into());
+    sp_setting.decryption_keys = vec![PRIVKEY.into()];
     let sp = sp::Engine::from_config(
         &SpMetadataInput {
             entity_id: "https://sp.example.com/metadata".into(),

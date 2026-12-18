@@ -49,11 +49,10 @@ fn decrypted(
     child: EncryptedChild,
     setting: &EntitySetting,
 ) -> Result<(Identifier, Change), SamlError> {
-    let key_pem = setting
-        .enc_private_key
-        .as_deref()
-        .ok_or_else(|| SamlError::MissingKey("decryption_key".into()))?;
-    let request = decrypt(xml, child, key_pem, setting)?;
+    if setting.decryption_keys.is_empty() {
+        return Err(SamlError::MissingKey("decryption_key".into()));
+    }
+    let request = decrypt(xml, child, setting)?;
     crate::schema::document(&request, setting.xml_limits, setting.schema_validator)?;
     identifier_and_change(&parse_saml_with_limits(&request, setting.xml_limits)?)
 }
@@ -75,20 +74,11 @@ fn encrypt(
 }
 
 #[cfg(crypto)]
-fn decrypt(
-    xml: &str,
-    child: EncryptedChild,
-    key_pem: &str,
-    setting: &EntitySetting,
-) -> Result<String, SamlError> {
+fn decrypt(xml: &str, child: EncryptedChild, setting: &EntitySetting) -> Result<String, SamlError> {
     use crate::crypto::enc::{decrypt_root_child, MANAGED_NAME_ID, NEW_ID};
     use crate::crypto::keys::load_decryption_keys;
 
-    let keys = load_decryption_keys(
-        key_pem,
-        setting.enc_private_key_pass.as_deref(),
-        &setting.additional_decryption_keys,
-    )?;
+    let keys = load_decryption_keys(&setting.decryption_keys)?;
     let kind = match child {
         EncryptedChild::EncryptedId => MANAGED_NAME_ID,
         EncryptedChild::NewEncryptedId => NEW_ID,
@@ -122,7 +112,6 @@ pub(crate) fn decryption_available() -> Result<(), SamlError> {
 fn decrypt(
     _xml: &str,
     _child: EncryptedChild,
-    _key_pem: &str,
     _setting: &EntitySetting,
 ) -> Result<String, SamlError> {
     Err(decryption_unsupported())

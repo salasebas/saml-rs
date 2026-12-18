@@ -72,7 +72,7 @@ fn verify_present_signature(
         return Ok(MessageAuthentication::Authenticated);
     }
     let mut signature_only = opts.clone();
-    signature_only.decrypt_key = None;
+    signature_only.decryption_keys = &[];
     Ok(verify_and_prepare(
         xml.to_string(),
         root,

@@ -593,7 +593,7 @@ fn encrypted_assertion_parse_path_returns_unsupported() -> Result<(), Box<dyn st
     let idp = EntityId::try_new("https://idp.example.com/metadata")?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,
-        decrypt_key: Some("private key is unavailable without crypto feature"),
+        decryption_keys: &["private key is unavailable without crypto feature".into()],
         ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
 
