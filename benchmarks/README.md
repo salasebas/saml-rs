@@ -1,6 +1,7 @@
 # SAML performance comparison
 
-[Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md)
+[Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
+[SSO response acceptance](SSO.md)
 
 Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
@@ -59,6 +60,15 @@ processes. The generated `rsa`, `groups-100` and `groups-500` cases separate
 XML parsing, parsing plus signature verification and full SP acceptance.
 Use `xml/fields-*` to measure selector construction. The `xml/extract-*`
 cases reuse those selectors and include parsing the response and assertion.
+
+The private Rust components also isolate work on an existing response tree.
+`parse-qualified` retains namespace names. `xml/profile-tree` and
+`xml/status-tree` check that tree, excluding the read. The earlier
+`xml/profile` and `xml/status` rows each read XML independently.
+`verify-tree` starts with the bounded tree and includes key preparation,
+the provider's XML read and the saml-rs signature checks. `verify-provider`
+calls Bergshamra directly with a prepared verification context.
+`verify-provider-keys` also builds the context on each call.
 
 The Go form is already parsed. Crewjam verifies signatures present in the
 two-signature fixture, but its policy does not require both. Its P-256 check
