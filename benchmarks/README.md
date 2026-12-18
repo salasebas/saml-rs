@@ -1,7 +1,7 @@
 # SAML performance comparison
 
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
-[SSO response acceptance](SSO.md)
+[SSO response acceptance](SSO.md) · [XML parsing costs](XML.md)
 
 Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
