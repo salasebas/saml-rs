@@ -338,3 +338,19 @@ impl<'a> Iterator for Members<'a> {
         None
     }
 }
+
+#[cfg(all(test, crypto, not(feature = "crypto-fips")))]
+mod benchmarks {
+    use super::*;
+    use crate::tests::benchmarks::measure;
+    use std::hint::black_box;
+
+    impl MetadataAggregate {
+        pub(crate) fn measure_index(&self, case: &str, count: usize) -> Result<(), SamlError> {
+            assert_eq!(self.entities.len(), count);
+            measure(&format!("{case}/index"), || {
+                Ok(index_members(black_box(&self.root), &[]))
+            })
+        }
+    }
+}

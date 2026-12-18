@@ -11,6 +11,14 @@ from summary import write_summary
 
 HERE = Path(__file__).resolve().parent
 CARGO = ["cargo", "bench", "--locked"]
+COMPONENTS = [
+    "tests::benchmarks::components",
+    "tests::benchmarks::aggregate::aggregate_components",
+    "--ignored",
+    "--exact",
+    "--test-threads=1",
+    "--show-output",
+]
 
 
 def settings(quick: bool) -> list[str]:
@@ -81,13 +89,7 @@ def component_heap(directory: Path) -> None:
     )
     run(
         directory / "component-heap.log",
-        [
-            test["executable"],
-            "tests::benchmarks::components",
-            "--ignored",
-            "--exact",
-            "--nocapture",
-        ],
+        [test["executable"], *COMPONENTS],
         HERE.parent,
         SAML_BENCH_CORPUS=directory / "corpus",
     )
@@ -123,13 +125,6 @@ def rust(directory: Path, rounds: int, variants: bool, quick: bool) -> None:
         order = order[1:] + order[:1]
 
     components = ["cargo", "test", "--release", "--locked", "-p", "saml-rs", "--lib"]
-    test = [
-        "tests::benchmarks::components",
-        "--",
-        "--ignored",
-        "--exact",
-        "--nocapture",
-    ]
     for name in ["default", "rustcrypto", "aws-lc"]:
         if name in builds:
             flags = (
@@ -139,7 +134,7 @@ def rust(directory: Path, rounds: int, variants: bool, quick: bool) -> None:
             )
             run(
                 directory / f"internal-{name}.log",
-                [*components, *flags, *test],
+                [*components, *flags, "--", *COMPONENTS],
                 HERE.parent,
                 SAML_BENCH_CORPUS=directory / "corpus",
             )
