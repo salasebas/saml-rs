@@ -10,20 +10,27 @@ pub struct AttributeAuthority {
     pub(crate) endpoint: EndpointUrl,
     #[cfg(crypto)]
     signing_chains: std::sync::Arc<[Vec<String>]>,
+    #[cfg(crypto)]
+    signing_keys: std::sync::Arc<std::sync::OnceLock<Vec<CertificatePem>>>,
     pub(crate) validity: MetadataValidity,
 }
 
 impl AttributeAuthority {
     #[cfg(crypto)]
-    pub(crate) fn signing_keys(&self) -> Result<Vec<String>, SamlError> {
+    pub(crate) fn signing_keys(&self) -> Result<&[CertificatePem], SamlError> {
+        if let Some(keys) = self.signing_keys.get() {
+            return Ok(keys);
+        }
         let mut chains = crate::crypto::keys::CertificateChains::default();
-        self.signing_chains
+        let keys = self
+            .signing_chains
             .iter()
             .map(|chain| {
                 let certificates: Vec<_> = chain.iter().map(String::as_str).collect();
-                chains.select(&certificates).map(str::to_owned)
+                chains.select(&certificates).map(CertificatePem::new)
             })
-            .collect()
+            .collect::<Result<_, _>>()?;
+        Ok(self.signing_keys.get_or_init(|| keys))
     }
 
     /// Verify the expected authority's metadata and select its first eligible HTTPS SOAP service.
@@ -98,6 +105,8 @@ impl AttributeAuthority {
                     entity: expected,
                     #[cfg(crypto)]
                     signing_chains: super::key_certificates::authority_signing_chains(role),
+                    #[cfg(crypto)]
+                    signing_keys: Default::default(),
                     endpoint: EndpointUrl::try_new(location)?,
                     validity: MetadataValidity::from_bounds(&bounds)?,
                 });

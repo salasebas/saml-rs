@@ -184,6 +184,7 @@ fn metadata_trust_accepts_signed_idp_descriptor_with_pinned_certificate(
     let signed_xml = descriptor
         .signed_metadata_xml()
         .ok_or("missing signed descriptor")?;
+    assert_eq!(cert, CertificatePem::new(CERT));
     assert!(signed_xml.contains("https://idp.example.com/metadata"));
     assert!(signed_xml.contains("<ds:Signature"));
 
@@ -934,6 +935,8 @@ fn require_signature_does_not_verify_with_a_1024_bit_rsa_key(
     let short = CertificatePem::new(RSA_1024_CERT);
     let signed = sign_idp_metadata_with(RSA_SHA256, SHA256, RSA_1024_KEY, RSA_1024_CERT)?;
     let only_short = std::slice::from_ref(&short);
+    let compatible = import_idp(&signed, trust_allowing_weak_algorithms(only_short))?;
+    assert!(compatible.signed_metadata_xml().is_some());
     for policy in [
         trust(only_short),
         trust_allowing_inclusive_canonicalization(only_short),

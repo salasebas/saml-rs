@@ -162,7 +162,7 @@ pub(crate) struct FlowOptions<'a> {
     pub signature_check: SignatureCheck,
     pub xml_signatures: XmlSignatureProfile,
     pub(crate) from_issuer: &'a EntityId,
-    pub signing_certs: &'a [String],
+    pub signing_certs: &'a [crate::CertificatePem],
     pub hmac_secret: Option<&'a HmacSecret>,
     pub decryption_keys: &'a [crate::entity::PrivateKey],
     pub(crate) require_encrypted_assertions: bool,

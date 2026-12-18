@@ -426,7 +426,7 @@ impl SoapBody {
         &self,
         envelope: &str,
         message: &SamlElement,
-        signing_certificates: &[String],
+        signing_certificates: &[crate::CertificatePem],
         hmac_secret: Option<&HmacSecret>,
         profile: XmlSignatureProfile,
     ) -> RequestSignature {
@@ -452,7 +452,7 @@ impl SoapBody {
         &self,
         envelope: &str,
         message: &SamlElement,
-        signing_certificates: &[String],
+        signing_certificates: &[crate::CertificatePem],
         hmac_secret: Option<&HmacSecret>,
         profile: XmlSignatureProfile,
     ) -> Result<(), SamlError> {
@@ -478,7 +478,7 @@ fn verify_soap_body_signature(
     _envelope: &str,
     _message_start: usize,
     _id: &str,
-    _signing_certificates: &[String],
+    _signing_certificates: &[crate::CertificatePem],
     _hmac_secret: Option<&HmacSecret>,
     _profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {

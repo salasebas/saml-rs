@@ -298,7 +298,7 @@ pub struct StartedNameIdManagement {
     request: SoapRequest,
     request_id: String,
     service_provider: String,
-    signing_certificates: Vec<String>,
+    signing_certificates: Vec<crate::CertificatePem>,
     hmac_secret: Option<HmacSecret>,
     signature_profile: XmlSignatureProfile,
     xml_limits: XmlLimits,

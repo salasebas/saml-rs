@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn detached_verification_preserves_provider_error() -> Result<(), Box<dyn std::error::Error>> {
-        let certificates = vec!["not a certificate".to_string()];
+        let certificates = vec![crate::CertificatePem::new("not a certificate")];
         let sp = EntityId::try_new(SP_ENTITY_ID)?;
         let options = FlowOptions {
             signing_certs: &certificates,
@@ -253,7 +253,7 @@ mod tests {
             octet_string: Some(octet),
             ..Default::default()
         };
-        let certificates = vec![certificate.to_string()];
+        let certificates = vec![crate::CertificatePem::new(certificate)];
         let options = FlowOptions {
             signing_certs: &certificates,
             ..test_flow_options(Binding::Redirect, ParserType::SamlRequest, &sp)
@@ -329,8 +329,8 @@ mod tests {
             octet_string: Some(octet),
             ..Default::default()
         };
-        let garbage = "not a certificate".to_string();
-        let signer = SP_CERT.to_string();
+        let garbage = crate::CertificatePem::new("not a certificate");
+        let signer = crate::CertificatePem::new(SP_CERT);
         let sp = EntityId::try_new(SP_ENTITY_ID)?;
 
         for certificates in [vec![garbage.clone(), signer.clone()], vec![signer, garbage]] {

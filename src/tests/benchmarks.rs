@@ -7,7 +7,7 @@ use crate::binding::{
 };
 use crate::constants::{
     data_encryption_algorithm::AES_256_GCM, key_encryption_algorithm::RSA_OAEP_MGF1P,
-    signature_algorithm::RSA_SHA256, CertUse, ParserType,
+    signature_algorithm::RSA_SHA256, ParserType,
 };
 use crate::crypto::verify::{
     metadata_verification_context, verify_signatures_detailed_with_profile,
@@ -18,7 +18,7 @@ use crate::metadata::IdpMetadata;
 use crate::xml::{
     dom, extract_with_limits, fields::login_response_fields, validate_protocol_profile,
 };
-use crate::{SamlError, XmlLimits, XmlSignatureProfile};
+use crate::{CertificatePem, SamlError, XmlLimits, XmlSignatureProfile};
 
 const REQUEST: &[u8] = include_bytes!("../../tests/fixtures/misc/request.xml");
 const CAPTURE: &str = include_str!("../../tests/fixtures/interop/simplesamlphp-2.5.2/response.xml");
@@ -34,11 +34,21 @@ pub(crate) fn measure<T>(
     name: &str,
     mut run: impl FnMut() -> Result<T, SamlError>,
 ) -> Result<(), SamlError> {
-    drop(black_box(run()?));
+    measure_with_setup(name, || (), |_| run())
+}
+
+#[cfg(saml_bench_allocations)]
+fn measure_with_setup<I, T>(
+    name: &str,
+    setup: impl Fn() -> I,
+    mut run: impl FnMut(&I) -> Result<T, SamlError>,
+) -> Result<(), SamlError> {
+    drop(black_box(run(&setup())?));
     for _ in 0..3 {
+        let input = setup();
         let mut result = Ok(());
         let stats = allocation_counter::measure(|| {
-            result = run().map(|value| drop(black_box(value)));
+            result = run(&input).map(|value| drop(black_box(value)));
         });
         result?;
         println!(
@@ -54,14 +64,39 @@ pub(crate) fn measure<T>(
     name: &str,
     mut run: impl FnMut() -> Result<T, SamlError>,
 ) -> Result<(), SamlError> {
-    let mut iterations = 1;
-    let mut batch = |n| {
+    measure_batches(name, |n| {
         let start = Instant::now();
         for _ in 0..n {
             drop(black_box(run()?));
         }
-        Ok::<_, SamlError>(start.elapsed())
-    };
+        Ok(start.elapsed())
+    })
+}
+
+#[cfg(not(saml_bench_allocations))]
+fn measure_with_setup<I, T>(
+    name: &str,
+    setup: impl Fn() -> I,
+    mut run: impl FnMut(&I) -> Result<T, SamlError>,
+) -> Result<(), SamlError> {
+    measure_batches(name, |n| {
+        let mut elapsed = Duration::ZERO;
+        for _ in 0..n {
+            let input = setup();
+            let start = Instant::now();
+            drop(black_box(run(&input)?));
+            elapsed += start.elapsed();
+        }
+        Ok(elapsed)
+    })
+}
+
+#[cfg(not(saml_bench_allocations))]
+fn measure_batches(
+    name: &str,
+    mut batch: impl FnMut(u32) -> Result<Duration, SamlError>,
+) -> Result<(), SamlError> {
+    let mut iterations = 1;
     while batch(iterations)? < Duration::from_millis(50) {
         iterations *= 2;
     }
@@ -87,13 +122,14 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
     measure("binding/inflate", inflate)?;
 
     let idp = IdpMetadata::from_xml(IDP)?;
-    let certs = idp.as_metadata().x509_certificates(CertUse::Signing);
+    let certs = idp.as_metadata().signing_key_certificates();
     let mut cases = vec![
         ("signatures-1", CAPTURE.to_owned(), certs, 1),
         ("signatures-2", BOTH.to_owned(), certs, 2),
     ];
-    let generated =
-        [include_str!("../../tests/fixtures/interop/keycloak-26.8.3/sp-cert.pem").to_owned()];
+    let generated = [CertificatePem::new(include_str!(
+        "../../tests/fixtures/interop/keycloak-26.8.3/sp-cert.pem"
+    ))];
     if let Some(directory) = std::env::var_os("SAML_BENCH_CORPUS") {
         for name in ["rsa", "groups-100", "groups-500"] {
             let path = std::path::Path::new(&directory).join(format!("{name}.xml"));
@@ -103,7 +139,13 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
     for (name, source, certs, count) in cases {
         let xml = source.as_str();
         let profile = XmlSignatureProfile::ExcludeWeakAlgorithms;
-        let verify = || {
+        let fresh = || {
+            certs
+                .iter()
+                .map(|cert| CertificatePem::new(cert.as_str()))
+                .collect::<Vec<_>>()
+        };
+        let verify = |certs: &[CertificatePem]| {
             verify_signatures_detailed_with_profile(
                 &mut 0,
                 black_box(xml),
@@ -114,14 +156,15 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
             )?
             .require_verified()
         };
-        let verified = verify()?;
+        let verified = verify(certs)?;
         assert!(verified.response_covered());
         assert_eq!(verified.assertion_directly_covered(), count == 2);
         assert_eq!(verified.signatures().len(), count);
         measure(&format!("parse/{name}"), || {
             dom::parse_document(black_box(xml), limits)
         })?;
-        measure(&format!("verify/{name}"), verify)?;
+        measure(&format!("verify/{name}"), || verify(certs))?;
+        measure_with_setup(&format!("verify-cold/{name}"), fresh, |keys| verify(keys))?;
         let read = || dom::parse_qualified_document(black_box(xml), limits);
         let root = read()?;
         measure(&format!("parse-qualified/{name}"), read)?;
@@ -142,18 +185,25 @@ fn components() -> Result<(), Box<dyn std::error::Error>> {
         let signatures = provider()?;
         assert_eq!(signatures.len(), count);
         for signature in signatures {
-            assert!(matches!(
-                signature,
-                bergshamra::VerifyResult::Valid { references, .. }
-                    if !references.is_empty() && references.iter().all(|reference| reference.digest_verified)
-            ));
+            assert!(signature.all_reference_digests_verified());
         }
         measure(&format!("verify-provider/{name}"), provider)?;
-        measure(&format!("verify-provider-keys/{name}"), || {
-            let context = metadata_verification_context(certs, None, profile)?;
+        measure_with_setup(&format!("verify-provider-keys/{name}"), fresh, |keys| {
+            let context = metadata_verification_context(keys, None, profile)?;
             bergshamra::verify_all(&context, black_box(xml)).map_err(crate::error::crypto_err)
         })?;
         if count == 1 {
+            let first = || {
+                let document = uppsala::parse(black_box(xml)).map_err(crate::error::xml_err)?;
+                bergshamra::dsig::verify::verify_document_with_source(
+                    &context,
+                    &document,
+                    Some(xml),
+                )
+                .map_err(crate::error::crypto_err)
+            };
+            assert!(first()?.all_reference_digests_verified());
+            measure(&format!("verify-provider-first/{name}"), first)?;
             let suffix = if name == "signatures-1" {
                 String::new()
             } else {

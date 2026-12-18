@@ -260,7 +260,7 @@ pub struct ArtifactResolution {
     request_id: String,
     identity_provider: String,
     artifact: String,
-    signing_certificates: Vec<String>,
+    signing_certificates: Vec<crate::CertificatePem>,
     hmac_secret: Option<HmacSecret>,
     signature_profile: XmlSignatureProfile,
     xml_limits: XmlLimits,

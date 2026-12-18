@@ -411,7 +411,7 @@ fn detailed_verification_ignores_foreign_extension_certificate(
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -473,7 +473,7 @@ fn detailed_verification_rejects_invalid_first_signature_before_later_assertion_
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &response_with_first_invalid_signature()?,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -496,7 +496,7 @@ fn detailed_verification_rejects_an_untrusted_response_signature(
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -518,7 +518,7 @@ fn detailed_verification_excludes_valid_unrelated_signature_evidence(
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -546,7 +546,7 @@ fn invalid_extra_response_signature_is_rejected_under_every_profile(
         verify_signatures_detailed_with_profile(
             &mut 0,
             &signed,
-            &[SP_SIGNING_CERT.to_string()],
+            &[CertificatePem::new(SP_SIGNING_CERT)],
             None,
             XmlLimits::default(),
             profile,
@@ -570,7 +570,7 @@ fn strict_profile_rejects_verified_covering_signature_with_two_references(
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::StrictRsaSha2,
@@ -592,7 +592,7 @@ fn every_profile_rejects_a_foreign_xpath_transform_on_a_verified_assertion_signa
         let result = verify_signatures_detailed_with_profile(
             &mut 0,
             &signed,
-            &[SP_SIGNING_CERT.to_string()],
+            &[CertificatePem::new(SP_SIGNING_CERT)],
             None,
             XmlLimits::default(),
             profile,
@@ -620,7 +620,7 @@ fn excluding_weak_algorithms_rejects_md5_and_ripemd160_but_keeps_sha1(
         verify_signatures_detailed_with_profile(
             &mut 0,
             signed,
-            &[SP_SIGNING_CERT.to_string()],
+            &[CertificatePem::new(SP_SIGNING_CERT)],
             None,
             XmlLimits::default(),
             profile,
@@ -661,7 +661,7 @@ fn strict_profile_ignores_verified_signature_that_does_not_authenticate_the_resp
     let result = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         XmlSignatureProfile::StrictRsaSha2,
@@ -719,7 +719,7 @@ fn detailed_rolling_cert_unloadable_peer_keeps_invalid_verdict(
         let result = verify_signatures_detailed_with_profile(
             &mut 0,
             &tampered,
-            &certs,
+            &test_certificates(&certs),
             None,
             XmlLimits::default(),
             XmlSignatureProfile::AllowWeakAlgorithms,
@@ -772,7 +772,7 @@ fn rolling_cert_key_info_naming_another_trusted_cert_still_verifies(
         let detailed = verify_signatures_detailed_with_profile(
             &mut 0,
             &signed,
-            &certs,
+            &test_certificates(&certs),
             None,
             XmlLimits::default(),
             XmlSignatureProfile::AllowWeakAlgorithms,
@@ -795,57 +795,12 @@ fn rolling_cert_rejects_signer_outside_the_trusted_keys() -> Result<(), Box<dyn 
     let detailed = verify_signatures_detailed_with_profile(
         &mut 0,
         &signed,
-        &certs,
+        &test_certificates(&certs),
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
     );
     assert_xml_signature_failure(&detailed);
-    Ok(())
-}
-
-#[cfg(not(feature = "crypto-fips"))]
-#[test]
-fn rolling_certs_and_hmac_secret_verify_only_with_their_own_key(
-) -> Result<(), Box<dyn std::error::Error>> {
-    use crate::binding::decode_base64;
-    use crate::constants::signature_algorithm::HMAC_SHA1;
-    use crate::crypto::keys::load_hmac_secret;
-
-    let secret = HmacSecret::try_new(b"identity-provider-hmac-secret".as_slice())?;
-    let certs = [SP_SIGNING_CERT.to_string(), IDP_CERT.to_string()];
-    let verify = |signed: &str| {
-        verify_signatures_detailed_with_profile(
-            &mut 0,
-            signed,
-            &certs,
-            Some(&secret),
-            XmlLimits::default(),
-            XmlSignatureProfile::AllowWeakAlgorithms,
-        )
-    };
-    let sign_hmac = |key_bytes: &[u8]| -> Result<String, SamlError> {
-        let key = load_hmac_secret(&HmacSecret::try_new(key_bytes)?)?;
-        sign_saml_xml(RESPONSE, false, &key, IDP_CERT, HMAC_SHA1, &[], None)
-    };
-
-    let rsa_key = read_private_key(SP_PRIVKEY, None)?;
-    let rsa = sign_saml_xml(RESPONSE, false, &rsa_key, IDP_CERT, RSA_SHA256, &[], None)?;
-    assert!(matches!(verify(&rsa)?, SignatureVerification::Verified(_)));
-    assert!(matches!(
-        verify(&sign_hmac(secret.as_bytes())?)?,
-        SignatureVerification::Verified(_)
-    ));
-
-    let base64 = normalize_cert_string(IDP_CERT);
-    let pem = format!("-----BEGIN CERTIFICATE-----\n{base64}\n-----END CERTIFICATE-----\n");
-    for forged_key in [
-        decode_base64(&base64)?,
-        base64.into_bytes(),
-        pem.into_bytes(),
-    ] {
-        assert_xml_signature_failure(&verify(&sign_hmac(&forged_key)?));
-    }
     Ok(())
 }
 
@@ -935,7 +890,7 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
         verify_signatures_detailed_with_profile(
             &mut 0,
             xml,
-            &[SP_SIGNING_CERT.to_string()],
+            &[CertificatePem::new(SP_SIGNING_CERT)],
             None,
             XmlLimits::default(),
             XmlSignatureProfile::AllowWeakAlgorithms,
@@ -945,7 +900,7 @@ fn a_qualified_id_attribute_does_not_identify_the_signed_element(
         verify_present_signatures(
             &mut 0,
             xml,
-            &[SP_SIGNING_CERT.to_string()],
+            &[CertificatePem::new(SP_SIGNING_CERT)],
             None,
             &dom::parse_document(xml, XmlLimits::default())?.root,
             XmlSignatureProfile::AllowWeakAlgorithms,

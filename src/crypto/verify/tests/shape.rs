@@ -70,7 +70,7 @@ fn response(signature: &str) -> String {
 fn preflight(signature: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
     let xml = response(signature);
     let document = parse_document(&xml)?;
-    preflight_signature_processing(&document, SignatureSelection::All(&mut 0), profile)
+    preflight_signature_processing(&document, SignatureSelection::All(&mut 0), profile).map(drop)
 }
 
 fn signed_response(
@@ -99,7 +99,7 @@ fn verify_response(
     verify_signatures_detailed_with_profile(
         &mut 0,
         xml,
-        &[SP_SIGNING_CERT.to_string()],
+        &[CertificatePem::new(SP_SIGNING_CERT)],
         None,
         XmlLimits::default(),
         profile,
@@ -547,7 +547,8 @@ fn preflight_refuses_a_signature_child_that_is_missing_or_repeated() {
 fn enforce_algorithms(signed_info: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
     let xml = response(&signature(&format!("{signed_info}{SIGNATURE_VALUE}")));
     let document = parse_document(&xml)?;
-    let signature = document_signatures(&document)
+    let signature = document_signatures(&document, 1)
+        .into_iter()
         .next()
         .ok_or(SamlError::SignatureMissing)?;
     enforce_profile_algorithms(&document, signature, profile)

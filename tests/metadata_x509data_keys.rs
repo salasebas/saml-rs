@@ -431,6 +431,23 @@ fn each_x509data_of_a_signing_key_info_gives_a_key() -> Result<(), Box<dyn std::
             IDP_ENTITY_ID
         );
     }
+
+    let rotated = idp_descriptor(other.metadata_xml())?;
+    assert_eq!(
+        sso_with(&other, &rotated)??.issuer().as_str(),
+        IDP_ENTITY_ID
+    );
+    assert!(matches!(
+        sso_with(&entity, &rotated)?,
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::XmlSignature,
+            ..
+        })
+    ));
+    assert_eq!(
+        sso_with(&entity, &published)??.issuer().as_str(),
+        IDP_ENTITY_ID
+    );
     Ok(())
 }
 

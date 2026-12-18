@@ -11,7 +11,8 @@ use crate::crypto::signature_profile::{
 use crate::error::ResourceLimit;
 use bergshamra::c14n::C14nMode;
 use bergshamra::core::algorithm;
-use bergshamra::dsig::verify::verify_all_document_with_source;
+use bergshamra::dsig::verify::{verify_all_document_with_source, verify_document_with_source};
+use bergshamra::xml::document::{build_id_map_with_matcher, IdAttrMatcher};
 use bergshamra::xml::NodeKind;
 use std::collections::HashMap;
 
@@ -19,36 +20,45 @@ const MAX_SIGNED_INFO_ELEMENTS: usize = 64;
 const MAX_SIGNATURES: usize = 16;
 const MAX_CANONICALIZATION_WORK_PER_ELEMENT: usize = 32;
 
+fn dsig_children<'a>(
+    document: &'a BergshamraDocument<'_>,
+    parent: BergshamraNodeId,
+    local_name: &'a str,
+) -> impl Iterator<Item = BergshamraNodeId> + 'a {
+    document.children_iter(parent).filter(move |&child| {
+        matches!(
+            document.element_ns_id_and_local(child),
+            Some((_, Some(bergshamra_ns::DSIG), name)) if name == local_name
+        )
+    })
+}
+
 pub(super) fn exactly_one_dsig_child(
     document: &BergshamraDocument<'_>,
     parent: BergshamraNodeId,
     local_name: &str,
 ) -> Option<BergshamraNodeId> {
-    let mut children = document
-        .child_elements_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
-        .into_iter();
+    let mut children = dsig_children(document, parent, local_name);
     let only = children.next()?;
     children.next().is_none().then_some(only)
 }
 
 pub(super) fn authn_request_signature_result<'a>(
     document: &BergshamraDocument<'_>,
-    results: &'a [VerifyResult],
-) -> Option<(BergshamraNodeId, &'a VerifyResult)> {
+    results: &'a [(BergshamraNodeId, VerifyResult)],
+) -> Option<&'a (BergshamraNodeId, VerifyResult)> {
     let signature = exactly_one_dsig_child(
         document,
         document.document_element()?,
         bergshamra_ns::node::SIGNATURE,
     )?;
-    document_signatures(document)
-        .zip(results)
-        .find(|(node, result)| {
-            *node == signature
-                && match result {
-                    VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
-                    VerifyResult::Invalid { .. } => true,
-                }
-        })
+    results.iter().find(|(node, result)| {
+        *node == signature
+            && match result {
+                VerifyResult::Valid { signature_node, .. } => *signature_node == signature,
+                VerifyResult::Invalid { .. } => true,
+            }
+    })
 }
 
 /// Bergshamra checks every `Reference` digest before `SignatureValue` and
@@ -103,11 +113,7 @@ fn uses_unimplemented_algorithm(
             return Ok(true);
         }
     }
-    for reference in document.child_elements_by_name_ns(
-        signed_info,
-        bergshamra_ns::DSIG,
-        bergshamra_ns::node::REFERENCE,
-    ) {
+    for reference in dsig_children(document, signed_info, bergshamra_ns::node::REFERENCE) {
         if let Some(digest) = algorithm(reference, bergshamra_ns::node::DIGEST_METHOD) {
             if !provider_computes_digest(digest)? {
                 return Ok(true);
@@ -126,25 +132,67 @@ fn dsig_algorithm<'a>(
         .and_then(|element| element.get_attribute(bergshamra_ns::attr::ALGORITHM))
 }
 
+const DOCUMENT_FAILURE: SamlError = SamlError::SignatureVerification {
+    reason: SignatureVerificationReason::XmlSignature,
+};
+
+fn verify_only_signature(
+    context: &DsigContext,
+    document: &BergshamraDocument<'_>,
+    source: Option<&str>,
+    signature: BergshamraNodeId,
+) -> Result<VerifyResult, SamlError> {
+    match verify_document_with_source(context, document, source) {
+        Ok(VerifyResult::Valid { signature_node, .. }) if signature_node != signature => {
+            Err(SamlError::SignedReferenceMismatch)
+        }
+        Ok(result) => Ok(result),
+        Err(bergshamra::Error::MissingElement(name)) if name == "Signature" => {
+            Err(DOCUMENT_FAILURE)
+        }
+        Err(error) => {
+            // Bergshamra's single-signature API returns both document and signature
+            // failures as Err. Repeat only its ID and QName checks to keep document
+            // failures fatal before any attempt to decrypt the assertion.
+            let names = ["Id", "ID", "id", "AssertionID"]
+                .into_iter()
+                .chain(context.id_attrs.iter().map(String::as_str));
+            build_id_map_with_matcher(document, &IdAttrMatcher::new(names), true)
+                .map_err(|_| DOCUMENT_FAILURE)?;
+            Ok(VerifyResult::Invalid {
+                reason: format!("signature could not be processed: {error}"),
+            })
+        }
+    }
+}
+
 pub(super) fn verify_all_signatures(
     context: &DsigContext,
     document: &BergshamraDocument<'_>,
-    xml: &str,
+    source: Option<&str>,
     profile: XmlSignatureProfile,
     processed: &mut usize,
-) -> Result<Vec<VerifyResult>, SamlError> {
-    preflight_signature_processing(document, SignatureSelection::All(processed), profile)?;
-    // Bergshamra reports document failures as Err and unverifiable signatures as Invalid.
-    let mut results =
-        verify_all_document_with_source(context, document, Some(xml)).map_err(|_| {
-            SamlError::SignatureVerification {
-                reason: SignatureVerificationReason::XmlSignature,
-            }
-        })?;
-    for result in &mut results {
-        enforce_hmac_truncation_minimum(document, result);
+) -> Result<Vec<(BergshamraNodeId, VerifyResult)>, SamlError> {
+    let nodes =
+        preflight_signature_processing(document, SignatureSelection::All(processed), profile)?;
+    if let [signature] = nodes[..] {
+        let mut result = verify_only_signature(context, document, source, signature)?;
+        enforce_hmac_truncation_minimum(document, &mut result);
+        return Ok(vec![(signature, result)]);
     }
-    Ok(results)
+    let results =
+        verify_all_document_with_source(context, document, source).map_err(|_| DOCUMENT_FAILURE)?;
+    if nodes.len() != results.len() {
+        return Err(SamlError::SignedReferenceMismatch);
+    }
+    Ok(nodes
+        .into_iter()
+        .zip(results)
+        .map(|(node, mut result)| {
+            enforce_hmac_truncation_minimum(document, &mut result);
+            (node, result)
+        })
+        .collect())
 }
 
 pub(super) fn enforce_hmac_truncation_minimum(
@@ -216,9 +264,7 @@ fn optional_dsig_child(
     parent: BergshamraNodeId,
     local_name: &str,
 ) -> Result<Option<BergshamraNodeId>, SamlError> {
-    let mut children = document
-        .child_elements_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
-        .into_iter();
+    let mut children = dsig_children(document, parent, local_name);
     let first = children.next();
     match children.next() {
         Some(_) => Err(SamlError::SignedReferenceMismatch),
@@ -236,9 +282,9 @@ fn signature_parts(
     let signed_info = only_dsig_child(document, signature, bergshamra_ns::node::SIGNED_INFO)?;
     only_dsig_child(document, signature, bergshamra_ns::node::SIGNATURE_VALUE)?;
     optional_dsig_child(document, signature, bergshamra_ns::node::KEY_INFO)?;
-    if !document
-        .child_elements_by_name_ns(signature, bergshamra_ns::DSIG, bergshamra_ns::node::OBJECT)
-        .is_empty()
+    if document
+        .first_child_element_by_name_ns(signature, bergshamra_ns::DSIG, bergshamra_ns::node::OBJECT)
+        .is_some()
     {
         return Err(SamlError::SignedReferenceMismatch);
     }
@@ -432,23 +478,31 @@ pub(super) enum SignatureSelection<'a> {
 // `verify_all_document_with_source` returns one result per ds:Signature in this order.
 pub(super) fn document_signatures(
     document: &BergshamraDocument<'_>,
-) -> impl Iterator<Item = BergshamraNodeId> {
-    document
-        .get_elements_by_tag_name_ns(bergshamra_ns::DSIG, bergshamra_ns::node::SIGNATURE)
-        .into_iter()
+    limit: usize,
+) -> Vec<BergshamraNodeId> {
+    const NAMED_ELEMENTS: u8 = 2;
+    let mut signatures = Vec::new();
+    document.scan_descendants_matching(
+        document.root(),
+        NAMED_ELEMENTS,
+        Some(bergshamra_ns::DSIG),
+        bergshamra_ns::node::SIGNATURE,
+        limit,
+        &mut signatures,
+    );
+    signatures
 }
 
 pub(super) fn preflight_signature_processing(
     document: &BergshamraDocument<'_>,
     selection: SignatureSelection<'_>,
     profile: XmlSignatureProfile,
-) -> Result<(), SamlError> {
-    let candidates = document_signatures(document);
-    let signatures: Vec<_> = match selection {
-        SignatureSelection::First => candidates.take(1).collect(),
+) -> Result<Vec<BergshamraNodeId>, SamlError> {
+    let signatures = match selection {
+        SignatureSelection::First => document_signatures(document, 1),
         SignatureSelection::All(processed) => {
             let remaining = MAX_SIGNATURES - *processed;
-            let signatures: Vec<_> = candidates.take(remaining + 1).collect();
+            let signatures = document_signatures(document, remaining + 1);
             if signatures.len() > remaining {
                 return Err(SamlError::LimitExceeded {
                     limit: ResourceLimit::XmlSignatures,
@@ -462,14 +516,11 @@ pub(super) fn preflight_signature_processing(
 
     let mut work_per_element = 0usize;
     let mut inclusive_passes = 0usize;
-    for signature in signatures {
+    for &signature in &signatures {
         let parts = signature_parts(document, signature)?;
         // Bergshamra canonicalizes the whole `SignedInfo` in memory.
-        let elements = 1 + document
-            .descendants(parts.signed_info)
-            .into_iter()
-            .filter(|&node| document.element(node).is_some())
-            .count();
+        const ELEMENTS: u8 = 1;
+        let elements = document.count_descendants_matching(parts.signed_info, ELEMENTS, None, "");
         if elements > MAX_SIGNED_INFO_ELEMENTS {
             return Err(SamlError::LimitExceeded {
                 limit: ResourceLimit::SignedInfoElements,
@@ -506,7 +557,7 @@ pub(super) fn preflight_signature_processing(
             maximum: MAX_CANONICALIZATION_WORK_PER_ELEMENT,
         });
     }
-    Ok(())
+    Ok(signatures)
 }
 
 // Bergshamra always omits comments when canonicalizing SignedInfo.

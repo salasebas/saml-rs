@@ -12,9 +12,9 @@ fn authn_request_uses_only_the_single_direct_signature_result(
             bergshamra_ns::DSIG
         );
         let document = uppsala::parse(&xml)?;
-        let first = document_signatures(&document)
-            .next()
-            .ok_or("missing test signature")?;
+        let [first, second] = document_signatures(&document, 3)[..] else {
+            return Err("expected two test signatures".into());
+        };
         let first_verified = || VerifyResult::Valid {
             signature_node: first,
             references: Vec::new(),
@@ -28,8 +28,8 @@ fn authn_request_uses_only_the_single_direct_signature_result(
             reason: "unverified".into(),
         };
         for results in [
-            [first_verified(), unverified()],
-            [unverified(), first_verified()],
+            [(first, first_verified()), (second, unverified())],
+            [(first, unverified()), (second, first_verified())],
         ] {
             assert!(
                 !matches!(
@@ -192,7 +192,7 @@ fn assert_both_verifiers_agree(
     let detailed = verify_signatures_detailed_with_profile(
         &mut 0,
         signed,
-        &certificates,
+        &test_certificates(&certificates),
         None,
         XmlLimits::default(),
         XmlSignatureProfile::AllowWeakAlgorithms,
@@ -253,35 +253,97 @@ fn logout_and_artifact_responses_keep_signature_coverage() -> Result<(), Box<dyn
 fn detailed_verification_aggregates_rolling_cert_coverage_after_first_signature_verifies(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let assertion_key = read_private_key(UNTRUSTED_PRIVKEY, None)?;
-    let signed_assertion = sign_saml_xml(
-        RESPONSE,
-        false,
-        &assertion_key,
-        IDP_CERT,
-        RSA_SHA256,
-        &[],
-        None,
-    )?;
     let response_key = read_private_key(SP_PRIVKEY, None)?;
-    let signed_response_and_assertion = sign_saml_xml(
-        &signed_assertion,
-        true,
-        &response_key,
-        SP_SIGNING_CERT,
-        RSA_SHA256,
-        &[],
-        None,
-    )?;
-    let result = verify_signatures_detailed_with_profile(
-        &mut 0,
-        &signed_response_and_assertion,
-        &[SP_SIGNING_CERT.to_string(), IDP_CERT.to_string()],
-        None,
-        XmlLimits::default(),
-        XmlSignatureProfile::AllowWeakAlgorithms,
-    )?;
-    let result = verified(&result)?;
-    assert!(result.assertion_directly_covered() && result.response_covered());
-    assert_eq!(result.signatures().len(), 2);
+    let certificates = [
+        CertificatePem::new(SP_SIGNING_CERT),
+        CertificatePem::new(IDP_CERT),
+    ];
+    for prefix in [None, Some("assertionSignature")] {
+        let signed_assertion = sign_saml_xml(
+            RESPONSE,
+            false,
+            &assertion_key,
+            IDP_CERT,
+            RSA_SHA256,
+            &[],
+            prefix,
+        )?;
+        let signed_response_and_assertion = sign_saml_xml(
+            &signed_assertion,
+            true,
+            &response_key,
+            SP_SIGNING_CERT,
+            RSA_SHA256,
+            &[],
+            None,
+        )?;
+        let result = verify_signatures_detailed_with_profile(
+            &mut 0,
+            &signed_response_and_assertion,
+            &certificates,
+            None,
+            XmlLimits::default(),
+            XmlSignatureProfile::AllowWeakAlgorithms,
+        )?;
+        let result = verified(&result)?;
+        assert!(result.assertion_directly_covered() && result.response_covered());
+        assert_eq!(result.signatures().len(), 2);
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "crypto-fips"))]
+#[test]
+fn rolling_certs_and_hmac_secret_verify_only_with_their_own_key(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::binding::decode_base64;
+    use crate::constants::signature_algorithm::HMAC_SHA1;
+    use crate::crypto::keys::load_hmac_secret;
+
+    let secret = HmacSecret::try_new(b"identity-provider-hmac-secret".as_slice())?;
+    let certs = [
+        CertificatePem::new(SP_SIGNING_CERT),
+        CertificatePem::new(IDP_CERT),
+    ];
+    let verify = |signed: &str, current_secret: Option<&HmacSecret>| {
+        verify_signatures_detailed_with_profile(
+            &mut 0,
+            signed,
+            &certs,
+            current_secret,
+            XmlLimits::default(),
+            XmlSignatureProfile::AllowWeakAlgorithms,
+        )
+    };
+    let sign_hmac = |key_bytes: &[u8]| -> Result<String, SamlError> {
+        let key = load_hmac_secret(&HmacSecret::try_new(key_bytes)?)?;
+        sign_saml_xml(RESPONSE, false, &key, IDP_CERT, HMAC_SHA1, &[], None)
+    };
+
+    let rsa_key = read_private_key(SP_PRIVKEY, None)?;
+    let rsa = sign_saml_xml(RESPONSE, false, &rsa_key, IDP_CERT, RSA_SHA256, &[], None)?;
+    assert!(matches!(
+        verify(&rsa, Some(&secret))?,
+        SignatureVerification::Verified(_)
+    ));
+    let hmac = sign_hmac(secret.as_bytes())?;
+    assert!(matches!(
+        verify(&hmac, Some(&secret))?,
+        SignatureVerification::Verified(_)
+    ));
+    let replacement = HmacSecret::try_new(b"replacement-provider-hmac-secret".as_slice())?;
+    for current_secret in [None, Some(&replacement)] {
+        assert_xml_signature_failure(&verify(&hmac, current_secret));
+    }
+
+    let base64 = normalize_cert_string(IDP_CERT);
+    let pem = format!("-----BEGIN CERTIFICATE-----\n{base64}\n-----END CERTIFICATE-----\n");
+    for forged_key in [
+        decode_base64(&base64)?,
+        base64.into_bytes(),
+        pem.into_bytes(),
+    ] {
+        assert_xml_signature_failure(&verify(&sign_hmac(&forged_key)?, Some(&secret)));
+    }
     Ok(())
 }
