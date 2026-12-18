@@ -1,5 +1,78 @@
 # XML parsing cost
 
+## With a shared SSO tree
+
+After [SSO acceptance](SSO.md) started reusing one bounded tree, the
+reader still cut the median time to accept a 500-group response by **44.6%**.
+We compared `6136d0eb9` with `147e79e45` on the same host and signed inputs
+as the [original parser study](#original-parser-study). Both revisions reuse
+the tree. The earlier SSO timings used a separately generated response.
+
+### Component benchmark
+
+Throughput in the unchanged `parse/groups-500` case rose **12.25× (+1,125%)**.
+Including drop, the median fell from 392.31 µs (388.96–410.31) to
+32.02 µs (30.94–35.14). Four pairs of seven batches gave 12.01× to
+12.63×. Each build ran first twice. The heap measurements matched the
+local-name tree row below.
+
+On the parser build, Bergshamra took 353.31 µs to verify the 500-group
+response with a prepared context and 377.04 µs including key setup.
+The saml-rs verifier took 385.53 µs starting with an existing bounded tree
+and 418.86 µs starting with the XML. These timings overlap.
+
+Median times rose in 27 of 55 component rows. The largest relative increase
+was `xml/profile-tree-groups-500`. Checking an existing tree took 5.19 µs
+(5.13–5.68) on main and 7.89 µs (7.76–8.45) after the change, up 2.70 µs.
+All four `xml/profile-tree` rows took longer. Outside those four, the largest
+relative increase was 6.1% for `xml/status-tree` (0.084 to 0.089 µs).
+No median heap metric rose across the 55 component rows.
+
+### Comparison with Gamlastan
+
+We repeated the four pairs in a separate build. A local driver used the
+benchmark workspace defaults, including serde, and ran Gamlastan 0.12.0
+alongside the changed build. It restored each pending request ID and checked
+that the saved POST decoded to the same XML before timing. The 96,151-byte
+response had SHA-256
+`a1a8216d0f85a6a4dfc7f837cdb799954b2135e355249b7fca1533112156749e`.
+
+| Operation | Main µs | Change µs | Gamlastan µs |
+| --- | ---: | ---: | ---: |
+| Read local-name tree, 500 groups | 404.39 | 31.31 | 75.00 |
+| Read qualified tree, 500 groups | 413.10 | 32.09 | — |
+| Verify, RSA | 90.66 | 85.42 | 54.06 |
+| Verify, 500 groups | 812.80 | 421.95 | 375.59 |
+| Accept POST, RSA | 104.40 | 98.04 | 60.09 |
+| Accept POST, 100 groups | 263.70 | 176.18 | 145.99 |
+| Accept POST, 500 groups | 881.83 | 488.83 | 479.31 |
+
+The standalone saml-rs verifier reads a local-name tree. POST acceptance
+uses a qualified tree for verification, session construction and replay
+checks. It excludes issuance and network time. The adapters differ in trust
+setup, policy checks and returned data.
+The 500-group acceptance batches spanned 855.48–1,033.61 µs on main,
+470.83–520.61 µs on the change and 441.22–509.32 µs in Gamlastan.
+
+| 500 groups, allocations / cumulative bytes / peak net bytes | Main | Change | Gamlastan |
+| --- | ---: | ---: | ---: |
+| Read local-name tree | 4,757 / 378,430 / 189,476 | 127 / 136,529 / 102,547 | 13 / 211,136 / 200,576 |
+| Read qualified tree | 4,758 / 409,230 / 211,692 | 128 / 155,001 / 116,539 | — |
+| Verify | 6,102 / 1,046,143 / 632,673 | 1,468 / 803,776 / 575,368 | 1,798 / 816,604 / 550,313 |
+| Accept POST | 6,889 / 1,404,786 / 743,025 | 2,243 / 1,149,008 / 681,728 | 2,327 / 987,926 / 646,466 |
+
+Gamlastan's `parse_secure` borrows the XML. The [historical adapter](benches/sso/reference.rs)
+also builds an owned typed response. That longer operation took 94.97 µs
+and 567 allocations in this run, with 376,744 cumulative and 315,184 peak
+bytes. Neither reference timing enters the speedup against main.
+
+In the supplemental flows, accepting encrypted attributes took 1.1% longer
+(3,552.39 to 3,590.74 µs). The ranges overlapped. Peak heap rose by 37 B
+for the local-name request tree and by 1 B for each of the signed-request
+and two-signature login exchanges.
+
+## Original parser study
+
 In the unchanged `parse/groups-500` benchmark, throughput rose from
 2,528 to 29,346 operations per second, **11.61× (+1,061%)**.
 An 11× gain required a median of 35.96 µs or less. The median fell from
@@ -11,7 +84,7 @@ fell from 378,430 to 136,529 and peak net bytes from 189,476 to 102,547.
 These results include dropping the DOM. They measure one parse.
 An SSO request also verifies signatures and processes the result.
 
-## Inputs and results
+### Inputs and results
 
 We compared `a736db633` (main) with `4c4e31770` on 2026-12-18. The Apple M5
 Pro had 48 GiB of memory and ran macOS 26.7.3 on arm64. Both release builds
@@ -77,7 +150,7 @@ For character checks, see [XML 1.0 §2.2](https://www.w3.org/TR/xml/#charsets)
 and [attribute normalization](https://www.w3.org/TR/xml/#AVNormalize).
 For prefix scope, see [Namespaces in XML §6](https://www.w3.org/TR/xml-names/#scoping).
 
-## Shared readers
+### Shared readers
 
 | Input | Main µs | Change µs | Throughput | Main heap | Change heap |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -91,7 +164,7 @@ For prefix scope, see [Namespaces in XML §6](https://www.w3.org/TR/xml-names/#s
 | Extract, 500 groups | 820.41 (770.83–959.29) | 94.44 (77.29–102.29) | 8.69× | 9,578 / 748,430 / 313,829 | 369 / 267,904 / 166,449 |
 | Verify, 500 groups | 800.06 (754.91–973.86) | 476.75 (407.90–574.09) | 1.68× | 6,136 / 1,237,833 / 656,067 | 1,502 / 995,466 / 598,762 |
 
-## Slower measurements
+### Slower measurements
 
 Median time fell for every saml-rs DOM parse. The median allocation count,
 cumulative bytes and peak net bytes held steady or fell on all 35 component
@@ -137,7 +210,7 @@ binaries. The last two columns compare the medians within each pair.
 | `crypto/decrypt` | 1,156.72 (1,103.63–1,573.00) → 1,157.20 (1,095.33–1,813.99) | +0.04% | -5.3% to +15.4% | 6/12 |
 | `keys/cert` | 10.75 (10.30–13.21) → 10.75 (10.31–12.50) | -0.01% | -3.1% to +2.6% | 5/12 |
 
-## What Bergshamra measures
+### What Bergshamra measures
 
 The closest comparison is a DOM with namespaces. Both the
 [crypto reader](../src/crypto/document.rs) and Bergshamra use Uppsala.
@@ -188,7 +261,7 @@ It took 100 µs (89–112) and [used](MEMORY.md) 567 allocations, 376,744
 cumulative bytes and 315,184 peak bytes for 500 groups. Those figures came
 from a different run and operation. We excluded them from the speedup calculation.
 
-## Where the time went
+### Where the time went
 
 We ran the DOM modules separately with the same release optimizations
 and dependencies. These diagnostic probes use shorter batches and
@@ -270,7 +343,13 @@ the speedup depends on adjacent, uniform start tags.
 
 ## Reproduce
 
-Use an idle host. From the repository root, generate the signed corpus once.
+Use an idle host. For the component benchmark with the shared SSO tree,
+run `tests::benchmarks::components` on `6136d0eb9` and `147e79e45`.
+The public benchmark normally generates fresh POSTs. To compare the same
+POST, save its fields and request ID and restore the pending request from
+its snapshot before timing [acceptance](benches/sso/login.rs).
+
+From the repository root, generate the signed corpus once.
 Each run generates new IDs and signatures. Keep those files for both builds.
 
 ```sh
