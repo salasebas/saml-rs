@@ -30,7 +30,7 @@ impl SoapAuthentication {
     pub(crate) fn protect(self, setting: &EntitySetting, xml: String) -> Result<String, SamlError> {
         match self {
             Self::Channel => Ok(xml),
-            Self::Signature => sign_soap_message(setting, &xml),
+            Self::Signature => sign_soap_message(setting, xml),
         }
     }
 }

@@ -165,7 +165,9 @@ fn declared_on<'a>(
         declared.push_str(&declaration.value);
         declared.push('"');
     }
-    declared.push_str(&element[name_end..]);
+    let rest = &element[name_end..];
+    declared.reserve_exact(rest.len());
+    declared.push_str(rest);
     declared
 }
 

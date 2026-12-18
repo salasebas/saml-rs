@@ -310,7 +310,7 @@ impl<Message> Outbound<Message> {
                 OutboundAction::Redirect(url)
             }
             ArtifactEncoding::Form => {
-                OutboundAction::Post(post_form_from_context(&raw_context, None)?)
+                OutboundAction::Post(post_form_from_context(raw_context, None)?)
             }
         };
         Ok(Self {
@@ -446,7 +446,7 @@ enum SimpleSignSignature {
 type RelayStateConstructor = fn(String) -> Result<RelayState, SamlError>;
 
 fn outbound_from_context<Message>(
-    raw_context: BindingContext,
+    mut raw_context: BindingContext,
     expected_message: MessageField,
     relay_state: RelayStateConstructor,
     simple_sign_signature: SimpleSignSignature,
@@ -466,12 +466,13 @@ fn outbound_from_context<Message>(
         }
         Binding::Post => {
             reject_detached_signature_for_post(&raw_context)?;
-            let form = post_form_from_context(&raw_context, None)?;
+            let form = post_form_from_context(raw_context, None)?;
             OutboundAction::Post(form)
         }
         Binding::SimpleSign => {
-            let signature = detached_signature_fields(&raw_context, simple_sign_signature)?;
-            let form = post_form_from_context(&raw_context, signature)?;
+            let signature =
+                take_detached_signature_fields(&mut raw_context, simple_sign_signature)?;
+            let form = post_form_from_context(raw_context, signature)?;
             OutboundAction::SimpleSignPost(form)
         }
         binding @ (Binding::Artifact | Binding::Soap) => {
@@ -543,11 +544,11 @@ fn reject_detached_signature_for_post(context: &BindingContext) -> Result<(), Sa
     Ok(())
 }
 
-fn detached_signature_fields(
-    context: &BindingContext,
+fn take_detached_signature_fields(
+    context: &mut BindingContext,
     simple_sign_signature: SimpleSignSignature,
-) -> Result<Option<(&str, &str)>, SamlError> {
-    match (context.sig_alg.as_deref(), context.signature.as_deref()) {
+) -> Result<Option<(String, String)>, SamlError> {
+    match (context.sig_alg.take(), context.signature.take()) {
         (Some(algorithm), Some(signature)) => Ok(Some((algorithm, signature))),
         (None, None) => match simple_sign_signature {
             SimpleSignSignature::Optional => Ok(None),
@@ -562,21 +563,18 @@ fn detached_signature_fields(
 }
 
 fn post_form_from_context(
-    context: &BindingContext,
-    signature_fields: Option<(&str, &str)>,
+    context: BindingContext,
+    signature_fields: Option<(String, String)>,
 ) -> Result<PostForm, SamlError> {
-    let action = EndpointUrl::try_new(context.entity_endpoint.clone())?;
-    let mut fields = vec![FormField::new(
-        context.request_type,
-        context.context.clone(),
-    )];
-    if let Some(relay_state) = &context.relay_state {
-        if !form_submits_unchanged(relay_state) {
+    let action = EndpointUrl::try_new(context.entity_endpoint)?;
+    let mut fields = vec![FormField::new(context.request_type, context.context)];
+    if let Some(relay_state) = context.relay_state {
+        if !form_submits_unchanged(&relay_state) {
             return Err(SamlError::RelayStateNotRepresentable {
                 binding: context.binding,
             });
         }
-        fields.push(FormField::new("RelayState", relay_state.clone()));
+        fields.push(FormField::new("RelayState", relay_state));
     }
     if let Some((algorithm, signature)) = signature_fields {
         fields.push(FormField::new("SigAlg", algorithm));

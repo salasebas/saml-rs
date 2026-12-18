@@ -815,7 +815,7 @@ impl IdentityProvider {
         response_to: SsoResponseTo<'_>,
         options: RespondSso<ResponseTransport<'_>>,
     ) -> Result<Outbound<SsoResponse>, SamlError> {
-        let (request, received_relay_state, outcome) = match response_to {
+        let (request, received_relay_state, mut outcome) = match response_to {
             SsoResponseTo::Request(request, outcome) => {
                 (Some(request.message()), request.relay_state(), outcome)
             }
@@ -826,6 +826,7 @@ impl IdentityProvider {
             ),
             SsoResponseTo::Unsolicited(outcome) => (None, None, outcome),
         };
+        let content = ResponseContent::from(&outcome);
         let OutcomeParts {
             user,
             name_id_format,
@@ -837,7 +838,7 @@ impl IdentityProvider {
             authn_instant,
             session_not_on_or_after,
             bearer_address,
-        } = outcome.parts()?;
+        } = outcome.take_parts()?;
         if let Some(request) = request {
             ensure_entity_id(request.issuer(), sp.entity_id())?;
         }
@@ -858,12 +859,7 @@ impl IdentityProvider {
         let now = self.now();
         let peer_sp = sp_engine_at(sp, now)?;
         let binding = options.binding;
-        let acs = resolve_response_acs(
-            &peer_sp.metadata,
-            request,
-            binding,
-            ResponseContent::from(&outcome),
-        )?;
+        let acs = resolve_response_acs(&peer_sp.metadata, request, binding, content)?;
         idp_setting.check_login_signing_role(acs.role)?;
         let in_response_to = request.map(|request| request.id().as_str());
         let overrides = LoginResponseOverrides {

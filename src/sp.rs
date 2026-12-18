@@ -174,7 +174,7 @@ impl Engine {
         let relay_state = options.relay_state.map(str::to_owned);
 
         if signs {
-            return self.signed_request_context(binding, &xml, destination, relay_state, id);
+            return self.signed_request_context(binding, xml, destination, relay_state, id);
         }
 
         let context = match binding {
@@ -206,7 +206,7 @@ impl Engine {
     fn signed_request_context(
         &self,
         binding: Binding,
-        xml: &str,
+        xml: String,
         destination: String,
         relay_state: Option<String>,
         id: String,
@@ -222,7 +222,7 @@ impl Engine {
             Binding::Redirect | Binding::SimpleSign => sign_detached_message(
                 &credential,
                 binding,
-                xml,
+                &xml,
                 &destination,
                 relay_state.as_deref(),
                 ParserType::SamlRequest,
@@ -263,7 +263,7 @@ impl Engine {
     fn signed_request_context(
         &self,
         _binding: Binding,
-        _xml: &str,
+        _xml: String,
         _destination: String,
         _relay_state: Option<String>,
         _id: String,

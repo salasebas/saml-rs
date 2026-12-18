@@ -4,8 +4,8 @@ use std::time::SystemTime;
 use crate::config::NameIdFormat;
 use crate::entity::User;
 use crate::model::{
-    Attribute, Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status,
-    SubordinateStatusCode, TopLevelStatusCode,
+    Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status, SubordinateStatusCode,
+    TopLevelStatusCode,
 };
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::OutboundNameIdQualifiers;
@@ -89,7 +89,7 @@ impl SsoAssertion {
     /// lowercase unless you call [`crate::IdpConfigBuilder::allow_uppercase_scopes`].
     /// The IdP validates a [`crate::NameId`] attribute value with its own `Format`,
     /// if present. The default subject format never applies to attribute values.
-    /// [`Attribute::from`] with a [`crate::SubjectId`] or
+    /// [`crate::Attribute::from`] with a [`crate::SubjectId`] or
     /// [`crate::PairwiseId`] writes the `uri` `NameFormat` and one value.
     pub fn attributes(mut self, attributes: Attributes) -> Self {
         self.attributes = attributes;
@@ -240,7 +240,7 @@ pub(super) struct OutcomeParts<'a> {
     pub(super) name_id_format: Option<&'a str>,
     pub(super) name_id_qualifiers: OutboundNameIdQualifiers<'a>,
     pub(super) status: Option<&'a Status>,
-    pub(super) typed_attributes: &'a [Attribute],
+    pub(super) typed_attributes: Attributes,
     pub(super) allow_null_attribute_values: bool,
     pub(super) authn_context: Option<&'a IssuedAuthnContext>,
     pub(super) authn_instant: Option<SystemTime>,
@@ -257,14 +257,14 @@ impl SsoOutcome {
         Self::Failure(Status::responder().with_subordinate(SubordinateStatusCode::request_denied()))
     }
 
-    pub(super) fn parts(&self) -> Result<OutcomeParts<'_>, SamlError> {
+    pub(super) fn take_parts(&mut self) -> Result<OutcomeParts<'_>, SamlError> {
         match self {
             Self::Success(assertion) => Ok(OutcomeParts {
                 user: User::new(assertion.name_id.value()),
                 name_id_format: assertion.name_id.format().map(NameIdFormat::as_uri),
                 name_id_qualifiers: OutboundNameIdQualifiers::from(&assertion.name_id),
                 status: None,
-                typed_attributes: assertion.attributes.as_slice(),
+                typed_attributes: std::mem::take(&mut assertion.attributes),
                 allow_null_attribute_values: assertion.allow_null_attribute_values,
                 authn_context: assertion.authn_context.as_deref(),
                 authn_instant: Some(assertion.authn_instant),
@@ -279,7 +279,7 @@ impl SsoOutcome {
                 name_id_format: None,
                 name_id_qualifiers: OutboundNameIdQualifiers::default(),
                 status: Some(status),
-                typed_attributes: &[],
+                typed_attributes: Attributes::default(),
                 allow_null_attribute_values: false,
                 authn_context: None,
                 authn_instant: None,

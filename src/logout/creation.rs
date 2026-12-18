@@ -162,7 +162,7 @@ pub(crate) fn create_logout_request_for_subject_inner(
     let signed = sign_message(
         init_setting,
         binding,
-        &xml,
+        xml,
         destination,
         relay_state,
         ParserType::LogoutRequest,
@@ -267,7 +267,7 @@ pub(crate) fn create_logout_response_inner(
     let signed = sign_message(
         input.init_setting,
         input.binding,
-        &xml,
+        xml,
         endpoint,
         input.relay_state,
         ParserType::LogoutResponse,

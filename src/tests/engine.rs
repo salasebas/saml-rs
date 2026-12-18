@@ -213,7 +213,7 @@ impl IdpMessages for idp::Engine {
             sp,
             &acs,
             binding,
-            &xml,
+            xml,
             &LoginResponseOverrides::default(),
         )?;
         let (context, signature, sig_alg) =
@@ -318,7 +318,7 @@ pub(crate) fn create_logout_request_with_id(
     let kind = ParserType::LogoutRequest;
     if want_signed {
         return Ok(
-            sign_message(init_setting, binding, &xml, &destination, relay_state, kind)?.bind(
+            sign_message(init_setting, binding, xml, &destination, relay_state, kind)?.bind(
                 id,
                 destination,
                 relay_state,

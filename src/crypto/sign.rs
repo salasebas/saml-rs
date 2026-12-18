@@ -7,8 +7,9 @@ use crate::error::{crypto_err, xml_err, SamlError};
 use crate::util::normalize_cert_string;
 use crate::xml::dom::{self, is_xml_whitespace_char, QualifiedElement};
 use crate::xml::name::{is_ncname, validate_namespace_prefix};
+use bergshamra::dsig::sign::sign_owned;
 use bergshamra::keys::Key;
-use bergshamra::{sign, DsigContext, KeysManager};
+use bergshamra::{DsigContext, KeysManager};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use std::collections::BTreeSet;
@@ -145,20 +146,21 @@ fn transform_xml(prefix: &str, algorithm: &str, inclusive_prefixes: &BTreeSet<&s
     )
 }
 
-fn insert_signature(xml: &str, slot: SignatureSlot, signature: &str) -> Result<String, SamlError> {
+fn insert_signature(
+    xml: &mut String,
+    slot: SignatureSlot,
+    signature: &str,
+) -> Result<(), SamlError> {
     match slot {
-        SignatureSlot::At(position) => Ok(format!(
-            "{}{signature}{}",
-            &xml[..position],
-            &xml[position..]
-        )),
+        SignatureSlot::At(position) => xml.insert_str(position, signature),
         SignatureSlot::ExpandEmpty { name, end } => {
             let open = xml[..end]
                 .strip_suffix("/>")
                 .ok_or_else(|| SamlError::xml("empty-element tag does not end with '/>'"))?;
-            Ok(format!("{open}>{signature}</{name}>{}", &xml[end..]))
+            xml.replace_range(open.len()..end, &format!(">{signature}</{name}>"));
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -172,7 +174,7 @@ pub(crate) fn sign_saml_xml(
     prefix: Option<&str>,
 ) -> Result<String, SamlError> {
     embed_signature(
-        xml,
+        xml.to_owned(),
         sign_message,
         signing_context(key),
         Some(cert),
@@ -183,7 +185,7 @@ pub(crate) fn sign_saml_xml(
 }
 
 pub(crate) fn sign_metadata(
-    xml: &str,
+    xml: String,
     publisher: &crate::X509Credential,
 ) -> Result<String, SamlError> {
     let key = super::keys::check_credential(publisher, "metadata signing credential")?;
@@ -200,7 +202,7 @@ pub(crate) fn sign_metadata(
 }
 
 fn embed_signature(
-    xml: &str,
+    mut xml: String,
     sign_message: bool,
     ctx: DsigContext,
     cert: Option<&str>,
@@ -209,6 +211,18 @@ fn embed_signature(
     prefix: &str,
 ) -> Result<String, SamlError> {
     super::provider::ensure_crypto_provider_initialized()?;
+    insert_signature_template(&mut xml, sign_message, cert, methods, transforms, prefix)?;
+    sign_owned(&ctx, xml).map_err(crypto_err)
+}
+
+fn insert_signature_template(
+    xml: &mut String,
+    sign_message: bool,
+    cert: Option<&str>,
+    methods: (&str, Option<&str>),
+    transforms: &[String],
+    prefix: &str,
+) -> Result<(), SamlError> {
     let limits = crate::XmlLimits {
         max_depth: super::document::MAX_DEPTH,
         ..crate::XmlLimits::default()
@@ -266,9 +280,7 @@ fn embed_signature(
 
     let slot = signature_slot(xml, target)?;
     drop(root);
-    let templated = insert_signature(xml, slot, &signature)?;
-
-    sign(&ctx, &templated).map_err(crypto_err)
+    insert_signature(xml, slot, &signature)
 }
 
 fn signing_context(key: &Key) -> DsigContext {
@@ -419,7 +431,7 @@ impl<'a> SigningCredential<'a> {
 
     pub(crate) fn sign_xml(
         &self,
-        xml: &str,
+        xml: String,
         sign_message: bool,
         sig_alg: &str,
         transforms: &[String],
@@ -677,17 +689,26 @@ mod tests {
         let with_issuer = "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_req1\" Version=\"2.0\" IssueInstant=\"2024-01-01T00:00:00Z\" ProviderName=\"SP > portal\"><saml:Issuer>https://sp.example.com/metadata</saml:Issuer><samlp:Extensions/><samlp:NameIDPolicy/></samlp:AuthnRequest>";
         let without_issuer = "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"_req1\" Version=\"2.0\" IssueInstant=\"2024-01-01T00:00:00Z\" ProviderName=\"SP > portal\"><samlp:Extensions/><samlp:NameIDPolicy/></samlp:AuthnRequest>";
         let empty = "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" ID=\"_req1\" Version=\"2.0\" IssueInstant=\"2024-01-01T00:00:00Z\" ProviderName=\"SP > portal\" />";
-        let cases: [(&str, &[&str]); 3] = [
+        let trailer = "\n<!-- request ends here ✓ -->";
+        let cases: [(&str, &[&str], &str); 4] = [
             (
                 with_issuer,
                 &["Issuer", "Signature", "Extensions", "NameIDPolicy"],
+                "",
             ),
-            (without_issuer, &["Signature", "Extensions", "NameIDPolicy"]),
-            (empty, &["Signature"]),
+            (
+                without_issuer,
+                &["Signature", "Extensions", "NameIDPolicy"],
+                "",
+            ),
+            (empty, &["Signature"], ""),
+            (empty, &["Signature"], trailer),
         ];
-        for (request, expected_children) in cases {
-            let signed = sign_saml_xml(request, true, &key, SP_CERT, RSA_SHA256, &[], None)?;
+        for (request, expected_children, trailer) in cases {
+            let xml = format!("{request}{trailer}");
+            let signed = sign_saml_xml(&xml, true, &key, SP_CERT, RSA_SHA256, &[], None)?;
             let root = dom::parse_document(&signed, crate::XmlLimits::default())?.root;
+            assert_eq!(&signed[root.end..], trailer);
             let children: Vec<&str> = root
                 .children
                 .iter()
