@@ -11,7 +11,7 @@ const PRIVKEY: &str = include_str!("../../../tests/fixtures/key/sp/privkey.unenc
 const CERT: &str = include_str!("../../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
 
 #[test]
-fn sp_config_converts_selected_settings() -> Result<(), SamlError> {
+fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Error>> {
     use crate::config::{
         AlgorithmPolicy, AssertionSignaturePolicy, CertificatePem, Credentials,
         DataEncryptionAlgorithm, KeyEncryptionAlgorithm, PrivateKeyPem, ResponseSignaturePolicy,
@@ -65,7 +65,15 @@ fn sp_config_converts_selected_settings() -> Result<(), SamlError> {
         setting.entity_id.as_deref(),
         Some("https://sp.example.com/metadata")
     );
-    assert_eq!(setting.private_key.as_deref(), Some(PRIVKEY));
+    let Some(crate::crypto::keys::SigningKey::Rsa(key)) = setting.private_key else {
+        return Err("expected a prepared RSA key".into());
+    };
+    let certificate = crate::crypto::keys::load_certificate(CERT)?;
+    assert!(key.has_private_key());
+    assert_eq!(
+        key.to_spki_der().ok_or("missing public key")?,
+        certificate.to_spki_der().ok_or("missing certificate key")?
+    );
     assert_eq!(setting.signing_cert.as_deref(), Some(CERT));
     assert_eq!(
         setting.name_id_format,

@@ -1,9 +1,6 @@
 use super::super::policies::signs_authn_request_when_idp_wants;
 use super::{IdpConfig, SpConfig};
-use crate::crypto::{
-    keys::{load_certificate, read_private_key},
-    signature_profile::checked_rsa_bits,
-};
+use crate::crypto::{keys::load_certificate, signature_profile::checked_rsa_bits};
 use crate::entity::EntitySetting;
 use crate::metadata::AlgorithmSupport;
 use crate::{DigestAlgorithm, IdpDescriptor, SamlError, SignatureAlgorithm, SpDescriptor};
@@ -86,11 +83,7 @@ fn select(
     let key = if let Some(signer) = &setting.external_signer {
         load_certificate(signer.certificate.as_str())?
     } else {
-        let pem = setting
-            .private_key
-            .as_deref()
-            .ok_or_else(|| SamlError::MissingKey("private_key".into()))?;
-        read_private_key(pem, setting.private_key_pass.as_deref())?
+        setting.signing_key()?
     };
     let bits = checked_rsa_bits(&key, "peer signing requires")?
         .ok_or_else(|| SamlError::Unsupported("peer signing requires an RSA key".into()))?;

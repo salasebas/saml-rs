@@ -12,7 +12,7 @@ use super::policies::{
 };
 
 impl SpConfigBuilder {
-    pub(super) fn entity_setting(&self) -> EntitySetting {
+    pub(super) fn entity_setting(&self) -> Result<EntitySetting, crate::SamlError> {
         let mut setting = common_setting(
             &self.entity_id,
             self.metadata.name_id_formats(),
@@ -20,7 +20,7 @@ impl SpConfigBuilder {
             &self.algorithms,
             &self.xml,
             &self.templates,
-        );
+        )?;
         let validation = &self.validation;
         setting.allow_create = name_id_creation_allowed(validation.name_id_creation);
         setting.want_assertions_signed =
@@ -40,12 +40,12 @@ impl SpConfigBuilder {
         setting.xml_signatures = validation.xml_signatures;
         setting.want_encrypted_cbc_response_signed =
             encrypted_cbc_response_signature_required(validation.response_signatures);
-        setting
+        Ok(setting)
     }
 }
 
 impl IdpConfigBuilder {
-    pub(super) fn entity_setting(&self) -> EntitySetting {
+    pub(super) fn entity_setting(&self) -> Result<EntitySetting, crate::SamlError> {
         let mut setting = common_setting(
             &self.entity_id,
             self.metadata.name_id_formats(),
@@ -53,9 +53,9 @@ impl IdpConfigBuilder {
             &self.algorithms,
             &self.xml,
             &self.templates,
-        );
+        )?;
         setting.xml_signatures = self.validation.xml_signatures;
-        setting
+        Ok(setting)
     }
 }
 
@@ -66,13 +66,14 @@ fn common_setting(
     algorithms: &AlgorithmPolicy,
     xml: &XmlPolicy,
     templates: &TemplatePolicy,
-) -> EntitySetting {
-    let signing = credentials.signing_credential();
+) -> Result<EntitySetting, crate::SamlError> {
+    #[cfg(crypto)]
+    let private_key = crate::crypto::keys::check_credentials(credentials, &algorithms.signature)?;
     let (decryption, additional_decryption) = match credentials.decryption_credentials() {
         [first, rest @ ..] => (Some(first), rest),
         [] => (None, &[][..]),
     };
-    EntitySetting {
+    Ok(EntitySetting {
         entity_id: Some(entity_id.as_str().to_string()),
         request_signature_algorithm: algorithms.signature.as_uri().to_string(),
         #[cfg(crypto)]
@@ -94,10 +95,8 @@ fn common_setting(
         allow_cbc_decryption: xml.encryption.allows_cbc_decryption(),
         max_decryption_work: xml.encryption.max_decryption_work,
         name_id_format: name_id_format_uris(name_id_format),
-        private_key: signing.map(|credential| credential.key().as_str().to_string()),
-        private_key_pass: signing
-            .and_then(X509Credential::passphrase)
-            .map(|passphrase| passphrase.as_str().to_string()),
+        #[cfg(crypto)]
+        private_key,
         signing_cert: credentials
             .signing_certificate()
             .map(|cert| cert.as_str().to_string()),
@@ -120,7 +119,7 @@ fn common_setting(
             &algorithms.signed_reference_transforms,
         ),
         ..EntitySetting::default()
-    }
+    })
 }
 
 #[cfg(all(test, crypto))]

@@ -14,13 +14,13 @@ use super::policies::{
 
 impl SpConfigBuilder {
     pub(super) fn engine(&self) -> Result<sp::Engine, SamlError> {
-        sp::Engine::from_config(&sp_metadata_input(self), self.entity_setting())
+        sp::Engine::from_config(&sp_metadata_input(self), self.entity_setting()?)
     }
 }
 
 impl IdpConfigBuilder {
     pub(super) fn engine(&self) -> Result<idp::Engine, SamlError> {
-        idp::Engine::from_config(&idp_metadata_input(self), self.entity_setting())
+        idp::Engine::from_config(&idp_metadata_input(self), self.entity_setting()?)
     }
 }
 

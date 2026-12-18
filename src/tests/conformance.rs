@@ -12,8 +12,8 @@ use saml_rs::tests::engine::SpMessages;
 fn sp(setting: EntitySetting) -> Result<sp::Engine, saml_rs::SamlError> {
     let config = SpMetadataInput {
         entity_id: "https://sp.example.com/metadata".into(),
-        authn_requests_signed: setting.private_key.is_some(),
-        want_assertions_signed: setting.private_key.is_some(),
+        authn_requests_signed: setting.signing_cert.is_some(),
+        want_assertions_signed: setting.signing_cert.is_some(),
         signing_certs: setting
             .signing_cert
             .clone()
@@ -35,7 +35,7 @@ fn idp(setting: EntitySetting) -> Result<idp::Engine, saml_rs::SamlError> {
             .clone()
             .map(|c| vec![c])
             .unwrap_or_default(),
-        want_authn_requests_signed: setting.private_key.is_some(),
+        want_authn_requests_signed: setting.signing_cert.is_some(),
         single_sign_on_services: vec![Endpoint::new(Binding::Post, "https://idp/sso")],
         single_logout_services: vec![Endpoint::new(Binding::Post, "https://idp/slo")],
         ..IdpMetadataInput::default()
