@@ -1,17 +1,13 @@
 use std::time::SystemTime;
 
-use crate::constants::{
-    attribute_name_format::URI,
-    namespace::{ASSERTION, DSIG, PROTOCOL},
-};
-use crate::entity::{generate_id, issue_instant_at};
+use crate::constants::namespace::{ASSERTION, DSIG, PROTOCOL};
+use crate::entity::generate_id;
 use crate::model::{received_name_id, validate_issued_name_id, validate_name_id_format};
 use crate::validator::{offset_datetime_from_system_time, TimeWindow};
 use crate::xml::{
     any_uri::{collapse_whitespace, is_absolute_uri_reference},
     protocol_element::{at_most_one_child, issuer_format_is_entity, SamlElement},
-    status::read_status,
-    write::{write_name_id, XmlWriter},
+    status::status_from_root,
 };
 use crate::{
     Attribute, AttributeAuthority, Attributes, ClockSkew, EntityId, NameId, NameIdFormat,
@@ -21,17 +17,21 @@ use crate::{
 /// A single outstanding query. Consume it with [`Self::finish`] on the same SOAP exchange.
 pub struct AttributeQuery {
     request: SoapRequest,
-    id: String,
-    requester: EntityId,
-    authority: AttributeAuthority,
-    subject: NameId,
-    name: String,
+    pending: PendingQuery,
+}
+
+pub(crate) struct PendingQuery {
+    pub(crate) id: String,
+    pub(crate) requester: EntityId,
+    pub(crate) authority: AttributeAuthority,
+    pub(crate) subject: NameId,
+    pub(crate) name: String,
 }
 
 impl std::fmt::Debug for AttributeQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AttributeQuery")
-            .field("id", &self.id)
+            .field("id", &self.pending.id)
             .finish_non_exhaustive()
     }
 }
@@ -77,38 +77,16 @@ impl AttributeAuthority {
                     .into(),
             ));
         }
-        let id = generate_id();
-        let mut xml = XmlWriter::new();
-        xml.start(
-            "p:AttributeQuery",
-            &[
-                ("xmlns:p", PROTOCOL),
-                ("xmlns:a", ASSERTION),
-                ("ID", &id),
-                ("Version", "2.0"),
-                ("IssueInstant", &issue_instant_at(now)?),
-                ("Destination", self.endpoint.as_str()),
-            ],
-        );
-        xml.text_element("a:Issuer", &[], requester.as_str());
-        xml.start("a:Subject", &[]);
-        write_name_id(
-            &mut xml,
-            "a:NameID",
-            format,
-            subject.value(),
-            (&subject).into(),
-        );
-        xml.end("a:Subject");
-        xml.empty("a:Attribute", &[("Name", name), ("NameFormat", URI)]);
-        xml.end("p:AttributeQuery");
-        Ok(AttributeQuery {
-            request: SoapRequest::try_new(self.endpoint.clone(), &xml.finish())?,
-            id,
+        let pending = PendingQuery {
+            id: generate_id(),
             requester,
             authority: self.clone(),
             subject,
             name: name.to_owned(),
+        };
+        Ok(AttributeQuery {
+            request: SoapRequest::attribute_query(&pending, now)?,
+            pending,
         })
     }
 }
@@ -146,6 +124,19 @@ impl AttributeQuery {
     }
 
     pub(crate) fn finish_with_profile(
+        self,
+        envelope: &str,
+        channel: SoapChannel,
+        now: SystemTime,
+        profile: crate::XmlSignatureProfile,
+    ) -> Result<Option<Attribute>, SamlError> {
+        drop(self.request);
+        self.pending.finish(envelope, channel, now, profile)
+    }
+}
+
+impl PendingQuery {
+    fn finish(
         self,
         envelope: &str,
         channel: SoapChannel,
@@ -198,7 +189,7 @@ impl AttributeQuery {
                 profile,
             )?;
         }
-        read_status(&body.xml, limits)?.require_success()?;
+        status_from_root(&response)?.require_success()?;
         if response.children.iter().any(|e| {
             !e.is(DSIG, "Signature")
                 && !e.is(PROTOCOL, "Status")

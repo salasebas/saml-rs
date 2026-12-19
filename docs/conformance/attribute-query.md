@@ -1,6 +1,6 @@
 # Attribute query over SOAP
 
-Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/metadata/authority.rs`, `src/metadata/key_certificates.rs`, `src/crypto/verify.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
+Code: `src/api/attribute_query.rs`, `src/attribute_query.rs`, `src/soap/query.rs`, `src/metadata/authority.rs`, `src/metadata/key_certificates.rs`, `src/crypto/verify.rs`, `src/config/metadata_trust.rs`, `src/soap.rs`
 
 Import the authority with `AttributeAuthority::from_signed_metadata` or
 choose a trust policy with `AttributeAuthority::from_metadata_xml`.

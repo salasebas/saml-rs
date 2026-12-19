@@ -190,8 +190,8 @@ Code: `src/soap.rs`, `src/http_header.rs`
 
 These rows and the [SOAP envelope policies](#soap-envelope-policies) apply to
 every supported SOAP exchange. `SoapRequest::try_new` and
-`SoapResponse::try_new` wrap one XML element of any name, and the typed SOAP
-operations pass them their SAML message.
+`SoapResponse::try_new` wrap one XML element of any name. Typed SOAP
+operations put their SAML message in the body.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
