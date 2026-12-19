@@ -290,49 +290,36 @@ configuration, synchronize clocks and share state.
 
 ### Run two instances with Redis and PostgreSQL
 
-From the repository root, run this optional trial with Docker Compose.
+The basic example uses memory. To test shared storage, run Docker Compose
+from the repository root on a trusted development machine.
 
 ```sh
 examples/axum-sp/check-shared
 ```
 
-The [test](tests/flow/shared.rs) sends HTTP requests directly to independent
-Axum routers in one process. The test IdP signs real responses. Start login
-on A, finish on B, then read the account on A. Two simultaneous callbacks
-produce one session. A separate race tests the Redis claim itself, since
-only one callback can consume the pending request.
+The [test](tests/flow/shared.rs) starts login on A and finishes on B.
+Both Axum routers run in one process. The test checks concurrent callbacks,
+tenant isolation, expiry, logout, outages, and recovery after restarts.
+Each run uses its own loopback ports and removes its containers and volumes.
 
-The basic example keeps its stores in memory. With the `shared` feature,
-give each [router](src/shared.rs) its own connected PostgreSQL client and
-the same Redis URL and signing credential for a tenant.
+With the `shared` feature, give each [router](src/shared.rs) a PostgreSQL
+connection. Replicas of one tenant share a Redis URL and signing key.
 
 ```rust
 let a = axum_sp::shared::router(db_a, redis_url, Tenant("alpha"), key.clone()).await?;
 let b = axum_sp::shared::router(db_b, redis_url, Tenant("alpha"), key).await?;
 ```
 
-- The operator provisions the [tenant rows](shared.sql). Each router reads
-  the public URL, trusted issuer, and metadata XML at startup. Keep the
-  signing key outside the database. Select the tenant on a trusted listener.
-  The test gives Beta the same URLs and IdP to expose missing tenant checks.
-- The adapter stores sensitive JSON snapshots for ten minutes in a Redis
-  namespace per tenant. It consumes each attempt once. Redis expires atomic
-  replay claims at the deadlines supplied by the library. See the
-  [cache checks](../../docs/test-replay-cache.md) and
-  [Redis deployment guidance](../../crates/saml-rs-axum/README.md#choose-storage-and-capacity).
-- The app stores the verified issuer and NameID as text in PostgreSQL.
-  The cookie holds a random ID. Each lookup checks the tenant and timestamp.
-  Sessions last up to eight hours or until an earlier IdP deadline.
-  Local logout deletes the row for both instances. It leaves the IdP
-  session intact. Schedule `DELETE FROM sessions WHERE expires <= now()`
-  to reclaim expired rows.
+- Bind each tenant to a trusted listener. At startup, the router reads its
+  public URL, issuer, and metadata XML from [PostgreSQL](shared.sql).
+  Keep the signing key separate.
+- The adapter stores sensitive, single-use JSON snapshots in Redis for ten
+  minutes per tenant. [Atomic replay claims](../../docs/test-replay-cache.md)
+  expire at the library’s deadlines. Configure [durable writes](../../crates/saml-rs-axum/README.md#choose-storage-and-capacity).
+- The app stores the verified issuer and NameID in PostgreSQL. The cookie
+  holds a random ID. Sessions expire after eight hours or earlier if the IdP
+  requires it. Schedule `DELETE FROM sessions WHERE expires <= now()`.
+  Local logout deletes the session across replicas and leaves the IdP signed in.
 
-The trial stops both services and rebuilds the routers after restarting
-the containers. Redis uses an append-only file with synchronous writes.
-A store failure returns HTTP 503 on the affected operation. Start a new
-login after a failed session insert. The attempt and replay claims have
-already been consumed. The example reconnects by rebuilding the routers.
-
-Compose assigns loopback ports and a project per run. The launcher removes
-its containers and volumes on exit. Use these plaintext connections and
-test credentials only on a trusted development machine.
+Storage failures return HTTP 503. If saving a session fails, start a new
+login. The adapter has already consumed the pending request.
