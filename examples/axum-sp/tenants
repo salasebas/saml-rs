@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+cargo build --locked -p axum-sp --features adapter --example tenants
+target=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
+work=$(mktemp -d)
+container=
+trap 'if [[ -n $container ]]; then docker rm -f "$container" >/dev/null; fi; rm -rf "$work"' EXIT
+mkdir "$work/import"
+image=$(docker compose config --images)
+
+for tenant in alpha beta; do
+    host=127.0.0.1
+    if [[ $tenant == beta ]]; then host="[::1]"; fi
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$tenant" \
+        -keyout "$work/key.pem" -out "$work/cert.pem" 2>"$work/openssl.log" || { cat "$work/openssl.log"; exit 1; }
+    key=$(openssl pkcs8 -topk8 -nocrypt -in "$work/key.pem" -outform DER | openssl base64 -A)
+    cert=$(openssl x509 -in "$work/cert.pem" -outform DER | openssl base64 -A)
+    sed "s/localhost:3000/$host:3000/g" keycloak/realm.json |
+        jq --arg name "$tenant" --arg key "$key" --arg cert "$cert" '
+          .realm = $name |
+          .components["org.keycloak.keys.KeyProvider"][0].config |=
+            (.privateKey = [$key] | .certificate = [$cert])' > "$work/import/$tenant-realm.json"
+    sed -E "s|127.0.0.1:8080|localhost:8080|g; s|/realms/saml-rs|/realms/$tenant|g; s|<ds:X509Certificate>[^<]+|<ds:X509Certificate>$cert|" \
+        keycloak/idp-metadata.xml > "$work/$tenant.xml"
+done
+
+container=$(docker run -d -p 127.0.0.1:8080:8080 -e KC_HOSTNAME=http://localhost:8080 \
+    -v "$work/import:/opt/keycloak/data/import:ro" "$image" start-dev --import-realm)
+cd "$work"
+for tenant in alpha beta; do
+    curl -fs --retry 60 --retry-all-errors --retry-delay 1 \
+        "http://127.0.0.1:8080/realms/$tenant/protocol/saml/descriptor" >/dev/null || {
+        docker logs "$container"
+        exit 1
+    }
+done
+"$target/debug/examples/tenants"
