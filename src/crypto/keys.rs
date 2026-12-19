@@ -11,7 +11,8 @@ use bergshamra::crypto::sign::{
 use bergshamra::keys::keyinfo::build_x509_key_info;
 use bergshamra::keys::loader::{load_hmac_key, load_pem_auto, load_x509_cert_pem};
 use bergshamra::keys::x509::{validate_cert_chain, CertValidationConfig};
-use bergshamra::keys::Key;
+use bergshamra::keys::{Key, KeyUsage};
+use kryptering::KeyAlgorithm;
 use std::borrow::Cow;
 
 pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key, SamlError> {
@@ -20,11 +21,14 @@ pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key,
 }
 
 impl PrivateKey {
-    fn validated(credential: &X509Credential, key: Key) -> Self {
+    fn validated(credential: &X509Credential, key: Key, usage: KeyUsage) -> Self {
         if credential.passphrase().is_none()
-            && key.data.algorithm() == kryptering::KeyAlgorithm::Rsa
+            && matches!(
+                (key.data.algorithm(), usage),
+                (KeyAlgorithm::Rsa, _) | (KeyAlgorithm::Ec(_), KeyUsage::Sign)
+            )
         {
-            Self::Rsa(key)
+            Self::Prepared(key)
         } else {
             Self::pem(credential)
         }
@@ -32,7 +36,7 @@ impl PrivateKey {
 
     fn load(&self) -> Result<Key, SamlError> {
         match self {
-            Self::Rsa(key) => Ok(key.clone()),
+            Self::Prepared(key) => Ok(key.clone()),
             Self::Pem(pem, pass) => {
                 read_private_key(pem.as_str(), pass.as_ref().map(Passphrase::as_str))
             }
@@ -81,7 +85,7 @@ pub(crate) fn check_credentials(
                 key.algorithm_name()
             )));
         }
-        Some(PrivateKey::validated(credential, key))
+        Some(PrivateKey::validated(credential, key, KeyUsage::Sign))
     } else {
         None
     };
@@ -101,7 +105,7 @@ pub(crate) fn check_credentials(
             credential,
             &format!("decryption credential at index {index}"),
         )?;
-        decryption.push(PrivateKey::validated(credential, key));
+        decryption.push(PrivateKey::validated(credential, key, KeyUsage::Decrypt));
     }
     Ok((signing, decryption))
 }

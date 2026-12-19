@@ -94,10 +94,10 @@ rejected the generated response, so that timing is absent.
 
 Both Rust libraries reuse loaded RSA keys. saml-rs keeps each verification
 key with its certificate and checks the current signature policy on every
-message. For signing and decryption, saml-rs keeps the validated RSA
-key in the SP or IdP when the credential has no passphrase. The last clone
-releases the key. Other local keys load on each signature or decryption. Flow timings
-include the credential work
+message. For credentials without a passphrase, saml-rs keeps validated RSA
+and elliptic curve keys for message signing and RSA keys for decryption.
+The last configuration clone releases the key. Other local private keys
+load on each operation. Flow timings include the credential work
 performed by the API and the cost of building pending state or a POST form. Gamlastan
 returns a URL or an encoded response. XML parsing builds a limited DOM in
 saml-rs and typed objects in the other libraries. OpenSAML checks the XML
