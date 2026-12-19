@@ -3470,6 +3470,7 @@ dependencies = [
  "actix-web",
  "getrandom 0.4.4",
  "saml-rs",
+ "saml-rs-web",
  "url",
 ]
 
@@ -3489,6 +3490,7 @@ dependencies = [
  "roxmltree",
  "saml-rs",
  "saml-rs-test",
+ "saml-rs-web",
  "serde",
  "serde_json",
  "sha2",
@@ -3510,6 +3512,7 @@ dependencies = [
  "rocket",
  "saml-rs",
  "saml-rs-test",
+ "saml-rs-web",
  "url",
 ]
 
@@ -3518,6 +3521,15 @@ name = "saml-rs-test"
 version = "0.0.0"
 dependencies = [
  "saml-rs",
+]
+
+[[package]]
+name = "saml-rs-web"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "saml-rs",
+ "url",
 ]
 
 [[package]]

@@ -1,0 +1,23 @@
+[package]
+name = "saml-rs-web"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MPL-2.0"
+publish = false
+description = "Internal browser helpers for the saml-rs web adapters"
+
+[dependencies]
+saml-rs = { path = "../..", default-features = false }
+getrandom = "0.4"
+url = "2.5.9"
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"

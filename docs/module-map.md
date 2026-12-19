@@ -37,6 +37,9 @@ Put new behaviour in a focused file. Large modules to avoid extending include
 
 `crates/opensaml` re-exports `saml-rs`.
 
+The [web adapter comparison](../crates/saml-rs-web/README.md) explains which
+browser rules the adapters share and which checks stay in each framework.
+
 The unpublished [Actix Web adapter](../crates/saml-rs-actix-web/README.md)
 shares pending requests and replay caches across workers through `web::Data`.
 Its [host](../crates/saml-rs-actix-web/examples/actix_contract.rs) owns sessions.

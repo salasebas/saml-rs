@@ -91,18 +91,10 @@ impl Sp {
             .map(|(_, v)| v)
             .next()
             .unwrap_or("/".into());
-        if !path.starts_with('/')
-            || path.starts_with("//")
-            || path.contains('\\')
-            || path.chars().any(char::is_control)
-            || path.len() > 4096
-        {
+        if path.len() > 4096 {
             return Err(invalid(()));
         }
-        let target = state.base.join(&path).map_err(invalid)?;
-        if target.origin() != state.base.origin() || target.path().starts_with("//") {
-            return Err(invalid(()));
-        }
+        let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();

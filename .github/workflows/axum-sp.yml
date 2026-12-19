@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "crates/saml-rs-axum/**"
+      - "crates/saml-rs-web/**"
       - "crates/saml-rs-test/**"
       - "examples/axum-idp/check-nextcloud"
       - "examples/axum-sp/**"
@@ -36,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes redis-server redis-tools libxml2-utils
       - run: cargo clippy --locked -p saml-rs-axum -p axum-sp --features saml-rs-axum/redis,axum-sp/adapter --all-targets -- -D warnings
-      - run: cargo test --locked -p saml-rs-axum --all-targets
+      - run: cargo test --locked -p saml-rs-axum -p saml-rs-web --all-targets
       - run: cargo test --locked -p saml-rs-axum --features redis --doc
       - run: RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --locked -p saml-rs-axum --features redis --no-deps
       - run: cargo test --locked -p axum-sp --features adapter --test flow

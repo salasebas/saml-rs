@@ -8,7 +8,7 @@ use rocket::{
     response::{self, content::RawHtml, Redirect, Responder},
     Request,
 };
-use saml_rs::{InMemoryReplayCache, Outbound, OutboundDelivery, PostForm, SamlError};
+use saml_rs::{InMemoryReplayCache, Outbound, OutboundDelivery, SamlError};
 use url::{Host, Url};
 
 mod idp;
@@ -97,11 +97,8 @@ impl Delivery {
                 Action::Redirect(Box::new(Redirect::to(target)))
             }
             OutboundDelivery::PostForm(form) => {
-                let origin = endpoint(form.action().as_str())?
-                    .origin()
-                    .ascii_serialization();
-                let csp = format!("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src {}; form-action {origin}", PostForm::AUTO_SUBMIT_SCRIPT_HASH);
-                Action::Post(form.to_html_document(), csp)
+                let action = endpoint(form.action().as_str())?;
+                Action::Post(form.to_html_document(), saml_rs_web::post_csp(&action))
             }
             _ => return Err(Status::InternalServerError),
         };
