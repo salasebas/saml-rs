@@ -627,6 +627,7 @@ fn received_authn_request_with_two_name_id_policies_is_refused_for_a_requester_r
     for second in [
         format!(r#"<samlp:NameIDPolicy Format="{EMAIL_FORMAT}"/>"#),
         "<samlp:NameIDPolicy/>".to_string(),
+        r#"<samlp:NameIDPolicy AllowCreate="invalid"/>"#.to_string(),
     ] {
         let xml = insert_before_name_id_policy(original.clone(), &second)?;
         let received = idp.receive_sso(

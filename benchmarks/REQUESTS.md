@@ -1,5 +1,10 @@
 # Receiving an AuthnRequest
 
+This study covers the revisions [listed below](#same-request-on-all-three-builds).
+The [current reader](../src/model/authn.rs) builds the request directly
+from the checked XML tree. The field map and its timings below refer to
+the earlier implementation.
+
 On the same unsigned POST request, the identity provider (IdP) went
 from **5.652 to 3.431 µs** per request. Throughput rose from
 176,920 to 291,487 requests/s (+64.8%). Allocations fell from
@@ -154,7 +159,7 @@ field or the full Redirect URL. The XML rows start from the saved
 - `tree` builds and drops a document with
   [saml-rs](../src/xml/dom/reader.rs) or Gamlastan's `parse_secure`.
 - `typed` starts with that tree already built. saml-rs selects the
-  [request fields](../src/xml/fields.rs), constructs an
+  [request fields](https://github.com/salasebas/saml-rs/blob/26d6b4611/src/xml/fields.rs), constructs an
   [AuthnRequest](../src/model/authn.rs) and drops the intermediate
   field map. Gamlastan parses an `AuthnRequestRef` and calls
   `to_owned`. Both adapters check the resulting ID before timing.

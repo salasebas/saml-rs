@@ -177,7 +177,7 @@ pub(crate) trait IdpMessages {
         sp: &sp::Engine,
         binding: Binding,
         request: &HttpRequest,
-    ) -> Result<FlowResult, SamlError>;
+    ) -> Result<crate::AuthnRequest, SamlError>;
 }
 
 impl IdpMessages for idp::Engine {
@@ -241,19 +241,19 @@ impl IdpMessages for idp::Engine {
         sp: &sp::Engine,
         binding: Binding,
         request: &HttpRequest,
-    ) -> Result<FlowResult, SamlError> {
+    ) -> Result<crate::AuthnRequest, SamlError> {
         with_peer(
             sp.metadata.as_metadata(),
             sp.setting.hmac_secret.as_ref(),
             |sp| {
-                Ok(self
-                    .parse_login_request_at(
-                        sp,
-                        self.decode_login_request(binding, request.clone())?,
-                        SystemTime::now(),
-                        ClockSkew::strict(),
-                    )?
-                    .into_flow_result())
+                let result = self.parse_login_request_at(
+                    sp,
+                    self.decode_login_request(binding, request.clone())?,
+                    SystemTime::now(),
+                    ClockSkew::strict(),
+                )?;
+                let root = result.root.ok_or(SamlError::SignedReferenceMismatch)?;
+                Ok(crate::AuthnRequest::read(&root, &result.flow_result.saml_content)?.request)
             },
         )
     }

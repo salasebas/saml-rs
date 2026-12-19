@@ -3,9 +3,8 @@ use std::collections::HashMap;
 
 use crate::constants::authn_context_class_ref;
 use crate::error::SamlError;
-use crate::util::Value;
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
-use crate::xml::fields::authn_request;
+use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IssuedAuthnContext {
@@ -170,6 +169,23 @@ pub struct RequestedAuthnContext {
 }
 
 impl RequestedAuthnContext {
+    pub(super) fn read(element: &SamlElement) -> Result<Self, SamlError> {
+        let comparison = element
+            .attr("Comparison")
+            .map(AuthnContextComparison::from_attribute)
+            .transpose()?
+            .unwrap_or(AuthnContextComparison::Exact);
+        let references = element.children.iter().filter_map(|child| {
+            let kind = match child.local_name.as_str() {
+                "AuthnContextClassRef" => AuthnContextReferenceKind::Class,
+                "AuthnContextDeclRef" => AuthnContextReferenceKind::Declaration,
+                _ => return None,
+            };
+            Some(AuthnContextReference::received(kind, &child.text))
+        });
+        Self::try_new(comparison, references)
+    }
+
     /// Request class references or declaration references, most preferred first,
     /// with an explicit comparison.
     ///
@@ -339,45 +355,4 @@ impl AuthnContextStrengths {
             .filter_map(|reference| self.levels.get(reference))
             .any(|level| holds(achieved_level, level))
     }
-}
-
-pub(super) fn requested_authn_context_from_extract(
-    extract: &Value,
-) -> Result<Option<RequestedAuthnContext>, SamlError> {
-    match extract.get(authn_request::REQUESTED_AUTHN_CONTEXT) {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Str(_)) => {}
-        Some(Value::Array(_) | Value::Object(_)) => {
-            return Err(SamlError::Invalid(
-                "AuthnRequest RequestedAuthnContext must occur once".into(),
-            ))
-        }
-    }
-    let comparison = extract
-        .get_str(authn_request::REQUESTED_AUTHN_CONTEXT_COMPARISON)
-        .map(AuthnContextComparison::from_attribute)
-        .transpose()?
-        .unwrap_or(AuthnContextComparison::Exact);
-    let classes = reference_texts(extract, authn_request::AUTHN_CONTEXT_CLASS_REF);
-    let declarations = reference_texts(extract, authn_request::AUTHN_CONTEXT_DECL_REF);
-    let mut references = parsed_references(AuthnContextReferenceKind::Class, &classes);
-    references.extend(parsed_references(
-        AuthnContextReferenceKind::Declaration,
-        &declarations,
-    ));
-    RequestedAuthnContext::try_new(comparison, references).map(Some)
-}
-
-fn reference_texts<'a>(extract: &'a Value, path: &str) -> Vec<&'a str> {
-    match extract.get(path) {
-        Some(Value::Str(value)) => vec![value.as_str()],
-        Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).collect(),
-        Some(Value::Null | Value::Object(_)) | None => Vec::new(),
-    }
-}
-
-fn parsed_references(kind: AuthnContextReferenceKind, uris: &[&str]) -> Vec<AuthnContextReference> {
-    uris.iter()
-        .map(|uri| AuthnContextReference::received(kind, uri))
-        .collect()
 }

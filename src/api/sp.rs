@@ -59,13 +59,13 @@ pub(super) fn session_from_verified_flow(
     relay_state: Option<RelayState>,
 ) -> Result<ParsedSsoSession, SamlError> {
     let FlowResultWithSignatureEvidence {
-        response,
+        root,
         flow_result,
         verified_xml_signatures: evidence,
         assertion_digest,
         ..
     } = result;
-    let root = response.ok_or(SamlError::AssertionMissing);
+    let root = root.ok_or(SamlError::AssertionMissing);
     let verified_xml_signatures = evidence
         .into_iter()
         .filter_map(|signature| {

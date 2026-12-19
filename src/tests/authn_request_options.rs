@@ -177,8 +177,8 @@ fn assert_hostile_request_parses(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let request = login_request_http_request(ctx)?;
     let parsed = idp.parse_login_request(sp, ctx.binding, &request)?;
-    assert_eq!(parsed.extract.get_str("request.id"), Some(ctx.id.as_str()));
-    assert_eq!(parsed.extract.get_str("issuer"), Some(HOSTILE_SP_ENTITY_ID));
+    assert_eq!(parsed.id().as_str(), ctx.id.as_str());
+    assert_eq!(parsed.issuer().as_str(), HOSTILE_SP_ENTITY_ID);
     Ok(())
 }
 
@@ -513,7 +513,7 @@ mod signed {
             let parsed = idp.parse_login_request(&sp, binding, &request)?;
 
             assert_eq!(ctx.relay_state.as_deref(), Some("signed request state"));
-            assert_eq!(parsed.extract.get_str("request.id"), Some(ctx.id.as_str()));
+            assert_eq!(parsed.id().as_str(), ctx.id.as_str());
         }
         Ok(())
     }

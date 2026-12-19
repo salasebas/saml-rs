@@ -705,10 +705,7 @@ mod tests {
 
         let result = idp.parse_login_request(&sp, Binding::Post, &request)?;
 
-        assert_eq!(
-            result.extract.get_str("issuer"),
-            Some("https://sp.example.com/metadata")
-        );
+        assert_eq!(result.issuer().as_str(), "https://sp.example.com/metadata");
         Ok(())
     }
 
@@ -923,7 +920,7 @@ mod crypto_tests {
         let result = idp.parse_login_request(&sp, Binding::Post, &request)?;
         let signed_xml = String::from_utf8(decode_base64(&ctx.context)?)?;
         assert!(signed_xml.contains("<ds:Signature"));
-        assert_eq!(result.extract.get_str("request.id"), Some(ctx.id.as_str()));
+        assert_eq!(result.id().as_str(), ctx.id.as_str());
         Ok(())
     }
 

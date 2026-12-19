@@ -72,12 +72,11 @@ fn qualified_roots(
     limits: XmlLimits,
     mode: ParseMode,
 ) -> Result<Roots<QualifiedElement>, SamlError> {
-    let no_namespace = NamespaceName::from("");
     parse_roots_inner(
         xml,
         limits,
         mode,
-        |namespace| namespace.unwrap_or_else(|| no_namespace.clone()),
+        Option::unwrap_or_default,
         |name, namespace, value| (namespace, name.local_name().into_inner().into(), value),
     )
 }

@@ -321,7 +321,7 @@ pub(crate) struct FlowResult {
 
 #[derive(Debug)]
 pub(crate) struct FlowResultWithSignatureEvidence {
-    pub(crate) response: Option<QualifiedElement>,
+    pub(crate) root: Option<QualifiedElement>,
     pub(crate) flow_result: FlowResult,
     pub(crate) assertion_digest: Option<Vec<u8>>,
     pub(crate) verified_xml_signatures: Vec<VerifiedXmlSignatureEvidence>,
@@ -543,15 +543,30 @@ fn validate_context(
     let saml_content = &prepared.saml_content;
     let authentication = prepared.authentication;
     let expected = opts.from_issuer.as_str();
-    let (issuer, element) = match parser_type {
-        ParserType::SamlResponse => (fields::login_response::ASSERTION_ISSUER, "Assertion"),
-        ParserType::SamlRequest => (fields::ISSUER, "AuthnRequest"),
-        ParserType::LogoutRequest => (fields::ISSUER, "LogoutRequest"),
-        ParserType::LogoutResponse => (fields::ISSUER, "LogoutResponse"),
-        ParserType::ManageNameIdRequest => (fields::ISSUER, "ManageNameIDRequest"),
-        ParserType::ManageNameIdResponse => (fields::ISSUER, "ManageNameIDResponse"),
+    let issuer = |element| response_issuer::sole_issuer(extracted, fields::ISSUER, element);
+    let actual = match parser_type {
+        ParserType::SamlRequest => {
+            let root = prepared
+                .root
+                .as_ref()
+                .ok_or(SamlError::SignedReferenceMismatch)?;
+            crate::xml::protocol_element::at_most_one_child(
+                root,
+                crate::constants::namespace::ASSERTION,
+                "Issuer",
+            )?
+            .map(|issuer| issuer.text.as_str())
+        }
+        ParserType::SamlResponse => response_issuer::sole_issuer(
+            extracted,
+            fields::login_response::ASSERTION_ISSUER,
+            "Assertion",
+        )?,
+        ParserType::LogoutRequest => issuer("LogoutRequest")?,
+        ParserType::LogoutResponse => issuer("LogoutResponse")?,
+        ParserType::ManageNameIdRequest => issuer("ManageNameIDRequest")?,
+        ParserType::ManageNameIdResponse => issuer("ManageNameIDResponse")?,
     };
-    let actual = response_issuer::sole_issuer(extracted, issuer, element)?;
     if actual != Some(expected) {
         if parser_type == ParserType::SamlResponse
             && actual.is_none()
@@ -797,9 +812,17 @@ pub(crate) fn validate_received_message(
     } else {
         None
     };
-    let prepared = decrypt_assertion_elements(prepared, parser_type, verify_signature, opts)?;
+    let mut prepared = decrypt_assertion_elements(prepared, parser_type, verify_signature, opts)?;
     let fields = match parser_type {
-        ParserType::SamlRequest => fields::LOGIN_REQUEST_FIELDS,
+        ParserType::SamlRequest => {
+            if prepared.root.is_none() {
+                prepared.root = Some(dom::parse_qualified_document(
+                    &prepared.saml_content,
+                    opts.xml_limits,
+                )?);
+            }
+            &[][..]
+        }
         ParserType::SamlResponse => &fields::login_response_fields(
             prepared
                 .assertion_xml()
@@ -836,7 +859,12 @@ pub(crate) fn validate_received_message(
         ..
     } = prepared;
     Ok(FlowResultWithSignatureEvidence {
-        response: root.filter(|_| parser_type == ParserType::SamlResponse),
+        root: root.filter(|_| {
+            matches!(
+                parser_type,
+                ParserType::SamlResponse | ParserType::SamlRequest
+            )
+        }),
         #[cfg(not(crypto))]
         assertion_digest: None,
         #[cfg(crypto)]

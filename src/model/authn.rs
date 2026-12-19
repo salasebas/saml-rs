@@ -1,39 +1,31 @@
-use super::authn_context::{requested_authn_context_from_extract, RequestedAuthnContext};
-use super::extract::{
-    name_id_policy_from_extract, optional_endpoint, optional_u16, required_saml_utc_instant,
-    required_str, subject_confirmations_at,
-};
+use super::authn_context::RequestedAuthnContext;
+use super::extract::required_saml_utc_instant;
 use super::identifiers::{MessageId, SamlInstant};
 use super::status::{RequestVersionMismatch, Status, SubordinateStatusCode};
-use super::subject::{NameId, NameIdPolicy, RequestedSubject, RequestedSubjectIdentifier};
-use super::EndpointUrl;
+use super::subject::{
+    NameIdPolicy, RequestedSubject, RequestedSubjectIdentifier, SubjectConfirmation,
+};
+use super::{received_name_id, EndpointUrl, Scoping};
 use crate::browser::SsoResponseBinding;
 use crate::config::{EntityId, NameIdFormat};
 use crate::constants::Binding;
 use crate::error::SamlError;
-use crate::flow::FlowResult;
-use crate::util::Value;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::fields::{authn_request, request, ISSUER};
-use crate::xml::xs_boolean;
+use crate::xml::protocol_element::SamlElement;
+use crate::xml::{xs_boolean, xs_unsigned_short};
 use std::sync::Arc;
-
-/// Whether the request has more than one `NameIDPolicy`.
-pub(crate) fn repeats_name_id_policy(raw_flow: &FlowResult) -> bool {
-    matches!(
-        raw_flow.extract.get(authn_request::NAME_ID_POLICY),
-        Some(Value::Array(policies)) if policies.len() > 1
-    )
-}
 
 /// How the request's `Version` differs from `2.0`, or `None` for `2.0`.
 ///
 /// A declared major version below 2 and a `Version` that is not `major.minor`
 /// return an error, because no SAML 2.0 response can answer them.
 pub(crate) fn later_request_version(
-    raw_flow: &FlowResult,
+    root: &SamlElement,
 ) -> Result<Option<RequestVersionMismatch>, SamlError> {
-    RequestVersionMismatch::for_request(required_str(&raw_flow.extract, authn_request::VERSION)?)
+    RequestVersionMismatch::for_request(
+        root.attr("Version")
+            .ok_or_else(|| SamlError::Invalid("missing extracted field version".into()))?,
+    )
 }
 
 /// `ForceAuthn` on an `<AuthnRequest>` (Core §3.4.1).
@@ -122,7 +114,7 @@ pub struct AuthnRequest {
     provider_name: Option<String>,
     requested_subject: Option<RequestedSubject>,
     requested_authn_context: Option<RequestedAuthnContext>,
-    pub(crate) scoping: Result<Option<Box<crate::Scoping>>, String>,
+    scoping: Result<Option<Box<crate::Scoping>>, String>,
 }
 
 /// An authentication request the identity provider will not fulfil.
@@ -289,7 +281,7 @@ pub(crate) enum ContentFault {
 
 pub(crate) struct ReadAuthnRequest {
     pub(crate) request: AuthnRequest,
-    pub(crate) fault: Option<ContentFault>,
+    pub(crate) refusal: Option<Refusal>,
 }
 
 impl AuthnRequest {
@@ -394,20 +386,26 @@ impl AuthnRequest {
 impl AuthnRequest {
     /// The request with only its `ID`, `IssueInstant`, `Issuer`, and
     /// `Destination` read, for a request whose other content is not relied on.
-    pub(crate) fn from_flow_without_content(raw_flow: &FlowResult) -> Result<Self, SamlError> {
-        let extract = &raw_flow.extract;
+    pub(crate) fn without_content(root: &SamlElement) -> Result<Self, SamlError> {
         Ok(Self {
             id: MessageId::answerable(
                 "AuthnRequest",
-                collapse_whitespace(required_str(extract, request::ID)?),
+                collapse_whitespace(root.attr("ID").ok_or_else(|| {
+                    SamlError::Invalid("missing extracted field request.id".into())
+                })?),
             )?,
             issue_instant: required_saml_utc_instant(
-                extract.get_str(request::ISSUE_INSTANT),
+                root.attr("IssueInstant"),
                 "AuthnRequest",
                 "IssueInstant",
             )?,
-            issuer: EntityId::try_new(required_str(extract, ISSUER)?)?,
-            destination: optional_endpoint(extract, request::DESTINATION)?,
+            issuer: EntityId::try_new(
+                root.child_named("Issuer")
+                    .ok_or_else(|| SamlError::Invalid("missing extracted field issuer".into()))?
+                    .text
+                    .as_str(),
+            )?,
+            destination: optional_endpoint(root.attr("Destination"))?,
             acs_url: None,
             protocol_binding: None,
             acs_index: None,
@@ -422,27 +420,30 @@ impl AuthnRequest {
         })
     }
 
-    pub(crate) fn from_flow(raw_flow: &FlowResult) -> Result<ReadAuthnRequest, SamlError> {
-        let addressed = Self::from_flow_without_content(raw_flow)?;
-        let extract = &raw_flow.extract;
-        let (endpoint, mut fault) = match RequestedEndpoint::read(extract) {
+    pub(crate) fn read(root: &SamlElement, xml: &str) -> Result<ReadAuthnRequest, SamlError> {
+        let addressed = Self::without_content(root)?;
+        let (endpoint, mut fault) = match RequestedEndpoint::read(root) {
             Ok(endpoint) => (endpoint, None),
             Err(endpoint_fault) => (RequestedEndpoint::default(), Some(endpoint_fault)),
         };
-        let name_id_policy = readable(&mut fault, name_id_policy_from_extract(extract));
-        let force_authn = readable(
+        let mut policies = root.children_named("NameIDPolicy");
+        let policy = policies.next();
+        let repeated = policies.next().is_some();
+        let name_id_policy = if repeated {
+            None
+        } else {
+            policy.and_then(|policy| readable(&mut fault, read_policy(policy)))
+        };
+        let force_authn =
+            readable(&mut fault, optional_flag(root, "ForceAuthn")).map(ForceAuthn::from_bool);
+        let passive =
+            readable(&mut fault, optional_flag(root, "IsPassive")).map(IsPassive::from_bool);
+        let requested_subject = readable(&mut fault, requested_subject(root, xml));
+        let requested_authn_context = readable(
             &mut fault,
-            optional_flag(extract, request::FORCE_AUTHN, "ForceAuthn"),
-        )
-        .map(ForceAuthn::from_bool);
-        let passive = readable(
-            &mut fault,
-            optional_flag(extract, request::IS_PASSIVE, "IsPassive"),
-        )
-        .map(IsPassive::from_bool);
-        let requested_subject = readable(&mut fault, requested_subject_from_extract(extract));
-        let requested_authn_context =
-            readable(&mut fault, requested_authn_context_from_extract(extract));
+            single_child(root, "RequestedAuthnContext")
+                .and_then(|context| context.map(RequestedAuthnContext::read).transpose()),
+        );
         Ok(ReadAuthnRequest {
             request: Self {
                 acs_url: endpoint.acs_url,
@@ -450,17 +451,23 @@ impl AuthnRequest {
                 acs_index: endpoint.acs_index,
                 attribute_consuming_service_index: readable(
                     &mut fault,
-                    optional_u16(extract, request::ATTRIBUTE_CONSUMING_SERVICE_INDEX),
+                    optional_index(
+                        root.attr("AttributeConsumingServiceIndex"),
+                        "request.attributeConsumingServiceIndex",
+                    ),
                 ),
                 name_id_policy,
                 force_authn,
                 passive,
-                provider_name: extract.get_str(request::PROVIDER_NAME).map(str::to_string),
+                provider_name: root.attr("ProviderName").map(str::to_string),
                 requested_subject,
                 requested_authn_context,
+                scoping: Scoping::read(root).map_err(|error| error.to_string()),
                 ..addressed
             },
-            fault,
+            refusal: fault
+                .map(Refusal::Content)
+                .or(repeated.then_some(Refusal::RepeatedNameIdPolicy)),
         })
     }
 }
@@ -473,13 +480,16 @@ struct RequestedEndpoint {
 }
 
 impl RequestedEndpoint {
-    fn read(extract: &crate::util::Value) -> Result<Self, ContentFault> {
-        let acs_url = optional_endpoint(extract, request::ASSERTION_CONSUMER_SERVICE_URL)
+    fn read(root: &SamlElement) -> Result<Self, ContentFault> {
+        let acs_url = optional_endpoint(root.attr("AssertionConsumerServiceURL"))
             .map_err(ContentFault::Malformed)?;
         let protocol_binding =
-            optional_response_binding(extract).map_err(ContentFault::UnsupportedProtocolBinding)?;
-        let acs_index = optional_u16(extract, request::ASSERTION_CONSUMER_SERVICE_INDEX)
-            .map_err(ContentFault::Malformed)?;
+            optional_response_binding(root).map_err(ContentFault::UnsupportedProtocolBinding)?;
+        let acs_index = optional_index(
+            root.attr("AssertionConsumerServiceIndex"),
+            "request.assertionConsumerServiceIndex",
+        )
+        .map_err(ContentFault::Malformed)?;
         Ok(Self {
             acs_url,
             protocol_binding,
@@ -495,13 +505,40 @@ fn readable<T>(fault: &mut Option<ContentFault>, read: Result<Option<T>, SamlErr
     })
 }
 
-fn optional_flag(
-    extract: &crate::util::Value,
-    path: &str,
-    label: &str,
-) -> Result<Option<bool>, SamlError> {
-    extract
-        .get_str(path)
+fn optional_endpoint(value: Option<&str>) -> Result<Option<EndpointUrl>, SamlError> {
+    value
+        .map(|url| EndpointUrl::try_new(collapse_whitespace(url)))
+        .transpose()
+}
+
+fn optional_index(value: Option<&str>, path: &str) -> Result<Option<u16>, SamlError> {
+    value
+        .map(|value| {
+            xs_unsigned_short(value).ok_or_else(|| {
+                SamlError::Invalid(format!("{path} must be an unsigned 16-bit integer"))
+            })
+        })
+        .transpose()
+}
+
+fn read_policy(policy: &SamlElement) -> Result<Option<NameIdPolicy>, SamlError> {
+    let format = policy
+        .attr("Format")
+        .map(|format| NameIdFormat::from_uri(&collapse_whitespace(format)));
+    let qualifier = policy.attr("SPNameQualifier").map(str::to_owned);
+    let allow_create = policy
+        .attr("AllowCreate")
+        .map(|value| {
+            xs_boolean(Some(value)).ok_or_else(|| {
+                SamlError::Invalid("NameIDPolicy AllowCreate must be a boolean".into())
+            })
+        })
+        .transpose()?;
+    Ok(NameIdPolicy::from_parsed(format, qualifier, allow_create))
+}
+
+fn optional_flag(root: &SamlElement, label: &str) -> Result<Option<bool>, SamlError> {
+    root.attr(label)
         .map(|value| {
             xs_boolean(Some(value)).ok_or_else(|| {
                 SamlError::Invalid(format!(
@@ -512,42 +549,36 @@ fn optional_flag(
         .transpose()
 }
 
-fn requested_subject_from_extract(
-    extract: &crate::util::Value,
-) -> Result<Option<RequestedSubject>, SamlError> {
-    if single_text(
-        extract,
-        authn_request::REQUESTED_SUBJECT,
-        "AuthnRequest Subject",
-    )?
-    .is_none()
-    {
-        return Ok(None);
+fn single_child<'a>(
+    parent: &'a SamlElement,
+    name: &'static str,
+) -> Result<Option<&'a SamlElement>, SamlError> {
+    let mut children = parent.children_named(name);
+    let child = children.next();
+    if children.next().is_some() {
+        return Err(SamlError::Invalid(format!(
+            "AuthnRequest {name} must occur once"
+        )));
     }
-    let identifier = requested_identifier(extract)?;
-    let confirmations =
-        subject_confirmations_at(extract, authn_request::REQUESTED_SUBJECT_CONFIRMATION);
+    Ok(child)
+}
+
+fn requested_subject(root: &SamlElement, xml: &str) -> Result<Option<RequestedSubject>, SamlError> {
+    let Some(subject) = single_child(root, "Subject")? else {
+        return Ok(None);
+    };
+    let identifier = requested_identifier(subject)?;
+    let confirmations = subject
+        .children_named("SubjectConfirmation")
+        .map(|node| SubjectConfirmation::from_raw_xml(&xml[node.start..node.end]))
+        .collect();
     Ok(Some(RequestedSubject::new(identifier, confirmations)))
 }
 
-fn requested_identifier(
-    extract: &crate::util::Value,
-) -> Result<RequestedSubjectIdentifier, SamlError> {
-    let name_id = single_text(
-        extract,
-        authn_request::REQUESTED_NAME_ID,
-        "AuthnRequest NameID",
-    )?;
-    let base_id = single_text(
-        extract,
-        authn_request::REQUESTED_BASE_ID,
-        "AuthnRequest BaseID",
-    )?;
-    let encrypted_id = single_text(
-        extract,
-        authn_request::REQUESTED_ENCRYPTED_ID,
-        "AuthnRequest EncryptedID",
-    )?;
+fn requested_identifier(subject: &SamlElement) -> Result<RequestedSubjectIdentifier, SamlError> {
+    let name_id = single_child(subject, "NameID")?;
+    let base_id = single_child(subject, "BaseID")?;
+    let encrypted_id = single_child(subject, "EncryptedID")?;
     let identifiers = [name_id, base_id, encrypted_id]
         .into_iter()
         .filter(Option::is_some)
@@ -558,9 +589,7 @@ fn requested_identifier(
         ));
     }
     if let Some(value) = name_id {
-        return Ok(RequestedSubjectIdentifier::NameId(name_id_from_extract(
-            extract, value,
-        )?));
+        return Ok(RequestedSubjectIdentifier::NameId(received_name_id(value)));
     }
     if base_id.is_some() {
         return Ok(RequestedSubjectIdentifier::BaseId);
@@ -571,60 +600,8 @@ fn requested_identifier(
     Ok(RequestedSubjectIdentifier::NoIdentifier)
 }
 
-fn name_id_from_extract(extract: &crate::util::Value, value: &str) -> Result<NameId, SamlError> {
-    let format = single_text(
-        extract,
-        authn_request::REQUESTED_NAME_ID_FORMAT,
-        "AuthnRequest NameID Format",
-    )?
-    .map(|format| NameIdFormat::from_uri(&collapse_whitespace(format)));
-    Ok(NameId::received(
-        value.to_string(),
-        format,
-        optional_attribute(
-            extract,
-            authn_request::REQUESTED_NAME_QUALIFIER,
-            "NameQualifier",
-        )?,
-        optional_attribute(
-            extract,
-            authn_request::REQUESTED_SP_NAME_QUALIFIER,
-            "SPNameQualifier",
-        )?,
-        optional_attribute(
-            extract,
-            authn_request::REQUESTED_SP_PROVIDED_ID,
-            "SPProvidedID",
-        )?,
-    ))
-}
-
-fn optional_attribute(
-    extract: &crate::util::Value,
-    path: &str,
-    label: &str,
-) -> Result<Option<String>, SamlError> {
-    Ok(single_text(extract, path, label)?.map(str::to_string))
-}
-
-fn single_text<'a>(
-    extract: &'a crate::util::Value,
-    path: &str,
-    label: &str,
-) -> Result<Option<&'a str>, SamlError> {
-    match extract.get(path) {
-        None | Some(crate::util::Value::Null) => Ok(None),
-        Some(crate::util::Value::Str(value)) => Ok(Some(value.as_str())),
-        Some(crate::util::Value::Array(_) | crate::util::Value::Object(_)) => {
-            Err(SamlError::Invalid(format!("{label} must occur once")))
-        }
-    }
-}
-
-fn optional_response_binding(
-    extract: &crate::util::Value,
-) -> Result<Option<SsoResponseBinding>, SamlError> {
-    let Some(protocol_binding) = extract.get_str(request::PROTOCOL_BINDING) else {
+fn optional_response_binding(root: &SamlElement) -> Result<Option<SsoResponseBinding>, SamlError> {
+    let Some(protocol_binding) = root.attr("ProtocolBinding") else {
         return Ok(None);
     };
     let binding = Binding::from_urn(&collapse_whitespace(protocol_binding)).ok_or_else(|| {

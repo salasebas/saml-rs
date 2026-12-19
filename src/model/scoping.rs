@@ -3,9 +3,8 @@ use crate::constants::namespace::PROTOCOL;
 use crate::error::SamlError;
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::protocol_element::{at_most_one_child, parse_saml_with_limits, SamlElement};
+use crate::xml::protocol_element::{at_most_one_child, SamlElement};
 use crate::xml::write::{Prefixes, XmlWriter};
-use crate::XmlLimits;
 
 /// Authentication request scope (SAML Core §§3.4.1.2–3.4.1.3).
 ///
@@ -114,18 +113,8 @@ impl Scoping {
         writer.end(&prefixes.protocol("Scoping"));
     }
 
-    pub(crate) fn read(
-        flow: &crate::flow::FlowResult,
-        limits: XmlLimits,
-    ) -> Result<Option<Box<Self>>, SamlError> {
-        if matches!(
-            flow.extract.get(crate::xml::fields::authn_request::SCOPING),
-            None | Some(crate::util::Value::Null)
-        ) {
-            return Ok(None);
-        }
-        let root = parse_saml_with_limits(&flow.saml_content, limits)?;
-        let Some(scope) = at_most_one_child(&root, PROTOCOL, "Scoping")? else {
+    pub(super) fn read(root: &SamlElement) -> Result<Option<Box<Self>>, SamlError> {
+        let Some(scope) = at_most_one_child(root, PROTOCOL, "Scoping")? else {
             return Ok(None);
         };
         if scope

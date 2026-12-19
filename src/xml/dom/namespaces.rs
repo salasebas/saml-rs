@@ -31,8 +31,6 @@ pub(super) enum Resolved<'n> {
 pub(super) struct Scopes<'xml> {
     names: HashSet<NamespaceName>,
     last_type: Option<Arc<ExpandedName>>,
-    xml: NamespaceName,
-    xmlns: NamespaceName,
     declarations: Vec<Declaration<'xml>>,
     depth: usize,
     element_declares: bool,
@@ -61,13 +59,9 @@ struct Declaration<'xml> {
 
 impl<'xml> Scopes<'xml> {
     pub(super) fn new(limits: XmlLimits) -> Self {
-        let xml = NamespaceName::from(XML_NAMESPACE);
-        let xmlns = NamespaceName::from(XMLNS_NAMESPACE);
         Self {
             last_type: None,
-            names: HashSet::from([Arc::clone(&xml), Arc::clone(&xmlns)]),
-            xml,
-            xmlns,
+            names: HashSet::new(),
             declarations: Vec::new(),
             depth: 0,
             element_declares: false,
@@ -186,8 +180,8 @@ impl<'xml> Scopes<'xml> {
         }
         let Some(index) = self.innermost(prefix) else {
             return Ok(match prefix {
-                Some("xmlns") => Resolved::Bound(Arc::clone(&self.xmlns)),
-                Some("xml") => Resolved::Bound(Arc::clone(&self.xml)),
+                Some("xmlns") => Resolved::Bound(self.intern(XMLNS_NAMESPACE)),
+                Some("xml") => Resolved::Bound(self.intern(XML_NAMESPACE)),
                 Some(prefix) => Resolved::Unknown(prefix),
                 None => Resolved::Unbound,
             });
@@ -234,7 +228,7 @@ impl<'xml> Scopes<'xml> {
     pub(super) fn expand_qname(&mut self, value: &str) -> Option<Arc<ExpandedName>> {
         let value = value.trim_matches(super::is_xml_whitespace_char);
         let (namespace, local) = match value.split_once(':') {
-            Some(("xml", local)) => (Some(self.xml.clone()), local),
+            Some(("xml", local)) => (Some(self.intern(XML_NAMESPACE)), local),
             Some((prefix, local)) if prefix != "xmlns" && is_ncname(prefix) => {
                 let binding = &self.declarations[self.innermost(Some(prefix))?];
                 (Some(binding.name.clone()?), local)

@@ -233,7 +233,7 @@ fn attacker_authn_request() -> &'static str {
 }
 
 fn assert_failed_message_signature(
-    result: Result<saml_rs::flow::FlowResult, SamlError>,
+    result: Result<impl std::fmt::Debug, SamlError>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     match result {
         Err(SamlError::SignatureVerification {
@@ -255,7 +255,7 @@ fn login_request_round_trip(binding: Binding) -> Result<(), Box<dyn std::error::
         _ => HttpRequest::post(vec![("SAMLRequest".into(), ctx.context.clone())]),
     };
     let parsed = idp.parse_login_request(&sp, binding, &request)?;
-    assert_eq!(parsed.extract.get_str("request.id"), Some(ctx.id.as_str()));
+    assert_eq!(parsed.id().as_str(), ctx.id.as_str());
     Ok(())
 }
 
@@ -284,7 +284,7 @@ fn signing_sp_against_idp_without_requirement(
         _ => return Err("unsupported binding".into()),
     };
     let parsed = idp(true)?.parse_login_request(&sp, binding, &request)?;
-    assert_eq!(parsed.extract.get_str("request.id"), Some(ctx.id.as_str()));
+    assert_eq!(parsed.id().as_str(), ctx.id.as_str());
     Ok(())
 }
 
@@ -317,7 +317,7 @@ fn detached_signature_rejects_mismatched_login_request(
     };
 
     let parsed = idp.parse_login_request(&sp, binding, &request)?;
-    assert_eq!(parsed.extract.get_str("request.id"), Some(ctx.id.as_str()));
+    assert_eq!(parsed.id().as_str(), ctx.id.as_str());
 
     match binding {
         Binding::Redirect => {

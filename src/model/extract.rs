@@ -2,16 +2,16 @@ use super::audience_restriction::AudienceRestriction;
 use super::authn_statement::AuthnStatement;
 use super::endpoint::EndpointUrl;
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
-use super::subject::{NameId, NameIdPolicy, SubjectConfirmation};
+use super::subject::{NameId, SubjectConfirmation};
 use crate::config::{EntityId, NameIdFormat};
 use crate::constants::namespace;
 use crate::error::{SamlError, TimeWindowField};
 use crate::util::Value;
 use crate::validator::conditions_time_window;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::fields::{authn_request, authn_statement, login_response, name_id};
+use crate::xml::fields::{authn_statement, login_response, name_id};
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::{dom, xs_boolean, xs_unsigned_short, XmlLimits};
+use crate::xml::{dom, XmlLimits};
 
 pub(super) fn required_str<'a>(extract: &'a Value, path: &str) -> Result<&'a str, SamlError> {
     extract
@@ -63,17 +63,6 @@ pub(super) fn optional_endpoint(
     extract
         .get_str(path)
         .map(|value| EndpointUrl::try_new(collapse_whitespace(value)))
-        .transpose()
-}
-
-pub(super) fn optional_u16(extract: &Value, path: &str) -> Result<Option<u16>, SamlError> {
-    extract
-        .get_str(path)
-        .map(|value| {
-            xs_unsigned_short(value).ok_or_else(|| {
-                SamlError::Invalid(format!("{path} must be an unsigned 16-bit integer"))
-            })
-        })
         .transpose()
 }
 
@@ -152,31 +141,6 @@ pub(super) fn assertion_subject_name_id(extract: &Value) -> Result<Option<NameId
     Ok(None)
 }
 
-pub(super) fn name_id_policy_from_extract(
-    extract: &Value,
-) -> Result<Option<NameIdPolicy>, SamlError> {
-    let format = extract
-        .get_str(authn_request::NAME_ID_POLICY_FORMAT)
-        .map(|format| NameIdFormat::from_uri(&collapse_whitespace(format)));
-    let sp_name_qualifier = extract
-        .get_str(authn_request::NAME_ID_POLICY_SP_NAME_QUALIFIER)
-        .map(str::to_string);
-    let allow_create = extract
-        .get_str(authn_request::NAME_ID_POLICY_ALLOW_CREATE)
-        .map(parse_bool)
-        .transpose()?;
-    Ok(NameIdPolicy::from_parsed(
-        format,
-        sp_name_qualifier,
-        allow_create,
-    ))
-}
-
-fn parse_bool(value: &str) -> Result<bool, SamlError> {
-    xs_boolean(Some(value))
-        .ok_or_else(|| SamlError::Invalid("NameIDPolicy AllowCreate must be a boolean".into()))
-}
-
 fn value_strings(value: &Value) -> Vec<String> {
     match value {
         Value::Str(value) => vec![value.to_string()],
@@ -205,11 +169,7 @@ pub(super) fn extracted_assertion<'a>(
 }
 
 pub(super) fn subject_confirmations_from_extract(extract: &Value) -> Vec<SubjectConfirmation> {
-    subject_confirmations_at(extract, login_response::SUBJECT_CONFIRMATION)
-}
-
-pub(super) fn subject_confirmations_at(extract: &Value, path: &str) -> Vec<SubjectConfirmation> {
-    match extract.get(path) {
+    match extract.get(login_response::SUBJECT_CONFIRMATION) {
         Some(Value::Str(xml)) => vec![SubjectConfirmation::from_raw_xml(xml.to_string())],
         Some(Value::Array(values)) => values
             .iter()

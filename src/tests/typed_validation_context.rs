@@ -187,21 +187,11 @@ fn sso_session() -> Result<ParsedSsoSession, SamlError> {
 }
 
 fn authn_request() -> Result<AuthnRequest, SamlError> {
-    AuthnRequest::from_flow(&FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str("2024-01-01T00:00:00Z")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-        ]),
-    })
-    .map(|read| read.request)
+    let xml = r#"<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_request123" Version="2.0" IssueInstant="2024-01-01T00:00:00Z">
+        <saml:Issuer>https://sp.example.com/metadata</saml:Issuer>
+    </samlp:AuthnRequest>"#;
+    AuthnRequest::read(&saml_rs::xml::protocol_element::parse_saml(xml)?, xml)
+        .map(|read| read.request)
 }
 
 fn remove_extract_keys(flow: &mut FlowResult, keys: &[&str]) {
