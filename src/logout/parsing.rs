@@ -98,16 +98,22 @@ impl LogoutReceipt {
             options.schema_validator,
         )?;
         validate_protocol_profile(&element, options.message.parser_type())?;
-        let signed = element
-            .children
-            .iter()
-            .any(|child| child.is(namespace::DSIG, "Signature"));
-        if !signed && !message.channel.authenticates_peer() {
-            return Err(SamlError::SignatureMissing);
+        if !crate::soap::has_signature(&element) {
+            return if message.channel.authenticates_peer() {
+                Ok(())
+            } else {
+                Err(SamlError::SignatureMissing)
+            };
         }
-        message.body.verify_signature_if_present(
+        let id = element
+            .attr("ID")
+            .ok_or(SamlError::SignedReferenceMismatch)?
+            .to_owned();
+        drop(element);
+        crate::soap::verify_soap_body_signature(
             &message.envelope,
-            &element,
+            message.body.message_start,
+            &id,
             options.signing_certs,
             options.hmac_secret,
             options.xml_signatures,

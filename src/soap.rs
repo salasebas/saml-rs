@@ -5,7 +5,7 @@ use quick_xml::reader::Reader;
 use crate::config::{HmacSecret, XmlSignatureProfile};
 use crate::constants::namespace;
 #[cfg(crypto)]
-use crate::crypto::verify::verify_soap_body_signature;
+pub(crate) use crate::crypto::verify::verify_soap_body_signature;
 use crate::error::{xml_err, SamlError};
 use crate::http_header::{HttpHeader, CACHE_CONTROL, PRAGMA};
 use crate::model::EndpointUrl;
@@ -475,7 +475,7 @@ impl SoapBody {
 }
 
 #[cfg(not(crypto))]
-fn verify_soap_body_signature(
+pub(crate) fn verify_soap_body_signature(
     _envelope: &str,
     _message_start: usize,
     _id: &str,
