@@ -21,19 +21,22 @@ use std::{
     time::Duration,
 };
 
+pub(crate) fn metadata_config() -> saml_rs::IdpConfig {
+    IdentityProvider::builder(IDP)
+        .sso_redirect("https://idp.example/login")
+        .credentials(idp_credentials())
+        .into_config_builder()
+        .unwrap()
+        .metadata_lifetime(MetadataLifetime::ValidUntil(
+            now() + Duration::from_secs(3600),
+        ))
+        .build()
+        .unwrap()
+}
+
 pub(super) fn run(c: &mut Criterion) -> Result<(), SamlError> {
     let hour = Duration::from_secs(3600);
-    let build = || {
-        IdentityProvider::builder(IDP)
-            .sso_redirect("https://idp.example/login")
-            .credentials(idp_credentials())
-            .into_config_builder()
-            .unwrap()
-            .metadata_lifetime(MetadataLifetime::ValidUntil(now() + hour))
-            .build()
-            .unwrap()
-    };
-    let idp = IdentityProvider::new(build());
+    let idp = IdentityProvider::new(metadata_config());
     let keys = idp_credentials();
     let publisher = keys.signing_credential().unwrap();
     let sign = || idp.signed_metadata_xml(publisher).unwrap();
@@ -41,7 +44,7 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), SamlError> {
     let pins = [CertificatePem::new(IDP_CERT)];
     let import = || IdpDescriptor::from_signed_metadata(IDP, black_box(&signed), &pins).unwrap();
     assert_eq!(import().entity_id().as_str(), IDP);
-    measure(c, "metadata/build-idp/saml-rs", build);
+    measure(c, "metadata/build-idp/saml-rs", metadata_config);
     measure(c, "metadata/sign/saml-rs", sign);
     measure(c, "metadata/verify/saml-rs", import);
     #[cfg(feature = "gamlastan")]
