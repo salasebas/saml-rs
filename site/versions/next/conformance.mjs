@@ -99,6 +99,7 @@ export const pages = {
 };
 
 const repositoryFiles = [
+	'examples/mdq-client/README.md',
 	'interop/attribute_query.py',
 	'interop/spid/issuer.md',
 	'interop/spring/selection.md',
