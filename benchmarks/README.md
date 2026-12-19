@@ -3,7 +3,8 @@
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
 [SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
-[XML signature verification](VERIFICATION.md)
+[XML signature verification](VERIFICATION.md) ·
+[Metadata imports and lookups](METADATA.md)
 
 Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
