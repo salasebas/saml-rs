@@ -1,7 +1,8 @@
 # Reproduce interoperability checks
 
-For a downstream application test, [run Kellnr locally](kellnr/README.md).
-It checks account selection and session lifetime with a browser and SQLite.
+[Run Kellnr locally](kellnr/README.md) to compare SP login with the core
+API and the Axum adapter. The trial checks account selection and session
+lifetime with a browser and SQLite.
 
 Run commands from the repository root. With Cargo dependencies cached,
 run the offline cases with the default features in a checkout or an
