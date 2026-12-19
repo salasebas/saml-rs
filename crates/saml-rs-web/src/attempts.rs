@@ -33,6 +33,7 @@ impl Replay {
 #[derive(Clone)]
 pub struct Attempts {
     scope: Sha256,
+    connection: Option<String>,
     store: Arc<dyn PendingStore>,
 }
 
@@ -50,7 +51,11 @@ impl Attempts {
             scope.update((part.len() as u64).to_be_bytes());
             scope.update(part.as_bytes());
         }
-        Self { scope, store }
+        Self {
+            scope,
+            store,
+            connection: None,
+        }
     }
 
     /// Replace local storage before mounting the adapter.
@@ -58,9 +63,19 @@ impl Attempts {
         self.store = store;
     }
 
+    /// Distinguish successive owners of the same mount and peer.
+    pub fn set_connection(&mut self, connection: &str) {
+        self.connection = Some(connection.to_owned());
+    }
+
     fn key(&self, relay: &str, secret: &str) -> String {
         let mut hash = self.scope.clone();
-        for part in [relay, secret] {
+        for part in self
+            .connection
+            .as_deref()
+            .into_iter()
+            .chain([relay, secret])
+        {
             hash.update((part.len() as u64).to_be_bytes());
             hash.update(part.as_bytes());
         }

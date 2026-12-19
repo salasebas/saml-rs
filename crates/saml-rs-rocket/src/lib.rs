@@ -15,8 +15,13 @@ use url::{Host, Url};
 mod idp;
 mod sp;
 pub use idp::{Idp, IdpLogin, IdpRequest};
-pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
+mod tenants;
+pub use saml_rs_web::{
+    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
+    VerifiedLogout,
+};
 pub use sp::{LocalLogout, LogoutReply, Sp, UnsolicitedLogin, VerifiedLogin};
+pub use tenants::Tenant;
 
 const LIFETIME: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Status>;

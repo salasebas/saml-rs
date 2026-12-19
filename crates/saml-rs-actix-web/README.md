@@ -107,7 +107,18 @@ Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
 Compared with [Axum](../saml-rs-axum/README.md), this adapter uses Actix
-handlers and `web::block`. It has no tenant routing or artifact binding.
+handlers and `web::block`. It lacks artifact binding.
+
+## Route tenants and rotate keys
+
+Register `web::Data::new(registry.resolver())` as app data. Extract
+`Tenant(sp): Tenant<Sp>` once and pass `sp` to the existing handlers.
+For callbacks, take `web::Payload` and extract the form inside the handler.
+Actix polls handler arguments concurrently, so a separate form argument
+can reject the request before lookup completes.
+Use `Tenant<Idp>` for the IdP or extract a context with host state.
+See the [runnable example](examples/actix_tenants.rs) and
+[rotation and isolation rules](../saml-rs-web/README.md#live-tenants).
 
 ## Share state across replicas
 

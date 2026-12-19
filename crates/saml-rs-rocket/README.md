@@ -143,10 +143,18 @@ remains available for GET handlers that return HTTP errors on refusal.
 
 ## Scope and storage
 
-This integration uses Rocket guards and responders. It supports one peer
-per role and has no artifact binding or tenant router. By default, each SP holds up to
+This integration uses Rocket guards and responders. It lacks artifact binding.
+By default, each SP holds up to
 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
 replay entries. Restarting the process loses these records. Store account sessions separately.
+
+## Route tenants and rotate keys
+
+Manage `registry.resolver()` for `Sp` or `Idp` and mount `Sp::tenant_routes()`
+at each SP prefix to select the logout binding per request. Use `Tenant<Sp>` in host handlers. The SAML data guards
+reuse that selection. A configured resolver takes precedence over fixed state.
+See the [runnable example](examples/rocket_tenants.rs) and
+[rotation and isolation rules](../saml-rs-web/README.md#live-tenants).
 
 ## Share state across replicas
 

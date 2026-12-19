@@ -3591,6 +3591,7 @@ name = "saml-rs-actix-web"
 version = "0.0.0"
 dependencies = [
  "actix-web",
+ "futures-util",
  "getrandom 0.4.4",
  "roxmltree",
  "saml-rs",
@@ -3658,6 +3659,8 @@ version = "0.0.0"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
+ "http-body",
+ "http-body-util",
  "percent-encoding",
  "roxmltree",
  "saml-rs",
@@ -3666,6 +3669,7 @@ dependencies = [
  "serde",
  "time",
  "tokio",
+ "tower-service",
  "url",
  "warp",
 ]

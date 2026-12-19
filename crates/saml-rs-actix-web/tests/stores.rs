@@ -173,6 +173,15 @@ async fn replicas_share_capacity_and_only_one_can_finish_a_pending_login() -> Te
         ))
     };
     let callback = Callback::issue(replica()?).await?;
+    let other = web::Data::new(
+        sp()?
+            .with_connection("beta")?
+            .with_stores(pending.clone(), replay.clone()),
+    );
+    assert_eq!(
+        callback.clone().finish(other).await,
+        StatusCode::BAD_REQUEST
+    );
     let full = start(replica()?)
         .await
         .unwrap_or_else(HttpResponse::from_error);

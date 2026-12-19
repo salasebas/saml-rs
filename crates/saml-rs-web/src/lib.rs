@@ -1,5 +1,7 @@
 //! Browser rules shared by the unpublished web adapters.
 
+mod tenants;
+pub use tenants::{TenantRegistry, TenantResolver, TrustedIdp, Unavailable};
 mod login;
 pub use login::{check_form, idp_login, issue, sso_endpoints, LoginAction, LoginOptions};
 use saml_rs::PostForm;

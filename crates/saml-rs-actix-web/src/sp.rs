@@ -11,7 +11,7 @@ use actix_web::{
 use saml_rs::{
     Credentials, EndpointUrl, FormField, IdpDescriptor, LogoutBinding, LogoutSubject,
     PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, ServiceProvider, SsoSession, StartSso,
+    PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SsoSession, StartSso,
 };
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage};
 use url::{form_urlencoded, Url};
@@ -41,7 +41,8 @@ pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
-    idp: IdpDescriptor,
+    idp: saml_rs_web::TrustedIdp,
+    connection: Option<String>,
     logins: Attempts,
     logouts: Attempts,
     replay: Replay,
@@ -49,6 +50,49 @@ pub struct Sp {
 }
 
 impl Sp {
+    /// Stable session and pending-state namespace. Defaults to the mount URL.
+    pub fn connection(&self) -> &str {
+        self.connection.as_deref().unwrap_or(self.base.as_str())
+    }
+
+    /// Choose a fresh ID when reassigning a mount. Use the same ID on all replicas.
+    /// Build each tenant with its own replay cache and application sessions.
+    ///
+    /// # Errors
+    /// Rejects blank IDs.
+    pub fn with_connection(
+        mut self,
+        id: impl Into<String>,
+    ) -> std::result::Result<Self, SamlError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(SamlError::Invalid("empty connection ID".into()));
+        }
+        let state = &mut self;
+        state.logins.set_connection(&id);
+        state.logouts.set_connection(&id);
+        state.connection = Some(id);
+        Ok(self)
+    }
+
+    /// Snapshot the current trusted IdP metadata.
+    pub fn current_identity_provider(&self) -> std::sync::Arc<IdpDescriptor> {
+        self.idp.current()
+    }
+
+    /// Authenticate metadata first. Assign increasing revisions before fetching.
+    /// Pending callbacks use the keys current at verification. Stale updates return false.
+    ///
+    /// # Errors
+    /// Rejects another entity or expired or malformed validity bounds.
+    pub fn replace_identity_provider(
+        &self,
+        revision: u64,
+        idp: IdpDescriptor,
+    ) -> std::result::Result<bool, SamlError> {
+        self.idp.replace(revision, idp, self.sp.now())
+    }
+
     /// Share one pending capacity across login and logout. Replay cache clones
     /// must share atomic claims. Configure every replica before mounting it.
     #[must_use]
@@ -112,7 +156,8 @@ impl Sp {
             ),
             base,
             sp,
-            idp,
+            idp: saml_rs_web::TrustedIdp::new(idp),
+            connection: None,
             replay: replay(),
             hooks: LogoutHooks::default(),
         })
@@ -155,8 +200,13 @@ impl Sp {
         let app = state.clone();
         let nonce = key.clone();
         let started = web::block(move || {
-            app.options
-                .start(app.base.as_str(), &app.sp, &app.idp, options, nonce)
+            app.options.start(
+                app.base.as_str(),
+                &app.sp,
+                &app.idp.current(),
+                options,
+                nonce,
+            )
         })
         .await
         .map_err(internal)?
@@ -220,7 +270,7 @@ impl Sp {
         let session = web::block(move || {
             state
                 .sp
-                .identity_provider(&state.idp)
+                .identity_provider(&state.idp.current())
                 .accept_unsolicited_login()
                 .outstanding_logouts(&state.hooks.outstanding()?)
                 .recipient_endpoint(EndpointUrl::try_new(format!("{}/unsolicited", state.base))?)
@@ -259,7 +309,7 @@ impl Sp {
         let session = web::block(move || {
             state
                 .sp
-                .identity_provider(&state.idp)
+                .identity_provider(&state.idp.current())
                 .finish_login(&pending)
                 .outstanding_logouts(&state.hooks.outstanding()?)
                 .recipient_endpoint(endpoint)
@@ -347,7 +397,7 @@ impl Sp {
         let started = web::block(move || {
             saml_rs_web::start_logout(
                 &app.sp,
-                &app.idp,
+                &app.idp.current(),
                 &subject,
                 nonce,
                 app.options.logout_binding(),
@@ -424,7 +474,7 @@ impl Sp {
                 let reply = web::block(move || {
                     saml_rs_web::answer_logout(
                         &state.sp,
-                        &state.idp,
+                        &state.idp.current(),
                         state.replay.cache().as_mut(),
                         endpoint,
                         state.options.logout_binding(),
@@ -457,7 +507,7 @@ impl Sp {
         let partial = web::block(move || {
             let partial = saml_rs_web::finish_logout(
                 &state.sp,
-                &state.idp,
+                &state.idp.current(),
                 state.replay.cache().as_mut(),
                 endpoint,
                 &pending,

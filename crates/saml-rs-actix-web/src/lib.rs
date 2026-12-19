@@ -16,8 +16,13 @@ use std::time::Duration;
 use url::Url;
 
 use saml_rs_web::LoginAction;
-pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
+mod tenants;
+pub use saml_rs_web::{
+    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
+    VerifiedLogout,
+};
 pub use sp::{Sp, VerifiedLogin};
+pub use tenants::Tenant;
 
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
