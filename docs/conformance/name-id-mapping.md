@@ -19,6 +19,16 @@ protected channel. It cannot verify signatures or return a mapped identifier.
 The SP can forward an encrypted result on that channel if the response is
 unsigned. It rejects signed responses without a crypto provider.
 
+## Verify a handoff
+
+The [mutual TLS test](https://github.com/salasebas/saml-rs/blob/main/interop/README.md#persistent-nameid-handoff)
+checks that the target can decrypt the forwarded `EncryptedID` and resolve
+an existing account after checking both qualifiers. An unrelated key fails.
+A denied request returns no identifier.
+
+Authenticate and authorize the caller separately. Possession of an
+`EncryptedID` does not grant access to the account.
+
 ## Support
 
 | Feature | Section | Identity provider | Service provider |
