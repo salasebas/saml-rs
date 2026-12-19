@@ -250,7 +250,10 @@ fn replay_debug_omits_identifiers_and_does_not_read_the_clock() -> TestResult {
 
 #[test]
 fn duplicate_last_assertion_leaves_the_other_session_keys_available() -> TestResult {
-    let mut cache = InMemoryReplayCache::with_clock(|| at(0));
+    let clock = Arc::new(AtomicU64::new(0));
+    let read = clock.clone();
+    let mut cache = InMemoryReplayCache::with_clock(move || at(read.load(Ordering::SeqCst)))
+        .with_max_entries(3);
     let response = ReplayKey::SsoResponse(MessageId::try_new("_response")?);
     cache.check_and_store(key("_seen")?, at(20))?;
     assert!(matches!(
@@ -266,5 +269,39 @@ fn duplicate_last_assertion_leaves_the_other_session_keys_available() -> TestRes
         cache.check_and_store(key("_seen")?, at(30)),
         Err(SamlError::ReplayDetected { .. })
     ));
+    clock.store(20, Ordering::SeqCst);
+    cache.check_and_store(key("_seen")?, at(30))?;
+    Ok(())
+}
+
+#[test]
+fn batch_duplicates_take_precedence_over_capacity_and_neither_error_commits() -> TestResult {
+    let mut cache = InMemoryReplayCache::with_clock(|| at(0)).with_max_entries(1);
+    let first = (key("_first")?, at(10));
+    assert!(matches!(
+        cache.check_and_store_sso(first.clone(), vec![first.clone()]),
+        Err(SamlError::ReplayDetected { .. })
+    ));
+    assert!(matches!(
+        cache.check_and_store_sso(first.clone(), vec![(key("_second")?, at(10))]),
+        Err(SamlError::ReplayCacheUnavailable { .. })
+    ));
+    cache.check_and_store(first.0, first.1)?;
+    Ok(())
+}
+
+#[test]
+fn repeated_assertion_in_one_batch_leaves_both_keys_available() -> TestResult {
+    let mut cache = InMemoryReplayCache::with_clock(|| at(0));
+    let response = (
+        ReplayKey::SsoResponse(MessageId::try_new("_response")?),
+        at(10),
+    );
+    let assertion = (key("_repeated")?, at(20));
+    assert!(matches!(
+        cache.check_and_store_sso(response.clone(), vec![assertion.clone(), assertion.clone()]),
+        Err(SamlError::ReplayDetected { key }) if key == assertion.0
+    ));
+    cache.check_and_store_sso(response, vec![assertion])?;
     Ok(())
 }
