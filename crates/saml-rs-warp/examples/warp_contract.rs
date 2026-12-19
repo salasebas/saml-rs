@@ -187,6 +187,15 @@ fn service_provider(xml: &str, offset: u16) -> Result<Arc<Sp>, Box<dyn std::erro
     let sp = Arc::new(Sp::new(base.parse()?, idp, credentials)?);
     Ok(sp)
 }
-#[cfg(test)]
+
+#[cfg(all(
+    test,
+    any(
+        feature = "crypto-bergshamra",
+        feature = "crypto-rustcrypto",
+        feature = "crypto-aws-lc",
+        feature = "crypto-fips"
+    )
+))]
 #[path = "warp_contract/tests.rs"]
 mod tests;
