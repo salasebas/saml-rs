@@ -428,15 +428,26 @@ mod tests {
             assert_eq!(child.start..child.end, expected.start..expected.end);
         }
 
-        for (input, limits) in [
-            ("<r><a><v/><p:v/></a></r>", limits),
-            ("<r><a/><key><k></key></r>", limits),
+        for input in ["<r><a><v/><p:v/></a></r>", "<r><a/><key><k></key></r>"] {
+            let expected = parse_document(input, limits)
+                .err()
+                .ok_or("full read accepted malformed XML")?;
+            let actual = parse_shallow_document(input, limits)
+                .err()
+                .ok_or("shallow read accepted malformed XML")?;
+            assert!(matches!(actual, SamlError::Xml { .. }));
+            assert_eq!(actual.to_string(), expected.to_string());
+        }
+
+        for (input, limits, expected, maximum) in [
             (
                 xml,
                 XmlLimits {
                     max_elements: 3,
                     ..limits
                 },
+                ResourceLimit::XmlElements,
+                3,
             ),
             (
                 xml,
@@ -444,6 +455,8 @@ mod tests {
                     max_depth: 2,
                     ..limits
                 },
+                ResourceLimit::XmlDepth,
+                2,
             ),
             (
                 "<r><a>x<v>1</v>  <v>2</v></a></r>",
@@ -452,15 +465,18 @@ mod tests {
                     max_elements: 3,
                     ..limits
                 },
+                ResourceLimit::XmlElementTextBytes,
+                2,
             ),
         ] {
-            let expected = parse_document(input, limits)
-                .err()
-                .ok_or("full read accepted invalid input")?;
-            let actual = parse_shallow_document(input, limits)
-                .err()
-                .ok_or("shallow read accepted invalid input")?;
-            assert_eq!(actual.to_string(), expected.to_string());
+            for result in [
+                parse_document(input, limits).map(|doc| doc.root),
+                parse_shallow_document(input, limits),
+            ] {
+                assert!(
+                    matches!(result, Err(SamlError::LimitExceeded { limit, maximum: cap }) if limit == expected && cap == maximum)
+                );
+            }
         }
         Ok(())
     }
