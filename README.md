@@ -97,6 +97,7 @@ all optional roles with `text_values`. If you use first-match lookups, see
 | A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
 | An Axum app | [Try the unpublished adapter](crates/saml-rs-axum/README.md) or [mount the standalone routes](examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app) |
 | An Actix Web app | [Mount the unpublished adapter](crates/saml-rs-actix-web/README.md) |
+| A Rocket app | [Mount the unpublished Rocket adapter](crates/saml-rs-rocket/README.md) |
 | An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) · [Axum and ruby-saml example](examples/axum-idp/README.md) · [Laravel attribute check](https://github.com/salasebas/saml-rs/tree/main/interop/laravel) |
 | Single Logout | [Logout guide](https://samlrs.pages.dev/next/guides/single-logout/) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |

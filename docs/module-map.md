@@ -47,6 +47,10 @@ under that crate. The application supplies the session and account policy.
 The [Axum SP example](../examples/axum-sp/src/adapter.rs) shows how to commit
 a login and revoke matching sessions under the same lock.
 
+The unpublished [Rocket adapter](../crates/saml-rs-rocket/README.md) checks
+the POST body and browser correlation in `src/sp.rs`. The host uses a data
+guard for verified logins and a request guard for IdP decisions.
+
 The unpublished `crates/markdown-doctests` crate builds doctests from the README,
 the site docs except past upgrade guides and generated conformance pages,
 and the newest migration guide.
