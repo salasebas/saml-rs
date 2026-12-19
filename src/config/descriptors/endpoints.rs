@@ -11,6 +11,28 @@ impl super::IdpMetadataConfig {
 }
 
 impl IdpDescriptor {
+    /// The login destination selected by default for this binding.
+    /// Login prefers the first HTTPS endpoint and otherwise uses the first
+    /// published endpoint. Check the scheme before requiring HTTPS.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the service is missing or its selected URL is invalid.
+    pub fn preferred_single_sign_on_location(
+        &self,
+        binding: SsoRequestBinding,
+    ) -> Result<EndpointUrl, SamlError> {
+        let location = crate::model::choose_peer_endpoint(
+            self.metadata()
+                .single_sign_on_service_locations(binding.into()),
+            String::as_str,
+            crate::model::PeerEndpointTransport::PreferHttps,
+            "Web Browser SSO",
+            "SingleSignOnService",
+        )?;
+        EndpointUrl::try_new(location)
+    }
+
     /// All non-empty SSO locations for `binding` in document order, including repeats.
     ///
     /// [`Self::single_sign_on_location`] reads only the first. Login can
@@ -62,6 +84,17 @@ impl IdpDescriptor {
 }
 
 impl SpDescriptor {
+    /// Resolution endpoints from this peer's SAML 2.0 SP roles.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed indexed services.
+    pub fn artifact_resolution_services(
+        &self,
+    ) -> Result<Vec<ArtifactResolutionServiceEndpoint>, SamlError> {
+        self.metadata().artifact_resolution_services()
+    }
+
     /// All logout declarations for `binding` with a request or response URL.
     ///
     /// Keeps document order and repeats. Browser delivery can prefer a later

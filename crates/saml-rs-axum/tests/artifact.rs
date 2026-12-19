@@ -1,4 +1,4 @@
-//! Exercise both Axum routers with browser delivery and signed SOAP resolution.
+//! Exercise both Axum routers with browser delivery and SOAP resolution.
 #![cfg(any(
     feature = "crypto-bergshamra",
     feature = "crypto-rustcrypto",
@@ -31,6 +31,9 @@ use saml_rs_axum::{Error, Idp, IdpLogin, Saml, VerifiedLogin};
 use tower::ServiceExt;
 use url::form_urlencoded;
 
+#[path = "artifact/request.rs"]
+mod request;
+
 type TestError = Box<dyn std::error::Error>;
 
 const SP_BASE: &str = "https://app.example.test/saml";
@@ -52,21 +55,24 @@ async fn authenticate(login: IdpLogin) -> Result<Response, Error> {
         .await
 }
 
+fn identity_provider() -> saml_rs::IdentityProviderBuilder {
+    IdentityProvider::builder(format!("{IDP_BASE}/metadata")).credentials(Credentials::signing(
+        CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
+        PrivateKeyPem::new(include_str!(
+            "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+        )),
+    ))
+}
+
 fn parties(
     delivery: ArtifactDelivery,
     backchannel: fn(Router) -> Router,
 ) -> Result<(Saml, Router), TestError> {
-    let config = IdentityProvider::builder(format!("{IDP_BASE}/metadata"))
+    let config = identity_provider()
         .sso_redirect(format!("{IDP_BASE}/sso"))
         .artifact_resolution_service(ArtifactResolutionService::new(
             INDEX,
             EndpointUrl::try_new(RESOLUTION_URL)?,
-        ))
-        .credentials(Credentials::signing(
-            CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
-            PrivateKeyPem::new(include_str!(
-                "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
-            )),
         ))
         .build_config()?;
     let descriptor = IdpDescriptor::from_metadata_xml(
@@ -147,6 +153,7 @@ async fn post_form(form: Response, cookie: &str) -> Result<Request, TestError> {
         .descendants()
         .find(|node| node.has_tag_name("form"))
         .ok_or("missing artifact form")?;
+    assert_eq!(form.attribute("method"), Some("post"));
     let fields = form
         .descendants()
         .filter_map(|node| Some((node.attribute("name")?, node.attribute("value")?)));

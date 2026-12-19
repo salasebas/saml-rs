@@ -18,16 +18,23 @@ use saml_rs::{
 
 use crate::{http, Error, Idp, Saml};
 
-const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Send a signed artifact resolution request over HTTPS.
+/// Send an artifact resolution request over HTTPS.
 ///
-/// The adapter chooses the endpoint from the trusted IdP metadata, builds the
-/// POST with its SOAP headers, and verifies the signed response. Supply an
+/// For [Idp::new_with_request_artifacts], authenticate both parties and
+/// attach [crate::AuthenticatedSoapPeer] to the response. The request
+/// is unsigned and relies on this protected transport.
+///
+/// For [crate::SamlBuilder::artifact], the adapter signs the request and
+/// verifies the signed response.
+///
+/// The adapter chooses the endpoint from trusted peer metadata and builds the
+/// POST with its SOAP headers. Supply an
 /// async function, a closure, or a type that implements this trait.
 ///
 /// Verify the server certificate and host. Restrict outbound connections to
-/// the intended IdP, including after DNS resolution. Never follow redirects,
+/// the intended peer, including after DNS resolution. Never follow redirects,
 /// retry the request, or log either body. Return the original status, headers
 /// and a streaming body. The adapter limits the whole exchange to ten seconds
 /// and enforces its body limit as it reads the response.
@@ -79,7 +86,7 @@ pub(crate) async fn resolve(
             Ok((resolution, delivered))
         })
         .await?;
-    let (status, bytes) = tokio::time::timeout(
+    let (status, bytes, _) = tokio::time::timeout(
         EXCHANGE_TIMEOUT,
         exchange(resolver, resolution.request(), s.body_limit),
     )
@@ -97,11 +104,11 @@ pub(crate) async fn resolve(
         .await
 }
 
-async fn exchange(
+pub(crate) async fn exchange(
     resolver: &dyn ArtifactResolver,
     soap: &SoapRequest,
     limit: usize,
-) -> Result<(StatusCode, Bytes), Error> {
+) -> Result<(StatusCode, Bytes, Option<crate::AuthenticatedSoapPeer>), Error> {
     http::check_endpoint(soap.endpoint().as_str(), false)?;
     if soap.envelope().len() > limit {
         return Err(Error::TooLarge);
@@ -119,7 +126,11 @@ async fn exchange(
         return Err(Error::Unavailable);
     }
     http::content_type(reply.headers(), "text/xml").map_err(|_| Error::Unavailable)?;
-    Ok((status, http::body(reply.into_body(), limit).await?))
+    let peer = reply
+        .extensions()
+        .get::<crate::AuthenticatedSoapPeer>()
+        .cloned();
+    Ok((status, http::body(reply.into_body(), limit).await?, peer))
 }
 
 pub(crate) struct Issuance {
@@ -217,26 +228,33 @@ pub(crate) async fn answer(idp: Arc<Idp>, request: Request) -> Result<Response, 
                 &mut (issuance.store)(),
                 channel(),
             );
-            match answer {
-                Ok(answer) => {
-                    let response = answer.response();
-                    if response.envelope().len() > idp.body_limit {
-                        return fault(SoapFaultCode::Server);
-                    }
-                    envelope(StatusCode::OK, response.envelope(), response.headers())
-                }
-                Err(SamlError::SoapChannelProtection) => Err(Error::Forbidden),
-                Err(SamlError::SoapEnvelope { fault: code, .. }) => fault(code),
-                Err(SamlError::ProtocolProfile(_) | SamlError::SignatureMissing) => {
-                    fault(SoapFaultCode::Client)
-                }
-                Err(_) => fault(SoapFaultCode::Server),
-            }
+            render_answer(answer, idp.body_limit)
         })
         .await
 }
 
-fn fault(code: SoapFaultCode) -> Result<Response, Error> {
+pub(crate) fn render_answer(
+    answer: Result<saml_rs::AnsweredArtifact, SamlError>,
+    limit: usize,
+) -> Result<Response, Error> {
+    match answer {
+        Ok(answer) => {
+            let response = answer.response();
+            if response.envelope().len() > limit {
+                return fault(SoapFaultCode::Server);
+            }
+            envelope(StatusCode::OK, response.envelope(), response.headers())
+        }
+        Err(SamlError::SoapChannelProtection) => Err(Error::Forbidden),
+        Err(SamlError::SoapEnvelope { fault: code, .. }) => fault(code),
+        Err(SamlError::ProtocolProfile(_) | SamlError::SignatureMissing) => {
+            fault(SoapFaultCode::Client)
+        }
+        Err(_) => fault(SoapFaultCode::Server),
+    }
+}
+
+pub(crate) fn fault(code: SoapFaultCode) -> Result<Response, Error> {
     let fault = SoapFault::new(code);
     envelope(
         StatusCode::INTERNAL_SERVER_ERROR,

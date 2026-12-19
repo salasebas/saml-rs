@@ -22,6 +22,7 @@ mod logout;
 mod pending;
 #[cfg(feature = "redis")]
 mod redis_store;
+mod request_artifact;
 mod runtime;
 mod store;
 
@@ -37,6 +38,7 @@ pub use login::{Login, VerifiedLogin};
 pub use logout::{LocalLogout, VerifiedLogout};
 #[cfg(feature = "redis")]
 pub use redis_store::RedisStore;
+pub use request_artifact::AuthenticatedSoapPeer;
 pub use store::{MemoryStore, PendingStore, StoreError};
 
 use std::{
@@ -84,6 +86,7 @@ struct Inner {
     artifact: Option<Arc<dyn ArtifactResolver>>,
     unsolicited: bool,
     simple_sign: bool,
+    requests: Option<request_artifact::Requests>,
     request_binding: SsoRequestBinding,
     logouts: Option<Box<dyn Fn() -> Logouts + Send + Sync>>,
     failure_page: Option<Box<FailurePage>>,

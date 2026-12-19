@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../e2e"
 unset SP_CERTIFICATE_FILE SP_PRIVATE_KEY_FILE SESSION_MAX_LIFETIME_SECONDS
 ./prepare "$@"
 cargo build --locked -p axum-sp
+cargo build --locked -p axum-sp --features adapter --example request_artifact --example adapter_request_artifact
 
 image=$(docker build -q ../axum-sp/shibboleth)
 tmp=$(mktemp -d)
