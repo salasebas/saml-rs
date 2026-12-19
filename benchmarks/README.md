@@ -1,6 +1,7 @@
 # SAML performance comparison
 
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
+[SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
 [XML signature verification](VERIFICATION.md)
 
@@ -36,8 +37,10 @@ cargo bench --locked --features allocations -- --test
 - `redirect` and `request` build requests. `receive` accepts them at the IdP.
   `issue` builds a response. `finish` consumes it at the SP with the original
   request ID. Generated users have three attributes. The group cases add
-  one attribute with 100 or 500 values. Encryption uses AES-256-GCM and
-  RSA-OAEP with SHA-256 and MGF1-SHA256.
+  one attribute with 100 or 500 values. The 500-group cases also cover
+  signing both the assertion and response, and encrypting the assertion
+  before signing the response. Encryption uses AES-256-GCM and RSA-OAEP
+  with SHA-256 and MGF1-SHA256.
 - `post/signatures-*` accepts unsolicited SimpleSAMLphp responses. The
   second signature covers the assertion. Successful iterations start with
   fresh replay state. The replay case reuses the populated cache. The
