@@ -8,16 +8,18 @@ use uppsala::{parser::DEFAULT_MAX_DEPTH, XmlError};
 pub(super) const MAX_DEPTH: usize = DEFAULT_MAX_DEPTH as usize;
 
 pub(crate) fn parse_document(xml: &str) -> Result<Document<'_>, SamlError> {
-    uppsala::parse(xml).map_err(|error| {
-        if exceeds_depth_cap(&error) {
-            SamlError::LimitExceeded {
-                limit: ResourceLimit::XmlDepth,
-                maximum: MAX_DEPTH,
-            }
-        } else {
-            xml_err(error)
+    uppsala::parse(xml).map_err(parse_error)
+}
+
+pub(super) fn parse_error(error: XmlError) -> SamlError {
+    if exceeds_depth_cap(&error) {
+        SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlDepth,
+            maximum: MAX_DEPTH,
         }
-    })
+    } else {
+        xml_err(error)
+    }
 }
 
 // uppsala names its depth cap only in the message text.

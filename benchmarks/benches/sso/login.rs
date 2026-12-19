@@ -298,7 +298,10 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
         }
         if matches!(
             (case, groups),
-            (Case::Standard | Case::TwoSignatures, 0 | 500) | (Case::Ecdsa, 0)
+            (
+                Case::Standard | Case::TwoSignatures | Case::EncryptedAssertion,
+                0 | 500
+            ) | (Case::Ecdsa, 0)
         ) {
             measure_batched(
                 c,

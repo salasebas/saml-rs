@@ -129,10 +129,11 @@ fn assertion_children<'d>(
     parent: NodeId,
     local_name: &'d str,
 ) -> impl Iterator<Item = NodeId> + 'd {
-    document.children_iter(parent).filter(move |child| {
-        document
-            .element(*child)
-            .is_some_and(|element| element.matches_name_ns(namespace::ASSERTION, local_name))
+    document.children_iter(parent).filter(move |&child| {
+        matches!(
+            document.element_ns_id_and_local(child),
+            Some((_, Some(namespace::ASSERTION), name)) if name == local_name
+        )
     })
 }
 
@@ -151,10 +152,10 @@ fn assertions(document: &XmlDocument<'_>) -> Result<Vec<NodeId>, SamlError> {
     let root = document
         .document_element()
         .ok_or_else(|| SamlError::xml("no document element"))?;
-    let root_is_assertion = document
-        .element(root)
-        .is_some_and(|element| element.matches_name_ns(namespace::ASSERTION, "Assertion"));
-    if root_is_assertion {
+    if matches!(
+        document.element_ns_id_and_local(root),
+        Some((_, Some(namespace::ASSERTION), "Assertion"))
+    ) {
         return Ok(vec![root]);
     }
     Ok(assertion_children(document, root, "Assertion").collect())
@@ -220,7 +221,12 @@ struct Spliced {
 fn splice(xml: &str, replacements: &[(Range<usize>, impl AsRef<str>)]) -> Spliced {
     let mut order: Vec<usize> = (0..replacements.len()).collect();
     order.sort_by_key(|&index| replacements[index].0.start);
-    let mut output = String::with_capacity(xml.len());
+    let capacity = replacements
+        .iter()
+        .fold(xml.len(), |len, (range, replacement)| {
+            len - range.len() + replacement.as_ref().len()
+        });
+    let mut output = String::with_capacity(capacity);
     let mut replacement_ranges = vec![0..0; replacements.len()];
     let mut cursor = 0;
     for index in order {
