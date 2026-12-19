@@ -1,11 +1,11 @@
 use super::document::parse_document;
-use super::keys::{load_certificate, load_hmac_secret};
+use super::keys::load_hmac_secret;
 use super::response_root::root_uses_protocol_response_rules;
 use super::signature_profile::{
-    allows_canonicalization, allows_digest_method, allows_signature_method, check_verification_key,
+    allows_canonicalization, allows_digest_method, allows_signature_method,
 };
 use crate::assertion_acceptance::consumed_assertion;
-use crate::config::{HmacSecret, XmlSignatureProfile};
+use crate::config::{CertificatePem, HmacSecret, XmlSignatureProfile};
 use crate::error::{ReferenceResolutionReason, SamlError, SignatureVerificationReason};
 use crate::xml::dom::{self, Attribute, Element, Node, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
@@ -320,17 +320,15 @@ struct PreparedSignatureVerification<'a, N, A> {
 }
 
 pub(crate) fn metadata_verification_context(
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<DsigContext, SamlError> {
     let mut manager = KeysManager::new();
     let mut key_load_error = None;
     for certificate in metadata_certs {
-        let key = load_certificate(certificate)
-            .and_then(|key| check_verification_key(profile, &key).map(|()| key));
-        match key {
-            Ok(key) => manager.add_key(key),
+        match certificate.verification_key(profile) {
+            Ok(key) => manager.add_key(key.clone()),
             Err(error) => {
                 key_load_error.get_or_insert(error);
             }
@@ -358,7 +356,7 @@ pub(crate) fn metadata_verification_context(
 fn prepare_signature_verification<'a, N, A: Attribute>(
     xml: &str,
     root: &'a Element<N, A>,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<Option<PreparedSignatureVerification<'a, N, A>>, SamlError> {
@@ -392,7 +390,7 @@ pub(crate) fn verify_signature_with_limits(
     verify_first_signature_in_document(
         xml,
         dom::parse_document(xml, limits)?,
-        metadata_certs,
+        &tests::test_certificates(metadata_certs),
         XmlSignatureProfile::AllowWeakAlgorithms,
     )
 }
@@ -400,7 +398,7 @@ pub(crate) fn verify_signature_with_limits(
 fn verify_first_signature_in_document(
     xml: &str,
     document: dom::Document,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     profile: XmlSignatureProfile,
 ) -> Result<(bool, Option<String>), SamlError> {
     let Some(prepared) =
@@ -410,8 +408,8 @@ fn verify_first_signature_in_document(
     };
     let root = prepared.root;
     let document = parse_document(xml)?;
-    preflight_signature_processing(&document, SignatureSelection::First, profile)?;
-    let Some(signature) = document_signatures(&document).next() else {
+    let signatures = preflight_signature_processing(&document, SignatureSelection::First, profile)?;
+    let [signature] = signatures[..] else {
         return Err(SamlError::SignatureVerification {
             reason: SignatureVerificationReason::XmlSignature,
         });
@@ -441,28 +439,22 @@ fn verify_first_signature_in_document(
 fn reject_present_signature_that_does_not_verify<N, A: Attribute>(
     prepared: &PreparedSignatureVerification<'_, N, A>,
     document: &BergshamraDocument<'_>,
-    results: &[VerifyResult],
+    results: &[(BergshamraNodeId, VerifyResult)],
 ) -> Result<(), SamlError> {
     let root = prepared.root;
     let response_or_assertion = root.local_name == "Assertion" || root.local_name == "Response";
     if !response_or_assertion {
         return Ok(());
     }
-    let placed: Vec<usize> = saml_signature_candidates(root)
-        .map(|signature| signature.start)
-        .collect();
-    let signatures = document_signatures(document);
-    let placed_signature_failure = signatures.zip(results).find_map(|(signature, result)| {
+    for (signature, result) in results {
         let VerifyResult::Invalid { reason } = result else {
-            return None;
+            continue;
         };
-        document
-            .node_range(signature)
-            .is_some_and(|range| placed.contains(&range.start))
-            .then_some((signature, reason))
-    });
-    if let Some((signature, reason)) = placed_signature_failure {
-        return Err(invalid_signature(document, signature, reason)?.into());
+        if document.node_range(*signature).is_some_and(|range| {
+            saml_signature_candidates(root).any(|candidate| candidate.start == range.start)
+        }) {
+            return Err(invalid_signature(document, *signature, reason)?.into());
+        }
     }
     Ok(())
 }
@@ -470,7 +462,7 @@ fn reject_present_signature_that_does_not_verify<N, A: Attribute>(
 pub(crate) fn verify_present_signatures<N, A: Attribute>(
     processed: &mut usize,
     xml: &str,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     root: &Element<N, A>,
     profile: XmlSignatureProfile,
@@ -484,7 +476,8 @@ pub(crate) fn verify_present_signatures<N, A: Attribute>(
         return Ok(Vec::new());
     };
     let document = parse_document(xml)?;
-    let results = verify_all_signatures(&prepared.context, &document, xml, profile, processed)?;
+    let results =
+        verify_all_signatures(&prepared.context, &document, Some(xml), profile, processed)?;
     let (_, signatures) = verified_coverage(&prepared, &document, &results, profile)?;
     Ok(signatures)
 }
@@ -533,7 +526,7 @@ pub(crate) fn verify_query_signatures(
     message_start: usize,
     response_id: Option<&str>,
     assertion_id: Option<&str>,
-    keys: &[String],
+    keys: &[CertificatePem],
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
     let (document, response) = soap_document(envelope, message_start)?;
@@ -558,16 +551,16 @@ pub(crate) fn verify_query_signatures(
             .ok_or_else(verified_content_not_covered)?;
         require_signature(assertion, id)?;
     }
-    if !document_signatures(&document).eq(expected.iter().copied()) {
+    if document_signatures(&document, expected.len() + 1) != expected {
         return Err(SamlError::SignedReferenceMismatch);
     }
     super::provider::ensure_crypto_provider_initialized()?;
     let context = metadata_verification_context(keys, None, profile)?;
-    let results = verify_all_signatures(&context, &document, envelope, profile, &mut 0)?;
+    let results = verify_all_signatures(&context, &document, None, profile, &mut 0)?;
     if results.len() != expected.len() {
         return Err(SamlError::SignedReferenceMismatch);
     }
-    for (signature, result) in expected.into_iter().zip(results) {
+    for (signature, result) in results {
         check_soap_signature(&document, signature, result, profile)?;
     }
     Ok(())
@@ -577,13 +570,13 @@ pub(crate) fn verify_soap_body_signature(
     envelope: &str,
     message_start: usize,
     id: &str,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<(), SamlError> {
     let (document, message) = soap_document(envelope, message_start)?;
     let signature = exactly_one_dsig_child(&document, message, bergshamra_ns::node::SIGNATURE)
-        .filter(|&signature| document_signatures(&document).next() == Some(signature))
+        .filter(|&signature| document_signatures(&document, 1).first().copied() == Some(signature))
         .ok_or_else(verified_content_not_covered)?;
     enforce_message_signature_reference(&document, signature, id)?;
     preflight_signature_processing(&document, SignatureSelection::First, profile)?;
@@ -709,7 +702,7 @@ impl<'a> SignatureSource<'a> {
 pub(crate) fn verify_signatures_detailed_with_profile(
     processed: &mut usize,
     xml: &str,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     limits: XmlLimits,
     profile: XmlSignatureProfile,
@@ -729,7 +722,7 @@ pub(crate) fn verify_signatures_in_document<N, A: Attribute>(
     processed: &mut usize,
     source: &mut SignatureSource<'_>,
     root: &Element<N, A>,
-    metadata_certs: &[String],
+    metadata_certs: &[CertificatePem],
     hmac_secret: Option<&HmacSecret>,
     profile: XmlSignatureProfile,
 ) -> Result<SignatureVerification, SamlError> {
@@ -740,26 +733,27 @@ pub(crate) fn verify_signatures_in_document<N, A: Attribute>(
         return Ok(SignatureVerification::Absent);
     };
     let document = source.document()?;
-    let results = verify_all_signatures(&prepared.context, document, xml, profile, processed)?;
+    let results =
+        verify_all_signatures(&prepared.context, document, Some(xml), profile, processed)?;
     let xml_signature_failure =
         SignatureFailure::Invalid(SignatureVerificationReason::XmlSignature);
     let (results, first_signature_failure) = if root.local_name == "AuthnRequest" {
         match authn_request_signature_result(document, &results) {
-            Some((_, signature @ VerifyResult::Valid { .. })) => {
+            Some(signature @ (_, VerifyResult::Valid { .. })) => {
                 (std::slice::from_ref(signature), None)
             }
             Some((signature, VerifyResult::Invalid { reason })) => {
                 return Ok(SignatureVerification::Unverified(invalid_signature(
-                    document, signature, reason,
+                    document, *signature, reason,
                 )?));
             }
             None => return Ok(SignatureVerification::Unverified(xml_signature_failure)),
         }
     } else {
-        let first_signature_failure = match document_signatures(document).zip(&results).next() {
+        let first_signature_failure = match results.first() {
             Some((_, VerifyResult::Valid { .. })) => None,
             Some((signature, VerifyResult::Invalid { reason })) => {
-                Some(invalid_signature(document, signature, reason)?)
+                Some(invalid_signature(document, *signature, reason)?)
             }
             None => Some(xml_signature_failure),
         };
@@ -788,7 +782,7 @@ pub(crate) fn verify_signatures_in_document<N, A: Attribute>(
 fn verified_coverage<N, A: Attribute>(
     prepared: &PreparedSignatureVerification<'_, N, A>,
     document: &BergshamraDocument<'_>,
-    results: &[VerifyResult],
+    results: &[(BergshamraNodeId, VerifyResult)],
     profile: XmlSignatureProfile,
 ) -> Result<(Vec<VerifiedTarget>, Vec<VerifiedEmbeddedSignature>), SamlError> {
     reject_present_signature_that_does_not_verify(prepared, document, results)?;
@@ -797,7 +791,7 @@ fn verified_coverage<N, A: Attribute>(
     let consumed = consumed_assertion(root);
     let mut targets = Vec::new();
     let mut verified_embedded_signatures = Vec::new();
-    for result in results {
+    for (_, result) in results {
         match result {
             VerifyResult::Valid {
                 signature_node,
@@ -835,7 +829,7 @@ fn verified_coverage<N, A: Attribute>(
 pub(crate) fn verify_aggregate_signatures(
     xml: &str,
     signatures: &[(&Node, &Node)],
-    trusted_certificates: &[String],
+    trusted_certificates: &[CertificatePem],
     profile: XmlSignatureProfile,
 ) -> Result<Vec<usize>, SamlError> {
     let (root, _) = signatures.first().ok_or(SamlError::SignatureMissing)?;
@@ -845,14 +839,12 @@ pub(crate) fn verify_aggregate_signatures(
     super::provider::ensure_crypto_provider_initialized()?;
     let context = metadata_verification_context(trusted_certificates, None, profile)?;
     let document = parse_document(xml)?;
-    let results = verify_all_signatures(&context, &document, xml, profile, &mut 0)?;
+    let results = verify_all_signatures(&context, &document, Some(xml), profile, &mut 0)?;
     if results.len() != signatures.len() {
         return Err(SamlError::SignedReferenceMismatch);
     }
     let mut excluded = Vec::new();
-    let mut nodes = document_signatures(&document);
-    for (&(owner, signature), result) in signatures.iter().zip(results) {
-        let node = nodes.next().ok_or(SamlError::SignedReferenceMismatch)?;
+    for (&(owner, signature), (node, result)) in signatures.iter().zip(results) {
         if document.node_range(node).map(|range| range.start) != Some(signature.start) {
             return Err(SamlError::SignedReferenceMismatch);
         }
@@ -885,7 +877,7 @@ pub(crate) fn verify_aggregate_signatures(
 pub(crate) fn verify_metadata_signature_coverage(
     xml: &str,
     document: dom::Document,
-    trusted_certificates: &[String],
+    trusted_certificates: &[CertificatePem],
     profile: XmlSignatureProfile,
 ) -> Result<String, SamlError> {
     let is_metadata_root = matches!(

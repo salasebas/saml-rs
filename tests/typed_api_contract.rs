@@ -45,6 +45,12 @@ fn typed_api_contract_exposes_role_markers() {
     assert_send_sync::<IdentityProvider>();
     assert_unwind_safe::<ServiceProvider>();
     assert_unwind_safe::<IdentityProvider>();
+    assert_send_sync::<saml_rs::CertificatePem>();
+    assert_send_sync::<saml_rs::IdpDescriptor>();
+    assert_send_sync::<saml_rs::SpDescriptor>();
+    assert_unwind_safe::<saml_rs::CertificatePem>();
+    assert_unwind_safe::<saml_rs::IdpDescriptor>();
+    assert_unwind_safe::<saml_rs::SpDescriptor>();
     let _: Option<SamlError> = None;
 }
 

@@ -348,7 +348,7 @@ fn verify_identity_provider_signature(envelope: &str) -> TestResult {
     body.verify_signature_if_present(
         envelope,
         &message,
-        &[IDP_CERT.to_string()],
+        &[crate::CertificatePem::new(IDP_CERT)],
         None,
         XmlSignatureProfile::ExcludeWeakAlgorithms,
     )?;

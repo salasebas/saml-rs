@@ -8,6 +8,7 @@ use bergshamra::core::algorithm as weak;
 use bergshamra::crypto::sign::uri_matches_algorithm;
 use bergshamra::keys::Key;
 use bergshamra::Operation;
+use std::sync::OnceLock;
 
 const MIN_RSA_KEY_BITS: usize = 2048;
 
@@ -80,20 +81,39 @@ pub(crate) fn provider_computes_digest(uri: &str) -> Result<bool, SamlError> {
     }
 }
 
-pub(crate) fn check_verification_key(
-    profile: XmlSignatureProfile,
-    key: &Key,
-) -> Result<(), SamlError> {
-    let required_by = match profile {
-        XmlSignatureProfile::StrictRsaSha2 | XmlSignatureProfile::ExcludeWeakAlgorithms => {
-            "the XML signature profile requires"
-        }
-        XmlSignatureProfile::AllowWeakAlgorithms if PROVIDER_VERIFIES_SHORT_RSA_KEYS => {
-            return Ok(())
-        }
-        XmlSignatureProfile::AllowWeakAlgorithms => "the crypto provider verifies with",
-    };
-    check_rsa_key_size(key, required_by)
+pub(crate) struct VerificationKey {
+    key: Key,
+    rsa_bits: OnceLock<Option<usize>>,
+}
+
+impl VerificationKey {
+    pub(crate) fn load(certificate: &str) -> Result<Self, SamlError> {
+        Ok(Self {
+            key: super::keys::load_certificate(certificate)?,
+            rsa_bits: OnceLock::new(),
+        })
+    }
+
+    pub(crate) fn for_profile(&self, profile: XmlSignatureProfile) -> Result<&Key, SamlError> {
+        let required_by = match profile {
+            XmlSignatureProfile::StrictRsaSha2 | XmlSignatureProfile::ExcludeWeakAlgorithms => {
+                "the XML signature profile requires"
+            }
+            XmlSignatureProfile::AllowWeakAlgorithms if PROVIDER_VERIFIES_SHORT_RSA_KEYS => {
+                return Ok(&self.key)
+            }
+            XmlSignatureProfile::AllowWeakAlgorithms => "the crypto provider verifies with",
+        };
+        let bits = match self.rsa_bits.get() {
+            Some(&bits) => bits,
+            None => {
+                let bits = rsa_modulus_bits(&self.key)?;
+                *self.rsa_bits.get_or_init(|| bits)
+            }
+        };
+        require_rsa_size(bits, required_by)?;
+        Ok(&self.key)
+    }
 }
 
 pub(super) fn check_rsa_key_size(key: &Key, required_by: &str) -> Result<(), SamlError> {
@@ -101,7 +121,11 @@ pub(super) fn check_rsa_key_size(key: &Key, required_by: &str) -> Result<(), Sam
 }
 
 pub(crate) fn checked_rsa_bits(key: &Key, required_by: &str) -> Result<Option<usize>, SamlError> {
-    match rsa_modulus_bits(key)? {
+    require_rsa_size(rsa_modulus_bits(key)?, required_by)
+}
+
+fn require_rsa_size(bits: Option<usize>, required_by: &str) -> Result<Option<usize>, SamlError> {
+    match bits {
         Some(bits) if bits < MIN_RSA_KEY_BITS => Err(SamlError::crypto(format!(
             "{bits}-bit RSA key is shorter than the {MIN_RSA_KEY_BITS} bits {required_by}"
         ))),

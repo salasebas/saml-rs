@@ -1,4 +1,8 @@
 use core::fmt;
+use std::sync::Arc;
+
+#[cfg(crypto)]
+use crate::crypto::signature_profile::VerificationKey;
 
 use crate::error::SamlError;
 
@@ -29,10 +33,19 @@ impl fmt::Debug for PrivateKeyPem {
 
 /// X.509 certificate text for credentials or metadata trust.
 ///
+/// Clones share the certificate text and any public key loaded for signature
+/// verification. Verification applies the caller's policy on each use.
+///
 /// `Debug` avoids printing the certificate body by default because certificate
 /// fields often travel beside private key configuration.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CertificatePem(String);
+#[derive(Clone)]
+pub struct CertificatePem(Arc<Certificate>);
+
+struct Certificate {
+    text: String,
+    #[cfg(crypto)]
+    verification_key: std::sync::OnceLock<Box<VerificationKey>>,
+}
 
 impl CertificatePem {
     /// Store X.509 certificate text as supplied.
@@ -41,13 +54,41 @@ impl CertificatePem {
     /// accept either a PEM certificate or bare base64-encoded DER. For pinned
     /// certificates, see [`crate::MetadataTrustPolicy::RequireSignature`].
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(Arc::new(Certificate {
+            text: value.into(),
+            #[cfg(crypto)]
+            verification_key: std::sync::OnceLock::new(),
+        }))
     }
 
     pub(crate) fn as_str(&self) -> &str {
-        &self.0
+        &self.0.text
+    }
+
+    #[cfg(crypto)]
+    pub(crate) fn verification_key(
+        &self,
+        profile: crate::XmlSignatureProfile,
+    ) -> Result<&bergshamra::keys::Key, SamlError> {
+        let cell = &self.0.verification_key;
+        let key = match cell.get() {
+            Some(key) => key,
+            None => {
+                let loaded = VerificationKey::load(self.as_str())?;
+                cell.get_or_init(|| Box::new(loaded))
+            }
+        };
+        key.for_profile(profile)
     }
 }
+
+impl PartialEq for CertificatePem {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for CertificatePem {}
 
 impl fmt::Debug for CertificatePem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

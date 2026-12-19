@@ -1,5 +1,4 @@
 use super::keys::{load_certificate, load_hmac_secret};
-use super::signature_profile::check_verification_key;
 use crate::binding::{encode_base64, xml_escape};
 use crate::config::{HmacSecret, XmlSignatureProfile};
 use crate::constants::{digest_algorithm, namespace, signature_algorithm, transform_algorithm};
@@ -490,7 +489,7 @@ pub(crate) fn verify_octet_string_signature(
     verify_message_signature_under_profile(
         octet_string,
         &crate::binding::decode_base64(signature_b64)?,
-        cert,
+        &crate::CertificatePem::new(cert),
         sig_alg,
         XmlSignatureProfile::AllowWeakAlgorithms,
     )
@@ -499,13 +498,12 @@ pub(crate) fn verify_octet_string_signature(
 pub(crate) fn verify_message_signature_under_profile(
     octet_string: &str,
     signature: &[u8],
-    cert: &str,
+    cert: &crate::CertificatePem,
     sig_alg: &str,
     profile: XmlSignatureProfile,
 ) -> Result<bool, SamlError> {
-    let key = load_certificate(cert)?;
-    check_verification_key(profile, &key)?;
-    verify_with_key(octet_string.as_bytes(), signature, &key, sig_alg)
+    let key = cert.verification_key(profile)?;
+    verify_with_key(octet_string.as_bytes(), signature, key, sig_alg)
 }
 
 pub(crate) fn verify_hmac_message_signature(

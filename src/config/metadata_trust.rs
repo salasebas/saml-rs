@@ -195,18 +195,15 @@ pub(crate) fn ensure_metadata_trust(
         use crate::crypto::verify::{
             verify_aggregate_signatures, verify_metadata_signature_coverage,
         };
-        let pins: Vec<String> = certificates
-            .iter()
-            .map(|certificate| certificate.as_str().to_string())
-            .collect();
         let (signed_metadata_xml, excluded) = if signatures.len() > 1 {
-            let excluded = verify_aggregate_signatures(xml, &signatures, &pins, algorithms)?;
+            let excluded = verify_aggregate_signatures(xml, &signatures, certificates, algorithms)?;
             (
                 Arc::from(&xml[document.root.start..document.root.end]),
                 excluded,
             )
         } else {
-            let signed = verify_metadata_signature_coverage(xml, document, &pins, algorithms)?;
+            let signed =
+                verify_metadata_signature_coverage(xml, document, certificates, algorithms)?;
             (Arc::from(signed), Vec::new())
         };
         Ok((

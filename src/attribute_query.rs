@@ -194,7 +194,7 @@ impl AttributeQuery {
                 body.message_start,
                 response_id.as_deref(),
                 assertion_id.as_deref(),
-                &self.authority.signing_keys()?,
+                self.authority.signing_keys()?,
                 profile,
             )?;
         }

@@ -83,7 +83,7 @@ pub(super) struct KeyCertificates {
     encryption: Vec<String>,
     descriptors: Vec<EncryptionDescriptor>,
     #[cfg(crypto)]
-    signing_keys: Vec<String>,
+    signing_keys: Vec<crate::CertificatePem>,
     #[cfg(crypto)]
     role_descriptors: Vec<std::ops::Range<usize>>,
 }
@@ -121,7 +121,9 @@ impl KeyCertificates {
                             CertUse::Signing => {
                                 certificates.signing.extend(all);
                                 #[cfg(crypto)]
-                                certificates.signing_keys.push(key.to_owned());
+                                certificates
+                                    .signing_keys
+                                    .push(crate::CertificatePem::new(key));
                             }
                             CertUse::Encryption => {
                                 certificates.encryption.extend(all);
@@ -164,7 +166,7 @@ impl KeyCertificates {
         Ok(certificates)
     }
 
-    pub(super) fn signing_keys(&self) -> &[String] {
+    pub(super) fn signing_keys(&self) -> &[crate::CertificatePem] {
         #[cfg(crypto)]
         {
             &self.signing_keys

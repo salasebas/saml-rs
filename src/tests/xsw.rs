@@ -106,7 +106,7 @@ fn xsw_authn_request_reference_must_cover_consumed_root() -> Result<(), Box<dyn 
 
     let encoded = STANDARD.encode(signed.as_bytes());
     let request = HttpRequest::post(vec![("SAMLRequest".into(), encoded)]);
-    let certs = [CERT.to_string()];
+    let certs = [crate::CertificatePem::new(CERT)];
     let sp = EntityId::try_new("https://sp.example.com/metadata")?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,

@@ -324,7 +324,7 @@ fn an_id_in_a_namespace_does_not_identify_a_signed_soap_logout_request(
         body.verify_signature_if_present(
             envelope,
             &message,
-            &[CERT.to_string()],
+            &[crate::CertificatePem::new(CERT)],
             None,
             XmlSignatureProfile::AllowWeakAlgorithms,
         )

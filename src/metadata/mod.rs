@@ -282,7 +282,7 @@ impl Metadata {
         self.key_certificates.for_use(use_)
     }
 
-    pub(crate) fn signing_key_certificates(&self) -> &[String] {
+    pub(crate) fn signing_key_certificates(&self) -> &[crate::CertificatePem] {
         self.key_certificates.signing_keys()
     }
 

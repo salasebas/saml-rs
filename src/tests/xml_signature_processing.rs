@@ -45,7 +45,7 @@ fn sign(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 fn verify_flow(xml: &str, profile: XmlSignatureProfile) -> Result<(), SamlError> {
-    let certs = [CERT.to_string()];
+    let certs = [crate::CertificatePem::new(CERT)];
     let idp = EntityId::try_new(ISSUER)?;
     let options = FlowOptions {
         signature_check: SignatureCheck::Require,

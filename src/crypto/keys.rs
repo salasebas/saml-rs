@@ -12,6 +12,7 @@ use bergshamra::keys::keyinfo::build_x509_key_info;
 use bergshamra::keys::loader::{load_hmac_key, load_pem_auto, load_x509_cert_pem};
 use bergshamra::keys::x509::{validate_cert_chain, CertValidationConfig};
 use bergshamra::keys::Key;
+use std::borrow::Cow;
 
 pub(crate) fn read_private_key(pem: &str, password: Option<&str>) -> Result<Key, SamlError> {
     super::provider::ensure_crypto_provider_initialized()?;
@@ -164,25 +165,29 @@ pub(crate) fn load_hmac_secret(secret: &HmacSecret) -> Result<Key, SamlError> {
     load_hmac_key(secret.as_bytes()).map_err(crypto_err)
 }
 
-fn to_cert_pem(cert: &str) -> Option<String> {
+fn to_cert_pem(cert: &str) -> Option<Cow<'_, str>> {
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----\n";
+    const END: &str = "-----END CERTIFICATE-----\n";
     if cert.contains("BEGIN CERTIFICATE") {
-        return Some(cert.to_string());
+        return Some(Cow::Borrowed(cert));
     }
-    let b64 = normalize_cert_string(cert);
+    let b64 = if cert.contains(['\n', '\r', ' ', '\t']) {
+        Cow::Owned(normalize_cert_string(cert))
+    } else {
+        Cow::Borrowed(cert)
+    };
     if !b64.is_ascii() {
         return None;
     }
-    let mut body = String::new();
-    let mut i = 0;
-    while i < b64.len() {
-        let end = (i + 64).min(b64.len());
-        body.push_str(&b64[i..end]);
-        body.push('\n');
-        i = end;
+    let mut pem =
+        String::with_capacity(BEGIN.len() + b64.len() + b64.len().div_ceil(64) + END.len());
+    pem.push_str(BEGIN);
+    for start in (0..b64.len()).step_by(64) {
+        pem.push_str(&b64[start..(start + 64).min(b64.len())]);
+        pem.push('\n');
     }
-    Some(format!(
-        "-----BEGIN CERTIFICATE-----\n{body}-----END CERTIFICATE-----\n"
-    ))
+    pem.push_str(END);
+    Some(Cow::Owned(pem))
 }
 
 pub(crate) fn load_certificate(cert: &str) -> Result<Key, SamlError> {
@@ -402,7 +407,13 @@ mod tests {
     fn loads_certificate_and_builds_key_info() -> Result<(), Box<dyn std::error::Error>> {
         let key = load_certificate(IDP_CERT)?;
         assert_eq!(key.algorithm_name(), "RSA");
-        assert!(key.to_spki_der().is_some());
+        let spki = key.to_spki_der().ok_or("missing public key")?;
+        let bare = normalize_cert_string(IDP_CERT);
+        let wrapped = format!(" \t{}\r\n{} ", &bare[..63], &bare[63..]);
+        for text in [&bare, &wrapped] {
+            let loaded = load_certificate(text)?;
+            assert_eq!(loaded.to_spki_der().as_deref(), Some(spki.as_slice()));
+        }
 
         let key_info = build_key_info(SP_CERT);
         assert!(key_info.contains("<ds:X509Certificate>"));

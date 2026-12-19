@@ -25,7 +25,7 @@ fn verify_soap_body(envelope: &str, certificates: &[String]) -> Result<(), SamlE
         envelope,
         message_start,
         "_logout",
-        certificates,
+        &test_certificates(certificates),
         None,
         XmlSignatureProfile::ExcludeWeakAlgorithms,
     )
@@ -35,7 +35,7 @@ fn detailed(xml: &str, certificates: &[String]) -> Result<SignatureVerification,
     verify_signatures_detailed_with_profile(
         &mut 0,
         xml,
-        certificates,
+        &test_certificates(certificates),
         None,
         XmlLimits::default(),
         XmlSignatureProfile::ExcludeWeakAlgorithms,
@@ -132,16 +132,19 @@ fn an_identifier_that_two_elements_share_is_refused_before_any_signature_is_judg
     );
     let signer = [SP_SIGNING_CERT.to_string()];
 
-    let browser = detailed(&response, &signer);
-    assert!(
-        matches!(
-            browser,
-            Err(SamlError::SignatureVerification {
-                reason: SignatureVerificationReason::XmlSignature
-            })
-        ),
-        "an Unverified result would let an encrypted assertion be decrypted: {browser:?}"
-    );
+    let unsupported = response.replacen(RSA_SHA256, UNKNOWN_SIGNATURE_METHOD, 1);
+    for xml in [&response, &unsupported] {
+        let browser = detailed(xml, &signer);
+        assert!(
+            matches!(
+                browser,
+                Err(SamlError::SignatureVerification {
+                    reason: SignatureVerificationReason::XmlSignature
+                })
+            ),
+            "an Unverified result would let an encrypted assertion be decrypted: {browser:?}"
+        );
+    }
     assert_signature_failure(
         &verify_signature(&response, &signer),
         SignatureVerificationReason::XmlSignature,

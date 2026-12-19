@@ -97,7 +97,7 @@ fn verify_identity_provider_signature(envelope: &str) -> TestResult {
     body.verify_signature_if_present(
         envelope,
         &message,
-        &[PRIOR_CERT.to_string()],
+        &[crate::CertificatePem::new(PRIOR_CERT)],
         None,
         XmlSignatureProfile::ExcludeWeakAlgorithms,
     )?;
