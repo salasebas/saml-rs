@@ -32,6 +32,7 @@ members = [
     "crates/opensaml",
     "crates/markdown-doctests",
     "crates/saml-rs-axum",
+    "crates/saml-rs-actix-web",
     "crates/saml-rs-test",
     "examples/axum-idp",
     "examples/axum-sp",

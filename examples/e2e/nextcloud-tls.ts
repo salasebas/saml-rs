@@ -4,6 +4,8 @@ import { connect } from "node:net";
 import { createServer } from "node:tls";
 
 const host = "127.0.0.1";
+const contract = process.argv[4] === "--contract";
+const offset = contract ? Number(process.env.SAML_CONTRACT_OFFSET ?? 0) : 0;
 const options = {
   key: readFileSync(process.argv[2]),
   cert: readFileSync(process.argv[3]),
@@ -18,12 +20,12 @@ async function forward(port: number) {
     upstream.on("close", () => client.destroy());
     client.pipe(upstream).pipe(client);
   });
-  server.listen(process.argv[4] === "--contract" ? port + 10000 : 0, host);
+  server.listen(contract ? port + 10000 : 0, host);
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
   return `https://${host}:${address.port}`;
 }
 
-const urls = await Promise.all([forward(3100), forward(3101)]);
+const urls = await Promise.all([forward(3100 + offset), forward(3101 + offset)]);
 process.stdout.write(urls.join(" ") + "\n");

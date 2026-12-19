@@ -37,6 +37,10 @@ Put new behaviour in a focused file. Large modules to avoid extending include
 
 `crates/opensaml` re-exports `saml-rs`.
 
+The unpublished [Actix Web adapter](../crates/saml-rs-actix-web/README.md)
+shares pending requests and replay caches across workers through `web::Data`.
+Its [host](../crates/saml-rs-actix-web/examples/actix_contract.rs) owns sessions.
+
 The unpublished [Axum adapter](../crates/saml-rs-axum/README.md) keeps
 browser correlation in `src/pending.rs` and blocking work in `src/runtime.rs`
 under that crate. The application supplies the session and account policy.

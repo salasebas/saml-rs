@@ -3,6 +3,7 @@
 # dependencies = ["pysaml2==7.5.4", "flask==3.1.2"]
 # ///
 import logging
+import os
 import sys
 from pathlib import Path
 from secrets import token_hex
@@ -19,8 +20,10 @@ from saml2.server import Server
 from saml2.xmldsig import DIGEST_SHA256, SIG_RSA_SHA256
 from werkzeug.wrappers import Response
 
-BASE = "http://127.0.0.1:14981"
-SP = "http://localhost:14980/saml/metadata"
+OFFSET = int(os.environ.get("SAML_CONTRACT_OFFSET", "0"))
+PORT = 14981 + OFFSET
+BASE = f"http://127.0.0.1:{PORT}"
+SP = f"http://localhost:{14980 + OFFSET}/saml/metadata"
 KEYS = Path(__file__).resolve().parent / "keys"
 ALICE = "alice@example.com"
 config = IdPConfig().load(
@@ -155,4 +158,4 @@ def logout() -> Response:
     return redirect(dict(info["headers"])["Location"])
 
 
-app.run(host="127.0.0.1", port=14981, threaded=False)
+app.run(host="127.0.0.1", port=PORT, threaded=False)
