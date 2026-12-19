@@ -9,6 +9,7 @@ use super::{policy::encrypted_data_algorithm, work};
 use crate::config::AssertionElementEncryption;
 use crate::constants::{key_encryption_algorithm, namespace};
 use crate::crypto::document::parse_document;
+use crate::crypto::verify::SignatureSource;
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, SamlError};
 use crate::flow::{FlowOptions, MessageAuthentication};
@@ -136,8 +137,13 @@ pub(crate) fn decrypt_assertion_with_limits(
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
 ) -> Result<(String, String), SamlError> {
-    let (response, assertions) =
-        decrypt_assertions_with_limits(xml, std::slice::from_ref(enc_key), options, limits)?;
+    dom::parse_document(xml, limits)?;
+    let (response, assertions) = decrypt_assertions_with_limits(
+        SignatureSource::new(xml),
+        std::slice::from_ref(enc_key),
+        options,
+        limits,
+    )?;
     let assertion = assertions
         .into_iter()
         .next()
@@ -146,13 +152,16 @@ pub(crate) fn decrypt_assertion_with_limits(
     Ok((response, assertion))
 }
 
+/// The response has already passed DOM validation with `limits`.
 pub(crate) fn decrypt_assertions_with_limits(
-    xml: &str,
+    mut source: SignatureSource<'_>,
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
 ) -> Result<(String, Vec<Range<usize>>), SamlError> {
-    let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document| {
+    crate::crypto::provider::ensure_crypto_provider_initialized()?;
+    let doc = source.document()?;
+    let decrypted = decrypt_in_document(doc, limits, enc_keys.len(), options, |document| {
         let encrypted = root_children(document, namespace::ASSERTION, "EncryptedAssertion")?;
         if encrypted.is_empty() {
             return Err(if super::assertions(document)?.is_empty() {
@@ -411,9 +420,18 @@ fn decrypt_selected(
 ) -> Result<Option<DecryptedDocument>, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
     dom::parse_document(xml, limits)?;
-    let document = parse_document(xml)?;
-    let mut work = work::document_work(&document, keys, options.max_decryption_work)?;
-    let Some(replacements) = decrypt(&document)? else {
+    decrypt_in_document(&parse_document(xml)?, limits, keys, options, decrypt)
+}
+
+fn decrypt_in_document(
+    document: &XmlDocument<'_>,
+    limits: XmlLimits,
+    keys: usize,
+    options: AssertionDecryptionOptions,
+    decrypt: impl FnOnce(&XmlDocument<'_>) -> Result<Option<Vec<DecryptedElement>>, SamlError>,
+) -> Result<Option<DecryptedDocument>, SamlError> {
+    let mut work = work::document_work(document, keys, options.max_decryption_work)?;
+    let Some(replacements) = decrypt(document)? else {
         return Ok(None);
     };
     for replacement in &replacements {
@@ -428,7 +446,7 @@ fn decrypt_selected(
         .into_iter()
         .map(|replacement| (replacement.range, replacement.plaintext))
         .collect();
-    let decrypted = splice(xml, &replacements);
+    let decrypted = splice(document.input_text(), &replacements);
     limits.check_input_bytes(decrypted.xml.len())?;
     Ok(Some(DecryptedDocument {
         xml: decrypted.xml,
@@ -488,7 +506,7 @@ pub(super) fn changed_bindings<'d>(
         .collect())
 }
 
-fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<Box<str>, SamlError> {
+fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<String, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
     // bergshamra splices the plaintext into the wrapper text, and C14N
@@ -500,7 +518,9 @@ fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<Box<
             nodes.remove_id(node);
         }
     }
-    crate::xml::decode_utf8(canonical_nodes(document, &nodes)?).map(String::into_boxed_str)
+    const NAMESPACE_HEADROOM: usize = 512;
+    let capacity = document.node_serialized_size_hint(element) + NAMESPACE_HEADROOM;
+    crate::xml::decode_utf8(canonical_nodes(document, &nodes, capacity)?)
 }
 
 fn require_encrypted_element_children(

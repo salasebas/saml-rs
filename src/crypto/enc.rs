@@ -12,7 +12,7 @@ use crate::config::{
 };
 use crate::constants::namespace;
 use crate::error::{crypto_err, SamlError};
-use bergshamra::c14n::{canonicalize_doc, C14nMode};
+use bergshamra::c14n::{canonicalize_doc_to, C14nMode};
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeSet};
 
 pub(crate) use decrypt::{
@@ -181,7 +181,11 @@ fn node_range(document: &XmlDocument<'_>, node: NodeId) -> Result<Range<usize>, 
 }
 
 fn namespace_complete(document: &XmlDocument<'_>, element: NodeId) -> Result<Vec<u8>, SamlError> {
-    canonical_nodes(document, &NodeSet::tree_without_comments(element, document))
+    canonical_nodes(
+        document,
+        &NodeSet::tree_without_comments(element, document),
+        0,
+    )
 }
 
 #[cfg(test)]
@@ -189,10 +193,23 @@ thread_local! {
     static CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn canonical_nodes(document: &XmlDocument<'_>, nodes: &NodeSet) -> Result<Vec<u8>, SamlError> {
+fn canonical_nodes(
+    document: &XmlDocument<'_>,
+    nodes: &NodeSet,
+    capacity: usize,
+) -> Result<Vec<u8>, SamlError> {
     #[cfg(test)]
     CANONICALIZATIONS.set(CANONICALIZATIONS.get() + 1);
-    canonicalize_doc(document, C14nMode::Inclusive, Some(nodes), &[] as &[&str]).map_err(crypto_err)
+    let mut output = Vec::with_capacity(capacity);
+    canonicalize_doc_to(
+        document,
+        C14nMode::Inclusive,
+        Some(nodes),
+        &[] as &[&str],
+        &mut output,
+    )
+    .map_err(crypto_err)?;
+    Ok(output)
 }
 
 struct Spliced {

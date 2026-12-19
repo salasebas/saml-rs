@@ -108,14 +108,14 @@ pub(crate) struct DecryptedResponse {
 
 #[cfg(crypto)]
 pub(crate) fn decrypt_assertions(
-    xml: &str,
+    source: crate::crypto::verify::SignatureSource<'_>,
     parser_type: ParserType,
     opts: &FlowOptions<'_>,
 ) -> Result<DecryptedResponse, SamlError> {
     use crate::crypto::{enc::decrypt_assertions_with_limits, keys::load_decryption_keys};
 
     let (content, assertions) = decrypt_assertions_with_limits(
-        xml,
+        source,
         &load_decryption_keys(opts.decryption_keys)?,
         opts.into(),
         opts.xml_limits,
