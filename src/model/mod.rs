@@ -28,7 +28,7 @@ mod validation;
 
 #[cfg(test)]
 pub(crate) use authn::ContentFault;
-pub(crate) use authn::{later_request_version, repeats_name_id_policy, ReadAuthnRequest, Refusal};
+pub(crate) use authn::{later_request_version, ReadAuthnRequest, Refusal};
 pub(crate) use authn_statement::earliest_authn_session_expiration;
 pub(crate) use extract::authn_statement_not_on_or_after_values;
 pub(crate) use subject::{

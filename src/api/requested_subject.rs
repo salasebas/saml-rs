@@ -1,59 +1,44 @@
 use crate::constants::ParserType;
 use crate::entity::EntitySetting;
 use crate::error::SamlError;
-use crate::flow::{FlowResult, MessageAuthentication};
+use crate::flow::MessageAuthentication;
+use crate::xml::protocol_element::SamlElement;
 
-/// `flow` with the `<EncryptedID>` of its requested `<Subject>` replaced by
-/// the `<NameID>` it carries, decrypted with the identity provider's
-/// decryption key.
-///
-/// Without a decryption key, for an unauthenticated request whose
-/// `EncryptedData` is not AES-GCM, and when the `<EncryptedID>` does not
-/// decrypt to one `<NameID>` that passes the `XmlPolicy` schema check, the
-/// protocol profile, the XML limits, and extraction, `flow` is returned
-/// unchanged. Its `<EncryptedID>` then stays unread, and the identity
-/// provider answers with an error `<Response>` (Core §3.4.1.4).
+/// Replace the requested subject only when the decrypted request passes
+/// the schema, profile and XML limits. Otherwise keep the original
+/// EncryptedID for the error response (Core §3.4.1.4).
 ///
 /// # Errors
 ///
 /// Returns an error when the decryption key does not load, or when the
 /// request exceeds the decryption work or an XML limit before decryption.
 pub(super) fn decrypt_requested_subject(
-    flow: FlowResult,
+    xml: &mut String,
+    root: &mut SamlElement,
     setting: &EntitySetting,
     authentication: MessageAuthentication,
-) -> Result<FlowResult, SamlError> {
-    let Some(saml_content) = decrypted_content(&flow, setting, authentication)? else {
-        return Ok(flow);
-    };
-    let Ok(extract) = read_decrypted_request(&saml_content, setting) else {
-        return Ok(flow);
-    };
-    Ok(FlowResult {
-        saml_content,
-        extract,
-        sig_alg: flow.sig_alg,
-    })
+) -> Result<(), SamlError> {
+    if let Some(decrypted) = decrypted_content(xml, setting, authentication)? {
+        if let Ok(parsed) = read_decrypted_request(&decrypted, setting) {
+            *xml = decrypted;
+            *root = parsed;
+        }
+    }
+    Ok(())
 }
 
 fn read_decrypted_request(
     saml_content: &str,
     setting: &EntitySetting,
-) -> Result<crate::util::Value, SamlError> {
+) -> Result<SamlElement, SamlError> {
     let root = crate::schema::document(saml_content, setting.xml_limits, setting.schema_validator)?;
     crate::xml::validate_protocol_profile(&root, ParserType::SamlRequest)?;
-    crate::xml::extract::extract_from_root(
-        saml_content,
-        &root,
-        None,
-        crate::xml::fields::LOGIN_REQUEST_FIELDS,
-        setting.xml_limits,
-    )
+    Ok(root)
 }
 
 #[cfg(crypto)]
 fn decrypted_content(
-    flow: &FlowResult,
+    xml: &str,
     setting: &EntitySetting,
     authentication: MessageAuthentication,
 ) -> Result<Option<String>, SamlError> {
@@ -63,7 +48,7 @@ fn decrypted_content(
         return Ok(None);
     }
     decrypt_authn_request_encrypted_id(
-        &flow.saml_content,
+        xml,
         &setting.decryption_keys,
         setting.into(),
         setting.xml_limits,
@@ -77,7 +62,7 @@ fn decrypted_content(
     reason = "The provider implementation can fail and shares this interface"
 )]
 fn decrypted_content(
-    _flow: &FlowResult,
+    _xml: &str,
     _setting: &EntitySetting,
     _authentication: MessageAuthentication,
 ) -> Result<Option<String>, SamlError> {

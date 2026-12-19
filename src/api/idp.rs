@@ -6,9 +6,9 @@ use crate::discovery::{self, CommonDomainCookie, RememberIdentityProvider};
 use crate::flow::{MessageAuthentication, Peer};
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::model::{
-    later_request_version, repeats_name_id_policy, AuthnRequest, EndpointUrl, ReadAuthnRequest,
-    Received, Refusal, RefusedAuthnRequest, RelayState, RequestAge, RequestVersionMismatch,
-    SamlValidationContext, SsoResponse,
+    later_request_version, AuthnRequest, EndpointUrl, ReadAuthnRequest, Received, Refusal,
+    RefusedAuthnRequest, RelayState, RequestAge, RequestVersionMismatch, SamlValidationContext,
+    SsoResponse,
 };
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::SystemTime;
@@ -321,24 +321,27 @@ impl IdentityProvider {
         } else {
             authentication
         };
-        let flow = received.into_flow_result();
-        let later_version = later_request_version(&flow)?;
-        let (authn, content_refusal) = match later_version {
-            Some(_) => (AuthnRequest::from_flow_without_content(&flow)?, None),
+        let mut root = received.root.ok_or(SamlError::SignedReferenceMismatch)?;
+        let mut xml = received.flow_result.saml_content;
+        let later_version = later_request_version(&root)?;
+        let ReadAuthnRequest {
+            request: authn,
+            refusal: content_refusal,
+        } = match later_version {
+            Some(_) => ReadAuthnRequest {
+                request: AuthnRequest::without_content(&root)?,
+                refusal: None,
+            },
             None => {
-                let flow = if unsigned_refusal {
-                    flow
-                } else {
-                    decrypt_requested_subject(flow, &self.engine().setting, authentication)?
-                };
-                let ReadAuthnRequest { mut request, fault } = AuthnRequest::from_flow(&flow)?;
-                request.scoping = crate::Scoping::read(&flow, self.engine().setting.xml_limits)
-                    .map_err(|error| error.to_string());
-                let refusal = match fault {
-                    Some(fault) => Some(Refusal::Content(fault)),
-                    None => repeats_name_id_policy(&flow).then_some(Refusal::RepeatedNameIdPolicy),
-                };
-                (request, refusal)
+                if !unsigned_refusal {
+                    decrypt_requested_subject(
+                        &mut xml,
+                        &mut root,
+                        &self.engine().setting,
+                        authentication,
+                    )?;
+                }
+                AuthnRequest::read(&root, &xml)?
             }
         };
         if authn.destination().is_some() || authentication == MessageAuthentication::Authenticated {

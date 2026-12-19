@@ -12,7 +12,7 @@ use saml_rs::error::SignatureVerificationReason;
 use saml_rs::flow::{FlowOptions, HttpRequest, SignatureCheck};
 use saml_rs::tests::engine::{flow, test_flow_options};
 use saml_rs::util::normalize_cert_string;
-use saml_rs::xml::{extract, fields, ExtractorField};
+use saml_rs::xml::{extract, ExtractorField};
 use saml_rs::{constants::Binding, constants::ParserType, EntityId, SamlError};
 
 const PRIVKEY: &str = include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
@@ -115,13 +115,7 @@ fn xsw_authn_request_reference_must_cover_consumed_root() -> Result<(), Box<dyn 
     };
     match flow(&options, &request) {
         Err(SamlError::SignedReferenceMismatch) => Ok(()),
-        Ok(result) => Err(format!(
-            "flow must not consume attacker AuthnRequest ACS: {:?}",
-            result
-                .extract
-                .get_str(fields::request::ASSERTION_CONSUMER_SERVICE_URL)
-        )
-        .into()),
+        Ok(_) => Err("flow must not consume attacker AuthnRequest ACS".into()),
         other => Err(format!("unexpected flow result: {other:?}").into()),
     }
 }

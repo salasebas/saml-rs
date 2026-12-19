@@ -934,42 +934,26 @@ fn minimal_sso_flow_with_issue_instants(
     flow
 }
 
-#[test]
-fn typed_models_authn_request_from_flow_result_exposes_typed_fields(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str(" \t\n2024-01-01T00:00:00Z\r ")),
-                    ("destination", value_str("https://idp.example.com/sso")),
-                    (
-                        "protocolBinding",
-                        value_str("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"),
-                    ),
-                    ("assertionConsumerServiceIndex", value_str("3")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-            (
-                "nameIDPolicy",
-                Value::Object(vec![
-                    (
-                        "format",
-                        value_str("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"),
-                    ),
-                    ("allowCreate", value_str("true")),
-                ]),
-            ),
-        ]),
-    };
+fn read_request(
+    attributes: &str,
+    policy: &str,
+) -> Result<saml_rs::model::ReadAuthnRequest, SamlError> {
+    let xml = format!(
+        r#"<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_request123" Version="2.0" {attributes}>
+        <saml:Issuer>https://sp.example.com/metadata</saml:Issuer>
+        {policy}
+    </samlp:AuthnRequest>"#
+    );
+    AuthnRequest::read(&saml_rs::xml::protocol_element::parse_saml(&xml)?, &xml)
+}
 
-    let read = AuthnRequest::from_flow(&flow)?;
-    assert!(read.fault.is_none());
+#[test]
+fn typed_models_authn_request_exposes_typed_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let read = read_request(
+        r#"IssueInstant=" &#x9;&#xA;2024-01-01T00:00:00Z&#xD; " Destination="https://idp.example.com/sso" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" AssertionConsumerServiceIndex="3""#,
+        r#"<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress" AllowCreate="true"/>"#,
+    )?;
+    assert!(read.refusal.is_none());
     let request = read.request;
 
     assert_eq!(request.id().as_str(), "_request123");
@@ -995,29 +979,15 @@ fn typed_models_authn_request_from_flow_result_exposes_typed_fields(
 #[test]
 fn typed_models_authn_request_refuses_invalid_name_id_policy_allow_create(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str("2024-01-01T00:00:00Z")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-            (
-                "nameIDPolicy",
-                Value::Object(vec![("allowCreate", value_str("maybe"))]),
-            ),
-        ]),
-    };
-
-    let read = AuthnRequest::from_flow(&flow)?;
+    let read = read_request(
+        r#"IssueInstant="2024-01-01T00:00:00Z""#,
+        r#"<samlp:NameIDPolicy AllowCreate="maybe"/>"#,
+    )?;
     assert!(matches!(
-        read.fault,
-        Some(ContentFault::Malformed(SamlError::Invalid(_)))
+        read.refusal,
+        Some(saml_rs::model::Refusal::Content(ContentFault::Malformed(
+            SamlError::Invalid(_)
+        )))
     ));
     assert_eq!(read.request.name_id_policy(), None);
     Ok(())
@@ -1025,20 +995,7 @@ fn typed_models_authn_request_refuses_invalid_name_id_policy_allow_create(
 
 #[test]
 fn typed_models_authn_request_rejects_missing_issue_instant_with_profile_context() {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![("id", value_str("_request123"))]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-        ]),
-    };
-
-    assert!(matches!(
-        AuthnRequest::from_flow(&flow),
+    assert!(matches!(read_request("", ""),
         Err(SamlError::ProtocolProfile(message))
             if message.contains("missing required unqualified attribute IssueInstant")
     ));
@@ -1046,56 +1003,24 @@ fn typed_models_authn_request_rejects_missing_issue_instant_with_profile_context
 
 #[test]
 fn typed_models_authn_request_rejects_malformed_issue_instant_with_profile_context() {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str("not-an-instant")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-        ]),
-    };
-
-    assert!(matches!(
-        AuthnRequest::from_flow(&flow),
-        Err(SamlError::ProtocolProfile(message))
-            if message.contains(
-                "IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z"
-            )
-    ));
+    assert!(
+        matches!(read_request(r#"IssueInstant="not-an-instant""#, ""),
+            Err(SamlError::ProtocolProfile(message))
+                if message.contains(
+                    "IssueInstant must use the SAML-conformant UTC xs:dateTime form ending in Z"
+                )
+        )
+    );
 }
 
 #[test]
 fn typed_models_authn_request_name_id_policy_without_allow_create_is_unspecified(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str("2024-01-01T00:00:00Z")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-            (
-                "nameIDPolicy",
-                Value::Object(vec![(
-                    "format",
-                    value_str("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"),
-                )]),
-            ),
-        ]),
-    };
-
-    let request = AuthnRequest::from_flow(&flow)?.request;
+    let request = read_request(
+        r#"IssueInstant="2024-01-01T00:00:00Z""#,
+        r#"<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"/>"#,
+    )?
+    .request;
 
     assert_eq!(
         request.name_id_policy().map(NameIdPolicy::creation_request),
@@ -1107,22 +1032,7 @@ fn typed_models_authn_request_name_id_policy_without_allow_create_is_unspecified
 #[test]
 fn typed_models_authn_request_without_name_id_policy_stays_absent(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let flow = FlowResult {
-        saml_content: "<samlp:AuthnRequest/>".to_string(),
-        sig_alg: None,
-        extract: Value::Object(vec![
-            (
-                "request",
-                Value::Object(vec![
-                    ("id", value_str("_request123")),
-                    ("issueInstant", value_str("2024-01-01T00:00:00Z")),
-                ]),
-            ),
-            ("issuer", value_str("https://sp.example.com/metadata")),
-        ]),
-    };
-
-    let request = AuthnRequest::from_flow(&flow)?.request;
+    let request = read_request(r#"IssueInstant="2024-01-01T00:00:00Z""#, "")?.request;
 
     assert_eq!(request.name_id_policy(), None);
     Ok(())
@@ -1642,8 +1552,7 @@ fn typed_models_existing_authn_request_flow_converts_to_typed_request(
         context.context.clone(),
     )]);
 
-    let parsed = idp.parse_login_request(&sp, Binding::Post, &request)?;
-    let typed = AuthnRequest::from_flow(&parsed)?.request;
+    let typed = idp.parse_login_request(&sp, Binding::Post, &request)?;
 
     assert_eq!(typed.id().as_str(), context.id.as_str());
     assert_eq!(typed.issuer().as_str(), "https://sp.example.com/metadata");

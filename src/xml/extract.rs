@@ -207,7 +207,6 @@ mod tests {
     #[test]
     fn attribute_groups_keep_their_extracted_keys() {
         for field in [
-            fields::LOGIN_REQUEST_FIELDS,
             fields::LOGIN_ERROR_RESPONSE_FIELDS,
             &fields::login_response_fields(""),
             fields::LOGOUT_REQUEST_FIELDS,
