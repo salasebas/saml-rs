@@ -22,9 +22,11 @@ cargo test --locked -p saml-rs-rocket
 cargo build --locked -p saml-rs-rocket --example rocket_contract
 export SAML_CONTRACT_HOST="$PWD/target/debug/examples/rocket_contract"
 cd examples/e2e
-pnpm exec playwright test -c adapters.config.ts
+SAML_CONTRACT_OFFSET=25000 pnpm exec playwright test -c adapters.config.ts
 ```
 
+The offset moves all six ports away from the Axum and Actix runs. The
+signed callback test requires a crypto provider, enabled by default.
 The example uses public keys, a test cookie for the IdP decision and a
 session counter. Run it only on loopback. For a deployment, use HTTPS,
 authenticate the user, verify metadata trust before registration, protect

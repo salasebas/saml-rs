@@ -26,11 +26,15 @@ const ALICE: &str = "alice@example.com";
 
 #[rocket::main]
 async fn main() -> ResultOf<()> {
+    let offset = std::env::var("SAML_CONTRACT_OFFSET").map_or(Ok(0), |s| s.parse::<u16>())?;
+    if offset > 50554 {
+        return Err("invalid port offset".into());
+    }
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let app = match std::env::args().nth(1).as_deref() {
-        Some("sp") => service_provider(&xml)?,
-        Some("idp") => identity_provider(&xml)?,
+        Some("sp") => service_provider(&xml, offset)?,
+        Some("idp") => identity_provider(&xml, offset)?,
         _ => return Err("choose sp or idp and pipe in trusted peer metadata".into()),
     };
     app.launch().await?;
@@ -45,18 +49,19 @@ fn host(port: u16) -> Rocket<Build> {
     })
 }
 
-fn service_provider(xml: &str) -> ResultOf<Rocket<Build>> {
-    let issuer = EntityId::try_new("http://127.0.0.1:14981/metadata")?;
+fn service_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
+    let port = 14980 + offset;
+    let issuer = EntityId::try_new(format!("http://127.0.0.1:{}/metadata", 14981 + offset))?;
     let idp = IdpDescriptor::from_metadata_xml(issuer, xml, MetadataTrustPolicy::Unverified)?;
     let sp = Sp::new(
-        "http://localhost:14980/saml",
+        &format!("http://localhost:{port}/saml"),
         idp,
         Credentials::signing(
             CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
             PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
         ),
     )?;
-    Ok(host(14980)
+    Ok(host(port)
         .manage(Sessions::default())
         .manage(sp)
         .mount("/saml", Sp::routes())
@@ -168,16 +173,17 @@ fn logout(
     sp.logout(jar, &revoke(account, sessions, jar)?)
 }
 
-fn identity_provider(xml: &str) -> ResultOf<Rocket<Build>> {
+fn identity_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
+    let base = format!("https://127.0.0.1:{}", 13101 + offset);
     let sp = SpDescriptor::from_metadata_xml(
-        EntityId::try_new("https://127.0.0.1:13100/metadata")?,
+        EntityId::try_new(format!("https://127.0.0.1:{}/metadata", 13100 + offset))?,
         xml,
         MetadataTrustPolicy::Unverified,
     )?;
     let mut policy = IdpValidationPolicy::default();
     policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
-    let config = IdentityProvider::builder("https://127.0.0.1:13101/metadata")
-        .sso_redirect("https://127.0.0.1:13101/sso")
+    let config = IdentityProvider::builder(format!("{base}/metadata"))
+        .sso_redirect(format!("{base}/sso"))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
@@ -186,7 +192,7 @@ fn identity_provider(xml: &str) -> ResultOf<Rocket<Build>> {
         ))
         .validation(policy)
         .build_config()?;
-    Ok(host(3101)
+    Ok(host(3101 + offset)
         .manage(Idp::new(config, sp)?)
         .mount("/", Idp::routes())
         .mount("/", routes![decide]))
@@ -203,6 +209,14 @@ fn decide(login: IdpLogin<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> 
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        feature = "crypto-bergshamra",
+        feature = "crypto-rustcrypto",
+        feature = "crypto-aws-lc",
+        feature = "crypto-fips"
+    )
+))]
 #[path = "rocket_contract/tests.rs"]
 mod tests;

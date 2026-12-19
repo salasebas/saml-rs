@@ -25,7 +25,7 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
     trusted.signing_certs = vec![IDP_CERTIFICATE.to_owned()];
     trusted.single_sign_on_services = vec![Endpoint::new(Binding::Redirect, sso)];
     trusted.want_authn_requests_signed = true;
-    let app = service_provider(&metadata::generate_idp_metadata(&trusted)?)?
+    let app = service_provider(&metadata::generate_idp_metadata(&trusted)?, 0)?
         .mount("/saml", routes![fallback])
         .configure(rocket::Config {
             limits: Limits::default().limit("saml", 16.kibibytes()),
