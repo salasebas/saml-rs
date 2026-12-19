@@ -12,6 +12,61 @@ For Python, test the IdP with [PySAML2](pysaml2.md) or
 [Django and python3-saml](django-sp/README.md).
 [Check account links and permissions](migration/README.md) before you replace PySAML2 with Axum.
 
+## Compare what two SPs receive
+
+Run two signed HTTP-POST exchanges in memory. This mode uses a fixed clock
+and simulates Alice's authentication. It needs no metadata on stdin.
+
+```sh
+cargo run -p axum-idp -- --policies
+cargo test -p axum-idp
+```
+
+The browser demo calls `account("alice@example.com", "alice@example.com")`
+after you choose Alice. It sends her email as both the NameID and `mail`.
+The policy demo uses a different persistent NameID for each SP. Both ask
+for `mail` in the basic format and the groups `reader` and `admin`.
+
+| SP | Alice's authorized values | Values the SP accepts |
+| --- | --- | --- |
+| Library | Basic `mail` | `mail = alice@example.com` |
+| Reports | Groups `reader` and `staff` | `groups = reader` |
+
+In [the comparison loop](src/policies.rs), replace the call to `exchange` to force a new login.
+The last two arguments give the session age and whether Alice can interact.
+
+```rust
+let session = exchange(
+	peer,
+	Some(service()),
+	|login| login.force_authentication().attribute_consuming_service_index(7),
+	Some(Duration::from_secs(60)),
+	true,
+)?;
+```
+
+[The session policy](src/policies/session.rs) reuses a session younger than
+15 minutes unless the SP sets `ForceAuthn`. A new login needs interaction.
+If the SP sets `IsPassive`, the IdP returns `NoPassive` when it would need
+to prompt, even with both flags set. If interaction is unavailable for
+another reason, it returns `AuthnFailed`. The only simulated method is
+`PasswordProtectedTransport`. It meets an exact, minimum, or maximum request
+that lists it. A stronger or unknown method yields `NoAuthnContext`.
+
+[The release policy](src/policies/release.rs) starts with the authenticated
+SP's grants. It filters by name, format, and value for the selected service.
+An omitted index selects the metadata default. Without a service, the SP
+gets no attributes. An unknown index or an unmet required attribute yields
+`RequestDenied`.
+
+The demo trusts metadata it creates locally and requires signed requests.
+In your application, authenticate metadata before registration. Bind the
+session to the user, record the actual authentication time and method, and
+store a random persistent identifier for each account and SP. Replace
+`alice_id` and the grants with lookups for that account. Keep replay caches
+across exchanges.
+
+
 ## Install the Ruby dependencies
 
 Use the repository's Rust toolchain and Ruby with RubyGems. The walkthrough

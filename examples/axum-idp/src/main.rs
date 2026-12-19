@@ -1,3 +1,4 @@
+mod policies;
 use std::{
     collections::HashMap,
     io::{self, Read},
@@ -43,6 +44,9 @@ type Page = Result<Html<String>, StatusCode>;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("--policies") {
+        return policies::run();
+    }
     let migration = std::env::args().nth(1).as_deref() == Some("--migration");
     let (sp_id, idp_id, port) = if migration {
         (MIGRATION_SP, MIGRATION_IDP, 35101)
@@ -63,12 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let login_url = EndpointUrl::try_new(format!("http://127.0.0.1:{port}/sso"))?;
     let idp = IdentityProvider::builder(idp_id)
         .sso_redirect(login_url.as_str())
-        .credentials(Credentials::signing(
-            CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
-            PrivateKeyPem::new(include_str!(
-                "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
-            )),
-        ))
+        .credentials(idp_credentials())
         .build()?;
     let metadata = idp.metadata_xml().to_owned();
     let app = Router::new()
@@ -216,4 +215,13 @@ fn migrated_account(choice: &str) -> SsoOutcome {
         Attribute::text("groups", groups),
     ]))
     .into()
+}
+
+fn idp_credentials() -> Credentials {
+    Credentials::signing(
+        CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
+        PrivateKeyPem::new(include_str!(
+            "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+        )),
+    )
 }
