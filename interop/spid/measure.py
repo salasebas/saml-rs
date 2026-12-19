@@ -7,17 +7,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import requests
+from catalog import BASE, LOGIN, METADATA, catalog
 from lxml import etree
 from public_sp import verify
+from spid_logout import logout
 from spid_sp_test import AbstractSpidCheck
 from spid_sp_test.authn_request import SpidSpAuthnReqCheck, get_authn_request
 from spid_sp_test.metadata import SpidSpMetadataCheck
 from spid_sp_test.response import SpidSpResponseCheck, saml_rnd_id
 from spid_sp_test.responses.settings import DEFAULT_RESPONSE, RESPONSE_TESTS
 
-BASE = "https://localhost"
-METADATA = BASE + "/saml/metadata"
-LOGIN = BASE + "/login/post"
 logging.disable(logging.CRITICAL)
 
 
@@ -183,6 +182,10 @@ def main() -> None:
     req.test_profile_spid_sp()
     report("request", req.results)
     if level:
+        if level == "1":
+            catalog(md.doc)
+            logout(md.doc)
+            return
         with requests.Session() as session:
             generator = SpidSpResponseCheck(
                 metadata_etree=md.doc,

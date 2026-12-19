@@ -58,12 +58,12 @@ in spid-sp-test 1.2.18 supplies no IDs for these rows.
 
 The checker does not compare the qualifier with the entity ID. The
 [response generator](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/response.py#L200-L240)
-uses the qualifier as the audience. The public runs verify that value
-without scoring responses. In the generic baseline, the lookup blocks all
+uses the qualifier as the audience. The public runs verify that value. L1 also
+[measures the ACS](README.md#generic-acs-with-a-public-login). In the generic baseline, the lookup blocks all
 111 cases before signing or posting to the ACS. The blocked IDs are 1 to 5,
 `xsw1` to `xsw8`, `xslt`, 8 to 24, 26 to 49, 51 to 66, 68 to 83, 85 to 90,
 92 to 100, and 103 to 111. The [two controls](README.md#what-reaches-the-acs)
-supply the audience separately. Logout is unscored.
+supply the audience separately. [Logout results](logout.txt) are separate.
 
 [SPID SAML Check](https://github.com/italia/spid-saml-check/blob/c2717505a740f599459527cd562cb7e81e31d9a3/Dockerfile#L40-L41)
 installs spid-sp-test 1.2.17 for its

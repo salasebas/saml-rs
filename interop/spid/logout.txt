@@ -1,0 +1,9 @@
+logout success 200 session absent
+logout replay 400 session absent
+logout bad-signature 403 session absent
+logout wrong-id 403 session absent
+logout partial 403 session absent
+logout qualified 200 session absent
+logout participant Redirect signature verified issuer missing-Format-and-NameQualifier
+logout participant POST blocked Redirect-only
+logout authority Redirect POST SOAP blocked no-request-handler

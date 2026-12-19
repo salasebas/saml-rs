@@ -20,7 +20,7 @@ each level. To inspect one run, set `SPID_LEVEL` to `1`, `2`, or `3`.
 
 ```sh
 image=$(docker build -q -f interop/spid/Dockerfile .)
-docker run --rm --network none -e SPID_LEVEL=2 "$image"
+docker run --rm --network none -e SPID_LEVEL=1 "$image"
 ```
 
 Without that variable, Axum uses the original routes and settings.
@@ -43,8 +43,8 @@ The middle two rows record intermediate measurements. The command compares
 the final runs with [metadata](public-metadata.txt), [L1](request-l1.txt)
 and [L2 and L3](request-l2-l3.txt) row by row. No checks skipped or blocked
 in these two phases. Each public run starts a fresh login and checks that
-the response generator selects the SP entity ID as its audience. It stops
-before rendering or posting a response.
+the response generator selects the SP entity ID as its audience. L2 and L3 stop there. L1 runs the [response catalog](#generic-acs-with-a-public-login)
+and then checks [logout](#logout-with-a-live-session).
 
 - Baseline metadata rows 28, 35 and 36 now pass. Eight new rows check the
   attribute service. Three index checks replace six URL and binding checks.
@@ -116,8 +116,7 @@ Only this fixture trusts its metadata directly. Never deploy these keys.
 Nginx terminates HTTPS at `https://localhost` with a fresh one-day SP
 certificate. Axum serves `/saml/metadata`, `/login/post`, `/saml/acs`,
 `/logout` and `/saml/slo`. The tool accepts HTTP 200 or 302 for login.
-The POST form returns 200 while `/login` returns 303. Logout is available
-but unscored.
+The POST form returns 200 while `/login` returns 303. The generic baseline does not score logout.
 
 Each response case starts a new login with its own cookie jar. The runner
 checks the pending cookie and unique request ID. The [official generator](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/response.py#L186-L205)
@@ -130,3 +129,56 @@ Template 1 with the trusted key returns 303, sets the session cookie and
 shows the test user at `/`. Template 4 with the alternate key returns 403,
 sets no session cookie and leaves `/` redirecting to login. A missing
 pending cookie, HTTP 400 or server error cannot satisfy the refusal check.
+
+## Generic ACS with a public login
+
+The generic request blocks all 111 cases. The public L1 request supplies
+the issuer qualifier and service indexes before signing. The same Axum ACS
+handles both configurations. The [L1 results](catalog.txt) record 90 matches,
+21 mismatches and no blocked cases. All 21 mismatches opened a session when
+the catalog expected refusal. These are differences from the SPID test
+expectations. The run adds no SPID response policy.
+
+Each row gives the ID, result, expected outcome, ACS status, observed
+outcome and session state. The [runner](catalog.py) uses the pinned
+[generator and post-signing steps](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/response.py#L411-L452)
+with a fresh cookie jar and pending login per ID. It reads the allowed
+statuses after the [level adjustments](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/responses/response_mods.py#L9-L31).
+Case 103 permits either outcome.
+
+The runner checks the ACS before following any redirect. Acceptance needs
+a 303 to the home page, a session cookie and a user at `/`. Refusal needs
+Axum's 403, no session cookie and a redirect from `/` to `/login`.
+A missing pending login, generation error, transport error, HTTP 400 or
+500, or inconsistent session blocks the case. The two baseline controls
+and all logout logins stay outside these totals.
+
+## Logout with a live session
+
+[AgID session rules](https://github.com/italia/spid-regole-tecniche/blob/002bf87a6f7f89b84349fcadfe59d29aff30b98e/single-logout.rst#L7-L21)
+associate the global session with L1. For each [logout check](spid_logout.py),
+a fresh case 1 login opens a real Axum session. The runner acts as the IdP
+with the suite key. It does not exercise a remote IdP or global fan-out.
+
+[AgID table 1](https://github.com/italia/spid-regole-tecniche/blob/002bf87a6f7f89b84349fcadfe59d29aff30b98e/single-logout.rst#L63-L90)
+requires the SP to close its session before it sends the request.
+The runner checks the browser and retries the old cookie before the reply
+and after each [outcome](logout.txt). Neither can access the home page.
+
+- The runner verifies the RSA-SHA256 signature over the original Redirect
+  query and matches the transient NameID, IdP qualifier and session index
+  to the login. The [AgID request text](https://github.com/italia/spid-regole-tecniche/blob/002bf87a6f7f89b84349fcadfe59d29aff30b98e/single-logout.rst#L156-L168)
+  calls for an XML Signature element. Redirect signs the query under
+  [Bindings §3.4](../../docs/conformance/single-logout.md). The SP issuer
+  lacks the required Format and NameQualifier. The [issuer exception](issuer.md)
+  covers login only.
+- Signed success returns 200 with either the generic issuer or the
+  [AgID response issuer](https://github.com/italia/spid-regole-tecniche/blob/002bf87a6f7f89b84349fcadfe59d29aff30b98e/single-logout.rst#L181-L196).
+  A bad signature, a signed wrong InResponseTo with the right RelayState,
+  and [Requester with PartialLogout](https://github.com/italia/spid-regole-tecniche/blob/002bf87a6f7f89b84349fcadfe59d29aff30b98e/single-logout.rst#L125-L132)
+  each return 403. Replaying success returns 400 because the
+  [handler](../../examples/axum-sp/src/handlers.rs) consumes pending state.
+- The [example routes](../../examples/axum-sp/src/lib.rs) start logout
+  over Redirect only. Participant POST is blocked. The example has no
+  handler for a session authority's LogoutRequest, so IdP-initiated
+  Redirect, POST and SOAP are blocked. These limits apply to the example.
