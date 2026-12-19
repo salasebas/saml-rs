@@ -7,7 +7,7 @@ use super::signature_profile::{
 use crate::assertion_acceptance::consumed_assertion;
 use crate::config::{CertificatePem, HmacSecret, XmlSignatureProfile};
 use crate::error::{ReferenceResolutionReason, SamlError, SignatureVerificationReason};
-use crate::xml::dom::{self, Attribute, Element, Node, XmlLimits};
+use crate::xml::dom::{self, Attribute, Element, QualifiedElement, XmlLimits};
 use crate::xml::signature_placement::saml_signature_candidates;
 use bergshamra::core::ns as bergshamra_ns;
 use bergshamra::dsig::verify::{verify_document, verify_document_with_source};
@@ -387,26 +387,25 @@ pub(crate) fn verify_signature_with_limits(
     metadata_certs: &[String],
     limits: XmlLimits,
 ) -> Result<(bool, Option<String>), SamlError> {
-    verify_first_signature_in_document(
+    let signed = verify_first_signature_in_document(
         xml,
-        dom::parse_document(xml, limits)?,
+        &dom::parse_document(xml, limits)?.root,
         &tests::test_certificates(metadata_certs),
         XmlSignatureProfile::AllowWeakAlgorithms,
-    )
+    )?;
+    Ok((signed.is_some(), signed.map(|range| xml[range].to_owned())))
 }
 
-fn verify_first_signature_in_document(
+fn verify_first_signature_in_document<N, A: Attribute>(
     xml: &str,
-    document: dom::Document,
+    root: &Element<N, A>,
     metadata_certs: &[CertificatePem],
     profile: XmlSignatureProfile,
-) -> Result<(bool, Option<String>), SamlError> {
-    let Some(prepared) =
-        prepare_signature_verification(xml, &document.root, metadata_certs, None, profile)?
+) -> Result<Option<std::ops::Range<usize>>, SamlError> {
+    let Some(prepared) = prepare_signature_verification(xml, root, metadata_certs, None, profile)?
     else {
-        return Ok((false, None));
+        return Ok(None);
     };
-    let root = prepared.root;
     let document = parse_document(xml)?;
     let signatures = preflight_signature_processing(&document, SignatureSelection::First, profile)?;
     let [signature] = signatures[..] else {
@@ -428,7 +427,7 @@ fn verify_first_signature_in_document(
             enforce_profile_on_verified_signature(&document, signature_node, &references, profile)?;
             let targets = verified_targets(&document, &references)?;
             let node = covered_content(root, &targets, prepared.protocol_response)?;
-            Ok((true, Some(xml[node.start..node.end].to_string())))
+            Ok(Some(node.start..node.end))
         }
         VerifyResult::Invalid { reason } => {
             Err(invalid_signature(&document, signature, &reason)?.into())
@@ -828,7 +827,7 @@ fn verified_coverage<N, A: Attribute>(
 
 pub(crate) fn verify_aggregate_signatures(
     xml: &str,
-    signatures: &[(&Node, &Node)],
+    signatures: &[(&QualifiedElement, &QualifiedElement)],
     trusted_certificates: &[CertificatePem],
     profile: XmlSignatureProfile,
 ) -> Result<Vec<usize>, SamlError> {
@@ -876,24 +875,19 @@ pub(crate) fn verify_aggregate_signatures(
 
 pub(crate) fn verify_metadata_signature_coverage(
     xml: &str,
-    document: dom::Document,
+    root: &QualifiedElement,
     trusted_certificates: &[CertificatePem],
     profile: XmlSignatureProfile,
-) -> Result<String, SamlError> {
-    let is_metadata_root = matches!(
-        document.root.local_name.as_str(),
+) -> Result<std::ops::Range<usize>, SamlError> {
+    let signed = verify_first_signature_in_document(xml, root, trusted_certificates, profile)?
+        .ok_or(SamlError::SignatureMissing)?;
+    if !matches!(
+        root.local_name.as_str(),
         "EntityDescriptor" | "EntitiesDescriptor"
-    );
-    let (verified, signed_metadata_xml) =
-        verify_first_signature_in_document(xml, document, trusted_certificates, profile)?;
-    if !verified {
-        return Err(SamlError::SignatureMissing);
-    }
-    let signed_metadata_xml = signed_metadata_xml.ok_or_else(verified_content_not_covered)?;
-    if !is_metadata_root {
+    ) {
         return Err(verified_content_not_covered());
     }
-    Ok(signed_metadata_xml)
+    Ok(signed)
 }
 
 #[cfg(test)]

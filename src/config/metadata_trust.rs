@@ -1,13 +1,14 @@
-use std::sync::Arc;
+use std::ops::Range;
 
 use crate::error::SamlError;
-use crate::metadata::{ParsedMetadata, SsoDescriptorRole};
-use crate::xml::XmlLimits;
-use crate::xml::{dom, protocol_element};
+use crate::metadata::{MetadataDocument, ParsedMetadata, SsoDescriptorRole};
+use crate::xml::protocol_element::SamlElement;
 
 use super::credentials::CertificatePem;
 use super::descriptors::EntityId;
-use super::metadata_signature_shape::{import_signatures, MetadataSignatureTransforms};
+use super::metadata_signature_shape::{
+    import_signatures, MetadataSignatureScope, MetadataSignatureTransforms,
+};
 use super::policies::XmlSignatureProfile;
 
 /// Explicit trust policy for imported SAML metadata.
@@ -114,19 +115,18 @@ pub enum MetadataTrustPolicy<'a> {
 pub(crate) enum AppliedMetadataTrust {
     Unverified,
     SignedByPinnedCertificates {
-        signed_metadata_xml: Arc<str>,
+        signed_root: Range<usize>,
         registration_authority: bool,
     },
 }
 
-pub(super) fn parse_peer_metadata(
+pub(super) fn select_peer_metadata<'a>(
     expected: &EntityId,
-    xml: &str,
+    document: &'a MetadataDocument,
     role: SsoDescriptorRole,
     trust: MetadataTrustPolicy<'_>,
-    policy: &crate::XmlPolicy,
-) -> Result<(ParsedMetadata, AppliedMetadataTrust), SamlError> {
-    let parsed = ParsedMetadata::parse(xml, role, policy)?;
+) -> Result<(ParsedMetadata<'a>, AppliedMetadataTrust), SamlError> {
+    let parsed = document.select(role)?;
     let actual = parsed.entity_id()?;
     if expected.as_str() != actual {
         return Err(SamlError::Invalid(format!(
@@ -134,15 +134,20 @@ pub(super) fn parse_peer_metadata(
             expected.as_str()
         )));
     }
-    let (trust, _) = ensure_metadata_trust(xml, trust, policy.limits, None)?;
+    let (trust, _) = ensure_metadata_trust(
+        &document.xml,
+        &document.root,
+        trust,
+        MetadataSignatureScope::Root,
+    )?;
     Ok((parsed, trust))
 }
 
 pub(crate) fn ensure_metadata_trust(
     xml: &str,
+    root: &SamlElement,
     trust: MetadataTrustPolicy<'_>,
-    limits: XmlLimits,
-    aggregate: Option<&protocol_element::SamlElement>,
+    scope: MetadataSignatureScope,
 ) -> Result<(AppliedMetadataTrust, Vec<usize>), SamlError> {
     let (certificates, transforms, algorithms) = match trust {
         MetadataTrustPolicy::Unverified => {
@@ -173,19 +178,10 @@ pub(crate) fn ensure_metadata_trust(
             XmlSignatureProfile::AllowWeakAlgorithms,
         ),
     };
-    let document = dom::parse_document(xml, limits)?;
-    let parsed;
-    let namespaced = if let Some(root) = aggregate {
-        root
-    } else {
-        parsed = protocol_element::parse_saml_with_limits(xml, limits)?;
-        &parsed
-    };
-    let signatures =
-        import_signatures(&document.root, namespaced, transforms, aggregate.is_some())?;
+    let signatures = import_signatures(root, transforms, scope)?;
     #[cfg(not(crypto))]
     {
-        let _ = (signatures, certificates, algorithms);
+        let _ = (xml, signatures, certificates, algorithms);
         Err(SamlError::Unsupported(
             "signed metadata verification requires a crypto provider feature".into(),
         ))
@@ -195,20 +191,16 @@ pub(crate) fn ensure_metadata_trust(
         use crate::crypto::verify::{
             verify_aggregate_signatures, verify_metadata_signature_coverage,
         };
-        let (signed_metadata_xml, excluded) = if signatures.len() > 1 {
+        let (signed_root, excluded) = if signatures.len() > 1 {
             let excluded = verify_aggregate_signatures(xml, &signatures, certificates, algorithms)?;
-            (
-                Arc::from(&xml[document.root.start..document.root.end]),
-                excluded,
-            )
+            (root.start..root.end, excluded)
         } else {
-            let signed =
-                verify_metadata_signature_coverage(xml, document, certificates, algorithms)?;
-            (Arc::from(signed), Vec::new())
+            let signed = verify_metadata_signature_coverage(xml, root, certificates, algorithms)?;
+            (signed, Vec::new())
         };
         Ok((
             AppliedMetadataTrust::SignedByPinnedCertificates {
-                signed_metadata_xml,
+                signed_root,
                 registration_authority: matches!(
                     trust,
                     MetadataTrustPolicy::RequireRegistrationAuthoritySignature { .. }

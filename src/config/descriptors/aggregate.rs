@@ -2,9 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use compact_str::CompactString;
+
+use crate::config::MetadataSignatureScope;
 use crate::constants::namespace;
-use crate::metadata::{RootValidUntil, SsoDescriptorRole};
-use crate::xml::any_uri::collapse_whitespace;
+use crate::metadata::members::{self, GroupExtensions};
+use crate::metadata::{ParsedMetadata, RootValidUntil, SsoDescriptorRole};
+use crate::xml::any_uri::{collapse_whitespace, collapse_whitespace_cow};
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::CertificatePem;
 
@@ -38,16 +42,20 @@ use super::{
 pub struct MetadataAggregate {
     xml: Arc<str>,
     root: SamlElement,
-    entities: HashMap<String, EntityMatch>,
-    excluded: Vec<String>,
+    index: MemberIndex,
     trust: AppliedMetadataTrust,
-    limits: XmlLimits,
+}
+
+#[derive(Debug)]
+struct MemberIndex {
+    entities: HashMap<CompactString, EntityMatch>,
+    excluded: Vec<String>,
+    extensions: GroupExtensions,
 }
 
 #[derive(Debug)]
 enum EntityMatch {
-    Direct(usize),
-    Nested(Box<[usize]>),
+    Unique(usize),
     Duplicate,
     Excluded,
 }
@@ -104,15 +112,14 @@ impl MetadataAggregate {
         if !root.is(namespace::METADATA, "EntitiesDescriptor") {
             return Err(SamlError::MissingMetadata("EntitiesDescriptor".into()));
         }
-        let (trust, failed) = ensure_metadata_trust(xml, trust, limits, Some(&root))?;
-        let (entities, excluded) = index_members(&root, &failed);
+        let (trust, failed) =
+            ensure_metadata_trust(xml, &root, trust, MetadataSignatureScope::RootAndMembers)?;
+        let index = index_members(&root, &failed);
         Ok(Self {
             xml: Arc::from(xml),
             root,
-            entities,
-            excluded,
+            index,
             trust,
-            limits,
         })
     }
 
@@ -122,7 +129,7 @@ impl MetadataAggregate {
     /// An unverified import performs no filtering and returns an empty slice.
     #[must_use]
     pub fn excluded_entity_ids(&self) -> &[String] {
-        &self.excluded
+        &self.index.excluded
     }
 
     /// The outermost `EntitiesDescriptor` element’s `validUntil`, or `None` if absent.
@@ -189,7 +196,7 @@ impl MetadataAggregate {
     /// ```
     pub fn idp_descriptors(&self) -> impl Iterator<Item = Result<IdpDescriptor, SamlError>> + '_ {
         let mut duplicates = HashSet::new();
-        Members::new(&self.root).filter_map(move |member| {
+        members::entities(&self.root).filter_map(move |member| {
             if !SsoDescriptorRole::IdentityProvider.matches_any(member) {
                 return None;
             }
@@ -197,7 +204,7 @@ impl MetadataAggregate {
                 return Some(Err(SamlError::MissingMetadata("entityID".into())));
             };
             let id = collapse_whitespace(raw);
-            match self.entities.get_key_value(&id) {
+            match self.index.entities.get_key_value(id.as_str()) {
                 Some((_, EntityMatch::Excluded)) => return None,
                 Some((key, EntityMatch::Duplicate)) if !duplicates.insert(key) => return None,
                 _ => {}
@@ -217,8 +224,8 @@ impl MetadataAggregate {
     /// applies the [certificate chain limit](crate::ResourceLimit::X509ChainCertificates)
     /// to the selected roles.
     pub fn idp_descriptor(&self, entity_id: &EntityId) -> Result<IdpDescriptor, SamlError> {
-        let path = self.entity_path(entity_id)?;
-        let metadata = IdpMetadata::from_aggregate_entity(&self.xml, &path, self.limits)?;
+        let parsed = self.select(entity_id, SsoDescriptorRole::IdentityProvider)?;
+        let metadata = IdpMetadata::from_parsed(parsed)?;
         let imported = ImportedMetadata::new(
             entity_id.clone(),
             metadata.as_metadata(),
@@ -238,8 +245,8 @@ impl MetadataAggregate {
     /// applies the [certificate chain limit](crate::ResourceLimit::X509ChainCertificates)
     /// to the selected roles.
     pub fn sp_descriptor(&self, entity_id: &EntityId) -> Result<SpDescriptor, SamlError> {
-        let path = self.entity_path(entity_id)?;
-        let metadata = SpMetadata::from_aggregate_entity(&self.xml, &path, self.limits)?;
+        let parsed = self.select(entity_id, SsoDescriptorRole::ServiceProvider)?;
+        let metadata = SpMetadata::from_parsed(parsed)?;
         let imported = ImportedMetadata::new(
             entity_id.clone(),
             metadata.as_metadata(),
@@ -248,10 +255,13 @@ impl MetadataAggregate {
         Ok(SpDescriptor::from_import(metadata, imported))
     }
 
-    fn entity_path(&self, entity_id: &EntityId) -> Result<Vec<&SamlElement>, SamlError> {
-        let indices = match self.entities.get(entity_id.as_str()) {
-            Some(EntityMatch::Direct(index)) => std::slice::from_ref(index),
-            Some(EntityMatch::Nested(indices)) => indices.as_ref(),
+    fn select(
+        &self,
+        entity_id: &EntityId,
+        role: SsoDescriptorRole,
+    ) -> Result<ParsedMetadata<'_>, SamlError> {
+        let start = match self.index.entities.get(entity_id.as_str()) {
+            Some(EntityMatch::Unique(start)) => *start,
             Some(EntityMatch::Duplicate) => {
                 return Err(SamlError::DuplicateMetadataEntity {
                     entity_id: entity_id.clone(),
@@ -263,84 +273,41 @@ impl MetadataAggregate {
                 });
             }
         };
-        let mut node = &self.root;
-        let mut path = Vec::with_capacity(indices.len() + 1);
-        path.push(node);
-        for &index in indices {
-            node = &node.children[index];
-            path.push(node);
-        }
-        Ok(path)
+        ParsedMetadata::from_path(
+            &self.xml,
+            &members::path(&self.root, start)?,
+            role,
+            &self.index.extensions,
+        )
     }
 }
 
-fn index_members(
-    root: &SamlElement,
-    failed: &[usize],
-) -> (HashMap<String, EntityMatch>, Vec<String>) {
+fn index_members(root: &SamlElement, failed: &[usize]) -> MemberIndex {
     let mut excluded = Vec::new();
-    let mut entities = HashMap::new();
-    let mut members = Members::new(root);
-    while let Some(member) = members.next() {
+    let count = members::entities(root)
+        .filter(|member| member.attr("entityID").is_some())
+        .count();
+    let mut entities = HashMap::with_capacity(count);
+    let mut extensions = GroupExtensions::default();
+    for member in extensions.index_while_iterating(root) {
         if let Some(entity_id) = member.attr("entityID") {
-            let id = collapse_whitespace(entity_id);
-            let failed_signature = failed.binary_search(&member.start).is_ok();
-            if failed_signature {
-                excluded.push(id.clone());
-            }
+            let id = CompactString::from(collapse_whitespace_cow(entity_id));
+            let entry = if failed.binary_search(&member.start).is_ok() {
+                excluded.push(id.to_string());
+                EntityMatch::Excluded
+            } else {
+                EntityMatch::Unique(member.start)
+            };
             entities
                 .entry(id)
-                .and_modify(|entry| *entry = EntityMatch::Duplicate)
-                .or_insert_with(|| {
-                    if failed_signature {
-                        EntityMatch::Excluded
-                    } else {
-                        match members.path.as_slice() {
-                            [index] => EntityMatch::Direct(*index),
-                            path => EntityMatch::Nested(path.into()),
-                        }
-                    }
-                });
+                .and_modify(|previous| *previous = EntityMatch::Duplicate)
+                .or_insert(entry);
         }
     }
-    (entities, excluded)
-}
-
-struct Members<'a> {
-    groups: Vec<std::iter::Enumerate<std::slice::Iter<'a, SamlElement>>>,
-    path: Vec<usize>,
-}
-
-impl<'a> Members<'a> {
-    fn new(root: &'a SamlElement) -> Self {
-        Self {
-            groups: vec![root.children.iter().enumerate()],
-            path: Vec::new(),
-        }
-    }
-}
-
-impl<'a> Iterator for Members<'a> {
-    type Item = &'a SamlElement;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while let Some(children) = self.groups.last_mut() {
-            let Some((index, member)) = children.next() else {
-                self.groups.pop();
-                continue;
-            };
-            if *member.namespace != *namespace::METADATA {
-                continue;
-            }
-            self.path.truncate(self.groups.len() - 1);
-            self.path.push(index);
-            match member.local_name.as_str() {
-                "EntitiesDescriptor" => self.groups.push(member.children.iter().enumerate()),
-                "EntityDescriptor" => return Some(member),
-                _ => {}
-            }
-        }
-        None
+    MemberIndex {
+        entities,
+        excluded,
+        extensions,
     }
 }
 
@@ -352,7 +319,7 @@ mod benchmarks {
 
     impl MetadataAggregate {
         pub(crate) fn measure_index(&self, case: &str, count: usize) -> Result<(), SamlError> {
-            assert_eq!(self.entities.len(), count);
+            assert_eq!(self.index.entities.len(), count);
             measure(&format!("{case}/index"), || {
                 Ok(index_members(black_box(&self.root), &[]))
             })

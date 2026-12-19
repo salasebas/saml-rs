@@ -1,8 +1,7 @@
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::dom::{Node, XmlLimits};
-use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
+use crate::xml::protocol_element::SamlElement;
 
 use super::description::{
     AdditionalMetadataLocation, ContactPerson, ContactType, LocalizedValue, Organization,
@@ -18,28 +17,6 @@ pub(super) struct DescriptionElements {
 }
 
 impl DescriptionElements {
-    pub(super) fn read(
-        xml: &str,
-        entity: Option<&Node>,
-        limits: XmlLimits,
-    ) -> Result<Self, SamlError> {
-        let Some(entity) = entity else {
-            return Ok(Self::default());
-        };
-        if !entity.children.iter().any(|child| {
-            matches!(
-                child.local_name.as_str(),
-                "Organization" | "ContactPerson" | "AdditionalMetadataLocation"
-            )
-        }) {
-            return Ok(Self::default());
-        }
-        let document = parse_saml_with_limits(xml, limits)?;
-        let path = super::role::namespaced_path(&document, entity)?;
-        let element = path.last().ok_or_else(super::role::missing_entity)?;
-        Ok(Self::from_entity(element))
-    }
-
     pub(super) fn from_entity(element: &SamlElement) -> Self {
         if !element.is(namespace::METADATA, "EntityDescriptor") {
             return Self::default();

@@ -14,6 +14,7 @@ mod generate;
 mod idp;
 pub(crate) mod key_certificates;
 mod lifetime;
+pub(crate) mod members;
 mod read;
 mod refresh;
 mod registration_info;
@@ -41,7 +42,7 @@ pub use generate::{
 pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, IdpRole, RefedsErrorCode};
 pub use key_certificates::EncryptionKeyDescriptor;
 pub use lifetime::MetadataLifetime;
-pub(crate) use read::ParsedMetadata;
+pub(crate) use read::{MetadataDocument, ParsedMetadata};
 pub use refresh::MetadataDeadlines;
 pub(crate) use role::SsoDescriptorRole;
 pub use scope::MetadataScope;
@@ -51,6 +52,7 @@ pub use ui::{DiscoHints, Logo, UiInfo};
 pub(crate) use validity::{MetadataValidity, RootValidUntil};
 pub(crate) use write::sign_generated_metadata;
 
+use endpoints::Service;
 use key_certificates::KeyCertificates;
 use role::SigningFlags;
 
@@ -59,16 +61,7 @@ use std::sync::Arc;
 
 use crate::constants::{Binding, CertUse};
 use crate::error::SamlError;
-use crate::util::Value;
 use crate::xml::protocol_element::SamlElement;
-
-pub(crate) fn as_object_list(value: &Value) -> Vec<&Value> {
-    match value {
-        Value::Array(items) => items.iter().collect(),
-        Value::Object(_) => vec![value],
-        Value::Null | Value::Str(_) => Vec::new(),
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) enum EndpointDirection {
@@ -77,17 +70,17 @@ pub(crate) enum EndpointDirection {
 }
 
 fn published_locations(
-    value: &Value,
+    services: &[Service],
     binding: Binding,
     direction: EndpointDirection,
 ) -> impl Iterator<Item = &str> {
-    as_object_list(value)
-        .into_iter()
-        .filter(move |obj| obj.get_str("binding") == Some(binding.urn()))
-        .filter_map(move |obj| match direction {
-            EndpointDirection::Request => non_empty_location(obj.get_str("location")),
-            EndpointDirection::Response => non_empty_location(obj.get_str("responseLocation"))
-                .or_else(|| non_empty_location(obj.get_str("location"))),
+    services
+        .iter()
+        .filter(move |service| service.binding.as_deref() == Some(binding.urn()))
+        .filter_map(move |service| match direction {
+            EndpointDirection::Request => non_empty_location(service.location.as_deref()),
+            EndpointDirection::Response => non_empty_location(service.response_location.as_deref())
+                .or_else(|| non_empty_location(service.location.as_deref())),
         })
 }
 
@@ -102,7 +95,7 @@ pub(crate) struct RoleLocation {
 }
 
 fn role_locations<'a>(
-    roles: impl Iterator<Item = &'a Value> + 'a,
+    roles: impl Iterator<Item = &'a [Service]> + 'a,
     binding: Binding,
     direction: EndpointDirection,
 ) -> impl Iterator<Item = RoleLocation> + 'a {
@@ -123,11 +116,11 @@ fn role_locations<'a>(
 #[derive(Debug, Clone)]
 pub struct Metadata {
     xml: Arc<str>,
-    meta: Value,
+    name_id_formats: Vec<crate::NameIdFormat>,
     entity_id: Option<String>,
     key_certificates: KeyCertificates,
     logout_services: Vec<endpoints::LogoutService>,
-    manage_name_id_service_roles: Vec<Value>,
+    manage_name_id_service_roles: Vec<Vec<Service>>,
     lifetime_bounds: validity::LifetimeBounds,
     signing_flags: SigningFlags,
     scope_elements: Vec<SamlElement>,
@@ -175,7 +168,8 @@ impl Metadata {
     /// Returns [`SamlError`] when XML parsing, parser resource limits, schema
     /// validation, extraction, or the single-`EntityDescriptor` check fails.
     pub fn parse_with_policy(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
-        ParsedMetadata::parse(xml, SsoDescriptorRole::Any, policy)?
+        MetadataDocument::parse(xml, policy)?
+            .select(SsoDescriptorRole::Any)?
             .into_metadata()
             .map(|(metadata, _)| metadata)
     }
@@ -253,18 +247,7 @@ impl Metadata {
     /// formats. A child with the same local name in another namespace is not
     /// read.
     pub fn name_id_formats(&self) -> Vec<crate::NameIdFormat> {
-        let values = match self.meta.get("nameIDFormat") {
-            Some(Value::Array(items)) => items.as_slice(),
-            Some(value @ Value::Str(_)) => std::slice::from_ref(value),
-            Some(Value::Null | Value::Object(_)) | None => &[],
-        };
-        values
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|value| {
-                crate::NameIdFormat::from_uri(&crate::xml::any_uri::collapse_whitespace(value))
-            })
-            .collect()
+        self.name_id_formats.clone()
     }
 
     /// All X.509 certificates declared for `use` (raw, as written in metadata),
@@ -350,7 +333,12 @@ impl Metadata {
         binding: Binding,
         direction: EndpointDirection,
     ) -> Vec<RoleLocation> {
-        role_locations(self.manage_name_id_service_roles.iter(), binding, direction).collect()
+        role_locations(
+            self.manage_name_id_service_roles.iter().map(Vec::as_slice),
+            binding,
+            direction,
+        )
+        .collect()
     }
 
     /// Bindings for which a `SingleLogoutService` endpoint declares a

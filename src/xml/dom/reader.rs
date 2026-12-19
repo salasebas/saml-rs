@@ -7,50 +7,121 @@ use quick_xml::name::QName;
 use quick_xml::Reader;
 
 use super::element::{self, Element, StartTags};
-use super::{check_xml_chars, is_xml_whitespace_char, NamespaceName, ParseMode, XmlLimits};
+use super::namespaces::NamespaceName;
+use super::{check_xml_chars, is_xml_whitespace_char, ParseMode, QualifiedElement, XmlLimits};
 use crate::error::{xml_err, ResourceLimit, SamlError};
 use crate::xml::{name::is_ncname, utf8_bom_len};
 
-pub(super) fn parse_roots_inner<N, A>(
+pub(crate) struct Roots<T> {
+    pub(crate) elements: Vec<T>,
+    outside_content: bool,
+}
+
+impl<T> Roots<T> {
+    pub(crate) fn single(mut self) -> Result<T, SamlError> {
+        if self.elements.len() > 1 {
+            return Err(SamlError::xml("multiple document elements"));
+        }
+        let root = self
+            .elements
+            .pop()
+            .ok_or_else(|| SamlError::xml("no document element"))?;
+        if self.outside_content {
+            return Err(outside_content_error());
+        }
+        Ok(root)
+    }
+
+    fn exterior_content(&mut self, mode: ParseMode) -> Result<(), SamlError> {
+        match mode {
+            ParseMode::Roots => {
+                self.outside_content = true;
+                Ok(())
+            }
+            ParseMode::Document | ParseMode::StandaloneElement | ParseMode::Fragment => {
+                Err(outside_content_error())
+            }
+        }
+    }
+}
+
+fn outside_content_error() -> SamlError {
+    SamlError::xml("content is not allowed outside the document element")
+}
+
+pub(crate) fn parse_qualified_document(
+    xml: &str,
+    limits: XmlLimits,
+) -> Result<QualifiedElement, SamlError> {
+    qualified_roots(xml, limits, ParseMode::Document)?.single()
+}
+
+pub(crate) fn parse_qualified_roots(
+    xml: &str,
+    limits: XmlLimits,
+) -> Result<Roots<QualifiedElement>, SamlError> {
+    qualified_roots(xml, limits, ParseMode::Roots)
+}
+
+fn qualified_roots(
     xml: &str,
     limits: XmlLimits,
     mode: ParseMode,
-    mut element_namespace: impl FnMut(usize, Option<&NamespaceName>, &str) -> N,
+) -> Result<Roots<QualifiedElement>, SamlError> {
+    let no_namespace = NamespaceName::from("");
+    parse_roots_inner(
+        xml,
+        limits,
+        mode,
+        |namespace| namespace.unwrap_or_else(|| no_namespace.clone()),
+        |name, namespace, value| (namespace, name.local_name().into_inner().into(), value),
+    )
+}
+
+pub(super) fn parse_roots_inner<N: Clone, A>(
+    xml: &str,
+    limits: XmlLimits,
+    mode: ParseMode,
+    mut element_namespace: impl FnMut(Option<NamespaceName>) -> N,
     attribute: impl Fn(QName<'_>, Option<NamespaceName>, CompactString) -> A,
-) -> Result<Vec<Element<N, A>>, SamlError> {
+) -> Result<Roots<Element<N, A>>, SamlError> {
     limits.check_input_bytes(xml.len())?;
     let bom_len = utf8_bom_len(xml);
     check_xml_chars(&xml[bom_len..])?;
     let mut reader = Reader::from_str(xml);
     reader.config_mut().check_comments = true;
     let mut tags = StartTags::new(xml, limits, mode);
-    let mut last_namespace = None;
     let mut bytes_before_start = tags.scopes.cumulative_bytes();
     let mut stack: Vec<Element<N, A>> = Vec::new();
-    let mut roots = Vec::with_capacity(1);
+    let mut roots = Roots {
+        elements: Vec::with_capacity(1),
+        outside_content: false,
+    };
     let mut element_count = 0usize;
+    let mut completed = None;
 
     loop {
         let before = bom_len + reader.buffer_position() as usize;
         let event = reader.read_event().map_err(xml_err)?;
         let after = bom_len + reader.buffer_position() as usize;
+        if let Some(child) = completed.take() {
+            match stack.last_mut() {
+                None => roots.elements.push(child),
+                Some(parent) if parent.children.is_empty() && matches!(event, Event::End(_)) => {
+                    parent.children = vec![child];
+                }
+                Some(parent) => parent.children.push(child),
+            }
+        }
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 limits.count_element(&mut element_count)?;
                 limits.check_depth(stack.len().saturating_add(1))?;
                 bytes_before_start = tags.scopes.cumulative_bytes();
-                let node = tags.read(
-                    e,
-                    before..after,
-                    |ns, name| {
-                        last_namespace = ns;
-                        element_namespace(before, last_namespace.as_ref(), name)
-                    },
-                    &attribute,
-                )?;
+                let node = tags.read(e, before..after, &mut element_namespace, &attribute)?;
                 if matches!(event, Event::Empty(_)) {
                     tags.scopes.end();
-                    push_child(&mut stack, &mut roots, node);
+                    completed = Some(node);
                 } else {
                     stack.push(node);
                 }
@@ -62,12 +133,9 @@ pub(super) fn parse_roots_inner<N, A>(
                 };
                 let opening_end = node.end;
                 node.end = after;
-                let Some(parent) = stack.last_mut() else {
-                    roots.push(node);
-                    continue;
-                };
-                if node.children.is_empty() && tags.scopes.cumulative_bytes() == bytes_before_start
-                {
+                if let Some(parent) = stack.last_mut().filter(|_| {
+                    node.children.is_empty() && tags.scopes.cumulative_bytes() == bytes_before_start
+                }) {
                     let opening = &xml[node.start..opening_end];
                     let name = end.name();
                     let local = name.local_name().into_inner();
@@ -81,11 +149,7 @@ pub(super) fn parse_roots_inner<N, A>(
                         limits.count_element(&mut element_count)?;
                         let start = xml.len() - rest.len();
                         let sibling = Element {
-                            namespace: element_namespace(
-                                start,
-                                last_namespace.as_ref(),
-                                local_name,
-                            ),
+                            namespace: node.namespace.clone(),
                             local_name: local_name.into(),
                             xsi_type: node.xsi_type.clone(),
                             attrs: node.attrs.clone(),
@@ -100,7 +164,7 @@ pub(super) fn parse_roots_inner<N, A>(
                     }
                     reader.stream().consume(xml.len() - rest.len() - after);
                 }
-                parent.children.push(node);
+                completed = Some(node);
             }
             Event::Text(e) => {
                 if e.contains("]]>") {
@@ -109,21 +173,21 @@ pub(super) fn parse_roots_inner<N, A>(
                 if let Some(top) = stack.last_mut() {
                     checked_append_text(&mut top.text, &e.xml10_content(), limits)?;
                 } else if !is_xml_whitespace(e.as_ref()) {
-                    reject_non_document_content(mode)?;
+                    roots.exterior_content(mode)?;
                 }
             }
             Event::CData(e) => {
                 if let Some(top) = stack.last_mut() {
                     checked_append_text(&mut top.text, &e.xml10_content(), limits)?;
                 } else {
-                    reject_non_document_content(mode)?;
+                    roots.exterior_content(mode)?;
                 }
             }
             Event::GeneralRef(e) => {
                 if let Some(top) = stack.last_mut() {
                     push_general_ref(&mut top.text, &e, limits)?;
                 } else {
-                    reject_non_document_content(mode)?;
+                    roots.exterior_content(mode)?;
                 }
             }
             Event::DocType(_) => {
@@ -208,17 +272,6 @@ fn plain_sibling<'a>(
     }
 }
 
-fn push_child<N, A>(
-    stack: &mut [Element<N, A>],
-    roots: &mut Vec<Element<N, A>>,
-    node: Element<N, A>,
-) {
-    match stack.last_mut() {
-        Some(parent) => parent.children.push(node),
-        None => roots.push(node),
-    }
-}
-
 fn checked_append_text(
     target: &mut CompactString,
     text: &str,
@@ -244,15 +297,6 @@ fn checked_append_text(
 
 fn is_xml_whitespace(text: &str) -> bool {
     text.chars().all(is_xml_whitespace_char)
-}
-
-fn reject_non_document_content(mode: ParseMode) -> Result<(), SamlError> {
-    match mode {
-        ParseMode::Document | ParseMode::StandaloneElement | ParseMode::Fragment => Err(
-            SamlError::xml("content is not allowed outside the document element"),
-        ),
-        ParseMode::Roots => Ok(()),
-    }
 }
 
 fn push_general_ref(

@@ -89,7 +89,7 @@ pub(super) struct KeyCertificates {
 }
 
 impl KeyCertificates {
-    pub(super) fn from_descriptors(descriptors: &[SamlElement]) -> Result<Self, SamlError> {
+    pub(super) fn from_descriptors(descriptors: &[&SamlElement]) -> Result<Self, SamlError> {
         let mut certificates = Self::default();
         #[cfg(crypto)]
         let mut chains = CertificateChains::default();

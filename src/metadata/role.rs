@@ -1,8 +1,7 @@
 use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::dom::{self, XmlLimits};
-use crate::xml::protocol_element::{self, SamlElement};
+use crate::xml::protocol_element::SamlElement;
 use crate::xml::xs_boolean;
 
 use super::validity::LifetimeBounds;
@@ -14,9 +13,9 @@ pub(crate) enum SsoDescriptorRole {
     IdentityProvider,
 }
 
-pub(super) struct SelectedDescriptors {
+pub(super) struct SelectedDescriptors<'a> {
     pub(super) algorithm_support: Result<super::AlgorithmSupport, &'static str>,
-    pub(super) namespaced: Vec<SamlElement>,
+    pub(super) roles: Vec<&'a SamlElement>,
     pub(super) entity_id: Option<String>,
     pub(super) lifetime_bounds: LifetimeBounds,
     pub(super) signing_flags: SigningFlags,
@@ -44,53 +43,34 @@ impl SsoDescriptorRole {
         descriptor.is(namespace::METADATA, name) && lists_saml2(descriptor)
     }
 
-    pub(super) fn descriptors(
+    pub(super) fn descriptors<'a>(
         self,
-        xml: &str,
-        entity: Option<&dom::Node>,
-        limits: XmlLimits,
-    ) -> Result<SelectedDescriptors, SamlError> {
-        let document = protocol_element::parse_saml_with_limits(xml, limits)?;
-        let local_name = match (self, entity) {
-            (Self::Any, None) => return Ok(Self::no_descriptors()),
-            (Self::Any, Some(_)) => "EntityDescriptor",
-            (Self::ServiceProvider, _) => "SPSSODescriptor",
-            (Self::IdentityProvider, _) => "IDPSSODescriptor",
-        };
-        let entity = entity.ok_or_else(|| SamlError::MissingMetadata(local_name.into()))?;
-        let path = namespaced_path(&document, entity)?;
-        let lifetime_bounds = match self {
-            Self::Any => LifetimeBounds::default(),
-            Self::ServiceProvider | Self::IdentityProvider => LifetimeBounds::from_path(&path),
-        };
-        let namespaced = path.last().ok_or_else(missing_entity)?;
-        self.typed_descriptors(entity, namespaced, lifetime_bounds)
-    }
-
-    pub(super) fn typed_descriptors(
-        self,
-        entity: &dom::Node,
-        namespaced: &SamlElement,
-        mut lifetime_bounds: LifetimeBounds,
-    ) -> Result<SelectedDescriptors, SamlError> {
+        element: &'a SamlElement,
+        path: &[&'a SamlElement],
+    ) -> Result<SelectedDescriptors<'a>, SamlError> {
+        let entity = (element.local_name == "EntityDescriptor").then_some(element);
         let (local_name, indexed_endpoint) = match self {
-            Self::Any => return Ok(Self::untyped_descriptors(entity, namespaced)),
+            Self::Any => {
+                return Ok(entity.map_or_else(Self::no_descriptors, Self::untyped_descriptors))
+            }
             Self::ServiceProvider => ("SPSSODescriptor", "AssertionConsumerService"),
             Self::IdentityProvider => ("IDPSSODescriptor", "ArtifactResolutionService"),
         };
-        let is_metadata_entity = namespaced.is(namespace::METADATA, "EntityDescriptor");
+        let entity = entity.ok_or_else(|| SamlError::MissingMetadata(local_name.into()))?;
+        let mut lifetime_bounds = LifetimeBounds::from_path(path);
+        let is_metadata_entity = entity.is(namespace::METADATA, "EntityDescriptor");
         let entity_id = if is_metadata_entity {
-            namespaced.attr("entityID").map(collapse_whitespace)
+            entity.attr("entityID").map(collapse_whitespace)
         } else {
             None
         };
         let mut scope_elements = Vec::new();
         if matches!(self, Self::IdentityProvider) && is_metadata_entity {
-            scope_elements.extend(super::scope::scope_elements(namespaced).cloned());
+            scope_elements.extend(super::scope::scope_elements(entity).cloned());
         }
-        let mut namespaced_descriptors = Vec::new();
+        let mut roles = Vec::new();
         let mut signing_flags = SigningFlags::default();
-        for descriptor in &namespaced.children {
+        for descriptor in &entity.children {
             if self.matches(descriptor) {
                 match self {
                     Self::ServiceProvider => {
@@ -109,22 +89,19 @@ impl SsoDescriptorRole {
                     }
                     Self::Any => {}
                 }
-                namespaced_descriptors.push(descriptor);
+                roles.push(descriptor);
                 lifetime_bounds.push(descriptor);
             }
         }
-        if namespaced_descriptors.is_empty() {
+        if roles.is_empty() {
             return Err(SamlError::MissingMetadata(local_name.into()));
         }
-        for descriptor in &namespaced_descriptors {
+        for descriptor in &roles {
             super::endpoints::check_indexed_endpoints(descriptor, indexed_endpoint)?;
         }
         Ok(SelectedDescriptors {
-            algorithm_support: super::AlgorithmSupport::read(
-                namespaced,
-                namespaced_descriptors.iter().copied(),
-            ),
-            namespaced: namespaced_descriptors.into_iter().cloned().collect(),
+            algorithm_support: super::AlgorithmSupport::read(entity, roles.iter().copied()),
+            roles,
             entity_id,
             lifetime_bounds,
             signing_flags,
@@ -132,23 +109,21 @@ impl SsoDescriptorRole {
         })
     }
 
-    fn untyped_descriptors(entity: &dom::Node, namespaced: &SamlElement) -> SelectedDescriptors {
+    fn untyped_descriptors(entity: &SamlElement) -> SelectedDescriptors<'_> {
         let algorithm_support = super::AlgorithmSupport::read(
-            namespaced,
-            namespaced.children.iter().filter(|child| {
+            entity,
+            entity.children.iter().filter(|child| {
                 Self::ServiceProvider.matches(child) || Self::IdentityProvider.matches(child)
             }),
         );
-        let namespaced = entity
+        let roles = entity
             .children
             .iter()
-            .zip(&namespaced.children)
-            .filter(|(child, _)| is_sso_descriptor(child))
-            .map(|(_, descriptor)| descriptor.clone())
+            .filter(|child| Self::Any.matches(child))
             .collect();
         SelectedDescriptors {
             algorithm_support,
-            namespaced,
+            roles,
             entity_id: entity.attr("entityID").map(str::to_owned),
             lifetime_bounds: LifetimeBounds::default(),
             signing_flags: SigningFlags::default(),
@@ -156,10 +131,10 @@ impl SsoDescriptorRole {
         }
     }
 
-    fn no_descriptors() -> SelectedDescriptors {
+    fn no_descriptors<'a>() -> SelectedDescriptors<'a> {
         SelectedDescriptors {
             algorithm_support: Ok(super::AlgorithmSupport::default()),
-            namespaced: Vec::new(),
+            roles: Vec::new(),
             entity_id: None,
             lifetime_bounds: LifetimeBounds::default(),
             signing_flags: SigningFlags::default(),
@@ -188,10 +163,6 @@ fn signing_flag(descriptor: &SamlElement, name: &str) -> Result<Option<bool>, Sa
         .transpose()
 }
 
-fn is_sso_descriptor(node: &dom::Node) -> bool {
-    node.local_name.contains("SSODescriptor")
-}
-
 pub(super) fn lists_saml2(descriptor: &SamlElement) -> bool {
     descriptor
         .attr("protocolSupportEnumeration")
@@ -200,26 +171,4 @@ pub(super) fn lists_saml2(descriptor: &SamlElement) -> bool {
                 .split_ascii_whitespace()
                 .any(|protocol| protocol == namespace::PROTOCOL)
         })
-}
-
-pub(super) fn namespaced_path<'a>(
-    mut element: &'a SamlElement,
-    entity: &dom::Node,
-) -> Result<Vec<&'a SamlElement>, SamlError> {
-    let mut path = Vec::new();
-    loop {
-        path.push(element);
-        if element.start == entity.start && element.end == entity.end {
-            return Ok(path);
-        }
-        element = element
-            .children
-            .iter()
-            .find(|child| child.start <= entity.start && entity.end <= child.end)
-            .ok_or_else(missing_entity)?;
-    }
-}
-
-pub(super) fn missing_entity() -> SamlError {
-    SamlError::xml("EntityDescriptor is not in the document")
 }

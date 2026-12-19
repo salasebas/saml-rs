@@ -35,6 +35,7 @@ impl Value {
         matches!(self, Value::Null)
     }
 
+    #[cfg(test)]
     pub(crate) fn insert(&mut self, key: &str, value: Value) {
         if let Value::Object(entries) = self {
             if let Some(slot) = entries.iter_mut().find(|(k, _)| k == key) {

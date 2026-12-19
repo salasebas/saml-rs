@@ -1,6 +1,6 @@
 use crate::constants::{namespace, transform_algorithm};
 use crate::error::SamlError;
-use crate::xml::dom::{is_xml_whitespace_char, Node};
+use crate::xml::dom::is_xml_whitespace_char;
 use crate::xml::protocol_element::SamlElement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,40 +9,44 @@ pub(super) enum MetadataSignatureTransforms {
     AllowInclusiveCanonicalization,
 }
 
-pub(super) fn import_signatures<'a>(
-    root: &'a Node,
-    namespaced_root: &SamlElement,
+pub(crate) enum MetadataSignatureScope {
+    Root,
+    RootAndMembers,
+}
+
+pub(super) fn import_signatures(
+    root: &SamlElement,
     transforms: MetadataSignatureTransforms,
-    aggregate: bool,
-) -> Result<Vec<(&'a Node, &'a Node)>, SamlError> {
+    scope: MetadataSignatureScope,
+) -> Result<Vec<(&SamlElement, &SamlElement)>, SamlError> {
     if !is_metadata_root(root) {
         return Ok(Vec::new());
     }
     let mut signatures = Vec::new();
-    let mut pending = vec![(root, namespaced_root)];
-    while let Some((owner, qualified)) = pending.pop() {
+    let mut pending = vec![root];
+    while let Some(owner) = pending.pop() {
         let mut signed = false;
-        for (child, element) in owner.children.iter().zip(&qualified.children) {
-            if element.is(namespace::DSIG, "Signature") {
-                if signed || contains_signature_object(element) {
+        for child in &owner.children {
+            if child.is(namespace::DSIG, "Signature") {
+                if signed || contains_signature_object(child) {
                     return Err(SamlError::SignedReferenceMismatch);
                 }
                 ensure_signature_shape(owner, child, transforms)?;
                 signatures.push((owner, child));
                 signed = true;
-            } else if aggregate
-                && qualified.is(namespace::METADATA, "EntitiesDescriptor")
-                && (element.is(namespace::METADATA, "EntityDescriptor")
-                    || element.is(namespace::METADATA, "EntitiesDescriptor"))
+            } else if matches!(scope, MetadataSignatureScope::RootAndMembers)
+                && owner.is(namespace::METADATA, "EntitiesDescriptor")
+                && (child.is(namespace::METADATA, "EntityDescriptor")
+                    || child.is(namespace::METADATA, "EntitiesDescriptor"))
             {
-                pending.push((child, element));
+                pending.push(child);
             }
         }
         if signed && owner.start != root.start {
-            if !qualified.is(namespace::METADATA, "EntityDescriptor") {
+            if !owner.is(namespace::METADATA, "EntityDescriptor") {
                 return Err(SamlError::SignedReferenceMismatch);
             }
-            if qualified
+            if owner
                 .attr("entityID")
                 .is_none_or(|id| id.chars().all(is_xml_whitespace_char))
             {
@@ -51,7 +55,7 @@ pub(super) fn import_signatures<'a>(
         }
     }
     signatures.sort_unstable_by_key(|(_, signature)| signature.start);
-    let count = namespaced_root
+    let count = root
         .descendants()
         .filter(|element| element.is(namespace::DSIG, "Signature"))
         .count();
@@ -66,8 +70,8 @@ pub(super) fn import_signatures<'a>(
 }
 
 fn ensure_signature_shape(
-    root: &Node,
-    signature: &Node,
+    root: &SamlElement,
+    signature: &SamlElement,
     transforms: MetadataSignatureTransforms,
 ) -> Result<(), SamlError> {
     let Some(identifier) = root.attr("ID").filter(|identifier| !identifier.is_empty()) else {
@@ -94,7 +98,7 @@ fn ensure_signature_shape(
     Ok(())
 }
 
-fn is_metadata_root(root: &Node) -> bool {
+fn is_metadata_root(root: &SamlElement) -> bool {
     matches!(
         root.local_name.as_str(),
         "EntityDescriptor" | "EntitiesDescriptor"
@@ -130,14 +134,14 @@ const INCLUSIVE_C14N_10_WITH_COMMENTS: &str =
 const INCLUSIVE_C14N_11: &str = "http://www.w3.org/2006/12/xml-c14n11";
 const INCLUSIVE_C14N_11_WITH_COMMENTS: &str = "http://www.w3.org/2006/12/xml-c14n11#WithComments";
 
-fn signature_references(signature: &Node) -> Vec<&Node> {
+fn signature_references(signature: &SamlElement) -> Vec<&SamlElement> {
     signature
         .children_named("SignedInfo")
         .flat_map(|signed_info| signed_info.children_named("Reference"))
         .collect()
 }
 
-fn transform_algorithms(reference: &Node) -> Result<Vec<&str>, SamlError> {
+fn transform_algorithms(reference: &SamlElement) -> Result<Vec<&str>, SamlError> {
     let mut algorithms = Vec::new();
     for transforms in reference.children_named("Transforms") {
         for transform in transforms.children_named("Transform") {

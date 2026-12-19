@@ -3,7 +3,8 @@
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
 [SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
-[XML signature verification](VERIFICATION.md)
+[XML signature verification](VERIFICATION.md) ·
+[Metadata imports and lookups](METADATA.md)
 
 Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
@@ -49,9 +50,11 @@ cargo bench --locked --features allocations -- --test
   fresh replay state. The replay case reuses the populated cache. The
   response validation clock is fixed to 2026-12-17 00:04:40 UTC. Gamlastan uses
   wall time for cache expiry, so its adapter preserves the remaining lifetime.
-- `metadata` separates loading, publication, verification and cached access.
-  The synthetic aggregate contains 1,000 minimal IdPs. saml-rs also builds an
-  index. The expiry case purges 10,000 keys at once before inserting a pair.
+- `metadata` separates loading, publication, verification and MDQ access.
+  `refresh-mdq` verifies a signed IdP document and replaces an existing entry
+  without network I/O. `cached-mdq` reads a live entry. The synthetic aggregate
+  contains 1,000 minimal IdPs. saml-rs also builds an index.
+- The replay expiry case purges 10,000 keys at once before inserting a pair.
 - `binding`, `parse`, `verify`, `keys`, `crypto` and `xml` isolate work.
   The ignored release test in `src/tests/benchmarks.rs` accesses private
   saml-rs functions. Its standalone encryption helper uses RSA-OAEP-MGF1P.
@@ -114,7 +117,7 @@ measurement gap, not zero cost or a claim about library support.
 | Rejections | Invalid Base64 stops at the decoder. Gamlastan rejects the corrupted XML at signature verification. Replay runs after a valid acceptance. |
 | Metadata and cache | Only saml-rs builds the aggregate index. Gamlastan searches a materialized list and returns an owned entity. Its pair insertion uses two independent calls and its cache has no equivalent controlled expiration clock. Signed import in Gamlastan checks a pinned signature and parses the entity. |
 | SOAP | Gamlastan checks the query correlation and status and returns the requested attribute. saml-rs also validates assertion conditions. The artifact and NameID management adapters cover saml-rs only. |
-| Library-specific workflows | Pending snapshots, pre-encoded HTML rendering, SimpleSign, discovery, metadata publication, cached MDQ and internal XML stages lack matched adapters here. |
+| Library-specific workflows | Pending snapshots, pre-encoded HTML rendering, SimpleSign, discovery, metadata publication, MDQ refresh and cache access, and internal XML stages lack matched adapters here. |
 | JVM | Only the metadata, XML, key, codec and detached signature stages have matching inputs. The JVM harness excludes the browser SSO profile and replay checks. |
 
 ## Reading the CSV

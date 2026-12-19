@@ -101,6 +101,26 @@ fn configured_schema_validator_rejects_typed_peer_metadata(
 }
 
 #[test]
+fn metadata_checks_the_schema_before_rejecting_exterior_content() -> Result<(), SamlError> {
+    let xml = format!("{}unexpected", idp(None)?.metadata_xml());
+    let import = |validator| {
+        IdpDescriptor::from_metadata_xml_with_xml_policy(
+            EntityId::try_new(IDP)?,
+            &xml,
+            MetadataTrustPolicy::Unverified,
+            &policy(validator),
+        )
+    };
+    assert_rejected(&import(Some(reject_xml)));
+    assert!(matches!(
+        import(Some(|_| Ok(()))),
+        Err(SamlError::Xml { message, .. })
+            if message == "content is not allowed outside the document element"
+    ));
+    Ok(())
+}
+
+#[test]
 fn typed_schema_policy_is_isolated_and_can_be_disabled() -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp()?;
     let rejecting = idp(Some(reject_xml))?;

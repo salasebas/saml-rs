@@ -1,6 +1,5 @@
 use crate::constants::namespace;
 use crate::error::SamlError;
-use crate::util::{camel_case, Value};
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::{is_xs_integer, xs_boolean};
@@ -45,8 +44,40 @@ fn secure_location<'a>(name: &str, location: &'a crate::EndpointUrl) -> Result<&
     Ok(location)
 }
 
-pub(super) fn role_endpoints(role: &SamlElement, name: &str, attributes: &[&str]) -> Value {
-    Value::Array(endpoint_values(role, name, attributes).collect())
+#[derive(Debug, Clone)]
+pub(super) struct Service {
+    pub(super) binding: Option<String>,
+    pub(super) location: Option<String>,
+    pub(super) response_location: Option<String>,
+}
+
+pub(super) fn role_endpoints(role: &SamlElement, name: &str) -> Vec<Service> {
+    endpoint_elements(role, name)
+        .map(|endpoint| Service {
+            binding: endpoint.attr("Binding").map(collapse_whitespace),
+            location: endpoint.attr("Location").map(collapse_whitespace),
+            response_location: endpoint.attr("ResponseLocation").map(collapse_whitespace),
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct IndexedService {
+    pub(super) binding: Option<String>,
+    pub(super) location: Option<String>,
+    pub(super) index: Option<String>,
+    pub(super) is_default: Option<bool>,
+}
+
+pub(super) fn indexed_services(role: &SamlElement, name: &str) -> Vec<IndexedService> {
+    endpoint_elements(role, name)
+        .map(|endpoint| IndexedService {
+            binding: endpoint.attr("Binding").map(collapse_whitespace),
+            location: endpoint.attr("Location").map(collapse_whitespace),
+            index: endpoint.attr("index").map(collapse_whitespace),
+            is_default: xs_boolean(endpoint.attr("isDefault")),
+        })
+        .collect()
 }
 
 pub(super) fn check_indexed_endpoints(role: &SamlElement, name: &str) -> Result<(), SamlError> {
@@ -77,29 +108,6 @@ fn endpoint_elements<'a>(
     role.children
         .iter()
         .filter(move |child| child.is(namespace::METADATA, name))
-}
-
-fn endpoint_values<'a>(
-    role: &'a SamlElement,
-    name: &'a str,
-    attributes: &'a [&str],
-) -> impl Iterator<Item = Value> + 'a {
-    endpoint_elements(role, name).map(move |endpoint| endpoint_value(endpoint, attributes))
-}
-
-fn endpoint_value(endpoint: &SamlElement, attributes: &[&str]) -> Value {
-    Value::Object(
-        attributes
-            .iter()
-            .filter_map(|attribute| {
-                let value = endpoint.attr(attribute)?;
-                Some((
-                    camel_case(attribute),
-                    Value::Str(collapse_whitespace(value)),
-                ))
-            })
-            .collect(),
-    )
 }
 
 /// The locations published together on one `SingleLogoutService`.
@@ -149,7 +157,7 @@ impl LogoutDestination {
     }
 }
 
-pub(super) fn logout_services(roles: &[SamlElement]) -> Vec<LogoutService> {
+pub(super) fn logout_services(roles: &[&SamlElement]) -> Vec<LogoutService> {
     roles
         .iter()
         .enumerate()
