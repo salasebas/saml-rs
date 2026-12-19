@@ -89,6 +89,15 @@ or 129,823 bytes. The 1,000-IdP aggregate is 477,891 bytes.
   00:04:40 UTC. Gamlastan adjusts cache lifetime for wall time. Success
   uses fresh replay state. Replay rejection starts with a populated cache.
   Gamlastan inserts two keys independently. saml-rs inserts the pair atomically.
+- For `reject/signature`, both Rust receivers start with the same POST
+  value after a one-character change to `SignatureValue`. Both stop at
+  refusal. The Gamlastan adapter builds an owned response before inspecting
+  the signature result. saml-rs copies the POST field and applies its own
+  validation policy. These costs differ even at the same entry point.
+  `reject/base64` sends `!` through both receivers. The published Gamlastan
+  rows at `16c1e9db3` measured only decoding through XML verification and
+  Base64 decoding, respectively. Run `reject/signature-verify` and
+  `reject/base64-decode` to reproduce those narrower controls.
 - Crewjam starts with parsed forms, checks signatures present without
   requiring both, and skips replay storage for IdP requests. Its adapter
   has no P-256 row. OpenSAML checks pinned signatures and their profile,
