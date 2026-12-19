@@ -49,7 +49,7 @@ no files to the crate.
 | Consumer and commands | What requires a live peer | Setup |
 | --- | --- | --- |
 | [crewjam/saml v0.6.3 SP and IdP](crewjam/README.md) | Verify signed SimpleSign requests and responses with each peer as sender. | Go 1.25 or later |
-| [Persistent NameID handoff](../docs/conformance/name-id-mapping.md#verify-a-handoff) | Map a shop account over mutual TLS and resolve a shipment at the carrier with xmlsec1. | Python 3.14, OpenSSL, xmllint, xmlsec1 and local schemas |
+| [Persistent NameID handoff](#persistent-nameid-handoff) | Map a shop account over mutual TLS and resolve a shipment at the carrier with xmlsec1. | Python 3.14, OpenSSL, xmllint, xmlsec1 and local schemas |
 | [PySAML2 7.5.5 attribute authority](../docs/conformance/attribute-query.md#verify-a-signed-reply) | Send fresh SOAP queries over mutual TLS and verify signed releases, empty success and an error. | uv with Python 3.12, OpenSSL, curl and xmlsec1 |
 | [saml-rs SP with ITfoxtec 4.23.1](itfoxtec/README.md) | Sign both responses for fresh request IDs and compare login with and without a SOAP header. | Docker |
 | [SimpleSAMLphp 2.5.6 SP](simplesamlphp/README.md) | Resolve a Rust artifact over SOAP, verify both response signatures independently, and recover RelayState. | Docker |
@@ -68,6 +68,23 @@ checks the URLs in the signed response and the account behind the session.
 Keep their setup with those
 examples. Cargo already omits the nested packages. The Keycloak copies
 let the extracted crate run without either example.
+
+## Persistent NameID handoff
+
+Install Python 3.14, OpenSSL, xmllint and xmlsec1 1.3.13. Skip the clone
+if `scripts/fetch-saml-sources` already fetched python3-saml v1.16.0.
+
+```sh
+git clone --depth 1 --branch v1.16.0 https://github.com/SAML-Toolkits/python3-saml.git \
+  ~/.cache/saml-rs/implementations/python3-saml@v1.16.0
+cargo test --locked --test name_id_mapping -- --ignored
+```
+
+The [test](../tests/name_id_mapping.rs) uses temporary certificates and one
+[local TLS server](name_id_mapping.py) for both endpoints. xmllint validates
+both requests and the successful response. The [status-only refusal](../docs/conformance/name-id-mapping.md#refusals-over-soap)
+omits the identifier the schema requires. The carrier uses xmlsec1 with
+`--enabled-key-data enc-key,rsa --lax-key-search` to select its local RSA key.
 
 ## Add a case
 
