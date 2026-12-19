@@ -1,7 +1,14 @@
 import subprocess
+from base64 import b64decode
+from pathlib import Path
 
 import requests
+from cryptography import x509
 from lxml import etree
+from spid_sp_test.compliant_certificates import check_certificate
+
+DS = "{http://www.w3.org/2000/09/xmldsig#}"
+SP_CERT = "/tmp/public.crt"
 
 MD = "{urn:oasis:names:tc:SAML:2.0:metadata}"
 SPID = "{https://spid.gov.it/saml-extensions}"
@@ -9,23 +16,67 @@ PROTOCOL = "{urn:oasis:names:tc:SAML:2.0:protocol}"
 ASSERTION = "{urn:oasis:names:tc:SAML:2.0:assertion}"
 
 
-def verify(metadata: bytes, request: bytes, level: str) -> None:
+def verify_signature(xml: bytes, element: str, certificate: str) -> None:
     subprocess.run(
         [
-            "xmlsec1",
-            "--verify",
-            "--trusted-pem",
-            "/tmp/sp.crt",
-            "--pubkey-cert-pem",
-            "/tmp/sp.crt",
-            "--id-attr:ID",
-            "AuthnRequest",
-            "-",
+            "xmlsec1", "--verify",
+            "--enabled-key-data", "key-name",
+            "--pubkey-cert-pem", certificate,
+            "--id-attr:ID", element, "-",
         ],
-        input=request,
+        input=xml,
         check=True,
+        capture_output=True,
     )
+
+
+def verify_metadata(metadata: bytes, root: etree._Element) -> None:
+    (signature,) = root.findall(f"{DS}Signature")
+    (reference,) = signature.findall(f"{DS}SignedInfo/{DS}Reference")
+    if not root.get("ID") or reference.get("URI") != "#" + root.get("ID"):
+        raise ValueError("Expected a reference to the metadata root")
+    verify_signature(metadata, "EntityDescriptor", SP_CERT)
+    changed = metadata.replace(b"spid@example.org", b"other@example.org", 1)
+    if changed == metadata:
+        raise ValueError("Missing signed contact email")
+    for xml, cert in [(changed, SP_CERT), (metadata, "/tmp/sp.crt")]:
+        try:
+            verify_signature(xml, "EntityDescriptor", cert)
+        except subprocess.CalledProcessError as error:
+            if b"FAIL" not in error.stderr:
+                raise
+        else:
+            raise ValueError("Accepted changed metadata or an unrelated HTTPS key")
+
+    role = root.find(f"{MD}SPSSODescriptor")
+    (signing,) = role.findall(f"{MD}KeyDescriptor[@use='signing']")
+    expected = x509.load_pem_x509_certificate(Path(SP_CERT).read_bytes())
+    for parent in (signature, signing):
+        (cert,) = parent.findall(f"{DS}KeyInfo/{DS}X509Data/{DS}X509Certificate")
+        if x509.load_der_x509_certificate(b64decode(cert.text)) != expected:
+            raise ValueError("Published certificate differs from the SP credential")
+
+    checks = check_certificate(SP_CERT, "Public")
+    failures = [row for row in checks if row["result"] != "success"]
+    if not checks or failures:
+        raise ValueError(f"Public SP certificate checks failed: {failures}")
+    organization = root.find(f"{MD}Organization")
+    for oid, value in {
+        "2.5.4.3": organization.findtext(f"{MD}OrganizationDisplayName"),
+        "2.5.4.10": organization.findtext(f"{MD}OrganizationName"),
+        "2.5.4.83": root.get("entityID"),
+        "2.5.4.97": "PA:IT-" + root.findtext(f"{MD}ContactPerson/{MD}Extensions/{SPID}IPACode"),
+    }.items():
+        (attribute,) = expected.subject.get_attributes_for_oid(x509.ObjectIdentifier(oid))
+        if attribute.value != value:
+            raise ValueError(f"SP certificate subject {oid} differs from metadata")
+    print("certificate total", len(checks), "passed", len(checks), "failed 0")
+
+
+def verify(metadata: bytes, request: bytes, level: str) -> None:
+    verify_signature(request, "AuthnRequest", SP_CERT)
     root = etree.fromstring(metadata)
+    verify_metadata(metadata, root)
     login = etree.fromstring(request)
     role = root.find(f"{MD}SPSSODescriptor")
     acs = login.get("AssertionConsumerServiceIndex")

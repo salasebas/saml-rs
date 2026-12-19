@@ -16,6 +16,7 @@ const EMAIL_SERVICE: u16 = 1;
 /// Build the local public SPID test fixture with POST login only.
 ///
 /// Set `level` to "1", "2", or "3". This requests a minimum level.
+/// Pass the unencrypted RSA PEM from the SP signing credential as `key`.
 /// The fixture does not enforce the returned level.
 ///
 /// # Errors
@@ -26,6 +27,7 @@ pub fn spid_router(
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     level: &str,
+    key: &str,
 ) -> Result<Router, SamlError> {
     let force = match level {
         "1" => false,
@@ -38,8 +40,14 @@ pub fn spid_router(
             "https://www.spid.gov.it/SpidL{level}"
         ))?],
     )?;
+    let certificate = config.sp_signing_credential.certificate().clone();
     let state = AppState::new(config, clock, replay_cache, Arc::default(), provider)?;
-    let metadata = public_metadata(state.sp.metadata_xml())?;
+    let metadata = public_metadata(state.sp.metadata_xml(), key)?;
+    let entity = state
+        .public_base_url
+        .join(paths::METADATA)
+        .map_err(|error| SamlError::Invalid(error.to_string()))?;
+    saml_rs::SpDescriptor::from_signed_metadata(entity.as_str(), &metadata, &[certificate])?;
     let login = get(move |state, query| {
         handlers::login(state, query, move |login| {
             let login = if force {
@@ -105,7 +113,31 @@ fn provider(
     Ok(ServiceProvider::new(config))
 }
 
-fn public_metadata(unsigned: &str) -> Result<String, SamlError> {
+#[cfg(not(any(
+    feature = "crypto-bergshamra",
+    feature = "crypto-rustcrypto",
+    feature = "crypto-aws-lc",
+    feature = "crypto-fips"
+)))]
+fn public_metadata(_: &str, _: &str) -> Result<String, SamlError> {
+    Err(SamlError::Unsupported(
+        "SPID metadata signing requires a crypto provider".into(),
+    ))
+}
+
+#[cfg(any(
+    feature = "crypto-bergshamra",
+    feature = "crypto-rustcrypto",
+    feature = "crypto-aws-lc",
+    feature = "crypto-fips"
+))]
+fn public_metadata(unsigned: &str, key: &str) -> Result<String, SamlError> {
+    use bergshamra::{
+        dsig::sign::{sign_enveloped_xml, EnvelopedSignatureOptions},
+        keys::loader::load_rsa_private_pem,
+        DsigContext, KeysManager,
+    };
+
     const MD: &str = "urn:oasis:names:tc:SAML:2.0:metadata";
     let document = roxmltree::Document::parse(unsigned)
         .map_err(|error| SamlError::Invalid(error.to_string()))?;
@@ -134,5 +166,29 @@ fn public_metadata(unsigned: &str) -> Result<String, SamlError> {
             "<spid:IPACode>testpa</spid:IPACode><spid:Public/></Extensions>"
         ),
     );
-    Ok(xml)
+    let root = document.root_element();
+    let key_info = root
+        .descendants()
+        .find(|node| node.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", "KeyInfo")))
+        .ok_or_else(|| SamlError::Invalid("missing SP signing key".into()))?;
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|error| SamlError::Invalid(error.to_string()))?;
+    let id = format!("_{:032x}", u128::from_be_bytes(bytes));
+    xml.insert_str(
+        root.attribute_node("entityID")
+            .ok_or_else(|| SamlError::Invalid("missing SP entityID".into()))?
+            .range()
+            .end,
+        &format!(r#" ID="{id}""#),
+    );
+    let mut keys = KeysManager::new();
+    keys.add_key(
+        load_rsa_private_pem(key.as_bytes())
+            .map_err(|error| SamlError::Invalid(error.to_string()))?,
+    );
+    let mut options = EnvelopedSignatureOptions::default();
+    options.reference_id = Some(&id);
+    options.key_info_xml = Some(&unsigned[key_info.range()]);
+    sign_enveloped_xml(&DsigContext::new(keys), &xml, options)
+        .map_err(|error| SamlError::Invalid(error.to_string()))
 }

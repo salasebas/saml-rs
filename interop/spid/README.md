@@ -36,8 +36,8 @@ handler's HTTP 400 response. This probe does not score a response case.
 | Generic | 33/48 | 31/42 |
 | Indexed services | 44/56 | 31/41 |
 | Plus organization and contact | 68/75 | 31/41 |
-| Plus transient ID, SPID issuer, and SpidL1 | 69/76 | 47/47 |
-| Plus transient ID, SPID issuer, and SpidL2 or SpidL3 | 69/76 | 49/49 |
+| Signed public SP, SpidL1 | 78/78 | 47/47 |
+| Signed public SP, SpidL2 or SpidL3 | 78/78 | 49/49 |
 
 The middle two rows record intermediate measurements. The command compares
 the final runs with [metadata](public-metadata.txt), [L1](request-l1.txt)
@@ -55,8 +55,34 @@ and then checks [logout](#logout-with-a-live-session).
   and L3 add two more for `ForceAuthn`. Metadata gains a transient format check.
 - The [SPID issuer](issuer.md) makes request rows 16 to 20 pass. The
   checker supplies no IDs for those rows.
-- Metadata rows 7 to 13 still fail on the missing signature. The fixture
-  does not enforce the returned authentication level.
+- Signing raises the public metadata score from 69/76 to 78/78. The seven
+  failures disappear. The suite adds a digest algorithm check and another
+  schema check. The fixture does not enforce the returned authentication level.
+
+### Metadata signature and certificate
+
+[AgID requires a signed descriptor](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/metadata.rst#L218-L229)
+with RSA of at least 2048 bits and SHA-256 or stronger. Axum adds the contact
+extensions and a root ID, then signs once with RSA-SHA256. It verifies the
+result against the configured SP certificate before serving the signed bytes.
+`ServiceProvider::signed_metadata_xml` signs the original descriptor, so the
+fixture calls `bergshamra` on the completed XML instead.
+
+The [public SP certificate rules](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/metadata.rst#L31-L113)
+permit a self-signed seal. Each public run creates a one-day RSA-2048 key
+pair for metadata and requests. The certificate uses policy
+`1.3.76.16.4.2.1`, country `IT` and locality `Roma`. The fixture compares
+the subject's common name, organization, URI and `PA:IT-testpa` identifier
+with the display name, organization, entity ID and IPA code in the XML.
+Nginx uses a separate localhost key. The suite supplies the IdP keys.
+
+The [suite](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/metadata.py#L922-L933)
+runs certificate checks only in production mode. The fixture runs its
+[certificate validator](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/metadata.py#L245-L275)
+separately after matching both published certificates to the local SP file.
+All 36 checks pass. xmlsec1 verifies the original bytes with the SP key
+and rejects a changed contact email and the HTTPS key. The offline run
+excludes IPA registration, production endpoint checks and federation trust.
 
 ### Profile choices
 
@@ -108,12 +134,12 @@ The response phase counts entries in `RESPONSE_TESTS` by their actual keys.
 The runner uses the [public metadata checks](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/metadata.py#L922-L933)
 and the [CLI fallback](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/bin/spid_sp_test#L24-L32)
 to the standard SPID request and response checks for `spid-sp-public`.
-Production certificate checks and optional extra checks are outside this run.
+The generic baseline excludes production certificate checks and optional extras.
 The [Dockerfile](Dockerfile) pins the tool archive, including its IdP and
 alternate signing keys. The bundled IdP certificate expired in March 2025.
 Only this fixture trusts its metadata directly. Never deploy these keys.
 
-Nginx terminates HTTPS at `https://localhost` with a fresh one-day SP
+Nginx terminates HTTPS at `https://localhost` with a fresh one-day TLS
 certificate. Axum serves `/saml/metadata`, `/login/post`, `/saml/acs`,
 `/logout` and `/saml/slo`. The tool accepts HTTP 200 or 302 for login.
 The POST form returns 200 while `/login` returns 303. The generic baseline does not score logout.

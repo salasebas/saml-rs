@@ -6,6 +6,11 @@ export IDP_ENTITY_ID=https://localhost:8443 IDP_METADATA_FILE=/tmp/idp.xml
 openssl req -newkey rsa:2048 -nodes -x509 -days 1 -subj /CN=localhost \
     -addext subjectAltName=DNS:localhost -keyout "$SP_PRIVATE_KEY_FILE" \
     -out "$SP_CERTIFICATE_FILE" 2>/dev/null
+if [ -n "${SPID_LEVEL:-}" ]; then
+    umask 077
+    python certificate.py
+    export SP_CERTIFICATE_FILE=/tmp/public.crt SP_PRIVATE_KEY_FILE=/tmp/public.key
+fi
 python /suite/src/spid_sp_test/bin/spid_sp_test --idp-metadata > "$IDP_METADATA_FILE"
 axum-sp >/tmp/server.log 2>&1 &
 nginx -c /test/nginx.conf
