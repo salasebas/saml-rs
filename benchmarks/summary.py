@@ -91,95 +91,6 @@ def opensaml(path: Path, results: Results) -> None:
         sample.allocated.extend(median(fork) for fork in allocation["rawData"])
 
 
-LIBRARIES = {
-    "saml-rs": "saml-rs",
-    "gamlastan": "Gamlastan",
-    "crewjam": "Crewjam",
-    "opensaml": "OpenSAML",
-}
-
-
-def timing(sample: Samples) -> str:
-    values = [ns / 1_000_000 for ns in sample.ns]
-    digits = 6 if median(values) < 0.01 else 3
-    cell = f"{median(values):.{digits}f}"
-    if len(values) > 1:
-        cell += f" ({min(values):.{digits}f}–{max(values):.{digits}f})"
-    return cell
-
-
-def memory(sample: Samples) -> str:
-    fields = [f"{median(sample.allocated):,.0f}"]
-    if sample.allocations:
-        fields.append(f"{median(sample.allocations):,}")
-    if sample.peaks:
-        fields.append(f"{median(sample.peaks):,}")
-    return " / ".join(fields)
-
-
-def write_markdown(directory: Path, results: Results) -> None:
-    cases = sorted(
-        {name.rsplit("/", 1)[0] for build, name in results if build == "default"}
-    )
-    for filename, title, metric, description in [
-        (
-            "RESULTS.md",
-            "SAML operation timings",
-            timing,
-            (
-                "Median milliseconds per operation (1,000 ms = 1 second). Parentheses show\n"
-                "the minimum and maximum across runs or batches. Component timings\n"
-                "overlap with complete flows. See [memory per operation](MEMORY.md)."
-            ),
-        ),
-        (
-            "MEMORY.md",
-            "Heap allocations per operation",
-            memory,
-            (
-                "Each cell starts with **total bytes allocated**. Rust reports **bytes / allocations /\n"
-                "peak net bytes** on the measuring thread. Go reports **bytes / allocations**.\n"
-                "Java reports **bytes** from the JMH GC profiler. The peak measures the largest\n"
-                "increase in live heap bytes during the call. It excludes pre-existing inputs.\n"
-                "These figures do not measure resident memory. See [timings](RESULTS.md)."
-            ),
-        ),
-    ]:
-        groups: dict[tuple[str, ...], list[list[str]]] = defaultdict(list)
-        for case in cases:
-            cells = {}
-            for library in LIBRARIES:
-                sample = results.get(("default", f"{case}/{library}"))
-                if sample is None or (metric is memory and not sample.allocated):
-                    continue
-                cells[library] = metric(sample)
-            if cells:
-                groups[tuple(cells)].append([f"`{case}`", *cells.values()])
-        lines = [
-            f"# {title}",
-            "",
-            description,
-            "",
-            "Rows are grouped by the implementations measured. See the",
-            "[inputs, environment and coverage limits](README.md#comparison-limits).",
-        ]
-        for libraries, rows in sorted(
-            groups.items(), key=lambda item: (-len(item[0]), item[0])
-        ):
-            names = [LIBRARIES[lib] for lib in libraries]
-            lines.extend(
-                [
-                    "",
-                    f"## {', '.join(names)}",
-                    "",
-                    "| Operation | " + " | ".join(names) + " |",
-                    "| --- |" + " ---: |" * len(names),
-                ]
-            )
-            lines.extend("| " + " | ".join(row) + " |" for row in rows)
-        (directory / filename).write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 def write_summary(directory: Path) -> None:
     results: Results = defaultdict(Samples)
     rust(directory, results)
@@ -222,7 +133,6 @@ def write_summary(directory: Path) -> None:
                     median(sample.peaks) if sample.peaks else "",
                 ]
             )
-    write_markdown(directory, results)
     print(path)
 
 
