@@ -1,9 +1,11 @@
+use std::borrow::Cow;
 use std::io::BufRead;
 
 use compact_str::CompactString;
 use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::{BytesRef, Event};
+use quick_xml::events::{BytesRef, BytesText, Event};
 use quick_xml::name::QName;
+use quick_xml::utils::is_whitespace;
 use quick_xml::Reader;
 
 use super::element::{self, Element, StartTags};
@@ -11,6 +13,8 @@ use super::namespaces::NamespaceName;
 use super::{check_xml_chars, is_xml_whitespace_char, ParseMode, QualifiedElement, XmlLimits};
 use crate::error::{xml_err, ResourceLimit, SamlError};
 use crate::xml::{name::is_ncname, utf8_bom_len};
+
+const SIBLING_INDENT_LOOKAHEAD: usize = 256;
 
 pub(crate) struct Roots<T> {
     pub(crate) elements: Vec<T>,
@@ -139,15 +143,23 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
                     let opening = &xml[node.start..opening_end];
                     let name = end.name();
                     let local = name.local_name().into_inner();
+                    let mut indent = IndentRun::default();
                     let mut rest = &xml[after..];
-                    while let Some((local_name, text, tail)) =
-                        plain_sibling(rest, opening, name, local)
-                    {
+                    loop {
+                        let (gap, next) = indent.split(rest);
+                        let Some((local_name, text, tail)) =
+                            plain_sibling(next, opening, name, local)
+                        else {
+                            break;
+                        };
                         if text.len() > limits.max_element_text_bytes {
                             break;
                         }
+                        if !gap.is_empty() {
+                            indent.record(&mut parent.text, gap, limits)?;
+                        }
                         limits.count_element(&mut element_count)?;
-                        let start = xml.len() - rest.len();
+                        let start = xml.len() - next.len();
                         let sibling = Element {
                             namespace: node.namespace.clone(),
                             local_name: local_name.into(),
@@ -162,7 +174,8 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
                         node = sibling;
                         rest = tail;
                     }
-                    reader.stream().consume(xml.len() - rest.len() - after);
+                    indent.flush(&mut parent.text);
+                    reader.stream().consume(node.end - after);
                 }
                 completed = Some(node);
             }
@@ -236,10 +249,70 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
     Ok(roots)
 }
 
+#[derive(Default)]
+struct IndentRun<'a> {
+    raw: &'a str,
+    normalized: Cow<'a, str>,
+    count: usize,
+}
+
+impl<'a> IndentRun<'a> {
+    fn split(&self, input: &'a str) -> (&'a str, &'a str) {
+        if let Some(next) = input
+            .strip_prefix(self.raw)
+            .filter(|next| next.starts_with('<'))
+        {
+            return (self.raw, next);
+        }
+        let len = input
+            .bytes()
+            .take(SIBLING_INDENT_LOOKAHEAD)
+            .take_while(|&byte| is_whitespace(byte))
+            .count();
+        input.split_at(len)
+    }
+
+    fn record(
+        &mut self,
+        parent: &mut CompactString,
+        gap: &'a str,
+        limits: XmlLimits,
+    ) -> Result<(), SamlError> {
+        if gap != self.raw {
+            self.flush(parent);
+            self.raw = gap;
+            let text = if gap.starts_with("\r\n") {
+                &gap[1..]
+            } else {
+                gap
+            };
+            self.normalized = BytesText::from_escaped(text).xml10_content();
+        }
+        self.count += 1;
+        check_text_limit(parent, self.normalized.len() * self.count, limits)
+    }
+
+    fn flush(&mut self, target: &mut CompactString) {
+        if self.count == 0 {
+            return;
+        }
+        let len = self.normalized.len() * self.count;
+        if target.is_empty() && len > target.capacity() {
+            *target = self.normalized.repeat(self.count).into();
+        } else {
+            target.reserve(len);
+            for _ in 0..self.count {
+                target.push_str(&self.normalized);
+            }
+        }
+        self.count = 0;
+    }
+}
+
 // Reader::stream advances the input offset without changing quick-xml's
 // element stack. After End we can consume whole siblings in the same scope
 // if their prefix and raw attributes match and no namespace budget changed.
-// Leave markup, references, line ending normalization and `]]>` to quick-xml.
+// Leave markup, references, line ends and `]]>` in child text to quick-xml.
 fn plain_sibling<'a>(
     input: &'a str,
     opening: &str,
@@ -250,9 +323,12 @@ fn plain_sibling<'a>(
         (name.into_inner(), local, body)
     } else {
         let rest = input.strip_prefix('<')?;
+        if rest.starts_with('/') {
+            return None;
+        }
         let end = rest
             .bytes()
-            .position(|byte| quick_xml::utils::is_whitespace(byte) || byte == b'>')?;
+            .position(|byte| is_whitespace(byte) || byte == b'>')?;
         let (candidate, rest) = rest.split_at(end);
         let body = rest.strip_prefix(&opening[1 + name.into_inner().len()..])?;
         let (local, prefix) = QName(candidate).decompose();
@@ -272,25 +348,26 @@ fn plain_sibling<'a>(
     }
 }
 
-fn checked_append_text(
-    target: &mut CompactString,
-    text: &str,
-    limits: XmlLimits,
-) -> Result<(), SamlError> {
-    let next_len =
-        target
-            .len()
-            .checked_add(text.len())
-            .ok_or_else(|| SamlError::LimitExceeded {
-                limit: ResourceLimit::XmlElementTextBytes,
-                maximum: limits.max_element_text_bytes,
-            })?;
-    if next_len > limits.max_element_text_bytes {
+fn check_text_limit(target: &str, additional: usize, limits: XmlLimits) -> Result<(), SamlError> {
+    if target
+        .len()
+        .checked_add(additional)
+        .is_none_or(|len| len > limits.max_element_text_bytes)
+    {
         return Err(SamlError::LimitExceeded {
             limit: ResourceLimit::XmlElementTextBytes,
             maximum: limits.max_element_text_bytes,
         });
     }
+    Ok(())
+}
+
+fn checked_append_text(
+    target: &mut CompactString,
+    text: &str,
+    limits: XmlLimits,
+) -> Result<(), SamlError> {
+    check_text_limit(target, text.len(), limits)?;
     target.push_str(text);
     Ok(())
 }
@@ -317,4 +394,67 @@ fn push_general_ref(
         .ok_or_else(|| SamlError::xml(format!("unrecognized entity `{entity}`")))?;
     checked_append_text(text_content, resolved, limits)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::IndentRun;
+    use crate::error::{ResourceLimit, SamlError};
+    use crate::xml::dom::{parse_document, parse_qualified_document, XmlLimits};
+
+    #[test]
+    fn sibling_lookahead_stops_after_256_whitespace_bytes() {
+        let indent = IndentRun::default();
+        let exact = format!("{}<v>", " ".repeat(256));
+        let longer = format!(" {exact}");
+        assert_eq!(indent.split(&exact).1, "<v>");
+        assert_eq!(indent.split(&longer).1, " <v>");
+    }
+
+    #[test]
+    fn indented_siblings_share_attributes_and_keep_their_source_offsets(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = concat!(
+            "\u{feff}<r><v xml:lang='en'>x</v>\n  ",
+            "<v xml:lang='en'>四</v>\r\n\t<v xml:lang='en'>z</v></r>",
+        );
+        let limits = XmlLimits {
+            max_element_text_bytes: 5,
+            ..XmlLimits::default()
+        };
+        let root = parse_qualified_document(xml, limits)?;
+        let starts: Vec<_> = root.descendants().map(|node| node.start).collect();
+        assert_eq!(starts, [3, 6, 31, 58]);
+        assert_eq!(root.text, "\n  \n\t");
+        let values = &root.children;
+        assert!(Arc::ptr_eq(&values[0].attrs, &values[1].attrs));
+        assert!(Arc::ptr_eq(&values[1].attrs, &values[2].attrs));
+        Ok(())
+    }
+
+    #[test]
+    fn the_parent_text_limit_applies_before_counting_the_next_sibling(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let limits = XmlLimits {
+            max_element_text_bytes: 2,
+            max_elements: 3,
+            ..XmlLimits::default()
+        };
+        parse_document("<r>x<v>1</v>\r\n<v>2</v></r>", limits)?;
+        for xml in [
+            "<r>x<v>1</v>\r\n<v>2</v> <v>3</v></r>",
+            "<r>x<v>1</v>\r\n<v>2</v>\r\n<v>3</v></r>",
+        ] {
+            assert!(matches!(
+                parse_document(xml, limits),
+                Err(SamlError::LimitExceeded {
+                    limit: ResourceLimit::XmlElementTextBytes,
+                    maximum: 2,
+                })
+            ));
+        }
+        Ok(())
+    }
 }
