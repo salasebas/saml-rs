@@ -426,6 +426,7 @@ impl ServiceProvider {
             relay_state: options.relay_state.as_ref().map(RelayState::as_str),
             force_authn: options.force_authn.map(ForceAuthn::as_bool),
             assertion_consumer_service_index: options.acs_index,
+            assertion_consumer_service_url: Some(acs.location().as_str()),
             omit_acs_url: options.omit_acs_url,
             response_binding: Some(Binding::from(response_binding)),
             endpoint_transport: options.transport,

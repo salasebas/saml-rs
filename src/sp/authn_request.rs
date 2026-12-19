@@ -1,3 +1,5 @@
+use quick_xml::events::{BytesStart, Event};
+
 use crate::config::validate_entity_id_syntax;
 use crate::constants::{name_id_format, namespace};
 use crate::error::SamlError;
@@ -95,58 +97,37 @@ pub(super) fn render_default_authn_request_xml(
     prefixes: Prefixes<'_>,
     input: &AuthnRequestXml<'_>,
 ) -> String {
-    let force_authn = input.force_authn.map(|value| value.to_string());
-    let is_passive = input
-        .is_passive
-        .map(|value| if value { "true" } else { "false" });
-    let assertion_consumer_service_index = input
-        .assertion_consumer_service_index
-        .map(|value| value.to_string());
-    let attribute_consuming_service_index = input
-        .attribute_consuming_service_index
-        .map(|value| value.to_string());
-    let xmlns_protocol = prefixes.xmlns_protocol();
-    let xmlns_assertion = prefixes.xmlns_assertion();
-    let mut attrs = Vec::with_capacity(8);
-    attrs.push((xmlns_protocol.as_str(), namespace::PROTOCOL));
-    attrs.push((xmlns_assertion.as_str(), namespace::ASSERTION));
-    attrs.push(("ID", input.id));
-    attrs.push(("Version", "2.0"));
-    attrs.push(("IssueInstant", input.issue_instant));
-    attrs.push(("Destination", input.destination));
-    if let Some(force_authn) = force_authn.as_deref() {
-        attrs.push(("ForceAuthn", force_authn));
+    let mut root = BytesStart::new(prefixes.protocol("AuthnRequest"));
+    root.push_attribute((prefixes.xmlns_protocol().as_str(), namespace::PROTOCOL));
+    root.push_attribute((prefixes.xmlns_assertion().as_str(), namespace::ASSERTION));
+    root.push_attribute(("ID", input.id));
+    root.push_attribute(("Version", "2.0"));
+    root.push_attribute(("IssueInstant", input.issue_instant));
+    root.push_attribute(("Destination", input.destination));
+    if let Some(force) = input.force_authn {
+        root.push_attribute(("ForceAuthn", if force { "true" } else { "false" }));
     }
-    if let Some(is_passive) = is_passive {
-        attrs.push(("IsPassive", is_passive));
+    if let Some(passive) = input.is_passive {
+        root.push_attribute(("IsPassive", if passive { "true" } else { "false" }));
     }
-    if let Some(provider_name) = input.provider_name {
-        attrs.push(("ProviderName", provider_name));
+    if let Some(name) = input.provider_name {
+        root.push_attribute(("ProviderName", name));
     }
-    if let Some(protocol_binding) = input.protocol_binding {
-        attrs.push(("ProtocolBinding", protocol_binding));
+    if let Some(binding) = input.protocol_binding {
+        root.push_attribute(("ProtocolBinding", binding));
     }
-    if let Some(assertion_consumer_service_url) = input.assertion_consumer_service_url {
-        attrs.push((
-            "AssertionConsumerServiceURL",
-            assertion_consumer_service_url,
-        ));
+    if let Some(url) = input.assertion_consumer_service_url {
+        root.push_attribute(("AssertionConsumerServiceURL", url));
     }
-    if let Some(assertion_consumer_service_index) = assertion_consumer_service_index.as_deref() {
-        attrs.push((
-            "AssertionConsumerServiceIndex",
-            assertion_consumer_service_index,
-        ));
+    if let Some(index) = input.assertion_consumer_service_index {
+        root.push_attribute(("AssertionConsumerServiceIndex", index.to_string().as_str()));
     }
-    if let Some(attribute_consuming_service_index) = attribute_consuming_service_index.as_deref() {
-        attrs.push((
-            "AttributeConsumingServiceIndex",
-            attribute_consuming_service_index,
-        ));
+    if let Some(index) = input.attribute_consuming_service_index {
+        root.push_attribute(("AttributeConsumingServiceIndex", index.to_string().as_str()));
     }
 
     let mut writer = XmlWriter::new();
-    writer.start(&prefixes.protocol("AuthnRequest"), &attrs);
+    writer.write(Event::Start(root));
     let issuer_attrs: &[(&str, &str)] = if input.spid_issuer {
         &[
             ("Format", name_id_format::ENTITY),
@@ -180,18 +161,18 @@ pub(super) fn render_default_authn_request_xml(
         let allow_create = (!is_name_id_format(input.name_id_format, name_id_format::TRANSIENT))
             .then_some(if input.allow_create { "true" } else { "false" });
 
-        let mut name_id_policy_attrs = Vec::new();
+        let mut policy = BytesStart::new(prefixes.protocol("NameIDPolicy"));
         if let Some(format) = input.name_id_format {
-            name_id_policy_attrs.push(("Format", format));
+            policy.push_attribute(("Format", format));
         }
         if let Some(qualifier) = input.sp_name_qualifier {
-            name_id_policy_attrs.push(("SPNameQualifier", qualifier));
+            policy.push_attribute(("SPNameQualifier", qualifier));
         }
         if let Some(allow_create) = allow_create {
-            name_id_policy_attrs.push(("AllowCreate", allow_create));
+            policy.push_attribute(("AllowCreate", allow_create));
         }
 
-        writer.empty(&prefixes.protocol("NameIDPolicy"), &name_id_policy_attrs);
+        writer.write(Event::Empty(policy));
     }
     if let Some(context) = input.requested_authn_context {
         writer.start(

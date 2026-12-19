@@ -21,8 +21,8 @@ pub(crate) use escape::encode_percent;
 pub(crate) use escape::xml_escape;
 pub(crate) use parameters::single_parameter;
 pub(crate) use query::{
-    raw_query_params, saml_query_params, single_query_value, SamlQueryParam, ARTIFACT_PARAMETERS,
-    REDIRECT_MESSAGE_PARAMETERS,
+    raw_query_params, saml_parameter_names, saml_query_params, single_query_value, SamlQueryParam,
+    ARTIFACT_PARAMETERS, REDIRECT_MESSAGE_PARAMETERS,
 };
 #[cfg(crypto)]
 pub(crate) use redirect::append_signature;

@@ -54,12 +54,14 @@ pub(crate) fn raw_query_params<'a>(
         .collect()
 }
 
+pub(crate) fn saml_parameter_names(query: &str) -> impl Iterator<Item = &'static str> + '_ {
+    query_segments(query).filter_map(|(name, _)| parameter_name(name, SAML_PARAMETERS))
+}
+
 pub(crate) fn ensure_endpoint_query_has_no_saml_parameter(
     endpoint_query: &str,
 ) -> Result<(), SamlError> {
-    match query_segments(endpoint_query.trim_start_matches('?'))
-        .find_map(|(name, _)| parameter_name(name, SAML_PARAMETERS))
-    {
+    match saml_parameter_names(endpoint_query.trim_start_matches('?')).next() {
         Some(name) => Err(SamlError::Invalid(format!(
             "Redirect endpoint query already has the SAML parameter {name}"
         ))),

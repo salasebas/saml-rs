@@ -431,18 +431,20 @@ fn typed_models_outbound_redirect_rejects_marker_url_field_mismatch() {
 
 #[test]
 fn typed_models_outbound_redirect_rejects_a_missing_or_duplicate_message_field() {
-    let mut duplicate = binding_context(Binding::Redirect);
-    duplicate.context = "https://idp.example.com/sso?SAMLRequest=abc&SAMLRequest=def".to_string();
+    for name in ["SAMLRequest", "SAML%52equest"] {
+        let mut duplicate = binding_context(Binding::Redirect);
+        duplicate.context = format!("https://idp.example.com/sso?SAMLRequest=abc&{name}=def");
+        assert!(matches!(
+            Outbound::<LogoutRequest>::from_context(duplicate),
+            Err(SamlError::DuplicateBindingParameter {
+                name: "SAMLRequest",
+                ..
+            })
+        ));
+    }
+
     let mut missing = binding_context(Binding::Redirect);
     missing.context = "https://idp.example.com/sso?RelayState=relay".to_string();
-
-    assert!(matches!(
-        Outbound::<LogoutRequest>::from_context(duplicate),
-        Err(SamlError::DuplicateBindingParameter {
-            name: "SAMLRequest",
-            ..
-        })
-    ));
     assert!(matches!(
         Outbound::<LogoutRequest>::from_context(missing),
         Err(SamlError::MissingBindingParameter {

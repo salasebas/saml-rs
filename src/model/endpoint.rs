@@ -12,9 +12,14 @@ impl EndpointUrl {
     /// Returns [`SamlError::Invalid`] when the URL is not absolute HTTP(S).
     pub fn try_new(value: impl Into<String>) -> Result<Self, SamlError> {
         let value = value.into();
-        let parsed = url::Url::parse(&value).map_err(|err| SamlError::Invalid(err.to_string()))?;
+        Self::parse(&value)?;
+        Ok(Self(value))
+    }
+
+    pub(crate) fn parse(value: &str) -> Result<url::Url, SamlError> {
+        let parsed = url::Url::parse(value).map_err(|err| SamlError::Invalid(err.to_string()))?;
         if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() {
-            return Ok(Self(value));
+            return Ok(parsed);
         }
         Err(SamlError::Invalid(
             "endpoint URL must be absolute HTTP(S)".into(),

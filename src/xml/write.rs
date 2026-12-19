@@ -134,7 +134,7 @@ impl XmlWriter {
         self.write(Event::End(tag.to_end()));
     }
 
-    fn write<'a>(&mut self, event: Event<'a>) {
+    pub(crate) fn write<'a>(&mut self, event: Event<'a>) {
         // quick-xml returns a Result even for infallible Vec writes.
         let _ = self.inner.write_event(event);
     }

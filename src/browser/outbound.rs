@@ -4,7 +4,7 @@ use super::artifact::ArtifactEncoding;
 use super::forms::{form_submits_unchanged, FormField, PostForm};
 use super::MessageField;
 use crate::artifact::Artifact;
-use crate::binding::append_redirect_query;
+use crate::binding::{append_redirect_query, saml_parameter_names};
 use crate::constants::url_params;
 use crate::constants::Binding;
 use crate::entity::BindingContext;
@@ -452,7 +452,7 @@ fn outbound_from_context<Message>(
     simple_sign_signature: SimpleSignSignature,
 ) -> Result<Outbound<Message>, SamlError> {
     validate_context_message_kind(&raw_context, expected_message)?;
-    let id = MessageId::try_new(raw_context.id.clone())?;
+    let id = MessageId::try_new(std::mem::take(&mut raw_context.id))?;
     let relay_state = raw_context
         .relay_state
         .clone()
@@ -460,7 +460,6 @@ fn outbound_from_context<Message>(
         .transpose()?;
     let action = match raw_context.binding {
         Binding::Redirect => {
-            EndpointUrl::try_new(raw_context.context.clone())?;
             validate_redirect_message_kind(&raw_context.context, expected_message)?;
             OutboundAction::Redirect(raw_context.context)
         }
@@ -507,31 +506,27 @@ fn validate_redirect_message_kind(
 ) -> Result<(), SamlError> {
     let expected_name = expected_message.param_name();
     let opposite_name = expected_message.opposite_param_name();
-    let parsed = url::Url::parse(raw_url).map_err(|err| SamlError::Invalid(err.to_string()))?;
-    let (expected_count, opposite_count) =
-        parsed
-            .query_pairs()
-            .fold((0usize, 0usize), |(expected, opposite), (name, _)| {
-                if name == expected_name {
-                    (expected + 1, opposite)
-                } else if name == opposite_name {
-                    (expected, opposite + 1)
-                } else {
-                    (expected, opposite)
-                }
-            });
+    let parsed = EndpointUrl::parse(raw_url)?;
+    let mut expected_count = 0usize;
+    for name in saml_parameter_names(parsed.query().unwrap_or_default()) {
+        if name == opposite_name {
+            return Err(SamlError::Invalid(format!(
+                "expected Redirect field {expected_name}, found {opposite_name}"
+            )));
+        }
+        if name == expected_name {
+            expected_count += 1;
+        }
+    }
 
-    match (expected_count, opposite_count) {
-        (1, 0) => Ok(()),
-        (0, 0) => Err(SamlError::MissingBindingParameter {
+    match expected_count {
+        1 => Ok(()),
+        0 => Err(SamlError::MissingBindingParameter {
             name: expected_name,
         }),
-        (count, 0) if count > 1 => Err(SamlError::DuplicateBindingParameter {
+        _ => Err(SamlError::DuplicateBindingParameter {
             name: expected_name,
         }),
-        (_, _) => Err(SamlError::Invalid(format!(
-            "expected Redirect field {expected_name}, found {opposite_name}"
-        ))),
     }
 }
 
