@@ -95,6 +95,7 @@ all optional roles with `text_values`. If you use first-match lookups, see
 | To build on `main` | Start here |
 | --- | --- |
 | A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
+| An Axum app | [Try the unpublished adapter](crates/saml-rs-axum/README.md) or [mount the standalone routes](examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app) |
 | An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) · [Axum and ruby-saml example](examples/axum-idp/README.md) · [Laravel attribute check](https://github.com/salasebas/saml-rs/tree/main/interop/laravel) |
 | Single Logout | [Logout guide](https://samlrs.pages.dev/next/guides/single-logout/) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |
@@ -107,6 +108,9 @@ and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
   sets `WantAuthnRequestsSigned`, configure SP signing credentials.
+  On `main`, `Credentials::has_signing_key_for` checks for the required
+  kind of credential, including an external signer. The signer still
+  checks the key when you use it.
 - On `main`, use [`signing_for_role`](docs/conformance/metadata-and-replay.md#signature-and-digest-preferences)
   on a trusted peer to select login signing algorithms for one SSO role.
 - On `main`, use `MdqResolver` for signed per-entity metadata from a

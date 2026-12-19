@@ -6,6 +6,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+#[cfg(feature = "adapter")]
+use axum_sp::adapter_router as router;
+#[cfg(not(feature = "adapter"))]
+use axum_sp::router;
 use axum_sp::Config;
 use saml_rs::{CertificatePem, InMemoryReplayCache, PrivateKeyPem, X509Credential};
 use url::Url;
@@ -42,7 +46,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             router(config, clock, replay_cache, &level, &key)?
         }
-        Err(VarError::NotPresent) => axum_sp::router(config, clock, replay_cache)?,
+        Err(VarError::NotPresent) => router(config, clock, replay_cache)?,
         Err(error) => return Err(error.into()),
     };
     drop(key);

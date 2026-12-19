@@ -17,6 +17,8 @@ include = [
     "/src/**",
     "/tests/**",
     "/examples/**",
+    "!/examples/e2e/node_modules/**",
+    "!/examples/e2e/test-results/**",
     "/docs/migrations/**",
     "/README.md",
     "/LICENSE",
@@ -29,6 +31,7 @@ resolver = "2"
 members = [
     "crates/opensaml",
     "crates/markdown-doctests",
+    "crates/saml-rs-axum",
     "examples/axum-idp",
     "examples/axum-sp",
     "examples/mdq-client",

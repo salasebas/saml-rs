@@ -199,3 +199,23 @@ carol.work@example.com
 
 The check requires the `user_saml` backend. It stops Axum and removes
 the container, its anonymous volumes, and the temporary files on exit.
+
+### Run the same check with the Axum adapter
+
+Install Node.js 24 and use OpenSSL with `req -addext` support. Keep the
+same two ports free. Run this command from the repository root.
+
+```sh
+SAML_RS_AXUM_ADAPTER=1 examples/axum-idp/check-nextcloud
+```
+
+The [test IdP](../../crates/saml-rs-axum/examples/nextcloud.rs) mounts
+`Idp::routes` and requires signed requests. The runner starts two temporary
+[TLS listeners](../e2e/nextcloud-tls.ts) on loopback. It trusts the certificate
+it just created and loads SP metadata from that Nextcloud instance.
+
+Without the test session, the IdP returns HTTP 403 and Nextcloud's user API
+returns HTTP 401. For the next login, the runner sends a random bearer token
+only to the IdP. The handler accepts Carol. The adapter rejects a replay
+before calling the handler again. Expect HTTPS URLs with temporary ports and the same
+Nextcloud account, `carol.work@example.com`.
