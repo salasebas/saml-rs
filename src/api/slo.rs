@@ -906,7 +906,7 @@ fn receive_slo_impl(
     let attested_soap_envelope = input.attested_soap_envelope().map(str::to_owned);
     let (receipt, request) =
         input.into_logout_receipt(local_setting.xml_limits, local_setting.schema_validator)?;
-    let flow = parse_logout_request_at(
+    let parsed = parse_logout_request_at(
         local_setting,
         peer,
         &receipt,
@@ -934,6 +934,7 @@ fn receive_slo_impl(
                 refusal: Box::new(refusal),
             })
     })?;
+    let flow = parsed.flow_result;
     if let Some(error) = unresolved_recipient {
         if flow.extract.get_str(fields::request::DESTINATION).is_some() {
             return Err(error);
@@ -946,7 +947,10 @@ fn receive_slo_impl(
             LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
         )
     );
-    let document = parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?;
+    let document = match parsed.root {
+        Some(root) => root,
+        None => parse_saml_with_limits(&flow.saml_content, local_setting.xml_limits)?,
+    };
     let asynchronous = recognizes_async && has_async_slo_marker(&document);
     let refused = |refusal: RefusedLogoutRequest| {
         if asynchronous {

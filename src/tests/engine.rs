@@ -410,6 +410,7 @@ pub(crate) fn parse_logout_request(
             request.clone(),
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
+        .map(|parsed| parsed.flow_result)
     })
 }
 
