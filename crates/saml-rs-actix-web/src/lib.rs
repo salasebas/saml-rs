@@ -5,12 +5,12 @@ mod sp;
 
 use actix_web::{
     error::{ErrorBadRequest, ErrorForbidden, ErrorInternalServerError},
-    http::header,
+    http::{header, Method},
     web, HttpRequest, HttpResponse, Result,
 };
 use saml_rs::{
-    AuthnRequest, IdentityProvider, InMemoryReplayCache, Inbound, Outbound, OutboundDelivery,
-    Received, SamlError, SpDescriptor, SsoAssertionLocation, SsoOutcome, SsoResponseBinding,
+    AuthnRequest, IdentityProvider, IdpConfig, InMemoryReplayCache, Inbound, Outbound,
+    OutboundDelivery, Received, SpDescriptor, SsoEndpoint, SsoOutcome, SsoRequestBinding,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -18,6 +18,8 @@ use std::{
 };
 use url::Url;
 
+use saml_rs_web::LoginAction;
+pub use saml_rs_web::LoginOptions;
 pub use sp::{Sp, VerifiedLogin};
 
 type Replay = Arc<Mutex<InMemoryReplayCache>>;
@@ -80,11 +82,41 @@ fn local_http(url: &Url) -> bool {
     url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
+fn form<M: saml_rs::PostMessage>(
+    req: &HttpRequest,
+    fields: web::Form<Vec<(String, String)>>,
+    simple: bool,
+    expected: &str,
+) -> Result<Inbound<M>> {
+    let fields = fields.into_inner();
+    if req.method() != Method::POST
+        || req.uri().query().is_some()
+        || req.headers().contains_key(header::CONTENT_ENCODING)
+    {
+        return Err(invalid(()));
+    }
+    saml_rs_web::check_form(
+        simple,
+        expected,
+        fields
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+    )
+    .map_err(invalid)?;
+    Ok(if simple {
+        Inbound::simple_sign_pairs(fields)
+    } else {
+        Inbound::post_pairs(fields)
+    })
+}
+
 /// One identity provider and its trusted SP. Share this through Actix application data.
 pub struct Idp {
     idp: IdentityProvider,
     sp: SpDescriptor,
     replay: Replay,
+    endpoints: Option<Vec<(String, SsoEndpoint)>>,
+    simple_sign_responses: bool,
 }
 
 impl Idp {
@@ -94,7 +126,54 @@ impl Idp {
             idp,
             sp,
             replay: replay(),
+            endpoints: None,
+            simple_sign_responses: false,
         }
+    }
+
+    /// Use the configured login endpoints under an HTTPS mount, or HTTP on loopback.
+    ///
+    /// # Errors
+    /// Rejects ambiguous routes, unsupported bindings and endpoints outside the mount.
+    pub fn with_mount(base: Url, config: IdpConfig, sp: SpDescriptor) -> Result<Self> {
+        if !(base.scheme() == "https" || local_http(&base))
+            || base.query().is_some()
+            || base.fragment().is_some()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(invalid(()));
+        }
+        if !config
+            .credentials()
+            .has_signing_key_for(&config.algorithms().signature)
+        {
+            return Err(ErrorBadRequest("IdP signing credentials required"));
+        }
+        let prefix = format!("{}/", base.as_str().trim_end_matches('/'));
+        let mut endpoints = Vec::new();
+        for endpoint in saml_rs_web::sso_endpoints(&config).map_err(invalid)? {
+            let url = Url::parse(endpoint.location().as_str()).map_err(invalid)?;
+            if url.query().is_some()
+                || !url.as_str().starts_with(&prefix)
+                || url.as_str() == format!("{prefix}metadata")
+                || url.as_str() == prefix
+            {
+                return Err(invalid(()));
+            }
+            endpoints.push((url.path().to_owned(), endpoint));
+        }
+        Ok(Self {
+            endpoints: Some(endpoints),
+            ..Self::new(IdentityProvider::new(config), sp)
+        })
+    }
+
+    /// Permit SimpleSign responses and refusals to a published SimpleSign ACS.
+    #[must_use]
+    pub fn allow_simple_sign_responses(mut self) -> Self {
+        self.simple_sign_responses = true;
+        self
     }
 
     /// Publish the configured IdP metadata.
@@ -113,24 +192,109 @@ impl Idp {
     where
         F: AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
     {
-        let input = Inbound::redirect(req.query_string().to_owned());
+        if req.method() != Method::GET
+            || url::form_urlencoded::parse(req.query_string().as_bytes())
+                .any(|(name, _)| name == "SAMLart")
+        {
+            return Err(invalid(()));
+        }
+        let endpoint = state
+            .endpoints
+            .as_ref()
+            .map(|routes| {
+                routes
+                    .iter()
+                    .find(|(path, ep)| {
+                        path == req.path() && ep.binding() == SsoRequestBinding::Redirect
+                    })
+                    .map(|(_, ep)| ep.clone())
+                    .ok_or_else(|| invalid(()))
+            })
+            .transpose()?;
+        Self::respond(
+            state,
+            endpoint,
+            Inbound::redirect(req.query_string().to_owned()),
+            decide,
+        )
+        .await
+    }
+
+    /// Receive POST or SimpleSign according to the advertised path in [`Self::with_mount`].
+    /// Check [`Received::authentication`] before trusting the request contents.
+    ///
+    /// # Errors
+    /// Rejects invalid requests, unknown routes and response signing failures.
+    pub async fn sso_form(
+        state: web::Data<Self>,
+        req: &HttpRequest,
+        fields: web::Form<Vec<(String, String)>>,
+        decide: impl AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
+    ) -> Result<HttpResponse> {
+        let (_, endpoint) = state
+            .endpoints
+            .iter()
+            .flatten()
+            .find(|(path, ep)| {
+                path == req.path()
+                    && matches!(
+                        ep.binding(),
+                        SsoRequestBinding::Post | SsoRequestBinding::SimpleSign
+                    )
+            })
+            .ok_or_else(|| invalid(()))?;
+        let input = form(
+            req,
+            fields,
+            endpoint.binding() == SsoRequestBinding::SimpleSign,
+            "SAMLRequest",
+        )?;
+        let endpoint = endpoint.clone();
+        Self::respond(state, Some(endpoint), input, decide).await
+    }
+
+    async fn respond(
+        state: web::Data<Self>,
+        endpoint: Option<SsoEndpoint>,
+        input: Inbound<AuthnRequest>,
+        decide: impl AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
+    ) -> Result<HttpResponse> {
         let app = state.clone();
-        let received = web::block(move || {
-            let peer = app.idp.service_provider(&app.sp);
-            let received = peer.receive_login(Duration::from_secs(300)).inbound(input, &mut app.replay.clone())?;
-            let location = peer.sso_assertion_location(&received, SsoResponseBinding::Post)?;
-            if !matches!(location, SsoAssertionLocation::Published(ref url) if post_target(url.as_str()).is_some()) {
-                return Err(SamlError::Invalid("expected HTTPS POST ACS".into()));
-            }
-            Ok(received)
-        }).await.map_err(internal)?.map_err(|_| ErrorForbidden("SSO request rejected"))?;
-        let outcome = decide(&received).await;
-        let response = web::block(move || {
-            state
+        let action = web::block(move || {
+            let mut login = app
                 .idp
-                .service_provider(&state.sp)
-                .respond_login(&received, outcome)
-                .post()
+                .service_provider(&app.sp)
+                .receive_login(Duration::from_secs(300));
+            if let Some(ep) = endpoint {
+                login = login.recipient_endpoint(ep.location().clone());
+            }
+            let received = login.inbound(input, &mut app.replay.clone());
+            saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_sign_responses)
+        })
+        .await
+        .map_err(internal)?
+        .map_err(|_| ErrorForbidden("SSO request rejected"))?;
+        let (request, binding) = match action {
+            LoginAction::Answer(response) => return outbound(&response, false),
+            LoginAction::Ask {
+                request,
+                binding,
+                location,
+            } => {
+                post_target(location.as_str())
+                    .ok_or_else(|| ErrorForbidden("SSO request rejected"))?;
+                (request, binding)
+            }
+        };
+        let outcome = decide(&request).await;
+        let response = web::block(move || {
+            saml_rs_web::issue(
+                state
+                    .idp
+                    .service_provider(&state.sp)
+                    .respond_login(&request, outcome),
+                binding,
+            )
         })
         .await
         .map_err(internal)?
@@ -148,7 +312,7 @@ fn post_target(endpoint: &str) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saml_rs::EndpointUrl;
+    use saml_rs::{EndpointUrl, SamlError};
 
     #[test]
     fn post_target_requires_https_regardless_of_scheme_case() -> Result<(), SamlError> {

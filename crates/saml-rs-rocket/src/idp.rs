@@ -1,18 +1,20 @@
 use crate::{endpoint, invalid, metadata, replay, Delivery, Query, Replay, Result, LIFETIME};
 use rocket::{
+    data::{self, Data, FromData},
     get,
     http::{ContentType, Method, Status},
     request::{self, FromRequest},
     routes, Request, Route, State,
 };
 use saml_rs::{
-    AuthnRequest, EndpointUrl, IdentityProvider, IdpConfig, Received, SpDescriptor, SsoOutcome,
-    SsoRequestBinding,
+    AuthnRequest, IdentityProvider, IdpConfig, Inbound, Received, SpDescriptor, SsoEndpoint,
+    SsoOutcome, SsoRequestBinding, SsoResponseBinding,
 };
 
 /// One identity provider with a trusted SP and process-local replay claims.
 pub struct Idp {
-    sso: EndpointUrl,
+    sso: Vec<SsoEndpoint>,
+    simple_sign_responses: bool,
     provider: IdentityProvider,
     sp: SpDescriptor,
     replay: Replay,
@@ -22,15 +24,12 @@ impl Idp {
     /// Use the host's signing credentials and request validation policy.
     ///
     /// # Errors
-    /// Requires a signing key and one Redirect SSO endpoint.
+    /// Requires a signing key and distinct browser SSO endpoints.
     pub fn new(config: IdpConfig, sp: SpDescriptor) -> std::result::Result<Self, &'static str> {
-        let [sso] = config.metadata().sso_endpoints() else {
-            return Err("expected one SSO endpoint");
-        };
-        if sso.binding() != SsoRequestBinding::Redirect
-            || endpoint(sso.location().as_str()).is_err()
-        {
-            return Err("expected an HTTPS or loopback Redirect endpoint");
+        let sso = saml_rs_web::sso_endpoints(&config).map_err(|_| "invalid SSO endpoints")?;
+        for service in &sso {
+            endpoint(service.location().as_str())
+                .map_err(|_| "expected an HTTPS or loopback endpoint")?;
         }
         if !config
             .credentials()
@@ -39,14 +38,22 @@ impl Idp {
             return Err("missing IdP signing key");
         }
         Ok(Self {
-            sso: sso.location().clone(),
+            sso,
+            simple_sign_responses: false,
             provider: IdentityProvider::new(config),
             sp,
             replay: replay(),
         })
     }
 
-    /// Mount alongside the host's Redirect SSO handler.
+    /// Allow SimpleSign responses to SPs that advertise that binding.
+    #[must_use]
+    pub fn allow_simple_sign_responses(mut self) -> Self {
+        self.simple_sign_responses = true;
+        self
+    }
+
+    /// Mount alongside the host's SSO handlers.
     pub fn routes() -> Vec<Route> {
         routes![idp_metadata]
     }
@@ -57,10 +64,11 @@ fn idp_metadata(state: &State<Idp>) -> (ContentType, &str) {
     metadata(state.provider.metadata_xml())
 }
 
-/// A validated Redirect request awaiting the host's authentication decision.
+/// A validated login request awaiting the host's authentication decision.
 pub struct IdpLogin<'r> {
     state: &'r Idp,
-    request: Received<AuthnRequest>,
+    request: Box<Received<AuthnRequest>>,
+    binding: SsoResponseBinding,
 }
 
 impl IdpLogin<'_> {
@@ -69,19 +77,110 @@ impl IdpLogin<'_> {
         &self.request
     }
 
-    /// Sign a successful assertion or a refusal and deliver it via POST.
+    /// Sign a successful assertion or a refusal and deliver it on the selected binding.
     ///
     /// # Errors
     /// Fails if the core cannot issue the response or the target is unsafe.
     pub fn respond(self, outcome: SsoOutcome) -> Result<Delivery> {
-        let out = self
+        let response = self
             .state
             .provider
             .service_provider(&self.state.sp)
-            .respond_login(&self.request, outcome)
-            .post()
-            .map_err(invalid)?;
+            .respond_login(&self.request, outcome);
+        let out = saml_rs_web::issue(response, self.binding).map_err(invalid)?;
         Delivery::new(&out)
+    }
+}
+
+/// A browser request or an automatic protocol refusal.
+/// Use as a request guard for GET and a data guard for POST.
+pub struct IdpRequest<'r>(std::result::Result<IdpLogin<'r>, Delivery>);
+
+impl<'r> IdpRequest<'r> {
+    /// Answer a protocol refusal directly or ask the host to decide a validated request.
+    ///
+    /// # Errors
+    /// Returns an error if the host cannot issue its reply.
+    pub fn decide(self, policy: impl FnOnce(IdpLogin<'r>) -> Result<Delivery>) -> Result<Delivery> {
+        match self.0 {
+            Ok(login) => policy(login),
+            Err(answer) => Ok(answer),
+        }
+    }
+
+    async fn read(req: &'r Request<'_>, data: Option<Data<'r>>) -> Result<Self> {
+        let state = req
+            .rocket()
+            .state::<Idp>()
+            .ok_or(Status::InternalServerError)?;
+        let method = if data.is_some() {
+            Method::Post
+        } else {
+            Method::Get
+        };
+        if req.method() != method {
+            return Err(Status::MethodNotAllowed);
+        }
+        let service = state
+            .sso
+            .iter()
+            .find(|sso| {
+                (sso.binding() == SsoRequestBinding::Redirect) == (method == Method::Get)
+                    && endpoint(sso.location().as_str())
+                        .is_ok_and(|url| url.path() == req.uri().path().as_str())
+            })
+            .ok_or(Status::BadRequest)?;
+        let input = if let Some(data) = data {
+            let fields = crate::form(req, data, "SAMLRequest", service.binding().into()).await?;
+            if service.binding() == SsoRequestBinding::SimpleSign {
+                Inbound::simple_sign(fields)
+            } else {
+                Inbound::post(fields)
+            }
+        } else {
+            let query = match req.guard::<Query>().await {
+                request::Outcome::Success(q) => q,
+                request::Outcome::Error((s, ())) | request::Outcome::Forward(s) => return Err(s),
+            };
+            if url::form_urlencoded::parse(query.raw.as_bytes()).any(|(key, _)| key == "SAMLart") {
+                return Err(Status::BadRequest);
+            }
+            Inbound::redirect(query.raw)
+        };
+        let received = state
+            .provider
+            .service_provider(&state.sp)
+            .receive_login(LIFETIME)
+            .recipient_endpoint(service.location().clone())
+            .inbound(
+                input,
+                &mut *state
+                    .replay
+                    .lock()
+                    .map_err(|_| Status::ServiceUnavailable)?,
+            );
+        match saml_rs_web::idp_login(
+            &state.provider,
+            &state.sp,
+            received,
+            state.simple_sign_responses,
+        )
+        .map_err(invalid)?
+        {
+            saml_rs_web::LoginAction::Ask {
+                request,
+                binding,
+                location,
+            } => {
+                endpoint(location.as_str())?;
+                Ok(Self(Ok(IdpLogin {
+                    state,
+                    request,
+                    binding,
+                })))
+            }
+            saml_rs_web::LoginAction::Answer(response) => Ok(Self(Err(Delivery::new(&response)?))),
+        }
     }
 }
 
@@ -89,32 +188,32 @@ impl IdpLogin<'_> {
 impl<'r> FromRequest<'r> for IdpLogin<'r> {
     type Error = ();
     async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
-        let Some(state) = req.rocket().state::<Idp>() else {
-            return request::Outcome::Error((Status::InternalServerError, ()));
-        };
-        if req.method() != Method::Get {
-            return request::Outcome::Error((Status::MethodNotAllowed, ()));
+        match IdpRequest::read(req, None).await {
+            Ok(IdpRequest(Ok(login))) => request::Outcome::Success(login),
+            Ok(IdpRequest(Err(_))) => request::Outcome::Error((Status::BadRequest, ())),
+            Err(status) => request::Outcome::Error((status, ())),
         }
-        let query = match req.guard::<Query>().await {
-            request::Outcome::Success(q) => q,
-            request::Outcome::Error(e) => return request::Outcome::Error(e),
-            request::Outcome::Forward(s) => return request::Outcome::Error((s, ())),
-        };
-        if !endpoint(state.sso.as_str()).is_ok_and(|url| url.path() == query.path) {
-            return request::Outcome::Error((Status::BadRequest, ()));
+    }
+}
+
+#[rocket::async_trait]
+impl<'r> FromRequest<'r> for IdpRequest<'r> {
+    type Error = ();
+    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
+        match Self::read(req, None).await {
+            Ok(request) => request::Outcome::Success(request),
+            Err(status) => request::Outcome::Error((status, ())),
         }
-        let Ok(mut cache) = state.replay.lock() else {
-            return request::Outcome::Error((Status::ServiceUnavailable, ()));
-        };
-        match state
-            .provider
-            .service_provider(&state.sp)
-            .receive_login(LIFETIME)
-            .recipient_endpoint(state.sso.clone())
-            .redirect(query.raw, &mut *cache)
-        {
-            Ok(request) => request::Outcome::Success(Self { state, request }),
-            Err(error) => request::Outcome::Error((invalid(error), ())),
+    }
+}
+
+#[rocket::async_trait]
+impl<'r> FromData<'r> for IdpRequest<'r> {
+    type Error = ();
+    async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
+        match Self::read(req, Some(data)).await {
+            Ok(request) => data::Outcome::Success(request),
+            Err(status) => data::Outcome::Error((status, ())),
         }
     }
 }

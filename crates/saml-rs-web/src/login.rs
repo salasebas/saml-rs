@@ -1,0 +1,253 @@
+use saml_rs::{
+    AcsEndpoint, AuthnRequest, Credentials, EndpointUrl, IdentityProvider, IdpConfig,
+    IdpDescriptor, LoginResponse, Outbound, Received, RelayState, SamlError, ServiceProvider,
+    SpDescriptor, SsoAssertionLocation, SsoEndpoint, SsoOutcome, SsoRequestBinding, SsoResponse,
+    SsoResponseBinding, StartSso, Started, Status, SubordinateStatusCode,
+};
+use url::Url;
+
+/// Additional browser callbacks. Only solicited POST is enabled by default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LoginOptions {
+    simple_sign: bool,
+    unsolicited: bool,
+}
+
+impl LoginOptions {
+    /// Publish a SimpleSign assertion consumer at `/simple-sign`.
+    pub fn allow_simple_sign(mut self) -> Self {
+        self.simple_sign = true;
+        self
+    }
+
+    /// Publish a separate POST consumer at `/unsolicited`.
+    /// Mount a separate account policy there. The browser did not request login.
+    pub fn allow_unsolicited_login(mut self) -> Self {
+        self.unsolicited = true;
+        self
+    }
+
+    /// Whether the SP accepts solicited SimpleSign responses.
+    pub fn simple_sign(self) -> bool {
+        self.simple_sign
+    }
+
+    /// Whether the SP accepts IdP-initiated POST responses.
+    pub fn unsolicited(self) -> bool {
+        self.unsolicited
+    }
+
+    /// Build the endpoints below a validated public mount.
+    ///
+    /// # Errors
+    /// Rejects invalid URLs or credentials.
+    pub fn provider(
+        self,
+        base: &str,
+        credentials: Credentials,
+    ) -> Result<ServiceProvider, SamlError> {
+        let mut builder = ServiceProvider::builder(format!("{base}/metadata"))
+            .acs_post(format!("{base}/acs"))
+            .slo_redirect(format!("{base}/slo"))
+            .credentials(credentials);
+        if self.unsolicited {
+            builder = builder.acs_endpoint(AcsEndpoint::post(format!("{base}/unsolicited"))?);
+        }
+        if self.simple_sign {
+            builder =
+                builder.acs_endpoint(AcsEndpoint::simple_sign(format!("{base}/simple-sign"))?);
+        }
+        builder.build()
+    }
+
+    /// Bind the request to the adapter's RelayState before saving browser state.
+    ///
+    /// # Errors
+    /// Rejects issuance failures and any selection outside the solicited callbacks.
+    pub fn start(
+        self,
+        base: &str,
+        sp: &ServiceProvider,
+        idp: &IdpDescriptor,
+        options: StartSso,
+        relay: RelayState,
+    ) -> Result<Started<AuthnRequest>, SamlError> {
+        let started = sp.start_sso(idp, options.relay_state(relay))?;
+        let acs = started.pending.acs();
+        let leaf = match acs.binding() {
+            SsoResponseBinding::Post => "acs",
+            SsoResponseBinding::SimpleSign if self.simple_sign => "simple-sign",
+            _ => return Err(SamlError::Invalid("disabled response binding".into())),
+        };
+        if acs.location().as_str() != format!("{base}/{leaf}") {
+            return Err(SamlError::Invalid("unexpected solicited callback".into()));
+        }
+        Ok(started)
+    }
+}
+
+/// Return the configured browser endpoints after checking route ambiguity.
+///
+/// # Errors
+/// Rejects unsupported or repeated bindings and indistinguishable POST routes.
+pub fn sso_endpoints(config: &IdpConfig) -> Result<Vec<SsoEndpoint>, SamlError> {
+    let endpoints = config.metadata().sso_endpoints();
+    let mut post_path = None;
+    for (index, endpoint) in endpoints.iter().enumerate() {
+        let binding = endpoint.binding();
+        let url = Url::parse(endpoint.location().as_str())
+            .map_err(|_| SamlError::Invalid("invalid SSO URL".into()))?;
+        if !matches!(url.scheme(), "http" | "https")
+            || (binding != SsoRequestBinding::Redirect && url.query().is_some())
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || endpoints[..index].iter().any(|e| e.binding() == binding)
+        {
+            return Err(SamlError::Invalid(
+                "invalid or duplicate SSO endpoint".into(),
+            ));
+        }
+        match binding {
+            SsoRequestBinding::Redirect => {}
+            SsoRequestBinding::Post | SsoRequestBinding::SimpleSign => {
+                if post_path.as_deref() == Some(url.path()) {
+                    return Err(SamlError::Invalid("ambiguous POST route".into()));
+                }
+                post_path = Some(url.path().to_owned());
+            }
+            _ => return Err(SamlError::Invalid("unsupported SSO binding".into())),
+        }
+    }
+    Ok(endpoints.to_vec())
+}
+
+/// What the IdP must do before invoking the host's authentication policy.
+pub enum LoginAction {
+    /// Check the transport of the published target, then ask the host.
+    Ask {
+        /// Validated request.
+        request: Box<Received<AuthnRequest>>,
+        /// Binding to use for success or denial.
+        binding: SsoResponseBinding,
+        /// Published destination.
+        location: EndpointUrl,
+    },
+    /// Deliver a protocol refusal without asking the host.
+    Answer(Box<Outbound<SsoResponse>>),
+}
+
+/// Select a published response binding or answer a protocol refusal.
+///
+/// # Errors
+/// Returns validation and signing errors or fails if no enabled binding matches.
+pub fn idp_login(
+    idp: &IdentityProvider,
+    sp: &SpDescriptor,
+    received: Result<Received<AuthnRequest>, SamlError>,
+    allow_simple_sign_responses: bool,
+) -> Result<LoginAction, SamlError> {
+    let peer = idp.service_provider(sp);
+    let request = match received {
+        Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
+            let response = select(sp, allow_simple_sign_responses, |binding| {
+                issue(peer.respond_login_refusal(&refusal), binding)
+            })?;
+            return Ok(LoginAction::Answer(Box::new(response)));
+        }
+        other => other?,
+    };
+    let (binding, location) = select(sp, allow_simple_sign_responses, |binding| {
+        Ok((binding, peer.sso_assertion_location(&request, binding)?))
+    })?;
+    let status = match location {
+        SsoAssertionLocation::Published(location) => {
+            return Ok(LoginAction::Ask {
+                request: Box::new(request),
+                binding,
+                location,
+            })
+        }
+        SsoAssertionLocation::UnpublishedProtocolBinding => {
+            Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
+        }
+        _ => Status::requester(),
+    };
+    let response = peer.respond_login(&request, SsoOutcome::Failure(status));
+    Ok(LoginAction::Answer(Box::new(issue(response, binding)?)))
+}
+
+fn select<T>(
+    sp: &SpDescriptor,
+    simple_sign: bool,
+    mut resolve: impl FnMut(SsoResponseBinding) -> Result<T, SamlError>,
+) -> Result<T, SamlError> {
+    let mut failure = SamlError::Invalid("no supported assertion consumer".into());
+    for binding in [SsoResponseBinding::Post, SsoResponseBinding::SimpleSign] {
+        if (binding == SsoResponseBinding::SimpleSign && !simple_sign)
+            || sp.assertion_consumer_location(binding)?.is_none()
+        {
+            continue;
+        }
+        match resolve(binding) {
+            Err(
+                error @ (SamlError::Invalid(_)
+                | SamlError::MissingMetadata(_)
+                | SamlError::DestinationMismatch { .. }),
+            ) => failure = error,
+            result => return result,
+        }
+    }
+    Err(failure)
+}
+
+/// Issue the host's decision on the selected binding.
+///
+/// # Errors
+/// Returns signing or delivery errors for the selected response.
+pub fn issue(
+    response: LoginResponse<'_>,
+    binding: SsoResponseBinding,
+) -> Result<Outbound<SsoResponse>, SamlError> {
+    match binding {
+        SsoResponseBinding::Post => response.post(),
+        SsoResponseBinding::SimpleSign => response.simple_sign(),
+        _ => Err(SamlError::Invalid("unsupported response binding".into())),
+    }
+}
+
+/// Check the ordered POST fields before reading RelayState or consuming an attempt.
+///
+/// # Errors
+/// Rejects ambiguous forms, fields for another binding, and more than 32 fields.
+pub fn check_form<'a>(
+    simple_sign: bool,
+    expected: &str,
+    fields: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<(), &'static str> {
+    let mut names = std::collections::HashSet::new();
+    for (index, (name, value)) in fields.into_iter().enumerate() {
+        if index >= 32 {
+            return Err("too many form fields");
+        }
+        match name {
+            "SAMLRequest" | "SAMLResponse" if name != expected => return Err("unexpected message"),
+            "SAMLart" | "SAMLEncoding" => return Err("unexpected POST field"),
+            "SigAlg" | "Signature" | "KeyInfo" if !simple_sign => {
+                return Err("unexpected SimpleSign field")
+            }
+            "SAMLRequest" | "SAMLResponse" | "RelayState" | "SigAlg" | "Signature" | "KeyInfo" => {}
+            _ => continue,
+        }
+        if (name != "RelayState" && value.is_empty()) || !names.insert(name) {
+            return Err("empty or repeated binding field");
+        }
+    }
+    if !names.contains(expected) {
+        return Err("missing SAML message");
+    }
+    if names.contains("Signature") && !names.contains("SigAlg") {
+        return Err("missing signature algorithm");
+    }
+    Ok(())
+}

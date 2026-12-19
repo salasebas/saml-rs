@@ -1,14 +1,18 @@
 use super::{
+    form::{form, Binding},
+    LoginOptions,
+};
+use super::{
     internal, invalid, local_http, metadata, outbound,
     pending::{relay, Pending},
     replay, Replay,
 };
 use super::{query, reply, Result};
-use futures_util::{Stream, StreamExt};
 use saml_rs::{
     Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
     PendingLogoutRequest, ServiceProvider, SsoSession, SubordinateStatusCode,
 };
+use saml_rs::{SamlError, SsoResponse, StartSso};
 use std::{convert::Infallible, future::Future, sync::Arc};
 use tokio::task::spawn_blocking;
 use url::{form_urlencoded, Url};
@@ -16,7 +20,7 @@ use warp::{
     filters::BoxedFilter,
     http::{header, HeaderMap, StatusCode},
     reply::Response,
-    Buf, Filter, Reply,
+    Filter, Reply,
 };
 
 /// A verified SAML session and its server-side return target.
@@ -45,6 +49,7 @@ impl VerifiedLogin {
 /// A service provider with bounded, process-local pending and replay stores.
 pub struct Sp {
     base: Url,
+    options: LoginOptions,
     sp: ServiceProvider,
     idp: IdpDescriptor,
     logins: Pending<(PendingAuthnRequest, Url)>,
@@ -62,6 +67,19 @@ impl Sp {
         idp: IdpDescriptor,
         credentials: Credentials,
     ) -> std::result::Result<Self, saml_rs::SamlError> {
+        Self::with_login_options(base, idp, credentials, LoginOptions::default())
+    }
+
+    /// Publish the selected login callbacks under the public mount URL.
+    ///
+    /// # Errors
+    /// Rejects invalid mount URLs and credentials.
+    pub fn with_login_options(
+        base: Url,
+        idp: IdpDescriptor,
+        credentials: Credentials,
+        options: LoginOptions,
+    ) -> std::result::Result<Self, SamlError> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.path().ends_with('/')
             || base.query().is_some()
@@ -71,12 +89,9 @@ impl Sp {
         {
             return Err(saml_rs::SamlError::Invalid("Invalid SP base URL".into()));
         }
-        let sp = ServiceProvider::builder(format!("{base}/metadata"))
-            .acs_post(format!("{base}/acs"))
-            .slo_redirect(format!("{base}/slo"))
-            .credentials(credentials)
-            .build()?;
+        let sp = options.provider(base.as_str(), credentials)?;
         Ok(Self {
+            options,
             base,
             sp,
             idp,
@@ -97,18 +112,25 @@ impl Sp {
 
     /// Start Redirect login with an optional local return_to path.
     pub fn login(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
+        self.login_with(StartSso::redirect())
+    }
+
+    /// Start a login with the host's authentication and binding options.
+    /// A fresh correlation token replaces any supplied RelayState.
+    pub fn login_with(self: &Arc<Self>, options: StartSso) -> BoxedFilter<(Response,)> {
         let state = self.clone();
         warp::path!("login")
             .and(warp::get())
             .and(query())
             .then(move |raw| {
                 let state = state.clone();
-                async move { reply(Self::start(state, raw).await) }
+                let options = options.clone();
+                async move { reply(Self::start(state, raw, options).await) }
             })
             .boxed()
     }
 
-    async fn start(state: Arc<Self>, raw: String) -> Result<Response> {
+    async fn start(state: Arc<Self>, raw: String, options: StartSso) -> Result<Response> {
         let mut paths = form_urlencoded::parse(raw.as_bytes())
             .filter(|(name, _)| name == "return_to")
             .map(|(_, v)| v);
@@ -121,11 +143,8 @@ impl Sp {
         let app = state.clone();
         let nonce = key.clone();
         let started = spawn_blocking(move || {
-            app.sp
-                .identity_provider(&app.idp)
-                .login()
-                .relay_state(nonce)
-                .redirect()
+            app.options
+                .start(app.base.as_str(), &app.sp, &app.idp, options, nonce)
         })
         .await
         .map_err(internal)?
@@ -145,73 +164,76 @@ impl Sp {
         F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Response> + Send + 'static,
     {
+        self.consumer("acs", Binding::Post, sign_in)
+    }
+
+    /// Receive a correlated SimpleSign response at `/simple-sign`.
+    ///
+    /// # Errors
+    /// Fails unless SimpleSign is enabled.
+    pub fn simple_sign_acs<F, Fut>(
+        self: &Arc<Self>,
+        sign_in: F,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        if !self.options.simple_sign() {
+            return Err(SamlError::Invalid("SimpleSign is disabled".into()));
+        }
+        Ok(self.consumer("simple-sign", Binding::SimpleSign, sign_in))
+    }
+
+    fn consumer<F, Fut>(
+        self: &Arc<Self>,
+        leaf: &'static str,
+        binding: Binding,
+        sign_in: F,
+    ) -> BoxedFilter<(Response,)>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
         let state = self.clone();
-        let callback = warp::post()
-            .and(warp::path::full())
-            .and(query())
-            .and(warp::header::headers_cloned())
-            .and(warp::body::stream())
-            .then(
-                move |path: warp::path::FullPath, raw: String, headers: HeaderMap, stream| {
-                    let state = state.clone();
-                    let sign_in = sign_in.clone();
-                    async move {
-                        if path.as_str() != format!("{}/acs", state.base.path()) || !raw.is_empty()
-                        {
-                            return StatusCode::BAD_REQUEST.into_response();
-                        }
-                        reply(Self::consume(state, headers, stream, sign_in).await)
-                    }
-                },
-            )
-            .recover(callback_error)
-            .unify();
-        warp::path!("acs").and(callback).boxed()
+        let callback = form(
+            format!("{}/{leaf}", self.base.path()),
+            binding,
+            "SAMLResponse",
+        )
+        .then(move |input| {
+            let state = state.clone();
+            let sign_in = sign_in.clone();
+            async move { reply(Self::consume(state, leaf, input, sign_in).await) }
+        })
+        .recover(callback_error)
+        .unify();
+        warp::path(leaf)
+            .and(warp::path::end())
+            .and(callback)
+            .boxed()
     }
 
     async fn consume<Fut: Future<Output = Response>>(
         state: Arc<Self>,
-        req: HeaderMap,
-        stream: impl Stream<Item = std::result::Result<impl Buf, warp::Error>>,
+        leaf: &str,
+        input: Result<(HeaderMap, Inbound<SsoResponse>)>,
         sign_in: impl FnOnce(VerifiedLogin) -> Fut,
     ) -> Result<Response> {
-        let mut types = req.get_all(header::CONTENT_TYPE).iter();
-        if !types.next().and_then(|v| v.to_str().ok()).is_some_and(|v| {
-            v.split(';').next().is_some_and(|t| {
-                t.trim()
-                    .eq_ignore_ascii_case("application/x-www-form-urlencoded")
-            })
-        }) || types.next().is_some()
-            || req.contains_key(header::CONTENT_ENCODING)
-        {
-            return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
-        }
-        let mut body = Vec::new();
-        futures_util::pin_mut!(stream);
-        while let Some(chunk) = stream.next().await {
-            let mut chunk = chunk.map_err(invalid)?;
-            if chunk.remaining() > 1024 * 1024 - body.len() {
-                return Err(StatusCode::PAYLOAD_TOO_LARGE);
-            }
-            body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
-        }
-        let fields: Vec<_> = form_urlencoded::parse(&body)
-            .take(33)
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        if fields.len() > 32 {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-        let input = Inbound::post_pairs(fields);
+        let (req, input) = input?;
         let ((pending, target), clear) = state
             .logins
             .take(&req, input.unverified_relay_state().map_err(invalid)?)?;
+        let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
+        if pending.acs().location() != &endpoint {
+            return Err(StatusCode::BAD_REQUEST);
+        }
         let session = spawn_blocking(move || {
             state
                 .sp
                 .identity_provider(&state.idp)
                 .finish_login(&pending)
-                .recipient_endpoint(EndpointUrl::try_new(format!("{}/acs", state.base))?)
+                .recipient_endpoint(endpoint)
                 .inbound(input, &mut state.replay.clone())
         })
         .await
@@ -226,6 +248,60 @@ impl Sp {
         let mut response = sign_in(VerifiedLogin { session, target }).await;
         response.headers_mut().append(header::SET_COOKIE, clear);
         Ok(response)
+    }
+
+    /// Receive IdP-initiated POSTs at `/unsolicited` under a separate account policy.
+    /// This flow has no browser correlation. The host chooses the destination.
+    ///
+    /// # Errors
+    /// Fails unless unsolicited login is enabled.
+    pub fn unsolicited_acs<F, Fut>(
+        self: &Arc<Self>,
+        sign_in: F,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError>
+    where
+        F: Fn(SsoSession) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        if !self.options.unsolicited() {
+            return Err(SamlError::Invalid("unsolicited login is disabled".into()));
+        }
+        let state = self.clone();
+        let callback = form(
+            format!("{}/unsolicited", self.base.path()),
+            Binding::Post,
+            "SAMLResponse",
+        )
+        .then(move |input: Result<(HeaderMap, Inbound<SsoResponse>)>| {
+            let state = state.clone();
+            let sign_in = sign_in.clone();
+            async move {
+                let result = spawn_blocking(move || {
+                    let (_, input) = input?;
+                    let mut replay = state.replay.clone();
+                    let endpoint = EndpointUrl::try_new(format!("{}/unsolicited", state.base))
+                        .map_err(internal)?;
+                    let validation = state
+                        .sp
+                        .validation_with_cache(&mut replay)
+                        .with_recipient_endpoint(endpoint);
+                    state
+                        .sp
+                        .accept_unsolicited_sso(&state.idp, input, validation)
+                        .map_err(invalid)
+                })
+                .await
+                .map_err(internal)
+                .and_then(std::convert::identity);
+                match result {
+                    Ok(session) => sign_in(session).await,
+                    Err(status) => status.into_response(),
+                }
+            }
+        })
+        .recover(callback_error)
+        .unify();
+        Ok(warp::path!("unsolicited").and(callback).boxed())
     }
 
     /// After revoking the local session, start federated logout for its subject.

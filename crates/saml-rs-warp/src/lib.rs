@@ -1,11 +1,14 @@
 //! Browser SSO and SP-initiated logout for Warp.
 
+mod form;
 mod pending;
 mod sp;
 
+use saml_rs_web::LoginAction;
+
 use saml_rs::{
-    AuthnRequest, IdentityProvider, InMemoryReplayCache, Inbound, Outbound, OutboundDelivery,
-    Received, SamlError, SpDescriptor, SsoAssertionLocation, SsoOutcome, SsoResponseBinding,
+    AuthnRequest, EndpointUrl, IdentityProvider, IdpConfig, InMemoryReplayCache, Inbound, Outbound,
+    OutboundDelivery, Received, SamlError, SpDescriptor, SsoOutcome, SsoRequestBinding,
 };
 use std::future::Future;
 use std::{
@@ -21,6 +24,7 @@ use warp::{
     Filter, Reply,
 };
 
+pub use saml_rs_web::LoginOptions;
 pub use sp::{Sp, VerifiedLogin};
 
 type Result<T> = std::result::Result<T, StatusCode>;
@@ -105,7 +109,17 @@ pub struct Idp {
     idp: IdentityProvider,
     sp: SpDescriptor,
     replay: Replay,
+    endpoints: Vec<Endpoint>,
+    simple_responses: bool,
 }
+
+struct Endpoint {
+    relative: String,
+    path: String,
+    binding: SsoRequestBinding,
+    recipient: EndpointUrl,
+}
+type Request = Result<(HeaderMap, Inbound<AuthnRequest>)>;
 
 impl Idp {
     /// Configure a Redirect SSO endpoint with POST responses.
@@ -114,7 +128,72 @@ impl Idp {
             idp,
             sp,
             replay: replay(),
+            endpoints: Vec::new(),
+            simple_responses: false,
         }
+    }
+
+    /// Serve all configured browser login endpoints under an HTTPS mount.
+    ///
+    /// # Errors
+    /// Rejects ambiguous routes, missing signing keys, unsupported bindings and endpoints outside the mount.
+    pub fn with_mount(
+        base: Url,
+        config: IdpConfig,
+        sp: SpDescriptor,
+    ) -> std::result::Result<Self, SamlError> {
+        if base.scheme() != "https"
+            || base.query().is_some()
+            || base.fragment().is_some()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(SamlError::Invalid("invalid IdP mount".into()));
+        }
+        if !config
+            .credentials()
+            .has_signing_key_for(&config.algorithms().signature)
+        {
+            return Err(SamlError::Invalid(
+                "IdP signing credentials required".into(),
+            ));
+        }
+        let prefix = format!("{}/", base.path().trim_end_matches('/'));
+        let mut endpoints = Vec::new();
+        for endpoint in saml_rs_web::sso_endpoints(&config)? {
+            let url = Url::parse(endpoint.location().as_str())
+                .map_err(|_| SamlError::Invalid("invalid SSO URL".into()))?;
+            let relative = url
+                .path()
+                .strip_prefix(&prefix)
+                .filter(|tail| {
+                    url.query().is_none()
+                        && url.origin() == base.origin()
+                        && !tail.is_empty()
+                        && *tail != "metadata"
+                })
+                .ok_or_else(|| SamlError::Invalid("invalid SSO mount path".into()))?;
+            endpoints.push(Endpoint {
+                relative: relative.to_owned(),
+                path: url.path().to_owned(),
+                binding: endpoint.binding(),
+                recipient: endpoint.location().clone(),
+            });
+        }
+        if endpoints.is_empty() {
+            return Err(SamlError::Invalid("no login endpoints".into()));
+        }
+        Ok(Self {
+            endpoints,
+            ..Self::new(IdentityProvider::new(config), sp)
+        })
+    }
+
+    /// Allow SimpleSign responses and refusals to a registered SimpleSign callback.
+    #[must_use]
+    pub fn allow_simple_sign_responses(mut self) -> Self {
+        self.simple_responses = true;
+        self
     }
 
     /// Publish the configured IdP metadata.
@@ -126,57 +205,115 @@ impl Idp {
             .boxed()
     }
 
-    /// Validate a Redirect request under the configured policy before the host decides.
+    /// Validate a login request under the configured policy before the host decides.
     /// Check [`Received::authentication`] before trusting request contents.
     pub fn sso<F, Fut>(self: &Arc<Self>, decide: F) -> BoxedFilter<(Response,)>
     where
         F: Fn(Arc<Received<AuthnRequest>>, HeaderMap) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = SsoOutcome> + Send + 'static,
     {
-        let state = self.clone();
-        warp::path!("sso")
-            .and(warp::get())
-            .and(query())
-            .and(warp::header::headers_cloned())
-            .then(move |raw, headers| {
-                let state = state.clone();
-                let decide = decide.clone();
-                async move { reply(state.answer(raw, |request| decide(request, headers)).await) }
-            })
-            .boxed()
+        let endpoint_filter = |endpoint: Option<&Endpoint>| {
+            let state = self.clone();
+            let decide = decide.clone();
+            let recipient = endpoint.map(|e| e.recipient.clone());
+            let input: BoxedFilter<(Request,)> = match endpoint {
+                Some(e) if e.binding != SsoRequestBinding::Redirect => {
+                    let binding = if e.binding == SsoRequestBinding::Post {
+                        form::Binding::Post
+                    } else {
+                        form::Binding::SimpleSign
+                    };
+                    form::form(e.path.clone(), binding, "SAMLRequest").boxed()
+                }
+                _ => {
+                    let expected = endpoint.map(|e| e.path.clone());
+                    warp::get()
+                        .and(warp::path::full())
+                        .and(query())
+                        .and(warp::header::headers_cloned())
+                        .map(move |path: warp::path::FullPath, raw: String, headers| {
+                            if expected.as_ref().is_some_and(|p| p != path.as_str())
+                                || raw.len() > 1024 * 1024
+                                || raw.split('&').count() > 32
+                                || url::form_urlencoded::parse(raw.as_bytes())
+                                    .any(|(key, _)| key == "SAMLart")
+                            {
+                                return Err(StatusCode::BAD_REQUEST);
+                            }
+                            Ok((headers, Inbound::redirect(raw)))
+                        })
+                        .boxed()
+                }
+            };
+            let relative = endpoint.map_or("sso", |e| e.relative.as_str()).to_owned();
+            warp::path::tail()
+                .and_then(move |tail: warp::path::Tail| {
+                    let matches = tail.as_str() == relative;
+                    async move { matches.then_some(()).ok_or_else(warp::reject::not_found) }
+                })
+                .and(input)
+                .then(move |(), request: Request| {
+                    let state = state.clone();
+                    let decide = decide.clone();
+                    let recipient = recipient.clone();
+                    async move {
+                        match request {
+                            Ok((headers, input)) => reply(
+                                state
+                                    .answer(input, recipient, |request| decide(request, headers))
+                                    .await,
+                            ),
+                            Err(status) => status.into_response(),
+                        }
+                    }
+                })
+                .boxed()
+        };
+        let mut routes = self.endpoints.iter();
+        let first = endpoint_filter(routes.next());
+        routes.fold(first, |filter, e| {
+            filter.or(endpoint_filter(Some(e))).unify().boxed()
+        })
     }
 
     async fn answer<Fut: Future<Output = SsoOutcome>>(
         self: Arc<Self>,
-        raw: String,
+        input: Inbound<AuthnRequest>,
+        recipient: Option<EndpointUrl>,
         decide: impl FnOnce(Arc<Received<AuthnRequest>>) -> Fut,
     ) -> Result<Response> {
-        let input = Inbound::redirect(raw);
         let app = self.clone();
-        let received = spawn_blocking(move || {
+        let action = spawn_blocking(move || {
             let peer = app.idp.service_provider(&app.sp);
-            let received = peer
-                .receive_login(Duration::from_secs(300))
-                .inbound(input, &mut app.replay.clone())?;
-            let location = peer.sso_assertion_location(&received, SsoResponseBinding::Post)?;
-            let SsoAssertionLocation::Published(url) = location else {
-                return Err(SamlError::Invalid("expected published ACS".into()));
-            };
-            if post_target(url.as_str()).is_none() {
-                return Err(SamlError::Invalid("expected HTTPS POST ACS".into()));
+            let mut login = peer.receive_login(Duration::from_secs(300));
+            if let Some(endpoint) = recipient {
+                login = login.recipient_endpoint(endpoint);
             }
-            Ok(received)
+            let received = login.inbound(input, &mut app.replay.clone());
+            saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_responses)
         })
         .await
         .map_err(internal)?
         .map_err(|_| StatusCode::FORBIDDEN)?;
-        let received = Arc::new(received);
+        let (received, binding) = match action {
+            LoginAction::Answer(response) => return outbound(&response, false),
+            LoginAction::Ask {
+                request,
+                binding,
+                location,
+            } => {
+                post_target(location.as_str()).ok_or(StatusCode::FORBIDDEN)?;
+                (Arc::<Received<AuthnRequest>>::from(request), binding)
+            }
+        };
         let outcome = decide(received.clone()).await;
         let response = spawn_blocking(move || {
-            self.idp
-                .service_provider(&self.sp)
-                .respond_login(&received, outcome)
-                .post()
+            saml_rs_web::issue(
+                self.idp
+                    .service_provider(&self.sp)
+                    .respond_login(&received, outcome),
+                binding,
+            )
         })
         .await
         .map_err(internal)?

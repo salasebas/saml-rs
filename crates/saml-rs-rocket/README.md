@@ -14,7 +14,15 @@ uv run examples/axum-sp/pysaml2_idp.py metadata |
   cargo run --locked -p saml-rs-rocket --example rocket_contract -- sp
 ```
 
-Stop it before running the [Chromium suite](../../examples/e2e/adapters.md).
+Use `sp-extended` instead of `sp` to advertise SimpleSign and unsolicited
+callbacks. To exercise every request and response binding with both Rocket
+roles in memory, run the [contract tests](examples/rocket_contract/tests.rs).
+
+```sh
+cargo test --locked -p saml-rs-rocket --example rocket_contract
+```
+
+Stop the SP before running the [Chromium suite](../../examples/e2e/adapters.md).
 Follow its setup steps, then run these commands from the checkout root.
 
 ```sh
@@ -55,13 +63,33 @@ handler takes a required `VerifiedLogin` data guard. Authorize the verified
 subject before setting your own session cookie and returning
 `login.redirect()`. The example links only Alice's NameID at its trusted IdP.
 
-Reserve the ACS path for this handler across all methods. Rocket can
+Use `Sp::login` in your own route to choose the request binding and
+authentication options. The example's `/saml/login/post` asks for fresh
+authentication with `StartSso::post().force_authn(ForceAuthn::Required)`.
+The adapter replaces any supplied RelayState with a fresh token.
+
+Use `Sp::with_login_options` to enable extra callbacks. Start with
+`LoginOptions::default()` and select each option separately.
+
+- `allow_simple_sign()` publishes `/simple-sign`. Require `VerifiedLogin`
+  there and at `/acs`. The example's `/saml/login/simple-sign` sends
+  `StartSso::simple_sign()` and requests a SimpleSign response with
+  `response_binding(SsoResponseBinding::SimpleSign)`.
+- `allow_unsolicited_login()` publishes `/unsolicited`. Require
+  `UnsolicitedLogin` there. This POST has no browser correlation.
+  Apply a separate account policy and choose a fixed local destination.
+  The example checks for Alice and starts a correlated login. Only the
+  solicited callback creates an account session and returns to
+  `/account`. The solicited callbacks never retry as unsolicited.
+
+Reserve each ACS path for its handler across all methods. Rocket can
 [reinterpret a form POST](https://rocket.rs/guide/v0.5/requests/#reinterpreting)
 before routing. Omit route format filters and guards that forward on failure.
 Keep the data guard mandatory. Its errors end routing, including 415 for the
 wrong content type, 413 for truncated bodies and 400 for malformed forms.
-Set `limits.saml` in Rocket to override the `forms` limit. The guard accepts
-only `SAMLResponse` and `RelayState`. Rocket discards cookie changes when it
+Set `limits.saml` in Rocket to override the `forms` limit. The POST guard accepts
+only `SAMLResponse` and `RelayState`. SimpleSign also accepts `SigAlg`,
+`Signature`, and `KeyInfo`. Rocket discards cookie changes when it
 runs an error catcher. A consumed request stays consumed on the server.
 
 Local logout revokes the account session. For SP-initiated federated logout,
@@ -72,17 +100,24 @@ response has no expiry.
 ## Mount an IdP
 
 Manage `Idp::new(config, trusted_sp)?`, mount `Idp::routes()` for metadata
-and register your GET handler at the configured Redirect endpoint. Require
-signed requests in the core policy as in the example. The `IdpLogin` guard
-checks the request before the handler runs. Call `respond` with the approved
-assertion or `SsoOutcome::request_denied()` to send a signed POST.
+and register handlers at the paths in your IdP configuration. The example
+uses GET `/sso` for Redirect, POST `/post` for POST and POST `/simple-sign`
+for SimpleSign. Give the two POST bindings distinct paths. Require signed
+requests in the core policy. Call `Idp::allow_simple_sign_responses()` to
+allow SimpleSign replies independently of the request binding.
+
+Use `IdpRequest` as a request guard on GET and a data guard on POST.
+Call `request.decide(|login| ...)` to handle protocol refusals before your
+account policy runs. Inspect `login.request()` inside the closure. Call
+`login.respond(...)` with an approved assertion or
+`SsoOutcome::request_denied()`. The original `IdpLogin` request guard
+remains available for GET handlers that return HTTP errors on refusal.
 
 ## Scope and storage
 
-Unlike the Axum adapter, this integration uses Rocket guards and responders
-and has no Redis backend, artifact binding, unsolicited login, IdP-initiated
-logout or tenant router. It supports one peer per role. Each SP holds up to
-1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
+This integration uses Rocket guards and responders. It has no Redis backend,
+artifact binding, IdP-initiated logout or tenant router. It supports one peer
+per role. Each SP holds up to 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
 replay entries. Restarting the process loses these records. Use one process
 and keep account sessions in a store you control. Multiple workers in
 different processes would need atomic shared pending and replay storage.

@@ -1,6 +1,6 @@
 # What the web adapters share
 
-Use [saml-rs-web](src/lib.rs) inside the workspace for three browser operations.
+Use [saml-rs-web](src/lib.rs) inside the workspace for browser policy.
 It has no framework dependency. It uses the same `getrandom`, `url`, and
 `saml-rs` as the adapters and enables no core features. Keep it unpublished.
 
@@ -20,6 +20,43 @@ Local copies cost no workspace dependency, but every fix to these rules
 would need four edits. A public core API would commit
 all users to browser policy. A shared handler would need to reconcile the
 different failure and storage contracts below.
+
+## Browser SSO coverage
+
+These adapters use the same core operations as [Axum login](../saml-rs-axum/src/login.rs)
+and [Axum IdP](../saml-rs-axum/src/idp.rs). The default SP sends Redirect
+and accepts solicited POST. Each request binding can ask for either response
+binding. The host must publish and mount the chosen endpoints.
+
+| Operation | Actix Web | Rocket | Warp |
+| --- | --- | --- | --- |
+| SP starts Redirect, POST or SimpleSign with `StartSso` | `Sp::login_with` | `Sp::login` | `Sp::login_with` |
+| IdP receives Redirect | `Idp::sso` | `IdpRequest` request guard | `Idp::sso` |
+| IdP receives POST or SimpleSign | `Idp::sso_form` | `IdpRequest` data guard | `Idp::sso` |
+| IdP selects a published ACS or sends a protocol refusal | `Idp::with_mount` | `Idp::new` and `IdpRequest::decide` | `Idp::with_mount` |
+| SP accepts solicited POST at `/acs` | `Sp::acs` | `VerifiedLogin` | `Sp::acs` |
+| SP accepts solicited SimpleSign at `/simple-sign` | `Sp::simple_sign_acs` | `VerifiedLogin` | `Sp::simple_sign_acs` |
+| SP accepts IdP-initiated POST at `/unsolicited` | `Sp::unsolicited_acs` | `UnsolicitedLogin` | `Sp::unsolicited_acs` |
+| Tests with custom mounts | [Actix Web](../saml-rs-actix-web/tests/browser.rs) | [Rocket](../saml-rs-rocket/examples/rocket_contract/tests.rs) | [Warp](../saml-rs-warp/tests/login.rs) |
+| Run the example | [Actix Web](../saml-rs-actix-web/README.md) | [Rocket](../saml-rs-rocket/README.md) | [Warp](../saml-rs-warp/README.md) |
+
+Configure request bindings in IdP metadata. POST and SimpleSign need distinct
+paths because both use HTTP POST. To receive SimpleSign responses, pass
+`LoginOptions::default().allow_simple_sign()` to `Sp::with_login_options`.
+The IdP must separately call `allow_simple_sign_responses()`. The same
+selection applies when it refuses a request. The host must enforce fresh
+authentication, passive login, subject and context requirements.
+
+Use `allow_unsolicited_login()` only with a separate account policy. Configure
+the peer to send IdP-initiated responses to the full `/unsolicited` URL.
+That route ignores RelayState for navigation. A missing browser secret on
+a solicited callback rejects that submission. It never selects this route.
+
+The [shared login rules](src/login.rs) check binding fields before the
+adapter consumes state. They restrict solicited requests to the mounted ACS
+for the selected binding, even when the host specifies an index. They use
+the core to select a response target before the host authenticates anyone.
+The adapters still own HTTP extraction, transport checks, cookies and storage.
 
 ## Where the responsibilities differ
 
@@ -52,19 +89,13 @@ extraction on each real server with PySAML2 in both roles. The extra
 The [Axum host](../saml-rs-axum/examples/contract.rs) maps RequestDenied to
 403 and overrides logout completion. These results describe those hosts.
 
-Actix Web and Rocket both mount under a prefix and deliver a verified login.
-They lack the following Axum adapter capabilities.
+The other adapters still lack these Axum capabilities.
 
 - [SP configuration](../saml-rs-axum/src/config.rs) accepts an existing
   SpConfig, a separate entity ID, signed metadata, a connection key, and
-  a clock. [Login](../saml-rs-axum/src/login.rs) carries an operation ID and
-  supports per-request options such as fresh authentication, subject, and
-  requested context. It also supports a separate unsolicited ACS.
-- [SP and IdP routes](../saml-rs-axum/src/idp.rs) support POST and SimpleSign
-  requests, SimpleSign responses, and request and response artifacts with
-  SOAP resolution. Axum can select among response bindings and answer
-  protocol refusals before asking the host. Actix checks for a published
-  HTTPS POST ACS before the decision. Rocket builds the answer after it.
+  a clock. [Login](../saml-rs-axum/src/login.rs) carries an operation ID.
+- [SP and IdP routes](../saml-rs-axum/src/idp.rs) support request and response
+  artifacts with SOAP resolution.
 - [Logout routes](../saml-rs-axum/src/logout.rs) check Origin on local starts,
   handle inbound IdP logout, support POST and SimpleSign, and allow a local
   return path and custom completion page. The SP can consult outstanding
@@ -78,12 +109,12 @@ They lack the following Axum adapter capabilities.
 - Axum checks the callback path and rejects POST queries, encoded bodies,
   and repeated content types. It bounds form fields and body read time.
   Actix delegates extraction to the host's ordered form extractor.
-  Rocket checks the method, path, content type, and body limit and accepts
-  exactly two fields. Neither has Axum's per-connection blocking work limit.
+  Rocket checks the method, path, content type and body limit.
+  Neither has Axum's per-connection blocking work limit.
 
 ## Decision for Warp
 
-Reuse the three operations above and the core's public binding and validation
+Reuse the shared browser rules and the core's public binding and validation
 APIs. Keep filters, body limits, ordered form extraction, cookie handling,
 pending storage, and rejection recovery in Warp. A refused callback must
 never fall through to a handler that grants access. Test that property with

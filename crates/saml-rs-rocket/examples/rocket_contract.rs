@@ -9,10 +9,13 @@ use rocket::{
 };
 use saml_rs::{
     Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy,
-    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome,
+    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject,
+    MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
+    SsoOutcome, SsoResponseBinding, StartSso,
 };
-use saml_rs_rocket::{Delivery, Idp, IdpLogin, Sp, VerifiedLogin};
+use saml_rs_rocket::{
+    Delivery, Idp, IdpLogin, IdpRequest, LoginOptions, Sp, UnsolicitedLogin, VerifiedLogin,
+};
 use std::{
     collections::HashMap,
     io::{self, Read},
@@ -33,9 +36,16 @@ async fn main() -> ResultOf<()> {
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let app = match std::env::args().nth(1).as_deref() {
-        Some("sp") => service_provider(&xml, offset)?,
+        Some("sp") => service_provider(&xml, offset, LoginOptions::default())?,
+        Some("sp-extended") => service_provider(
+            &xml,
+            offset,
+            LoginOptions::default()
+                .allow_simple_sign()
+                .allow_unsolicited_login(),
+        )?,
         Some("idp") => identity_provider(&xml, offset)?,
-        _ => return Err("choose sp or idp and pipe in trusted peer metadata".into()),
+        _ => return Err("choose sp, sp-extended or idp and pipe in trusted peer metadata".into()),
     };
     app.launch().await?;
     Ok(())
@@ -49,23 +59,31 @@ fn host(port: u16) -> Rocket<Build> {
     })
 }
 
-fn service_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
+fn sp_credentials() -> Credentials {
+    Credentials::signing(
+        CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
+        PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
+    )
+}
+
+fn service_provider(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<Rocket<Build>> {
     let port = 14980 + offset;
     let issuer = EntityId::try_new(format!("http://127.0.0.1:{}/metadata", 14981 + offset))?;
     let idp = IdpDescriptor::from_metadata_xml(issuer, xml, MetadataTrustPolicy::Unverified)?;
-    let sp = Sp::new(
+    let sp = Sp::with_login_options(
         &format!("http://localhost:{port}/saml"),
         idp,
-        Credentials::signing(
-            CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
-            PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
-        ),
+        sp_credentials(),
+        options,
     )?;
     Ok(host(port)
         .manage(Sessions::default())
         .manage(sp)
         .mount("/saml", Sp::routes())
-        .mount("/saml", routes![acs, logout])
+        .mount(
+            "/saml",
+            routes![acs, logout, start_post, start_simple, simple, unsolicited],
+        )
         .mount("/", routes![home, account, local, count]))
 }
 
@@ -74,6 +92,45 @@ fn home() -> RawHtml<&'static str> {
     RawHtml(
         r#"<a href="/saml/login?return_to=/account">Sign in</a> <a href="/account">Account</a>"#,
     )
+}
+
+#[get("/login/post")]
+fn start_post(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    sp.login(
+        jar,
+        "/account",
+        StartSso::post().force_authn(ForceAuthn::Required),
+    )
+}
+
+#[get("/login/simple-sign")]
+fn start_simple(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    sp.login(
+        jar,
+        "/account",
+        StartSso::simple_sign().response_binding(SsoResponseBinding::SimpleSign),
+    )
+}
+
+#[post("/simple-sign", data = "<login>")]
+fn simple(
+    login: VerifiedLogin,
+    sessions: &State<Sessions>,
+    jar: &CookieJar<'_>,
+) -> Result<Redirect, Status> {
+    acs(login, sessions, jar)
+}
+
+#[post("/unsolicited", data = "<login>")]
+fn unsolicited(
+    login: UnsolicitedLogin,
+    sp: &State<Sp>,
+    jar: &CookieJar<'_>,
+) -> Result<Delivery, Status> {
+    if login.session().name_id_value() != Some(ALICE) {
+        return Err(Status::Unauthorized);
+    }
+    sp.login(jar, "/account", StartSso::redirect())
 }
 
 #[post("/acs", data = "<login>")]
@@ -180,10 +237,20 @@ fn identity_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
         xml,
         MetadataTrustPolicy::Unverified,
     )?;
+    let config = idp_config(&base)?;
+    Ok(host(3101 + offset)
+        .manage(Idp::new(config, sp)?.allow_simple_sign_responses())
+        .mount("/", Idp::routes())
+        .mount("/", routes![redirect, post_request, simple_request]))
+}
+
+fn idp_config(base: &str) -> ResultOf<saml_rs::IdpConfig> {
     let mut policy = IdpValidationPolicy::default();
     policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let config = IdentityProvider::builder(format!("{base}/metadata"))
         .sso_redirect(format!("{base}/sso"))
+        .sso_post(format!("{base}/post"))
+        .sso_endpoint(SsoEndpoint::simple_sign(format!("{base}/simple-sign"))?)
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
@@ -192,13 +259,24 @@ fn identity_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
         ))
         .validation(policy)
         .build_config()?;
-    Ok(host(3101 + offset)
-        .manage(Idp::new(config, sp)?)
-        .mount("/", Idp::routes())
-        .mount("/", routes![decide]))
+    Ok(config)
 }
 
 #[get("/sso")]
+fn redirect(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    request.decide(|login| decide(login, jar))
+}
+
+#[post("/post", data = "<request>")]
+fn post_request(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    request.decide(|login| decide(login, jar))
+}
+
+#[post("/simple-sign", data = "<request>")]
+fn simple_request(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    request.decide(|login| decide(login, jar))
+}
+
 fn decide(login: IdpLogin<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     if jar.get("decision").map(Cookie::value) != Some("allow") {
         return login.respond(SsoOutcome::request_denied());

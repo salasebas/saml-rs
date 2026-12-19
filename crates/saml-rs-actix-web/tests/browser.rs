@@ -1,0 +1,483 @@
+#![cfg(any(
+    feature = "crypto-bergshamra",
+    feature = "crypto-rustcrypto",
+    feature = "crypto-aws-lc",
+    feature = "crypto-fips"
+))]
+use actix_web::{
+    http::{header, StatusCode},
+    test::TestRequest,
+    web, HttpResponse,
+};
+use saml_rs::{
+    CertificatePem, Credentials, EntityId, ForceAuthn, IdentityProvider, IdpConfig, IdpDescriptor,
+    MetadataTrustPolicy, NameId, PrivateKeyPem, RelayState, ServiceProvider, SpDescriptor,
+    SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding, StartSso, Status,
+};
+use saml_rs_actix_web::{Idp, LoginOptions, Sp};
+use std::time::SystemTime;
+use url::Url;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn rejection(response: actix_web::Result<HttpResponse>) -> TestResult<StatusCode> {
+    Ok(response
+        .err()
+        .ok_or("expected rejection")?
+        .as_response_error()
+        .status_code())
+}
+
+async fn body(response: HttpResponse) -> TestResult<String> {
+    Ok(String::from_utf8(
+        actix_web::body::to_bytes(response.into_body())
+            .await?
+            .to_vec(),
+    )?)
+}
+
+fn config() -> TestResult<IdpConfig> {
+    Ok(IdentityProvider::builder("https://idp.example/metadata")
+        .sso_post("https://idp.example/auth/post")
+        .sso_endpoint(SsoEndpoint::simple_sign("https://idp.example/auth/simple")?)
+        .sso_redirect("https://idp.example/auth/redirect")
+        .credentials(Credentials::signing(
+            CertificatePem::new(include_str!(
+                "../../../examples/axum-sp/keys/keycloak-realm-cert.pem"
+            )),
+            PrivateKeyPem::new(include_str!(
+                "../../../examples/axum-sp/keys/keycloak-realm-key.pem"
+            )),
+        ))
+        .build_config()?)
+}
+
+async fn providers(options: LoginOptions) -> TestResult<(web::Data<Sp>, Idp)> {
+    let config = config()?;
+    let peer = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://idp.example/metadata")?,
+        IdentityProvider::new(config.clone()).metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let sp = web::Data::new(Sp::with_login_options(
+        "https://sp.example/custom".parse()?,
+        peer,
+        Credentials::signing(
+            CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
+            PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
+        ),
+        options,
+    )?);
+    let peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://sp.example/custom/metadata")?,
+        &body(Sp::metadata(sp.clone()).await).await?,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    Ok((
+        sp,
+        Idp::with_mount("https://idp.example/auth".parse()?, config, peer)?,
+    ))
+}
+
+fn accept() -> SsoOutcome {
+    SsoOutcome::Success(SsoAssertion::new(
+        NameId::email_address("alice@example.com"),
+        SystemTime::now(),
+    ))
+}
+
+#[actix_web::test]
+async fn redirect_requires_the_advertised_mount() -> TestResult {
+    let (sp, idp) = providers(LoginOptions::default()).await?;
+    let start = Sp::login(
+        sp,
+        TestRequest::get().uri("/custom/login").to_http_request(),
+    )
+    .await?;
+    let url = Url::parse(
+        start
+            .headers()
+            .get(header::LOCATION)
+            .ok_or("missing redirect")?
+            .to_str()?,
+    )?;
+    let req = TestRequest::get()
+        .uri(&format!("/wrong?{}", url.query().ok_or("missing query")?))
+        .to_http_request();
+    assert_eq!(
+        rejection(Idp::sso(web::Data::new(idp), req, async |_| accept()).await)?,
+        StatusCode::BAD_REQUEST
+    );
+    Ok(())
+}
+
+type Fields = Vec<(String, String)>;
+
+async fn form(response: HttpResponse, action: &str) -> TestResult<Fields> {
+    let html = body(response).await?;
+    let page = roxmltree::Document::parse_with_options(
+        &html,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )?;
+    let form = page
+        .descendants()
+        .find(|n| n.has_tag_name("form"))
+        .ok_or("missing form")?;
+    assert_eq!(form.attribute("action"), Some(action));
+    Ok(form
+        .descendants()
+        .filter(|n| n.has_tag_name("input"))
+        .filter_map(|n| {
+            Some((
+                n.attribute("name")?.to_string(),
+                n.attribute("value")?.to_string(),
+            ))
+        })
+        .collect())
+}
+
+#[actix_web::test]
+async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> TestResult {
+    let (sp, idp) = providers(
+        LoginOptions::default()
+            .allow_simple_sign()
+            .allow_unsolicited_login(),
+    )
+    .await?;
+    let idp = web::Data::new(idp.allow_simple_sign_responses());
+    for (start, path, leaf, allow) in [
+        (StartSso::redirect(), "/auth/redirect", "simple-sign", true),
+        (StartSso::post(), "/auth/post", "acs", true),
+        (StartSso::simple_sign(), "/auth/simple", "acs", true),
+        (StartSso::post(), "/auth/post", "simple-sign", true),
+        (
+            StartSso::simple_sign(),
+            "/auth/simple",
+            "simple-sign",
+            false,
+        ),
+    ] {
+        let simple = leaf == "simple-sign";
+        let binding = if simple {
+            SsoResponseBinding::SimpleSign
+        } else {
+            SsoResponseBinding::Post
+        };
+        let login = Sp::login_with(
+            sp.clone(),
+            TestRequest::get()
+                .uri("/custom/login?return_to=%2Faccount")
+                .to_http_request(),
+            start
+                .response_binding(binding)
+                .force_authn(ForceAuthn::Required)
+                .relay_state(RelayState::try_new("fixed")?),
+        )
+        .await?;
+        let cookie = login
+            .headers()
+            .get(header::SET_COOKIE)
+            .ok_or("missing cookie")?
+            .to_str()?
+            .split(';')
+            .next()
+            .ok_or("missing secret")?
+            .to_owned();
+        let decide = async |received: &saml_rs::Received<saml_rs::AuthnRequest>| {
+            assert!(received.message().requires_fresh_authentication());
+            assert_ne!(
+                received.relay_state().map(RelayState::as_str),
+                Some("fixed")
+            );
+            if allow {
+                accept()
+            } else {
+                SsoOutcome::Failure(Status::responder())
+            }
+        };
+        let answer = if path == "/auth/redirect" {
+            let url = Url::parse(
+                login
+                    .headers()
+                    .get(header::LOCATION)
+                    .ok_or("missing redirect")?
+                    .to_str()?,
+            )?;
+            assert_eq!(url.path(), path);
+            let req = TestRequest::get()
+                .uri(&url[url::Position::BeforePath..])
+                .to_http_request();
+            Idp::sso(idp.clone(), req, decide).await?
+        } else {
+            let request = form(login, &format!("https://idp.example{path}")).await?;
+            let req = TestRequest::post().uri(path).to_http_request();
+            Idp::sso_form(idp.clone(), &req, web::Form(request), decide).await?
+        };
+        let response = form(answer, &format!("https://sp.example/custom/{leaf}")).await?;
+        if !simple {
+            let wrong = TestRequest::post()
+                .uri("/custom/unsolicited")
+                .insert_header((header::COOKIE, cookie.as_str()))
+                .to_http_request();
+            let result = Sp::unsolicited_acs(
+                sp.clone(),
+                &wrong,
+                web::Form(response.clone()),
+                async |_| Ok(HttpResponse::NoContent().finish()),
+            )
+            .await;
+            assert_eq!(rejection(result)?, StatusCode::BAD_REQUEST);
+        }
+        let consume = async |cookie: &str| {
+            let req = TestRequest::post()
+                .uri(&format!("/custom/{leaf}"))
+                .insert_header((header::COOKIE, cookie))
+                .to_http_request();
+            let fields = web::Form(response.clone());
+            if simple {
+                Sp::simple_sign_acs(sp.clone(), &req, fields, async |login| {
+                    Ok(login.redirect().finish())
+                })
+                .await
+            } else {
+                Sp::acs(sp.clone(), &req, fields, async |login| {
+                    Ok(login.redirect().finish())
+                })
+                .await
+            }
+        };
+        assert_eq!(
+            rejection(consume("wrong=browser").await)?,
+            StatusCode::FORBIDDEN
+        );
+        let result = consume(&cookie).await;
+        if allow {
+            assert_eq!(
+                result?
+                    .headers()
+                    .get(header::LOCATION)
+                    .ok_or("missing location")?,
+                "https://sp.example/account"
+            );
+        } else {
+            assert_eq!(rejection(result)?, StatusCode::FORBIDDEN);
+        }
+        assert_eq!(rejection(consume(&cookie).await)?, StatusCode::BAD_REQUEST);
+    }
+    Ok(())
+}
+
+#[actix_web::test]
+async fn unsolicited_needs_a_separate_opt_in_and_cannot_redirect_or_replay() -> TestResult {
+    let (disabled, _) = providers(LoginOptions::default()).await?;
+    let metadata = body(Sp::metadata(disabled.clone()).await).await?;
+    assert!(!metadata.contains("/unsolicited"));
+    assert!(!metadata.contains("/simple-sign"));
+    let req = TestRequest::get()
+        .uri("/custom/login?return_to=%2F%2Fevil.example")
+        .to_http_request();
+    assert_eq!(
+        rejection(Sp::login(disabled.clone(), req).await)?,
+        StatusCode::BAD_REQUEST
+    );
+    let (sp, _) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
+    let entity = "https://sp.example/custom/metadata";
+    let target = ServiceProvider::builder(entity)
+        .acs_post("https://sp.example/custom/unsolicited")
+        .build()?;
+    let peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new(entity)?,
+        target.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let response = IdentityProvider::new(config()?)
+        .service_provider(&peer)
+        .initiate_login(SsoAssertion::new(
+            NameId::email_address("alice@example.com"),
+            SystemTime::now(),
+        ))
+        .relay_state(RelayState::try_new("https://evil.example")?)
+        .post()?;
+    let post = response.post_form()?;
+    let fields = || {
+        web::Form(
+            post.fields()
+                .iter()
+                .map(|f| (f.name().to_owned(), f.value().to_owned()))
+                .collect(),
+        )
+    };
+    let req = TestRequest::post()
+        .uri("/custom/unsolicited")
+        .to_http_request();
+    let consume = async |state| {
+        Sp::unsolicited_acs(state, &req, fields(), async |session| {
+            assert_eq!(session.name_id_value(), Some("alice@example.com"));
+            Ok(HttpResponse::NoContent().finish())
+        })
+        .await
+    };
+    assert_eq!(rejection(consume(disabled).await)?, StatusCode::BAD_REQUEST);
+    let solicited = TestRequest::post().uri("/custom/acs").to_http_request();
+    assert_eq!(
+        rejection(
+            Sp::acs(sp.clone(), &solicited, fields(), async |login| Ok(login
+                .redirect()
+                .finish()))
+            .await
+        )?,
+        StatusCode::BAD_REQUEST
+    );
+    let accepted = consume(sp.clone()).await?;
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    assert!(!accepted.headers().contains_key(header::LOCATION));
+    assert_eq!(rejection(consume(sp).await)?, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn expired_request_requires_an_enabled_refusal_binding() -> TestResult {
+    use saml_rs::{FormField, InMemoryReplayCache, SamlError, SubordinateStatusCode};
+    use std::time::Duration;
+
+    let expired = SystemTime::now() - Duration::from_secs(11 * 60);
+    let sp = LoginOptions::default()
+        .allow_simple_sign()
+        .provider(
+            "https://sp.example/custom",
+            Credentials::signing(
+                CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
+                PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
+            ),
+        )?
+        .with_clock(move || expired);
+    let config = config()?;
+    let descriptor = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://idp.example/metadata")?,
+        IdentityProvider::new(config.clone()).metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let started = sp
+        .identity_provider(&descriptor)
+        .login()
+        .response_binding(SsoResponseBinding::SimpleSign)
+        .post()?;
+    let host = || -> TestResult<Idp> {
+        let peer = SpDescriptor::from_metadata_xml(
+            EntityId::try_new("https://sp.example/custom/metadata")?,
+            sp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        Ok(Idp::with_mount(
+            "https://idp.example/auth".parse()?,
+            config.clone(),
+            peer,
+        )?)
+    };
+    let req = TestRequest::post().uri("/auth/post").to_http_request();
+    let fields = started
+        .outbound
+        .post_form()?
+        .fields()
+        .iter()
+        .map(|field| (field.name().to_owned(), field.value().to_owned()))
+        .collect::<Fields>();
+    let called = std::cell::Cell::new(false);
+    let send = async |idp| {
+        Idp::sso_form(
+            web::Data::new(idp),
+            &req,
+            web::Form(fields.clone()),
+            async |_| {
+                called.set(true);
+                accept()
+            },
+        )
+        .await
+    };
+    assert_eq!(rejection(send(host()?).await)?, StatusCode::FORBIDDEN);
+    let answer = send(host()?.allow_simple_sign_responses()).await?;
+    assert!(!called.get());
+    let fields = form(answer, "https://sp.example/custom/simple-sign")
+        .await?
+        .into_iter()
+        .map(|(name, value)| FormField::new(name, value))
+        .collect();
+    let result = sp
+        .with_clock(SystemTime::now)
+        .identity_provider(&descriptor)
+        .finish_login(&started.pending)
+        .simple_sign(fields, &mut InMemoryReplayCache::new());
+    let Err(SamlError::StatusNotSuccess { status, .. }) = result else {
+        return Err("expected verified refusal".into());
+    };
+    assert_eq!(
+        status,
+        Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
+    );
+    Ok(())
+}
+
+#[actix_web::test]
+async fn a_valid_pending_cookie_cannot_turn_an_unsolicited_assertion_into_a_reply() -> TestResult {
+    let (sp, _) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
+    let start = Sp::login(
+        sp.clone(),
+        TestRequest::get().uri("/custom/login").to_http_request(),
+    )
+    .await?;
+    let cookie = start
+        .headers()
+        .get(header::SET_COOKIE)
+        .ok_or("missing cookie")?
+        .to_str()?
+        .split(';')
+        .next()
+        .ok_or("missing secret")?;
+    let redirect = Url::parse(
+        start
+            .headers()
+            .get(header::LOCATION)
+            .ok_or("missing request")?
+            .to_str()?,
+    )?;
+    let relay = redirect
+        .query_pairs()
+        .find(|(name, _)| name == "RelayState")
+        .ok_or("missing relay")?
+        .1;
+    let peer = SpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://sp.example/custom/metadata")?,
+        &body(Sp::metadata(sp.clone()).await).await?,
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let reply = IdentityProvider::new(config()?)
+        .service_provider(&peer)
+        .initiate_login(SsoAssertion::new(
+            NameId::email_address("alice@example.com"),
+            SystemTime::now(),
+        ))
+        .relay_state(RelayState::try_new(relay.into_owned())?)
+        .post()?;
+    let form = reply.post_form()?;
+    assert_eq!(form.action().as_str(), "https://sp.example/custom/acs");
+    let fields = web::Form(
+        form.fields()
+            .iter()
+            .map(|field| (field.name().to_owned(), field.value().to_owned()))
+            .collect(),
+    );
+    let req = TestRequest::post()
+        .uri("/custom/acs")
+        .insert_header((header::COOKIE, cookie))
+        .to_http_request();
+    let result = Sp::acs(sp, &req, fields, async |login| {
+        Ok(login.redirect().finish())
+    })
+    .await;
+    assert_eq!(rejection(result)?, StatusCode::BAD_REQUEST);
+    Ok(())
+}

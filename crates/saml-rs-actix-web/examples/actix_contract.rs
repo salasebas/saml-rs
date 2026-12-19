@@ -7,10 +7,11 @@ use actix_web::{
 };
 use saml_rs::{
     Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy,
-    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome, Status, SubordinateStatusCode,
+    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject,
+    MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
+    SsoOutcome, SsoResponseBinding, StartSso, Status, SubordinateStatusCode,
 };
-use saml_rs_actix_web::{Idp, Sp};
+use saml_rs_actix_web::{Idp, LoginOptions, Sp, VerifiedLogin};
 use std::{
     collections::HashMap,
     io::{self, Read},
@@ -29,6 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if offset > 50554 {
         return Err("invalid port offset".into());
     }
+    let extra = std::env::var_os("SAML_EXTRA_BINDINGS").is_some();
     match std::env::args().nth(1).as_deref() {
         Some("sp") => {
             let base = format!("http://localhost:{}/saml", 14980 + offset);
@@ -40,7 +42,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
                 PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
             );
-            let sp = web::Data::new(Sp::new(base.parse()?, idp, credentials)?);
+            let mut options = LoginOptions::default();
+            if extra {
+                options = options.allow_simple_sign().allow_unsolicited_login();
+            }
+            let sp = web::Data::new(Sp::with_login_options(
+                base.parse()?,
+                idp,
+                credentials,
+                options,
+            )?);
             let sessions = Sessions::new(Mutex::default());
             HttpServer::new(move || {
                 App::new()
@@ -58,6 +69,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .route("/metadata", web::get().to(Sp::metadata))
                             .route("/login", web::get().to(Sp::login))
                             .route("/acs", web::post().to(acs))
+                            .configure(|routes| {
+                                if extra {
+                                    routes
+                                        .route("/post", web::get().to(post_login))
+                                        .route("/simple", web::get().to(simple_login))
+                                        .route("/simple-sign", web::post().to(simple_acs))
+                                        .route("/unsolicited", web::post().to(unsolicited));
+                                }
+                            })
                             .route("/logout", web::post().to(logout))
                             .route("/slo", web::get().to(Sp::slo)),
                     )
@@ -84,14 +104,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
                     )),
                 ))
-                .validation(policy)
-                .build()?;
-            let state = web::Data::new(Idp::new(idp, sp));
+                .validation(policy);
+            let idp = if extra {
+                idp.sso_post(format!("{base}/post"))
+                    .sso_endpoint(SsoEndpoint::simple_sign(format!("{base}/simple"))?)
+            } else {
+                idp
+            };
+            let state = Idp::with_mount(base.parse()?, idp.build_config()?, sp)?;
+            let state = web::Data::new(if extra {
+                state.allow_simple_sign_responses()
+            } else {
+                state
+            });
             HttpServer::new(move || {
                 App::new()
                     .app_data(state.clone())
                     .route("/metadata", web::get().to(Idp::metadata))
                     .route("/sso", web::get().to(sso))
+                    .configure(|routes| {
+                        if extra {
+                            routes
+                                .route("/post", web::post().to(sso_form))
+                                .route("/simple", web::post().to(sso_form));
+                        }
+                    })
             })
             .workers(2)
             .bind(("127.0.0.1", 3101 + offset))?
@@ -113,26 +150,65 @@ async fn acs(
     fields: web::Form<Vec<(String, String)>>,
     sessions: Sessions,
 ) -> Result<HttpResponse> {
-    Sp::acs(sp, &req, fields, async |login| {
-        if login.session().name_id_value() != Some(ALICE) {
-            return Ok(HttpResponse::Unauthorized().finish());
+    Sp::acs(sp, &req, fields, async |login| sign_in(login, sessions)).await
+}
+
+async fn post_login(sp: web::Data<Sp>, req: HttpRequest) -> Result<HttpResponse> {
+    Sp::login_with(sp, req, StartSso::post().force_authn(ForceAuthn::Required)).await
+}
+
+async fn simple_login(sp: web::Data<Sp>, req: HttpRequest) -> Result<HttpResponse> {
+    Sp::login_with(
+        sp,
+        req,
+        StartSso::simple_sign().response_binding(SsoResponseBinding::SimpleSign),
+    )
+    .await
+}
+
+async fn simple_acs(
+    sp: web::Data<Sp>,
+    req: HttpRequest,
+    fields: web::Form<Vec<(String, String)>>,
+    sessions: Sessions,
+) -> Result<HttpResponse> {
+    Sp::simple_sign_acs(sp, &req, fields, async |login| sign_in(login, sessions)).await
+}
+
+async fn unsolicited(
+    sp: web::Data<Sp>,
+    req: HttpRequest,
+    fields: web::Form<Vec<(String, String)>>,
+) -> Result<HttpResponse> {
+    Sp::unsolicited_acs(sp, &req, fields, async |session| {
+        if session.name_id_value() != Some(ALICE) {
+            return Err(ErrorForbidden("Unknown account"));
         }
-        let subject = login
-            .session()
-            .logout_subject()
-            .ok_or_else(|| ErrorForbidden("Missing subject"))?;
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(unavailable)?;
-        let id = format!("{:032x}", u128::from_be_bytes(bytes));
-        let cookie = format!("account={id}; Path=/; HttpOnly; SameSite=Lax");
-        sessions.lock().map_err(unavailable)?.insert(id, subject);
-        Ok(login
-            .redirect()
-            .append_header((header::SET_COOKIE, cookie))
-            .insert_header(("x-account", "linked"))
+        Ok(HttpResponse::SeeOther()
+            .insert_header((header::LOCATION, "/saml/login?return_to=/account"))
             .finish())
     })
     .await
+}
+
+fn sign_in(login: VerifiedLogin, sessions: Sessions) -> Result<HttpResponse> {
+    if login.session().name_id_value() != Some(ALICE) {
+        return Ok(HttpResponse::Unauthorized().finish());
+    }
+    let subject = login
+        .session()
+        .logout_subject()
+        .ok_or_else(|| ErrorForbidden("Missing subject"))?;
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(unavailable)?;
+    let id = format!("{:032x}", u128::from_be_bytes(bytes));
+    let cookie = format!("account={id}; Path=/; HttpOnly; SameSite=Lax");
+    sessions.lock().map_err(unavailable)?.insert(id, subject);
+    Ok(login
+        .redirect()
+        .append_header((header::SET_COOKIE, cookie))
+        .insert_header(("x-account", "linked"))
+        .finish())
 }
 
 async fn count(sessions: Sessions) -> Result<String> {
@@ -185,17 +261,27 @@ async fn logout(sp: web::Data<Sp>, req: HttpRequest, sessions: Sessions) -> Resu
 
 async fn sso(idp: web::Data<Idp>, req: HttpRequest) -> Result<HttpResponse> {
     let allow = req.cookie("decision").is_some_and(|c| c.value() == "allow");
-    Idp::sso(idp, req, async |_| {
-        if allow {
-            SsoOutcome::Success(
-                SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now())
-                    .attributes(Attributes::new([Attribute::text("mail", [ALICE])])),
-            )
-        } else {
-            SsoOutcome::Failure(
-                Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
-            )
-        }
-    })
-    .await
+    Idp::sso(idp, req, async |_| decision(allow)).await
+}
+
+async fn sso_form(
+    idp: web::Data<Idp>,
+    req: HttpRequest,
+    fields: web::Form<Vec<(String, String)>>,
+) -> Result<HttpResponse> {
+    let allow = req.cookie("decision").is_some_and(|c| c.value() == "allow");
+    Idp::sso_form(idp, &req, fields, async |_| decision(allow)).await
+}
+
+fn decision(allow: bool) -> SsoOutcome {
+    if allow {
+        SsoOutcome::Success(
+            SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now())
+                .attributes(Attributes::new([Attribute::text("mail", [ALICE])])),
+        )
+    } else {
+        SsoOutcome::Failure(
+            Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
+        )
+    }
 }

@@ -35,6 +35,40 @@ use private credentials, and protect logout against cross-site requests.
    at the advertised Redirect endpoint. The example requires signed requests.
    Authenticate the user and return a success assertion or a failure status.
 
+## Enable additional browser bindings
+
+Run `cargo test -p saml-rs-actix-web --test browser` to exchange signed forms
+between both roles. To expose the extra routes in the loopback example,
+set `SAML_EXTRA_BINDINGS=1` when you start each role. The SP starts a POST
+request with `ForceAuthn` at `/saml/post`. At `/saml/simple`, it requests
+SimpleSign in both directions. The peer must advertise the chosen binding.
+Use an HTTPS peer for all outbound forms, even when you run the example on
+loopback. HTTP on loopback is available for Redirect requests.
+
+Use `Sp::login_with` with `StartSso::redirect()`, `StartSso::post()`, or
+`StartSso::simple_sign()`. Set authentication options on `StartSso`.
+The adapter replaces any supplied RelayState with its own token.
+To request SimpleSign responses, set
+`.response_binding(SsoResponseBinding::SimpleSign)`. Build the SP with
+`Sp::with_login_options` and `LoginOptions::default().allow_simple_sign()`.
+Pass POSTs at `/simple-sign` under your mount to `Sp::simple_sign_acs`.
+Keep plain POST responses at `/acs`.
+
+For IdP-initiated login, enable `LoginOptions::allow_unsolicited_login`.
+Register `Sp::unsolicited_acs` at `/unsolicited` with a separate account policy.
+The browser has no pending request. The example checks the account and
+starts a correlated login before creating a session. Never use the incoming
+RelayState as a redirect. Neither solicited callback falls back to this route.
+
+On the IdP, use `Idp::with_mount` with the public base URL, an `IdpConfig`
+with signing credentials, and trusted SP metadata. Register `Idp::sso`
+for GET and `Idp::sso_form` for POST. Give POST and SimpleSign distinct paths
+under the mount. Actix passes the form as `web::Form<Vec<(String, String)>>`.
+Check the request authentication and honor fresh or passive authentication
+requirements before issuing an assertion. The IdP answers protocol refusals
+before it calls your handler. Enable `Idp::allow_simple_sign_responses` only
+for a peer with a published SimpleSign consumer.
+
 ## Storage and scope
 
 Each SP keeps up to 4,096 pending logins and 4,096 pending logouts for five
@@ -48,6 +82,5 @@ Use a single process and supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
 Compared with [Axum](../saml-rs-axum/README.md), this adapter uses Actix
-handlers and `web::block`. It supports Redirect login requests, POST responses,
-and SP-initiated Redirect logout. It has no Redis backend, tenant routing,
-artifact binding, unsolicited login, or IdP-initiated logout.
+handlers and `web::block`. It supports SP-initiated Redirect logout.
+It has no Redis backend, tenant routing, artifact binding, or IdP-initiated logout.
