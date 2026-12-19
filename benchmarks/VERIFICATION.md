@@ -129,10 +129,10 @@ allocations, 1,644 cumulative bytes and nine peak bytes. The number of
 bytes held after the operation stayed constant across all three calls.
 
 The cold rows use a fresh peer or fresh pins for each call. Certificate
-text, peer configuration, replay fixtures and the inputs to verification
-are prepared outside the timer when the corresponding API takes them
-ready to use. Key loading and the first provider conversion occur inside
-the cold call. Gamlastan copies pinned DER and builds a
+text, peer configuration and fixed inputs are prepared outside the timer.
+Both adapters create a fresh replay cache inside each timed `finish` and
+`finish-cold` call. Key loading and the first provider conversion occur
+inside the cold call. Gamlastan copies pinned DER and builds a
 `SamlVerifier`. The saml-rs verifier starts from certificate text and
 builds a new key manager for every call. Repeated calls reuse loaded keys.
 No message verdict, digest or decrypted assertion carries across calls.
@@ -245,7 +245,7 @@ digest. The signature-value interval includes converting the key.
 | Canonicalize SignedInfo | 2.39 | 9.04 | 36.34 | 36.19 | 38.39 | 5.65 |
 | Rank pinned keys | 1.51 | 1.56 | 1.62 | 1.62 | 1.64 | 3.03 |
 | Verify SignatureValue | 36.16 | 36.50 | 36.60 | 36.64 | 36.61 | 65.36 |
-| Convert the provider key | 7.28 | 7.39 | 7.48 | 7.30 | 7.41 | 7.37 |
+| Convert the provider key | 7.28 | 7.39 | 7.48 | 7.43 | 7.41 | 7.37 |
 
 Moving 499 identical runs of whitespace from a block before the first
 value to the spaces between values increased the bounded read by 216.41 µs.
@@ -506,8 +506,8 @@ or the provider's ID map belongs in the provider.
 
 ## Regressions and tradeoffs
 
-These are all the cases where the measured median time rose against
-Base, including controls. The paired count gives the number of rounds
+In the four-round comparison, Opt had a higher median time than Base
+in the cases below. The last column counts the rounds
 in which Opt took longer. A change of sign across rounds is weak
 evidence for a lasting regression.
 
