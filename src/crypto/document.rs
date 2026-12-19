@@ -129,6 +129,17 @@ mod tests {
             "<p:a xmlns:p=\"urn:1\" xmlns=\"urn:d\">\n  <b p:x=\"1\" y=\"2\"><p:c xmlns:p=\"urn:2\"/></b>\n  <d xmlns=\"\"/>\n</p:a>",
             "<a xml:lang=\"en\"/>",
             concat!(
+                "<r><v>1</v>\r\n        <v>2</v>\r\n        ",
+                "<v>3</v>\r\n        <v>4</v> \t<v>5</v>tail</r>",
+            ),
+            concat!(
+                "<p:r xmlns:p='urn:1'>before<p:v p:a='1'>one</p:v>\n  ",
+                "<p:v p:a='1'>四</p:v>\r\n\t\r \r\n<p:é p:a='1'>two</p:é>\r",
+                "<p:v p:a='1'>three</p:v>  &amp; next\n",
+                "<p:v p:a='1'>four</p:v>\n  <p:v p:a='1'>a&#13;b</p:v>\n",
+                "<p:v xmlns:p='urn:2' p:a='1'>five</p:v>\n  <p:v p:a='1'>six</p:v>after</p:r>",
+            ),
+            concat!(
                 "\u{feff}<p:a xmlns:p='urn:1'>",
                 "<p:b p:x='a&#10;b'>one</p:b><p:b p:x='a&#10;b'>四</p:b>",
                 "<p:é p:x='a&#10;b'>five</p:é><p:b p:x='a&#10;b'>six</p:b>",

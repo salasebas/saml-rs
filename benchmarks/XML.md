@@ -1,5 +1,94 @@
 # XML parsing cost
 
+## Indentation between attribute values
+
+Each group value in the signed responses declares two namespaces and
+has an `xsi:type` attribute. The [start-tag cache](../src/xml/dom/element.rs)
+only stores unprefixed attributes from tags without namespace declarations.
+For simple text values, the [reader](../src/xml/dom/reader.rs) can reuse
+the previous sibling’s validated attributes across XML whitespace. The
+prefix and raw attributes must match in the same scope, and the previous
+value must not have increased the namespace byte count.
+
+We checked this on `519fccd82` and with the change applied. With LF, CRLF
+or CR between values, the qualified tree went from one attribute collection
+per group to one shared by all 100 or 500 groups. Compact inputs and inputs
+with all the whitespace before the first group already shared one collection.
+
+The reader keeps the [text on the parent](https://www.w3.org/TR/xml/#sec-white-space).
+It [normalizes line endings](https://www.w3.org/TR/xml/#sec-line-ends) once per run of identical gaps
+and writes their text together. For every gap, it checks the parent’s
+text limit before counting the next element.
+Offsets and signatures still refer to the original bytes.
+
+### Original indentation benchmark
+
+The timings and heap counts below compare `6c3ed96d6` with `ef18ce5a0`.
+Both builds predate the start-tag cache and the
+[reuse of verification keys](VERIFICATION.md) across requests.
+
+For 500 group values separated by LF and four spaces, reading the
+qualified tree took **86.4% less time**. The SP accepted the signed POST
+in **29.0% less time**.
+
+We compared two signed responses of 98,646 bytes each. One had all
+2,495 bytes of whitespace before the first group. The other spread them
+across the 499 gaps. Spreading the whitespace made the qualified tree
+take 7.08× as long on `6c3ed96d6` and 1.01× as long after the change.
+The corresponding change in POST time went from +47.0% to -3.1%. After the
+change, the ratio for POST acceptance ranged from 0.92× to 1.04×
+across rounds, so neither layout was consistently faster.
+
+The reader examines up to 256 bytes of whitespace. Longer gaps and
+failed matches leave the stream at the last complete sibling. In a
+separate test, scanning without a bound read 768 KiB of trailing spaces
+twice and took 312 µs, up from 119 µs. The 256-byte bound took
+118 µs and still covered a 129-byte indent that a 64-byte bound missed.
+Repeated longer gaps can cost more because the general reader scans
+their first 256 bytes again.
+
+#### Timings and allocations
+
+The first four timing columns show saml-rs medians in µs before
+and after the change. Gamlastan 0.12.0 accepted the same inputs with
+different trust setup, checks and results. The operations overlap.
+
+| Signed input | Qualified tree | Local-name tree | Verify from XML | Accept POST | Gamlastan POST |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RSA, compact | 10.71 → 11.03 | 10.75 → 10.89 | 83.19 → 86.16 | 97.35 → 97.75 | 58.06 |
+| 100 groups, compact | 14.49 → 15.75 | 14.57 → 16.03 | 144.38 → 150.08 | 165.89 → 179.91 | 138.95 |
+| 100 groups, one block | 15.06 → 15.65 | 15.72 → 15.98 | 143.29 → 147.93 | 170.10 → 170.30 | 138.29 |
+| 100 groups, between values | 57.06 → 16.78 | 59.37 → 16.42 | 194.84 → 150.36 | 220.95 → 177.11 | 145.31 |
+| 500 groups, compact | 30.68 → 30.69 | 30.27 → 30.72 | 402.82 → 401.88 | 484.50 → 473.27 | 447.70 |
+| 500 groups, one block | 33.93 → 32.15 | 30.90 → 31.51 | 404.15 → 408.51 | 473.07 → 509.29 | 444.13 |
+| 500 groups, between values | 240.35 → 32.58 | 241.57 → 32.62 | 647.01 → 422.63 | 695.20 → 493.74 | 457.74 |
+
+With 500 indented values, the POST speedup ranged from
+1.42× to 1.61× across the three paired rounds. Verifying with the tree
+already built took 397.97 µs in a separate control.
+
+Median time rose in 17 of the 28 saml-rs comparisons. The largest
+relative increase was 10.05% for the local-name tree (100 groups, compact),
+from 14.57 to 16.03 µs. It took longer in all three paired rounds.
+
+For 500 indented values the qualified tree used 1,139 → 129
+allocations. POST acceptance used 3,254 → 2,244 allocations,
+1,305,810 → 1,225,800 cumulative bytes and 796,176 → 755,196 peak
+net bytes. None of the three heap metrics rose in any case.
+
+To repeat the comparison, start with the [signed corpus](#reproduce).
+For each group count, insert LF and four spaces between consecutive
+group values or put all those separators before the first value.
+Sign each response with the [fixture IdP key](benches/sso/main.rs#L44), update `SAMLResponse` and
+restore the pending request ID. Check the signature, correlation and
+group count with both SPs before timing.
+
+On an Apple M5 Pro with Rust 1.99.1, RustCrypto and Bergshamra 0.12.3,
+we ran seven batches in each of three rounds. We rotated the layouts
+and engines so that each ran first, second and third once. We measured
+heap usage separately on three calls after warmup. The earlier studies
+below used their own builds and runs.
+
 ## With a shared SSO tree
 
 After [SSO acceptance](SSO.md) started reusing one bounded tree, the
@@ -337,9 +426,10 @@ the immutable slice.
 Changing the name or value of one extra short attribute on each sibling
 forced the regular reader. Either change took about 268 µs and 1,125
 allocations, compared with 30 µs and 127 allocations for a constant extra
-attribute. Indenting between the 500 values took 240 µs, since that
-whitespace belongs to the parent. These inputs illustrate how much of
-the speedup depends on adjacent, uniform start tags.
+attribute. In that study, indenting between the 500 values took 240 µs.
+The reader could only reuse attributes when the next start tag followed
+the previous end tag immediately. The [indentation study](#indentation-between-attribute-values)
+measures the same optimization across whitespace.
 
 ## Reproduce
 
