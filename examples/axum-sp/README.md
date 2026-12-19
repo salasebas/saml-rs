@@ -68,8 +68,7 @@ Use a stable subject agreed with each IdP before linking real accounts.
 Press Ctrl+C to stop the trial. The launcher removes Keycloak and the
 temporary keys. Restarting loses all sessions and pending requests.
 
-To try signed metadata refresh without restarting the SP, run the
-[local rotation trial](../mdq-client/README.md#rotate-one-tenants-idp-signing-key).
+[Rotate one tenant’s signing key without restarting the SP](../mdq-client/README.md#rotate-one-tenants-idp-signing-key).
 
 ### Run the browser trial
 
