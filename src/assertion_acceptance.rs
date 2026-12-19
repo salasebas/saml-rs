@@ -109,8 +109,17 @@ pub(crate) fn retrieval_digest(response: &Node, xml: &str) -> Result<Option<Vec<
     if assertions.next().is_some() || assertion.child_named("Signature").is_none() {
         return Ok(None);
     }
-    let body = crate::xml::fragment::standalone_element(xml, assertion.start, assertion.end)?;
-    assertion_digest(&body).map(Some)
+    let mut digest = bergshamra::crypto::digest::DigestContext::from_uri(
+        crate::constants::digest_algorithm::SHA256,
+    )
+    .map_err(crate::error::crypto_err)?;
+    crate::xml::fragment::write_standalone_element(xml, assertion.start..assertion.end, |part| {
+        digest.update(part.as_bytes());
+    })?;
+    digest
+        .finalize()
+        .map(Some)
+        .map_err(crate::error::crypto_err)
 }
 
 #[cfg(crypto)]

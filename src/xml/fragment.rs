@@ -39,15 +39,31 @@ impl Declaration {
 /// Returns [`SamlError::Xml`] when `xml` is malformed or `start` is not in a
 /// start tag of it.
 pub(crate) fn standalone_element(xml: &str, start: usize, end: usize) -> Result<String, SamlError> {
-    let context = contexts(xml, &[start])?
-        .pop()
-        .ok_or_else(|| SamlError::xml("element is outside the document"))?;
-    let (element, name_end) = element_at(xml, start..end)?;
+    let (element, name_end, context) = standalone_parts(xml, start..end)?;
     Ok(declared_on(
         element,
         name_end,
         in_scope(&context).iter().copied(),
     ))
+}
+
+fn standalone_parts(xml: &str, span: Range<usize>) -> Result<(&str, usize, Context), SamlError> {
+    let context = contexts(xml, &[span.start])?
+        .pop()
+        .ok_or_else(|| SamlError::xml("element is outside the document"))?;
+    let (element, name_end) = element_at(xml, span)?;
+    Ok((element, name_end, context))
+}
+
+#[cfg(crypto)]
+pub(crate) fn write_standalone_element(
+    xml: &str,
+    span: Range<usize>,
+    write: impl FnMut(&str),
+) -> Result<(), SamlError> {
+    let (element, name_end, context) = standalone_parts(xml, span)?;
+    write_declared_on(element, name_end, in_scope(&context).iter().copied(), write);
+    Ok(())
 }
 
 type Declarations = Arc<[Declaration]>;
@@ -175,19 +191,30 @@ fn declared_on<'a>(
         .map(Declaration::serialized_len)
         .sum::<usize>();
     let mut declared = String::with_capacity(element.len() + added_len);
-    declared.push_str(&element[..name_end]);
-    for declaration in declarations {
-        declared.push_str(" xmlns");
-        if !declaration.prefix.is_empty() {
-            declared.push(':');
-            declared.push_str(&declaration.prefix);
-        }
-        declared.push_str("=\"");
-        declared.push_str(&declaration.value);
-        declared.push('"');
-    }
-    declared.push_str(&element[name_end..]);
+    write_declared_on(element, name_end, declarations, |part| {
+        declared.push_str(part)
+    });
     declared
+}
+
+fn write_declared_on<'a>(
+    element: &str,
+    name_end: usize,
+    declarations: impl Iterator<Item = &'a Declaration>,
+    mut write: impl FnMut(&str),
+) {
+    write(&element[..name_end]);
+    for declaration in declarations {
+        write(" xmlns");
+        if !declaration.prefix.is_empty() {
+            write(":");
+            write(&declaration.prefix);
+        }
+        write("=\"");
+        write(&declaration.value);
+        write("\"");
+    }
+    write(&element[name_end..]);
 }
 
 fn contexts(xml: &str, starts: &[usize]) -> Result<Vec<Context>, SamlError> {
