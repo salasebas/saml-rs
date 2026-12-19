@@ -9,12 +9,13 @@ description = "Runnable Axum service provider on the typed saml-rs API."
 
 [features]
 default = ["crypto-bergshamra"]
-crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
-crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
-crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
-crypto-fips = ["saml-rs/crypto-fips"]
+crypto-bergshamra = ["dep:bergshamra", "saml-rs/crypto-bergshamra"]
+crypto-rustcrypto = ["dep:bergshamra", "saml-rs/crypto-rustcrypto"]
+crypto-aws-lc = ["dep:bergshamra", "saml-rs/crypto-aws-lc"]
+crypto-fips = ["dep:bergshamra", "saml-rs/crypto-fips"]
 
 [dependencies]
+bergshamra = { version = "0.12.3", optional = true, default-features = false }
 saml-rs = { path = "../..", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 getrandom = "0.4"

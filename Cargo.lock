@@ -177,6 +177,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64",
+ "bergshamra",
  "getrandom 0.4.4",
  "roxmltree",
  "saml-rs",

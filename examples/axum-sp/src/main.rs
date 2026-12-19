@@ -16,13 +16,14 @@ const EXAMPLE_DIR: &str = env!("CARGO_MANIFEST_DIR");
 async fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().init();
 
+    let key = read_file("SP_PRIVATE_KEY_FILE", "keys/sp-key.pem")?;
     let config = Config {
         public_base_url: Url::parse(&setting("SP_PUBLIC_BASE_URL", "http://localhost:3000/")?)?,
         idp_entity_id: setting("IDP_ENTITY_ID", "http://127.0.0.1:8080/realms/saml-rs")?,
         idp_metadata_xml: read_file("IDP_METADATA_FILE", "keycloak/idp-metadata.xml")?,
         sp_signing_credential: X509Credential::new(
             CertificatePem::new(read_file("SP_CERTIFICATE_FILE", "keys/sp-cert.pem")?),
-            PrivateKeyPem::new(read_file("SP_PRIVATE_KEY_FILE", "keys/sp-key.pem")?),
+            PrivateKeyPem::new(key.clone()),
         ),
         max_session_lifetime: Duration::from_secs(
             setting("SESSION_MAX_LIFETIME_SECONDS", "28800")?.parse()?,
@@ -33,10 +34,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let replay_cache = Arc::new(Mutex::new(InMemoryReplayCache::new()));
     let clock: axum_sp::Clock = Arc::new(SystemTime::now);
     let app = match env::var("SPID_LEVEL") {
-        Ok(level) => axum_sp::spid_router(config, clock, replay_cache, &level)?,
+        Ok(level) => axum_sp::spid_router(config, clock, replay_cache, &level, &key)?,
         Err(VarError::NotPresent) => axum_sp::router(config, clock, replay_cache)?,
         Err(error) => return Err(error.into()),
     };
+    drop(key);
     let listener = tokio::net::TcpListener::bind(&listen_address).await?;
     tracing::info!(listen_address, "serving");
     axum::serve(listener, app).await?;
