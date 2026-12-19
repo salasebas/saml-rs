@@ -7,14 +7,11 @@ mod sp;
 use saml_rs_web::LoginAction;
 
 use saml_rs::{
-    AuthnRequest, EndpointUrl, IdentityProvider, IdpConfig, InMemoryReplayCache, Inbound, Outbound,
-    OutboundDelivery, Received, SamlError, SpDescriptor, SsoOutcome, SsoRequestBinding,
+    AuthnRequest, EndpointUrl, IdentityProvider, IdpConfig, Inbound, Outbound, OutboundDelivery,
+    Received, SamlError, SpDescriptor, SsoOutcome, SsoRequestBinding,
 };
 use std::future::Future;
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 use tokio::task::spawn_blocking;
 use url::Url;
 use warp::{
@@ -37,12 +34,13 @@ fn query() -> impl Filter<Extract = (String,), Error = std::convert::Infallible>
     warp::query::raw().or(warp::any().map(String::new)).unify()
 }
 
-type Replay = Arc<Mutex<InMemoryReplayCache>>;
+#[cfg(feature = "redis")]
+pub use saml_rs_web::RedisStore;
+use saml_rs_web::Replay;
+pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
 
 fn replay() -> Replay {
-    Arc::new(Mutex::new(
-        InMemoryReplayCache::new().with_max_entries(16384),
-    ))
+    Replay::memory(16384)
 }
 
 fn internal<T>(_: T) -> StatusCode {
@@ -122,6 +120,16 @@ struct Endpoint {
 type Request = Result<(HeaderMap, Inbound<AuthnRequest>)>;
 
 impl Idp {
+    /// Use a replay cache whose clones share atomic claims across all replicas.
+    #[must_use]
+    pub fn with_replay_cache(
+        mut self,
+        cache: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        self.replay = Replay::new(cache);
+        self
+    }
+
     /// Configure a Redirect SSO endpoint with POST responses.
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
@@ -289,12 +297,18 @@ impl Idp {
             if let Some(endpoint) = recipient {
                 login = login.recipient_endpoint(endpoint);
             }
-            let received = login.inbound(input, &mut app.replay.clone());
+            let received = login.inbound(input, app.replay.cache().as_mut());
             saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_responses)
         })
         .await
         .map_err(internal)?
-        .map_err(|_| StatusCode::FORBIDDEN)?;
+        .map_err(|err| {
+            if matches!(err, SamlError::ReplayCacheUnavailable { .. }) {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::FORBIDDEN
+            }
+        })?;
         let (received, binding) = match action {
             LoginAction::Answer(response) => return outbound(&response, false),
             LoginAction::Ask {

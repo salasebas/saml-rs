@@ -8,6 +8,7 @@ publish = false
 description = "SAML browser login and logout for Actix Web applications"
 
 [features]
+redis = ["saml-rs-web/redis"]
 default = ["crypto-bergshamra"]
 crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
 crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
@@ -15,7 +16,8 @@ crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
 crypto-fips = ["saml-rs/crypto-fips"]
 
 [dependencies]
-saml-rs = { path = "../..", default-features = false }
+serde = "1"
+saml-rs = { path = "../..", default-features = false, features = ["serde"] }
 actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
 saml-rs-web = { path = "../saml-rs-web" }
 url = "2.5.9"

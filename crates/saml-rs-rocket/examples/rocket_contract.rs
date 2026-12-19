@@ -29,6 +29,10 @@ const ALICE: &str = "alice@example.com";
 
 #[rocket::main]
 async fn main() -> ResultOf<()> {
+    #[cfg(not(feature = "redis"))]
+    if std::env::var_os("SAML_REDIS_URL").is_some() {
+        return Err("SAML_REDIS_URL requires the redis feature".into());
+    }
     let offset = std::env::var("SAML_CONTRACT_OFFSET").map_or(Ok(0), |s| s.parse::<u16>())?;
     if offset > 50554 {
         return Err("invalid port offset".into());
@@ -66,7 +70,28 @@ fn sp_credentials() -> Credentials {
     )
 }
 
+#[cfg(feature = "redis")]
+fn redis_store(namespace: &str) -> ResultOf<Option<saml_rs_rocket::RedisStore>> {
+    match std::env::var("SAML_REDIS_URL") {
+        Ok(url) => Ok(Some(saml_rs_rocket::RedisStore::new(
+            &url, namespace, 10_000,
+        )?)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err("invalid SAML_REDIS_URL".into()),
+    }
+}
+
 fn service_provider(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<Rocket<Build>> {
+    let sp = sp_state(xml, offset, options)?;
+    #[cfg(feature = "redis")]
+    let sp = match redis_store(&format!("rocket-sp-{offset}"))? {
+        Some(store) => sp.with_stores(store.clone(), store),
+        None => sp,
+    };
+    Ok(sp_host(sp, 14980 + offset))
+}
+
+fn sp_state(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<Sp> {
     let port = 14980 + offset;
     let issuer = EntityId::try_new(format!("http://127.0.0.1:{}/metadata", 14981 + offset))?;
     let idp = IdpDescriptor::from_metadata_xml(issuer, xml, MetadataTrustPolicy::Unverified)?;
@@ -76,7 +101,11 @@ fn service_provider(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<R
         sp_credentials(),
         options,
     )?;
-    Ok(host(port)
+    Ok(sp)
+}
+
+fn sp_host(sp: Sp, port: u16) -> Rocket<Build> {
+    host(port)
         .manage(Sessions::default())
         .manage(sp)
         .mount("/saml", Sp::routes())
@@ -84,7 +113,7 @@ fn service_provider(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<R
             "/saml",
             routes![acs, logout, start_post, start_simple, simple, unsolicited],
         )
-        .mount("/", routes![home, account, local, count]))
+        .mount("/", routes![home, account, local, count])
 }
 
 #[get("/")]
@@ -95,21 +124,23 @@ fn home() -> RawHtml<&'static str> {
 }
 
 #[get("/login/post")]
-fn start_post(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
-    sp.login(
+async fn start_post(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    sp.login_async(
         jar,
         "/account",
         StartSso::post().force_authn(ForceAuthn::Required),
     )
+    .await
 }
 
 #[get("/login/simple-sign")]
-fn start_simple(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
-    sp.login(
+async fn start_simple(sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    sp.login_async(
         jar,
         "/account",
         StartSso::simple_sign().response_binding(SsoResponseBinding::SimpleSign),
     )
+    .await
 }
 
 #[post("/simple-sign", data = "<login>")]
@@ -122,7 +153,7 @@ fn simple(
 }
 
 #[post("/unsolicited", data = "<login>")]
-fn unsolicited(
+async fn unsolicited(
     login: UnsolicitedLogin,
     sp: &State<Sp>,
     jar: &CookieJar<'_>,
@@ -130,7 +161,7 @@ fn unsolicited(
     if login.session().name_id_value() != Some(ALICE) {
         return Err(Status::Unauthorized);
     }
-    sp.login(jar, "/account", StartSso::redirect())
+    sp.login_async(jar, "/account", StartSso::redirect()).await
 }
 
 #[post("/acs", data = "<login>")]
@@ -221,27 +252,33 @@ fn local(
 }
 
 #[post("/logout")]
-fn logout(
+async fn logout(
     account: Account,
     sessions: &State<Sessions>,
     jar: &CookieJar<'_>,
     sp: &State<Sp>,
 ) -> Result<Delivery, Status> {
-    sp.logout(jar, &revoke(account, sessions, jar)?)
+    sp.logout_async(jar, &revoke(account, sessions, jar)?).await
 }
 
 fn identity_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {
     let base = format!("https://127.0.0.1:{}", 13101 + offset);
-    let sp = SpDescriptor::from_metadata_xml(
-        EntityId::try_new(format!("https://127.0.0.1:{}/metadata", 13100 + offset))?,
-        xml,
-        MetadataTrustPolicy::Unverified,
-    )?;
-    let config = idp_config(&base)?;
+    let issuer = EntityId::try_new(format!("https://127.0.0.1:{}/metadata", 13100 + offset))?;
+    let idp = idp_state(xml, &base, issuer)?;
+    #[cfg(feature = "redis")]
+    let idp = match redis_store(&format!("rocket-idp-{offset}"))? {
+        Some(store) => idp.with_replay_cache(store),
+        None => idp,
+    };
     Ok(host(3101 + offset)
-        .manage(Idp::new(config, sp)?.allow_simple_sign_responses())
+        .manage(idp)
         .mount("/", Idp::routes())
         .mount("/", routes![redirect, post_request, simple_request]))
+}
+
+fn idp_state(xml: &str, base: &str, issuer: EntityId) -> ResultOf<Idp> {
+    let sp = SpDescriptor::from_metadata_xml(issuer, xml, MetadataTrustPolicy::Unverified)?;
+    Ok(Idp::new(idp_config(base)?, sp)?.allow_simple_sign_responses())
 }
 
 fn idp_config(base: &str) -> ResultOf<saml_rs::IdpConfig> {

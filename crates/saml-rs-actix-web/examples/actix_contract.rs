@@ -22,8 +22,25 @@ use std::{
 const ALICE: &str = "alice@example.com";
 type Sessions = web::Data<Mutex<HashMap<String, LogoutSubject>>>;
 
+#[cfg(feature = "redis")]
+fn redis_store(
+    namespace: &str,
+) -> Result<Option<saml_rs_actix_web::RedisStore>, Box<dyn std::error::Error>> {
+    match std::env::var("SAML_REDIS_URL") {
+        Ok(url) => Ok(Some(saml_rs_actix_web::RedisStore::new(
+            &url, namespace, 4096,
+        )?)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err("invalid SAML_REDIS_URL".into()),
+    }
+}
+
 #[actix_web::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(feature = "redis"))]
+    if std::env::var_os("SAML_REDIS_URL").is_some() {
+        return Err("SAML_REDIS_URL requires the redis feature".into());
+    }
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let offset = std::env::var("SAML_CONTRACT_OFFSET").map_or(Ok(0), |s| s.parse::<u16>())?;
@@ -46,12 +63,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if extra {
                 options = options.allow_simple_sign().allow_unsolicited_login();
             }
-            let sp = web::Data::new(Sp::with_login_options(
-                base.parse()?,
-                idp,
-                credentials,
-                options,
-            )?);
+            let sp = Sp::with_login_options(base.parse()?, idp, credentials, options)?;
+            #[cfg(feature = "redis")]
+            let sp = match redis_store(&format!("actix-sp-{offset}"))? {
+                Some(store) => sp.with_stores(store.clone(), store),
+                None => sp,
+            };
+            let sp = web::Data::new(sp);
             let sessions = Sessions::new(Mutex::default());
             HttpServer::new(move || {
                 App::new()
@@ -112,6 +130,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 idp
             };
             let state = Idp::with_mount(base.parse()?, idp.build_config()?, sp)?;
+            #[cfg(feature = "redis")]
+            let state = match redis_store(&format!("actix-idp-{offset}"))? {
+                Some(store) => state.with_replay_cache(store),
+                None => state,
+            };
             let state = web::Data::new(if extra {
                 state.allow_simple_sign_responses()
             } else {

@@ -22,11 +22,9 @@ mod idp;
 mod login;
 mod logout;
 mod pending;
-#[cfg(feature = "redis")]
-mod redis_store;
+
 mod request_artifact;
 mod runtime;
-mod store;
 mod tenants;
 
 #[cfg(doctest)]
@@ -41,10 +39,10 @@ pub use event::{Event, Outcome, Stage};
 pub use idp::{Idp, IdpLogin};
 pub use login::{Login, VerifiedLogin};
 pub use logout::{LocalLogout, VerifiedLogout};
-#[cfg(feature = "redis")]
-pub use redis_store::RedisStore;
 pub use request_artifact::AuthenticatedSoapPeer;
-pub use store::{MemoryStore, PendingStore, StoreError};
+#[cfg(feature = "redis")]
+pub use saml_rs_web::RedisStore;
+pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
 pub use tenants::{tenant_routes, TenantRegistry};
 
 use std::{

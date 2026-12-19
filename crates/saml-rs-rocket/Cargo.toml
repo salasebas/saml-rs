@@ -12,6 +12,7 @@ name = "rocket_contract"
 test = true
 
 [features]
+redis = ["saml-rs-web/redis"]
 default = ["crypto-bergshamra"]
 crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
 crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
@@ -19,7 +20,8 @@ crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
 crypto-fips = ["saml-rs/crypto-fips"]
 
 [dependencies]
-saml-rs = { path = "../..", default-features = false }
+serde = "1"
+saml-rs = { path = "../..", default-features = false, features = ["serde"] }
 rocket = { version = "0.5.4", default-features = false }
 saml-rs-web = { path = "../saml-rs-web" }
 url = "2.5.9"

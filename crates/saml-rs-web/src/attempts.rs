@@ -1,0 +1,150 @@
+use crate::{PendingStore, StoreError};
+use saml_rs::{InMemoryReplayCache, ReplayCache};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
+
+/// Clones a handle to the same replay cache for each blocking operation.
+#[derive(Clone)]
+pub struct Replay(Arc<dyn Fn() -> Box<dyn ReplayCache + Send> + Send + Sync>);
+
+impl Replay {
+    /// Clones of the cache must share claims.
+    pub fn new(cache: impl ReplayCache + Clone + Send + Sync + 'static) -> Self {
+        Self(Arc::new(move || Box::new(cache.clone())))
+    }
+
+    /// Bound the number of live claims in this process.
+    pub fn memory(limit: usize) -> Self {
+        Self::new(Arc::new(Mutex::new(
+            InMemoryReplayCache::new().with_max_entries(limit),
+        )))
+    }
+
+    /// Get a handle for one verification.
+    pub fn cache(&self) -> Box<dyn ReplayCache + Send> {
+        (self.0)()
+    }
+}
+
+/// Five-minute attempts scoped to one adapter, SP mount, peer and callback.
+#[derive(Clone)]
+pub struct Attempts {
+    scope: Sha256,
+    store: Arc<dyn PendingStore>,
+}
+
+impl Attempts {
+    /// Scope a store to one callback.
+    pub fn new(
+        adapter: &str,
+        base: &str,
+        peer: &str,
+        callback: &str,
+        store: Arc<dyn PendingStore>,
+    ) -> Self {
+        let mut scope = Sha256::new();
+        for part in [adapter, base, peer, callback] {
+            scope.update((part.len() as u64).to_be_bytes());
+            scope.update(part.as_bytes());
+        }
+        Self { scope, store }
+    }
+
+    /// Replace local storage before mounting the adapter.
+    pub fn use_store(&mut self, store: Arc<dyn PendingStore>) {
+        self.store = store;
+    }
+
+    fn key(&self, relay: &str, secret: &str) -> String {
+        let mut hash = self.scope.clone();
+        for part in [relay, secret] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part.as_bytes());
+        }
+        crate::hex(&hash.finalize())
+    }
+
+    /// Save a snapshot before sending the browser to the peer.
+    pub async fn save(
+        &self,
+        now: SystemTime,
+        relay: &str,
+        secret: &str,
+        value: &impl serde::Serialize,
+    ) -> Result<(), StoreError> {
+        let bytes = serde_json::to_vec(value).map_err(StoreError::unavailable)?;
+        self.store
+            .insert(
+                &self.key(relay, secret),
+                bytes,
+                now,
+                now + Duration::from_secs(300),
+            )
+            .await
+    }
+
+    /// Consume the matching snapshot at most once.
+    pub async fn take<T: serde::de::DeserializeOwned>(
+        &self,
+        now: SystemTime,
+        relay: &str,
+        secret: &str,
+    ) -> Result<Option<T>, StoreError> {
+        self.store
+            .take(&self.key(relay, secret), now)
+            .await?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(StoreError::unavailable))
+            .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MemoryStore;
+
+    #[tokio::test]
+    async fn only_the_original_callback_can_consume_a_live_attempt() -> Result<(), StoreError> {
+        let store = Arc::new(MemoryStore::new(1));
+        let attempts = |adapter, base, peer, callback| {
+            Attempts::new(adapter, base, peer, callback, store.clone())
+        };
+        let original = attempts("warp", "/a", "idp", "acs");
+        let now = SystemTime::UNIX_EPOCH;
+        original.save(now, "relay", "secret", &1).await?;
+        for other in [
+            attempts("actix", "/a", "idp", "acs"),
+            attempts("warp", "/b", "idp", "acs"),
+            attempts("warp", "/a", "other", "acs"),
+            attempts("warp", "/a", "idp", "slo"),
+        ] {
+            assert_eq!(other.take::<u8>(now, "relay", "secret").await?, None);
+        }
+        assert_eq!(original.take::<u8>(now, "relay", "wrong").await?, None);
+        assert_eq!(original.take::<u8>(now, "wrong", "secret").await?, None);
+        assert_eq!(
+            original
+                .take::<u8>(now + Duration::from_secs(299), "relay", "secret")
+                .await?,
+            Some(1)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn attempts_expire_at_five_minutes() -> Result<(), StoreError> {
+        let now = SystemTime::UNIX_EPOCH;
+        let attempts = Attempts::new("rocket", "/a", "idp", "acs", Arc::new(MemoryStore::new(1)));
+        attempts.save(now, "relay", "secret", &1).await?;
+        assert_eq!(
+            attempts
+                .take::<u8>(now + Duration::from_secs(300), "relay", "secret")
+                .await?,
+            None
+        );
+        Ok(())
+    }
+}

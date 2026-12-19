@@ -39,6 +39,8 @@ Put new behaviour in a focused file. Large modules to avoid extending include
 
 The [web adapter comparison](../crates/saml-rs-web/README.md) explains which
 browser rules the adapters share and which checks stay in each framework.
+All four adapters use the [pending stores](../crates/saml-rs-web/src/store.rs)
+and optional [Redis backend](../crates/saml-rs-web/src/redis_store.rs).
 
 The unpublished [Actix Web adapter](../crates/saml-rs-actix-web/README.md)
 shares pending requests and replay caches across workers through `web::Data`.

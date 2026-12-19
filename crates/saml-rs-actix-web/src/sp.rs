@@ -1,6 +1,6 @@
 use super::{
     form, internal, invalid, local_http, metadata, outbound,
-    pending::{relay, Pending},
+    pending::{relay, save, take},
     replay, LoginOptions, Replay,
 };
 use actix_web::{
@@ -10,8 +10,10 @@ use actix_web::{
 };
 use saml_rs::{
     Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
-    PendingLogoutRequest, ServiceProvider, SsoSession, StartSso, SubordinateStatusCode,
+    PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+    ServiceProvider, SsoSession, StartSso, SubordinateStatusCode,
 };
+use saml_rs_web::Attempts;
 use url::{form_urlencoded, Url};
 
 /// A verified SAML session and its server-side return target.
@@ -34,18 +36,33 @@ impl VerifiedLogin {
     }
 }
 
-/// A service provider with bounded, process-local pending and replay stores.
+/// A service provider with bounded, configurable pending and replay stores.
 pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
     idp: IdpDescriptor,
-    logins: Pending<(PendingAuthnRequest, Url)>,
-    logouts: Pending<PendingLogoutRequest>,
+    logins: Attempts,
+    logouts: Attempts,
     replay: Replay,
 }
 
 impl Sp {
+    /// Share one pending capacity across login and logout. Replay cache clones
+    /// must share atomic claims. Configure every replica before mounting it.
+    #[must_use]
+    pub fn with_stores(
+        mut self,
+        pending: impl crate::PendingStore + 'static,
+        replay: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        let pending = std::sync::Arc::new(pending);
+        self.logins.use_store(pending.clone());
+        self.logouts.use_store(pending);
+        self.replay = Replay::new(replay);
+        self
+    }
+
     /// Mount the SP at an HTTPS URL without a trailing slash. Loopback also accepts HTTP.
     ///
     /// # Errors
@@ -78,11 +95,23 @@ impl Sp {
             .map_err(internal)?;
         Ok(Self {
             options,
+            logins: Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                base.as_str(),
+                idp.entity_id().as_str(),
+                "acs",
+                std::sync::Arc::new(crate::MemoryStore::new(4096)),
+            ),
+            logouts: Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                base.as_str(),
+                idp.entity_id().as_str(),
+                "slo",
+                std::sync::Arc::new(crate::MemoryStore::new(4096)),
+            ),
             base,
             sp,
             idp,
-            logins: Pending::new(),
-            logouts: Pending::new(),
             replay: replay(),
         })
     }
@@ -119,7 +148,7 @@ impl Sp {
         if path.len() > 4096 {
             return Err(invalid(()));
         }
-        let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
+        saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();
@@ -130,11 +159,14 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(internal)?;
-        state.logins.save(
+        save(
+            state.sp.now(),
+            &state.logins,
             key,
-            (started.pending, target),
+            (started.pending.snapshot(), path.into_owned()),
             outbound(&started.outbound, local_http(&state.base))?,
         )
+        .await
     }
 
     /// Consume a correlated POST once and pass the verified session to the host.
@@ -189,11 +221,11 @@ impl Sp {
                 .identity_provider(&state.idp)
                 .accept_unsolicited_login()
                 .recipient_endpoint(EndpointUrl::try_new(format!("{}/unsolicited", state.base))?)
-                .inbound(input, &mut state.replay.clone())
+                .inbound(input, state.replay.cache().as_mut())
         })
         .await
         .map_err(internal)?
-        .map_err(invalid)?;
+        .map_err(receive_error)?;
         decide(session).await
     }
 
@@ -209,9 +241,15 @@ impl Sp {
         }
         let input = form(req, fields, leaf == "simple-sign", "SAMLResponse")?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
-        let ((pending, target), clear) = state
-            .logins
-            .take(req, input.unverified_relay_state().map_err(invalid)?)?;
+        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) = take(
+            state.sp.now(),
+            &state.logins,
+            req,
+            input.unverified_relay_state().map_err(invalid)?,
+        )
+        .await?;
+        let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
+        let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         if pending.acs().location() != &endpoint {
             return Err(invalid(()));
         }
@@ -221,12 +259,14 @@ impl Sp {
                 .identity_provider(&state.idp)
                 .finish_login(&pending)
                 .recipient_endpoint(endpoint)
-                .inbound(input, &mut state.replay.clone())
+                .inbound(input, state.replay.cache().as_mut())
         })
         .await
         .map_err(internal)?
         .map_err(|err| {
-            if err.status().is_some() {
+            if matches!(err, saml_rs::SamlError::ReplayCacheUnavailable { .. }) {
+                actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
+            } else if err.status().is_some() {
                 ErrorForbidden("Login refused")
             } else {
                 invalid(err)
@@ -255,11 +295,14 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(internal)?;
-        state.logouts.save(
+        save(
+            state.sp.now(),
+            &state.logouts,
             key,
-            started.pending,
+            started.pending.snapshot(),
             outbound(&started.outbound, local_http(&state.base))?,
         )
+        .await
     }
 
     /// Verify the Redirect logout response before reporting completion.
@@ -268,14 +311,19 @@ impl Sp {
     /// Rejects missing correlation, invalid responses and partial logout.
     pub async fn slo(state: web::Data<Self>, req: HttpRequest) -> Result<HttpResponse> {
         let input = Inbound::redirect(req.query_string().to_owned());
-        let (pending, clear) = state
-            .logouts
-            .take(&req, input.unverified_relay_state().map_err(invalid)?)?;
+        let (snapshot, clear): (PendingLogoutRequestSnapshot, _) = take(
+            state.sp.now(),
+            &state.logouts,
+            &req,
+            input.unverified_relay_state().map_err(invalid)?,
+        )
+        .await?;
+        let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
         let partial = web::block(move || {
-            let mut replay = state.replay.clone();
+            let mut replay = state.replay.cache();
             let validation = state
                 .sp
-                .validation_with_cache(&mut replay)
+                .validation_with_cache(replay.as_mut())
                 .with_replay_retention(std::time::Duration::from_secs(3600))
                 .with_recipient_endpoint(EndpointUrl::try_new(format!("{}/slo", state.base))?);
             state
@@ -290,12 +338,21 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(invalid)?;
+        .map_err(receive_error)?;
         if partial {
             return Err(ErrorForbidden("Partial logout"));
         }
         Ok(HttpResponse::Ok()
             .append_header((header::SET_COOKIE, clear))
             .body("Signed out"))
+    }
+}
+
+fn receive_error(err: saml_rs::SamlError) -> actix_web::Error {
+    match err {
+        saml_rs::SamlError::ReplayCacheUnavailable { .. } => {
+            actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
+        }
+        _ => invalid(err),
     }
 }

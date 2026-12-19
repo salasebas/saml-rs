@@ -1,19 +1,7 @@
 use super::{internal, invalid};
-use actix_web::{
-    error::{ErrorForbidden, ErrorServiceUnavailable},
-    http::header,
-    HttpRequest, HttpResponse, Result,
-};
+use actix_web::{error::ErrorForbidden, http::header, HttpRequest, HttpResponse, Result};
 use saml_rs::RelayState;
-use std::{
-    collections::HashMap,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
-
-const LIFETIME: Duration = Duration::from_secs(300);
-
-pub(super) struct Pending<T>(Mutex<HashMap<String, (Instant, T)>>);
+use saml_rs_web::Attempts;
 
 fn token() -> Result<String> {
     saml_rs_web::token().map_err(internal)
@@ -32,43 +20,38 @@ fn cookie(name: &str, value: &str, age: u64) -> Result<header::HeaderValue> {
     Ok(value)
 }
 
-impl<T> Pending<T> {
-    pub(super) fn new() -> Self {
-        Self(Mutex::new(HashMap::new()))
-    }
+pub(super) async fn save<T: serde::Serialize>(
+    now: std::time::SystemTime,
+    store: &Attempts,
+    relay: RelayState,
+    pending: T,
+    mut response: HttpResponse,
+) -> Result<HttpResponse> {
+    let secret = token()?;
+    let name = relay.as_str();
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, cookie(name, &secret, 300)?);
+    store
+        .save(now, name, &secret, &pending)
+        .await
+        .map_err(|_| actix_web::error::ErrorServiceUnavailable("SAML storage unavailable"))?;
+    Ok(response)
+}
 
-    pub(super) fn save(
-        &self,
-        relay: RelayState,
-        pending: T,
-        mut response: HttpResponse,
-    ) -> Result<HttpResponse> {
-        let secret = token()?;
-        let name = relay.as_str();
-        response.headers_mut().append(
-            header::SET_COOKIE,
-            cookie(name, &secret, LIFETIME.as_secs())?,
-        );
-        let mut entries = self.0.lock().map_err(internal)?;
-        entries.retain(|_, (start, _)| start.elapsed() < LIFETIME);
-        if entries.len() >= 4096 {
-            return Err(ErrorServiceUnavailable("Too many pending requests"));
-        }
-        entries.insert(format!("{name}:{secret}"), (Instant::now(), pending));
-        Ok(response)
+pub(super) async fn take<T: serde::de::DeserializeOwned>(
+    now: std::time::SystemTime,
+    store: &Attempts,
+    req: &HttpRequest,
+    relay: Option<RelayState>,
+) -> Result<(T, header::HeaderValue)> {
+    let relay = relay.ok_or_else(|| invalid(()))?;
+    let name = relay.as_str();
+    if name.len() != 64 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid(()));
     }
-
-    pub(super) fn take(
-        &self,
-        req: &HttpRequest,
-        relay: Option<RelayState>,
-    ) -> Result<(T, header::HeaderValue)> {
-        let relay = relay.ok_or_else(|| invalid(()))?;
-        let name = relay.as_str();
-        if name.len() != 64 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(invalid(()));
-        }
-        let key = format!("__Host-saml-{name}");
+    let key = format!("__Host-saml-{name}");
+    let secret = {
         let cookies = req.cookies().map_err(invalid)?;
         let mut matches = cookies.iter().filter(|c| c.name() == key);
         let secret = matches
@@ -78,13 +61,12 @@ impl<T> Pending<T> {
         if matches.next().is_some() {
             return Err(invalid(()));
         }
-        let (_, value) = self
-            .0
-            .lock()
-            .map_err(internal)?
-            .remove(&format!("{name}:{secret}"))
-            .filter(|(start, _)| start.elapsed() < LIFETIME)
-            .ok_or_else(|| invalid(()))?;
-        Ok((value, cookie(name, "", 0)?))
-    }
+        secret.to_owned()
+    };
+    let value = store
+        .take(now, name, &secret)
+        .await
+        .map_err(|_| actix_web::error::ErrorServiceUnavailable("SAML storage unavailable"))?
+        .ok_or_else(|| invalid(()))?;
+    Ok((value, cookie(name, "", 0)?))
 }

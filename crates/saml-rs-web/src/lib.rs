@@ -96,3 +96,12 @@ mod tests {
         Ok(())
     }
 }
+
+mod attempts;
+#[cfg(feature = "redis")]
+mod redis_store;
+mod store;
+pub use attempts::{Attempts, Replay};
+#[cfg(feature = "redis")]
+pub use redis_store::RedisStore;
+pub use store::{MemoryStore, PendingStore, StoreError};

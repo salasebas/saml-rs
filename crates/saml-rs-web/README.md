@@ -1,8 +1,7 @@
 # What the web adapters share
 
-Use [saml-rs-web](src/lib.rs) inside the workspace for browser policy.
-It has no framework dependency. It uses the same `getrandom`, `url`, and
-`saml-rs` as the adapters and enables no core features. Keep it unpublished.
+The unpublished [saml-rs-web](src/lib.rs) crate owns browser helpers and
+storage shared by the four adapters. It has no framework dependency.
 
 - Call `token` separately for RelayState and the browser secret. Each call
   produces 32 random bytes as 64 lowercase hex digits. Axum also uses the
@@ -19,7 +18,61 @@ It has no framework dependency. It uses the same `getrandom`, `url`, and
 Local copies cost no workspace dependency, but every fix to these rules
 would need four edits. A public core API would commit
 all users to browser policy. A shared handler would need to reconcile the
-different failure and storage contracts below.
+different cookie and failure contracts below.
+
+## Storage coverage
+
+| Adapter | Default pending capacity and lifetime | Default SP replay limit | Replica tests | Runnable host |
+| --- | --- | --- | --- | --- |
+| Axum | 4,096 total for ten minutes with `in_memory()` | 65,536 | [Login](../saml-rs-axum/tests/login.rs), [Redis](../saml-rs-axum/tests/redis.rs) | [Axum SP](../../examples/axum-sp/README.md) |
+| Actix Web | 4,096 per flow for five minutes | 16,384 | [Stores](../saml-rs-actix-web/tests/stores.rs) | [Actix Web](../saml-rs-actix-web/examples/actix_contract.rs) |
+| Rocket | 1,024 per flow for five minutes | 10,000 | [Contract](../saml-rs-rocket/examples/rocket_contract/tests.rs) | [Rocket](../saml-rs-rocket/examples/rocket_contract.rs) |
+| Warp | 4,096 per flow for five minutes | 16,384 | [Contract](../saml-rs-warp/examples/warp_contract/tests.rs) | [Warp](../saml-rs-warp/examples/warp_contract.rs) |
+
+Actix Web, Rocket and Warp use the same default replay limit for the IdP.
+Each SP saves a snapshot before sending a login or logout request. The
+solicited POST, SimpleSign or Redirect logout callback consumes it once.
+IdP-initiated login checks replay without consuming a pending attempt.
+The IdP checks signed requests against its own replay cache. The core chooses the keys and deadlines.
+
+Use `Sp::with_stores` before mounting. For one process, share the same handles
+between instances. The configured pending capacity covers both flows.
+
+```rust
+use saml_rs::InMemoryReplayCache;
+use saml_rs_warp::MemoryStore;
+use std::sync::{Arc, Mutex};
+
+let pending = MemoryStore::new(500);
+let replay = Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(8_000)));
+let sp = sp.with_stores(pending, replay);
+```
+
+For replicas, enable the adapter's `redis` feature. Import the same types
+from `saml_rs_actix_web`, `saml_rs_rocket` or `saml_rs_warp`. Use a stable
+namespace per deployment and role. All replicas of that role must agree on
+the primary, database, namespace, capacity, public URL and trusted peer.
+
+```rust
+use saml_rs_warp::RedisStore;
+
+let store = RedisStore::new(&url, "staff-sp", 500)?;
+let sp = sp.with_stores(store.clone(), store);
+let idp = idp.with_replay_cache(RedisStore::new(&url, "staff-idp", 0)?);
+```
+
+Redis 7 or newer must retain live keys. Configure durable writes and
+`noeviction`, synchronize clocks and restrict database access. The
+[Redis store](src/redis_store.rs) holds sensitive snapshots in plaintext
+and does not enable TLS. Use a private socket or protected transport.
+The capacity argument limits pending entries only. Redis memory bounds
+replay storage. A failed store operation returns 503 without local fallback.
+
+Custom [pending stores](src/store.rs) must atomically insert and consume
+entries and protect their contents. Each [replay cache](../../docs/test-replay-cache.md)
+clone must share claims, commit the whole SSO batch atomically and check
+live deadlines at write time. Session persistence remains the host's job.
+Run `scripts/check-axum-redis` for the four adapters against a temporary Redis.
 
 ## Browser SSO coverage
 
@@ -56,7 +109,7 @@ The [shared login rules](src/login.rs) check binding fields before the
 adapter consumes state. They restrict solicited requests to the mounted ACS
 for the selected binding, even when the host specifies an index. They use
 the core to select a response target before the host authenticates anyone.
-The adapters still own HTTP extraction, transport checks, cookies and storage.
+The adapters still own HTTP extraction, transport checks, cookies and store configuration.
 
 ## Where the responsibilities differ
 
@@ -68,18 +121,16 @@ to the core. The host decides trust, account access, and session lifetime.
 
 | Responsibility | Axum | Actix Web | Rocket |
 | --- | --- | --- | --- |
-| Browser correlation | [Attempt](../saml-rs-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-rs-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rs-rocket/src/sp.rs) reads CookieJar, looks up the secret, then checks relay and age before removal. |
-| Pending state | [`in_memory()`](../saml-rs-axum/src/config.rs) holds 4,096 attempts across flows. The default lifetime is ten minutes. Serialized snapshots support custom stores and Redis. | Separate maps hold 4,096 logins and 4,096 logouts for five minutes. Share web::Data across workers. | Separate maps hold 1,024 of each for five minutes in managed state. |
-| Replay | [Runtime](../saml-rs-axum/src/runtime.rs) accepts a shared cache. The SP stores up to 65,536 keys with `in_memory()`. | [Each role](../saml-rs-actix-web/src/lib.rs) shares 16,384 entries in process. | [Each role](../saml-rs-rocket/src/lib.rs) locks a process-local cache of 10,000 entries. |
+| Browser correlation | [Attempt](../saml-rs-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-rs-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rs-rocket/src/sp.rs) reads CookieJar. Local storage checks relay and age before removal. Configured stores look up relay and secret together. |
 | Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. |
 | POST delivery | [outbound](../saml-rs-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-rs-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rs-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. |
 | ACS failure | [The ACS](../saml-rs-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-rs-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-rs-actix-web/src/sp.rs) maps refusals to 403 and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rs-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. |
 | SP logout | [finish_logout](../saml-rs-axum/src/logout.rs) checks PartialLogout on success and error. It warns instead of running the completion handler. | [Sp::slo](../saml-rs-actix-web/src/sp.rs) returns 403 for Success with PartialLogout and 400 on core errors. | [slo](../saml-rs-rocket/src/sp.rs) discards the completed status. Success with PartialLogout still displays Signed out. |
 
-All three consume a matching attempt before SAML verification. A failed
+All four adapters consume a matching attempt before SAML verification. A failed
 verification requires a new start even when a cookie remains. Pending state
 does not replace the core's replay cache. The one-hour fallback for logout
-responses is configurable on the Axum SP and fixed in the other two.
+responses is configurable on the Axum SP and fixed in the other three.
 
 ## What the browser suite does not prove
 
@@ -102,7 +153,7 @@ The other adapters still lack these Axum capabilities.
   logouts before accepting login. The other hosts own local revocation and
   start only Redirect logout.
 - [Tenant routing](../saml-rs-axum/src/tenants.rs), [live IdP replacement](../saml-rs-axum/src/lib.rs),
-  shared stores, [diagnostics](../saml-rs-axum/src/diagnostics.rs),
+  [diagnostics](../saml-rs-axum/src/diagnostics.rs),
   [SP events](../saml-rs-axum/src/event.rs), and custom error pages are
   separate capabilities. The Axum SP also exposes concurrency, skew,
   pending lifetime, replay retention, and body limits.
@@ -116,7 +167,7 @@ The other adapters still lack these Axum capabilities.
 
 Reuse the shared browser rules and the core's public binding and validation
 APIs. Keep filters, body limits, ordered form extraction, cookie handling,
-pending storage, and rejection recovery in Warp. A refused callback must
+and rejection recovery in Warp. The adapters share the atomic storage contract. A refused callback must
 never fall through to a handler that grants access. Test that property with
 composed routes. Run the same independent browser suite with a Warp host.
 

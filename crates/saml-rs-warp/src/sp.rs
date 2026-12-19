@@ -4,15 +4,17 @@ use super::{
 };
 use super::{
     internal, invalid, local_http, metadata, outbound,
-    pending::{relay, Pending},
+    pending::{relay, save, take},
     replay, Replay,
 };
 use super::{query, reply, Result};
 use saml_rs::{
     Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
-    PendingLogoutRequest, ServiceProvider, SsoSession, SubordinateStatusCode,
+    PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+    ServiceProvider, SsoSession, SubordinateStatusCode,
 };
 use saml_rs::{SamlError, SsoResponse, StartSso};
+use saml_rs_web::Attempts;
 use std::{convert::Infallible, future::Future, sync::Arc};
 use tokio::task::spawn_blocking;
 use url::{form_urlencoded, Url};
@@ -46,18 +48,34 @@ impl VerifiedLogin {
     }
 }
 
-/// A service provider with bounded, process-local pending and replay stores.
+/// A service provider with bounded, configurable pending and replay stores.
 pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
     idp: IdpDescriptor,
-    logins: Pending<(PendingAuthnRequest, Url)>,
-    logouts: Pending<PendingLogoutRequest>,
+    logins: Attempts,
+    logouts: Attempts,
     replay: Replay,
 }
 
 impl Sp {
+    /// Share one pending capacity across login and logout. Replay cache clones
+    /// must share atomic claims. Configure every replica before mounting it.
+    #[must_use]
+    pub fn with_stores(
+        mut self,
+        pending: impl crate::PendingStore + 'static,
+        replay: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        let pending = std::sync::Arc::new(pending);
+        let state = &mut self;
+        state.logins.use_store(pending.clone());
+        state.logouts.use_store(pending);
+        state.replay = Replay::new(replay);
+        self
+    }
+
     /// Mount the SP at an HTTPS URL without a trailing slash. Loopback also accepts HTTP.
     ///
     /// # Errors
@@ -92,11 +110,23 @@ impl Sp {
         let sp = options.provider(base.as_str(), credentials)?;
         Ok(Self {
             options,
+            logins: Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                base.as_str(),
+                idp.entity_id().as_str(),
+                "acs",
+                std::sync::Arc::new(crate::MemoryStore::new(4096)),
+            ),
+            logouts: Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                base.as_str(),
+                idp.entity_id().as_str(),
+                "slo",
+                std::sync::Arc::new(crate::MemoryStore::new(4096)),
+            ),
             base,
             sp,
             idp,
-            logins: Pending::new(),
-            logouts: Pending::new(),
             replay: replay(),
         })
     }
@@ -138,7 +168,7 @@ impl Sp {
         if paths.next().is_some() || path.contains('\u{fffd}') || path.len() > 4096 {
             return Err(invalid(()));
         }
-        let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
+        saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();
@@ -149,11 +179,14 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(internal)?;
-        state.logins.save(
+        save(
+            state.sp.now(),
+            &state.logins,
             key,
-            (started.pending, target),
+            (started.pending.snapshot(), path.into_owned()),
             outbound(&started.outbound, local_http(&state.base))?,
         )
+        .await
     }
 
     /// Consume a correlated POST once and pass the verified session to the host.
@@ -221,9 +254,15 @@ impl Sp {
         sign_in: impl FnOnce(VerifiedLogin) -> Fut,
     ) -> Result<Response> {
         let (req, input) = input?;
-        let ((pending, target), clear) = state
-            .logins
-            .take(&req, input.unverified_relay_state().map_err(invalid)?)?;
+        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) = take(
+            state.sp.now(),
+            &state.logins,
+            &req,
+            input.unverified_relay_state().map_err(invalid)?,
+        )
+        .await?;
+        let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
+        let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
         if pending.acs().location() != &endpoint {
             return Err(StatusCode::BAD_REQUEST);
@@ -234,12 +273,14 @@ impl Sp {
                 .identity_provider(&state.idp)
                 .finish_login(&pending)
                 .recipient_endpoint(endpoint)
-                .inbound(input, &mut state.replay.clone())
+                .inbound(input, state.replay.cache().as_mut())
         })
         .await
         .map_err(internal)?
         .map_err(|err| {
-            if err.status().is_some() {
+            if matches!(err, saml_rs::SamlError::ReplayCacheUnavailable { .. }) {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else if err.status().is_some() {
                 StatusCode::FORBIDDEN
             } else {
                 invalid(err)
@@ -278,17 +319,17 @@ impl Sp {
             async move {
                 let result = spawn_blocking(move || {
                     let (_, input) = input?;
-                    let mut replay = state.replay.clone();
+                    let mut replay = state.replay.cache();
                     let endpoint = EndpointUrl::try_new(format!("{}/unsolicited", state.base))
                         .map_err(internal)?;
                     let validation = state
                         .sp
-                        .validation_with_cache(&mut replay)
+                        .validation_with_cache(replay.as_mut())
                         .with_recipient_endpoint(endpoint);
                     state
                         .sp
                         .accept_unsolicited_sso(&state.idp, input, validation)
-                        .map_err(invalid)
+                        .map_err(validation_error)
                 })
                 .await
                 .map_err(internal)
@@ -323,11 +364,14 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(internal)?;
-        state.logouts.save(
+        save(
+            state.sp.now(),
+            &state.logouts,
             key,
-            started.pending,
+            started.pending.snapshot(),
             outbound(&started.outbound, local_http(&state.base))?,
         )
+        .await
     }
 
     /// Verify the Redirect logout response before reporting completion.
@@ -353,14 +397,19 @@ impl Sp {
 
     async fn finish(state: Arc<Self>, raw: String, req: HeaderMap) -> Result<Response> {
         let input = Inbound::redirect(raw);
-        let (pending, clear) = state
-            .logouts
-            .take(&req, input.unverified_relay_state().map_err(invalid)?)?;
+        let (snapshot, clear): (PendingLogoutRequestSnapshot, _) = take(
+            state.sp.now(),
+            &state.logouts,
+            &req,
+            input.unverified_relay_state().map_err(invalid)?,
+        )
+        .await?;
+        let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
         let partial = spawn_blocking(move || {
-            let mut replay = state.replay.clone();
+            let mut replay = state.replay.cache();
             let validation = state
                 .sp
-                .validation_with_cache(&mut replay)
+                .validation_with_cache(replay.as_mut())
                 .with_replay_retention(std::time::Duration::from_secs(3600))
                 .with_recipient_endpoint(EndpointUrl::try_new(format!("{}/slo", state.base))?);
             state
@@ -375,11 +424,19 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(invalid)?;
+        .map_err(validation_error)?;
         if partial {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(warp::reply::with_header("Signed out", header::SET_COOKIE, clear).into_response())
+    }
+}
+
+fn validation_error(err: SamlError) -> StatusCode {
+    if matches!(err, SamlError::ReplayCacheUnavailable { .. }) {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        invalid(err)
     }
 }
 

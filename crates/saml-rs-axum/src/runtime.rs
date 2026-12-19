@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use saml_rs::ReplayCache;
+use saml_rs_web::Replay;
 use tokio::sync::Semaphore;
 
 use crate::Error;
@@ -8,7 +9,7 @@ use crate::Error;
 #[derive(Clone)]
 pub(crate) struct Runtime {
     permits: Arc<Semaphore>,
-    cache: Arc<dyn Fn() -> Box<dyn ReplayCache + Send> + Send + Sync>,
+    cache: Replay,
 }
 
 impl Runtime {
@@ -21,7 +22,7 @@ impl Runtime {
         }
         Ok(Self {
             permits: Arc::new(Semaphore::new(concurrency)),
-            cache: Arc::new(move || Box::new(replay.clone())),
+            cache: Replay::new(replay),
         })
     }
 
@@ -34,10 +35,10 @@ impl Runtime {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
-        let cache = self.cache.clone();
+        let replay = self.cache.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            task(cache().as_mut())
+            task(replay.cache().as_mut())
         })
         .await
         .map_err(|err| Error::Internal(Box::new(err)))?

@@ -9,33 +9,65 @@ use saml_rs::{
     metadata::{self, Endpoint, IdpMetadataInput},
     FormField, InMemoryReplayCache, RelayState, ServiceProvider,
 };
+use saml_rs_rocket::MemoryStore;
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
+use std::sync::Arc;
 use url::{form_urlencoded, Url};
+
+const ISSUER: &str = "http://127.0.0.1:14981/metadata";
+const SSO: &str = "http://127.0.0.1:14981/sso";
+const SP_ID: &str = "http://localhost:14980/saml/metadata";
 
 #[post("/acs", rank = 20)]
 fn fallback() -> &'static str {
     "granted"
 }
 
-#[rocket::async_test]
-async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
-    let issuer = "http://127.0.0.1:14981/metadata";
-    let sso = "http://127.0.0.1:14981/sso";
+fn sp() -> ResultOf<Sp> {
     let mut trusted = IdpMetadataInput::default();
-    trusted.entity_id = issuer.to_owned();
+    trusted.entity_id = ISSUER.to_owned();
     trusted.signing_certs = vec![IDP_CERTIFICATE.to_owned()];
-    trusted.single_sign_on_services = vec![Endpoint::new(Binding::Redirect, sso)];
+    trusted.single_sign_on_services = vec![Endpoint::new(Binding::Redirect, SSO)];
     trusted.want_authn_requests_signed = true;
-    let app = service_provider(
+    sp_state(
         &metadata::generate_idp_metadata(&trusted)?,
         0,
         LoginOptions::default(),
-    )?
-    .mount("/saml", routes![fallback])
-    .configure(rocket::Config {
-        limits: Limits::default().limit("saml", 16.kibibytes()),
-        ..rocket::Config::debug_default()
-    });
+    )
+}
+
+async fn sp_metadata(client: &Client) -> ResultOf<String> {
+    client
+        .get("/saml/metadata")
+        .dispatch()
+        .await
+        .into_string()
+        .await
+        .ok_or_else(|| "missing metadata".into())
+}
+
+async fn signed_response(client: &Client, location: &Url) -> ResultOf<String> {
+    let mut idp = TestIdp::new(
+        ISSUER,
+        SSO,
+        EntityId::try_new(SP_ID)?,
+        &sp_metadata(client).await?,
+    )?;
+    let form = idp.respond(
+        location.query().ok_or("no request")?,
+        SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now()),
+    )?;
+    Ok(body(form.fields()))
+}
+
+#[rocket::async_test]
+async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
+    let app = sp_host(sp()?, 14980)
+        .mount("/saml", routes![fallback])
+        .configure(rocket::Config {
+            limits: Limits::default().limit("saml", 16.kibibytes()),
+            ..rocket::Config::debug_default()
+        });
     let client = Client::tracked(app).await?;
     let invalid = client
         .get("/saml/login?return_to=%2Faccount%7Cx")
@@ -43,19 +75,6 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
         .await;
     assert_eq!(invalid.status(), Status::BadRequest);
     assert!(invalid.cookies().iter().next().is_none());
-    let xml = client
-        .get("/saml/metadata")
-        .dispatch()
-        .await
-        .into_string()
-        .await
-        .ok_or("missing metadata")?;
-    let mut idp = TestIdp::new(
-        issuer,
-        sso,
-        EntityId::try_new("http://localhost:14980/saml/metadata")?,
-        &xml,
-    )?;
     let start = client.get("/saml/login").dispatch().await;
     let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
     let correlation = start.cookies().iter().next().ok_or("missing cookie")?;
@@ -64,13 +83,23 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
     assert_eq!(correlation.secure(), Some(true));
     assert_eq!(correlation.http_only(), Some(true));
     assert_eq!(correlation.same_site(), Some(SameSite::None));
-    let form = idp.respond(
-        location.query().ok_or("no request")?,
-        SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now()),
-    )?;
-    let mut body = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(form.fields().iter().map(|f| (f.name(), f.value())))
-        .finish();
+    let mut body = signed_response(&client, &location).await?;
+    let other = "0".repeat(64);
+    let relay = correlation
+        .name()
+        .strip_prefix("__Host-saml_")
+        .ok_or("missing relay")?;
+    let mismatch = client
+        .post("/saml/acs")
+        .header(ContentType::Form)
+        .cookie(rocket::http::Cookie::new(
+            format!("__Host-saml_{other}"),
+            correlation.value().to_owned(),
+        ))
+        .body(body.replace(relay, &other))
+        .dispatch()
+        .await;
+    assert_eq!(mismatch.status(), Status::Forbidden);
     assert!(body.len() < 16384);
     body.extend(std::iter::repeat_n('&', 16384 - body.len()));
     for (content, data, expected) in [
@@ -143,6 +172,136 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
         client.get("/account").dispatch().await.status(),
         Status::Unauthorized
     );
+    Ok(())
+}
+
+async fn competing_callbacks(replica: impl Fn() -> ResultOf<Sp>) -> ResultOf<()> {
+    let origin = Client::untracked(sp_host(replica()?, 14980)).await?;
+    let left = Client::untracked(sp_host(replica()?, 14980)).await?;
+    let right = Client::untracked(sp_host(replica()?, 14980)).await?;
+    let start = origin
+        .get("/saml/login?return_to=/account")
+        .dispatch()
+        .await;
+    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let correlation = start.cookies().iter().next().ok_or("missing cookie")?;
+    let body = signed_response(&origin, &location).await?;
+
+    let full = left.get("/saml/login").dispatch().await;
+    assert_eq!(full.status(), Status::ServiceUnavailable);
+    assert!(full.cookies().iter().next().is_none());
+
+    let [a, b] = [&left, &right].map(|client| {
+        client
+            .post("/saml/acs")
+            .cookie(correlation.clone())
+            .header(ContentType::Form)
+            .body(body.clone())
+            .dispatch()
+    });
+    let (a, b) = rocket::tokio::join!(a, b);
+    let (winner, loser) = if a.status() == Status::SeeOther {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(winner.status(), Status::SeeOther);
+    assert!(winner.cookies().get("account").is_some());
+    let target = winner
+        .headers()
+        .get_one("Location")
+        .ok_or("missing target")?;
+    assert_eq!(
+        Url::parse("http://localhost:14980")?.join(target)?.path(),
+        "/account"
+    );
+    assert_eq!(loser.status(), Status::BadRequest);
+    assert!(loser.cookies().get("account").is_none());
+    assert_eq!(
+        origin.get("/saml/login").dispatch().await.status(),
+        Status::SeeOther
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn replicas_share_one_pending_slot_and_redeem_it_once() -> ResultOf<()> {
+    let pending = MemoryStore::new(1);
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
+    competing_callbacks(|| Ok(sp()?.with_stores(pending.clone(), replay.clone()))).await
+}
+
+#[rocket::async_test]
+async fn a_full_replay_cache_prevents_session_creation() -> ResultOf<()> {
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(0)));
+    let state = sp()?.with_stores(MemoryStore::new(1), replay);
+    let client = Client::tracked(sp_host(state, 14980)).await?;
+    let start = client.get("/saml/login").dispatch().await;
+    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let response = client
+        .post("/saml/acs")
+        .header(ContentType::Form)
+        .body(signed_response(&client, &location).await?)
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::ServiceUnavailable);
+    assert!(response.cookies().get("account").is_none());
+    assert_eq!(
+        client
+            .get("/sessions")
+            .dispatch()
+            .await
+            .into_string()
+            .await
+            .as_deref(),
+        Some("0")
+    );
+    Ok(())
+}
+
+#[cfg(feature = "redis")]
+#[rocket::async_test]
+#[ignore = "requires SAML_RS_REDIS_URL"]
+async fn redis_replicas_share_one_pending_slot_and_redeem_it_once() -> ResultOf<()> {
+    let url = std::env::var("SAML_RS_REDIS_URL")?;
+    let namespace = format!("rocket-test-{:016x}", getrandom::u64()?);
+    competing_callbacks(|| {
+        let store = saml_rs_rocket::RedisStore::new(&url, &namespace, 1)?;
+        Ok(sp()?.with_stores(store.clone(), store))
+    })
+    .await
+}
+
+#[cfg(feature = "redis")]
+#[rocket::async_test]
+async fn unavailable_storage_issues_neither_redirect_nor_cookie() -> ResultOf<()> {
+    let store = saml_rs_rocket::RedisStore::new("redis://127.0.0.1:0/", "rocket-test", 1)?;
+    let client = Client::untracked(sp_host(sp()?.with_stores(store.clone(), store), 14980)).await?;
+    let start = client.get("/saml/login").dispatch().await;
+    assert_eq!(start.status(), Status::ServiceUnavailable);
+    assert!(start.headers().get_one("Location").is_none());
+    assert!(start.cookies().iter().next().is_none());
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn a_second_idp_refuses_the_same_signed_request() -> ResultOf<()> {
+    let client = Client::untracked(sp_host(sp()?, 14980)).await?;
+    let xml = sp_metadata(&client).await?;
+    let start = client.get("/saml/login").dispatch().await;
+    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let path = format!("/sso?{}", location.query().ok_or("no request")?);
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
+    for expected in [Status::Ok, Status::BadRequest] {
+        let idp = idp_state(&xml, "http://127.0.0.1:14981", EntityId::try_new(SP_ID)?)?
+            .with_replay_cache(replay.clone());
+        let instance =
+            Client::untracked(host(14981).manage(idp).mount("/", routes![redirect])).await?;
+        assert_eq!(
+            instance.get(path.clone()).dispatch().await.status(),
+            expected
+        );
+    }
     Ok(())
 }
 
@@ -636,5 +795,36 @@ async fn idp_preserves_a_redirect_endpoint_query() -> ResultOf<()> {
         .finish_login(&started.pending)
         .post(reply, &mut InMemoryReplayCache::new())?;
     assert_eq!(session.name_id_value(), Some(ALICE));
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn another_replica_rejects_an_unsolicited_response_already_accepted() -> ResultOf<()> {
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
+    let pending = MemoryStore::new(2);
+    let response =
+        unsolicited_response(&format!("{SP}/unsolicited"), RelayState::try_new("first")?)?;
+    for expected in [Status::SeeOther, Status::BadRequest] {
+        let sp = Sp::with_login_options(
+            SP,
+            trusted_idp()?,
+            sp_credentials(),
+            LoginOptions::default().allow_unsolicited_login(),
+        )?
+        .with_stores(pending.clone(), replay.clone());
+        let client = Client::untracked(
+            rocket::build()
+                .manage(sp)
+                .mount("/tenant", routes![unsolicited]),
+        )
+        .await?;
+        assert_eq!(
+            submit(&client, "/tenant/unsolicited", &response)
+                .dispatch()
+                .await
+                .status(),
+            expected
+        );
+    }
     Ok(())
 }

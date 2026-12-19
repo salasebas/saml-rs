@@ -6,6 +6,9 @@ on:
     paths:
       - "crates/saml-rs-axum/**"
       - "crates/saml-rs-web/**"
+      - "crates/saml-rs-actix-web/**"
+      - "crates/saml-rs-rocket/**"
+      - "crates/saml-rs-warp/**"
       - "crates/saml-rs-test/**"
       - "examples/axum-idp/check-nextcloud"
       - "examples/axum-sp/**"
