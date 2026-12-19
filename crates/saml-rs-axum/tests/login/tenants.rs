@@ -55,3 +55,21 @@ async fn reassigned_keys_cannot_spend_the_previous_tenants_login() -> TestResult
     assert_eq!(right.status(), StatusCode::SEE_OTHER);
     Ok(())
 }
+
+#[tokio::test]
+async fn enabling_an_active_tenant_preserves_its_pending_login() -> TestResult {
+    let federation = Federation::new()?;
+    let tenants = saml_rs_axum::TenantRegistry::new();
+    let app = tenants.routes().layer(Extension("staff"));
+    assert_eq!(visit(&app, LOGIN).await?.status(), StatusCode::NOT_FOUND);
+    assert!(tenants.insert("staff", federation.saml.routes(success))?);
+    let login = federation.start(&app, LOGIN).await?;
+    let form = federation.answer(&login)?;
+    let other = Federation::new()?;
+    assert!(!tenants.insert("staff", other.saml.routes(success))?);
+    let response = post(&app, ACS, form.fields(), Some(&login.cookie)).await?;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert!(tenants.remove("staff")?);
+    assert_eq!(visit(&app, LOGIN).await?.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}

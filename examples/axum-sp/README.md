@@ -55,7 +55,8 @@ control=/path/printed/by/the/launcher/beta
 echo enable > "$control"
 ```
 
-Open Beta in another tab and sign in with the same credentials. Both pages show `alice@example.com`. The account lines
+Open Beta in another tab and sign in with the same credentials.
+Both pages show `alice@example.com`. The account lines
 show different tenants and issuers. Sign out of Alpha and reload Beta.
 Beta stays signed in.
 
@@ -69,8 +70,9 @@ Disabling Beta does not sign the user out of Keycloak.
 The [launcher](tenants) generates a signing key for each Keycloak realm and
 pins the matching certificate in local metadata. The [SP](examples/tenants.rs)
 assigns each listener a fixed tenant key and checks its Host. On every
-request, [`tenant_routes`](../../crates/saml-rs-axum/README.md#resolve-a-tenant-on-each-request)
-looks up the current router for that key. The routers use the same paths, including `/login`, `/saml/acs`,
+request, [`TenantRegistry`](../../crates/saml-rs-axum/README.md#resolve-a-tenant-on-each-request)
+looks up the current router for that key. The routers use the same paths,
+including `/login`, `/saml/acs`,
 `/logout`, and `/saml/slo`. Each owns its attempts, replay cache, and
 sessions. Distinct hosts keep the cookies separate. Ports alone would share
 cookies.

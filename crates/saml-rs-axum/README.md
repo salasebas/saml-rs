@@ -190,36 +190,39 @@ certificate independently.
 
 ### Resolve a tenant on each request
 
-For a fixed listener, serve its prepared router directly. For live changes,
-serve `tenant_routes` on that listener and attach its key with `Extension`.
-Build each entry from one trusted `Saml` connection. Include the account,
-login, ACS, metadata, logout, and SLO routes in that entry.
+For a fixed listener, serve its prepared router directly. To add and disable
+tenants in one process, use `TenantRegistry`. Build each entry from one
+trusted `Saml` connection. Include the account, login, ACS, metadata, logout,
+and SLO routes in that entry.
 
 ```rust
-use std::{collections::HashMap, sync::{Arc, Mutex}};
 use axum::{Extension, Router};
-use saml_rs_axum::{tenant_routes, Error};
+use saml_rs_axum::{Error, TenantRegistry};
 
-#[derive(Clone)]
-struct Tenant(&'static str);
-
-fn listener(key: Tenant, entries: Arc<Mutex<HashMap<&'static str, Router>>>) -> Router {
-	tenant_routes(move |Tenant(name)| {
-		let entries = entries.clone();
-		async move {
-			let routes = entries.lock().map_err(|_| Error::Unavailable)?;
-			Ok(routes.get(name).cloned())
-		}
-	})
-	.layer(Extension(key))
+fn mount(alpha: Router) -> Result<(Router, TenantRegistry<&'static str>), Error> {
+	let tenants = TenantRegistry::new();
+	tenants.insert("alpha", alpha)?;
+	let listener = tenants.routes().layer(Extension("alpha"));
+	Ok((listener, tenants))
 }
 ```
 
-Remove an entry to disable it. New requests receive 404, including callbacks
-and requests with a session cookie. A failed lookup returns 503. Requests
+Use the same key type for `insert` and `Extension`. Set the extension on a
+trusted listener or in middleware that validates the route key. A listener
+bound to `"alpha"` serves only Alpha. Mount the same registry with Beta’s key
+on its listener, then call `tenants.insert("beta", beta)?` to enable it.
+Inserting an active key returns `false` and keeps the original router.
+
+Call `tenants.remove("beta")?` to disable Beta. New requests receive 404,
+including callbacks and requests with a session cookie. A failed lookup returns 503. Requests
 already dispatched can finish on their original router. If revocation must
 take effect before a session write, check the active connection ID in the
 same transaction as the write.
+
+If your application already resolves tenants, pass its async lookup to
+`tenant_routes` instead. Return `Ok(Some(router))` for an active tenant,
+`Ok(None)` for a missing or disabled tenant, and an error on failure.
+Each process has its own registry. Replicas must agree on active tenants.
 
 Keep the public key separate from the connection ID. When you reuse a key,
 give the new owner a fresh ID such as `.connection("staff-2")` on every

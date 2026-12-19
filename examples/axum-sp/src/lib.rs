@@ -222,7 +222,7 @@ impl AppState {
 }
 
 /// The fixed tenant attached to a router by the two-realm example.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Tenant(pub &'static str);
 
 #[derive(Clone)]

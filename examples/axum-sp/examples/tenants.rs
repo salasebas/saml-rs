@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     error::Error,
     fs, io,
     sync::{Arc, Mutex},
@@ -14,7 +13,7 @@ use axum::{
 };
 use axum_sp::{Config, Tenant};
 use saml_rs::{CertificatePem, PrivateKeyPem, X509Credential};
-use saml_rs_axum::{tenant_routes, Error as AdapterError};
+use saml_rs_axum::TenantRegistry;
 use tokio::net::TcpListener;
 
 fn config(host: &str, name: &str) -> Result<Config, Box<dyn Error>> {
@@ -30,27 +29,20 @@ fn config(host: &str, name: &str) -> Result<Config, Box<dyn Error>> {
     })
 }
 
-type Registry = Arc<Mutex<HashMap<&'static str, Router>>>;
-
-fn listener(host: &'static str, name: &'static str, registry: Registry) -> Router {
-    tenant_routes(move |Tenant(key)| {
-        let registry = registry.clone();
-        async move {
-            let routes = registry.lock().map_err(|_| AdapterError::Unavailable)?;
-            Ok(routes.get(key).cloned())
-        }
-    })
-    .layer(Extension(Tenant(name)))
-    .layer(from_fn(move |request: Request, next: Next| async move {
-        if request
-            .headers()
-            .get(HOST)
-            .is_none_or(|value| value != host)
-        {
-            return Err(StatusCode::MISDIRECTED_REQUEST);
-        }
-        Ok(next.run(request).await)
-    }))
+fn listener(host: &'static str, name: &'static str, registry: &TenantRegistry<Tenant>) -> Router {
+    registry
+        .routes()
+        .layer(Extension(Tenant(name)))
+        .layer(from_fn(move |request: Request, next: Next| async move {
+            if request
+                .headers()
+                .get(HOST)
+                .is_none_or(|value| value != host)
+            {
+                return Err(StatusCode::MISDIRECTED_REQUEST);
+            }
+            Ok(next.run(request).await)
+        }))
 }
 
 #[tokio::main]
@@ -65,14 +57,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Arc::new(SystemTime::now),
         Arc::default(),
     )?;
-    let registry = Arc::new(Mutex::new(HashMap::from([("alpha", alpha_routes)])));
-    let first = listener(ALPHA, "alpha", registry.clone());
-    let second = listener(BETA, "beta", registry.clone());
+    let registry = TenantRegistry::new();
+    registry.insert(Tenant("alpha"), alpha_routes)?;
+    let first = listener(ALPHA, "alpha", &registry);
+    let second = listener(BETA, "beta", &registry);
     let beta_config = config(BETA, "beta")?;
     let replay = Arc::new(Mutex::new(saml_rs::InMemoryReplayCache::default()));
     std::thread::spawn(move || {
         for command in io::stdin().lines().map_while(Result::ok) {
-            match command.as_str() {
+            let result = match command.as_str() {
                 "enable" => {
                     let Ok(routes) = axum_sp::adapter_router(
                         beta_config.clone(),
@@ -82,18 +75,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         eprintln!("Cannot configure Beta");
                         continue;
                     };
-                    let Ok(mut tenants) = registry.lock() else {
-                        return;
-                    };
-                    tenants.entry("beta").or_insert(routes);
+                    registry.insert(Tenant("beta"), routes)
                 }
-                "disable" => {
-                    let Ok(mut tenants) = registry.lock() else {
-                        return;
-                    };
-                    tenants.remove("beta");
+                "disable" => registry.remove(&Tenant("beta")),
+                _ => {
+                    eprintln!("Use enable or disable for Beta");
+                    continue;
                 }
-                _ => eprintln!("Use enable or disable for Beta"),
+            };
+            if let Err(error) = result {
+                eprintln!("Cannot update Beta: {error}");
             }
         }
     });

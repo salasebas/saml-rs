@@ -41,7 +41,7 @@ pub use logout::{LocalLogout, VerifiedLogout};
 pub use redis_store::RedisStore;
 pub use request_artifact::AuthenticatedSoapPeer;
 pub use store::{MemoryStore, PendingStore, StoreError};
-pub use tenants::tenant_routes;
+pub use tenants::{tenant_routes, TenantRegistry};
 
 use std::{
     future::Future,
