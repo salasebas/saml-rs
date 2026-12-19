@@ -129,6 +129,11 @@ impl fmt::Debug for IssuedRequestArtifacts {
 }
 
 impl IssuedRequestArtifacts {
+    /// Whether this handle uses the built-in process-local request store.
+    pub fn is_in_memory(&self) -> bool {
+        matches!(self.0, Backend::Local(_))
+    }
+
     /// Keep requests in memory. Route callbacks to the issuing process and
     /// serialize access. Choose the shortest lifetime that allows a callback.
     pub fn expire_after(lifetime: Duration) -> Self {

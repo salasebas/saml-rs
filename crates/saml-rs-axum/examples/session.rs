@@ -35,7 +35,7 @@ use saml_rs::{
     CertificatePem, Credentials, EntityId, IdpDescriptor, MetadataTrustPolicy, NameId,
     PrivateKeyPem,
 };
-use saml_rs_axum::{Saml, VerifiedLogin};
+use saml_rs_axum::{Deployment, Saml, VerifiedLogin};
 use tower_sessions::{cookie::SameSite, Expiry, MemoryStore, Session, SessionManagerLayer};
 
 const ORIGIN: &str = "http://127.0.0.1:35100";
@@ -85,6 +85,18 @@ fn router(idp_certificate: &str, clock: Clock) -> Result<Router, Box<dyn Error>>
         ))
         .allow_loopback_http()
         .in_memory()?;
+    for finding in saml.diagnostics(
+        Deployment::SingleProcess,
+        Duration::from_secs(7 * 86400),
+        None,
+    ) {
+        eprintln!(
+            "{CONNECTION} {:?} {:?} {}",
+            finding.field,
+            finding.kind,
+            finding.action()
+        );
+    }
 
     let accounts = Accounts {
         subject: NameId::persistent("b527e1347f2a4c349f17d9b189a541b8")?

@@ -48,6 +48,20 @@ struct Certificate {
 }
 
 impl CertificatePem {
+    /// Read the X.509 `notAfter` date for rotation planning, without verifying trust.
+    /// Returns `None` for an unreadable certificate or unrepresentable date.
+    pub fn not_after(&self) -> Option<std::time::SystemTime> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use x509_cert::der::Decode as _;
+
+        let der = STANDARD
+            .decode(crate::util::normalize_cert_string(self.as_str()))
+            .ok()?;
+        let cert = x509_cert::Certificate::from_der(&der).ok()?;
+        std::time::UNIX_EPOCH
+            .checked_add(cert.tbs_certificate.validity.not_after.to_unix_duration())
+    }
+
     /// Store X.509 certificate text as supplied.
     ///
     /// Local [`Credentials`] and pinned metadata signature verification

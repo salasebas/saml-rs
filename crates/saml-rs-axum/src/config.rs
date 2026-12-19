@@ -303,6 +303,13 @@ impl SamlBuilder {
             http::check_login_binding(self.request_binding)?;
         }
         let config = self.sp_config(&base)?;
+        let diagnostics = crate::diagnostics::Inputs::new(
+            config.credentials(),
+            self.publisher.as_ref(),
+            &pending,
+            &replay,
+            self.requests.as_ref().map(|(_, store)| store),
+        );
         let requests = self
             .requests
             .map(|(delivery, store)| {
@@ -335,6 +342,7 @@ impl SamlBuilder {
             .map(|key| sp.signed_metadata_xml(key))
             .transpose()?;
         Ok(Saml(Arc::new(Inner {
+            diagnostics,
             sp,
             idp: self.idp,
             signed_metadata,

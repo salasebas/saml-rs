@@ -25,6 +25,37 @@ accounts are public test fixtures. Keep both servers on loopback.
 To [test the same routes without a server](../saml-rs-test/README.md), run
 `cargo test --locked -p saml-rs-axum --example session`.
 
+## Check a connection before serving traffic
+
+Keep the `?` on `in_memory()` or `stores()`. Invalid endpoints, limits, bindings
+and credentials still stop startup. After the builder succeeds, call
+`diagnostics` before mounting the routes, as in the [session example](examples/session.rs).
+
+```rust
+use saml_rs_axum::{Deployment, Saml};
+use std::time::{Duration, SystemTime};
+
+fn report(saml: &Saml, retrieved_at: SystemTime) {
+	let week = Duration::from_secs(7 * 86_400);
+	for finding in saml.diagnostics(Deployment::Replicated, week, Some(retrieved_at)) {
+		eprintln!("staff {:?} {:?} {:?} {}", finding.field, finding.kind,
+			finding.deadline, finding.action());
+	}
+}
+```
+
+Pass the time you originally fetched the IdP metadata. With `None`, the
+refresh time is unknown. The adapter still checks the effective `validUntil`.
+An earlier refresh deadline tells you when to fetch a new copy. Certificate
+dates help you plan rotation. Neither warning changes which messages pass
+validation. The check uses the connection clock and performs no network I/O.
+
+Choose `SingleProcess` when one process handles every callback. With
+`Replicated`, built-in memory stores produce `ProcessLocal` warnings.
+Custom stores produce `Unknown`. Verify that replicas use the same backend
+and namespace even when using the built-in Redis adapter. Send findings
+only to operators. Use a fixed label for each connection.
+
 ## Add login to an app
 
 Obtain the IdP entity ID and metadata publisher certificates through a
