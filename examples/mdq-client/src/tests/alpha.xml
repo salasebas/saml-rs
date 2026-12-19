@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_alpha" entityID="http://localhost:8080/realms/alpha" validUntil="2030-01-01T00:10:00Z" cacheDuration="PT5M">
+  <ds:Signature>
+    <ds:SignedInfo>
+      <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+      <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+      <ds:Reference URI="#_alpha">
+        <ds:Transforms>
+          <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+          <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+        </ds:Transforms>
+        <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+        <ds:DigestValue>kuMCl5WveWOTeKpnro6PMZggc+GQOpJPXXb5D9PXbQ4=</ds:DigestValue>
+      </ds:Reference>
+    </ds:SignedInfo>
+    <ds:SignatureValue>cUYBDMp6NGIGaZFQu67sLj6zTILc9Q5PjvDhSLBscucXWYPXJbyYjFH2KkPpcsQI
+f/CXZzU3rqod110f2kbdD7kZYU3hp+2BNTLVWnRoyXOzjB1Vk83DXW2iv2Hkgppr
+6rC7eMXuvi7VRC2wmHw/iyC/Yb0r2MNlG+Du4z9495Qi1Ox8x5cZ3cGPa79ymSzp
++xQ3kiS9eCMGiaaad76KDLJxyyClOfqlzTtMc2pGOqzi7ahV3iNVNJHjVHNFwYry
+VfxRm2cHuNP19l8LhFsHy0ab4LVGeJap/WPUH0otd6TCfr4PKtCiq8rScXO1OnWz
+thO1L69Ko5KUodr9ja5tSg==</ds:SignatureValue>
+    <ds:KeyInfo><ds:KeyName>publisher</ds:KeyName></ds:KeyInfo>
+  </ds:Signature>
+  <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" validUntil="2030-01-01T00:02:00Z" cacheDuration="PT1M">
+    <KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIIDFjCCAf6gAwIBAgIUTvPAuPLL2H7DAyHeIxocMFSyUjMwDQYJKoZIhvcNAQELBQAwKzEpMCcGA1UEAwwgc2FtbC1ycyBrZXljbG9hayByZWFsbSB0ZXN0IG9ubHkwHhcNMjYxMTI1MDgwNzUxWhcNMzYxMTIyMDgwNzUxWjArMSkwJwYDVQQDDCBzYW1sLXJzIGtleWNsb2FrIHJlYWxtIHRlc3Qgb25seTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAOFJ7eNlbv2Uoj+dIoaDL/C/JoUS8+DuImUgZXiEUJ+NVDs0cwnU2HEKxPM+qePmkByd/dL9oDWGBGiPtbO9jaMq0r4whLJKaVp3gHJPg8qoWcRy+3+Xr08+Hdvkfpk8gMN2hmJizSCD7aLaONPf0WtVV/ElRNgVmFjUfdkKtfj+VD2Cdga4TlJz3DRW9++Eaneanmo2yndAQIgZ1qUcQ9j+9+aqx2In7DM6+1JGDwZG6H7BiLWd0qZwhX1UfvFyUzze4PS8fCSk01UYiN+EOytqwDHV82Ry9FsOX0Zu3q7K0tzNEjnzgE/7Sq0OnBXHedChFQgaWRN54YILis3t8oUCAwEAAaMyMDAwHQYDVR0OBBYEFGCVvEiZkuR7ifU4T49BceWwWeqEMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAMaRgQyd2i3LWBCzWYVMoWiIPl5yiPvl6x9x0FFDRhXvqaPnp90E06go7KHO47F7Abv3T8ZbAIWFH/VfCOU+e60kgMcL4FBM/y+HmDXoJMc3rQKYhN27b39kgELxUUI02NjsW5HNZyZb10KwMmt6ZnEXm8ChJpke55bAGDfjHmXZAUSYWwQ6Cp06uwaf6Flth8+zQtwocAYwRdKLrhTZ18b0F6IPPEdRqvGK3oIfjx315KCDWnLxmQnqYu5hEDmErERrLrdz2oLhuZfb6zRiYaB7burwcG4OyDBEACMokMdAnxl1XzEOFkby6mnZjS5xX9wj7mNzn/fqaBMu7pmHAcI=</ds:X509Certificate></ds:X509Data></ds:KeyInfo></KeyDescriptor>
+    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://alpha.example/sso"/>
+  </IDPSSODescriptor>
+</EntityDescriptor>
