@@ -6,8 +6,34 @@
 
 ## Repeat the run
 
-We measured `8ee2220410161f5839930f8111c83573b275b1f3`.
-Use this report's checkout to repeat the run. It includes the same
+The 22 default Rust rows in [before.csv](data/before.csv) identify the
+cases we measured again on the same Mac. The baseline was `3b0b88ac9`
+([samples](data/before.json.gz)). The matching rows in
+[summary.csv](data/summary.csv) and [samples.json.gz](data/samples.json.gz)
+use the production code at `d3720a44f`. Only a test changed after timing.
+Both runs include the same Gamlastan version. We ran the baseline first,
+then the change, without waiting for the machine to become idle.
+
+From `benchmarks/` at each revision, choose a fresh output directory.
+
+```sh
+d=$(mktemp -d)
+cases='^(finish(-prepared)?|login)/(rsa|groups-500|encrypted-[^/]+)/'
+cargo bench --locked --features allocations -- --test > "$d/all.log"
+rg "^heap,${cases#^}" "$d/all.log" > "$d/heap.log"
+for i in 1 2 3; do
+    CRITERION_HOME="$d/default/$i" cargo bench --locked -- --noplot \
+        --warm-up-time 0.05 --measurement-time 0.2 --sample-size 12 \
+        --nresamples 1000 "$cases"
+done
+python3 summary.py "$d"
+```
+
+### Earlier full run
+
+The other 705 rows, their samples, RSS and clean builds come from
+`8ee2220410161f5839930f8111c83573b275b1f3`.
+Use the baseline checkout at `3b0b88ac9` to repeat the full run. It includes the same
 benchmark workloads and a summary generator that accepts the two
 Gamlastan controls. Set `JAVA_HOME` and put Maven and the JDK on `PATH`.
 Run these commands at the repository root. Use Python 3.12+, Rust, Go 1.25+,

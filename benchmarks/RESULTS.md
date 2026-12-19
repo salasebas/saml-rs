@@ -1,103 +1,101 @@
-# Where login spends memory
+# Encrypted login costs
 
-For a user with 500 groups, saml-rs now allocates 1.54 MB less while
-accepting an encrypted assertion. The service provider still allocates
-597 kB more than Gamlastan. Across both roles the gap falls to 11 kB
-because saml-rs spends less on issuance.
+With 500 groups the SP allocated 117,376 fewer bytes per encrypted
+response. At 100 responses per second that saves 11.7 MB/s of allocation
+traffic. Peak heap stayed at 1,245,647 B.
 
-[Reproduce the run](README.md) · [All measurements and ranges](data/summary.csv)
+[Reproduce the measurements](README.md) · [Before](data/before.csv) · [All results and ranges](data/summary.csv)
 
-## Changes since the previous saml-rs run
+## Changes in saml-rs
 
-We compared the default build at `8ee222041` with the
-[previous measurements](https://github.com/salasebas/saml-rs/blob/6d36ce54e0f0b8bb39a4eecc793607b5928ac6ca/benchmarks/data/summary.csv)
-of `16c1e9db3` on the same shared Mac. Both runs used the same sampling
-settings. Cumulative heap counts every byte allocated during a call,
-including bytes freed before return. Peak measures the largest increase
-in live heap on the counted thread. Neither measures retained sessions.
+The bounded reader validates the whole decrypted wrapper but keeps only
+the root and its children. Uppsala still checks the wrapper and counts
+work inside the plaintext. Its 128-level depth check and error order
+matter. The rebuilt response gets a separate validation pass.
 
-| Operation | Metric | Reduction |
+These reductions compare default builds at `3b0b88ac9` and `d3720a44f`.
+The table excludes controls and timing changes. Large means 500 groups.
+Cumulative heap counts all allocations, including those freed during the
+call. Peak is the maximum increase in live heap on the measured thread.
+
+| Case | Metric | Reduction |
 | --- | --- | ---: |
-| Accept encrypted assertion, 500 groups | Cumulative heap | 28.63% |
-| Complete encrypted login, 500 groups | Cumulative heap | 15.05% |
-| Accept encrypted assertion, no groups | Cumulative heap | 11.43% |
-| Accept two signatures, 500 groups | Cumulative heap | 7.02% |
-| SOAP logout | Cumulative heap | 1.75% |
+| Large receipt | Cumulative bytes | 3.07% |
+| Large receipt | Allocations | 0.41% |
+| Large prepared receipt | Cumulative bytes | 3.21% |
+| Large prepared receipt | Allocations | 0.41% |
+| Large login | Cumulative bytes | 1.36% |
+| Large login | Allocations | 0.25% |
+| Receipt | Cumulative bytes | 0.49% |
+| Receipt | Allocations | 0.51% |
+| Prepared receipt | Cumulative bytes | 0.58% |
+| Prepared receipt | Allocations | 0.60% |
+| Login | Cumulative bytes | 0.15% |
+| Login | Allocations | 0.21% |
 
-Large encrypted acceptance saved 1,535,542 B and 1,183 allocations.
-The complete login saved 1,535,060 B. Without groups the receiver saved
-82,539 B. Large double signatures saved 95,722 B at the receiver with
-no change in peak. SOAP logout saved 23,133 B and POST logout saved
-22,461 B. These are separate operations. Do not add stages to a login.
+Large login saved 117,431 B. Receipt without groups saved 3,136 B.
+Preparing the large POST shifts 173,160 B outside receipt. Do not add
+these savings across stages. Random inputs and allocator variation move
+small differences. Large plain login grew by 442 B and two allocations.
+Peak grew by 1 B for both small logins in saml-rs.
 
-### Regressions
-
-Peak heap grew by 357 B when accepting either encrypted assertion and
-by the same amount for a large encrypted login. Issuing encrypted
-attributes added 2,598 B at peak. Issuing an encrypted NameID added
-1,536 B at peak. Both issuance cases allocated fewer bytes overall.
-
-Eight private RSA stages had higher default medians. For example,
-qualified parsing rose by 1.19 µs, provider verification by 5.81 µs and
-verification with keys by 9.88 µs. The last ranged from 67.61 to 88.09 µs.
-Heap counts for those three stages were unchanged. The seven batches share one process, so
-these timings alone cannot establish a code regression.
+Large encrypted login rose from 4.585 to 4.646 ms. The three pass
+medians ranged from 4.158 to 6.188 ms before and 4.185 to 4.695 ms
+after. Large receipt ranged from 2.244 to 2.758 ms before and 2.218 to
+2.741 ms after. Plain controls also shifted on the shared host.
+The measurements do not establish a speed change.
 
 ## Comparison with Gamlastan
 
-Both Rust libraries ran on the current corpus. Each difference subtracts
-Gamlastan from saml-rs before rounding. Positive values mean saml-rs
-used more or took longer. Large cases have 500 groups.
+The SP allocated 479,500 B more than Gamlastan for large encrypted
+receipt but peaked 59,198 B lower. Across both roles saml-rs allocated
+106,245 B less. Gamlastan [inserts a typed assertion](benches/sso/encryption.rs)
+and borrows POST inputs. saml-rs copies fields and validates rebuilt XML.
+Only saml-rs measures prepared receipt. Rates are reciprocals of median
+times, not concurrent throughput.
 
-| Operation and metric | saml-rs | Gamlastan | Difference |
-| --- | ---: | ---: | ---: |
-| RSA login, cumulative | 1,100,743 B | 1,079,711 B | +21,032 B |
-| Large login, cumulative | 4,673,556 B | 5,063,795 B | -390,239 B |
-| Large double signature login, cumulative | 7,898,712 B | 8,535,474 B | -636,762 B |
-| Large encrypted login, cumulative | 8,663,506 B | 8,652,336 B | +11,170 B |
-| Large encrypted receipt, cumulative | 3,826,978 B | 3,230,102 B | +596,876 B |
-| RSA login, peak | 353,283 B | 355,803 B | -2,520 B |
-| Large login, peak | 705,766 B | 961,753 B | -255,987 B |
-| Large double signature login, peak | 840,252 B | 1,071,373 B | -231,121 B |
-| Large encrypted login, peak | 1,419,160 B | 1,548,120 B | -128,960 B |
-| Large encrypted receipt, peak | 1,245,647 B | 1,304,845 B | -59,198 B |
-| Large encrypted login, time | 4,049 µs | 3,906 µs | +142 µs |
-| Large encrypted receipt, time | 2,117 µs | 1,836 µs | +281 µs |
-| Large encrypted login, allocations | 7,935 calls | 7,084 calls | +851 calls |
-| Large encrypted receipt, allocations | 4,896 calls | 4,017 calls | +879 calls |
+| Encrypted case | Metric | Unit | saml-rs before | saml-rs optimized | Gamlastan |
+| --- | --- | --- | ---: | ---: | ---: |
+| Large receipt | Cumulative | B/op | 3,826,978 | 3,709,602 | 3,230,102 |
+| Large receipt | Peak | B/op | 1,245,647 | 1,245,647 | 1,304,845 |
+| Large receipt | Time | µs/op | 2,407 | 2,397 | 1,947 |
+| Large receipt | Rate | ops/s | 415 | 417 | 514 |
+| Large receipt | Allocations | calls/op | 4,896 | 4,876 | 4,017 |
+| Large prepared receipt | Cumulative | B/op | 3,653,818 | 3,536,442 | N/A |
+| Large prepared receipt | Peak | B/op | 1,072,487 | 1,072,487 | N/A |
+| Large prepared receipt | Time | µs/op | 2,436 | 2,271 | N/A |
+| Large prepared receipt | Rate | ops/s | 411 | 440 | N/A |
+| Large prepared receipt | Allocations | calls/op | 4,893 | 4,873 | N/A |
+| Large login | Cumulative | B/op | 8,663,049 | 8,545,618 | 8,651,863 |
+| Large login | Peak | B/op | 1,419,160 | 1,419,160 | 1,548,120 |
+| Large login | Time | µs/op | 4,585 | 4,646 | 4,139 |
+| Large login | Rate | ops/s | 218 | 215 | 242 |
+| Large login | Allocations | calls/op | 7,933 | 7,913 | 7,082 |
+| Receipt | Cumulative | B/op | 639,410 | 636,274 | 568,824 |
+| Receipt | Peak | B/op | 64,194 | 64,194 | 62,362 |
+| Receipt | Time | µs/op | 1,257 | 1,132 | 1,098 |
+| Receipt | Rate | ops/s | 796 | 884 | 911 |
+| Receipt | Allocations | calls/op | 2,344 | 2,332 | 1,990 |
+| Prepared receipt | Cumulative | B/op | 629,514 | 625,866 | N/A |
+| Prepared receipt | Peak | B/op | 53,786 | 53,786 | N/A |
+| Prepared receipt | Time | µs/op | 1,457 | 1,135 | N/A |
+| Prepared receipt | Rate | ops/s | 686 | 881 | N/A |
+| Prepared receipt | Allocations | calls/op | 2,343 | 2,329 | N/A |
+| Login | Cumulative | B/op | 1,782,772 | 1,780,182 | 1,708,283 |
+| Login | Peak | B/op | 353,283 | 353,284 | 355,803 |
+| Login | Time | µs/op | 2,572 | 2,548 | 2,245 |
+| Login | Rate | ops/s | 389 | 392 | 445 |
+| Login | Allocations | calls/op | 4,858 | 4,848 | 4,051 |
 
-Large encrypted receipt ranged from 1.990 to 2.206 ms across three
-passes, against 1.836 to 1.869 ms for Gamlastan. The previous saml-rs
-range was 2.107 to 2.167 ms. The overlap gives little evidence of a
-speedup. Each pass has 12 samples. Unrelated work on the host can move
-the median.
+## Other measurements
 
-## What to investigate first
-
-1. **Encrypted receipt.** At 100 large responses per second, the extra
-   596,876 B per call means about 60 MB/s of allocation traffic. Peak
-   growth is 59,198 B lower. Profile the plaintext and wrapper buffers
-   in [decryption](../src/crypto/enc/decrypt.rs). The
-   [peer adapter](benches/sso/encryption.rs) inserts a typed assertion.
-   saml-rs validates the resulting XML. The gap includes different work.
-   Without groups it falls to 70,586 B.
-2. **POST field ownership.** Preparing fields before the call shifts
-   173,160 B out of large encrypted receipt and 131,324 B out of large
-   double-signature receipt. The latter exceeds the 126,907 B gap with
-   Gamlastan. Check whether the application already owns the fields.
-   Moving the copy outside the timer saves nothing end to end.
-   For ordinary RSA receipt the copy accounts for 6,200 B of a 20,619 B
-   gap. At high login rates, profile the remaining parsing and session work.
-3. **Logout and refusals.** SOAP logout allocates 131,715 B more and POST
-   logout 73,955 B more. Prioritize these only for frequent logout.
-   A bad signature costs 41,484 B more at the two SSO entry points.
-   Malformed Base64 costs 267 B more. The old Gamlastan rows stopped
-   earlier. The new comparison changes the adapter, not saml-rs performance.
+The [earlier run](README.md#earlier-full-run) supplies the remaining rows,
+including all provider, process memory and build results below.
 
 For signing-heavy deployments, compare providers first. With reduced
 features, large encrypted login took 2.611 ms on AWS-LC and 3.948 ms on
 RustCrypto. Their ranges did not overlap. We did not measure variant heap.
-The mimalloc and default timing ranges overlap for this login.
+
 
 ## Process memory and concurrency
 
@@ -121,7 +119,7 @@ intervals under load can miss short peaks.
 
 ## Coverage and build cost
 
-All 727 expected combinations returned timings. The default Rust run
+All 727 expected combinations returned timings. The default Rust data
 covers 89 public and 80 private saml-rs cases plus 71 Gamlastan cases.
 All 240 have heap data. RustCrypto and AWS-LC each cover 169 saml-rs
 cases, mimalloc covers 89 public cases, Crewjam covers 40 and OpenSAML

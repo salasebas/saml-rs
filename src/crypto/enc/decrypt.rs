@@ -609,7 +609,7 @@ fn decrypted_child(
     kind: EncryptedElementKind,
     limits: XmlLimits,
 ) -> Result<dom::Node, SamlError> {
-    let mut root = dom::parse_document(wrapper, limits)?.root;
+    let mut root = dom::parse_shallow_document(wrapper, limits)?;
     let mut keys = std::mem::take(&mut root.children).into_iter();
     let Some(plaintext) = keys.next() else {
         return Err(must_carry(kind));

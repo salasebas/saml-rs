@@ -230,12 +230,19 @@ pub(crate) fn parse_document(xml: &str, limits: XmlLimits) -> Result<Document, S
     parse_single_root(xml, limits, ParseMode::Document)
 }
 
+/// Validate the entire document but retain only the root and its direct children.
+#[cfg(crypto)]
+pub(crate) fn parse_shallow_document(xml: &str, limits: XmlLimits) -> Result<Node, SamlError> {
+    parse_roots_inner::<true, _, _>(xml, limits, ParseMode::Document, |_| (), local_attribute)?
+        .single()
+}
+
 pub(crate) fn parse_standalone_element(
     xml: &str,
     limits: XmlLimits,
 ) -> Result<(Node, String), SamlError> {
     let mut namespace = None;
-    let roots = parse_roots_inner(
+    let roots = parse_roots_inner::<false, _, _>(
         xml,
         limits,
         ParseMode::StandaloneElement,
@@ -255,7 +262,7 @@ pub(crate) fn parse_fragment_with_limits(
 }
 
 fn parse_single_root(xml: &str, limits: XmlLimits, mode: ParseMode) -> Result<Document, SamlError> {
-    let roots = parse_roots_inner(xml, limits, mode, |_| (), local_attribute)?;
+    let roots = parse_roots_inner::<false, _, _>(xml, limits, mode, |_| (), local_attribute)?;
     Ok(Document {
         root: roots.single()?,
     })
@@ -263,7 +270,7 @@ fn parse_single_root(xml: &str, limits: XmlLimits, mode: ParseMode) -> Result<Do
 
 #[cfg(test)]
 pub(crate) fn parse_all_roots(xml: &str, limits: XmlLimits) -> Result<Vec<Node>, SamlError> {
-    parse_roots_inner(xml, limits, ParseMode::Roots, |_| (), local_attribute)
+    parse_roots_inner::<false, _, _>(xml, limits, ParseMode::Roots, |_| (), local_attribute)
         .map(|roots| roots.elements)
 }
 
