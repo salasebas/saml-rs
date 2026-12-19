@@ -67,7 +67,7 @@ impl Attempt {
             hash.update((part.len() as u64).to_be_bytes());
             hash.update(part.as_bytes());
         }
-        http::hex(&hash.finalize())
+        saml_rs_web::hex(&hash.finalize())
     }
 
     fn cookie(&self, value: &str, seconds: u64) -> Result<HeaderValue, Error> {

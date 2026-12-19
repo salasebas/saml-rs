@@ -17,8 +17,11 @@ crypto-fips = ["saml-rs/crypto-fips"]
 [dependencies]
 saml-rs = { path = "../..", default-features = false }
 actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
-getrandom = "0.4"
+saml-rs-web = { path = "../saml-rs-web" }
 url = "2.5.9"
+
+[dev-dependencies]
+getrandom = "0.4"
 
 [lints.rust]
 unsafe_code = "forbid"

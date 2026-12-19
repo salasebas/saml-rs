@@ -7,8 +7,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 use saml_rs::{
-    constants::Binding, FormField, HttpHeader, Outbound, OutboundDelivery, PostForm,
-    SsoRequestBinding,
+    constants::Binding, FormField, HttpHeader, Outbound, OutboundDelivery, SsoRequestBinding,
 };
 use url::{form_urlencoded, Host, Url};
 
@@ -34,18 +33,7 @@ pub(crate) async fn method_not_allowed() -> Response {
 }
 
 pub(crate) fn token() -> Result<String, Error> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(|_| Error::Unavailable)?;
-    Ok(hex(&bytes))
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdef";
-    bytes
-        .iter()
-        .flat_map(|b| [b >> 4, b & 15])
-        .map(|v| char::from(DIGITS[usize::from(v)]))
-        .collect()
+    saml_rs_web::token().map_err(|_| Error::Unavailable)
 }
 
 pub(crate) fn endpoint(url: &str, allow_loopback_http: bool) -> Result<Url, Error> {
@@ -143,10 +131,7 @@ pub(crate) fn outbound<M>(out: &Outbound<M>, allow_loopback_http: bool) -> Resul
         }
         OutboundDelivery::PostForm(form) => {
             let action = endpoint(form.action().as_str(), allow_loopback_http)?;
-            let csp = format!(
-                "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src {}; form-action {}",
-                PostForm::AUTO_SUBMIT_SCRIPT_HASH, action.origin().ascii_serialization(),
-            );
+            let csp = saml_rs_web::post_csp(&action);
             (
                 [(header::CONTENT_SECURITY_POLICY, csp)],
                 Html(form.to_html_document()),
@@ -316,21 +301,12 @@ pub(crate) fn query_return_path(query: Option<&str>) -> Result<Option<String>, E
 
 pub(crate) fn return_to(base: &Url, requested: Option<&str>) -> Result<String, Error> {
     let path = requested.unwrap_or("/");
-    if !path.starts_with('/')
-        || path.starts_with("//")
-        || path.contains(['\\', char::REPLACEMENT_CHARACTER])
-        || path.chars().any(char::is_control)
-        || path.len() > 4096
-    {
+    if path.contains(char::REPLACEMENT_CHARACTER) || path.len() > 4096 {
         return Err(Error::Invalid("expected a local return path"));
     }
-    let url = base
-        .join(path)
-        .map_err(|_| Error::Invalid("invalid return path"))?;
-    if url.origin() != base.origin() || url.path().starts_with("//") {
-        return Err(Error::Invalid("invalid return origin"));
-    }
-    Ok(url.into())
+    saml_rs_web::local_return(base, path)
+        .map(Into::into)
+        .map_err(Error::Invalid)
 }
 
 pub(crate) fn stored_return_to(base: &Url, target: &str) -> Result<Redirect, Error> {

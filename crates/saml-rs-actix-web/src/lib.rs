@@ -10,8 +10,7 @@ use actix_web::{
 };
 use saml_rs::{
     AuthnRequest, IdentityProvider, InMemoryReplayCache, Inbound, Outbound, OutboundDelivery,
-    PostForm, Received, SamlError, SpDescriptor, SsoAssertionLocation, SsoOutcome,
-    SsoResponseBinding,
+    Received, SamlError, SpDescriptor, SsoAssertionLocation, SsoOutcome, SsoResponseBinding,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -56,7 +55,7 @@ fn outbound<M>(message: &Outbound<M>, loopback: bool) -> Result<HttpResponse> {
         }
         OutboundDelivery::PostForm(form) => {
             let url = post_target(form.action().as_str()).ok_or_else(|| internal(()))?;
-            let policy = format!("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src {}; form-action {}", PostForm::AUTO_SUBMIT_SCRIPT_HASH, url.origin().ascii_serialization());
+            let policy = saml_rs_web::post_csp(&url);
             HttpResponse::Ok()
                 .content_type("text/html; charset=utf-8")
                 .insert_header((header::CONTENT_SECURITY_POLICY, policy))

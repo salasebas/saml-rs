@@ -34,9 +34,7 @@ struct Connection {
 struct Pending<T>(Mutex<HashMap<String, (Instant, String, T)>>);
 
 fn token() -> Result<String> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(|_| Status::InternalServerError)?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    saml_rs_web::token().map_err(|_| Status::InternalServerError)
 }
 
 fn cookie(relay: &RelayState, secret: String) -> Cookie<'static> {
@@ -147,18 +145,10 @@ fn login(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<Del
     let base = endpoint(c.acs.as_str())?;
     let mut paths = form_urlencoded::parse(query.raw.as_bytes()).filter(|(k, _)| k == "return_to");
     let path = paths.next().map(|(_, v)| v).unwrap_or("/".into());
-    if paths.next().is_some()
-        || !path.starts_with('/')
-        || path.starts_with("//")
-        || path.contains(['\\', char::REPLACEMENT_CHARACTER])
-        || path.chars().any(char::is_control)
-    {
+    if paths.next().is_some() || path.contains(char::REPLACEMENT_CHARACTER) {
         return Err(Status::BadRequest);
     }
-    let target = base.join(&path).map_err(|_| Status::BadRequest)?;
-    if target.origin() != base.origin() || target.path().starts_with("//") {
-        return Err(Status::BadRequest);
-    }
+    let target = saml_rs_web::local_return(&base, &path).map_err(|_| Status::BadRequest)?;
     let target = Reference::parse_owned(target.into()).map_err(|_| Status::BadRequest)?;
     let relay = RelayState::try_new(token()?).map_err(invalid)?;
     let started =

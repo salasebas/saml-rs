@@ -16,9 +16,7 @@ const LIFETIME: Duration = Duration::from_secs(300);
 pub(super) struct Pending<T>(Mutex<HashMap<String, (Instant, T)>>);
 
 fn token() -> Result<String> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(internal)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    saml_rs_web::token().map_err(internal)
 }
 
 pub(super) fn relay() -> Result<RelayState> {

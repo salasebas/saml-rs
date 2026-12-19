@@ -23,7 +23,7 @@ redis = ["dep:redis"]
 saml-rs = { path = "../..", default-features = false, features = ["serde"] }
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["original-uri"] }
-getrandom = "0.4"
+saml-rs-web = { path = "../saml-rs-web" }
 http-body-util = "0.1"
 percent-encoding = "2.3"
 redis = { version = "1.8", default-features = false, features = ["tokio-comp"], optional = true }
@@ -37,6 +37,7 @@ tracing = "0.1"
 url = "2.5.9"
 
 [dev-dependencies]
+getrandom = "0.4"
 saml-rs-test = { path = "../saml-rs-test" }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 axum-login = { version = "0.19", default-features = false }

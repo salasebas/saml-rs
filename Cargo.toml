@@ -34,6 +34,7 @@ members = [
     "crates/saml-rs-axum",
     "crates/saml-rs-actix-web",
     "crates/saml-rs-rocket",
+    "crates/saml-rs-web",
     "crates/saml-rs-test",
     "examples/axum-idp",
     "examples/axum-sp",
