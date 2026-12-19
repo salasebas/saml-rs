@@ -208,7 +208,7 @@ impl<'xml, A> StartTags<'xml, A> {
     ) -> Result<Element<N, A>, SamlError> {
         self.scopes.begin()?;
         let name = element.name();
-        check_qname(name.into_inner())?;
+        let (local_name, prefix) = checked_qname(name)?;
         // BytesStart::attributes borrows the event. Use the same tag and
         // offset in the source so prefixes can live until their end tag.
         let tag = &self.xml[span.start + 1..][..element.len()];
@@ -226,8 +226,7 @@ impl<'xml, A> StartTags<'xml, A> {
             false
         };
 
-        let (local_name, prefix) = name.decompose();
-        let resolution = self.scopes.element(prefix.map(Prefix::into_inner))?;
+        let resolution = self.scopes.element(prefix)?;
         let namespace = bound_namespace(&resolution, self.mode)?.cloned();
         if matches!(self.mode, ParseMode::StandaloneElement)
             && namespace.as_deref() == Some(XMLNS_NAMESPACE)
@@ -259,7 +258,7 @@ impl<'xml, A> StartTags<'xml, A> {
             });
         }
         Ok(Element {
-            local_name: local_name.into_inner().into(),
+            local_name: local_name.into(),
             namespace,
             xsi_type,
             attrs,
@@ -305,7 +304,7 @@ impl<'xml, A> StartTags<'xml, A> {
                 });
             }
             let attr = attr.map_err(xml_err)?;
-            check_qname(attr.key.into_inner())?;
+            let (local, prefix) = checked_qname(attr.key)?;
             let value = normalized_attribute_value(&attr)?;
             if value.len() > self.limits.max_attribute_value_bytes {
                 return Err(SamlError::LimitExceeded {
@@ -320,11 +319,10 @@ impl<'xml, A> StartTags<'xml, A> {
                 unqualified = false;
                 self.scopes.declare(declaration, &value, &attr.value)?;
             } else {
-                let (local, prefix) = attr.key.decompose();
                 unqualified &= prefix.is_none();
                 self.pending.push(PendingAttribute {
                     name: attr.key,
-                    local: local.into_inner(),
+                    local,
                     value: value.into(),
                     namespace: Resolved::Unbound,
                 });
@@ -375,12 +373,17 @@ pub(crate) fn push_normalized_namespaces(
     Ok(())
 }
 
-fn check_qname(name: &str) -> Result<(), SamlError> {
-    if (!name.is_empty() && name.as_bytes().iter().all(u8::is_ascii_alphabetic))
-        || name.splitn(2, ':').all(is_ncname)
-    {
-        Ok(())
+fn checked_qname(name: QName<'_>) -> Result<(&str, Option<&str>), SamlError> {
+    let (local, prefix) = name.decompose();
+    let local = local.into_inner();
+    let prefix = prefix.map(Prefix::into_inner);
+    let valid = |part: &str| {
+        (!part.is_empty() && part.as_bytes().iter().all(u8::is_ascii_alphabetic)) || is_ncname(part)
+    };
+    if valid(local) && prefix.is_none_or(valid) {
+        Ok((local, prefix))
     } else {
+        let name = name.into_inner();
         Err(SamlError::xml(format!(
             "`{name}` is not a qualified XML name"
         )))

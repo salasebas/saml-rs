@@ -2881,6 +2881,19 @@ fn typed_facade_rejects_an_empty_in_response_to_as_unsolicited(
 fn typed_facade_checks_replay_cache() -> Result<(), Box<dyn std::error::Error>> {
     let exchange = start_receive_respond()?;
     let mut cache = RecordingReplayCache::default();
+    let xml = response_xml_from_fields(&exchange.response_fields)?;
+    let damaged = corrupt_signature_value(&xml)?;
+    let fields = response_fields_with_xml(exchange.response_fields.clone(), &damaged)?;
+    assert!(matches!(
+        exchange.sp.finish_sso(
+            &exchange.idp_descriptor,
+            &exchange.pending,
+            Inbound::post(fields),
+            validation_with_cache(&mut cache),
+        ),
+        Err(SamlError::SignatureVerification { .. })
+    ));
+    assert!(cache.seen.is_empty());
 
     exchange.sp.finish_sso(
         &exchange.idp_descriptor,
