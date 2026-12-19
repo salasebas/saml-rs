@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-api=http://127.0.0.1:17853/api/v1
+flow=$1
+origin=http://127.0.0.1:17853
+api=$origin/api/v1
 session="kellnr-$$"
 browser() { agent-browser --session "$session" "$@"; }
 trap 'browser close' EXIT
@@ -18,20 +20,48 @@ check_access() {
 }
 
 login() {
-    browser open "$api/auth/trial/$1"
-    browser click 'input[type=submit]' --observe
+    browser cookies set scenario "$1" --path /
+    browser open "$origin/saml/login"
+    if [[ $flow == direct ]]; then
+        browser click "input[type=submit]" --observe
+    fi
     browser wait --url "$api/auth/idp"
+    if [[ $1 == allow ]]; then
+        callback=$(browser eval 'new URLSearchParams(new FormData(document.forms[0])).toString()' | jq -er '. | select(contains("SAMLResponse="))')
+        flow_cookies=$(browser cookies get --json | jq -er '
+            .data.cookies | map(select(.name != "scenario")) |
+            select(length > 0) | map("\(.name)=\(.value)") | join("; ")')
+    fi
     browser click 'input[type=submit]' --observe
+}
+
+check_refusal() {
+    login "$1"
+    browser wait --url "$origin/saml/acs"
+    test "$(browser eval 'performance.getEntriesByType("navigation")[0].responseStatus')" = "$2"
+    echo "$1 callback=$2"
+    check_access '' 401 0
+}
+
+check_cookie() {
+    test "$(curl -sS -o /dev/null -w '%{http_code}' -b "$cookie" "$api/users/me/tokens")" = "$1"
+    echo "saved cookie tokens=$1"
 }
 
 browser open "$api/auth/state"
 check_access '' 401 0
-login deny
-browser wait --url "$api/auth/acs"
-test "$(browser eval 'performance.getEntriesByType("navigation")[0].responseStatus')" = 403
-check_access '' 401 0
+check_refusal deny 403
+check_refusal unlinked 401
 login allow
 browser wait --url "$api/auth/state"
 check_access alice 200 1
+cookie=$(browser cookies get --json | jq -er '
+    .data.cookies[] | select(.name == "kellnr_session_id" and (.value | length > 0)) | "\(.name)=\(.value)"')
+check_cookie 200
 test "$(browser eval 'fetch("/api/v1/auth/logout",{method:"POST"}).then(r=>r.status)')" = 200
+check_access '' 401 0
+check_cookie 401
+replay=$(curl -sS -o /dev/null -w '%{http_code}' -b "$flow_cookies" --data "$callback" "$origin/saml/acs")
+echo "replayed callback=$replay"
+test "$replay" = 400
 check_access '' 401 0
