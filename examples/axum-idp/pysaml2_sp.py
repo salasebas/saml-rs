@@ -2,6 +2,7 @@
 # requires-python = "==3.13.18"
 # dependencies = ["pysaml2==7.5.4", "flask==3.1.2"]
 # ///
+import os
 import sys
 from pathlib import Path
 from secrets import token_hex
@@ -19,9 +20,11 @@ from saml2.xmldsig import SIG_RSA_SHA256
 from werkzeug.wrappers import Response
 
 TLS = "--tls" in sys.argv
-BASE = "https://127.0.0.1:13100" if TLS else "http://127.0.0.1:3100"
-METADATA = "http://127.0.0.1:3101/metadata"
-IDP = "https://127.0.0.1:13101/metadata" if TLS else METADATA
+OFFSET = int(os.environ.get("SAML_CONTRACT_OFFSET", "0"))
+PORT = 3100 + OFFSET
+BASE = f"https://127.0.0.1:{13100 + OFFSET}" if TLS else f"http://127.0.0.1:{PORT}"
+METADATA = f"http://127.0.0.1:{3101 + OFFSET}/metadata"
+IDP = f"https://127.0.0.1:{13101 + OFFSET}/metadata" if TLS else METADATA
 KEYS = Path(__file__).resolve().parents[2] / "tests/fixtures/key/sp"
 config = SPConfig().load(
     {
@@ -100,4 +103,4 @@ def identity() -> Response:
     )
 
 
-app.run(host="127.0.0.1", port=3100, threaded=False)
+app.run(host="127.0.0.1", port=PORT, threaded=False)

@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const peer = "http://127.0.0.1:14981";
-const consumer = "https://127.0.0.1:13100";
+const offset = Number(process.env.SAML_CONTRACT_OFFSET ?? 0);
+const peer = `http://127.0.0.1:${14981 + offset}`;
+const consumer = `https://127.0.0.1:${13100 + offset}`;
+const idp = `https://127.0.0.1:${13101 + offset}`;
 
 async function access(page: Page, signedIn: boolean) {
   const account = await page.request.get("/account");
@@ -142,10 +144,8 @@ test("federated logout ends both sessions", async ({ page }) => {
 
 for (const decision of ["allow", "deny"]) {
   test(`IdP ${decision} with a signed Redirect request`, async ({ page }) => {
-    await page
-      .context()
-      .addCookies([{ name: "decision", value: decision, url: "https://127.0.0.1:13101" }]);
-    const login = page.waitForRequest("https://127.0.0.1:13101/sso?*");
+    await page.context().addCookies([{ name: "decision", value: decision, url: idp }]);
+    const login = page.waitForRequest(idp + "/sso?*");
     const callback = page.waitForResponse(consumer + "/acs");
     await page.goto(consumer + "/login");
     expect((await login).method()).toBe("GET");

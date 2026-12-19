@@ -1,5 +1,8 @@
 {
   "private": true,
+  "scripts": {
+    "test:actix": "SAML_CONTRACT_OFFSET=20000 SAML_CONTRACT_HOST=\"cargo run --locked -p saml-rs-actix-web --example actix_contract --\" playwright test -c actix.config.ts"
+  },
   "type": "module",
   "devDependencies": {
     "@playwright/test": "1.66.0",

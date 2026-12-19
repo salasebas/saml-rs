@@ -15,7 +15,18 @@ pnpm exec playwright test -c adapters.config.ts
 pnpm exec playwright test -c adapters.config.ts -g 'local logout'
 ```
 
-## What passed with Axum
+## Run Actix Web alongside Axum
+
+Run `pnpm test:actix` from `examples/e2e`. The [Actix host](../../crates/saml-rs-actix-web/examples/actix_contract.rs)
+uses the same nine cases. Run `pnpm test:actix -g "other Actix worker"`
+to race one signed callback on two workers distinct from the login worker.
+The test expects one 303, one 400, and one session.
+
+`SAML_CONTRACT_OFFSET=20000` shifts all six ports below for Actix. The
+default offset is zero. Each run writes to `test-results/adapters-<offset>`.
+Use a distinct offset and a host that applies it to run another adapter.
+
+## What passed with Axum and Actix Web
 
 The SP published a POST assertion consumer service (ACS) and a Redirect
 logout service. Both login directions used a signed HTTP-Redirect request
@@ -46,11 +57,11 @@ expiry. They exercise the session example separately from the browser host.
 ## Register another framework
 
 Set `SAML_CONTRACT_HOST` to a trusted local command in
-[the Playwright configuration](adapters.config.ts). For example, once you
-have built an Actix Web host, run this from `examples/e2e`.
+[the Playwright configuration](adapters.config.ts). For example, if you
+have built a custom host, run this from `examples/e2e`.
 
 ```sh
-SAML_CONTRACT_HOST=/absolute/path/to/actix-host pnpm exec playwright test -c adapters.config.ts
+SAML_CONTRACT_HOST=/absolute/path/to/custom-host pnpm exec playwright test -c adapters.config.ts
 ```
 
 Playwright appends one role argument and pipes the peer's XML metadata

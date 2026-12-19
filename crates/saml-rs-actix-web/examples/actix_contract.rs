@@ -1,0 +1,201 @@
+//! Loopback browser contract. All credentials and account decisions are public test data.
+use actix_web::{
+    error::{ErrorForbidden, ErrorInternalServerError},
+    http::header,
+    middleware::DefaultHeaders,
+    web, App, HttpRequest, HttpResponse, HttpServer, Result,
+};
+use saml_rs::{
+    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
+    IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy,
+    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome, Status, SubordinateStatusCode,
+};
+use saml_rs_actix_web::{Idp, Sp};
+use std::{
+    collections::HashMap,
+    io::{self, Read},
+    sync::Mutex,
+    time::SystemTime,
+};
+
+const ALICE: &str = "alice@example.com";
+type Sessions = web::Data<Mutex<HashMap<String, LogoutSubject>>>;
+
+#[actix_web::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut xml = String::new();
+    io::stdin().read_to_string(&mut xml)?;
+    let offset = std::env::var("SAML_CONTRACT_OFFSET").map_or(Ok(0), |s| s.parse::<u16>())?;
+    if offset > 50554 {
+        return Err("invalid port offset".into());
+    }
+    match std::env::args().nth(1).as_deref() {
+        Some("sp") => {
+            let base = format!("http://localhost:{}/saml", 14980 + offset);
+            let issuer =
+                EntityId::try_new(format!("http://127.0.0.1:{}/metadata", 14981 + offset))?;
+            let idp =
+                IdpDescriptor::from_metadata_xml(issuer, &xml, MetadataTrustPolicy::Unverified)?;
+            let credentials = Credentials::signing(
+                CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
+                PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
+            );
+            let sp = web::Data::new(Sp::new(base.parse()?, idp, credentials)?);
+            let sessions = Sessions::new(Mutex::default());
+            HttpServer::new(move || {
+                App::new()
+                    .wrap(
+                        DefaultHeaders::new()
+                            .add(("x-worker", format!("{:?}", std::thread::current().id()))),
+                    )
+                    .app_data(sessions.clone())
+                    .app_data(sp.clone())
+                    .route("/account", web::get().to(account))
+                    .route("/sessions", web::get().to(count))
+                    .route("/local", web::post().to(local))
+                    .service(
+                        web::scope("/saml")
+                            .route("/metadata", web::get().to(Sp::metadata))
+                            .route("/login", web::get().to(Sp::login))
+                            .route("/acs", web::post().to(acs))
+                            .route("/logout", web::post().to(logout))
+                            .route("/slo", web::get().to(Sp::slo)),
+                    )
+            })
+            .workers(3)
+            .bind(("127.0.0.1", 14980 + offset))?
+            .run()
+            .await?;
+        }
+        Some("idp") => {
+            let base = format!("https://127.0.0.1:{}", 13101 + offset);
+            let sp = SpDescriptor::from_metadata_xml(
+                EntityId::try_new(format!("https://127.0.0.1:{}/metadata", 13100 + offset))?,
+                &xml,
+                MetadataTrustPolicy::Unverified,
+            )?;
+            let mut policy = IdpValidationPolicy::default();
+            policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
+            let idp = IdentityProvider::builder(format!("{base}/metadata"))
+                .sso_redirect(format!("{base}/sso"))
+                .credentials(Credentials::signing(
+                    CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
+                    PrivateKeyPem::new(include_str!(
+                        "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+                    )),
+                ))
+                .validation(policy)
+                .build()?;
+            let state = web::Data::new(Idp::new(idp, sp));
+            HttpServer::new(move || {
+                App::new()
+                    .app_data(state.clone())
+                    .route("/metadata", web::get().to(Idp::metadata))
+                    .route("/sso", web::get().to(sso))
+            })
+            .workers(2)
+            .bind(("127.0.0.1", 3101 + offset))?
+            .run()
+            .await?;
+        }
+        _ => return Err("choose sp or idp and pipe in trusted peer metadata".into()),
+    }
+    Ok(())
+}
+
+fn unavailable<T>(_: T) -> actix_web::Error {
+    ErrorInternalServerError("Session unavailable")
+}
+
+async fn acs(
+    sp: web::Data<Sp>,
+    req: HttpRequest,
+    fields: web::Form<Vec<(String, String)>>,
+    sessions: Sessions,
+) -> Result<HttpResponse> {
+    Sp::acs(sp, &req, fields, async |login| {
+        if login.session().name_id_value() != Some(ALICE) {
+            return Ok(HttpResponse::Unauthorized().finish());
+        }
+        let subject = login
+            .session()
+            .logout_subject()
+            .ok_or_else(|| ErrorForbidden("Missing subject"))?;
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(unavailable)?;
+        let id = format!("{:032x}", u128::from_be_bytes(bytes));
+        let cookie = format!("account={id}; Path=/; HttpOnly; SameSite=Lax");
+        sessions.lock().map_err(unavailable)?.insert(id, subject);
+        Ok(login
+            .redirect()
+            .append_header((header::SET_COOKIE, cookie))
+            .insert_header(("x-account", "linked"))
+            .finish())
+    })
+    .await
+}
+
+async fn count(sessions: Sessions) -> Result<String> {
+    Ok(sessions.lock().map_err(unavailable)?.len().to_string())
+}
+
+async fn account(req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
+    let entries = sessions.lock().map_err(unavailable)?;
+    if !req
+        .cookie("account")
+        .is_some_and(|c| entries.contains_key(c.value()))
+    {
+        return Ok(HttpResponse::Unauthorized().finish());
+    }
+    Ok(HttpResponse::Ok().content_type("text/html").body(r#"alice@example.com<form method="post" action="/saml/logout"><button>Sign out</button></form>"#))
+}
+
+fn revoke(req: HttpRequest, sessions: Sessions) -> Result<LogoutSubject> {
+    let mut entries = sessions.lock().map_err(unavailable)?;
+    req.cookie("account")
+        .and_then(|c| entries.remove(c.value()))
+        .ok_or_else(|| ErrorForbidden("No session"))
+}
+
+fn clear(mut response: HttpResponse) -> HttpResponse {
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        header::HeaderValue::from_static("account=; Path=/; Max-Age=0"),
+    );
+    response
+}
+
+async fn local(req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
+    revoke(req, sessions)?;
+    Ok(clear(
+        HttpResponse::SeeOther()
+            .insert_header((header::LOCATION, "/account"))
+            .finish(),
+    ))
+}
+
+async fn logout(sp: web::Data<Sp>, req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
+    let subject = revoke(req, sessions)?;
+    Ok(clear(
+        Sp::logout(sp, subject)
+            .await
+            .unwrap_or_else(HttpResponse::from_error),
+    ))
+}
+
+async fn sso(idp: web::Data<Idp>, req: HttpRequest) -> Result<HttpResponse> {
+    let allow = req.cookie("decision").is_some_and(|c| c.value() == "allow");
+    Idp::sso(idp, req, async |_| {
+        if allow {
+            SsoOutcome::Success(
+                SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now())
+                    .attributes(Attributes::new([Attribute::text("mail", [ALICE])])),
+            )
+        } else {
+            SsoOutcome::Failure(
+                Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
+            )
+        }
+    })
+    .await
+}
