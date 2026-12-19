@@ -130,12 +130,32 @@ metadata. Give the two POST bindings distinct paths. Use
 enable SimpleSign replies. The filter answers protocol refusals before
 it calls your decision handler.
 
+## Exchange artifacts
+
+Run the [artifact example](examples/warp_artifacts.rs) with
+`cargo run --locked -p saml-rs-warp --example warp_artifacts`. It exercises
+GET and POST in both directions with in-memory SOAP transports.
+
+Pass `SpArtifacts` to `Sp::with_artifacts` and `IdpArtifacts` to
+`Idp::with_artifacts`. For request artifacts, publish a distinct IdP SSO
+path for `idp.sso(decide)`. Start login with
+`sp.login_with(StartSso::artifact(delivery))`. Mount `sp.resolve()` at
+`/resolve` under the SP prefix. Require mutual TLS and insert an
+`AuthenticatedSoapPeer` request extension from the authenticated client
+identity. Never derive that identity from browser fields or the SOAP body.
+
+For response artifacts, mount `sp.artifact_acs(sign_in)?` under the SP
+prefix and request `.response_binding(SsoResponseBinding::Artifact)`.
+Publish and mount `idp.resolve()` at `/resolve` under the IdP prefix.
+Serve this endpoint over HTTPS. The IdP checks the SP signature.
+Both SOAP filters accept POST with `text/xml` up to 1 MiB.
+
 ## Differences from Axum
 
 Warp uses filters and host callbacks. A refused login returns 403 instead
 of Axum's default protocol error page with status 200. The host owns local
-logout and the decision to start federated logout. Warp lacks Axum's artifacts,
-events and configurable concurrency and read limits.
+logout and the decision to start federated logout. Warp lacks Axum's events and
+configurable concurrency and read limits.
 
 By default, each SP holds 4,096 pending logins and 4,096 pending
 logouts for five minutes. Each role has 16,384 replay entries. Logout

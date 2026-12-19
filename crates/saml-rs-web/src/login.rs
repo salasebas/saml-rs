@@ -1,3 +1,4 @@
+use crate::{IdpArtifacts, SpArtifacts};
 use saml_rs::{
     constants::Binding, AcsEndpoint, AuthnRequest, Credentials, EndpointUrl, IdentityProvider,
     IdpConfig, IdpDescriptor, LoginResponse, LogoutBinding, Outbound, Received, RelayState,
@@ -59,6 +60,14 @@ impl LoginOptions {
         base: &str,
         credentials: Credentials,
     ) -> Result<ServiceProvider, SamlError> {
+        SpArtifacts::default().provider(self, base, credentials)
+    }
+
+    pub(crate) fn builder(
+        self,
+        base: &str,
+        credentials: Credentials,
+    ) -> Result<saml_rs::ServiceProviderBuilder, SamlError> {
         if !matches!(
             self.logout_binding(),
             LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
@@ -79,7 +88,7 @@ impl LoginOptions {
             builder =
                 builder.acs_endpoint(AcsEndpoint::simple_sign(format!("{base}/simple-sign"))?);
         }
-        builder.build()
+        Ok(builder)
     }
 
     /// Bind the request to the adapter's RelayState before saving browser state.
@@ -94,17 +103,25 @@ impl LoginOptions {
         options: StartSso,
         relay: RelayState,
     ) -> Result<Started<AuthnRequest>, SamlError> {
-        let started = sp.start_sso(idp, options.relay_state(relay))?;
-        let acs = started.pending.acs();
+        SpArtifacts::default().start(self, base, sp, idp, options, relay)
+    }
+
+    pub(crate) fn check_acs(
+        self,
+        base: &str,
+        acs: &AcsEndpoint,
+        artifacts: bool,
+    ) -> Result<(), SamlError> {
         let leaf = match acs.binding() {
             SsoResponseBinding::Post => "acs",
+            SsoResponseBinding::Artifact if artifacts => "artifact",
             SsoResponseBinding::SimpleSign if self.simple_sign => "simple-sign",
             _ => return Err(SamlError::Invalid("disabled response binding".into())),
         };
         if acs.location().as_str() != format!("{base}/{leaf}") {
             return Err(SamlError::Invalid("unexpected solicited callback".into()));
         }
-        Ok(started)
+        Ok(())
     }
 }
 
@@ -113,6 +130,13 @@ impl LoginOptions {
 /// # Errors
 /// Rejects unsupported or repeated bindings and indistinguishable POST routes.
 pub fn sso_endpoints(config: &IdpConfig) -> Result<Vec<SsoEndpoint>, SamlError> {
+    endpoints(config, false)
+}
+
+pub(crate) fn endpoints(
+    config: &IdpConfig,
+    artifacts: bool,
+) -> Result<Vec<SsoEndpoint>, SamlError> {
     let endpoints = config.metadata().sso_endpoints();
     let mut post_path = None;
     for (index, endpoint) in endpoints.iter().enumerate() {
@@ -130,7 +154,16 @@ pub fn sso_endpoints(config: &IdpConfig) -> Result<Vec<SsoEndpoint>, SamlError> 
                 "invalid or duplicate SSO endpoint".into(),
             ));
         }
+        if endpoints.iter().any(|other| {
+            other.binding() != binding
+                && (binding == SsoRequestBinding::Artifact
+                    || other.binding() == SsoRequestBinding::Artifact)
+                && Url::parse(other.location().as_str()).is_ok_and(|u| u.path() == url.path())
+        }) {
+            return Err(SamlError::Invalid("ambiguous artifact route".into()));
+        }
         match binding {
+            SsoRequestBinding::Artifact if artifacts && url.scheme() == "https" => {}
             SsoRequestBinding::Redirect => {}
             SsoRequestBinding::Post | SsoRequestBinding::SimpleSign => {
                 if post_path.as_deref() == Some(url.path()) {
@@ -142,6 +175,38 @@ pub fn sso_endpoints(config: &IdpConfig) -> Result<Vec<SsoEndpoint>, SamlError> 
         }
     }
     Ok(endpoints.to_vec())
+}
+
+/// A direct browser message or an artifact awaiting correlation and resolution.
+pub enum LoginInput<M> {
+    /// Redirect, POST or SimpleSign.
+    Message(saml_rs::Inbound<M>),
+    /// HTTP-Artifact by GET or POST.
+    Artifact(saml_rs::DeliveredArtifact),
+}
+
+impl LoginInput<SsoResponse> {
+    /// Look up the attempt before making a back-channel request.
+    pub fn relay(&self) -> Result<Option<RelayState>, SamlError> {
+        match self {
+            Self::Message(input) => input.unverified_relay_state(),
+            Self::Artifact(delivered) => Ok(delivered.relay_state().cloned()),
+        }
+    }
+
+    /// Resolve only after checking the browser secret and pending ACS.
+    pub fn inbound(
+        self,
+        sp: &ServiceProvider,
+        idp: &IdpDescriptor,
+        artifacts: &SpArtifacts,
+        cache: &mut dyn saml_rs::ReplayCache,
+    ) -> Result<saml_rs::Inbound<SsoResponse>, SamlError> {
+        match self {
+            Self::Message(input) => Ok(input),
+            Self::Artifact(delivered) => artifacts.resolve(sp, idp, delivered, cache),
+        }
+    }
 }
 
 /// What the IdP must do before invoking the host's authentication policy.
@@ -166,29 +231,53 @@ pub enum LoginAction {
 pub fn idp_login(
     idp: &IdentityProvider,
     sp: &SpDescriptor,
-    received: Result<Received<AuthnRequest>, SamlError>,
+    input: LoginInput<AuthnRequest>,
+    recipient: Option<EndpointUrl>,
+    cache: &mut dyn saml_rs::ReplayCache,
     allow_simple_sign_responses: bool,
+    artifacts: &IdpArtifacts,
 ) -> Result<LoginAction, SamlError> {
     let peer = idp.service_provider(sp);
+    let received = match input {
+        LoginInput::Artifact(delivered) => artifacts.resolve(idp, sp, delivered, cache),
+        LoginInput::Message(input) => {
+            let mut login = idp
+                .service_provider(sp)
+                .receive_login(std::time::Duration::from_secs(300));
+            if let Some(endpoint) = recipient {
+                login = login.recipient_endpoint(endpoint);
+            }
+            login.inbound(input, cache)
+        }
+    };
     let request = match received {
         Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
-            let response = select(sp, allow_simple_sign_responses, |binding| {
-                issue(peer.respond_login_refusal(&refusal), binding)
-            })?;
+            let response = select(
+                sp,
+                allow_simple_sign_responses,
+                artifacts.responses(),
+                |binding| issue(peer.respond_login_refusal(&refusal), binding, artifacts),
+            )?;
             return Ok(LoginAction::Answer(Box::new(response)));
         }
         other => other?,
     };
-    let (binding, location) = select(sp, allow_simple_sign_responses, |binding| {
-        Ok((binding, peer.sso_assertion_location(&request, binding)?))
-    })?;
+    let (binding, location) = select(
+        sp,
+        allow_simple_sign_responses,
+        artifacts.responses(),
+        |binding| Ok((binding, peer.sso_assertion_location(&request, binding)?)),
+    )?;
     let status = match location {
         SsoAssertionLocation::Published(location) => {
+            if binding == SsoResponseBinding::Artifact {
+                crate::artifact::https(&location)?;
+            }
             return Ok(LoginAction::Ask {
                 request: Box::new(request),
                 binding,
                 location,
-            })
+            });
         }
         SsoAssertionLocation::UnpublishedProtocolBinding => {
             Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
@@ -196,17 +285,25 @@ pub fn idp_login(
         _ => Status::requester(),
     };
     let response = peer.respond_login(&request, SsoOutcome::Failure(status));
-    Ok(LoginAction::Answer(Box::new(issue(response, binding)?)))
+    Ok(LoginAction::Answer(Box::new(issue(
+        response, binding, artifacts,
+    )?)))
 }
 
 fn select<T>(
     sp: &SpDescriptor,
     simple_sign: bool,
+    artifacts: bool,
     mut resolve: impl FnMut(SsoResponseBinding) -> Result<T, SamlError>,
 ) -> Result<T, SamlError> {
     let mut failure = SamlError::Invalid("no supported assertion consumer".into());
-    for binding in [SsoResponseBinding::Post, SsoResponseBinding::SimpleSign] {
-        if (binding == SsoResponseBinding::SimpleSign && !simple_sign)
+    for binding in [
+        SsoResponseBinding::Post,
+        SsoResponseBinding::SimpleSign,
+        SsoResponseBinding::Artifact,
+    ] {
+        if (binding == SsoResponseBinding::Artifact && !artifacts)
+            || (binding == SsoResponseBinding::SimpleSign && !simple_sign)
             || sp.assertion_consumer_location(binding)?.is_none()
         {
             continue;
@@ -230,9 +327,11 @@ fn select<T>(
 pub fn issue(
     response: LoginResponse<'_>,
     binding: SsoResponseBinding,
+    artifacts: &IdpArtifacts,
 ) -> Result<Outbound<SsoResponse>, SamlError> {
     match binding {
         SsoResponseBinding::Post => response.post(),
+        SsoResponseBinding::Artifact => artifacts.issue(response),
         SsoResponseBinding::SimpleSign => response.simple_sign(),
         _ => Err(SamlError::Invalid("unsupported response binding".into())),
     }

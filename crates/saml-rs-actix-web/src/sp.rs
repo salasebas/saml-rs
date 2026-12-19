@@ -1,7 +1,7 @@
 use super::{
-    form, internal, invalid, local_http, metadata, outbound,
+    artifact, form, internal, invalid, local_http, metadata, outbound,
     pending::{relay, save, take},
-    replay, LoginOptions, Replay,
+    replay, AuthenticatedSoapPeer, Input, LoginOptions, Replay, SpArtifacts,
 };
 use actix_web::{
     error::{ErrorBadRequest, ErrorForbidden},
@@ -38,6 +38,7 @@ impl VerifiedLogin {
 
 /// A service provider with bounded, configurable pending and replay stores.
 pub struct Sp {
+    artifacts: SpArtifacts,
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
@@ -126,6 +127,20 @@ impl Sp {
         credentials: Credentials,
         options: LoginOptions,
     ) -> Result<Self> {
+        Self::with_artifacts(base, idp, credentials, options, SpArtifacts::default())
+    }
+
+    /// Enable HTTP-Artifact for requests or responses alongside the selected login options.
+    ///
+    /// # Errors
+    /// Rejects invalid mount URLs, credentials and artifact settings.
+    pub fn with_artifacts(
+        base: Url,
+        idp: IdpDescriptor,
+        credentials: Credentials,
+        options: LoginOptions,
+        artifacts: SpArtifacts,
+    ) -> Result<Self> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.path().ends_with('/')
             || base.query().is_some()
@@ -135,11 +150,12 @@ impl Sp {
         {
             return Err(ErrorBadRequest("Invalid SP base URL"));
         }
-        let sp = options
-            .provider(base.as_str(), credentials)
+        let sp = artifacts
+            .provider(options, base.as_str(), credentials)
             .map_err(internal)?;
         Ok(Self {
             options,
+            artifacts,
             logins: Attempts::new(
                 env!("CARGO_PKG_NAME"),
                 base.as_str(),
@@ -200,7 +216,8 @@ impl Sp {
         let app = state.clone();
         let nonce = key.clone();
         let started = web::block(move || {
-            app.options.start(
+            app.artifacts.start(
+                app.options,
                 app.base.as_str(),
                 &app.sp,
                 &app.idp.current(),
@@ -231,7 +248,14 @@ impl Sp {
         fields: web::Form<Vec<(String, String)>>,
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
-        Self::finish(state, req, fields, "acs", sign_in).await
+        Self::finish(
+            state,
+            req,
+            Input::Message(form(req, fields, false, "SAMLResponse")?),
+            "acs",
+            sign_in,
+        )
+        .await
     }
 
     /// Consume a correlated SimpleSign response at the enabled `/simple-sign` endpoint.
@@ -247,7 +271,14 @@ impl Sp {
         if !state.options.simple_sign() {
             return Err(invalid(()));
         }
-        Self::finish(state, req, fields, "simple-sign", sign_in).await
+        Self::finish(
+            state,
+            req,
+            Input::Message(form(req, fields, true, "SAMLResponse")?),
+            "simple-sign",
+            sign_in,
+        )
+        .await
     }
 
     /// Accept IdP-initiated POST at `/unsolicited` under a separate account policy.
@@ -282,38 +313,75 @@ impl Sp {
         decide(session).await
     }
 
+    /// Resolve a correlated GET or POST artifact before signing in.
+    ///
+    /// # Errors
+    /// Rejects missing correlation, failed resolution and invalid responses.
+    pub async fn artifact_acs(
+        state: web::Data<Self>,
+        req: &HttpRequest,
+        payload: web::Payload,
+        sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
+    ) -> Result<HttpResponse> {
+        if !state.artifacts.responses() {
+            return Err(invalid(()));
+        }
+        let delivered = artifact::read(req, payload).await?;
+        Self::finish(state, req, Input::Artifact(delivered), "artifact", sign_in).await
+    }
+
+    /// Answer a SOAP request for a request artifact. Insert the authenticated
+    /// peer into request extensions after verifying the transport identity.
+    ///
+    /// # Errors
+    /// Rejects unauthenticated peers, invalid requests and resolution failures.
+    pub async fn resolve(
+        state: web::Data<Self>,
+        req: HttpRequest,
+        payload: web::Payload,
+        peer: Option<web::ReqData<AuthenticatedSoapPeer>>,
+    ) -> Result<HttpResponse> {
+        let peer = peer
+            .ok_or_else(|| ErrorForbidden("Missing SOAP peer"))?
+            .into_inner();
+        artifact::answer(req, payload, move |path, body| {
+            state
+                .artifacts
+                .answer(&state.sp, &state.idp.current(), path, &peer, body)
+        })
+        .await
+    }
+
     async fn finish(
         state: web::Data<Self>,
         req: &HttpRequest,
-        fields: web::Form<Vec<(String, String)>>,
+        input: Input<saml_rs::SsoResponse>,
         leaf: &str,
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
         if req.path() != format!("{}/{leaf}", state.base.path()) {
             return Err(invalid(()));
         }
-        let input = form(req, fields, leaf == "simple-sign", "SAMLResponse")?;
+        let relay = input.relay().map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
-        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) = take(
-            state.sp.now(),
-            &state.logins,
-            req,
-            input.unverified_relay_state().map_err(invalid)?,
-        )
-        .await?;
+        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) =
+            take(state.sp.now(), &state.logins, req, relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
         let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         if pending.acs().location() != &endpoint {
             return Err(invalid(()));
         }
         let session = web::block(move || {
+            let idp = state.idp.current();
+            let mut cache = state.replay.cache();
+            let input = input.inbound(&state.sp, &idp, &state.artifacts, cache.as_mut())?;
             state
                 .sp
-                .identity_provider(&state.idp.current())
+                .identity_provider(&idp)
                 .finish_login(&pending)
                 .outstanding_logouts(&state.hooks.outstanding()?)
                 .recipient_endpoint(endpoint)
-                .inbound(input, state.replay.cache().as_mut())
+                .inbound(input, cache.as_mut())
         })
         .await
         .map_err(internal)?

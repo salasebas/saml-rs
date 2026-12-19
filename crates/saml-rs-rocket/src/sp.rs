@@ -2,6 +2,7 @@ use crate::{
     endpoint, invalid, metadata, replay, Delivery, LoginOptions, LogoutHooks, Query, Replay,
     Result, StoreError,
 };
+use crate::{AuthenticatedSoapPeer, SoapRequest, SoapResponse, SpArtifacts};
 use rocket::{
     data::{self, Data, FromData},
     get,
@@ -17,6 +18,7 @@ use saml_rs::{
     PendingLogoutRequestSnapshot, RelayState, SamlError, ServiceProvider, SsoResponseBinding,
     SsoSession, StartSso,
 };
+use saml_rs_web::LoginInput;
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
 use std::{
     collections::HashMap,
@@ -36,6 +38,7 @@ struct Connection {
     connection: Option<String>,
     base: String,
     options: LoginOptions,
+    artifacts: SpArtifacts,
     slo: EndpointUrl,
     logins: Pending<(PendingAuthnRequestSnapshot, String)>,
     logouts: Pending<LogoutAttempt<PendingLogoutRequestSnapshot>>,
@@ -247,11 +250,25 @@ impl Sp {
         credentials: Credentials,
         options: LoginOptions,
     ) -> std::result::Result<Self, SamlError> {
+        Self::with_artifacts(base, idp, credentials, options, SpArtifacts::default())
+    }
+
+    /// Configure HTTP-Artifact delivery and resolution for this SP.
+    ///
+    /// # Errors
+    /// Returns a configuration error for invalid endpoints or credentials.
+    pub fn with_artifacts(
+        base: &str,
+        idp: IdpDescriptor,
+        credentials: Credentials,
+        options: LoginOptions,
+        artifacts: SpArtifacts,
+    ) -> std::result::Result<Self, SamlError> {
         if base.ends_with('/') || !endpoint(base).is_ok_and(|url| url.query().is_none()) {
             return Err(SamlError::Invalid("invalid SP mount URL".into()));
         }
         let slo = EndpointUrl::try_new(format!("{base}/slo"))?;
-        let sp = options.provider(base, credentials)?;
+        let sp = artifacts.provider(options, base, credentials)?;
         Ok(Self(Arc::new(Connection {
             logins: Pending::Local(Arc::default()),
             logouts: Pending::Local(Arc::default()),
@@ -261,9 +278,30 @@ impl Sp {
             connection: None,
             base: base.to_owned(),
             options,
+            artifacts,
             slo,
             replay: replay(),
         })))
+    }
+
+    /// Answer a request artifact lookup from an IdP authenticated by the host.
+    ///
+    /// # Errors
+    /// Rejects a disabled service, a wrong path or an unauthorized lookup.
+    pub async fn answer(
+        &self,
+        peer: AuthenticatedSoapPeer,
+        request: SoapRequest,
+    ) -> Result<SoapResponse> {
+        let c = self.0.clone();
+        rocket::tokio::task::spawn_blocking(move || {
+            c.artifacts
+                .answer(&c.sp, &c.idp.current(), &request.path, &peer, &request.body)
+                .map(SoapResponse)
+                .map_err(|_| Status::Forbidden)
+        })
+        .await
+        .map_err(|_| Status::InternalServerError)?
     }
 
     /// Connect verified logout requests and login checks to this peer's session store.
@@ -336,8 +374,15 @@ impl Sp {
         return_to(&endpoint(&c.base)?, path)?;
         let relay = RelayState::try_new(token()?).map_err(invalid)?;
         let started = c
-            .options
-            .start(&c.base, &c.sp, &c.idp.current(), options, relay.clone())
+            .artifacts
+            .start(
+                c.options,
+                &c.base,
+                &c.sp,
+                &c.idp.current(),
+                options,
+                relay.clone(),
+            )
             .map_err(invalid)?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.snapshot()))
@@ -663,7 +708,8 @@ impl Sp {
         task.await.map_err(|_| Status::InternalServerError)?
     }
 }
-/// A correlated, verified POST response. The host still authorizes the subject.
+/// A correlated, verified SSO response. The host still authorizes the subject.
+/// Reserve HEAD on the artifact path so Rocket cannot retry it as GET.
 pub struct VerifiedLogin {
     session: SsoSession,
     redirect: Redirect,
@@ -679,7 +725,7 @@ impl VerifiedLogin {
         self.redirect
     }
 
-    async fn read(req: &Request<'_>, data: Data<'_>) -> Result<Self> {
+    async fn read(req: &Request<'_>, data: Option<Data<'_>>) -> Result<Self> {
         let state = crate::tenants::resolve::<Sp>(req).await?.clone();
         let c = &state.0;
         let path = req.uri().path().as_str();
@@ -689,23 +735,33 @@ impl VerifiedLogin {
             && path == endpoint(&format!("{}/simple-sign", c.base))?.path()
         {
             ("simple-sign", SsoResponseBinding::SimpleSign)
+        } else if c.artifacts.responses()
+            && path == endpoint(&format!("{}/artifact", c.base))?.path()
+        {
+            ("artifact", SsoResponseBinding::Artifact)
         } else {
             return Err(Status::BadRequest);
         };
-        let fields = crate::form(req, data, "SAMLResponse", binding.into()).await?;
-        let input = if binding == SsoResponseBinding::SimpleSign {
-            Inbound::simple_sign(fields)
+        let input = if binding == SsoResponseBinding::Artifact {
+            let delivered = crate::artifact::read(req, data).await?;
+            LoginInput::Artifact(delivered)
         } else {
-            Inbound::post(fields)
-        };
-        let (snapshot, path) = c
-            .logins
-            .take(
-                c.sp.now(),
-                req.cookies(),
-                input.unverified_relay_state().map_err(invalid)?,
+            let fields = crate::form(
+                req,
+                data.ok_or(Status::MethodNotAllowed)?,
+                "SAMLResponse",
+                binding.into(),
             )
             .await?;
+            let input = if binding == SsoResponseBinding::SimpleSign {
+                Inbound::simple_sign(fields)
+            } else {
+                Inbound::post(fields)
+            };
+            LoginInput::Message(input)
+        };
+        let relay = input.relay().map_err(invalid)?;
+        let (snapshot, path) = c.logins.take(c.sp.now(), req.cookies(), relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
         if pending.acs().binding() != binding
             || pending.acs().location().as_str() != format!("{}/{leaf}", c.base)
@@ -716,8 +772,12 @@ impl VerifiedLogin {
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();
+            let idp = c.idp.current();
+            let input = input
+                .inbound(&c.sp, &idp, &c.artifacts, cache.as_mut())
+                .map_err(invalid)?;
             let session =
-                c.sp.identity_provider(&c.idp.current())
+                c.sp.identity_provider(&idp)
                     .finish_login(&pending)
                     .recipient_endpoint(pending.acs().location().clone())
                     .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
@@ -731,10 +791,21 @@ impl VerifiedLogin {
 }
 
 #[rocket::async_trait]
+impl<'r> FromRequest<'r> for VerifiedLogin {
+    type Error = ();
+    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
+        match Self::read(req, None).await {
+            Ok(login) => request::Outcome::Success(login),
+            Err(status) => request::Outcome::Error((status, ())),
+        }
+    }
+}
+
+#[rocket::async_trait]
 impl<'r> FromData<'r> for VerifiedLogin {
     type Error = ();
     async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
-        match Self::read(req, data).await {
+        match Self::read(req, Some(data)).await {
             Ok(login) => data::Outcome::Success(login),
             Err(status) => data::Outcome::Error((status, ())),
         }

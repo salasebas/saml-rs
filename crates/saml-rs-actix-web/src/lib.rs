@@ -1,5 +1,7 @@
 //! Browser SSO and Single Logout for Actix Web.
 
+mod artifact;
+use saml_rs_web::LoginInput as Input;
 mod pending;
 mod sp;
 
@@ -12,14 +14,14 @@ use saml_rs::{
     AuthnRequest, IdentityProvider, IdpConfig, Inbound, Outbound, OutboundDelivery, Received,
     SamlError, SpDescriptor, SsoEndpoint, SsoOutcome, SsoRequestBinding,
 };
-use std::time::Duration;
+
 use url::Url;
 
 use saml_rs_web::LoginAction;
 mod tenants;
 pub use saml_rs_web::{
-    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
-    VerifiedLogout,
+    AuthenticatedSoapPeer, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, SoapReply,
+    SpArtifacts, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
 };
 pub use sp::{Sp, VerifiedLogin};
 pub use tenants::Tenant;
@@ -115,6 +117,7 @@ fn form<M: saml_rs::PostMessage>(
 
 /// One identity provider and its trusted SP. Share this through Actix application data.
 pub struct Idp {
+    artifacts: IdpArtifacts,
     idp: IdentityProvider,
     sp: SpDescriptor,
     replay: Replay,
@@ -136,6 +139,7 @@ impl Idp {
     /// Configure a Redirect SSO endpoint with POST responses.
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
+            artifacts: IdpArtifacts::default(),
             idp,
             sp,
             replay: replay(),
@@ -149,6 +153,19 @@ impl Idp {
     /// # Errors
     /// Rejects ambiguous routes, unsupported bindings and endpoints outside the mount.
     pub fn with_mount(base: Url, config: IdpConfig, sp: SpDescriptor) -> Result<Self> {
+        Self::with_artifacts(base, config, sp, IdpArtifacts::default())
+    }
+
+    /// Enable HTTP-Artifact for requests or responses under the configured mount.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, credentials and inconsistent artifact settings.
+    pub fn with_artifacts(
+        base: Url,
+        config: IdpConfig,
+        sp: SpDescriptor,
+        artifacts: IdpArtifacts,
+    ) -> Result<Self> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.query().is_some()
             || base.fragment().is_some()
@@ -164,8 +181,15 @@ impl Idp {
             return Err(ErrorBadRequest("IdP signing credentials required"));
         }
         let prefix = format!("{}/", base.as_str().trim_end_matches('/'));
+        if artifacts.resolution_endpoint().is_some_and(|e| {
+            !e.as_str().starts_with(&prefix)
+                || e.as_str() == prefix
+                || e.as_str() == format!("{prefix}metadata")
+        }) {
+            return Err(invalid(()));
+        }
         let mut endpoints = Vec::new();
-        for endpoint in saml_rs_web::sso_endpoints(&config).map_err(invalid)? {
+        for endpoint in artifacts.sso_endpoints(&config).map_err(invalid)? {
             let url = Url::parse(endpoint.location().as_str()).map_err(invalid)?;
             if url.query().is_some()
                 || !url.as_str().starts_with(&prefix)
@@ -177,6 +201,7 @@ impl Idp {
             endpoints.push((url.path().to_owned(), endpoint));
         }
         Ok(Self {
+            artifacts,
             endpoints: Some(endpoints),
             ..Self::new(IdentityProvider::new(config), sp)
         })
@@ -227,7 +252,7 @@ impl Idp {
         Self::respond(
             state,
             endpoint,
-            Inbound::redirect(req.query_string().to_owned()),
+            Input::Message(Inbound::redirect(req.query_string().to_owned())),
             decide,
         )
         .await
@@ -263,26 +288,63 @@ impl Idp {
             "SAMLRequest",
         )?;
         let endpoint = endpoint.clone();
-        Self::respond(state, Some(endpoint), input, decide).await
+        Self::respond(state, Some(endpoint), Input::Message(input), decide).await
+    }
+
+    /// Resolve a GET or POST artifact at the advertised SSO endpoint before calling the host.
+    ///
+    /// # Errors
+    /// Rejects unknown routes, failed resolution, invalid requests and signing failures.
+    pub async fn sso_artifact(
+        state: web::Data<Self>,
+        req: &HttpRequest,
+        payload: web::Payload,
+        decide: impl AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
+    ) -> Result<HttpResponse> {
+        if !state
+            .endpoints
+            .iter()
+            .flatten()
+            .any(|(path, ep)| path == req.path() && ep.binding() == SsoRequestBinding::Artifact)
+        {
+            return Err(invalid(()));
+        }
+        let delivered = artifact::read(req, payload).await?;
+        Self::respond(state, None, Input::Artifact(delivered), decide).await
+    }
+
+    /// Answer a signed SOAP request for a response artifact over host-protected HTTPS.
+    ///
+    /// # Errors
+    /// Rejects invalid SOAP requests and failures to resolve the artifact.
+    pub async fn resolve(
+        state: web::Data<Self>,
+        req: HttpRequest,
+        payload: web::Payload,
+    ) -> Result<HttpResponse> {
+        artifact::answer(req, payload, move |path, body| {
+            state.artifacts.answer(&state.idp, &state.sp, path, body)
+        })
+        .await
     }
 
     async fn respond(
         state: web::Data<Self>,
         endpoint: Option<SsoEndpoint>,
-        input: Inbound<AuthnRequest>,
+        input: Input<AuthnRequest>,
         decide: impl AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
     ) -> Result<HttpResponse> {
         let app = state.clone();
         let action = web::block(move || {
-            let mut login = app
-                .idp
-                .service_provider(&app.sp)
-                .receive_login(Duration::from_secs(300));
-            if let Some(ep) = endpoint {
-                login = login.recipient_endpoint(ep.location().clone());
-            }
-            let received = login.inbound(input, app.replay.cache().as_mut());
-            saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_sign_responses)
+            saml_rs_web::idp_login(
+                &app.idp,
+                &app.sp,
+                input,
+                endpoint.map(|e| e.location().clone()),
+                app.replay.cache().as_mut(),
+                app.simple_sign_responses,
+                &app.artifacts,
+            )
         })
         .await
         .map_err(internal)?
@@ -312,6 +374,7 @@ impl Idp {
                     .service_provider(&state.sp)
                     .respond_login(&request, outcome),
                 binding,
+                &state.artifacts,
             )
         })
         .await
