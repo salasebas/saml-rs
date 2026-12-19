@@ -69,7 +69,8 @@ impl SsoAssertion {
     ///
     /// Each attribute is written with its `Name`, its `NameFormat` and
     /// `FriendlyName` when it has them, and one `xs:string` `AttributeValue`
-    /// for each value. A `subject-id` or `pairwise-id` value is written
+    /// for each text value by default. [`crate::Attribute::ldap_binary`] writes
+    /// `xs:base64Binary`. A `subject-id` or `pairwise-id` value is written
     /// without `xsi:type`. A value made from a [`crate::NameId`] is written as
     /// a `<saml:NameID>` inside its `AttributeValue`, and no value of that
     /// attribute has `xsi:type`. An attribute without values is written without

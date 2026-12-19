@@ -1,3 +1,6 @@
+mod ldap;
+
+use ldap::Encoding;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -102,6 +105,7 @@ pub struct Attribute {
     name_format: Option<AttributeNameFormat>,
     friendly_name: Option<String>,
     values: Vec<AttributeValue>,
+    encoding: Option<Encoding>,
     declared_types: Vec<Option<Arc<ExpandedName>>>,
 }
 
@@ -142,6 +146,7 @@ impl Attribute {
             name_format: None,
             friendly_name: None,
             values: values.into_iter().collect(),
+            encoding: None,
             declared_types: Vec::new(),
         }
     }
@@ -272,6 +277,7 @@ impl Attribute {
             name_format: name_format.map(AttributeNameFormat::from_uri),
             friendly_name: friendly_name.map(str::to_string),
             values: Vec::new(),
+            encoding: None,
             declared_types: Vec::new(),
         }
     }
@@ -281,6 +287,7 @@ impl Attribute {
         element: &SamlElement,
         structured: &mut StructuredValues,
     ) -> Result<(), SamlError> {
+        self.encoding = Some(Encoding::read(self.encoding, element));
         let count = attribute_values(element).count();
         self.values.reserve(count);
         self.declared_types.reserve(count);
@@ -376,6 +383,9 @@ impl Attribute {
         &self,
         allow_null_attribute_values: bool,
     ) -> Result<(), SamlError> {
+        if self.ldap_type().is_some() {
+            self.check_ldap_name()?;
+        }
         if is_blank(&self.name) {
             return Err(SamlError::Invalid(
                 "attribute Name must contain a non-whitespace character".into(),

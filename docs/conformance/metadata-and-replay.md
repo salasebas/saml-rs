@@ -315,7 +315,7 @@ as `EntityAttributes::subject_id_requirement` reads them.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
-| Publish entity attributes as `saml:Attribute` children of one `mdattr:EntityAttributes` in the entity's `Extensions`. Values are text without `xsi:type`, a `NameID` value is refused, and a set `FriendlyName` is written | Optional | MDAttr §2.3 | `SpMetadataInput::entity_attributes`, `IdpMetadataInput::entity_attributes`, the builders' `entity_attribute` and `entity_attributes` |
+| Publish entity attributes as `saml:Attribute` children of one `mdattr:EntityAttributes` in the entity's `Extensions`. Only [LDAP constructors](identifiers.md#ldap-directory-values) declare `xsi:type` on text values, a `NameID` value is refused, and a set `FriendlyName` is written | Optional | MDAttr §2.3 | `SpMetadataInput::entity_attributes`, `IdpMetadataInput::entity_attributes`, the builders' `entity_attribute` and `entity_attributes` |
 | Write at most one `EntityAttributes` in one `Extensions` | Mandatory | MDAttr §2.3 | Always |
 | Write that `Extensions` after any `ds:Signature` and before the role descriptors | Mandatory | Metadata §2.3.2, `EntityDescriptorType` | Always |
 | Write them in the entity's `Extensions`, not in the SP role's `Extensions` that saml2int SDP-SP39 uses | Optional | MDAttr §2.3, Subject Identifier §3.5.1 | Always |
@@ -562,7 +562,7 @@ Code: `src/metadata/generate.rs`, `src/metadata/lifetime.rs`, `src/metadata/enti
 | Write `cacheDuration="PT86400S"` on the root when no lifetime is configured | A daily refresh target without a fixed expiration suits metadata generated once at config build. | Metadata §2.3.1, §2.3.2, E94 | `generate_metadata_aggregate` or `metadata_lifetime` on `SpConfigBuilder` and `IdpConfigBuilder` |
 | Keep a decryption credential out of the encryption descriptors in SP and IdP metadata | Peers with cached metadata can still encrypt for the old key. Peers that refresh see only the keys still offered for encryption. | Metadata §2.4.1.1, E68 | `Credentials::with_local_decryption_credential` |
 | With a crypto provider, load all certificates and check each PEM private key against its certificate. An [external signer](xml-security-algorithms.md#external-signing) proves the match when it signs | Peers use the published certificates to verify signatures and encrypt messages. | Metadata §2.4.1.1 | `SpConfigBuilder::build`, `IdpConfigBuilder::build` |
-| Reject an entity or requested attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text without `xsi:type`, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Metadata §2.4.4.2, Core §2.7.3.1.1 | Always |
+| Reject an entity or requested attribute with a value that is not `AttributeValue::Text`, such as a null value read from imported metadata | The generators write each value as text, so such a value fails generation instead of being published as an empty string. | MDAttr §2.3, Metadata §2.4.4.2, Core §2.7.3.1.1 | Always |
 | Refuse two `subject-id:req` attributes that require different identifiers | The profile sets no rule for a second attribute. Conflicting requirements make `EntityAttributes::subject_id_requirement` fail. | Subject Identifier §3.5.1 | Always |
 
 <a id="metadata-trust"></a>

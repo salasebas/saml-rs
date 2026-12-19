@@ -277,6 +277,7 @@ fn write_attribute_statement(
         if let Some(friendly_name) = attribute.friendly_name() {
             attrs.push(("FriendlyName", friendly_name));
         }
+        attribute.write_ldap_encoding(prefix, &mut attrs);
         if attribute.values().is_empty() {
             writer.empty(&attribute_name, &attrs);
             continue;
@@ -286,7 +287,20 @@ fn write_attribute_statement(
                 .values()
                 .iter()
                 .any(|value| value.name_id().is_some());
-        let text_tag = if untyped { &untyped_tag } else { &string_tag };
+        let binary_tag;
+        let text_tag = if attribute.ldap_type() == Some("xs:base64Binary") {
+            let binary = if prefix == "xs" {
+                "xsd:base64Binary"
+            } else {
+                "xs:base64Binary"
+            };
+            binary_tag = element(&value_name, &[schema, instance, (type_attribute, binary)]);
+            &binary_tag
+        } else if untyped {
+            &untyped_tag
+        } else {
+            &string_tag
+        };
         writer.start(&attribute_name, &attrs);
         for value in attribute.values() {
             match value {

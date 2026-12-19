@@ -261,23 +261,23 @@ them. Profiles §8.1 defines a fifth, Basic, which Table 1 does not list, and
 the [identifiers record](identifiers.md#attributes) owns its status. A message
 carries no indicator of the profile in use (Core §2.7.3.1, E49).
 
-For the other profiles, the identity provider writes attribute names with
-the `uri` format. It declares [only `xs:string`](identifiers.md#attribute-values-that-the-identity-provider-writes)
-for simple values and omits the following XML attributes.
+[Approved Errata 05](approved-errata.md) E53 deprecates Profiles §8.2.
+The [replacement profile](identifiers.md#ldap-directory-values) puts
+`x500:Encoding` on the attribute. The XACML example in E39 uses the old
+placement on the value. The crate implements neither that example nor
+the DCE extensions.
 
-- `x500:Encoding` on `Attribute`, which the X.500/LDAP profile requires.
-- The XACML `DataType`.
-- The DCE `dce:Realm` and `dce:FriendlyName`.
-
-The service provider reads each name and
-[the text of each value, whatever its `xsi:type`](xml-schema-validation.md#receiver-typed-receive-operations),
-and drops those XML attributes. E53 deprecates Profiles §8.2 as
-schema-invalid and points to the separate X.500/LDAP profile.
+UUID support remains out of scope. The UUID library can format a URN,
+but Profiles §8.3.5 requires `xs:anyURI` for UUID values. Section 8.3.3.1
+and E70 also require RFC 4122 comparison of UUID names. The current lookup
+groups names by exact spelling, so adding a constructor alone would leave
+equivalent UUIDs with different hexadecimal case in separate groups.
 
 | Profile | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
 | Basic | Profiles §8.1, E51 | Supported | Supported |
-| X.500/LDAP | [X.500/LDAP Attribute Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf) §2 | Not supported | Not supported |
+| Deprecated X.500/LDAP | Profiles §8.2, E53 | Not supported | Not supported |
+| X.500/LDAP | [X.500/LDAP Attribute Profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf) §2 | [Partial](identifiers.md#ldap-directory-values) | [Partial](identifiers.md#ldap-directory-values) |
 | UUID | Profiles §8.3 | Not supported | Not supported |
 | DCE PAC | Profiles §8.4 | Not supported | Not supported |
 | XACML | Profiles §8.5 | Not supported | Not supported |

@@ -402,6 +402,28 @@ might send email as `urn:oid:0.9.2342.19200300.100.1.3` with the URI format.
 Another might use `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
 or `email`.
 
+For an issuer that uses the X.500/LDAP profile, select the expected syntax
+from your directory schema. Generic `text_values()` returns the Base64 text
+of a photo. Use `ldap_binary_values()` for the bytes.
+
+```rust
+# use saml_rs::{AttributeNameFormat, SsoSession};
+# fn read_directory(session: &SsoSession) -> Result<(), Box<dyn std::error::Error>> {
+let fields = session.attributes().in_format(&AttributeNameFormat::Uri);
+if let Some(given) = fields.get("urn:oid:2.5.4.42")? {
+    let names = given.ldap_text_values()?;
+}
+if let Some(photo) = fields.get("urn:oid:0.9.2342.19200300.100.1.60")? {
+    let images = photo.ldap_binary_values()?;
+}
+# Ok(()) }
+```
+
+Both readers check the marker on every occurrence and the type of each
+value. The application validates directory syntax and applies its matching
+rules. To issue the values again, use the LDAP constructors. Passing a
+received attribute directly to the writer uses generic SAML encoding.
+
 For an issuer that uses Shibboleth's `inetOrgPerson` rules, call
 `attribute.inet_org_person_name()` on each received attribute. For example,
 the mail OID with the URI format returns `Some("mail")`. An unknown name or
