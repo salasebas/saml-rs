@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 
+from compare import result_order
+
 GAMLASTAN_CONTROLS = {
     "reject/base64-decode": "reject/base64",
     "reject/signature-verify": "reject/signature",
@@ -120,9 +122,12 @@ def write_summary(directory: Path) -> None:
                 "peak_net_bytes_per_op",
             ]
         )
-        for (build, name), sample in sorted(results.items()):
+        for build, name in sorted(results, key=result_order):
+            sample = results[build, name]
             case, library = name.rsplit("/", 1)
-            reference = GAMLASTAN_CONTROLS.get(case, case) if library == "gamlastan" else case
+            reference = (
+                GAMLASTAN_CONTROLS.get(case, case) if library == "gamlastan" else case
+            )
             if not sample.ns or ("default", f"{reference}/saml-rs") not in results:
                 raise ValueError(f"Missing timing for {build} {case}")
             writer.writerow(

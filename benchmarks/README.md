@@ -1,11 +1,14 @@
 # SAML benchmarks
 
-[Timings and allocations](data/summary.csv) · [Samples](data/samples.json.gz) ·
+[Compare libraries](data/README.md) · [All measurements](data/summary.csv) · [Samples](data/samples.json.gz) ·
 [Process memory](data/rss.csv) · [Clean builds](data/build.csv)
 
 Keep the latest measurement for each case here. Put comparisons with the
 base revision in the pull request. For a new comparison, measure both
-revisions on the same host with the same settings.
+revisions on the same host with the same settings. After updating the CSV,
+run `python3 benchmarks/compare.py` from the repository root to refresh
+the comparison. The CSV lists default builds first, then other builds
+grouped by operation.
 
 ## Read the results
 
