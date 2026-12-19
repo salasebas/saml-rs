@@ -51,6 +51,8 @@ fn typed_models_saml_strings_are_empty_only_with_xml_whitespace(
 #[test]
 fn typed_models_endpoint_url_accepts_absolute_http_urls() -> Result<(), Box<dyn std::error::Error>>
 {
+    let original = "https://SP.example.com:443/acs?return=%2f";
+    assert_eq!(original.parse::<EndpointUrl>()?.as_str(), original);
     assert_eq!(
         EndpointUrl::try_new("https://sp.example.com/acs")?.as_str(),
         "https://sp.example.com/acs"
