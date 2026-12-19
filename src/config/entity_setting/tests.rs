@@ -74,7 +74,7 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
         setting.entity_id.as_deref(),
         Some("https://sp.example.com/metadata")
     );
-    let Some(crate::entity::PrivateKey::Rsa(key)) = setting.private_key else {
+    let Some(crate::entity::PrivateKey::Prepared(key)) = setting.private_key else {
         return Err("expected a prepared RSA key".into());
     };
     let certificate = crate::crypto::keys::load_certificate(CERT)?;
@@ -83,7 +83,8 @@ fn sp_config_converts_selected_settings() -> Result<(), Box<dyn std::error::Erro
         key.to_spki_der().ok_or("missing public key")?,
         certificate.to_spki_der().ok_or("missing certificate key")?
     );
-    let [crate::entity::PrivateKey::Rsa(decryption)] = setting.decryption_keys.as_slice() else {
+    let [crate::entity::PrivateKey::Prepared(decryption)] = setting.decryption_keys.as_slice()
+    else {
         return Err("expected a prepared RSA decryption key".into());
     };
     assert!(decryption.has_private_key());
@@ -142,6 +143,38 @@ fn idp_config_converts_entity_id_and_name_id_format() -> Result<(), SamlError> {
     assert_eq!(
         setting.name_id_format,
         vec![name_id_format::TRANSIENT.to_string()]
+    );
+    Ok(())
+}
+
+#[test]
+fn idp_keeps_validated_ecdsa_signing_key() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{AlgorithmPolicy, CertificatePem, Credentials, PrivateKeyPem, SignatureAlgorithm};
+
+    let config = IdpConfig::builder(
+        EntityId::try_new("https://idp.example.com/metadata")?,
+        SsoEndpoint::redirect("https://idp.example.com/sso")?,
+    )
+    .credentials(Credentials::signing(
+        CertificatePem::new(include_str!(
+            "../../../tests/fixtures/key/prime256v1/cert.pem"
+        )),
+        PrivateKeyPem::new(include_str!(
+            "../../../tests/fixtures/key/prime256v1/privkey.pkcs8.pem"
+        )),
+    ))
+    .algorithms(AlgorithmPolicy {
+        signature: SignatureAlgorithm::EcdsaSha256,
+        ..AlgorithmPolicy::default()
+    })
+    .build()?;
+    let Some(crate::entity::PrivateKey::Prepared(key)) = config.engine.setting.private_key else {
+        return Err("expected a prepared P-256 signing key".into());
+    };
+    assert!(key.has_private_key());
+    assert_eq!(
+        key.data.algorithm(),
+        kryptering::KeyAlgorithm::Ec(kryptering::EcCurve::P256)
     );
     Ok(())
 }

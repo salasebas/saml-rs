@@ -14,7 +14,7 @@ use crate::xml::XmlLimits;
 #[derive(Clone)]
 pub(crate) enum PrivateKey {
     #[cfg(crypto)]
-    Rsa(bergshamra::keys::Key),
+    Prepared(bergshamra::keys::Key),
     Pem(crate::PrivateKeyPem, Option<crate::Passphrase>),
 }
 
@@ -22,7 +22,7 @@ impl fmt::Debug for PrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             #[cfg(crypto)]
-            Self::Rsa(_) => f.write_str("Rsa(<redacted>)"),
+            Self::Prepared(_) => f.write_str("Prepared(<redacted>)"),
             Self::Pem(key, pass) => f.debug_tuple("Pem").field(key).field(pass).finish(),
         }
     }
