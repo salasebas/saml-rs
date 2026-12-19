@@ -1,6 +1,6 @@
 //! Mountable browser SSO for Rocket. See the contract example for both roles.
 
-use std::{sync::Mutex, time::Duration};
+use std::time::Duration;
 
 use rocket::{
     data::{Data, ToByteUnit},
@@ -9,7 +9,7 @@ use rocket::{
     response::{self, content::RawHtml, Redirect, Responder},
     Request,
 };
-use saml_rs::{FormField, InMemoryReplayCache, Outbound, OutboundDelivery, SamlError};
+use saml_rs::{FormField, Outbound, OutboundDelivery, SamlError};
 use url::{Host, Url};
 
 mod idp;
@@ -20,14 +20,19 @@ pub use sp::{Sp, UnsolicitedLogin, VerifiedLogin};
 
 const LIFETIME: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Status>;
-type Replay = Mutex<InMemoryReplayCache>;
+#[cfg(feature = "redis")]
+pub use saml_rs_web::RedisStore;
+use saml_rs_web::Replay;
+pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
 
 fn replay() -> Replay {
-    Mutex::new(InMemoryReplayCache::new().with_max_entries(10_000))
+    Replay::memory(10000)
 }
 
 fn invalid(error: SamlError) -> Status {
-    if error.status().is_some() {
+    if matches!(error, SamlError::ReplayCacheUnavailable { .. }) {
+        Status::ServiceUnavailable
+    } else if error.status().is_some() {
         Status::Forbidden
     } else {
         Status::BadRequest

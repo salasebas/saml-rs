@@ -17,7 +17,7 @@ crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
 crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
 crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
 crypto-fips = ["saml-rs/crypto-fips"]
-redis = ["dep:redis"]
+redis = ["dep:redis", "saml-rs-web/redis"]
 
 [dependencies]
 saml-rs = { path = "../..", default-features = false, features = ["serde"] }

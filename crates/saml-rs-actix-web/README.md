@@ -71,16 +71,27 @@ for a peer with a published SimpleSign consumer.
 
 ## Storage and scope
 
-Each SP keeps up to 4,096 pending logins and 4,096 pending logouts for five
+By default, each SP keeps up to 4,096 pending logins and 4,096 pending logouts for five
 minutes. A callback needs both RelayState and a browser secret. It consumes
 the matching entry once, even if verification then fails. Start again after
 a failure. Each role has a replay cache with a limit of 16,384 entries.
 Logout responses without expiry use an hour of replay protection.
 
 Workers share these stores within one process. Restarting loses the state.
-Use a single process and supply your own session expiry and revocation policy.
+Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
 Compared with [Axum](../saml-rs-axum/README.md), this adapter uses Actix
 handlers and `web::block`. It supports SP-initiated Redirect logout.
-It has no Redis backend, tenant routing, artifact binding, or IdP-initiated logout.
+It has no tenant routing, artifact binding, or IdP-initiated logout.
+
+## Share state across replicas
+
+Configure [pending and replay stores](../saml-rs-web/README.md#storage-coverage)
+before mounting the SP or IdP. The example uses memory unless you set
+`SAML_REDIS_URL`. To try a local test database, run from the repository root.
+
+```sh
+uv run examples/axum-sp/pysaml2_idp.py metadata |
+  SAML_REDIS_URL=redis://127.0.0.1/ cargo run --locked -p saml-rs-actix-web --features redis --example actix_contract -- sp
+```

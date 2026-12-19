@@ -112,8 +112,18 @@ logout and the decision to start federated logout. Warp supports one peer
 per role. It lacks Axum's artifacts, peer-initiated logout, live tenant
 routing, events and configurable concurrency and read limits.
 
-Use one process. Each SP holds 4,096 pending logins and 4,096 pending
+By default, each SP holds 4,096 pending logins and 4,096 pending
 logouts for five minutes. Each role has 16,384 replay entries. Logout
 responses without an expiry use a one-hour fallback. Restarting loses this
-state. You can persist application sessions separately. Warp lacks Axum's
-shared pending and replay stores for replicas.
+state. You can persist application sessions separately.
+
+## Share state across replicas
+
+Configure [pending and replay stores](../saml-rs-web/README.md#storage-coverage)
+before mounting the SP or IdP. The example uses memory unless you set
+`SAML_REDIS_URL`. To try a local test database, run from the repository root.
+
+```sh
+uv run examples/axum-sp/pysaml2_idp.py metadata |
+  SAML_REDIS_URL=redis://127.0.0.1/ cargo run --locked -p saml-rs-warp --features redis --example warp_contract -- sp
+```

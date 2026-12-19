@@ -24,6 +24,10 @@ type Sessions = Arc<Mutex<HashMap<String, LogoutSubject>>>;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(feature = "redis"))]
+    if std::env::var_os("SAML_REDIS_URL").is_some() {
+        return Err("SAML_REDIS_URL requires the redis feature".into());
+    }
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let offset = std::env::var("SAML_CONTRACT_OFFSET").map_or(Ok(0), |s| s.parse::<u16>())?;
@@ -33,7 +37,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("sp") => {
             let sp = service_provider(&xml, offset)?;
-            warp::serve(routes(sp, Sessions::default()))
+            #[cfg(feature = "redis")]
+            let sp = match redis_store("sp", offset)? {
+                Some(store) => sp.with_stores(store.clone(), store),
+                None => sp,
+            };
+            warp::serve(routes(Arc::new(sp), Sessions::default()))
                 .run(([127, 0, 0, 1], 14980 + offset))
                 .await;
         }
@@ -44,19 +53,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &xml,
                 MetadataTrustPolicy::Unverified,
             )?;
-            let mut policy = IdpValidationPolicy::default();
-            policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
-            let idp = IdentityProvider::builder(format!("{base}/metadata"))
-                .sso_redirect(format!("{base}/sso"))
-                .credentials(Credentials::signing(
-                    CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
-                    PrivateKeyPem::new(include_str!(
-                        "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
-                    )),
-                ))
-                .validation(policy)
-                .build()?;
-            let state = Arc::new(Idp::new(idp, sp));
+            let idp = Idp::new(identity_provider(&base)?, sp);
+            #[cfg(feature = "redis")]
+            let idp = match redis_store("idp", offset)? {
+                Some(store) => idp.with_replay_cache(store),
+                None => idp,
+            };
+            let state = Arc::new(idp);
             let sso = state.sso(|_, headers| async move {
                 let allow = headers
                     .get(header::COOKIE)
@@ -78,6 +81,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("choose sp or idp and pipe in trusted peer metadata".into()),
     }
     Ok(())
+}
+
+fn identity_provider(base: &str) -> Result<IdentityProvider, saml_rs::SamlError> {
+    let mut policy = IdpValidationPolicy::default();
+    policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
+    IdentityProvider::builder(format!("{base}/metadata"))
+        .sso_redirect(format!("{base}/sso"))
+        .credentials(Credentials::signing(
+            CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
+            PrivateKeyPem::new(include_str!(
+                "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+            )),
+        ))
+        .validation(policy)
+        .build()
 }
 
 fn routes(
@@ -176,16 +194,34 @@ fn clear(mut response: Response) -> Response {
     response
 }
 
-fn service_provider(xml: &str, offset: u16) -> Result<Arc<Sp>, Box<dyn std::error::Error>> {
+fn service_provider(xml: &str, offset: u16) -> Result<Sp, Box<dyn std::error::Error>> {
     let base = format!("http://localhost:{}/saml", 14980 + offset);
     let issuer = EntityId::try_new(format!("http://127.0.0.1:{}/metadata", 14981 + offset))?;
     let idp = IdpDescriptor::from_metadata_xml(issuer, xml, MetadataTrustPolicy::Unverified)?;
-    let credentials = Credentials::signing(
+    Ok(Sp::new(base.parse()?, idp, sp_credentials())?)
+}
+
+fn sp_credentials() -> Credentials {
+    Credentials::signing(
         CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
         PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
-    );
-    let sp = Arc::new(Sp::new(base.parse()?, idp, credentials)?);
-    Ok(sp)
+    )
+}
+
+#[cfg(feature = "redis")]
+fn redis_store(
+    role: &str,
+    offset: u16,
+) -> Result<Option<saml_rs_warp::RedisStore>, Box<dyn std::error::Error>> {
+    let Some(url) = std::env::var_os("SAML_REDIS_URL") else {
+        return Ok(None);
+    };
+    let namespace = format!("warp-contract-{role}-{offset}");
+    Ok(Some(saml_rs_warp::RedisStore::new(
+        url.to_str().ok_or("invalid SAML_REDIS_URL")?,
+        &namespace,
+        4096,
+    )?))
 }
 
 #[cfg(all(

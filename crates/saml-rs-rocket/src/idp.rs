@@ -10,17 +10,28 @@ use saml_rs::{
     AuthnRequest, IdentityProvider, IdpConfig, Inbound, Received, SpDescriptor, SsoEndpoint,
     SsoOutcome, SsoRequestBinding, SsoResponseBinding,
 };
+use std::sync::Arc;
 
-/// One identity provider with a trusted SP and process-local replay claims.
+/// One identity provider with a trusted SP and a configurable replay cache.
 pub struct Idp {
     sso: Vec<SsoEndpoint>,
     simple_sign_responses: bool,
-    provider: IdentityProvider,
+    provider: Arc<IdentityProvider>,
     sp: SpDescriptor,
     replay: Replay,
 }
 
 impl Idp {
+    /// Use a replay cache whose clones share atomic claims across all replicas.
+    #[must_use]
+    pub fn with_replay_cache(
+        mut self,
+        cache: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        self.replay = Replay::new(cache);
+        self
+    }
+
     /// Use the host's signing credentials and request validation policy.
     ///
     /// # Errors
@@ -40,7 +51,7 @@ impl Idp {
         Ok(Self {
             sso,
             simple_sign_responses: false,
-            provider: IdentityProvider::new(config),
+            provider: Arc::new(IdentityProvider::new(config)),
             sp,
             replay: replay(),
         })
@@ -147,26 +158,23 @@ impl<'r> IdpRequest<'r> {
             }
             Inbound::redirect(query.raw)
         };
-        let received = state
-            .provider
-            .service_provider(&state.sp)
-            .receive_login(LIFETIME)
-            .recipient_endpoint(service.location().clone())
-            .inbound(
-                input,
-                &mut *state
-                    .replay
-                    .lock()
-                    .map_err(|_| Status::ServiceUnavailable)?,
-            );
-        match saml_rs_web::idp_login(
-            &state.provider,
-            &state.sp,
-            received,
-            state.simple_sign_responses,
-        )
-        .map_err(invalid)?
-        {
+        let provider = state.provider.clone();
+        let sp = state.sp.clone();
+        let location = service.location().clone();
+        let replay = state.replay.clone();
+        let simple_sign = state.simple_sign_responses;
+        let action = rocket::tokio::task::spawn_blocking(move || {
+            let received = provider
+                .service_provider(&sp)
+                .receive_login(LIFETIME)
+                .recipient_endpoint(location)
+                .inbound(input, replay.cache().as_mut());
+            saml_rs_web::idp_login(&provider, &sp, received, simple_sign)
+        })
+        .await
+        .map_err(|_| Status::InternalServerError)?
+        .map_err(invalid)?;
+        match action {
             saml_rs_web::LoginAction::Ask {
                 request,
                 binding,

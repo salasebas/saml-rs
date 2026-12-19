@@ -63,7 +63,7 @@ handler takes a required `VerifiedLogin` data guard. Authorize the verified
 subject before setting your own session cookie and returning
 `login.redirect()`. The example links only Alice's NameID at its trusted IdP.
 
-Use `Sp::login` in your own route to choose the request binding and
+Use `sp.login_async(jar, path, options).await` in your own route to choose the request binding and
 authentication options. The example's `/saml/login/post` asks for fresh
 authentication with `StartSso::post().force_authn(ForceAuthn::Required)`.
 The adapter replaces any supplied RelayState with a fresh token.
@@ -93,7 +93,9 @@ only `SAMLResponse` and `RelayState`. SimpleSign also accepts `SigAlg`,
 runs an error catcher. A consumed request stays consumed on the server.
 
 Local logout revokes the account session. For SP-initiated federated logout,
-also pass the revoked subject to `Sp::logout`. The adapter verifies the
+pass the revoked subject to `sp.logout_async(jar, &subject).await`.
+The synchronous `Sp::login` and `Sp::logout` only work with the default local store.
+The adapter verifies the
 Redirect response at `/slo` and retains replay claims for an hour when the
 response has no expiry.
 
@@ -115,9 +117,23 @@ remains available for GET handlers that return HTTP errors on refusal.
 
 ## Scope and storage
 
-This integration uses Rocket guards and responders. It has no Redis backend,
-artifact binding, IdP-initiated logout or tenant router. It supports one peer
-per role. Each SP holds up to 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
-replay entries. Restarting the process loses these records. Use one process
-and keep account sessions in a store you control. Multiple workers in
-different processes would need atomic shared pending and replay storage.
+Unlike the Axum adapter, this integration uses Rocket guards and responders
+and has no artifact binding, IdP-initiated
+logout or tenant router. It supports one peer per role. By default, each SP holds up to
+1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
+replay entries. Restarting the process loses these records. Store account sessions separately.
+
+## Share state across replicas
+
+Configure [pending and replay stores](../saml-rs-web/README.md#storage-coverage)
+before mounting the SP or IdP. Configured stores return 400 for an absent or
+expired relay and secret pair. The default store returns 403 when it finds
+the secret but the relay differs or the attempt expired.
+
+The example uses memory unless you set
+`SAML_REDIS_URL`. To try a local test database, run from the repository root.
+
+```sh
+uv run examples/axum-sp/pysaml2_idp.py metadata |
+  SAML_REDIS_URL=redis://127.0.0.1/ cargo run --locked -p saml-rs-rocket --features redis --example rocket_contract -- sp
+```

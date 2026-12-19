@@ -3595,6 +3595,7 @@ dependencies = [
  "roxmltree",
  "saml-rs",
  "saml-rs-web",
+ "serde",
  "url",
 ]
 
@@ -3638,6 +3639,7 @@ dependencies = [
  "saml-rs",
  "saml-rs-test",
  "saml-rs-web",
+ "serde",
  "url",
 ]
 
@@ -3659,6 +3661,7 @@ dependencies = [
  "saml-rs",
  "saml-rs-test",
  "saml-rs-web",
+ "serde",
  "tokio",
  "url",
  "warp",
@@ -3668,8 +3671,15 @@ dependencies = [
 name = "saml-rs-web"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "getrandom 0.4.4",
+ "redis",
  "saml-rs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
  "url",
 ]
 

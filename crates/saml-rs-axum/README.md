@@ -340,7 +340,7 @@ fn shared(
   and configure durable writes. Eviction or failover that loses a live key
   can permit replay. The adapter stops on storage failure. It never retries
   an uncertain write or switches to local storage.
-- Grant the [documented commands](src/redis_store.rs) on every key in the
+- Grant the [documented commands](../saml-rs-web/src/redis_store.rs) on every key in the
   namespace. The Lua scripts use [Redis ACL checks](https://redis.io/docs/latest/develop/programmability/lua-api/#redisacl_check_cmdcommand-arg)
   before modifying records. Each operation opens a connection. Run synchronous
   replay calls on blocking workers, as the adapter does.

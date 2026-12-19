@@ -9,25 +9,23 @@ use actix_web::{
     web, HttpRequest, HttpResponse, Result,
 };
 use saml_rs::{
-    AuthnRequest, IdentityProvider, IdpConfig, InMemoryReplayCache, Inbound, Outbound,
-    OutboundDelivery, Received, SpDescriptor, SsoEndpoint, SsoOutcome, SsoRequestBinding,
+    AuthnRequest, IdentityProvider, IdpConfig, Inbound, Outbound, OutboundDelivery, Received,
+    SamlError, SpDescriptor, SsoEndpoint, SsoOutcome, SsoRequestBinding,
 };
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::time::Duration;
 use url::Url;
 
 use saml_rs_web::LoginAction;
 pub use saml_rs_web::LoginOptions;
 pub use sp::{Sp, VerifiedLogin};
 
-type Replay = Arc<Mutex<InMemoryReplayCache>>;
+#[cfg(feature = "redis")]
+pub use saml_rs_web::RedisStore;
+use saml_rs_web::Replay;
+pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
 
 fn replay() -> Replay {
-    Arc::new(Mutex::new(
-        InMemoryReplayCache::new().with_max_entries(16384),
-    ))
+    Replay::memory(16384)
 }
 
 fn internal<T>(_: T) -> actix_web::Error {
@@ -120,6 +118,16 @@ pub struct Idp {
 }
 
 impl Idp {
+    /// Use a replay cache whose clones share atomic claims across all replicas.
+    #[must_use]
+    pub fn with_replay_cache(
+        mut self,
+        cache: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        self.replay = Replay::new(cache);
+        self
+    }
+
     /// Configure a Redirect SSO endpoint with POST responses.
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
@@ -268,12 +276,17 @@ impl Idp {
             if let Some(ep) = endpoint {
                 login = login.recipient_endpoint(ep.location().clone());
             }
-            let received = login.inbound(input, &mut app.replay.clone());
+            let received = login.inbound(input, app.replay.cache().as_mut());
             saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_sign_responses)
         })
         .await
         .map_err(internal)?
-        .map_err(|_| ErrorForbidden("SSO request rejected"))?;
+        .map_err(|err| match err {
+            SamlError::ReplayCacheUnavailable { .. } => {
+                actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
+            }
+            _ => ErrorForbidden("SSO request rejected"),
+        })?;
         let (request, binding) = match action {
             LoginAction::Answer(response) => return outbound(&response, false),
             LoginAction::Ask {
