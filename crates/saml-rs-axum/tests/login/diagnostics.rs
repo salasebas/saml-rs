@@ -77,6 +77,11 @@ fn certificate_boundary_and_replica_risks_use_the_built_connection() -> TestResu
             .any(|d| d.field == field && d.kind == ProcessLocal));
     }
     assert!(!format!("{findings:?}").contains("private-label"));
+    let messages = findings.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert!(messages.iter().any(|line| line.contains("ReplayStore")
+        && line.contains("ProcessLocal")
+        && line.contains("shared by all replicas")));
+    assert!(messages.iter().all(|line| !line.contains("private-label")));
     assert!(matches!(
         Saml::builder(MOUNT, peer()?).body_limit(0).in_memory(),
         Err(saml_rs_axum::Error::Configuration(_))

@@ -1,5 +1,6 @@
 use std::{
     any::Any,
+    fmt,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -64,6 +65,9 @@ pub enum DiagnosticKind {
 }
 
 /// An advisory finding. Builder errors still prevent construction.
+///
+/// `Display` summarizes the field, category and suggested action.
+/// Use [`Self::deadline`] for the exact time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
@@ -73,6 +77,12 @@ pub struct Diagnostic {
     pub kind: DiagnosticKind,
     /// Absolute deadline for time-based warnings.
     pub deadline: Option<SystemTime>,
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} ({:?}) {}", self.field, self.kind, self.action())
+    }
 }
 
 impl Diagnostic {

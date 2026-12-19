@@ -90,12 +90,7 @@ fn router(idp_certificate: &str, clock: Clock) -> Result<Router, Box<dyn Error>>
         Duration::from_secs(7 * 86400),
         None,
     ) {
-        eprintln!(
-            "{CONNECTION} {:?} {:?} {}",
-            finding.field,
-            finding.kind,
-            finding.action()
-        );
+        eprintln!("{CONNECTION} {finding}");
     }
 
     let accounts = Accounts {

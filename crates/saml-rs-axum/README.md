@@ -38,11 +38,13 @@ use std::time::{Duration, SystemTime};
 fn report(saml: &Saml, retrieved_at: SystemTime) {
 	let week = Duration::from_secs(7 * 86_400);
 	for finding in saml.diagnostics(Deployment::Replicated, week, Some(retrieved_at)) {
-		eprintln!("staff {:?} {:?} {:?} {}", finding.field, finding.kind,
-			finding.deadline, finding.action());
+		eprintln!("staff {finding}");
 	}
 }
 ```
+
+Each line names the field, the warning category and a suggested action.
+Use `finding.deadline` for the exact time when available.
 
 Pass the time you originally fetched the IdP metadata. With `None`, the
 refresh time is unknown. The adapter still checks the effective `validUntil`.
