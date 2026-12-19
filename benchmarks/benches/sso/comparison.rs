@@ -1,4 +1,4 @@
-use crate::{measure, now, sp_credentials};
+use crate::{measure, measure_batched, now, sp_credentials};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use criterion::Criterion;
 use saml_rs::{
@@ -91,13 +91,15 @@ fn post_benchmarks(c: &mut Criterion) {
         };
         let (idp, config) = providers();
         let sp = ServiceProvider::new(config.validation(policy).build().unwrap());
-        let receive = |cache: &mut InMemoryReplayCache, value: &str| {
+        let input = |value: &str| Inbound::post_pairs([("SAMLResponse", value)]);
+        let accept = |cache: &mut InMemoryReplayCache, inbound| {
             sp.accept_unsolicited_sso(
                 &idp,
-                Inbound::post_pairs([("SAMLResponse", value)]),
+                inbound,
                 SamlValidationContext::with_cache(now(), cache),
             )
         };
+        let receive = |cache: &mut InMemoryReplayCache, value: &str| accept(cache, input(value));
         let mut cache = InMemoryReplayCache::with_clock(now);
         let session = receive(&mut cache, &body).unwrap();
         assert_eq!(session.verified_xml_signatures().len(), count);
@@ -105,6 +107,15 @@ fn post_benchmarks(c: &mut Criterion) {
         measure(c, &format!("post/signatures-{count}/saml-rs"), || {
             receive(&mut InMemoryReplayCache::with_clock(now), black_box(&body)).unwrap()
         });
+        measure_batched(
+            c,
+            &format!("post-prepared/signatures-{count}/saml-rs"),
+            || input(&body),
+            |inbound| {
+                let session = accept(&mut InMemoryReplayCache::with_clock(now), inbound).unwrap();
+                drop(black_box(session));
+            },
+        );
         #[cfg(feature = "gamlastan")]
         crate::reference::post(c, xml, &body, count);
         if count == 1 {

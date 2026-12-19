@@ -1,5 +1,5 @@
 pub(super) mod rss;
-use crate::{idp_credentials, measure, now, sp_credentials};
+use crate::{idp_credentials, measure, measure_batched, now, sp_credentials};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use criterion::Criterion;
 use saml_rs::{
@@ -294,6 +294,25 @@ pub(super) fn run(c: &mut Criterion) -> Result<(), Box<dyn Error>> {
                 peers.idp.metadata_xml(),
                 &session,
                 form.value("SAMLResponse").unwrap(),
+            );
+        }
+        if matches!(
+            (case, groups),
+            (Case::Standard | Case::TwoSignatures, 0 | 500) | (Case::Ecdsa, 0)
+        ) {
+            measure_batched(
+                c,
+                &format!("finish-prepared/{name}/saml-rs"),
+                || form.fields().to_vec(),
+                |fields| {
+                    let session = peers
+                        .sp
+                        .identity_provider(&peers.issuer)
+                        .finish_login(&pending)
+                        .post(fields, &mut cache())
+                        .unwrap();
+                    drop(black_box(session));
+                },
             );
         }
         if case != Case::SignedRequest {
