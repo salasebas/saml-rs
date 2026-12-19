@@ -1,0 +1,23 @@
+diff --git a/crates/kellnr/src/routes/auth_routes.rs b/crates/kellnr/src/routes/auth_routes.rs
+index 0004343..0ec8e78 100644
+--- a/crates/kellnr/src/routes/auth_routes.rs
++++ b/crates/kellnr/src/routes/auth_routes.rs
+@@ -6,6 +6,9 @@ use utoipa_axum::routes;
+ /// Creates the authentication routes
+ pub(super) fn create_routes() -> OpenApiRouter<AppStateData> {
+     OpenApiRouter::new()
++        .route("/trial/{mode}", axum::routing::get(kellnr_web_ui::trial::start))
++        .route("/idp", axum::routing::post(kellnr_web_ui::trial::idp))
++        .route("/acs", axum::routing::post(kellnr_web_ui::trial::acs))
+         .routes(routes!(user::login))
+         .routes(routes!(user::logout))
+         .routes(routes!(user::login_state))
+diff --git a/crates/web-ui/src/lib.rs b/crates/web-ui/src/lib.rs
+index d427d11..509a65d 100644
+--- a/crates/web-ui/src/lib.rs
++++ b/crates/web-ui/src/lib.rs
+@@ -6,3 +6,4 @@ mod session;
+ pub mod ui;
+ pub mod user;
+ pub mod yank;
++pub mod trial;
