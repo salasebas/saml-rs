@@ -118,3 +118,10 @@ async fn rejects_redirects_errors_and_oversized_bodies_before_import() -> Result
     }
     Ok(())
 }
+#[cfg(any(
+    feature = "crypto-bergshamra",
+    feature = "crypto-rustcrypto",
+    feature = "crypto-aws-lc",
+    feature = "crypto-fips"
+))]
+mod rotation;

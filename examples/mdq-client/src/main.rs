@@ -49,8 +49,15 @@ async fn lookup(
         return Ok(());
     }
 
+    let body = fetch(client, resolver.request_url()).await?;
+    let idp = resolver.import_idp(std::str::from_utf8(&body)?, now())?;
+    println!("Fetched IdP: {}", idp.entity_id().as_str());
+    Ok(())
+}
+
+async fn fetch(client: &Client, url: &str) -> Result<Vec<u8>> {
     let mut response = client
-        .get(resolver.request_url())
+        .get(url)
         .header(ACCEPT, "application/samlmetadata+xml")
         .send()
         .await?;
@@ -64,9 +71,7 @@ async fn lookup(
         }
         body.extend_from_slice(&chunk);
     }
-    let idp = resolver.import_idp(std::str::from_utf8(&body)?, now())?;
-    println!("Fetched IdP: {}", idp.entity_id().as_str());
-    Ok(())
+    Ok(body)
 }
 
 #[cfg(test)]

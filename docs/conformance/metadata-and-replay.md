@@ -149,6 +149,10 @@ A failed fetch or import never extends that deadline. The application
 owns eviction, retries and any caching of HTTP errors. Transformed
 identifiers and aggregate responses are outside this subset.
 
+The [tenant rotation trial](../../examples/mdq-client/README.md#rotate-one-tenants-idp-signing-key)
+exercises same-purpose signing keys (E68), shorter role bounds (E76)
+and application use after a failed refresh up to effective expiry (E94).
+
 ### Login and discovery information
 
 The SP and IdP builders and raw generators omit MDUI by default. Set
