@@ -72,7 +72,7 @@ fn qualified_roots(
     limits: XmlLimits,
     mode: ParseMode,
 ) -> Result<Roots<QualifiedElement>, SamlError> {
-    parse_roots_inner(
+    parse_roots_inner::<false, _, _>(
         xml,
         limits,
         mode,
@@ -81,7 +81,7 @@ fn qualified_roots(
     )
 }
 
-pub(super) fn parse_roots_inner<N: Clone, A>(
+pub(super) fn parse_roots_inner<const SHALLOW: bool, N: Clone, A>(
     xml: &str,
     limits: XmlLimits,
     mode: ParseMode,
@@ -94,7 +94,7 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
     let mut reader = Reader::from_str(xml);
     reader.config_mut().check_comments = true;
     let mut tags = StartTags::new(xml, limits, mode);
-    let mut bytes_before_start = tags.scopes.cumulative_bytes();
+    let mut last_start = None;
     let mut stack: Vec<Element<N, A>> = Vec::new();
     let mut roots = Roots {
         elements: Vec::with_capacity(1),
@@ -107,7 +107,7 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
         let before = bom_len + reader.buffer_position() as usize;
         let event = reader.read_event().map_err(xml_err)?;
         let after = bom_len + reader.buffer_position() as usize;
-        if let Some(child) = completed.take() {
+        if let Some(child) = completed.take().filter(|_| !SHALLOW || stack.len() <= 1) {
             match stack.last_mut() {
                 None => roots.elements.push(child),
                 Some(parent) if parent.children.is_empty() && matches!(event, Event::End(_)) => {
@@ -120,7 +120,7 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
             Event::Start(ref e) | Event::Empty(ref e) => {
                 limits.count_element(&mut element_count)?;
                 limits.check_depth(stack.len().saturating_add(1))?;
-                bytes_before_start = tags.scopes.cumulative_bytes();
+                last_start = Some((before, tags.scopes.cumulative_bytes()));
                 let node = tags.read(e, before..after, &mut element_namespace, &attribute)?;
                 if matches!(event, Event::Empty(_)) {
                     tags.scopes.end();
@@ -136,9 +136,11 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
                 };
                 let opening_end = node.end;
                 node.end = after;
-                if let Some(parent) = stack.last_mut().filter(|_| {
-                    node.children.is_empty() && tags.scopes.cumulative_bytes() == bytes_before_start
-                }) {
+                let retain = !SHALLOW || stack.len() <= 1;
+                if let Some(parent) = stack
+                    .last_mut()
+                    .filter(|_| last_start == Some((node.start, tags.scopes.cumulative_bytes())))
+                {
                     let opening = &xml[node.start..opening_end];
                     let name = end.name();
                     let local = name.local_name().into_inner();
@@ -158,6 +160,12 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
                             indent.record(&mut parent.text, gap, limits)?;
                         }
                         limits.count_element(&mut element_count)?;
+                        let end = xml.len() - tail.len();
+                        if !retain {
+                            node.end = end;
+                            rest = tail;
+                            continue;
+                        }
                         let start = xml.len() - next.len();
                         let sibling = Element {
                             namespace: node.namespace.clone(),
@@ -167,7 +175,7 @@ pub(super) fn parse_roots_inner<N: Clone, A>(
                             text: text.into(),
                             children: Vec::new(),
                             start,
-                            end: xml.len() - tail.len(),
+                            end,
                         };
                         parent.children.push(node);
                         node = sibling;
@@ -402,6 +410,60 @@ mod tests {
     use super::IndentRun;
     use crate::error::{ResourceLimit, SamlError};
     use crate::xml::dom::{parse_document, parse_qualified_document, XmlLimits};
+
+    #[cfg(crypto)]
+    #[test]
+    fn shallow_read_validates_discarded_descendants() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::xml::dom::parse_shallow_document;
+
+        let xml = "<r xmlns:p='urn:x'><a>x<p:v>1</p:v> <p:v>2</p:v>y</a><key><k/></key></r>";
+        let limits = XmlLimits::default();
+        let shallow = parse_shallow_document(xml, limits)?;
+        let full = parse_document(xml, limits)?.root;
+        assert_eq!(shallow.children.len(), 2);
+        for (child, expected) in shallow.children.iter().zip(&full.children) {
+            assert!(child.children.is_empty());
+            assert_eq!(child.local_name, expected.local_name);
+            assert_eq!(child.text, expected.text);
+            assert_eq!(child.start..child.end, expected.start..expected.end);
+        }
+
+        for (input, limits) in [
+            ("<r><a><v/><p:v/></a></r>", limits),
+            ("<r><a/><key><k></key></r>", limits),
+            (
+                xml,
+                XmlLimits {
+                    max_elements: 3,
+                    ..limits
+                },
+            ),
+            (
+                xml,
+                XmlLimits {
+                    max_depth: 2,
+                    ..limits
+                },
+            ),
+            (
+                "<r><a>x<v>1</v>  <v>2</v></a></r>",
+                XmlLimits {
+                    max_element_text_bytes: 2,
+                    max_elements: 3,
+                    ..limits
+                },
+            ),
+        ] {
+            let expected = parse_document(input, limits)
+                .err()
+                .ok_or("full read accepted invalid input")?;
+            let actual = parse_shallow_document(input, limits)
+                .err()
+                .ok_or("shallow read accepted invalid input")?;
+            assert_eq!(actual.to_string(), expected.to_string());
+        }
+        Ok(())
+    }
 
     #[test]
     fn sibling_lookahead_stops_after_256_whitespace_bytes() {
