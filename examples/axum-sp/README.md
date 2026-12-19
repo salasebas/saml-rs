@@ -289,3 +289,39 @@ configuration, synchronize clocks and share state.
   alone. The adapter uses both values for each flow.
 - Check and insert replay keys atomically. Keep each until its deadline.
 - Enforce session expiry and logout on every replica.
+
+### Run two instances with Redis and PostgreSQL
+
+The basic example uses memory. To test shared storage, run Docker Compose
+from the repository root on a trusted development machine.
+
+```sh
+examples/axum-sp/check-shared
+```
+
+The [test](tests/flow/shared.rs) starts login on A and finishes on B.
+Both Axum routers run in one process. The test checks concurrent callbacks,
+tenant isolation, expiry, logout, outages, and recovery after restarts.
+Each run uses its own loopback ports and removes its containers and volumes.
+
+With the `shared` feature, give each [router](src/shared.rs) a PostgreSQL
+connection. Replicas of one tenant share a Redis URL and signing key.
+
+```rust
+let a = axum_sp::shared::router(db_a, redis_url, Tenant("alpha"), key.clone()).await?;
+let b = axum_sp::shared::router(db_b, redis_url, Tenant("alpha"), key).await?;
+```
+
+- Bind each tenant to a trusted listener. At startup, the router reads its
+  public URL, issuer, and metadata XML from [PostgreSQL](shared.sql).
+  Keep the signing key separate.
+- The adapter stores sensitive, single-use JSON snapshots in Redis for ten
+  minutes per tenant. [Atomic replay claims](../../docs/test-replay-cache.md)
+  expire at the library’s deadlines. Configure [durable writes](../../crates/saml-rs-axum/README.md#choose-storage-and-capacity).
+- The app stores the verified issuer and NameID in PostgreSQL. The cookie
+  holds a random ID. Sessions expire after eight hours or earlier if the IdP
+  requires it. Schedule `DELETE FROM sessions WHERE expires <= now()`.
+  Local logout deletes the session across replicas and leaves the IdP signed in.
+
+Storage failures return HTTP 503. If saving a session fails, start a new
+login. The adapter has already consumed the pending request.

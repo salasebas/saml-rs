@@ -11,6 +11,8 @@ pub use adapter::router as adapter_router;
 mod cookie;
 mod handlers;
 mod return_url;
+#[cfg(feature = "shared")]
+pub mod shared;
 mod spid;
 mod store;
 
