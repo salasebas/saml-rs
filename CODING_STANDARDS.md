@@ -18,6 +18,27 @@ large module listed in [the module map](docs/module-map.md).
 Parse and build XML with the local DOM, extractor, metadata, or binding
 helpers, not with string search.
 
+## Performance and data ownership
+
+When reviewing message processing, trace one message across module
+boundaries. Look for repeated parsing, traversal, copying and conversion.
+Move work out of a loop when the result is the same for every element.
+Keep setup that depends only on configuration with that configuration.
+
+Borrow data while processing the message. Copy the fields a session needs
+if borrowing them would keep the whole document alive. For large messages,
+check which temporary buffers coexist at peak memory use.
+
+Reuse a parsed tree only for the bytes it represents. After decryption,
+validate the new XML. Preserve signature coverage, trust decisions,
+resource limits, replay checks and the order of rejections.
+
+For a performance change, [measure](benchmarks/README.md) the affected
+operation and a representative end-to-end flow before and after the change.
+Use the same inputs and build settings for both runs. Include a typical
+message and one that exposes the cost. Report tradeoffs and regressions
+in time, allocation count, total bytes allocated and peak heap use.
+
 ## Time and random identifiers
 
 Library code takes the time from its caller. A default clock, such as the one
