@@ -586,3 +586,147 @@ fn declared_types_distinguish_equal_text_after_attributes_merge(
     assert_eq!(custom.declared_type(3), Some((Some(schema), "integer")));
     Ok(())
 }
+
+#[test]
+fn ldap_directory_values_survive_signed_sso() -> Result<(), Box<dyn std::error::Error>> {
+    let given = Attribute::ldap_text("urn:oid:2.5.4.42", ["Steven"])?;
+    let photo = Attribute::ldap_binary(
+        "urn:oid:0.9.2342.19200300.100.1.60",
+        [[0xff, 0xd8, 0xff, 0xe0, 0]],
+    )?;
+    let issued = exchange(
+        SsoAssertion::new(alice(), SystemTime::now()).attributes(Attributes::new([given, photo])),
+        RespondSso::post(),
+    )?;
+    assert_eq!(issued.xml.matches("x500:Encoding=\"LDAP\"").count(), 2);
+    assert!(issued.xml.contains("xsi:type=\"xs:base64Binary\">/9j/4AA="));
+    let fields = issued
+        .session
+        .attributes()
+        .in_format(&AttributeNameFormat::Uri);
+    let given = fields.get("urn:oid:2.5.4.42")?.ok_or("missing givenName")?;
+    assert_eq!(given.ldap_text_values()?, ["Steven"]);
+    let photo = fields
+        .get("urn:oid:0.9.2342.19200300.100.1.60")?
+        .ok_or("missing photo")?;
+    assert_eq!(photo.ldap_binary_values()?, [[0xff, 0xd8, 0xff, 0xe0, 0]]);
+    Ok(())
+}
+
+#[test]
+fn ldap_reads_the_profile_example_and_raw_photo_octets() -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&format!(
+        r#"
+        <saml:AttributeStatement xmlns:d="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+            xmlns:i="{XSI}" xmlns:t="http://www.w3.org/2001/XMLSchema">
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.42" FriendlyName="givenName" d:Encoding="LDAP">
+            <saml:AttributeValue i:type="t:string">Steven</saml:AttributeValue>
+          </saml:Attribute>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:0.9.2342.19200300.100.1.60" d:Encoding="LDAP">
+            <saml:AttributeValue i:type="t:base64Binary">/9j/
+            4AA=</saml:AttributeValue>
+          </saml:Attribute>
+        </saml:AttributeStatement>"#
+    ))?;
+    let fields = session.attributes().in_format(&AttributeNameFormat::Uri);
+    let given = fields.get("urn:oid:2.5.4.42")?.ok_or("missing givenName")?;
+    assert_eq!(given.ldap_text_values()?, ["Steven"]);
+    let photo = fields
+        .get("urn:oid:0.9.2342.19200300.100.1.60")?
+        .ok_or("missing photo")?;
+    assert_eq!(photo.ldap_binary_values()?, [[0xff, 0xd8, 0xff, 0xe0, 0]]);
+    assert!(matches!(
+        photo.ldap_text_values(),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn ldap_checks_do_not_change_generic_receipt() -> Result<(), Box<dyn std::error::Error>> {
+    let session = accept_peer_attribute_statement(&format!(
+        r#"
+        <saml:AttributeStatement xmlns:d="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+            xmlns:i="{XSI}" xmlns:t="http://www.w3.org/2001/XMLSchema">
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.3" d:Encoding="BER">
+            <saml:AttributeValue i:type="t:string">Alice</saml:AttributeValue>
+          </saml:Attribute>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.4">
+            <saml:AttributeValue d:Encoding="LDAP" i:type="t:string">Smith</saml:AttributeValue>
+          </saml:Attribute>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.42" d:Encoding="LDAP">
+            <saml:AttributeValue i:type="t:string">Alice</saml:AttributeValue>
+          </saml:Attribute>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.42"/>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:2.5.4.7" d:Encoding="LDAP">
+            <saml:AttributeValue>Paris</saml:AttributeValue>
+          </saml:Attribute>
+          <saml:Attribute NameFormat="{URI}" Name="urn:oid:0.9.2342.19200300.100.1.60" d:Encoding="LDAP">
+            <saml:AttributeValue i:type="t:base64Binary">AA!</saml:AttributeValue>
+          </saml:Attribute>
+        </saml:AttributeStatement>"#
+    ))?;
+    let fields = session.attributes().in_format(&AttributeNameFormat::Uri);
+    for name in [
+        "urn:oid:2.5.4.3",
+        "urn:oid:2.5.4.4",
+        "urn:oid:2.5.4.42",
+        "urn:oid:2.5.4.7",
+    ] {
+        let attribute = fields.get(name)?.ok_or("missing attribute")?;
+        assert!(
+            matches!(attribute.ldap_text_values(), Err(SamlError::Invalid(_))),
+            "{name}"
+        );
+    }
+    let photo = fields
+        .get("urn:oid:0.9.2342.19200300.100.1.60")?
+        .ok_or("missing photo")?;
+    assert!(photo.has_ldap_encoding());
+    assert_eq!(photo.text_values()?, ["AA!"]);
+    assert!(
+        matches!(photo.ldap_binary_values(), Err(SamlError::Invalid(message)) if message.contains("index 0"))
+    );
+    Ok(())
+}
+
+#[test]
+fn ldap_metadata_preserves_syntax_and_checks_names() -> Result<(), Box<dyn std::error::Error>> {
+    for name in [
+        "urn:mace:mail",
+        "urn:oid:1.40",
+        "urn:oid:2.05.4",
+        "urn:oid:2.5.",
+        "urn:oid:2.5;lang-en",
+    ] {
+        assert!(
+            matches!(
+                Attribute::ldap_text(name, ["Alice"]),
+                Err(SamlError::Invalid(_))
+            ),
+            "{name}"
+        );
+    }
+    let photo = Attribute::ldap_binary("urn:oid:0.9.2342.19200300.100.1.60", [[0xff, 0]])?;
+    assert!(matches!(
+        Attribute::ldap_text("urn:oid:2.5.4.42", ["a\rb"]),
+        Err(SamlError::Invalid(_))
+    ));
+    let mut input = SpMetadataInput {
+        entity_id: SP_ENTITY_ID.into(),
+        assertion_consumer_services: vec![Endpoint::new(
+            saml_rs::constants::Binding::Post,
+            "https://sp.example.com/acs",
+        )],
+        entity_attributes: vec![photo.clone()],
+        ..SpMetadataInput::default()
+    };
+    let xml = generate_sp_metadata(&input)?;
+    let attributes = saml_rs::metadata::Metadata::parse(&xml)?.entity_attributes()?;
+    assert_eq!(attributes.as_slice()[0].ldap_binary_values()?, [[0xff, 0]]);
+    input.entity_attributes = vec![photo.with_name_format(AttributeNameFormat::Unspecified)];
+    assert!(
+        matches!(generate_sp_metadata(&input), Err(SamlError::Invalid(message)) if message.contains("URI name format"))
+    );
+    Ok(())
+}

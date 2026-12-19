@@ -29,7 +29,9 @@ key references (E43), algorithms (E50), key formats
 The 13 exclusions cover ECP over PAOS (7), authorization decisions (2),
 holder of key (1) and the legacy LDAP rules and their XACML example (3).
 E53 points to the [replacement X.500/LDAP profile](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf).
-It puts `x500:Encoding` on `Attribute`. E39 describes the older example.
+The [LDAP readers and writers](identifiers.md#ldap-directory-values) follow
+§§2.4 and 2.5 of that profile. E39 concerns only the XACML example.
+E48 agrees with the replacement on the binary payload.
 
 The index does not establish full conformance. In particular, keep the
 [encryption limits](xml-security-algorithms.md) in view when peers use
@@ -97,7 +99,7 @@ the row narrows the scope. L and T refer to original PDF lines and tables.
 | E50 | Conformance 4, 5 | [SP and IdP XML security](xml-security-algorithms.md), [transport](idp-sp-operational-modes.md) | Limited | Only RustCrypto with `crypto-legacy-algorithms` implements all mandatory §4 algorithms. Additional algorithms are optional. The caller owns §5 transport. | [`selected_block_encryption_and_key_transport_round_trip`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/tests/conformance_algorithms.rs#L851) |
 | E51 | Profiles 8.1.4 | [Basic attributes](identifiers.md) | Applied | The datatype reference covers XML Schema Part 2 §3. The IdP writes string types for Basic text values. | [`signed_assertion_preserves_null_empty_and_absent_values`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/src/tests/attribute_value_content.rs#L412) |
 | E52 | Profiles 4.1.4.2 | [Login](web-browser-sso-acceptance.md) | Applied | The IdP sets a bearer deadline. The SP requires it independently of assertion conditions. | [`a_bearer_confirmation_without_not_on_or_after_does_not_confirm_the_assertion`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/src/tests/assertion_conditions/time_values.rs#L215) |
-| E53 | Profiles 8.2 | [LDAP attribute roles](idp-sp-operational-modes.md) | Excluded | The deprecated profile has no dedicated codec. Generic attribute support does not imply LDAP support. | — |
+| E53 | Profiles 8.2 | [LDAP attribute roles](idp-sp-operational-modes.md) | Excluded | The crate implements the [replacement encoding](identifiers.md#ldap-directory-values) separately. | — |
 | E54 | Profiles 4.2.3.1 | [ECP](idp-sp-operational-modes.md) | Excluded | No PAOS service URN quoting or parsing. | — |
 | E55 | Core 3.6.3, 8.3.7 L3337 to 3339, Profiles 4.5 | [Management](name-id-management.md) | Applied | An SP changes SPProvidedID. An IdP changes NameID. Callers update the affected relationship only. | [`service_provider_changes_and_terminates_an_identifier_with_the_identity_provider`](https://github.com/salasebas/saml-rs/blob/b26e856a3ced11eabf61c060240f6ad12179c1fe/src/tests/name_id_management_redirect.rs#L293) |
 | E56 | Profiles 3 | [Login](web-browser-sso-acceptance.md) | Text | Method is an attribute of SubjectConfirmation. | — |

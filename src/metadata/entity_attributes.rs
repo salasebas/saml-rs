@@ -380,6 +380,7 @@ pub(super) fn write_attribute(
     if let Some(friendly_name) = attribute.friendly_name() {
         attrs.push(("FriendlyName", friendly_name));
     }
+    attribute.write_ldap_encoding("saml", &mut attrs);
     if let Some(required) = required {
         attrs.push(("isRequired", super::generate::bool_str(required)));
     }
@@ -389,7 +390,19 @@ pub(super) fn write_attribute(
     }
     writer.start(element, &attrs);
     for value in attribute.text_values()? {
-        writer.text_element("saml:AttributeValue", value);
+        if let Some(datatype) = attribute.ldap_type() {
+            writer.text_element_with_attrs(
+                "saml:AttributeValue",
+                &[
+                    ("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
+                    ("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+                    ("xsi:type", datatype),
+                ],
+                value,
+            );
+        } else {
+            writer.text_element("saml:AttributeValue", value);
+        }
     }
     writer.end(element);
     Ok(())

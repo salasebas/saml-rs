@@ -71,7 +71,7 @@ The SP accepts only unsolicited HTTP-POST on this path.
 | [Browser bindings](browser-bindings.md) | `Outbound`, `PostForm::to_html_document`, `Inbound::redirect`, `Inbound::post`, `Inbound::post_pairs`, `Inbound::simple_sign`, `Inbound::simple_sign_pairs`, `Inbound::unverified_relay_state`, `DeliveredArtifact`, `RelayState`, and `Artifact` encoding, shared by every browser flow |
 | [Name identifier mapping](name-id-mapping.md) | `IdentityProviderPeer::start_name_id_mapping`, `StartedNameIdMapping::finish`, `ServiceProviderPeer::answer_name_id_mapping` and `IdentityProvider::answer_name_id_mapping` over SOAP |
 | [Identity Provider Discovery](identity-provider-discovery.md) | `IdentityProvider::common_domain_cookie`, `ServiceProvider::suggested_idp_from_cookie`, and external discovery |
-| [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, `AttributeValue`, subject identifier attributes, and generated IDs |
+| [Identifiers](identifiers.md) | `NameId`, `AttributeNameFormat`, `AttributeValue`, [LDAP directory values](identifiers.md#ldap-directory-values), subject identifier attributes, and generated IDs |
 | [Metadata and replay](metadata-and-replay.md) | Peer descriptor and aggregate imports, `MetadataTrustPolicy`, and `ReplayPolicy` |
 | [XML security algorithms](xml-security-algorithms.md) | `AlgorithmPolicy`, `XmlSignatureProfile`, and signature coverage |
 | [XML schema validation](xml-schema-validation.md) | `SchemaValidator` on typed flows and explicit metadata imports |

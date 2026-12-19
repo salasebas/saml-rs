@@ -391,6 +391,27 @@ then writes `AttributeValue::Null` as an empty element with `xsi:nil="true"`.
 By default, a null value stops issuance. An empty string still produces one
 empty element, and `Attribute::new("role", [])` produces no value elements.
 
+### Issue LDAP directory values
+
+The `inetOrgPerson` helper maps names only. If the SP expects the X.500/LDAP
+profile, use the OID URN and choose the constructor by LDAP syntax.
+
+```rust
+# use saml_rs::{Attribute, Attributes, SamlError};
+# fn issue(jpeg: &[u8]) -> Result<Attributes, SamlError> {
+let given = Attribute::ldap_text("urn:oid:2.5.4.42", ["Steven"])?
+    .with_friendly_name("givenName");
+let photo = Attribute::ldap_binary("urn:oid:0.9.2342.19200300.100.1.60", [jpeg])?;
+Ok(Attributes::new([given, photo]))
+# }
+```
+
+Pass the result to `SsoAssertion::attributes`. Both constructors set the URI
+name format and `x500:Encoding="LDAP"` on the attribute. Supply UTF-8 text
+in its LDAP form for string syntaxes. For other syntaxes, pass raw bytes
+without the LDAP OCTET STRING wrapper. The writer encodes them once as
+`xs:base64Binary`.
+
 ### Read the SP's requested attributes
 
 Authenticate the metadata first. Treat unsigned requests as advice and enforce your release policy even for `isRequired` attributes.

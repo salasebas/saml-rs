@@ -50,7 +50,7 @@ use the SAML 2 names in [Shibboleth IdP 5.3.0's inetOrgPerson rules](https://cod
 The rules use the `uri` format, even for `postOfficeBox`, whose name is
 `urn:mace:dir:attribute-def:postOfficeBox`.
 These helpers map names only. The [X.500/LDAP profile](idp-sp-operational-modes.md#attribute-profiles)
-also requires `x500:Encoding`, which the crate does not write.
+requires the [LDAP constructors](#ldap-directory-values) to write `x500:Encoding`.
 
 Metadata carries the `subject-id:req` requirement and the scope declarations
 of Subject Identifier §3.5, as the
@@ -61,14 +61,14 @@ of Subject Identifier §3.5, as the
 ### Attribute values
 
 `Attribute::text` creates one `AttributeValue::Text` per string in iteration order.
-The IdP writes `AttributeValue::Text` as escaped `xs:string` text and
+By default the IdP writes `AttributeValue::Text` as escaped `xs:string` text and
 `AttributeValue::NameId` as a `NameID` element. Use `AttributeValue::from`
 to convert a `NameId`. The SP distinguishes text, null, a `NameID`, and
 other structured content. It preserves the XML of structured values.
 
 | Feature | Section | Identity provider | Service provider |
 | --- | --- | --- | --- |
-| A value of another simple datatype, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported | [Partial](#received-simple-datatypes) |
+| A simple datatype outside the Basic and LDAP writers, declared with `xsi:type` | Core §2.7.3.1.1 | Not supported | [Partial](#received-simple-datatypes) |
 | Structured content defined in an extension schema | Core §2.7.3.1.1 | Not supported | Supported |
 | A null value: an empty `AttributeValue` with `xsi:nil` set to `true` or `1` | Core §2.7.3.1.1 | Supported | Supported |
 
@@ -105,6 +105,37 @@ Both roles read and write name identifiers in `LogoutRequest` and
 
 ## Partial support
 
+### LDAP directory values
+
+The [X.500/LDAP Attribute Profile §§2.3 to 2.5](https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-attribute-x500-cs-01.pdf)
+applies when the application selects LDAP encoding in assertions or metadata.
+
+| Rule | Level | Section | API |
+| --- | --- | --- | --- |
+| Write an OID URN with URI name format and `x500:Encoding="LDAP"` on `Attribute` | Mandatory | §§2.3, 2.4 | `Attribute::ldap_text`, `Attribute::ldap_binary` |
+| Write UTF-8 string syntaxes as `xs:string` and other syntaxes as `xs:base64Binary` without the LDAP OCTET STRING wrapper | Mandatory | §2.5 | The caller selects the constructor by directory syntax |
+| Use a defined descriptor if supplying a friendly name | Recommended | §2.3 | Caller via `with_friendly_name` |
+| Compare names under RFC 3061 and values under the directory matching rules | Mandatory | §§2.3.1, 2.5 | Caller |
+
+The crate checks numeric OID syntax. It does not resolve the OID, transfer
+tagging options, validate directory-specific syntax or implement directory
+matching. Generic lookup uses exact names. Rust equality ignores the
+encoding and declared types. No LDAP connection is involved.
+
+As library policy, issuance rejects carriage returns that XML would
+normalize, characters XML cannot represent and nonempty whitespace-only
+strings. The explicit readers require the URI format, an OID URN, the
+marker on every merged occurrence and the expected expanded type on every
+value. Binary decoding accepts XML whitespace. A failed check stops
+LDAP decoding and leaves generic receipt unchanged.
+To reissue, decode and construct a new LDAP attribute. Generic writers
+ignore received hints.
+
+The [interop tests](../../src/tests/attribute_value_content.rs) use §2.7's
+`givenName` example and a JPEG header fragment. OpenSSL Base64 encodes
+the five bytes `ff d8 ff e0 00` as `/9j/4AA=`. E48 and §2.5 agree on
+excluding the outer tag and length.
+
 ### Received simple datatypes
 
 - **Supported:** the service provider reads a value of any declared simple
@@ -116,7 +147,7 @@ Both roles read and write name identifiers in `LogoutRequest` and
   [Exclusive canonicalization](https://www.w3.org/TR/xml-exc-c14n/#sec-Limitations)
   can omit a namespace used only in a value. Never base authorization on
   the hint.
-- **Not supported:** the SP does not convert the text or validate it
+- **Not supported:** generic receipt does not convert the text or validate it
   against the declared type. Writers ignore the hint. The reader also
   discards namespace bindings for the content of an
   `xs:QName`. Two values of `p:member` read alike even if `p` refers to
@@ -142,7 +173,7 @@ Code: `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/xml/name.rs`,
 | Write each value as its own `AttributeValue` | Recommended | Core §2.7.3.1 | Always |
 | Write empty text as an empty `AttributeValue` without `xsi:nil` | Mandatory | Core §2.7.3.1.1 | Always |
 | Write a null value as an empty `AttributeValue` with `xsi:nil="true"` | Mandatory | Core §2.7.3.1.1 | `SsoAssertion::allow_null_attribute_values` |
-| When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer uses `xs:string` when it declares a type | Mandatory | Core §2.7.3.1, E49 | Always |
+| When an attribute has several values and any declares `xsi:type`, give every value the same datatype. The writer declares `xs:base64Binary` for LDAP binary values and `xs:string` for other typed values | Mandatory | Core §2.7.3.1, E49 | Always |
 | Write a `FriendlyName`, XML-escaped, only when the caller sets one | Optional | Core §2.7.3.1 | `Attribute::with_friendly_name` |
 | Write a `NameId` value as the one `NameID` child of its `AttributeValue`, under the [`NameId` rules](#issued-name-identifiers), and write no `xsi:type` on any value of that attribute | Optional | Core §2.7.3.1, §2.7.3.1.1, §2.2.3, E49 | `AttributeValue::from` |
 | Write no `AttributeStatement` in an error `Response` | Mandatory | Profiles §4.1.4.2 | Always |
