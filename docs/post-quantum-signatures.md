@@ -149,19 +149,43 @@ printf '%s\n' "$result"
 test "$result" = "Signature Verification Failure"
 ```
 
-## Conditions for a SAML trial
+## What blocks the ML-DSA trial
+
+None of the SAML paths below can sign XML with ML-DSA-44, ML-DSA-65 or
+ML-DSA-87. We checked the source on 19 December 2026. We did not run a
+cross-peer exchange or measure its CPU time, XML size or Redirect URL length.
 
 OpenSSL verified all nine original Redirect signatures and rejected each
 altered input. It did not process SAML or XML. The local `xmlsec1 1.3.13`
 OpenSSL build listed neither family in `xmlsec1 --list-transforms`.
+
 In [crewjam/saml at 7dcc89e6](https://github.com/crewjam/saml/blob/7dcc89e61df7bb076974abf55fda0947cd6c44d0/service_provider.go#L1135-L1139),
 the SP skips POST request signing with an empty `SignatureMethod`.
 Its [configured signer](https://github.com/crewjam/saml/blob/7dcc89e61df7bb076974abf55fda0947cd6c44d0/service_provider.go#L1237-L1255)
 rejects methods outside RSA and ECDSA.
+On receipt, the [SP calls goxmldsig](https://github.com/crewjam/saml/blob/7dcc89e61df7bb076974abf55fda0947cd6c44d0/service_provider.go#L3096-L3102).
+Version 1.6.1 [rejects unknown methods](https://github.com/russellhaering/goxmldsig/blob/v1.6.1/validate.go#L271-L274).
+Its [verification table](https://github.com/russellhaering/goxmldsig/blob/v1.6.1/xml_constants.go#L114-L123)
+lists only RSA and ECDSA.
+
+In Keycloak at `da62ea71`, the [SAML client](https://github.com/keycloak/keycloak/blob/da62ea71b8f677f1b2f3a845024f6ac0f8f00f5b/services/src/main/java/org/keycloak/protocol/saml/SamlClient.java#L57-L65)
+defaults to RSA-SHA256. Its [signature algorithm setting](https://github.com/keycloak/keycloak/blob/da62ea71b8f677f1b2f3a845024f6ac0f8f00f5b/saml-core/src/main/java/org/keycloak/saml/SignatureAlgorithm.java#L28-L35)
+offers only RSA and DSA.
+
+In PySAML2 v7.5.5, [`Entity.sign`](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/entity.py#L492-L510)
+checks the selected method against an
+[RSA-only list](https://github.com/IdentityPython/pysaml2/blob/v7.5.5/src/saml2/xmldsig/__init__.py#L49-L56).
+Changing the XML security backend alone cannot enable ML-DSA on this path.
+
+## Conditions for a SAML trial
 
 Start with ML-DSA-44 for its smaller signature if a versioned independent
 SAML peer can both emit and consume the same XML method, certificate format,
 context and digest. Otherwise use the first set both sides support.
+For example, in an unpublished fixture, have an independent SP sign a POST
+`AuthnRequest` for the saml-rs IdP and verify the IdP's signed POST
+`Response`. Use the same draft URI in both directions, X.509 certificates,
+an empty context and SHA-256 reference digests.
 Before exposing a combination, verify both directions with pinned keys,
 altered content, wrong keys, unknown methods and policy rejection. Confirm
 classical exchanges still work. Measure CPU time and complete message sizes.
