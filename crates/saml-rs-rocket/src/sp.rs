@@ -1,14 +1,17 @@
-use crate::{endpoint, invalid, metadata, replay, Delivery, Query, Replay, Result, LIFETIME};
+use crate::{
+    endpoint, invalid, metadata, replay, Delivery, LoginOptions, Query, Replay, Result, LIFETIME,
+};
 use rocket::{
-    data::{self, Data, FromData, ToByteUnit},
+    data::{self, Data, FromData},
     get,
-    http::{uri::Reference, ContentType, Cookie, CookieJar, Method, SameSite, Status},
+    http::{uri::Reference, ContentType, Cookie, CookieJar, SameSite, Status},
     response::Redirect,
     routes, Request, Route, State,
 };
 use saml_rs::{
-    Credentials, EndpointUrl, FormField, IdpDescriptor, Inbound, LogoutSubject,
-    PendingAuthnRequest, PendingLogoutRequest, RelayState, SamlError, ServiceProvider, SsoSession,
+    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
+    PendingLogoutRequest, RelayState, SamlError, ServiceProvider, SsoResponseBinding, SsoSession,
+    StartSso,
 };
 use std::{
     collections::HashMap,
@@ -24,7 +27,8 @@ pub struct Sp(Arc<Connection>);
 struct Connection {
     sp: ServiceProvider,
     idp: IdpDescriptor,
-    acs: EndpointUrl,
+    base: String,
+    options: LoginOptions,
     slo: EndpointUrl,
     logins: Pending<(PendingAuthnRequest, Redirect)>,
     logouts: Pending<PendingLogoutRequest>,
@@ -91,17 +95,29 @@ impl Sp {
         idp: IdpDescriptor,
         credentials: Credentials,
     ) -> std::result::Result<Self, SamlError> {
-        let acs = EndpointUrl::try_new(format!("{base}/acs"))?;
+        Self::with_login_options(base, idp, credentials, LoginOptions::default())
+    }
+
+    /// Configure additional assertion consumers under the public mount URL.
+    ///
+    /// # Errors
+    /// Returns a core configuration error for invalid URLs or credentials.
+    pub fn with_login_options(
+        base: &str,
+        idp: IdpDescriptor,
+        credentials: Credentials,
+        options: LoginOptions,
+    ) -> std::result::Result<Self, SamlError> {
+        if base.ends_with('/') || !endpoint(base).is_ok_and(|url| url.query().is_none()) {
+            return Err(SamlError::Invalid("invalid SP mount URL".into()));
+        }
         let slo = EndpointUrl::try_new(format!("{base}/slo"))?;
-        let sp = ServiceProvider::builder(format!("{base}/metadata"))
-            .acs_post(acs.as_str())
-            .slo_redirect(slo.as_str())
-            .credentials(credentials)
-            .build()?;
+        let sp = options.provider(base, credentials)?;
         Ok(Self(Arc::new(Connection {
             sp,
             idp,
-            acs,
+            base: base.to_owned(),
+            options,
             slo,
             logins: Pending(Mutex::default()),
             logouts: Pending(Mutex::default()),
@@ -112,6 +128,27 @@ impl Sp {
     /// Mount alongside the host's POST ACS and logout handlers.
     pub fn routes() -> Vec<Route> {
         routes![sp_metadata, login, slo]
+    }
+
+    /// Start login with host-selected options and a local return path.
+    /// The adapter replaces any supplied RelayState with a fresh correlation token.
+    ///
+    /// # Errors
+    /// Fails for unsafe targets, disabled bindings or unavailable pending storage.
+    pub fn login(&self, jar: &CookieJar<'_>, path: &str, options: StartSso) -> Result<Delivery> {
+        let c = &self.0;
+        let base = endpoint(&c.base)?;
+        let target = saml_rs_web::local_return(&base, path).map_err(|_| Status::BadRequest)?;
+        let target = Reference::parse_owned(target.into()).map_err(|_| Status::BadRequest)?;
+        let relay = RelayState::try_new(token()?).map_err(invalid)?;
+        let started = c
+            .options
+            .start(&c.base, &c.sp, &c.idp, options, relay.clone())
+            .map_err(invalid)?;
+        let delivery = Delivery::new(&started.outbound)?;
+        c.logins
+            .save(jar, relay, (started.pending, Redirect::to(target)))?;
+        Ok(delivery)
     }
 
     /// Start Redirect logout after the host revokes its local session.
@@ -142,25 +179,15 @@ fn sp_metadata(state: &State<Sp>) -> (ContentType, &str) {
 #[get("/login")]
 fn login(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<Delivery> {
     let c = &state.0;
-    let base = endpoint(c.acs.as_str())?;
+    if query.path != endpoint(&format!("{}/login", c.base))?.path() {
+        return Err(Status::BadRequest);
+    }
     let mut paths = form_urlencoded::parse(query.raw.as_bytes()).filter(|(k, _)| k == "return_to");
     let path = paths.next().map(|(_, v)| v).unwrap_or("/".into());
     if paths.next().is_some() || path.contains(char::REPLACEMENT_CHARACTER) {
         return Err(Status::BadRequest);
     }
-    let target = saml_rs_web::local_return(&base, &path).map_err(|_| Status::BadRequest)?;
-    let target = Reference::parse_owned(target.into()).map_err(|_| Status::BadRequest)?;
-    let relay = RelayState::try_new(token()?).map_err(invalid)?;
-    let started =
-        c.sp.identity_provider(&c.idp)
-            .login()
-            .relay_state(relay.clone())
-            .redirect()
-            .map_err(invalid)?;
-    let delivery = Delivery::new(&started.outbound)?;
-    c.logins
-        .save(jar, relay, (started.pending, Redirect::to(target)))?;
-    Ok(delivery)
+    state.login(jar, &path, StartSso::redirect())
 }
 
 #[get("/slo")]
@@ -207,56 +234,38 @@ impl VerifiedLogin {
             .state::<Sp>()
             .ok_or(Status::InternalServerError)?
             .clone();
-        if req.method() != Method::Post
-            || req.uri().path().as_str() != endpoint(state.0.acs.as_str())?.path()
+        let c = &state.0;
+        let path = req.uri().path().as_str();
+        let (leaf, binding) = if path == endpoint(&format!("{}/acs", c.base))?.path() {
+            ("acs", SsoResponseBinding::Post)
+        } else if c.options.simple_sign()
+            && path == endpoint(&format!("{}/simple-sign", c.base))?.path()
         {
+            ("simple-sign", SsoResponseBinding::SimpleSign)
+        } else {
             return Err(Status::BadRequest);
-        }
-        if req.headers().get("Content-Type").count() != 1
-            || !req.content_type().is_some_and(|ct| ct.is_form())
-        {
-            return Err(Status::UnsupportedMediaType);
-        }
-        let limit = req
-            .limits()
-            .get("saml")
-            .or_else(|| req.limits().get("forms"))
-            .unwrap_or(32.kibibytes());
-        let bytes = data
-            .open(limit)
-            .into_bytes()
-            .await
-            .map_err(|_| Status::BadRequest)?;
-        if !bytes.is_complete() {
-            return Err(Status::PayloadTooLarge);
-        }
-        percent_encoding::percent_decode(&bytes)
-            .decode_utf8()
-            .map_err(|_| Status::BadRequest)?;
-        let mut fields = Vec::new();
-        for (key, value) in form_urlencoded::parse(&bytes) {
-            if !matches!(key.as_ref(), "SAMLResponse" | "RelayState")
-                || value.is_empty()
-                || fields.iter().any(|f: &FormField| f.name() == key)
-            {
-                return Err(Status::BadRequest);
-            }
-            fields.push(FormField::new(key, value));
-        }
-        if fields.len() != 2 {
-            return Err(Status::BadRequest);
-        }
-        let input = Inbound::post(fields);
+        };
+        let fields = crate::form(req, data, "SAMLResponse", binding.into()).await?;
+        let input = if binding == SsoResponseBinding::SimpleSign {
+            Inbound::simple_sign(fields)
+        } else {
+            Inbound::post(fields)
+        };
         let (pending, redirect) = state.0.logins.take(
             req.cookies(),
             input.unverified_relay_state().map_err(invalid)?,
         )?;
+        if pending.acs().binding() != binding
+            || pending.acs().location().as_str() != format!("{}/{leaf}", c.base)
+        {
+            return Err(Status::Forbidden);
+        }
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.lock().map_err(|_| Status::ServiceUnavailable)?;
             let validation =
                 c.sp.validation_with_cache(&mut *cache)
-                    .with_recipient_endpoint(c.acs.clone());
+                    .with_recipient_endpoint(pending.acs().location().clone());
             let session =
                 c.sp.finish_sso(&c.idp, &pending, input, validation)
                     .map_err(invalid)?;
@@ -269,6 +278,56 @@ impl VerifiedLogin {
 
 #[rocket::async_trait]
 impl<'r> FromData<'r> for VerifiedLogin {
+    type Error = ();
+    async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
+        match Self::read(req, data).await {
+            Ok(login) => data::Outcome::Success(login),
+            Err(status) => data::Outcome::Error((status, ())),
+        }
+    }
+}
+
+/// A verified IdP-initiated login without browser correlation.
+/// Apply a separate account policy and choose a fixed local destination.
+pub struct UnsolicitedLogin(SsoSession);
+
+impl UnsolicitedLogin {
+    /// The validated identity and session details.
+    pub fn session(&self) -> &SsoSession {
+        &self.0
+    }
+
+    async fn read(req: &Request<'_>, data: Data<'_>) -> Result<Self> {
+        let state = req
+            .rocket()
+            .state::<Sp>()
+            .ok_or(Status::InternalServerError)?
+            .clone();
+        let url = format!("{}/unsolicited", state.0.base);
+        if !state.0.options.unsolicited() || req.uri().path().as_str() != endpoint(&url)?.path() {
+            return Err(Status::BadRequest);
+        }
+        let acs = EndpointUrl::try_new(url).map_err(invalid)?;
+        let input = Inbound::post(
+            crate::form(req, data, "SAMLResponse", saml_rs::constants::Binding::Post).await?,
+        );
+        rocket::tokio::task::spawn_blocking(move || {
+            let c = &state.0;
+            let mut cache = c.replay.lock().map_err(|_| Status::ServiceUnavailable)?;
+            let validation =
+                c.sp.validation_with_cache(&mut *cache)
+                    .with_recipient_endpoint(acs);
+            c.sp.accept_unsolicited_sso(&c.idp, input, validation)
+                .map(Self)
+                .map_err(invalid)
+        })
+        .await
+        .map_err(|_| Status::InternalServerError)?
+    }
+}
+
+#[rocket::async_trait]
+impl<'r> FromData<'r> for UnsolicitedLogin {
     type Error = ();
     async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
         match Self::read(req, data).await {

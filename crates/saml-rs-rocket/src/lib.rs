@@ -3,18 +3,20 @@
 use std::{sync::Mutex, time::Duration};
 
 use rocket::{
-    http::{uri::Reference, ContentType, Status},
+    data::{Data, ToByteUnit},
+    http::{uri::Reference, ContentType, Method, Status},
     request::{self, FromRequest},
     response::{self, content::RawHtml, Redirect, Responder},
     Request,
 };
-use saml_rs::{InMemoryReplayCache, Outbound, OutboundDelivery, SamlError};
+use saml_rs::{FormField, InMemoryReplayCache, Outbound, OutboundDelivery, SamlError};
 use url::{Host, Url};
 
 mod idp;
 mod sp;
-pub use idp::{Idp, IdpLogin};
-pub use sp::{Sp, VerifiedLogin};
+pub use idp::{Idp, IdpLogin, IdpRequest};
+pub use saml_rs_web::LoginOptions;
+pub use sp::{Sp, UnsolicitedLogin, VerifiedLogin};
 
 const LIFETIME: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Status>;
@@ -125,4 +127,59 @@ impl<'r> Responder<'r, 'static> for Delivery {
         response.set_raw_header("Referrer-Policy", "no-referrer");
         Ok(response)
     }
+}
+
+async fn form(
+    req: &Request<'_>,
+    data: Data<'_>,
+    message: &str,
+    binding: saml_rs::constants::Binding,
+) -> Result<Vec<FormField>> {
+    if req.method() != Method::Post {
+        return Err(Status::MethodNotAllowed);
+    }
+    if req.uri().query().is_some() {
+        return Err(Status::BadRequest);
+    }
+    if req.headers().contains("Content-Encoding")
+        || req.headers().get("Content-Type").count() != 1
+        || !req.content_type().is_some_and(|ct| ct.is_form())
+    {
+        return Err(Status::UnsupportedMediaType);
+    }
+    let limit = req
+        .limits()
+        .get("saml")
+        .or_else(|| req.limits().get("forms"))
+        .unwrap_or(32.kibibytes());
+    let bytes = data
+        .open(limit)
+        .into_bytes()
+        .await
+        .map_err(|_| Status::BadRequest)?;
+    if !bytes.is_complete() {
+        return Err(Status::PayloadTooLarge);
+    }
+    percent_encoding::percent_decode(&bytes)
+        .decode_utf8()
+        .map_err(|_| Status::BadRequest)?;
+    let simple = binding == saml_rs::constants::Binding::SimpleSign;
+    let mut fields = Vec::new();
+    for (key, value) in url::form_urlencoded::parse(&bytes) {
+        if !(key == message
+            || key == "RelayState"
+            || (simple && matches!(&*key, "SigAlg" | "Signature" | "KeyInfo")))
+            || fields.len() >= 32
+        {
+            return Err(Status::BadRequest);
+        }
+        fields.push(FormField::new(key, value))
+    }
+    saml_rs_web::check_form(
+        simple,
+        message,
+        fields.iter().map(|f| (f.name(), f.value())),
+    )
+    .map_err(|_| Status::BadRequest)?;
+    Ok(fields)
 }

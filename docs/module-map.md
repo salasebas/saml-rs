@@ -51,8 +51,8 @@ The [Axum SP example](../examples/axum-sp/src/adapter.rs) shows how to commit
 a login and revoke matching sessions under the same lock.
 
 The unpublished [Rocket adapter](../crates/saml-rs-rocket/README.md) checks
-the POST body and browser correlation in `src/sp.rs`. The host uses a data
-guard for verified logins and a request guard for IdP decisions.
+the POST body in `src/lib.rs` and correlation in `src/sp.rs`. The host uses a data
+guard for verified logins and request or data guards for IdP decisions.
 
 The unpublished [Warp adapter](../crates/saml-rs-warp/README.md) handles
 callback failures inside the matching filters. The [host](../crates/saml-rs-warp/examples/warp_contract.rs)

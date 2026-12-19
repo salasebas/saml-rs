@@ -7,6 +7,7 @@ use rocket::{
 use saml_rs::{
     constants::Binding,
     metadata::{self, Endpoint, IdpMetadataInput},
+    FormField, InMemoryReplayCache, RelayState, ServiceProvider,
 };
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
 use url::{form_urlencoded, Url};
@@ -25,12 +26,16 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
     trusted.signing_certs = vec![IDP_CERTIFICATE.to_owned()];
     trusted.single_sign_on_services = vec![Endpoint::new(Binding::Redirect, sso)];
     trusted.want_authn_requests_signed = true;
-    let app = service_provider(&metadata::generate_idp_metadata(&trusted)?, 0)?
-        .mount("/saml", routes![fallback])
-        .configure(rocket::Config {
-            limits: Limits::default().limit("saml", 16.kibibytes()),
-            ..rocket::Config::debug_default()
-        });
+    let app = service_provider(
+        &metadata::generate_idp_metadata(&trusted)?,
+        0,
+        LoginOptions::default(),
+    )?
+    .mount("/saml", routes![fallback])
+    .configure(rocket::Config {
+        limits: Limits::default().limit("saml", 16.kibibytes()),
+        ..rocket::Config::debug_default()
+    });
     let client = Client::tracked(app).await?;
     let invalid = client
         .get("/saml/login?return_to=%2Faccount%7Cx")
@@ -138,5 +143,498 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
         client.get("/account").dispatch().await.status(),
         Status::Unauthorized
     );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn idp_advertises_separate_post_bindings() -> ResultOf<()> {
+    let sp = saml_rs::ServiceProvider::builder("https://127.0.0.1:13100/metadata")
+        .acs_post("https://127.0.0.1:13100/acs")
+        .build()?;
+    let client = Client::tracked(identity_provider(sp.metadata_xml(), 0)?).await?;
+    let xml = client
+        .get("/metadata")
+        .dispatch()
+        .await
+        .into_string()
+        .await
+        .ok_or("no metadata")?;
+    assert!(xml.contains("https://127.0.0.1:13101/post"));
+    assert!(xml.contains("https://127.0.0.1:13101/simple-sign"));
+    Ok(())
+}
+
+const IDP: &str = "https://idp.example/federation";
+const SP: &str = "https://app.example/tenant";
+
+fn descriptor(xml: &str) -> ResultOf<SpDescriptor> {
+    Ok(SpDescriptor::from_metadata_xml(
+        EntityId::try_new(format!("{SP}/metadata"))?,
+        xml,
+        MetadataTrustPolicy::Unverified,
+    )?)
+}
+
+fn trusted_idp() -> ResultOf<IdpDescriptor> {
+    Ok(IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(format!("{IDP}/metadata"))?,
+        IdentityProvider::new(idp_config(IDP)?).metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?)
+}
+
+#[get("/start/<binding>")]
+fn start(binding: &str, sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    let options = match binding {
+        "redirect" => StartSso::redirect(),
+        "post" => StartSso::post(),
+        "simple-sign" => StartSso::simple_sign(),
+        _ => return Err(Status::BadRequest),
+    }
+    .relay_state(RelayState::try_new("caller").map_err(|_| Status::InternalServerError)?)
+    .force_authn(ForceAuthn::Required);
+    sp.login(
+        jar,
+        "/account",
+        if binding == "simple-sign" {
+            options
+        } else {
+            options.response_binding(SsoResponseBinding::SimpleSign)
+        },
+    )
+}
+
+#[post("/post", data = "<request>")]
+fn require_fresh_login(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    request.decide(|login| {
+        if login.request().message().force_authn() != Some(ForceAuthn::Required) {
+            return Err(Status::ImATeapot);
+        }
+        decide(login, jar)
+    })
+}
+
+async fn app(options: LoginOptions) -> ResultOf<Client> {
+    let sp = Sp::with_login_options(SP, trusted_idp()?, sp_credentials(), options)?;
+    Ok(Client::tracked(
+        rocket::build()
+            .manage(sp)
+            .manage(Sessions::default())
+            .mount("/tenant", Sp::routes())
+            .mount(
+                "/tenant",
+                routes![start, acs, simple, unsolicited, start_post, start_simple],
+            )
+            .mount("/wrong", routes![acs, unsolicited])
+            .mount("/", routes![count]),
+    )
+    .await?)
+}
+
+fn submit<'a>(
+    client: &'a Client,
+    path: &str,
+    body: &str,
+) -> rocket::local::asynchronous::LocalRequest<'a> {
+    client
+        .post(path.to_owned())
+        .header(ContentType::Form)
+        .body(body)
+}
+
+async fn metadata_xml(client: &Client) -> ResultOf<String> {
+    Ok(client
+        .get("/tenant/metadata")
+        .dispatch()
+        .await
+        .into_string()
+        .await
+        .ok_or("no metadata")?)
+}
+
+fn body(fields: &[FormField]) -> String {
+    form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(fields.iter().map(|f| (f.name(), f.value())))
+        .finish()
+}
+
+async fn fields(
+    response: rocket::local::asynchronous::LocalResponse<'_>,
+    action: &str,
+) -> ResultOf<Vec<FormField>> {
+    assert_eq!(response.status(), Status::Ok);
+    assert!(response
+        .headers()
+        .get_one("Content-Security-Policy")
+        .is_some_and(|policy| policy.contains(saml_rs::PostForm::AUTO_SUBMIT_SCRIPT_HASH)));
+    let html = response.into_string().await.ok_or("no form")?;
+    let doc = roxmltree::Document::parse_with_options(
+        &html,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )?;
+    let form = doc
+        .descendants()
+        .find(|n| n.has_tag_name("form"))
+        .ok_or("missing form")?;
+    assert_eq!(form.attribute("action"), Some(action));
+    Ok(form
+        .descendants()
+        .filter(|n| n.has_tag_name("input"))
+        .filter_map(|n| Some(FormField::new(n.attribute("name")?, n.attribute("value")?)))
+        .collect())
+}
+
+#[rocket::async_test]
+async fn browser_bindings_use_the_advertised_callback_and_one_browser_attempt() -> ResultOf<()> {
+    let client = app(LoginOptions::default()
+        .allow_simple_sign()
+        .allow_unsolicited_login())
+    .await?;
+    let idp = Idp::new(idp_config(IDP)?, descriptor(&metadata_xml(&client).await?)?)?
+        .allow_simple_sign_responses();
+    let authority = Client::tracked(rocket::build().manage(idp).mount(
+        "/federation",
+        routes![redirect, require_fresh_login, simple_request],
+    ))
+    .await?;
+    for (login, callback) in [
+        ("start/redirect", "simple-sign"),
+        ("start/post", "simple-sign"),
+        ("start/simple-sign", "acs"),
+        ("login/post", "acs"),
+        ("login/simple-sign", "simple-sign"),
+    ] {
+        let response = client.get(format!("/tenant/{login}")).dispatch().await;
+        let request = if login == "start/redirect" {
+            let location = Url::parse(
+                response
+                    .headers()
+                    .get_one("Location")
+                    .ok_or("missing redirect")?,
+            )?;
+            authority.get(format!(
+                "/federation/sso?{}",
+                location.query().ok_or("missing query")?
+            ))
+        } else {
+            let path = login.split_once('/').ok_or("missing binding")?.1;
+            let input = fields(response, &format!("{IDP}/{path}")).await?;
+            assert!(input
+                .iter()
+                .any(|f| f.name() == "RelayState" && f.value() != "caller"));
+            authority
+                .post(format!("/federation/{path}"))
+                .header(ContentType::Form)
+                .body(body(&input))
+        };
+        let answer = request
+            .cookie(Cookie::new("decision", "allow"))
+            .dispatch()
+            .await;
+        let reply = body(&fields(answer, &format!("{SP}/{callback}")).await?);
+        let path = format!("/tenant/{callback}");
+        for wrong in ["/wrong/acs", "/tenant/unsolicited"] {
+            assert_eq!(
+                submit(&client, wrong, &reply).dispatch().await.status(),
+                Status::BadRequest
+            );
+        }
+        let result = submit(&client, &path, &reply).dispatch().await;
+        assert_eq!(result.status(), Status::SeeOther);
+        assert_eq!(
+            result.headers().get_one("Location"),
+            Some("https://app.example/account")
+        );
+        assert_eq!(
+            submit(&client, &path, &reply).dispatch().await.status(),
+            Status::Forbidden
+        );
+    }
+    Ok(())
+}
+
+fn unsolicited_response(url: &str, relay: RelayState) -> ResultOf<String> {
+    let registered = ServiceProvider::builder(format!("{SP}/metadata"))
+        .acs_post(url)
+        .build()?;
+    let issued = IdentityProvider::new(idp_config(IDP)?)
+        .service_provider(&descriptor(registered.metadata_xml())?)
+        .initiate_login(SsoAssertion::new(
+            NameId::email_address(ALICE),
+            SystemTime::now(),
+        ))
+        .relay_state(relay)
+        .post()?;
+    Ok(body(issued.post_form()?.fields()))
+}
+
+#[rocket::async_test]
+async fn ambiguous_mounts_and_external_returns_cannot_start_login() -> ResultOf<()> {
+    let disabled = app(LoginOptions::default()).await?;
+    assert!(matches!(
+        Sp::new(
+            "https://app.example/tenant?callback=",
+            trusted_idp()?,
+            sp_credentials()
+        ),
+        Err(saml_rs::SamlError::Invalid(_))
+    ));
+    let unsafe_return = disabled
+        .get("/tenant/login?return_to=%2F%2Fother.example")
+        .dispatch()
+        .await;
+    assert_eq!(unsafe_return.status(), Status::BadRequest);
+    assert!(unsafe_return.cookies().iter().next().is_none());
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn unsolicited_policy_is_separate_and_never_follows_relay_state() -> ResultOf<()> {
+    let disabled = app(LoginOptions::default()).await?;
+    let metadata = metadata_xml(&disabled).await?;
+    assert!(!metadata.contains("/unsolicited"));
+    assert!(!metadata.contains("/simple-sign"));
+    assert_eq!(
+        disabled
+            .get("/tenant/login/simple-sign")
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    let response = unsolicited_response(
+        &format!("{SP}/unsolicited"),
+        RelayState::try_new("https://other.example/")?,
+    )?;
+    assert_eq!(
+        submit(&disabled, "/tenant/unsolicited", &response)
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    let client = app(LoginOptions::default().allow_unsolicited_login()).await?;
+    let login = client.get("/tenant/login/post").dispatch().await;
+    let input = fields(login, &format!("{IDP}/post")).await?;
+    let relay = input
+        .iter()
+        .find(|f| f.name() == "RelayState")
+        .ok_or("no relay")?;
+    let uncorrelated =
+        unsolicited_response(&format!("{SP}/acs"), RelayState::try_new(relay.value())?)?;
+    assert_eq!(
+        submit(&client, "/tenant/acs", &uncorrelated)
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    let accepted = submit(&client, "/tenant/unsolicited", &response)
+        .dispatch()
+        .await;
+    assert_eq!(accepted.status(), Status::SeeOther);
+    assert!(accepted.cookies().get("account").is_none());
+    let next = Url::parse(
+        accepted
+            .headers()
+            .get_one("Location")
+            .ok_or("missing correlated login")?,
+    )?;
+    assert_eq!(&next[..url::Position::AfterPath], format!("{IDP}/sso"));
+    assert!(next.query_pairs().any(|(name, _)| name == "SAMLRequest"));
+    let fresh = unsolicited_response(&format!("{SP}/unsolicited"), RelayState::try_new("second")?)?;
+    let second = submit(&client, "/tenant/unsolicited", &fresh)
+        .dispatch()
+        .await;
+    assert_eq!(second.status(), Status::SeeOther);
+    assert!(second.cookies().get("account").is_none());
+    assert_eq!(
+        submit(&client, "/tenant/unsolicited", &response)
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    assert_eq!(
+        client
+            .get("/sessions")
+            .dispatch()
+            .await
+            .into_string()
+            .await
+            .as_deref(),
+        Some("0")
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn idp_refuses_unsigned_requests_before_policy_and_rejects_disabled_responses() -> ResultOf<()>
+{
+    let mut policy = saml_rs::SpValidationPolicy::default();
+    policy.authn_request_signing = saml_rs::AuthnRequestSigningPolicy::DoNotSign;
+    let sp = ServiceProvider::builder(format!("{SP}/metadata"))
+        .acs_post(format!("{SP}/acs"))
+        .acs_endpoint(saml_rs::AcsEndpoint::simple_sign(format!(
+            "{SP}/simple-sign"
+        ))?)
+        .credentials(sp_credentials())
+        .validation(policy)
+        .build()?;
+    let peer = trusted_idp()?;
+    let idp = Idp::new(idp_config(IDP)?, descriptor(sp.metadata_xml())?)?;
+    let client = Client::tracked(
+        rocket::build()
+            .manage(idp)
+            .mount("/federation", routes![require_fresh_login]),
+    )
+    .await?;
+    let started = sp.identity_provider(&peer).login().post()?;
+    let response = client
+        .post("/federation/post")
+        .header(ContentType::Form)
+        .body(body(started.outbound.post_form()?.fields()))
+        .dispatch()
+        .await;
+    let reply = fields(response, &format!("{SP}/acs")).await?;
+    let result = sp
+        .identity_provider(&peer)
+        .finish_login(&started.pending)
+        .post(reply, &mut InMemoryReplayCache::new());
+    let Err(saml_rs::SamlError::StatusNotSuccess { status, .. }) = result else {
+        return Err("expected signed refusal".into());
+    };
+    assert_eq!(
+        status,
+        saml_rs::Status::requester()
+            .with_subordinate(saml_rs::SubordinateStatusCode::request_denied())
+    );
+
+    let signed = LoginOptions::default()
+        .allow_simple_sign()
+        .provider(SP, sp_credentials())?;
+    let disabled = signed
+        .identity_provider(&peer)
+        .login()
+        .response_binding(SsoResponseBinding::SimpleSign)
+        .post()?;
+    let response = client
+        .post("/federation/post")
+        .header(ContentType::Form)
+        .body(body(disabled.outbound.post_form()?.fields()))
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::BadRequest);
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn simple_sign_denial_consumes_the_attempt_without_creating_a_session() -> ResultOf<()> {
+    let client = app(LoginOptions::default().allow_simple_sign()).await?;
+    let idp = Idp::new(idp_config(IDP)?, descriptor(&metadata_xml(&client).await?)?)?
+        .allow_simple_sign_responses();
+    let authority = Client::tracked(
+        rocket::build()
+            .manage(idp)
+            .mount("/federation", routes![simple_request]),
+    )
+    .await?;
+    let login = client.get("/tenant/login/simple-sign").dispatch().await;
+    let input = body(&fields(login, &format!("{IDP}/simple-sign")).await?);
+    let post_request_form = || submit(&authority, "/federation/simple-sign", &input);
+    let denied = post_request_form().dispatch().await;
+    let reply = body(&fields(denied, &format!("{SP}/simple-sign")).await?);
+    assert_eq!(
+        post_request_form()
+            .cookie(Cookie::new("decision", "allow"))
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    let callback = || submit(&client, "/tenant/simple-sign", &reply);
+    assert_eq!(callback().dispatch().await.status(), Status::Forbidden);
+    assert_eq!(callback().dispatch().await.status(), Status::BadRequest);
+    assert_eq!(
+        client
+            .get("/sessions")
+            .dispatch()
+            .await
+            .into_string()
+            .await
+            .as_deref(),
+        Some("0")
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn idp_echoes_an_explicitly_empty_relay_state() -> ResultOf<()> {
+    let sp = LoginOptions::default().provider(SP, sp_credentials())?;
+    let peer = trusted_idp()?;
+    let idp = Idp::new(idp_config(IDP)?, descriptor(sp.metadata_xml())?)?;
+    let client = Client::tracked(
+        rocket::build()
+            .manage(idp)
+            .mount("/federation", routes![post_request, simple_request]),
+    )
+    .await?;
+    for (options, path) in [
+        (StartSso::post(), "/federation/post"),
+        (StartSso::simple_sign(), "/federation/simple-sign"),
+    ] {
+        let started = sp.start_sso(&peer, options.relay_state(RelayState::try_new("")?))?;
+        let response = submit(&client, path, &body(started.outbound.post_form()?.fields()))
+            .dispatch()
+            .await;
+        let reply = fields(response, &format!("{SP}/acs")).await?;
+        assert_eq!(
+            reply
+                .iter()
+                .find(|f| f.name() == "RelayState")
+                .map(FormField::value),
+            Some("")
+        );
+    }
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn idp_preserves_a_redirect_endpoint_query() -> ResultOf<()> {
+    let sp = LoginOptions::default().provider(SP, sp_credentials())?;
+    let template = idp_config(IDP)?;
+    let config = IdentityProvider::builder(format!("{IDP}/metadata"))
+        .sso_redirect(format!("{IDP}/sso?tenant=a"))
+        .credentials(template.credentials().clone())
+        .validation(template.validation().clone())
+        .build_config()?;
+    let peer = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(format!("{IDP}/metadata"))?,
+        IdentityProvider::new(config.clone()).metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let idp = Idp::new(config, descriptor(sp.metadata_xml())?)?;
+    let client = Client::tracked(
+        rocket::build()
+            .manage(idp)
+            .mount("/federation", routes![redirect]),
+    )
+    .await?;
+    let started = sp.identity_provider(&peer).login().redirect()?;
+    let url = Url::parse(started.outbound.redirect_url()?)?;
+    let response = client
+        .get(url[url::Position::BeforePath..].to_owned())
+        .cookie(Cookie::new("decision", "allow"))
+        .dispatch()
+        .await;
+    let reply = fields(response, &format!("{SP}/acs")).await?;
+    let session = sp
+        .identity_provider(&peer)
+        .finish_login(&started.pending)
+        .post(reply, &mut InMemoryReplayCache::new())?;
+    assert_eq!(session.name_id_value(), Some(ALICE));
     Ok(())
 }

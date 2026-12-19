@@ -7,6 +7,11 @@ store for login, protected requests and both logout routes.
 
 ## Run the example
 
+Run the [in-memory browser example](examples/browser.rs) with
+`cargo run --locked -p saml-rs-warp --example browser`. It posts a login
+request, submits the IdP's SimpleSign response with the browser cookie,
+and prints `303 See Other https://app.example/account`.
+
 Follow the [browser suite setup](../../examples/e2e/adapters.md) for Node,
 pnpm, Chromium, uv and xmlsec1. Run these commands at the workspace root.
 
@@ -62,8 +67,26 @@ Reserve the callback paths before any catch-all route. The ACS and SLO
 filters return HTTP replies for failures on matched paths. Warp's
 [`or` and `recover`](https://docs.rs/warp/0.4.4/warp/trait.Filter.html)
 can still handle unrelated routes. The ACS reads at most 1 MiB of form
-data into memory and passes up to 32 fields in order, including duplicates,
-to the core. It rejects encoded bodies and ambiguous content types.
+data into memory and accepts up to 32 fields. It rejects repeated binding
+fields, encoded bodies and ambiguous content types.
+
+## Choose login bindings
+
+Replace `sp.login()` with `sp.login_with(options)`. Choose
+`StartSso::redirect()`, `StartSso::post()` or `StartSso::simple_sign()`.
+Set authentication requirements such as `.force_authn(ForceAuthn::Required)`
+on the request. Warp replaces any supplied RelayState with a fresh token.
+
+For SimpleSign responses, pass `LoginOptions::default().allow_simple_sign()`
+to `Sp::with_login_options`. Mount `sp.simple_sign_acs(sign_in)?` alongside
+`sp.acs(sign_in)`. Request `.response_binding(SsoResponseBinding::SimpleSign)`
+to receive the response at `/simple-sign`. Ordinary POST uses `/acs`.
+
+For IdP-initiated POST, enable `.allow_unsolicited_login()` and mount
+`sp.unsolicited_acs(decide)?` at `/unsolicited`. This flow lacks browser
+correlation. Require a separate account decision before creating a session.
+The handler receives a verified `SsoSession`. Choose a local destination
+independently of RelayState. A failed solicited login never enters this handler.
 
 ## Serve IdP requests
 
@@ -73,13 +96,20 @@ Redirect requests. The filter checks the request and published HTTPS POST
 endpoint before calling `decide` with the request and headers. Return
 `SsoOutcome::Success` or `SsoOutcome::request_denied()` for a signed POST.
 
+For custom routes, call `Idp::with_mount(base, config, trusted_sp)?` with
+an HTTPS URL and the result of `build_config()`. Mount the same filters
+under that prefix. Configure Redirect, POST and SimpleSign in the IdP
+metadata. Give the two POST bindings distinct paths. Use
+`.allow_simple_sign_responses()` before wrapping the IdP in an `Arc` to
+enable SimpleSign replies. The filter answers protocol refusals before
+it calls your decision handler.
+
 ## Differences from Axum
 
 Warp uses filters and host callbacks. A refused login returns 403 instead
 of Axum's default protocol error page with status 200. The host owns local
 logout and the decision to start federated logout. Warp supports one peer
-per role, Redirect requests and POST login responses. It lacks Axum's
-unsolicited login, SimpleSign, artifacts, peer-initiated logout, live tenant
+per role. It lacks Axum's artifacts, peer-initiated logout, live tenant
 routing, events and configurable concurrency and read limits.
 
 Use one process. Each SP holds 4,096 pending logins and 4,096 pending

@@ -3592,6 +3592,7 @@ version = "0.0.0"
 dependencies = [
  "actix-web",
  "getrandom 0.4.4",
+ "roxmltree",
  "saml-rs",
  "saml-rs-web",
  "url",
@@ -3633,6 +3634,7 @@ dependencies = [
  "getrandom 0.4.4",
  "percent-encoding",
  "rocket",
+ "roxmltree",
  "saml-rs",
  "saml-rs-test",
  "saml-rs-web",
@@ -3652,6 +3654,8 @@ version = "0.0.0"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
+ "percent-encoding",
+ "roxmltree",
  "saml-rs",
  "saml-rs-test",
  "saml-rs-web",
