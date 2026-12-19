@@ -25,6 +25,9 @@ accounts are public test fixtures. Keep both servers on loopback.
 To [test the same routes without a server](../saml-rs-test/README.md), run
 `cargo test --locked -p saml-rs-axum --example session`.
 
+Run the [browser suite](../../examples/e2e/adapters.md) to check both adapter
+roles against PySAML2.
+
 ## Check a connection before serving traffic
 
 Keep the `?` on `in_memory()` or `stores()`. Invalid endpoints, limits, bindings

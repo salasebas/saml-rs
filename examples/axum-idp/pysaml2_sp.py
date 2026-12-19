@@ -18,8 +18,10 @@ from saml2.saml import NAME_FORMAT_UNSPECIFIED
 from saml2.xmldsig import SIG_RSA_SHA256
 from werkzeug.wrappers import Response
 
-BASE = "http://127.0.0.1:3100"
-IDP = "http://127.0.0.1:3101/metadata"
+TLS = "--tls" in sys.argv
+BASE = "https://127.0.0.1:13100" if TLS else "http://127.0.0.1:3100"
+METADATA = "http://127.0.0.1:3101/metadata"
+IDP = "https://127.0.0.1:13101/metadata" if TLS else METADATA
 KEYS = Path(__file__).resolve().parents[2] / "tests/fixtures/key/sp"
 config = SPConfig().load(
     {
@@ -38,14 +40,14 @@ config = SPConfig().load(
         },
     }
 )
-if sys.argv[1:] == ["metadata"]:
+if "metadata" in sys.argv[1:]:
     print(entity_descriptor(config))
     sys.exit()
 
 attributes = AttributeConverter()
 attributes.from_dict({"identifier": NAME_FORMAT_UNSPECIFIED, "fro": {"mail": "email"}})
 config.attribute_converters.append(attributes)
-with urlopen(IDP, timeout=5) as metadata:
+with urlopen(METADATA, timeout=5) as metadata:
     config.metadata = config.load_metadata({"inline": [metadata.read().decode()]})
 client = Saml2Client(config=config)
 app = Flask(__name__)

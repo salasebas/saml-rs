@@ -14,6 +14,7 @@ from saml2.authn_context import PASSWORD
 from saml2.config import IdPConfig
 from saml2.metadata import entity_descriptor
 from saml2.saml import NAME_FORMAT_URI, NAMEID_FORMAT_EMAILADDRESS, NameID
+from saml2.samlp import STATUS_REQUEST_DENIED
 from saml2.server import Server
 from saml2.xmldsig import DIGEST_SHA256, SIG_RSA_SHA256
 from werkzeug.wrappers import Response
@@ -78,27 +79,43 @@ def login() -> str:
     )
     if "user" in session:
         return sign_in()
-    return (
-        '<form method="post" action="/login"><button>Sign in as Alice</button></form>'
-    )
+    return """
+        <form method="post" action="/login">
+          <button>Sign in as Alice</button>
+          <button name="choice" value="unlinked">Unlinked</button>
+          <button name="choice" value="deny">Decline</button>
+        </form>"""
 
 
 @app.post("/login")
 def sign_in() -> str:
     destination = session.pop("acs")
-    response = idp.create_authn_response(
-        identity={"mail": ["alice.work@example.com"]},
-        in_response_to=session.pop("request_id"),
-        destination=destination,
-        sp_entity_id=SP,
-        name_id=NameID(text=ALICE, format=NAMEID_FORMAT_EMAILADDRESS),
-        authn={"class_ref": PASSWORD},
-        sign_response=True,
-        sign_assertion=True,
-        sign_alg=SIG_RSA_SHA256,
-        digest_alg=DIGEST_SHA256,
-    )
-    session["user"] = ALICE
+    request_id = session.pop("request_id")
+    choice = None if "user" in session else request.form.get("choice")
+    if choice == "deny":
+        response = idp.create_error_response(
+            request_id,
+            destination,
+            (STATUS_REQUEST_DENIED, ""),
+            sign=True,
+            sign_alg=SIG_RSA_SHA256,
+            digest_alg=DIGEST_SHA256,
+        )
+    else:
+        user = "unknown@example.com" if choice == "unlinked" else session.get("user", ALICE)
+        response = idp.create_authn_response(
+            identity={"mail": ["alice.work@example.com"]},
+            in_response_to=request_id,
+            destination=destination,
+            sp_entity_id=SP,
+            name_id=NameID(text=user, format=NAMEID_FORMAT_EMAILADDRESS),
+            authn={"class_ref": PASSWORD},
+            sign_response=True,
+            sign_assertion=True,
+            sign_alg=SIG_RSA_SHA256,
+            digest_alg=DIGEST_SHA256,
+        )
+        session["user"] = user
     return idp.apply_binding(
         BINDING_HTTP_POST,
         str(response),
