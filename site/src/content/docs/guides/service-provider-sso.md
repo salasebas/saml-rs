@@ -582,3 +582,37 @@ Follow [Run the example](../tutorial/run-the-sso-example.md) to run both sides f
 The same calls are in the [crate-root SSO example](https://github.com/salasebas/saml-rs/blob/main/src/lib.rs). Run `cargo doc -p saml-rs --open` from the repository root to read the API reference for `main`.
 
 Issue the response with [Identity provider](identity-provider-sso.md). End the session with [Single Logout](single-logout.md).
+
+## Choose an identity provider
+
+The [discovery example](https://github.com/salasebas/saml-rs/blob/main/examples/discovery.rs)
+pins two providers in a local XML file. It uses `MetadataTrustPolicy::Unverified`
+because the file ships with the application. Verify remote metadata before use.
+Limit the aggregate to providers allowed for the current tenant.
+
+Run the login step with and without a history cookie. Both runs print the
+external chooser URL. Only the second suggests the east provider.
+
+```sh
+cargo run --example discovery
+SAML_IDP=dXJuOmlkcDplYXN0 cargo run --example discovery
+```
+
+Pass all raw `_saml_idp` values to `sp.suggested_idp_from_cookie(values, &peers)`.
+If your framework collapses duplicates, skip the suggestion. Any sibling host
+can influence this cookie. Always ask the user to choose. A suggestion grants
+no tenant access and says nothing about an active session.
+
+Bind the dedicated GET callback at `/selected` to a pending discovery in the
+browser session. Pass its raw query to `sp.discovered_idp`. Simulate a choice
+and a cancellation with these commands.
+
+```sh
+cargo run --example discovery -- 'entityID=urn%3Aidp%3Awest'
+cargo run --example discovery -- ''
+```
+
+The first prints the west provider's POST endpoint. The second offers a
+link to choose again, as does an invalid selection. Wait for the user to
+follow the link to avoid a redirect loop. Continue with the [login steps](#calls)
+only after a valid selection.

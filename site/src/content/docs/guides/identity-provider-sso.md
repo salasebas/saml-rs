@@ -544,7 +544,7 @@ To preserve existing account links when you change IdPs, follow these steps.
 
 ## Discovery cookie
 
-After authentication, create the `_saml_idp` cookie and write the header yourself. `respond_sso` omits the header. The SP API neither reads nor sets this cookie.
+After authentication, create the `_saml_idp` cookie and write the header yourself. `respond_sso` omits the header. The SP can [suggest a provider](service-provider-sso.md#choose-an-identity-provider) from the cookie.
 
 ```rust
 # use saml_rs::{CommonDomainCookieLifetime, IdentityProvider, RememberIdentityProvider, SamlError};

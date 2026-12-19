@@ -70,7 +70,7 @@ The omitted ECP column requires only Enhanced Client/Proxy SSO.
 | Single Logout (IdP-initiated), SOAP | `MUST` | `OPTIONAL` | `MUST` | `OPTIONAL` | Supported | Supported | [Single Logout](single-logout.md#messages-and-bindings) |
 | Single Logout (SP-initiated), HTTP redirect | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Single Logout](single-logout.md#logout-requests) |
 | Single Logout (SP-initiated), SOAP | `MUST` | `OPTIONAL` | `MUST` | `OPTIONAL` | Supported | Supported | [Single Logout](single-logout.md#logout-requests) |
-| Identity Provider Discovery (cookie) | `MUST` | `MUST` | `OPTIONAL` | `OPTIONAL` | Supported | Not supported | [Identity Provider Discovery](identity-provider-discovery.md#common-domain-cookie) |
+| Identity Provider Discovery (cookie) | `MUST` | `MUST` | `OPTIONAL` | `OPTIONAL` | Supported | Supported | [Identity Provider Discovery](identity-provider-discovery.md#common-domain-cookie) |
 | Metadata Structures | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Partial | Partial | [Metadata documents](metadata-and-replay.md#metadata-documents), [not supported](metadata-and-replay.md#not-supported) |
 | Metadata Interoperation | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | `OPTIONAL` | Not supported | Not supported | [Metadata documents](metadata-and-replay.md#metadata-documents) |
 | Request for Assertion by Identifier | `OPTIONAL` | N/A | N/A | N/A | Partial | — | [Assertion retrieval by URI](assertion-uri.md#issued-assertions) |
@@ -217,8 +217,6 @@ the item names one role.
   Profiles §4.5.3.1, and no mode of Table 2 requires them.
 - Name identifier management over SOAP at the service provider. `OPTIONAL`
   for SP, `MUST NOT` for SP Lite.
-- Reading the common domain cookie at the service provider. `OPTIONAL` for
-  SP and SP Lite.
 - Metadata publication and resolution at the well-known location, the
   Metadata Interoperation option of §3.7. `OPTIONAL` for every mode but
   ECP, which has N/A.

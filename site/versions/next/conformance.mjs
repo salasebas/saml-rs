@@ -40,7 +40,7 @@ export const pages = {
 	'identity-provider-discovery.md': {
 		title: 'Identity Provider Discovery',
 		description:
-			'The identity provider returns the common domain cookie for the caller to write. `common_domain_cookie` is that operation. `respond_sso` does not write the cookie.',
+			'The identity provider builds the common domain cookie. The service provider can suggest a trusted provider or use an external chooser.',
 	},
 	'idp-sp-operational-modes.md': {
 		title: 'IdP and SP operational modes',

@@ -4,6 +4,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 
+use crate::config::EntityId;
 use crate::error::SamlError;
 use crate::xml::any_uri::is_absolute_uri_reference_ascii;
 
@@ -232,6 +233,23 @@ fn validated_lifetime(
         }
     }
     Ok(lifetime)
+}
+
+pub(crate) fn single_cookie_id(values: &[&str]) -> Option<EntityId> {
+    let [value] = values else {
+        return None;
+    };
+    if value.len() > MAX_EXISTING_COOKIE_BYTES {
+        return None;
+    }
+    let bytes = STANDARD
+        .decode(decode_percent(value, PlusSign::Space))
+        .ok()?;
+    let id = std::str::from_utf8(&bytes).ok()?;
+    if !is_entity_identifier(id) {
+        return None;
+    }
+    EntityId::try_new(id).ok()
 }
 
 fn entity_ids_from_existing(existing: Option<&str>) -> Result<Vec<String>, SamlError> {
