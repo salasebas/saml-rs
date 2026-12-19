@@ -217,10 +217,9 @@ give each connection a separate account policy.
 
 ### Rotate an IdP signing key
 
-Keep a clone of the `Saml` connection you mounted in `TenantRegistry`.
-Assign a strictly increasing revision per connection **before** each fetch.
-The initial revision is zero. Fetch metadata in the application and verify
-it against the tenant's own publisher pins.
+Keep a clone of the `Saml` connection mounted in `TenantRegistry`.
+Start at revision zero and increment it before each fetch. Use the tenant's
+publisher pins to verify the download.
 
 ```rust
 use saml_rs::{CertificatePem, IdpDescriptor};
@@ -233,31 +232,33 @@ fn install(saml: &Saml, revision: u64, xml: &str, pins: &[CertificatePem]) -> Re
 }
 ```
 
-A successful update changes the descriptor for every clone in this process.
-A valid descriptor with an older or equal revision returns `Ok(false)`.
-Keep the original retrieval
-time with each accepted revision. Call
-`saml.current_identity_provider().deadlines(retrieved_at)?` to schedule
-refresh. The borrowed `identity_provider()` always returns the initial copy.
-If a refresh fails, retry before the earliest effective `validUntil`.
-The adapter refuses expired metadata even if the refresh failed. If you
-require a finite deadline, enforce it on import with `require_root_valid_until`.
+All local clones share the update and keep the connection ID, pending
+logins and replay cache. Valid updates with an equal or older revision
+return `Ok(false)`.
 
-Publish both signing keys with `Credentials::with_additional_signing_certificate`
-before switching signers. The ACS selects the current keys after correlation,
-before Artifact resolution or loading outstanding logouts. Verification that
-already selected a descriptor can finish with it. A login started before
-retirement and submitted afterwards must use the new key. The connection
-ID, pending store and replay cache stay in place. To sign SP metadata, use
-a separate publisher credential with `sign_metadata`.
+- **Rotation.** Publish both keys with `Credentials::with_additional_signing_certificate`,
+  switch signers, then remove the old key.
+- **Pending logins.** The ACS selects keys after matching the callback.
+  After retirement, new callbacks need the new key. Verification already
+  underway can finish with the keys it selected.
+- **Refresh.** Save the retrieval time and schedule the next fetch with
+  `saml.current_identity_provider().deadlines(retrieved_at)?`.
+  The `identity_provider()` method returns the initial descriptor.
+- **Expiry.** A failed refresh never extends the effective `validUntil`.
+  Use `require_root_valid_until` at import to require an expiry date.
 
-For emergency retirement, stop traffic and drain in-flight requests. Remove
-the key immediately and prevent later downloads from restoring it. A higher
-revision alone cannot detect an older signed document. Revoke affected
-application sessions. Distribute the authenticated update and its revision
-to every replica. After a restart, discard updates at or below the revision
-used to bootstrap the connection. Resume traffic only on replicas that
-confirmed the change. Shared login stores do not distribute metadata.
+Use a separate publisher credential with `sign_metadata` for SP metadata.
+
+**Emergency retirement**
+
+1. Stop traffic, drain requests and revoke affected sessions.
+2. Remove the key. Block older signed documents that restore it, even
+   if the fetch has a newer revision.
+3. Send the verified update and revision to every replica. Resume traffic
+   only on replicas that confirmed the change.
+
+Shared login stores do not distribute metadata. After a restart, ignore
+updates at or below the revision loaded at startup.
 
 ### Resolve a tenant on each request
 
