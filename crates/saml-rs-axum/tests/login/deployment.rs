@@ -25,17 +25,31 @@ async fn signed_metadata_rollover_applies_current_trust_to_pending_logins() -> T
     );
     let pending = MemoryStore::new(10);
     let replay = Arc::new(Mutex::new(InMemoryReplayCache::with_clock(now)));
-    let deploy = |idp: &IdentityProvider| -> TestResult<Saml> {
+    let authenticate = |idp: &IdentityProvider| -> TestResult<IdpDescriptor> {
         let signed = idp.signed_metadata_xml(&publisher)?;
-        let peer = IdpDescriptor::from_signed_metadata(IDP, &signed, &pins)?;
-        Ok(Saml::builder(MOUNT, peer)
-            .sign_metadata(publisher.clone())
-            .clock(now)
-            .stores(pending.clone(), replay.clone())?)
+        Ok(IdpDescriptor::from_signed_metadata(IDP, &signed, &pins)?)
     };
     let old = identity_provider()?;
-    let initial = deploy(&old)?;
-    let first = initial.routes(success);
+    let initial = Saml::builder(MOUNT, authenticate(&old)?)
+        .sign_metadata(publisher.clone())
+        .on_error(|error| {
+            assert!(matches!(error, saml_rs_axum::Error::Saml(cause)
+                if matches!(cause.as_ref(), SamlError::SignatureVerification { .. })));
+            StatusCode::FORBIDDEN.into_response()
+        })
+        .connection("alpha")
+        .clock(now)
+        .stores(pending, replay)?;
+    let beta = provider_with(Credentials::default().with_signing_credential(publisher.clone()))?;
+    let second = Saml::builder(MOUNT, authenticate(&beta)?)
+        .connection("beta")
+        .clock(now)
+        .in_memory()?;
+    let tenants = saml_rs_axum::TenantRegistry::new();
+    tenants.insert("alpha", initial.routes(success))?;
+    tenants.insert("beta", second.routes(success))?;
+    let first = tenants.routes().layer(axum::Extension("alpha"));
+    let other = tenants.routes().layer(axum::Extension("beta"));
     let xml = body(visit(&first, "/saml/metadata").await?).await?;
     let sp = SpDescriptor::from_signed_metadata(SP, &xml, &pins)?;
     assert!(matches!(
@@ -52,15 +66,12 @@ async fn signed_metadata_rollover_applies_current_trust_to_pending_logins() -> T
             .clone()
             .with_additional_signing_certificate(old_key),
     )?;
-    let overlap = deploy(&rotating)?.routes(success);
-    let current = deploy(&provider_with(new_keys)?)?.routes(success);
-    for (issuer, receiver, expected) in [
-        (&federation.idp, &overlap, StatusCode::SEE_OTHER),
-        (&rotating, &overlap, StatusCode::SEE_OTHER),
-        (&federation.idp, &current, StatusCode::OK),
-        (&rotating, &current, StatusCode::SEE_OTHER),
-    ] {
-        let login = federation.start(&first, LOGIN).await?;
+    let current = provider_with(new_keys)?;
+    let finish = async |receiver: &Router,
+                        issuer: &IdentityProvider,
+                        login: BrowserLogin,
+                        expected: StatusCode|
+           -> TestResult {
         let response = issuer
             .service_provider(&federation.sp)
             .respond_login(&login.request, SsoAssertion::new(account("alice"), now()))
@@ -73,8 +84,27 @@ async fn signed_metadata_rollover_applies_current_trust_to_pending_logins() -> T
         )
         .await?;
         assert_eq!(result.status(), expected);
-        check_cleared(&result, &login.cookie)?;
-    }
+        check_cleared(&result, &login.cookie)
+    };
+    let accepted = StatusCode::SEE_OTHER;
+    let refused = StatusCode::FORBIDDEN;
+    let start = || federation.start(&first, LOGIN);
+    finish(&first, &federation.idp, start().await?, accepted).await?;
+    let beta_login = federation.start(&other, LOGIN).await?;
+    let overlap_login = start().await?;
+    let retired_login = start().await?;
+    let next_login = start().await?;
+    let saml = &federation.saml;
+    assert!(saml.replace_identity_provider(1, authenticate(&rotating)?)?);
+    finish(&first, &federation.idp, overlap_login, accepted).await?;
+    finish(&first, &rotating, start().await?, accepted).await?;
+
+    assert!(saml.replace_identity_provider(2, authenticate(&current)?)?);
+    assert!(!saml.replace_identity_provider(1, authenticate(&rotating)?)?);
+    finish(&first, &federation.idp, retired_login, refused).await?;
+    finish(&first, &current, next_login, accepted).await?;
+    finish(&first, &beta, start().await?, refused).await?;
+    finish(&other, &beta, beta_login, accepted).await?;
     Ok(())
 }
 
