@@ -386,13 +386,26 @@ host's pending request lookup, signature dispatch, response form rendering
 and worker management. The host still implements account authorization,
 session expiry, atomic revocation and its own return parameter.
 
-The [Kellnr trial](../../interop/kellnr/README.md) uses the core API directly.
-The [Nextcloud trial](../../examples/axum-idp/README.md#run-the-same-check-with-the-axum-adapter)
-uses this crate on the IdP side. Nextcloud verifies the response and owns the
-session. Neither trial measures the cost of adopting this crate in another
-Axum application.
+The [local Kellnr trial](../../interop/kellnr/README.md#what-the-host-writes)
+compared both SP integrations in the same Axum app. Excluding shared code,
+the SP module took [111 lines with the core](../../interop/kellnr/direct.rs)
+and [34 with the adapter](../../interop/kellnr/adapter.rs). The adapter
+handled the login and callback routes, bound pending requests to the browser,
+and managed replay protection. Kellnr still linked identities to accounts,
+authorized access, issued session cookies, and handled local logout.
+To reproduce the counts, run `wc -l interop/kellnr/{direct,adapter}.rs`
+from the repository root in Bash.
 
-Keep the crate private while collecting feedback from an independent host.
+[Both paths](../../interop/kellnr/README.md#browser-results) gave Alice one
+session. Neither created a session after an IdP denial, a login by an unlinked
+user, or a repeated callback after logout. The
+[Nextcloud trial](../../examples/axum-idp/README.md#run-the-same-check-with-the-axum-adapter)
+tested the adapter on the IdP side. Nextcloud verified the response and
+managed the SP session. Neither local trial demonstrates upstream adoption.
+
+`saml-rs-axum` remains an optional workspace crate with `publish = false`.
+Revisit publication when an independent host can review the API against
+its deployment.
 A release would require maintaining compatibility with Axum, the core's
 crypto features and stored snapshots, plus Redis when enabled. The core
 has no Axum dependency.
