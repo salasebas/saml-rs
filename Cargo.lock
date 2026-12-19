@@ -2726,6 +2726,7 @@ dependencies = [
  "uppsala",
  "url",
  "uuid",
+ "x509-cert",
 ]
 
 [[package]]

@@ -14,6 +14,7 @@
 
 mod artifact;
 mod config;
+mod diagnostics;
 mod error;
 mod event;
 mod http;
@@ -34,6 +35,7 @@ mod readme {}
 
 pub use artifact::ArtifactResolver;
 pub use config::SamlBuilder;
+pub use diagnostics::{Deployment, Diagnostic, DiagnosticField, DiagnosticKind};
 pub use error::Error;
 pub use event::{Event, Outcome, Stage};
 pub use idp::{Idp, IdpLogin};
@@ -74,6 +76,7 @@ type Logouts = Pin<Box<dyn Future<Output = Result<Vec<OutstandingLogout>, Error>
 pub struct Saml(Arc<Inner>);
 
 struct Inner {
+    diagnostics: diagnostics::Inputs,
     sp: ServiceProvider,
     idp: IdpDescriptor,
     signed_metadata: Option<String>,

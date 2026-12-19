@@ -348,3 +348,21 @@ async fn foreign_source_and_unknown_index_stop_before_soap() -> Result<(), TestE
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     Ok(())
 }
+
+#[test]
+fn replicas_need_shared_request_artifacts() -> Result<(), TestError> {
+    use saml_rs_axum::{Deployment, DiagnosticField, DiagnosticKind};
+    let (_, descriptor) = idp_config()?;
+    let saml = Saml::from_config(SP_BASE, sp_config(SOAP)?, descriptor)
+        .request_artifacts(
+            ArtifactDelivery::redirect(INDEX),
+            IssuedRequestArtifacts::expire_after(LIFE),
+        )
+        .in_memory()?;
+    assert!(saml
+        .diagnostics(Deployment::Replicated, Duration::ZERO, None)
+        .iter()
+        .any(|d| d.field == DiagnosticField::RequestArtifactStore
+            && d.kind == DiagnosticKind::ProcessLocal));
+    Ok(())
+}
