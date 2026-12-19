@@ -25,6 +25,7 @@ mod redis_store;
 mod request_artifact;
 mod runtime;
 mod store;
+mod tenants;
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
@@ -40,6 +41,7 @@ pub use logout::{LocalLogout, VerifiedLogout};
 pub use redis_store::RedisStore;
 pub use request_artifact::AuthenticatedSoapPeer;
 pub use store::{MemoryStore, PendingStore, StoreError};
+pub use tenants::{tenant_routes, TenantRegistry};
 
 use std::{
     future::Future,

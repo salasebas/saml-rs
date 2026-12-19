@@ -45,16 +45,34 @@ Run this command from the repository root.
 examples/axum-sp/tenants
 ```
 
-Open [Alpha](http://127.0.0.1:3000/) and [Beta](http://[::1]:3000/)
-in separate Chromium tabs. Sign in to each with `alice` and
-`alice-password`. Both pages show `alice@example.com`. The account lines
+Open [Alpha](http://127.0.0.1:3000/) in Chromium and sign in with `alice`
+and `alice-password`. [Beta](http://[::1]:3000/) returns 404 until you
+enable it. In another terminal, set `control` to the path printed after
+`Beta control`. The launcher creates this private pipe for local commands.
+
+```sh
+control=/path/printed/by/the/launcher/beta
+echo enable > "$control"
+```
+
+Open Beta in another tab and sign in with the same credentials.
+Both pages show `alice@example.com`. The account lines
 show different tenants and issuers. Sign out of Alpha and reload Beta.
 Beta stays signed in.
 
+To interrupt a login, open Beta in a private window. Before submitting the
+Keycloak form, run `echo disable > "$control"`. The callback and existing
+Beta sessions now receive 404. Alpha still works. Run `echo enable > "$control"`
+to start Beta with empty session, logout, and pending stores. Requests already
+in progress can finish against the retired stores. The replay cache survives.
+Disabling Beta does not sign the user out of Keycloak.
+
 The [launcher](tenants) generates a signing key for each Keycloak realm and
 pins the matching certificate in local metadata. The [SP](examples/tenants.rs)
-binds each listener to one adapter router. Each accepts only its configured
-Host. The routers use the same paths, including `/login`, `/saml/acs`,
+assigns each listener a fixed tenant key and checks its Host. On every
+request, [`TenantRegistry`](../../crates/saml-rs-axum/README.md#resolve-a-tenant-on-each-request)
+looks up the current router for that key. The routers use the same paths,
+including `/login`, `/saml/acs`,
 `/logout`, and `/saml/slo`. Each owns its attempts, replay cache, and
 sessions. Distinct hosts keep the cookies separate. Ports alone would share
 cookies.
