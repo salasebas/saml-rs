@@ -104,7 +104,12 @@ fn extract_field<N, A: Attribute>(
             Value::Null => value = found,
             Value::Array(array) => array.push(found),
             first @ (Value::Str(_) | Value::Object(_)) => {
-                value = Value::Array(vec![std::mem::take(first), found]);
+                let mut count = 0;
+                select_path(root, field.local_path, &mut |_| count += 1);
+                let mut values = Vec::with_capacity(count);
+                values.push(std::mem::take(first));
+                values.push(found);
+                value = Value::Array(values);
             }
         }
     });

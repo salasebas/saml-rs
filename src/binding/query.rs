@@ -101,20 +101,32 @@ fn parameter_name(encoded_name: &str, names: &[&'static str]) -> Option<&'static
 fn form_decode(encoded: &str) -> Vec<u8> {
     let mut bytes = encoded.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
-    while let Some(offset) = bytes.iter().position(|byte| matches!(byte, b'%' | b'+')) {
-        decoded.extend_from_slice(&bytes[..offset]);
-        bytes = &bytes[offset..];
-        if let [b'%', high, low, tail @ ..] = bytes {
-            if let Some((high, low)) = hex_value(*high).zip(hex_value(*low)) {
-                decoded.push((high << 4) | low);
-                bytes = tail;
+    while let Some((&byte, tail)) = bytes.split_first() {
+        match byte {
+            b'+' => decoded.push(b' '),
+            b'%' => {
+                if let [high, low, rest @ ..] = tail {
+                    if let Some((high, low)) = hex_value(*high).zip(hex_value(*low)) {
+                        decoded.push((high << 4) | low);
+                        bytes = rest;
+                        continue;
+                    }
+                }
+                decoded.push(b'%');
+            }
+            _ if matches!(tail, [b'%' | b'+', ..]) => decoded.push(byte),
+            _ => {
+                let end = tail
+                    .iter()
+                    .position(|byte| matches!(byte, b'%' | b'+'))
+                    .map_or(bytes.len(), |offset| offset + 1);
+                decoded.extend_from_slice(&bytes[..end]);
+                bytes = &bytes[end..];
                 continue;
             }
         }
-        decoded.push(if bytes[0] == b'+' { b' ' } else { b'%' });
-        bytes = &bytes[1..];
+        bytes = tail;
     }
-    decoded.extend_from_slice(bytes);
     decoded
 }
 
