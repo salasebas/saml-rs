@@ -8,12 +8,21 @@ interop/spid/check
 
 The command builds the unpublished [Axum SP](../../examples/axum-sp)
 with RustCrypto and runs the suite in disposable containers with only
-loopback networking. It prints the totals and exits zero when the controls
-pass and the runs meet the [regression criteria](results.md#what-ci-checks). A difference,
-an unexpected exception or a failed control stops the check. Review even
-improvements before replacing the baseline.
+loopback networking. [CI](../../.github/workflows/spid.yml) fails on a
+failed control, an exception, or any difference from the saved rows.
+For strict L2 and L3, CI checks only the catalog totals.
 
-See the [phase and ID comparison and deployment limits](results.md).
+All 111 response IDs blocked in the [baseline](baseline.txt) reach the
+public L1 ACS. The [generic ACS](catalog.txt) matches 90 expectations.
+The [strict ACS](#strict-acs-with-a-public-login) matches all 111 at each
+level. Compared with L1, L2 refuses case 94 and L3 refuses 94 and 95.
+[Logout](#logout-with-a-live-session) runs separately with the public L1 request and generic ACS.
+
+These local results do not certify a deployment. Before onboarding,
+replace the test keys and synthetic identity, register production endpoints,
+configure federation trust and key rotation, and verify session revocation
+across instances. Check that the IdP signs both the response and assertion
+and supports the example's limited logout flow.
 
 ## Public SP fixture
 
@@ -61,8 +70,10 @@ runs the catalog at all three levels.
 - The [SPID issuer](issuer.md) makes request rows 16 to 20 pass. The
   checker supplies no IDs for those rows.
 - Signing raises the public metadata score from 69/76 to 78/78. The seven
-  failures disappear. The suite adds a digest algorithm check and another
-  schema check. The generic ACS does not enforce the returned authentication level.
+  failures disappear. The [signed branch](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/metadata.py#L329-L431)
+  drops 1.7.2, adds an unnumbered check and 1.7.6, and reuses 1.7.4 and
+  1.7.5 for different checks. The suite repeats schema check 1.0.0.
+  The generic ACS does not enforce the returned authentication level.
 
 ### Metadata signature and certificate
 
