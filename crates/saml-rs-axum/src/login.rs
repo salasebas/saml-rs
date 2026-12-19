@@ -16,7 +16,7 @@ use saml_rs::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{artifact, http, pending::Attempt, Error, Saml};
+use crate::{artifact, event::Failure, http, pending::Attempt, Error, Outcome, Saml, Stage};
 
 /// The authenticated identity for this callback, before local authorization.
 /// Available only inside a successful assertion consumer handler.
@@ -262,9 +262,8 @@ impl Saml {
             .route(
                 &self.0.path("login"),
                 get(move |req: Request| async move {
-                    app.default_login(req)
-                        .await
-                        .unwrap_or_else(|e| app.0.failure(e))
+                    app.0
+                        .complete(Stage::Login, app.default_login(req).await, Outcome::Started)
                 })
                 .head(http::method_not_allowed),
             )
@@ -376,6 +375,7 @@ impl Saml {
             let mut consumed = None;
             let mut response = match app.read_login(req, kind, &mut consumed).await {
                 Ok((mut parts, login)) => {
+                    app.0.observe(Stage::Acs, Outcome::Verified, None);
                     parts.extensions.insert(login);
                     parts.headers.remove(header::CONTENT_LENGTH);
                     parts.headers.remove(header::CONTENT_TYPE);
@@ -383,7 +383,7 @@ impl Saml {
                         .call(Request::from_parts(parts, Body::empty()), state)
                         .await
                 }
-                Err(error) => app.0.failure(error),
+                Err(error) => app.0.failure(Stage::Acs, error),
             };
             if let Some(attempt) = consumed {
                 attempt.clear(&mut response);
@@ -405,7 +405,7 @@ impl Saml {
         req: Request,
         kind: Consumer,
         consumed: &mut Option<Attempt>,
-    ) -> Result<(Parts, VerifiedLogin), Error> {
+    ) -> Result<(Parts, VerifiedLogin), Failure> {
         let s = &self.0;
         let leaf = kind.leaf();
         http::ensure_path(&req, &s.path(leaf))?;
@@ -420,7 +420,7 @@ impl Saml {
                 Binding::Post
             };
             if http::form_kind(binding, &fields)? != http::MessageKind::Response {
-                return Err(Error::Invalid("expected a login response"));
+                return Err(Error::Invalid("expected a login response").into());
             }
             Input::Message(if binding == Binding::SimpleSign {
                 Inbound::simple_sign(fields)
@@ -435,7 +435,8 @@ impl Saml {
                 Input::Artifact(delivered) => delivered.relay_state().cloned(),
                 Input::Message(message) => message.unverified_relay_state()?,
             };
-            let attempt = Attempt::from_headers(&parts.headers, relay.as_ref())?;
+            let attempt = Attempt::from_headers(&parts.headers, relay.as_ref())
+                .map_err(Failure::correlation)?;
             let record: PendingLogin = attempt.take(s, leaf).await?;
             *consumed = Some(attempt);
             let pending = PendingAuthnRequest::from_snapshot(record.request)?;
@@ -443,7 +444,7 @@ impl Saml {
                 || pending.relay_state() != relay.as_ref()
                 || pending.idp_entity_id() != s.idp.entity_id()
             {
-                return Err(Error::Forbidden);
+                return Err(Failure::correlation(Error::Forbidden));
             }
             (
                 Some(pending),

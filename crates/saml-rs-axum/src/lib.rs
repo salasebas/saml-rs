@@ -15,6 +15,7 @@
 mod artifact;
 mod config;
 mod error;
+mod event;
 mod http;
 mod idp;
 mod login;
@@ -34,6 +35,7 @@ mod readme {}
 pub use artifact::ArtifactResolver;
 pub use config::SamlBuilder;
 pub use error::Error;
+pub use event::{Event, Outcome, Stage};
 pub use idp::{Idp, IdpLogin};
 pub use login::{Login, VerifiedLogin};
 pub use logout::{LocalLogout, VerifiedLogout};
@@ -91,6 +93,7 @@ struct Inner {
     requests: Option<request_artifact::Requests>,
     request_binding: SsoRequestBinding,
     logouts: Option<Box<dyn Fn() -> Logouts + Send + Sync>>,
+    observer: Option<Box<dyn Fn(Event) + Send + Sync>>,
     failure_page: Option<Box<FailurePage>>,
     logout_page: Option<Box<LogoutPage>>,
 }
@@ -115,10 +118,6 @@ impl Inner {
             .with_clock_skew(self.skew)
             .with_recipient_endpoint(EndpointUrl::try_new(self.url(leaf))?)
             .with_replay_retention(self.replay_retention))
-    }
-
-    fn failure(&self, error: Error) -> Response {
-        error.respond(self.failure_page.as_deref())
     }
 }
 

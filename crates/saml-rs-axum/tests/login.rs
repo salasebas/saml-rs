@@ -33,7 +33,7 @@ use saml_rs::{
     ReplayCache, ReplayKey, RequestedAuthnContext, SamlError, ServiceProvider, SpDescriptor,
     SsoAssertion,
 };
-use saml_rs_axum::{MemoryStore, Saml, VerifiedLogin};
+use saml_rs_axum::{Event, MemoryStore, Outcome, Saml, Stage, VerifiedLogin};
 use tower::ServiceExt as _;
 use url::{form_urlencoded, Url};
 
@@ -329,6 +329,7 @@ async fn an_external_return_target_never_starts_login() -> TestResult {
         .to_str()?
         .contains("no-store"));
     assert!(!response.headers()["x-request-id"].is_empty());
+
     assert!(!body(response).await?.contains("other.example.test"));
     Ok(())
 }
@@ -521,9 +522,13 @@ fn change_assertion_text(
 #[tokio::test]
 async fn a_handler_without_extractors_still_requires_a_valid_unseen_assertion() -> TestResult {
     let idp = identity_provider()?;
+    let (tx, events) = std::sync::mpsc::channel();
     let mut replay = Arc::new(Mutex::new(InMemoryReplayCache::with_clock(now)));
     let saml = Saml::builder(MOUNT, descriptor(&idp)?)
         .clock(now)
+        .on_event(move |event| {
+            let _ = tx.send(event);
+        })
         .on_error(|error| {
             let message = match error {
                 saml_rs_axum::Error::Saml(cause) => match cause.as_ref() {
@@ -581,12 +586,35 @@ async fn a_handler_without_extractors_still_requires_a_valid_unseen_assertion() 
     let ok = post(&app, ACS, form.fields(), Some(&login.cookie)).await?;
     assert_eq!(ok.status(), StatusCode::NO_CONTENT);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        events
+            .try_iter()
+            .map(|e| (e.stage, e.outcome))
+            .collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::Failed),
+            (Stage::Acs, Outcome::CorrelationFailed),
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::ReplayRejected),
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::Verified)
+        ]
+    );
     Ok(())
 }
 
 #[tokio::test]
 async fn an_authenticated_refusal_returns_a_private_failure_page_without_a_session() -> TestResult {
-    let federation = Federation::new()?;
+    let (tx, events) = std::sync::mpsc::channel();
+    let idp = identity_provider()?;
+    let saml = Saml::builder(MOUNT, descriptor(&idp)?)
+        .clock(now)
+        .on_event(move |event| {
+            let _ = tx.send(event);
+        })
+        .in_memory()?;
+    let federation = Federation::register(saml, idp)?;
     let app = federation.saml.routes(success);
     let login = federation.start(&app, LOGIN).await?;
     let refusal = federation
@@ -606,6 +634,28 @@ async fn an_authenticated_refusal_returns_a_private_failure_page_without_a_sessi
         .to_str()?
         .contains("no-store"));
     assert!(!response.headers()["x-request-id"].is_empty());
+    let observed: Vec<Event> = events.try_iter().collect();
+    assert_eq!(observed.len(), 2);
+    assert_eq!(observed[1].outcome, Outcome::PeerRefused);
+    assert_eq!(
+        observed[1].request_id.as_deref(),
+        Some(response.headers()["x-request-id"].to_str()?)
+    );
+    let dump = format!("{observed:?}");
+    for secret in [
+        "private diagnostic",
+        login.cookie.as_str(),
+        refusal
+            .post_form()?
+            .value("RelayState")
+            .ok_or("missing relay")?,
+        refusal
+            .post_form()?
+            .value("SAMLResponse")
+            .ok_or("missing response")?,
+    ] {
+        assert!(!dump.contains(secret));
+    }
     check_cleared(&response, &login.cookie)?;
     assert_eq!(body(response).await?, "SAML request failed");
     Ok(())
@@ -613,7 +663,15 @@ async fn an_authenticated_refusal_returns_a_private_failure_page_without_a_sessi
 
 #[tokio::test]
 async fn an_application_denial_still_consumes_the_verified_login() -> TestResult {
-    let federation = Federation::new()?;
+    let (tx, events) = std::sync::mpsc::channel();
+    let idp = identity_provider()?;
+    let saml = Saml::builder(MOUNT, descriptor(&idp)?)
+        .clock(now)
+        .on_event(move |event| {
+            let _ = tx.send(event);
+        })
+        .in_memory()?;
+    let federation = Federation::register(saml, idp)?;
     let saml = &federation.saml;
     let app = Router::new()
         .route(
@@ -643,6 +701,10 @@ async fn an_application_denial_still_consumes_the_verified_login() -> TestResult
     assert!(!denied.headers().contains_key(header::LOCATION));
     check_cleared(&denied, &login.cookie)?;
     assert_eq!(body(denied).await?, "Not a member");
+    let verified = events.try_recv()?;
+    assert_eq!(verified.outcome, Outcome::Verified);
+    assert_eq!(verified.request_id, None);
+    assert!(!format!("{verified:?}").contains("alice"));
 
     let second = federation.answer(&login)?;
     let retry = post(&app, ACS, second.fields(), Some(&login.cookie)).await?;

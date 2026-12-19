@@ -15,9 +15,10 @@ use saml_rs::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    event::Failure,
     http::{self, MessageKind},
     pending::Attempt,
-    Error, Saml,
+    Error, Outcome, Saml, Stage,
 };
 
 /// The result of revoking the application's session.
@@ -152,7 +153,7 @@ impl Saml {
             let result = app
                 .local_logout(req, binding, |headers| local(state, headers))
                 .await;
-            app.logout_response(result)
+            app.logout_response(Stage::Logout, result.map_err(Failure::from))
         })
         .fallback(http::method_not_allowed))
     }
@@ -189,7 +190,7 @@ impl Saml {
             let result = app
                 .receive_logout(req, binding, move |verified| revoke(state, verified))
                 .await;
-            app.logout_response(result)
+            app.logout_response(Stage::Slo, result)
         };
         let route = if binding == LogoutBinding::Redirect {
             get(handler).head(http::method_not_allowed)
@@ -205,8 +206,8 @@ impl Saml {
             .ok_or(Error::Configuration("configure a browser logout binding"))
     }
 
-    fn logout_response(&self, result: Result<Response, Error>) -> Response {
-        let mut response = result.unwrap_or_else(|error| self.0.failure(error));
+    fn logout_response(&self, stage: Stage, result: Result<Response, Failure>) -> Response {
+        let mut response = result.unwrap_or_else(|error| self.0.failure(stage, error));
         http::no_store(&mut response);
         response
     }
@@ -230,11 +231,15 @@ impl Saml {
         let return_to = http::query_return_to(&self.0.base, req.uri().query())?;
         let revoked = local(req.into_parts().0.headers).await?;
         let mut response = match revoked.subject {
-            Some(subject) => self
-                .start_logout(subject, binding, return_to)
-                .await
-                .unwrap_or_else(|error| self.0.failure(error)),
-            None => Redirect::to(&return_to).into_response(),
+            Some(subject) => self.0.complete(
+                Stage::Logout,
+                self.start_logout(subject, binding, return_to).await,
+                Outcome::Started,
+            ),
+            None => {
+                self.0.observe(Stage::Logout, Outcome::LocalLogout, None);
+                Redirect::to(&return_to).into_response()
+            }
         };
         for cookie in revoked.cookies {
             response.headers_mut().append(header::SET_COOKIE, cookie);
@@ -285,7 +290,7 @@ impl Saml {
         req: Request,
         binding: LogoutBinding,
         revoke: impl FnOnce(VerifiedLogout) -> F + Send + 'static,
-    ) -> Result<Response, Error>
+    ) -> Result<Response, Failure>
     where
         F: Future<Output = Result<(), Error>> + Send + 'static,
     {
@@ -297,15 +302,18 @@ impl Saml {
                 tokio::spawn(async move { app.answer_logout(input, binding, revoke).await })
                     .await
                     .map_err(|error| Error::Internal(Box::new(error)))?
+                    .map_err(Failure::from)
             }
             Message::Response(input) => {
                 let relay = input.unverified_relay_state()?;
-                let attempt = Attempt::from_headers(&headers, relay.as_ref())?;
+                let attempt = Attempt::from_headers(&headers, relay.as_ref())
+                    .map_err(Failure::correlation)?;
                 let pending = attempt.take(&self.0, "slo").await?;
-                let mut response = self
-                    .finish_logout(input, pending)
-                    .await
-                    .unwrap_or_else(|error| self.0.failure(error));
+                let mut response = self.0.complete(
+                    Stage::Slo,
+                    self.finish_logout(input, pending).await,
+                    Outcome::Verified,
+                );
                 attempt.clear(&mut response);
                 Ok(response)
             }
@@ -375,22 +383,23 @@ impl Saml {
                 }
             })
             .await?;
-        let answer = match received {
+        let (answer, outcome) = match received {
             Ok(request) => {
                 let verified = VerifiedLogout {
                     connection: self.0.connection.clone(),
                     request: Arc::clone(&request),
                 };
-                let status = match revoke(verified).await {
-                    Ok(()) => Status::success(),
-                    Err(_) => Status::responder(),
+                let (status, outcome) = match revoke(verified).await {
+                    Ok(()) => (Status::success(), Outcome::Verified),
+                    Err(error) => (Status::responder(), Outcome::failure(&error)),
                 };
-                Ok((request, status))
+                (Ok((request, status)), outcome)
             }
-            Err(refusal) => Err(refusal),
+            Err(refusal) => (Err(refusal), Outcome::RequestRefused),
         };
         let app = self.clone();
-        self.0
+        let response = self
+            .0
             .runtime
             .run(move |_| {
                 let s = &app.0;
@@ -410,7 +419,9 @@ impl Saml {
                 };
                 http::outbound(&response, s.allow_loopback_http)
             })
-            .await
+            .await?;
+        self.0.observe(Stage::Slo, outcome, None);
+        Ok(response)
     }
 }
 
