@@ -1,7 +1,7 @@
 # SAML performance comparison
 
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
-[SSO response issuance](ISSUANCE.md) ·
+[AuthnRequest receipt](REQUESTS.md) · [SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
 [XML signature verification](VERIFICATION.md) ·
 [Metadata imports and lookups](METADATA.md)
