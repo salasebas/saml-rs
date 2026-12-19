@@ -1,7 +1,8 @@
 # SAML performance comparison
 
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
-[SSO response acceptance](SSO.md) · [XML parsing costs](XML.md)
+[SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
+[XML signature verification](VERIFICATION.md)
 
 Repeat the short run from the repository root with Python 3.12+ and Rust.
 The separate Cargo workspace keeps benchmark dependencies out of the library.
@@ -65,16 +66,26 @@ The private Rust components also isolate work on an existing response tree.
 `parse-qualified` retains namespace names. `xml/profile-tree` and
 `xml/status-tree` check that tree, excluding the read. The earlier
 `xml/profile` and `xml/status` rows each read XML independently.
-`verify-tree` starts with the bounded tree and includes key preparation,
-the provider's XML read and the saml-rs signature checks. `verify-provider`
-calls Bergshamra directly with a prepared verification context.
-`verify-provider-keys` also builds the context on each call.
+`verify` reads the message and verifies its signatures with the same peer
+on each call. `verify-cold` uses a fresh set of pinned certificates per
+call. Both include signature policy, resource limits and coverage checks.
+`verify-tree` starts with the bounded tree and includes building the key
+manager, the provider's XML read and the saml-rs signature checks.
+
+`verify-provider` calls Bergshamra's `verify_all` directly with a prepared
+context. `verify-provider-keys` also builds the context from fresh pins.
+Both cold cases exclude copying the certificate text. On inputs with one
+signature, `verify-provider-first` parses the same bytes with Uppsala and
+calls Bergshamra's `verify_document_with_source` with the prepared context.
+All three include the provider's XML read.
 
 The Go form is already parsed. Crewjam verifies signatures present in the
 two-signature fixture, but its policy does not require both. Its P-256 check
 rejected the generated response, so that timing is absent.
 
-Both Rust libraries reuse loaded RSA keys. saml-rs keeps the validated RSA
+Both Rust libraries reuse loaded RSA keys. saml-rs keeps each verification
+key with its certificate and checks the current signature policy on every
+message. For signing and decryption, saml-rs keeps the validated RSA
 key in the SP or IdP when the credential has no passphrase. The last clone
 releases the key. Other local keys load on each signature or decryption. Flow timings
 include the credential work
