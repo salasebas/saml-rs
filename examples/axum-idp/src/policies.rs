@@ -176,7 +176,15 @@ fn decide(
         .into())
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        feature = "crypto-bergshamra",
+        feature = "crypto-rustcrypto",
+        feature = "crypto-aws-lc",
+        feature = "crypto-fips"
+    )
+))]
 mod tests {
     use super::*;
     use saml_rs::{Status, SubordinateStatusCode};
