@@ -1,10 +1,10 @@
 ---
-title: "Microsoft Entra groups and AWS IAM roles"
-description: "Read group membership from a validated Entra session as an SP, or issue authorized AWS role pairs as an IdP."
+title: "Provider groups and AWS IAM roles"
+description: "Read groups from Microsoft Entra ID, Okta, or Google Workspace as an SP, or issue AWS role pairs as an IdP."
 ---
 
-The documentation tests compile both examples. Neither example has run
-against a live provider.
+The documentation tests compile these examples. Live provider behavior
+remains unverified.
 
 ## Read Microsoft Entra groups as a service provider
 
@@ -54,6 +54,28 @@ Grant group-based access only after you confirm membership.
 
 Deny group-based access if `text_values()` rejects a non-text value or
 the Graph lookup fails.
+
+## Read Okta and Google Workspace groups
+
+Follow the [hosted Axum walkthrough](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/hosted.md)
+to configure the test app. The example displays the NameID and optional
+mail. It does not authorize users by group.
+
+For Okta, set the group statement name to `groups` and its format to
+**Unspecified**. For Google Workspace, map the selected groups to
+`groups` and confirm the format the app receives. Use the following
+lookup when the format is unspecified or omitted.
+
+```rust
+use saml_rs::{AttributeNameFormat, SamlError, SsoSession};
+
+fn test_groups(session: &SsoSession) -> Result<Option<Vec<&str>>, SamlError> {
+    session.attributes().text_values("groups", &AttributeNameFormat::Unspecified)
+}
+```
+
+Compare the returned values with the groups allowed for the verified
+issuer. Deny group-based access on an error or a missing match.
 
 ## Issue AWS IAM roles as an identity provider
 

@@ -11,7 +11,7 @@ export const sidebar = [
 		items: [
 			{ label: 'Service provider', slug: 'guides/service-provider-sso' },
 			{ label: 'Identity provider', slug: 'guides/identity-provider-sso' },
-			{ label: 'Entra groups and IAM roles', slug: 'guides/provider-attributes' },
+			{ label: 'Provider groups and IAM roles', slug: 'guides/provider-attributes' },
 			{ label: 'Single Logout', slug: 'guides/single-logout' },
 			{ label: 'Name identifier management', slug: 'guides/name-id-management' },
 			{ label: 'Crypto provider', slug: 'guides/crypto-provider' },

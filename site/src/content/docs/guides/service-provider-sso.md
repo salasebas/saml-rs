@@ -7,6 +7,9 @@ To sign users in through an identity provider (IdP), configure your service prov
 with a signing credential and an HTTP-POST assertion consumer service (ACS).
 Get the IdP's metadata signing certificate from a trusted source independent of the metadata.
 
+For a manual test with Microsoft Entra ID, Okta, or Google Workspace, follow the
+[hosted Axum walkthrough](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/hosted.md).
+
 ## Calls
 
 The example combines two HTTP handlers. Supply the session store, browser
