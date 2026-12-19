@@ -7,7 +7,8 @@ const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response_signed.x
 fn fetch_multiple_attributes() -> Result<(), Box<dyn std::error::Error>> {
     let r = extract(
         RESPONSE,
-        &[ExtractorField::new("response", &["Response"]).attrs(&["ID", "Destination"])],
+        &[ExtractorField::new("response", &["Response"])
+            .attrs(&[("ID", "id"), ("Destination", "destination")])],
     )?;
     assert_eq!(
         r.get_str("response.id"),
@@ -24,10 +25,7 @@ fn fetch_multiple_attributes() -> Result<(), Box<dyn std::error::Error>> {
 fn fetch_single_attributes() -> Result<(), Box<dyn std::error::Error>> {
     let r = extract(
         RESPONSE,
-        &[
-            ExtractorField::new("statusCode", &["Response", "Status", "StatusCode"])
-                .attrs(&["Value"]),
-        ],
+        &[ExtractorField::new("statusCode", &["Response", "Status", "StatusCode"]).attr("Value")],
     )?;
     assert_eq!(
         r.get_str("statusCode"),

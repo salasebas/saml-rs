@@ -12,9 +12,7 @@ use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::{self, QualifiedElement};
 use crate::xml::protocol_element::read_status_message;
 use crate::xml::signature_placement::saml_signature_candidates;
-use crate::xml::{
-    extract_with_limits, fields, validate_protocol_profile, ExtractorField, XmlLimits,
-};
+use crate::xml::{extract_with_limits, fields, validate_protocol_profile, XmlLimits};
 use std::time::SystemTime;
 use time::OffsetDateTime;
 
@@ -342,23 +340,6 @@ impl FlowResultWithSignatureEvidence {
     pub(crate) fn into_flow_result(self) -> FlowResult {
         self.flow_result
     }
-}
-
-fn default_fields(
-    parser_type: ParserType,
-    assertion: Option<&str>,
-) -> Result<Vec<ExtractorField<'_>>, SamlError> {
-    Ok(match parser_type {
-        ParserType::SamlRequest => fields::login_request_fields(),
-        ParserType::SamlResponse => {
-            let assertion = assertion.ok_or(SamlError::AssertionMissing)?;
-            fields::login_response_fields(assertion)
-        }
-        ParserType::LogoutRequest => fields::logout_request_fields(),
-        ParserType::LogoutResponse => fields::logout_response_fields(),
-        ParserType::ManageNameIdRequest => fields::manage_name_id_request_fields(),
-        ParserType::ManageNameIdResponse => fields::manage_name_id_response_fields(),
-    })
 }
 
 pub(crate) struct ReceivedMessage {
@@ -817,16 +798,27 @@ pub(crate) fn validate_received_message(
         None
     };
     let prepared = decrypt_assertion_elements(prepared, parser_type, verify_signature, opts)?;
-    let fields = default_fields(parser_type, prepared.assertion_xml())?;
+    let fields = match parser_type {
+        ParserType::SamlRequest => fields::LOGIN_REQUEST_FIELDS,
+        ParserType::SamlResponse => &fields::login_response_fields(
+            prepared
+                .assertion_xml()
+                .ok_or(SamlError::AssertionMissing)?,
+        ),
+        ParserType::LogoutRequest => fields::LOGOUT_REQUEST_FIELDS,
+        ParserType::LogoutResponse => fields::LOGOUT_RESPONSE_FIELDS,
+        ParserType::ManageNameIdRequest => fields::MANAGE_NAME_ID_REQUEST_FIELDS,
+        ParserType::ManageNameIdResponse => fields::MANAGE_NAME_ID_RESPONSE_FIELDS,
+    };
     let extracted = match prepared.root.as_ref() {
         Some(root) => crate::xml::extract::extract_from_root(
             &prepared.saml_content,
             root,
             crate::assertion_acceptance::consumed_assertion(root),
-            &fields,
+            fields,
             opts.xml_limits,
         )?,
-        None => extract_with_limits(&prepared.saml_content, &fields, opts.xml_limits)?,
+        None => extract_with_limits(&prepared.saml_content, fields, opts.xml_limits)?,
     };
     validate_context(
         parser_type,

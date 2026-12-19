@@ -2,8 +2,6 @@ use super::extract::ExtractorField;
 
 pub(crate) const ISSUER: &str = "issuer";
 
-pub(crate) const SIGNATURE: &str = "signature";
-
 pub(crate) mod request {
     pub(crate) const KEY: &str = "request";
     pub(crate) const ID: &str = "request.id";
@@ -89,120 +87,132 @@ pub(crate) mod logout_request {
     pub(crate) const SESSION_INDEXES: &str = "sessionIndex";
 }
 
-pub(crate) fn login_request_fields() -> Vec<ExtractorField<'static>> {
-    vec![
-        ExtractorField::new(request::KEY, &["AuthnRequest"]).attrs(&[
-            "ID",
-            "IssueInstant",
-            "Destination",
-            "AssertionConsumerServiceURL",
-            "ProtocolBinding",
-            "AssertionConsumerServiceIndex",
-            "AttributeConsumingServiceIndex",
-            "ForceAuthn",
-            "IsPassive",
-            "ProviderName",
-        ]),
-        ExtractorField::new(authn_request::VERSION, &["AuthnRequest"]).attrs(&["Version"]),
-        ExtractorField::new(authn_request::SCOPING, &["AuthnRequest", "Scoping"]),
-        ExtractorField::new(ISSUER, &["AuthnRequest", "Issuer"]),
-        ExtractorField::new(
-            authn_request::NAME_ID_POLICY,
-            &["AuthnRequest", "NameIDPolicy"],
-        )
-        .attrs(&["Format", "SPNameQualifier", "AllowCreate"]),
-        ExtractorField::new(
-            authn_request::REQUESTED_SUBJECT,
-            &["AuthnRequest", "Subject"],
-        )
-        .capture_source(),
-        ExtractorField::new(
-            authn_request::REQUESTED_NAME_ID,
-            &["AuthnRequest", "Subject", "NameID"],
-        ),
-        ExtractorField::new(
-            authn_request::REQUESTED_NAME_ID_FORMAT,
-            &["AuthnRequest", "Subject", "NameID"],
-        )
-        .attrs(&["Format"]),
-        ExtractorField::new(
-            authn_request::REQUESTED_NAME_QUALIFIER,
-            &["AuthnRequest", "Subject", "NameID"],
-        )
-        .attrs(&["NameQualifier"]),
-        ExtractorField::new(
-            authn_request::REQUESTED_SP_NAME_QUALIFIER,
-            &["AuthnRequest", "Subject", "NameID"],
-        )
-        .attrs(&["SPNameQualifier"]),
-        ExtractorField::new(
-            authn_request::REQUESTED_SP_PROVIDED_ID,
-            &["AuthnRequest", "Subject", "NameID"],
-        )
-        .attrs(&["SPProvidedID"]),
-        ExtractorField::new(
-            authn_request::REQUESTED_BASE_ID,
-            &["AuthnRequest", "Subject", "BaseID"],
-        )
-        .capture_source(),
-        ExtractorField::new(
-            authn_request::REQUESTED_ENCRYPTED_ID,
-            &["AuthnRequest", "Subject", "EncryptedID"],
-        )
-        .capture_source(),
-        ExtractorField::new(
-            authn_request::REQUESTED_SUBJECT_CONFIRMATION,
-            &["AuthnRequest", "Subject", "SubjectConfirmation"],
-        )
-        .capture_source(),
-        ExtractorField::new(
-            authn_request::REQUESTED_AUTHN_CONTEXT,
-            &["AuthnRequest", "RequestedAuthnContext"],
-        )
-        .capture_source(),
-        ExtractorField::new(
-            authn_request::REQUESTED_AUTHN_CONTEXT_COMPARISON,
-            &["AuthnRequest", "RequestedAuthnContext"],
-        )
-        .attrs(&["Comparison"]),
-        ExtractorField::new(
-            authn_request::AUTHN_CONTEXT_CLASS_REF,
-            &[
-                "AuthnRequest",
-                "RequestedAuthnContext",
-                "AuthnContextClassRef",
-            ],
-        ),
-        ExtractorField::new(
-            authn_request::AUTHN_CONTEXT_DECL_REF,
-            &[
-                "AuthnRequest",
-                "RequestedAuthnContext",
-                "AuthnContextDeclRef",
-            ],
-        ),
-        ExtractorField::new(SIGNATURE, &["AuthnRequest", "Signature"]).capture_source(),
-    ]
-}
+const ID: (&str, &str) = ("ID", "id");
+const ISSUE_INSTANT: (&str, &str) = ("IssueInstant", "issueInstant");
+const DESTINATION: (&str, &str) = ("Destination", "destination");
+const IN_RESPONSE_TO: (&str, &str) = ("InResponseTo", "inResponseTo");
+const RESPONSE_ATTRIBUTES: &[(&str, &str)] = &[ID, ISSUE_INSTANT, DESTINATION, IN_RESPONSE_TO];
+const NAME_ID_QUALIFIERS: &[(&str, &str)] = &[
+    ("NameQualifier", "nameQualifier"),
+    ("SPNameQualifier", "spNameQualifier"),
+    ("SPProvidedID", "spProvidedId"),
+];
 
-pub(crate) fn login_error_response_fields() -> Vec<ExtractorField<'static>> {
-    vec![ExtractorField::new(response::KEY, &["Response"]).attrs(&["Destination", "InResponseTo"])]
-}
+pub(crate) const LOGIN_REQUEST_FIELDS: &[ExtractorField<'static>] = &[
+    ExtractorField::new(request::KEY, &["AuthnRequest"]).attrs(&[
+        ID,
+        ISSUE_INSTANT,
+        DESTINATION,
+        ("AssertionConsumerServiceURL", "assertionConsumerServiceUrl"),
+        ("ProtocolBinding", "protocolBinding"),
+        (
+            "AssertionConsumerServiceIndex",
+            "assertionConsumerServiceIndex",
+        ),
+        (
+            "AttributeConsumingServiceIndex",
+            "attributeConsumingServiceIndex",
+        ),
+        ("ForceAuthn", "forceAuthn"),
+        ("IsPassive", "isPassive"),
+        ("ProviderName", "providerName"),
+    ]),
+    ExtractorField::new(authn_request::VERSION, &["AuthnRequest"]).attr("Version"),
+    ExtractorField::new(authn_request::SCOPING, &["AuthnRequest", "Scoping"]),
+    ExtractorField::new(ISSUER, &["AuthnRequest", "Issuer"]),
+    ExtractorField::new(
+        authn_request::NAME_ID_POLICY,
+        &["AuthnRequest", "NameIDPolicy"],
+    )
+    .attrs(&[
+        ("Format", "format"),
+        ("SPNameQualifier", "spNameQualifier"),
+        ("AllowCreate", "allowCreate"),
+    ]),
+    ExtractorField::new(
+        authn_request::REQUESTED_SUBJECT,
+        &["AuthnRequest", "Subject"],
+    )
+    .capture_source(),
+    ExtractorField::new(
+        authn_request::REQUESTED_NAME_ID,
+        &["AuthnRequest", "Subject", "NameID"],
+    ),
+    ExtractorField::new(
+        authn_request::REQUESTED_NAME_ID_FORMAT,
+        &["AuthnRequest", "Subject", "NameID"],
+    )
+    .attr("Format"),
+    ExtractorField::new(
+        authn_request::REQUESTED_NAME_QUALIFIER,
+        &["AuthnRequest", "Subject", "NameID"],
+    )
+    .attr("NameQualifier"),
+    ExtractorField::new(
+        authn_request::REQUESTED_SP_NAME_QUALIFIER,
+        &["AuthnRequest", "Subject", "NameID"],
+    )
+    .attr("SPNameQualifier"),
+    ExtractorField::new(
+        authn_request::REQUESTED_SP_PROVIDED_ID,
+        &["AuthnRequest", "Subject", "NameID"],
+    )
+    .attr("SPProvidedID"),
+    ExtractorField::new(
+        authn_request::REQUESTED_BASE_ID,
+        &["AuthnRequest", "Subject", "BaseID"],
+    )
+    .capture_source(),
+    ExtractorField::new(
+        authn_request::REQUESTED_ENCRYPTED_ID,
+        &["AuthnRequest", "Subject", "EncryptedID"],
+    )
+    .capture_source(),
+    ExtractorField::new(
+        authn_request::REQUESTED_SUBJECT_CONFIRMATION,
+        &["AuthnRequest", "Subject", "SubjectConfirmation"],
+    )
+    .capture_source(),
+    ExtractorField::new(
+        authn_request::REQUESTED_AUTHN_CONTEXT,
+        &["AuthnRequest", "RequestedAuthnContext"],
+    )
+    .capture_source(),
+    ExtractorField::new(
+        authn_request::REQUESTED_AUTHN_CONTEXT_COMPARISON,
+        &["AuthnRequest", "RequestedAuthnContext"],
+    )
+    .attr("Comparison"),
+    ExtractorField::new(
+        authn_request::AUTHN_CONTEXT_CLASS_REF,
+        &[
+            "AuthnRequest",
+            "RequestedAuthnContext",
+            "AuthnContextClassRef",
+        ],
+    ),
+    ExtractorField::new(
+        authn_request::AUTHN_CONTEXT_DECL_REF,
+        &[
+            "AuthnRequest",
+            "RequestedAuthnContext",
+            "AuthnContextDeclRef",
+        ],
+    ),
+];
+
+pub(crate) const LOGIN_ERROR_RESPONSE_FIELDS: &[ExtractorField<'static>] =
+    &[ExtractorField::new(response::KEY, &["Response"]).attrs(&[DESTINATION, IN_RESPONSE_TO])];
 
 pub(crate) fn login_response_fields(assertion: &str) -> Vec<ExtractorField<'_>> {
     vec![
         ExtractorField::new(login_response::ASSERTION, &["Assertion"])
-            .attrs(&["ID", "IssueInstant"])
+            .attrs(&[ID, ISSUE_INSTANT])
             .source_xml(assertion),
         ExtractorField::new(login_response::CONDITIONS, &["Assertion", "Conditions"])
-            .attrs(&["NotBefore", "NotOnOrAfter"])
+            .attrs(&[("NotBefore", "notBefore"), ("NotOnOrAfter", "notOnOrAfter")])
             .source_xml(assertion),
-        ExtractorField::new(response::KEY, &["Response"]).attrs(&[
-            "ID",
-            "IssueInstant",
-            "Destination",
-            "InResponseTo",
-        ]),
+        ExtractorField::new(response::KEY, &["Response"]).attrs(RESPONSE_ATTRIBUTES),
         ExtractorField::new(
             login_response::AUDIENCE,
             &["Assertion", "Conditions", "AudienceRestriction", "Audience"],
@@ -224,10 +234,10 @@ pub(crate) fn login_response_fields(assertion: &str) -> Vec<ExtractorField<'_>> 
         ExtractorField::new(name_id::VALUE, &["Assertion", "Subject", "NameID"])
             .source_xml(assertion),
         ExtractorField::new(name_id::FORMAT, &["Assertion", "Subject", "NameID"])
-            .attrs(&["Format"])
+            .attr("Format")
             .source_xml(assertion),
         ExtractorField::new(name_id::QUALIFIERS, &["Assertion", "Subject", "NameID"])
-            .attrs(&["NameQualifier", "SPNameQualifier", "SPProvidedID"])
+            .attrs(NAME_ID_QUALIFIERS)
             .source_xml(assertion),
         ExtractorField::new(login_response::SUBJECT, &["Assertion", "Subject"])
             .capture_source()
@@ -242,68 +252,49 @@ pub(crate) fn login_response_fields(assertion: &str) -> Vec<ExtractorField<'_>> 
             login_response::AUTHN_STATEMENTS,
             &["Assertion", "AuthnStatement"],
         )
-        .attrs(&["AuthnInstant", "SessionNotOnOrAfter", "SessionIndex"])
+        .attrs(&[
+            ("AuthnInstant", "authnInstant"),
+            ("SessionNotOnOrAfter", "sessionNotOnOrAfter"),
+            ("SessionIndex", "sessionIndex"),
+        ])
         .source_xml(assertion),
     ]
 }
 
-pub(crate) fn logout_request_fields() -> Vec<ExtractorField<'static>> {
-    vec![
-        ExtractorField::new(request::KEY, &["LogoutRequest"]).attrs(&[
-            "ID",
-            "Version",
-            "IssueInstant",
-            "Destination",
-            "NotOnOrAfter",
-        ]),
-        ExtractorField::new(ISSUER, &["LogoutRequest", "Issuer"]),
-        ExtractorField::new(name_id::VALUE, &["LogoutRequest", "NameID"]),
-        ExtractorField::new(name_id::FORMAT, &["LogoutRequest", "NameID"]).attrs(&["Format"]),
-        ExtractorField::new(name_id::QUALIFIERS, &["LogoutRequest", "NameID"]).attrs(&[
-            "NameQualifier",
-            "SPNameQualifier",
-            "SPProvidedID",
-        ]),
-        ExtractorField::new(
-            logout_request::SESSION_INDEXES,
-            &["LogoutRequest", "SessionIndex"],
-        ),
-        ExtractorField::new(SIGNATURE, &["LogoutRequest", "Signature"]).capture_source(),
-    ]
-}
+pub(crate) const LOGOUT_REQUEST_FIELDS: &[ExtractorField<'static>] = &[
+    ExtractorField::new(request::KEY, &["LogoutRequest"]).attrs(&[
+        ID,
+        ("Version", "version"),
+        ISSUE_INSTANT,
+        DESTINATION,
+        ("NotOnOrAfter", "notOnOrAfter"),
+    ]),
+    ExtractorField::new(ISSUER, &["LogoutRequest", "Issuer"]),
+    ExtractorField::new(name_id::VALUE, &["LogoutRequest", "NameID"]),
+    ExtractorField::new(name_id::FORMAT, &["LogoutRequest", "NameID"]).attr("Format"),
+    ExtractorField::new(name_id::QUALIFIERS, &["LogoutRequest", "NameID"])
+        .attrs(NAME_ID_QUALIFIERS),
+    ExtractorField::new(
+        logout_request::SESSION_INDEXES,
+        &["LogoutRequest", "SessionIndex"],
+    ),
+];
 
-pub(crate) fn manage_name_id_request_fields() -> Vec<ExtractorField<'static>> {
-    vec![
-        ExtractorField::new(request::KEY, &["ManageNameIDRequest"]).attrs(&[
-            "ID",
-            "IssueInstant",
-            "Destination",
-        ]),
-        ExtractorField::new(ISSUER, &["ManageNameIDRequest", "Issuer"]),
-    ]
-}
+pub(crate) const MANAGE_NAME_ID_REQUEST_FIELDS: &[ExtractorField<'static>] = &[
+    ExtractorField::new(request::KEY, &["ManageNameIDRequest"]).attrs(&[
+        ID,
+        ISSUE_INSTANT,
+        DESTINATION,
+    ]),
+    ExtractorField::new(ISSUER, &["ManageNameIDRequest", "Issuer"]),
+];
 
-pub(crate) fn manage_name_id_response_fields() -> Vec<ExtractorField<'static>> {
-    vec![
-        ExtractorField::new(response::KEY, &["ManageNameIDResponse"]).attrs(&[
-            "ID",
-            "IssueInstant",
-            "Destination",
-            "InResponseTo",
-        ]),
-        ExtractorField::new(ISSUER, &["ManageNameIDResponse", "Issuer"]),
-    ]
-}
+pub(crate) const MANAGE_NAME_ID_RESPONSE_FIELDS: &[ExtractorField<'static>] = &[
+    ExtractorField::new(response::KEY, &["ManageNameIDResponse"]).attrs(RESPONSE_ATTRIBUTES),
+    ExtractorField::new(ISSUER, &["ManageNameIDResponse", "Issuer"]),
+];
 
-pub(crate) fn logout_response_fields() -> Vec<ExtractorField<'static>> {
-    vec![
-        ExtractorField::new(response::KEY, &["LogoutResponse"]).attrs(&[
-            "ID",
-            "IssueInstant",
-            "Destination",
-            "InResponseTo",
-        ]),
-        ExtractorField::new(ISSUER, &["LogoutResponse", "Issuer"]),
-        ExtractorField::new(SIGNATURE, &["LogoutResponse", "Signature"]).capture_source(),
-    ]
-}
+pub(crate) const LOGOUT_RESPONSE_FIELDS: &[ExtractorField<'static>] = &[
+    ExtractorField::new(response::KEY, &["LogoutResponse"]).attrs(RESPONSE_ATTRIBUTES),
+    ExtractorField::new(ISSUER, &["LogoutResponse", "Issuer"]),
+];

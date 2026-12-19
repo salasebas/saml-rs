@@ -1,34 +1,48 @@
 use super::dom::{self, Attribute, Element, XmlLimits};
 use crate::error::SamlError;
-use crate::util::{camel_case, Value};
+use crate::util::Value;
+
+#[derive(Debug, Clone, Copy)]
+enum Selection {
+    Text,
+    Attribute(&'static str),
+    Attributes(&'static [(&'static str, &'static str)]),
+    Source,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExtractorField<'src> {
     key: &'static str,
     local_path: &'static [&'static str],
-    attributes: &'static [&'static str],
-    context: bool,
+    selection: Selection,
     shortcut: Option<&'src str>,
 }
 
 impl<'src> ExtractorField<'src> {
-    pub(crate) fn new(key: &'static str, path: &'static [&'static str]) -> Self {
+    pub(crate) const fn new(key: &'static str, path: &'static [&'static str]) -> Self {
         Self {
             key,
             local_path: path,
-            attributes: &[],
-            context: false,
+            selection: Selection::Text,
             shortcut: None,
         }
     }
 
-    pub(crate) fn attrs(mut self, attributes: &'static [&'static str]) -> Self {
-        self.attributes = attributes;
+    pub(crate) const fn attr(mut self, name: &'static str) -> Self {
+        self.selection = Selection::Attribute(name);
         self
     }
 
-    pub(crate) fn capture_source(mut self) -> Self {
-        self.context = true;
+    pub(crate) const fn attrs(
+        mut self,
+        attributes: &'static [(&'static str, &'static str)],
+    ) -> Self {
+        self.selection = Selection::Attributes(attributes);
+        self
+    }
+
+    pub(crate) const fn capture_source(mut self) -> Self {
+        self.selection = Selection::Source;
         self
     }
 
@@ -41,7 +55,7 @@ impl<'src> ExtractorField<'src> {
 fn select_path<'a, N, A>(
     root: &'a Element<N, A>,
     path: &[&str],
-    matches: &mut Vec<&'a Element<N, A>>,
+    visit: &mut impl FnMut(&'a Element<N, A>),
 ) {
     let Some((first, rest)) = path.split_first() else {
         return;
@@ -50,19 +64,11 @@ fn select_path<'a, N, A>(
         return;
     }
     if rest.is_empty() {
-        matches.push(root);
+        visit(root);
     } else {
         for child in &root.children {
-            select_path(child, rest, matches);
+            select_path(child, rest, visit);
         }
-    }
-}
-
-fn one_or_array(mut values: Vec<Value>) -> Value {
-    if values.len() == 1 {
-        values.pop().unwrap_or(Value::Null)
-    } else {
-        Value::Array(values)
     }
 }
 
@@ -71,57 +77,46 @@ fn extract_field<N, A: Attribute>(
     root: &Element<N, A>,
     field: &ExtractorField<'_>,
 ) -> Value {
-    let mut nodes = Vec::new();
-    select_path(root, field.local_path, &mut nodes);
-
-    if field.context {
-        return match nodes.len() {
-            0 => Value::Null,
-            1 => Value::Str(src[nodes[0].start..nodes[0].end].to_string()),
-            _ => Value::Array(
-                nodes
-                    .iter()
-                    .map(|n| Value::Str(src[n.start..n.end].to_string()))
-                    .collect(),
-            ),
-        };
-    }
-
-    if field.attributes.len() > 1 {
-        let objs: Vec<Value> = nodes
-            .iter()
-            .map(|n| {
-                let entries: Vec<(String, Value)> = field
-                    .attributes
-                    .iter()
-                    .filter_map(|a| {
-                        n.attr(a)
-                            .map(|v| (camel_case(a), Value::Str(v.to_string())))
-                    })
-                    .collect();
+    let mut value = Value::Null;
+    select_path(root, field.local_path, &mut |node| {
+        let found = match field.selection {
+            Selection::Text => Value::Str(node.text.clone()),
+            Selection::Source => Value::Str(src[node.start..node.end].into()),
+            Selection::Attribute(name) => {
+                if matches!(value, Value::Null) {
+                    if let Some(text) = node.attr(name) {
+                        value = Value::Str(text.into());
+                    }
+                }
+                return;
+            }
+            Selection::Attributes(keys) => {
+                let mut entries = Vec::with_capacity(keys.len().min(node.attrs.len()));
+                for &(name, key) in keys {
+                    if let Some(text) = node.attr(name) {
+                        entries.push((key, Value::Str(text.into())));
+                    }
+                }
                 Value::Object(entries)
-            })
-            .collect();
-        return one_or_array(objs);
-    }
-
-    if field.attributes.len() == 1 {
-        let attr = field.attributes[0];
-        return match nodes.iter().find_map(|n| n.attr(attr)) {
-            Some(v) => Value::Str(v.to_string()),
-            None => Value::Null,
+            }
         };
-    }
-
-    match nodes.len() {
-        0 => Value::Null,
-        1 => Value::Str(nodes[0].text.to_string()),
-        _ => Value::Array(
-            nodes
-                .iter()
-                .map(|n| Value::Str(n.text.to_string()))
-                .collect(),
-        ),
+        match &mut value {
+            Value::Null => value = found,
+            Value::Array(array) => array.push(found),
+            first @ (Value::Str(_) | Value::Object(_)) => {
+                let mut count = 0;
+                select_path(root, field.local_path, &mut |_| count += 1);
+                let mut values = Vec::with_capacity(count);
+                values.push(std::mem::take(first));
+                values.push(found);
+                value = Value::Array(values);
+            }
+        }
+    });
+    if matches!(value, Value::Null) && matches!(field.selection, Selection::Attributes(_)) {
+        Value::Array(Vec::new())
+    } else {
+        value
     }
 }
 
@@ -147,7 +142,7 @@ pub(crate) fn extract_from_root<N, A: Attribute>(
     limits: XmlLimits,
 ) -> Result<Value, SamlError> {
     let mut shortcut_docs: Vec<(&str, dom::Document)> = Vec::new();
-    let mut out: Vec<(String, Value)> = Vec::with_capacity(fields.len());
+    let mut out = Vec::with_capacity(fields.len());
     for field in fields {
         let value = match field.shortcut {
             Some(shortcut) if shortcut == xml => extract_field(xml, root, field),
@@ -164,7 +159,7 @@ pub(crate) fn extract_from_root<N, A: Attribute>(
             }
             None => extract_field(xml, root, field),
         };
-        out.push((field.key.to_string(), value));
+        out.push((field.key, value));
     }
     Ok(Value::Object(out))
 }
@@ -185,6 +180,7 @@ fn cached_shortcut<'cache, 'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::camel_case;
     use crate::xml::fields;
 
     const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
@@ -209,10 +205,33 @@ mod tests {
     }
 
     #[test]
+    fn attribute_groups_keep_their_extracted_keys() {
+        for field in [
+            fields::LOGIN_REQUEST_FIELDS,
+            fields::LOGIN_ERROR_RESPONSE_FIELDS,
+            &fields::login_response_fields(""),
+            fields::LOGOUT_REQUEST_FIELDS,
+            fields::LOGOUT_RESPONSE_FIELDS,
+            fields::MANAGE_NAME_ID_REQUEST_FIELDS,
+            fields::MANAGE_NAME_ID_RESPONSE_FIELDS,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Selection::Attributes(attributes) = field.selection {
+                for &(name, key) in attributes {
+                    assert_eq!(key, camel_case(name), "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn multiple_and_single_attributes() -> Result<(), Box<dyn std::error::Error>> {
         let result = extract(
             RESPONSE,
-            &[ExtractorField::new("response", &["Response"]).attrs(&["ID", "Destination"])],
+            &[ExtractorField::new("response", &["Response"])
+                .attrs(&[("ID", "id"), ("Destination", "destination")])],
         )?;
         assert_eq!(
             result.get_str("response.id"),
@@ -227,13 +246,42 @@ mod tests {
             RESPONSE,
             &[
                 ExtractorField::new("statusCode", &["Response", "Status", "StatusCode"])
-                    .attrs(&["Value"]),
+                    .attr("Value"),
             ],
         )?;
         assert_eq!(
             status.get_str("statusCode"),
             Some("urn:oasis:names:tc:SAML:2.0:status:Success")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_nodes_keep_attribute_groups_and_the_first_available_value(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let result = extract(
+            r#"<R><E/><E ID="a"/><E ID="b" Format="f"/></R>"#,
+            &[
+                ExtractorField::new("id", &["R", "E"]).attr("ID"),
+                ExtractorField::new("items", &["R", "E"])
+                    .attrs(&[("ID", "id"), ("Format", "format")]),
+                ExtractorField::new("absent", &["R", "Missing"])
+                    .attrs(&[("ID", "id"), ("Format", "format")]),
+            ],
+        )?;
+        assert_eq!(result.get_str("id"), Some("a"));
+        let Some(Value::Array(items)) = result.get("items") else {
+            return Err("expected one object per E".into());
+        };
+        assert_eq!(items.first(), Some(&Value::Object(Vec::new())));
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.get_str("id"), item.get_str("format")))
+                .collect::<Vec<_>>(),
+            [(None, None), (Some("a"), None), (Some("b"), Some("f"))]
+        );
+        assert_eq!(result.get("absent"), Some(&Value::Array(Vec::new())));
         Ok(())
     }
 
@@ -354,7 +402,7 @@ mod tests {
             root,
             &[
                 ExtractorField::new("sharedId", &["Assertion"])
-                    .attrs(&["ID"])
+                    .attr("ID")
                     .source_xml(shared),
                 ExtractorField::new("sharedName", &["Assertion", "NameID"])
                     .source_xml(&shared_again),
@@ -412,7 +460,7 @@ mod tests {
             xml,
             &[
                 ExtractorField::new("id", &["Assertion"])
-                    .attrs(&["ID"])
+                    .attr("ID")
                     .source_xml(&owned),
                 ExtractorField::new("name", &["Assertion", "NameID"]),
                 ExtractorField::new("context", &["Assertion"])

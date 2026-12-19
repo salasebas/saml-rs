@@ -469,7 +469,7 @@ pub(crate) fn receive(
     authentication.require_signed(&request)?;
     let sp_entity_id = service_provider.entity_id();
     require_peer_issuer(&request, sp_entity_id.as_str())?;
-    let recipient = match validation.resolve_recipient_endpoint(&locations) {
+    let recipient = match validation.resolve_recipient_endpoint(locations) {
         Ok(recipient) => Some(recipient),
         Err(SamlError::RecipientEndpointAmbiguous) => None,
         Err(error) => return Err(error),

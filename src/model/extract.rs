@@ -179,7 +179,7 @@ fn parse_bool(value: &str) -> Result<bool, SamlError> {
 
 fn value_strings(value: &Value) -> Vec<String> {
     match value {
-        Value::Str(value) => vec![value.clone()],
+        Value::Str(value) => vec![value.to_string()],
         Value::Array(values) => values
             .iter()
             .filter_map(Value::as_str)
@@ -210,7 +210,7 @@ pub(super) fn subject_confirmations_from_extract(extract: &Value) -> Vec<Subject
 
 pub(super) fn subject_confirmations_at(extract: &Value, path: &str) -> Vec<SubjectConfirmation> {
     match extract.get(path) {
-        Some(Value::Str(xml)) => vec![SubjectConfirmation::from_raw_xml(xml.clone())],
+        Some(Value::Str(xml)) => vec![SubjectConfirmation::from_raw_xml(xml.to_string())],
         Some(Value::Array(values)) => values
             .iter()
             .filter_map(Value::as_str)

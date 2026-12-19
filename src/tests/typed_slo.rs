@@ -823,33 +823,24 @@ fn sp_started_exchange_answered_with(status: &Status) -> Result<SloExchange, Sam
 }
 
 fn value_str(value: &str) -> Value {
-    Value::Str(value.to_string())
-}
-
-fn value_object(entries: Vec<(&str, Value)>) -> Value {
-    Value::Object(
-        entries
-            .into_iter()
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
+    Value::Str(value.into())
 }
 
 fn sso_session() -> Result<SsoSession, SamlError> {
     let mut flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "response",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_response123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
             ),
             (
                 "assertion",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_assertion123")),
                     ("issueInstant", value_str("2024-01-01T00:00:01Z")),
                 ]),
@@ -861,11 +852,11 @@ fn sso_session() -> Result<SsoSession, SamlError> {
     set_authn_statements(
         &mut flow,
         Value::Array(vec![
-            value_object(vec![
+            Value::Object(vec![
                 ("sessionIndex", value_str("_session123")),
                 ("authnInstant", value_str("2026-07-04T12:00:00Z")),
             ]),
-            value_object(vec![
+            Value::Object(vec![
                 ("sessionIndex", value_str("_session456")),
                 ("authnInstant", value_str("2026-07-04T12:00:00Z")),
             ]),

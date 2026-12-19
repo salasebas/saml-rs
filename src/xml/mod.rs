@@ -19,9 +19,9 @@ pub(crate) use date_time::{
 };
 pub use dom::XmlLimits;
 pub(crate) use encoding::decode_received_bytes;
+pub(crate) use extract::extract_with_limits;
 #[cfg(test)]
-pub(crate) use extract::extract;
-pub(crate) use extract::{extract_with_limits, ExtractorField};
+pub(crate) use extract::{extract, ExtractorField};
 pub(crate) use profile::{
     validate_logout_request_outbound, validate_logout_response_outbound, validate_protocol_profile,
     OutboundLogoutExpiration, OutboundLogoutRequestExpectation, OutboundLogoutRequestValidation,

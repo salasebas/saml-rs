@@ -885,7 +885,7 @@ fn receive_slo_impl(
         LogoutBinding::Soap => {
             let locations =
                 local_logout_locations(local_metadata, binding, EndpointDirection::Request)?;
-            match validation.resolve_recipient_endpoint(&locations) {
+            match validation.resolve_recipient_endpoint(locations) {
                 Ok(recipient) => (Some(recipient), None),
                 Err(SamlError::RecipientEndpointAmbiguous) => {
                     (None, Some(SamlError::RecipientEndpointAmbiguous))
@@ -1147,7 +1147,7 @@ fn logout_recipient_endpoint(
     direction: EndpointDirection,
     validation: &SamlValidationContext<'_>,
 ) -> Result<String, SamlError> {
-    validation.resolve_recipient_endpoint(&local_logout_locations(
+    validation.resolve_recipient_endpoint(local_logout_locations(
         local_metadata,
         binding,
         direction,

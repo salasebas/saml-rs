@@ -893,17 +893,8 @@ fn typed_models_simplesign_browser_input_bounds_decoded_xml() {
     ));
 }
 
-fn value_object(entries: Vec<(&str, Value)>) -> Value {
-    Value::Object(
-        entries
-            .into_iter()
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
-}
-
 fn value_str(value: &str) -> Value {
-    Value::Str(value.to_string())
+    Value::Str(value.into())
 }
 
 fn minimal_sso_flow(authn_statements: Option<Value>) -> FlowResult {
@@ -930,9 +921,9 @@ fn minimal_sso_flow_with_issue_instants(
     let mut flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
-            ("response", value_object(response)),
-            ("assertion", value_object(assertion)),
+        extract: Value::Object(vec![
+            ("response", Value::Object(response)),
+            ("assertion", Value::Object(assertion)),
             ("issuer", value_str("https://idp.example.com/metadata")),
             ("nameID", value_str("alice@example.com")),
         ]),
@@ -947,10 +938,10 @@ fn typed_models_authn_request_from_flow_result_exposes_typed_fields(
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_request123")),
                     ("issueInstant", value_str(" \t\n2024-01-01T00:00:00Z\r ")),
                     ("destination", value_str("https://idp.example.com/sso")),
@@ -964,7 +955,7 @@ fn typed_models_authn_request_from_flow_result_exposes_typed_fields(
             ("issuer", value_str("https://sp.example.com/metadata")),
             (
                 "nameIDPolicy",
-                value_object(vec![
+                Value::Object(vec![
                     (
                         "format",
                         value_str("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"),
@@ -1005,10 +996,10 @@ fn typed_models_authn_request_refuses_invalid_name_id_policy_allow_create(
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_request123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
@@ -1016,7 +1007,7 @@ fn typed_models_authn_request_refuses_invalid_name_id_policy_allow_create(
             ("issuer", value_str("https://sp.example.com/metadata")),
             (
                 "nameIDPolicy",
-                value_object(vec![("allowCreate", value_str("maybe"))]),
+                Value::Object(vec![("allowCreate", value_str("maybe"))]),
             ),
         ]),
     };
@@ -1035,10 +1026,10 @@ fn typed_models_authn_request_rejects_missing_issue_instant_with_profile_context
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![("id", value_str("_request123"))]),
+                Value::Object(vec![("id", value_str("_request123"))]),
             ),
             ("issuer", value_str("https://sp.example.com/metadata")),
         ]),
@@ -1056,10 +1047,10 @@ fn typed_models_authn_request_rejects_malformed_issue_instant_with_profile_conte
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_request123")),
                     ("issueInstant", value_str("not-an-instant")),
                 ]),
@@ -1083,10 +1074,10 @@ fn typed_models_authn_request_name_id_policy_without_allow_create_is_unspecified
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_request123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
@@ -1094,7 +1085,7 @@ fn typed_models_authn_request_name_id_policy_without_allow_create_is_unspecified
             ("issuer", value_str("https://sp.example.com/metadata")),
             (
                 "nameIDPolicy",
-                value_object(vec![(
+                Value::Object(vec![(
                     "format",
                     value_str("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"),
                 )]),
@@ -1117,10 +1108,10 @@ fn typed_models_authn_request_without_name_id_policy_stays_absent(
     let flow = FlowResult {
         saml_content: "<samlp:AuthnRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_request123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
@@ -1213,10 +1204,10 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
     let mut flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: Some("sig-alg".to_string()),
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "response",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_response123")),
                     ("issueInstant", value_str(" \t\n2024-01-01T00:00:00Z\r ")),
                     ("inResponseTo", value_str("_request123")),
@@ -1224,7 +1215,7 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
             ),
             (
                 "assertion",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_assertion123")),
                     ("issueInstant", value_str(" \t\n2024-01-01T00:00:01Z\r ")),
                 ]),
@@ -1237,7 +1228,7 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
             ),
             (
                 "conditions",
-                value_object(vec![
+                Value::Object(vec![
                     ("notBefore", value_str("2026-07-04T11:59:00Z")),
                     ("notOnOrAfter", value_str("2026-07-04T13:00:00Z")),
                 ]),
@@ -1251,7 +1242,7 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
     };
     set_authn_statements(
         &mut flow,
-        value_object(vec![
+        Value::Object(vec![
             ("sessionIndex", value_str("_session123")),
             ("authnInstant", value_str("2026-07-04T12:00:00Z")),
             ("sessionNotOnOrAfter", value_str("2026-07-04T13:00:00Z")),
@@ -1314,12 +1305,12 @@ fn typed_models_sso_session_from_flow_result_preserves_multi_valued_attributes(
 fn typed_models_sso_session_preserves_repeated_authn_statements_in_order(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let flow = minimal_sso_flow(Some(Value::Array(vec![
-        value_object(vec![
+        Value::Object(vec![
             ("sessionIndex", value_str("_session1")),
             ("authnInstant", value_str("2026-07-04T12:00:00Z")),
             ("sessionNotOnOrAfter", value_str("2026-07-04T13:00:00Z")),
         ]),
-        value_object(vec![
+        Value::Object(vec![
             ("sessionIndex", value_str("_session2")),
             ("authnInstant", value_str("2026-07-04T12:05:00Z")),
             ("sessionNotOnOrAfter", value_str("2026-07-04T12:30:00Z")),
@@ -1376,7 +1367,7 @@ fn typed_models_sso_session_without_authn_statements_lists_none(
 #[test]
 fn typed_models_sso_session_rejects_non_object_authn_statement_member() {
     let flow = minimal_sso_flow(Some(Value::Array(vec![
-        value_object(vec![("sessionIndex", value_str("_session1"))]),
+        Value::Object(vec![("sessionIndex", value_str("_session1"))]),
         value_str("not-an-object"),
     ])));
 
@@ -1401,10 +1392,10 @@ fn typed_models_sso_session_without_assertion_id_fails_closed() {
     let flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "response",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_response123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
@@ -1422,21 +1413,21 @@ fn typed_models_sso_session_without_assertion_id_fails_closed() {
 
 #[test]
 fn typed_models_sso_session_rejects_repeated_conditions_shape() {
-    let condition = || value_object(vec![("notOnOrAfter", value_str("2026-07-04T13:00:00Z"))]);
+    let condition = || Value::Object(vec![("notOnOrAfter", value_str("2026-07-04T13:00:00Z"))]);
     let flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "response",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_response123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
             ),
             (
                 "assertion",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_assertion123")),
                     ("issueInstant", value_str("2024-01-01T00:00:01Z")),
                 ]),
@@ -1458,17 +1449,17 @@ fn typed_models_sso_session_rejects_malformed_assertion_id() {
     let flow = FlowResult {
         saml_content: "<samlp:Response/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "response",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_response123")),
                     ("issueInstant", value_str("2024-01-01T00:00:00Z")),
                 ]),
             ),
             (
                 "assertion",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("  ")),
                     ("issueInstant", value_str("2024-01-01T00:00:01Z")),
                 ]),
@@ -1490,10 +1481,10 @@ fn typed_models_logout_request_from_flow_result_exposes_session_indexes(
     let flow = FlowResult {
         saml_content: "<samlp:LogoutRequest/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
+        extract: Value::Object(vec![
             (
                 "request",
-                value_object(vec![
+                Value::Object(vec![
                     ("id", value_str("_logout123")),
                     ("issueInstant", value_str(" \t\n2024-01-01T00:00:00Z\r ")),
                     ("notOnOrAfter", value_str(" \t\n2024-01-01T00:05:00Z\r ")),
@@ -1567,8 +1558,8 @@ fn logout_response_flow(issue_instant: Option<&str>) -> FlowResult {
     FlowResult {
         saml_content: "<samlp:LogoutResponse/>".to_string(),
         sig_alg: None,
-        extract: value_object(vec![
-            ("response", value_object(response)),
+        extract: Value::Object(vec![
+            ("response", Value::Object(response)),
             ("issuer", value_str("https://idp.example.com/metadata")),
         ]),
     }

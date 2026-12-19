@@ -128,7 +128,7 @@ fn read_decrypted_request(
         saml_content,
         &root,
         None,
-        &crate::xml::fields::logout_request_fields(),
+        crate::xml::fields::LOGOUT_REQUEST_FIELDS,
         setting.xml_limits,
     )
 }

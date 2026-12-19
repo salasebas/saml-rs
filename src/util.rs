@@ -1,10 +1,12 @@
+use compact_str::CompactString;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Value {
     #[default]
     Null,
-    Str(String),
+    Str(CompactString),
     Array(Vec<Value>),
-    Object(Vec<(String, Value)>),
+    Object(Vec<(&'static str, Value)>),
 }
 
 impl Value {
@@ -14,7 +16,10 @@ impl Value {
             let Value::Object(entries) = current else {
                 return None;
             };
-            current = entries.iter().find(|(k, _)| k == segment).map(|(_, v)| v)?;
+            current = entries
+                .iter()
+                .find(|(k, _)| *k == segment)
+                .map(|(_, v)| v)?;
         }
         Some(current)
     }
@@ -36,12 +41,12 @@ impl Value {
     }
 
     #[cfg(test)]
-    pub(crate) fn insert(&mut self, key: &str, value: Value) {
+    pub(crate) fn insert(&mut self, key: &'static str, value: Value) {
         if let Value::Object(entries) = self {
-            if let Some(slot) = entries.iter_mut().find(|(k, _)| k == key) {
+            if let Some(slot) = entries.iter_mut().find(|(k, _)| *k == key) {
                 slot.1 = value;
             } else {
-                entries.push((key.to_string(), value));
+                entries.push((key, value));
             }
         }
     }
@@ -53,6 +58,7 @@ pub(crate) fn normalize_cert_string(cert: &str) -> String {
         .replace(['\n', '\r', ' ', '\t'], "")
 }
 
+#[cfg(test)]
 pub(crate) fn camel_case(input: &str) -> String {
     let chars: Vec<char> = input.chars().collect();
     let mut words: Vec<String> = Vec::new();
@@ -111,8 +117,8 @@ mod tests {
     #[test]
     fn get_walks_dotted_path_with_default() {
         let v = Value::Object(vec![(
-            "request".into(),
-            Value::Object(vec![("id".into(), Value::Str("_abc".into()))]),
+            "request",
+            Value::Object(vec![("id", Value::Str("_abc".into()))]),
         )]);
         assert_eq!(v.get_str("request.id"), Some("_abc"));
         assert_eq!(v.get("request.missing"), None);

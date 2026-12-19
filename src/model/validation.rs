@@ -358,23 +358,23 @@ impl<'a> SamlValidationContext<'a> {
         self.recipient_endpoint.as_ref()
     }
 
-    pub(crate) fn resolve_recipient_endpoint(
+    pub(crate) fn resolve_recipient_endpoint<S: AsRef<str>>(
         &self,
-        published: &[String],
-    ) -> Result<String, SamlError> {
+        published: impl IntoIterator<Item = S>,
+    ) -> Result<S, SamlError> {
+        let mut published = published.into_iter();
         if let Some(endpoint) = &self.recipient_endpoint {
-            if published
-                .iter()
-                .any(|location| location == endpoint.as_str())
-            {
-                return Ok(endpoint.as_str().to_string());
-            }
-            return Err(SamlError::RecipientEndpointNotPublished);
+            return published
+                .find(|location| location.as_ref() == endpoint.as_str())
+                .ok_or(SamlError::RecipientEndpointNotPublished);
         }
-        match published {
-            [endpoint] => Ok(endpoint.clone()),
-            _ => Err(SamlError::RecipientEndpointAmbiguous),
+        let first = published
+            .next()
+            .ok_or(SamlError::RecipientEndpointAmbiguous)?;
+        if published.any(|location| location.as_ref() != first.as_ref()) {
+            return Err(SamlError::RecipientEndpointAmbiguous);
         }
+        Ok(first)
     }
 
     /// Select the maximum age of an inbound `AuthnRequest` `IssueInstant`.

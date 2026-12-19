@@ -16,6 +16,11 @@ use saml_rs::xml::{extract, ExtractorField};
 #[cfg(crypto)]
 const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
 const SP_META_98: &str = include_str!("../../tests/fixtures/misc/sp_metadata_98.xml");
+const INDEXED_ENDPOINT_ATTRIBUTES: &[(&str, &str)] = &[
+    ("Binding", "binding"),
+    ("Location", "location"),
+    ("index", "index"),
+];
 
 fn sp_config() -> SpMetadataInput {
     SpMetadataInput {
@@ -87,7 +92,12 @@ fn issue_33_sp_acs_index_increments() -> Result<(), Box<dyn std::error::Error>> 
                 "AssertionConsumerService",
             ],
         )
-        .attrs(&["Binding", "Location", "isDefault", "index"])],
+        .attrs(&[
+            ("Binding", "binding"),
+            ("Location", "location"),
+            ("isDefault", "isDefault"),
+            ("index", "index"),
+        ])],
     )?;
     let acs = objects(r.get("acs"));
     assert_eq!(acs.len(), 2);
@@ -105,7 +115,7 @@ fn issue_352_no_index_on_sp_slo() -> Result<(), Box<dyn std::error::Error>> {
             "slo",
             &["EntityDescriptor", "SPSSODescriptor", "SingleLogoutService"],
         )
-        .attrs(&["Binding", "Location", "index"])],
+        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
     )?;
     let slo = objects(r.get("slo"));
     assert_eq!(slo.len(), 2);
@@ -126,7 +136,7 @@ fn issue_352_no_index_on_idp_sso() -> Result<(), Box<dyn std::error::Error>> {
                 "SingleSignOnService",
             ],
         )
-        .attrs(&["Binding", "Location", "index"])],
+        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
     )?;
     let sso = objects(r.get("sso"));
     assert_eq!(sso.len(), 2);
@@ -147,7 +157,7 @@ fn issue_352_no_index_on_idp_slo() -> Result<(), Box<dyn std::error::Error>> {
                 "SingleLogoutService",
             ],
         )
-        .attrs(&["Binding", "Location", "index"])],
+        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
     )?;
     let slo = objects(r.get("slo"));
     assert_eq!(slo.len(), 2);

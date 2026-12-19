@@ -921,8 +921,7 @@ impl ServiceProvider {
     ) -> Result<String, SamlError> {
         match validation.recipient_endpoint() {
             Some(_) => validation.resolve_recipient_endpoint(
-                &self
-                    .engine()
+                self.engine()
                     .metadata
                     .assertion_consumer_service_locations(Binding::from(requested.binding())),
             ),
@@ -938,7 +937,7 @@ impl ServiceProvider {
         let metadata = &self.engine().metadata;
         match validation.recipient_endpoint() {
             Some(_) => validation.resolve_recipient_endpoint(
-                &metadata.assertion_consumer_service_locations(Binding::from(binding)),
+                metadata.assertion_consumer_service_locations(Binding::from(binding)),
             ),
             None => metadata
                 .assertion_consumer_location(Binding::from(binding))
