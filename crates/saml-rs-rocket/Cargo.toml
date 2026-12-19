@@ -48,3 +48,7 @@ missing_panics_doc = "warn"
 panic = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+
+[[example]]
+name = "rocket_tenants"
+test = true

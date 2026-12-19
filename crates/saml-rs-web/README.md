@@ -74,6 +74,53 @@ clone must share claims, commit the whole SSO batch atomically and check
 live deadlines at write time. Session persistence remains the host's job.
 Run `scripts/check-axum-redis` for the four adapters against a temporary Redis.
 
+## Live tenants
+
+| Adapter | Resolve a request | Rotation and two-instance example |
+| --- | --- | --- |
+| Axum | [Router and trusted extension](../saml-rs-axum/src/tenants.rs) | [Rotation](../saml-rs-axum/tests/login/deployment.rs), [two realms](../../examples/axum-sp/examples/tenants.rs) |
+| Actix Web | [Tenant extractor](../saml-rs-actix-web/src/tenants.rs) | [Actix Web](../saml-rs-actix-web/examples/actix_tenants.rs) |
+| Rocket | [Tenant request guard](../saml-rs-rocket/src/tenants.rs) | [Rocket](../saml-rs-rocket/examples/rocket_tenants.rs) |
+| Warp | [Dispatch to a complete filter](../saml-rs-warp/src/tenants.rs) | [Warp](../saml-rs-warp/examples/warp_tenants.rs) |
+
+Actix Web, Rocket and Warp share a [process-local registry](src/tenants.rs).
+Use `registry.resolver()` for exact mount paths such as `/alpha` in
+`/alpha/acs`. To consult an application directory, use `TenantResolver::new`.
+Select a prepared connection from a trusted listener or an allowlist of paths.
+Never select trust from a SAML message, a forwarded header or a return URL.
+Missing and disabled tenants return 404. A lookup failure returns 503.
+Replacing or removing an entry affects new requests. Dispatched requests
+keep their handle.
+
+Build each SP separately. Set `with_connection` before mounting. Use the
+same ID across replicas and a new one when reassigning a URL. Without an
+explicit ID, pending keys retain their original mount and peer scope.
+Use separate session and replay namespaces per tenant. Share each namespace
+across its replicas. Check the session's connection before granting access
+or revoking it. An ID alone cannot distinguish unsolicited messages that
+share an issuer, audience, destination and signing keys.
+
+Authenticate metadata against the tenant's publisher before calling
+`sp.replace_identity_provider(revision, descriptor)`. Allocate increasing
+revisions before starting fetches. Each process starts at zero. A stale
+revision returns false. Invalid updates leave current trust and its expiry
+unchanged. Publish both signing keys during rollover, then remove the old
+key. A callback uses the keys current at verification, even if login began
+before rotation. Apply removals and rotations on every replica. Shared
+stores do not propagate configuration.
+
+The [shared exercise](examples/tenants/flow.rs) uses two in-process hosts,
+synthetic users and local keys. It checks signed login, unsolicited replay
+and Redirect logout from either role. Each tenant keeps its own outstanding
+logout records. The example has no persistent account sessions. Run from the workspace root. Each command exits on
+success and needs no external services or cleanup.
+
+```sh
+cargo run --locked -p saml-rs-actix-web --example actix_tenants
+cargo run --locked -p saml-rs-rocket --example rocket_tenants
+cargo run --locked -p saml-rs-warp --example warp_tenants
+```
+
 ## Browser SSO coverage
 
 These adapters use the same core operations as [Axum login](../saml-rs-axum/src/login.rs)
@@ -183,14 +230,13 @@ The [Axum host](../saml-rs-axum/examples/contract.rs) maps RequestDenied to
 The other adapters still lack these Axum capabilities.
 
 - [SP configuration](../saml-rs-axum/src/config.rs) accepts an existing
-  SpConfig, a separate entity ID, signed metadata, a connection key, and
+  SpConfig, a separate entity ID, signed metadata, and
   a clock. [Login](../saml-rs-axum/src/login.rs) carries an operation ID.
 - [SP and IdP routes](../saml-rs-axum/src/idp.rs) support request and response
   artifacts with SOAP resolution.
 - [Axum logout](../saml-rs-axum/src/logout.rs) can render a custom completion
   page. The other adapters notify the host and can redirect to a local page.
-- [Tenant routing](../saml-rs-axum/src/tenants.rs), [live IdP replacement](../saml-rs-axum/src/lib.rs),
-  [diagnostics](../saml-rs-axum/src/diagnostics.rs),
+- [Diagnostics](../saml-rs-axum/src/diagnostics.rs),
   [SP events](../saml-rs-axum/src/event.rs), and custom error pages are
   separate capabilities. The Axum SP also exposes concurrency, skew,
   pending lifetime, replay retention, and body limits.

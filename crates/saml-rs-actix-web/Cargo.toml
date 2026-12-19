@@ -24,6 +24,7 @@ url = "2.5.9"
 
 [dev-dependencies]
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
+futures-util = "0.3"
 roxmltree = "0.21"
 getrandom = "0.4"
 
@@ -42,3 +43,7 @@ missing_panics_doc = "warn"
 panic = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+
+[[example]]
+name = "actix_tenants"
+test = true

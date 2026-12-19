@@ -21,8 +21,13 @@ use warp::{
     Filter, Reply,
 };
 
-pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
+mod tenants;
+pub use saml_rs_web::{
+    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
+    VerifiedLogout,
+};
 pub use sp::{Sp, VerifiedLogin};
+pub use tenants::tenant_routes;
 
 type Result<T> = std::result::Result<T, StatusCode>;
 

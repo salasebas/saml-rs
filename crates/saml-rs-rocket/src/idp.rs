@@ -4,7 +4,7 @@ use rocket::{
     get,
     http::{ContentType, Method, Status},
     request::{self, FromRequest},
-    routes, Request, Route, State,
+    routes, Request, Route,
 };
 use saml_rs::{
     AuthnRequest, IdentityProvider, IdpConfig, Inbound, Received, SpDescriptor, SsoEndpoint,
@@ -71,7 +71,8 @@ impl Idp {
 }
 
 #[get("/metadata")]
-fn idp_metadata(state: &State<Idp>) -> (ContentType, &str) {
+fn idp_metadata<'r>(state: crate::Tenant<'r, Idp>) -> (ContentType, &'r str) {
+    let state = state.0;
     metadata(state.provider.metadata_xml())
 }
 
@@ -120,10 +121,7 @@ impl<'r> IdpRequest<'r> {
     }
 
     async fn read(req: &'r Request<'_>, data: Option<Data<'r>>) -> Result<Self> {
-        let state = req
-            .rocket()
-            .state::<Idp>()
-            .ok_or(Status::InternalServerError)?;
+        let state = crate::tenants::resolve::<Idp>(req).await?;
         let method = if data.is_some() {
             Method::Post
         } else {

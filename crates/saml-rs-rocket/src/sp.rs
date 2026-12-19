@@ -9,7 +9,7 @@ use rocket::{
     post,
     request::{self, FromRequest},
     response::{status::Custom, Redirect, Responder},
-    routes, Request, Route, State,
+    routes, Request, Route,
 };
 use saml_rs::{
     Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
@@ -32,7 +32,8 @@ pub struct Sp(Arc<Connection>);
 #[derive(Clone)]
 struct Connection {
     sp: Arc<ServiceProvider>,
-    idp: IdpDescriptor,
+    idp: saml_rs_web::TrustedIdp,
+    connection: Option<String>,
     base: String,
     options: LoginOptions,
     slo: EndpointUrl,
@@ -65,6 +66,13 @@ enum Pending<T> {
 }
 
 impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
+    fn set_connection(&mut self, id: &str) {
+        match self {
+            Self::Local(entries) => *entries = Arc::default(),
+            Self::Shared(store) => store.set_connection(id),
+        }
+    }
+
     fn save_local(&self, jar: &CookieJar<'_>, relay: RelayState, value: T) -> Result<()> {
         let Self::Local(entries) = self else {
             return Err(Status::ServiceUnavailable);
@@ -138,6 +146,50 @@ fn return_to(base: &url::Url, path: &str) -> Result<Redirect> {
 }
 
 impl Sp {
+    /// Stable session and pending-state namespace. Defaults to the mount URL.
+    pub fn connection(&self) -> &str {
+        self.0.connection.as_deref().unwrap_or(&self.0.base)
+    }
+
+    /// Choose a fresh ID when reassigning a mount. Use the same ID on all replicas.
+    /// Build each tenant with its own replay cache and application sessions.
+    ///
+    /// # Errors
+    /// Rejects blank IDs.
+    pub fn with_connection(
+        mut self,
+        id: impl Into<String>,
+    ) -> std::result::Result<Self, SamlError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(SamlError::Invalid("empty connection ID".into()));
+        }
+        let state = Arc::make_mut(&mut self.0);
+        state.idp = state.idp.fork();
+        state.logins.set_connection(&id);
+        state.logouts.set_connection(&id);
+        state.connection = Some(id);
+        Ok(self)
+    }
+
+    /// Snapshot the current trusted IdP metadata.
+    pub fn current_identity_provider(&self) -> std::sync::Arc<IdpDescriptor> {
+        self.0.idp.current()
+    }
+
+    /// Authenticate metadata first. Assign increasing revisions before fetching.
+    /// Pending callbacks use the keys current at verification. Stale updates return false.
+    ///
+    /// # Errors
+    /// Rejects another entity or expired or malformed validity bounds.
+    pub fn replace_identity_provider(
+        &self,
+        revision: u64,
+        idp: IdpDescriptor,
+    ) -> std::result::Result<bool, SamlError> {
+        self.0.idp.replace(revision, idp, self.0.sp.now())
+    }
+
     /// Share one pending capacity across login and logout. Replay cache clones
     /// must share atomic claims. Configure every replica before mounting it.
     /// Use [`Self::login_async`] and [`Self::logout_async`] after configuring stores.
@@ -149,7 +201,8 @@ impl Sp {
     ) -> Self {
         let pending = Arc::new(pending);
         let state = Arc::make_mut(&mut self.0);
-        let peer = state.idp.entity_id().as_str();
+        let idp = state.idp.current();
+        let peer = idp.entity_id().as_str();
         state.logins = Pending::Shared(Attempts::new(
             env!("CARGO_PKG_NAME"),
             &state.base,
@@ -164,6 +217,10 @@ impl Sp {
             "slo",
             pending,
         ));
+        if let Some(id) = &state.connection {
+            state.logins.set_connection(id);
+            state.logouts.set_connection(id);
+        }
         state.replay = Replay::new(replay);
         self
     }
@@ -200,7 +257,8 @@ impl Sp {
             logouts: Pending::Local(Arc::default()),
             hooks: LogoutHooks::default(),
             sp: Arc::new(sp),
-            idp,
+            idp: saml_rs_web::TrustedIdp::new(idp),
+            connection: None,
             base: base.to_owned(),
             options,
             slo,
@@ -219,6 +277,12 @@ impl Sp {
     /// Use [`Self::routes_with_logout`] instead to accept IdP requests or forms.
     pub fn routes() -> Vec<Route> {
         routes![sp_metadata, login, slo_response]
+    }
+
+    /// Mount both logout methods when a tenant resolver selects the binding
+    /// per request. Only the selected connection's binding and hooks apply.
+    pub fn tenant_routes() -> Vec<Route> {
+        routes![sp_metadata, login, slo, slo_head, slo_post]
     }
 
     /// Mount metadata, login and the configured browser logout service.
@@ -273,7 +337,7 @@ impl Sp {
         let relay = RelayState::try_new(token()?).map_err(invalid)?;
         let started = c
             .options
-            .start(&c.base, &c.sp, &c.idp, options, relay.clone())
+            .start(&c.base, &c.sp, &c.idp.current(), options, relay.clone())
             .map_err(invalid)?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.snapshot()))
@@ -340,7 +404,7 @@ impl Sp {
         let relay = RelayState::try_new(token()?).map_err(invalid)?;
         let started = saml_rs_web::start_logout(
             &c.sp,
-            &c.idp,
+            &c.idp.current(),
             subject,
             relay.clone(),
             c.options.logout_binding(),
@@ -352,12 +416,18 @@ impl Sp {
 }
 
 #[get("/metadata")]
-fn sp_metadata(state: &State<Sp>) -> (ContentType, &str) {
+fn sp_metadata<'r>(state: crate::Tenant<'r, Sp>) -> (ContentType, &'r str) {
+    let state = state.0;
     metadata(state.0.sp.metadata_xml())
 }
 
 #[get("/login")]
-async fn login(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<Delivery> {
+async fn login(
+    state: crate::Tenant<'_, Sp>,
+    jar: &CookieJar<'_>,
+    query: Query<'_>,
+) -> Result<Delivery> {
+    let state = state.0;
     let c = &state.0;
     if query.path != endpoint(&format!("{}/login", c.base))?.path() {
         return Err(Status::BadRequest);
@@ -379,11 +449,7 @@ pub struct LocalLogout<'r> {
 }
 
 impl<'r> LocalLogout<'r> {
-    fn read(req: &'r Request<'_>, query: Query<'_>) -> Result<Self> {
-        let sp = req
-            .rocket()
-            .state::<Sp>()
-            .ok_or(Status::InternalServerError)?;
+    fn read(sp: &'r Sp, req: &'r Request<'_>, query: Query<'_>) -> Result<Self> {
         let base = endpoint(&sp.0.base)?;
         if req.method() != Method::Post
             || query.path != endpoint(&format!("{}/logout", sp.0.base))?.path()
@@ -432,9 +498,13 @@ impl<'r> LocalLogout<'r> {
 impl<'r> FromRequest<'r> for LocalLogout<'r> {
     type Error = ();
     async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
+        let sp = match crate::tenants::resolve::<Sp>(req).await {
+            Ok(sp) => sp,
+            Err(status) => return request::Outcome::Error((status, ())),
+        };
         req.guard::<Query<'_>>()
             .await
-            .and_then(|query| match Self::read(req, query) {
+            .and_then(|query| match Self::read(sp, req, query) {
                 Ok(value) => request::Outcome::Success(value),
                 Err(status) => request::Outcome::Error((status, ())),
             })
@@ -462,10 +532,11 @@ fn slo_head() -> Status {
 
 #[get("/slo")]
 async fn slo_response(
-    state: &State<Sp>,
+    state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
     query: Query<'_>,
 ) -> Result<LogoutReply> {
+    let state = state.0;
     let message = redirect_message(state, query)?;
     if matches!(message, LogoutMessage::Request(_)) {
         return Err(Status::BadRequest);
@@ -474,7 +545,12 @@ async fn slo_response(
 }
 
 #[get("/slo")]
-async fn slo(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<LogoutReply> {
+async fn slo(
+    state: crate::Tenant<'_, Sp>,
+    jar: &CookieJar<'_>,
+    query: Query<'_>,
+) -> Result<LogoutReply> {
+    let state = state.0;
     state
         .receive_logout(jar, redirect_message(state, query)?)
         .await
@@ -498,10 +574,7 @@ impl<'r> FromData<'r> for LogoutForm {
     type Error = ();
     async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
         let result = async {
-            let sp = req
-                .rocket()
-                .state::<Sp>()
-                .ok_or(Status::InternalServerError)?;
+            let sp = crate::tenants::resolve::<Sp>(req).await?;
             let binding = sp.0.options.logout_binding();
             if !matches!(binding, LogoutBinding::Post | LogoutBinding::SimpleSign) {
                 return Err(Status::MethodNotAllowed);
@@ -521,7 +594,12 @@ impl<'r> FromData<'r> for LogoutForm {
 }
 
 #[post("/slo", data = "<form>")]
-async fn slo_post(state: &State<Sp>, jar: &CookieJar<'_>, form: LogoutForm) -> Result<LogoutReply> {
+async fn slo_post(
+    state: crate::Tenant<'_, Sp>,
+    jar: &CookieJar<'_>,
+    form: LogoutForm,
+) -> Result<LogoutReply> {
+    let state = state.0;
     state.receive_logout(jar, form.0).await
 }
 
@@ -536,7 +614,7 @@ impl Sp {
             LogoutMessage::Request(input) => rocket::tokio::task::spawn_blocking(move || {
                 let response = saml_rs_web::answer_logout(
                     &c.sp,
-                    &c.idp,
+                    &c.idp.current(),
                     &mut *c.replay.cache(),
                     c.slo.clone(),
                     c.options.logout_binding(),
@@ -564,7 +642,7 @@ impl Sp {
                 rocket::tokio::task::spawn_blocking(move || {
                     if saml_rs_web::finish_logout(
                         &c.sp,
-                        &c.idp,
+                        &c.idp.current(),
                         &mut *c.replay.cache(),
                         c.slo.clone(),
                         &pending,
@@ -602,11 +680,7 @@ impl VerifiedLogin {
     }
 
     async fn read(req: &Request<'_>, data: Data<'_>) -> Result<Self> {
-        let state = req
-            .rocket()
-            .state::<Sp>()
-            .ok_or(Status::InternalServerError)?
-            .clone();
+        let state = crate::tenants::resolve::<Sp>(req).await?.clone();
         let c = &state.0;
         let path = req.uri().path().as_str();
         let (leaf, binding) = if path == endpoint(&format!("{}/acs", c.base))?.path() {
@@ -643,7 +717,7 @@ impl VerifiedLogin {
             let c = &state.0;
             let mut cache = c.replay.cache();
             let session =
-                c.sp.identity_provider(&c.idp)
+                c.sp.identity_provider(&c.idp.current())
                     .finish_login(&pending)
                     .recipient_endpoint(pending.acs().location().clone())
                     .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
@@ -678,11 +752,7 @@ impl UnsolicitedLogin {
     }
 
     async fn read(req: &Request<'_>, data: Data<'_>) -> Result<Self> {
-        let state = req
-            .rocket()
-            .state::<Sp>()
-            .ok_or(Status::InternalServerError)?
-            .clone();
+        let state = crate::tenants::resolve::<Sp>(req).await?.clone();
         let url = format!("{}/unsolicited", state.0.base);
         if !state.0.options.unsolicited() || req.uri().path().as_str() != endpoint(&url)?.path() {
             return Err(Status::BadRequest);
@@ -694,7 +764,7 @@ impl UnsolicitedLogin {
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();
-            c.sp.identity_provider(&c.idp)
+            c.sp.identity_provider(&c.idp.current())
                 .accept_unsolicited_login()
                 .recipient_endpoint(acs)
                 .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)

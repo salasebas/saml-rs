@@ -134,14 +134,21 @@ it calls your decision handler.
 
 Warp uses filters and host callbacks. A refused login returns 403 instead
 of Axum's default protocol error page with status 200. The host owns local
-logout and the decision to start federated logout. Warp supports one peer
-per role. It lacks Axum's artifacts, live tenant
-routing, events and configurable concurrency and read limits.
+logout and the decision to start federated logout. Warp lacks Axum's artifacts,
+events and configurable concurrency and read limits.
 
 By default, each SP holds 4,096 pending logins and 4,096 pending
 logouts for five minutes. Each role has 16,384 replay entries. Logout
 responses without an expiry use a one-hour fallback. Restarting loses this
 state. You can persist application sessions separately.
+
+## Route tenants and rotate keys
+
+Store boxed filters that return `Response` in `TenantRegistry`. Include
+account and logout routes. Pass the resolver and the original HTTP request
+to `tenant_routes` at the service boundary before dispatching any filters.
+See the [runnable example](examples/warp_tenants.rs) and
+[rotation and isolation rules](../saml-rs-web/README.md#live-tenants).
 
 ## Share state across replicas
 
