@@ -444,7 +444,7 @@ fn append_cookie<E: Debug>(
 
 /// The end of a new session: the configured maximum lifetime, or the
 /// identity provider's `SessionNotOnOrAfter` when that is earlier.
-fn session_deadline(
+pub(crate) fn session_deadline(
     now: SystemTime,
     max_session_lifetime: Duration,
     session_not_on_or_after: Option<SystemTime>,
@@ -461,7 +461,7 @@ pub(crate) fn query_value(query: &str, name: &str) -> Option<String> {
 }
 
 /// 256 random bits, hex-encoded.
-fn random_token(operation: &'static str) -> Result<String, Failure> {
+pub(crate) fn random_token(operation: &'static str) -> Result<String, Failure> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(|error| internal(operation, error))?;
     let mut token = String::with_capacity(bytes.len() * 2);

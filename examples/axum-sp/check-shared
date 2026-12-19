@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export COMPOSE_FILE="$PWD/compose.shared.yaml"
+export COMPOSE_PROJECT_NAME="axum-shared-$$"
+trap 'docker compose down -v' EXIT
+docker compose up -d --wait
+cargo test --locked --features shared --test flow shared::two_instances -- --ignored

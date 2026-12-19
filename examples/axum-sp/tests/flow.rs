@@ -554,24 +554,29 @@ async fn pending_state_finishes_once_across_instances() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn the_shared_replay_cache_refuses_a_seen_assertion() -> TestResult {
-    let harness = Harness::new().await?;
-    let login = harness.start_login(None).await?;
-    let fields = harness.respond(&login, alice(harness.start))?;
-    let xml = decoded_response(&fields)?;
+fn assertion_key(fields: &[(String, String)]) -> TestResult<ReplayKey> {
+    let xml = decoded_response(fields)?;
     let document = roxmltree::Document::parse(&xml)?;
     let assertion_id = document
         .descendants()
         .find(|node| node.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")))
         .and_then(|assertion| assertion.attribute("ID"))
         .ok_or("no assertion ID")?;
+    Ok(ReplayKey::Assertion(AssertionId::try_new(assertion_id)?))
+}
+
+#[tokio::test]
+async fn the_shared_replay_cache_refuses_a_seen_assertion() -> TestResult {
+    let harness = Harness::new().await?;
+    let login = harness.start_login(None).await?;
+    let fields = harness.respond(&login, alice(harness.start))?;
+
     harness
         .replay_cache
         .lock()
         .map_err(|_| "replay cache lock poisoned")?
         .check_and_store(
-            ReplayKey::Assertion(AssertionId::try_new(assertion_id)?),
+            assertion_key(&fields)?,
             harness.start + IDP_ISSUANCE_LIFETIME,
         )?;
 
@@ -916,3 +921,7 @@ async fn post_login_reaches_the_protected_page() -> TestResult {
 
 #[path = "flow/spid.rs"]
 mod spid;
+
+#[cfg(feature = "shared")]
+#[path = "flow/shared.rs"]
+mod shared;
