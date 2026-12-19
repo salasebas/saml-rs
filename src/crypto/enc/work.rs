@@ -12,17 +12,13 @@ pub(super) fn document_work(
 }
 
 fn element_count(document: &XmlDocument<'_>, root: NodeId) -> usize {
-    document
-        .descendants(root)
-        .into_iter()
-        .filter(|node| {
-            document.element(*node).is_some_and(|element| {
-                element.matches_name_ns(ENC, "EncryptedData")
-                    || element.matches_name_ns(ENC, "EncryptedKey")
-                    || element.matches_name_ns("http://www.w3.org/2009/xmlenc11#", "DerivedKey")
-            })
-        })
-        .count()
+    const NAMED_ELEMENTS: u8 = 2;
+    let count = |namespace, name| {
+        document.count_descendants_matching(root, NAMED_ELEMENTS, Some(namespace), name)
+    };
+    count(ENC, "EncryptedData")
+        + count(ENC, "EncryptedKey")
+        + count("http://www.w3.org/2009/xmlenc11#", "DerivedKey")
 }
 
 pub(super) fn revealed_elements(wrapper: &str) -> Result<usize, SamlError> {
@@ -32,7 +28,7 @@ pub(super) fn revealed_elements(wrapper: &str) -> Result<usize, SamlError> {
         .ok_or_else(|| SamlError::xml("no document element"))?;
     let plaintext = document
         .children_iter(root)
-        .find(|node| document.element(*node).is_some())
+        .find(|&node| document.element_ns_id_and_local(node).is_some())
         .ok_or_else(|| SamlError::xml("no decrypted element"))?;
     Ok(element_count(&document, plaintext))
 }

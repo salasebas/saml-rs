@@ -11,6 +11,22 @@ const KEY: &str = include_str!("../../../tests/fixtures/key/sp/privkey.unencrypt
 const CERT: &str = include_str!("../../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
 
 #[test]
+fn revealed_work_charges_only_encryption_elements_in_the_plaintext(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let wrapper = format!(
+        r#"<EncryptedAssertion xmlns:x="{ENC}" xmlns:k="http://www.w3.org/2009/xmlenc11#">
+             <Assertion>
+               <x:EncryptedData><x:EncryptedKey><k:DerivedKey/></x:EncryptedKey></x:EncryptedData>
+               <DerivedKey xmlns="urn:other"/>
+             </Assertion>
+             <x:EncryptedKey/>
+           </EncryptedAssertion>"#
+    );
+    assert_eq!(work::revealed_elements(&wrapper)?, 3);
+    Ok(())
+}
+
+#[test]
 fn unsigned_requested_subject_uses_the_canonicalized_data_algorithm(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (_, data) = encrypt::EncryptionRecipient::new(

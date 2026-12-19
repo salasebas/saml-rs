@@ -8,7 +8,7 @@ use super::{
 use super::{policy::encrypted_data_algorithm, work};
 use crate::config::AssertionElementEncryption;
 use crate::constants::{key_encryption_algorithm, namespace};
-use crate::crypto::document::parse_document;
+use crate::crypto::document::{parse_document, parse_error};
 use crate::crypto::verify::SignatureSource;
 use crate::entity::EntitySetting;
 use crate::error::{crypto_err, SamlError};
@@ -19,6 +19,7 @@ use bergshamra::keys::Key;
 use bergshamra::xml::uppsala::namespace::build_resolver_for_node;
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind, NodeSet};
 use bergshamra::{decrypt, EncContext, KeysManager};
+use uppsala::{PullEvent, PullParser};
 
 const CBC_DECRYPTION_DISABLED: &str = "XML-Enc CBC data encryption is refused before decryption because CbcDecryptionPolicy::Reject is selected";
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
@@ -100,34 +101,45 @@ fn refuse_before_decryption(
     xml: &str,
     options: AssertionDecryptionOptions,
 ) -> Result<(), SamlError> {
-    let document = parse_document(xml)?;
-    for node in document.descendants(document.root()) {
-        let Some(element) = document.element(node) else {
+    let mut refusal = None;
+    for event in PullParser::new(xml) {
+        let event = event.map_err(parse_error)?;
+        if refusal.is_some() {
+            continue;
+        }
+        let PullEvent::StartElement {
+            name, attributes, ..
+        } = event
+        else {
             continue;
         };
-        if element.matches_name_ns(ENC, "CipherReference") {
-            return Err(SamlError::Unsupported(CIPHER_REFERENCE_REFUSED.into()));
-        }
-        if !element.matches_name_ns(ENC, "EncryptionMethod") {
-            continue;
-        }
-        for attribute in &element.attributes {
-            if attribute.name.local_name != "Algorithm" {
-                continue;
-            }
-            if !options.allow_rsa15_key_transport_decryption
-                && attribute.value == key_encryption_algorithm::RSA_1_5
-            {
-                return Err(SamlError::Unsupported(RSA15_DECRYPTION_DISABLED.into()));
-            }
-            if !options.allow_cbc_decryption
-                && crate::constants::is_xml_encryption_cbc_algorithm(&attribute.value)
-            {
-                return Err(SamlError::Unsupported(CBC_DECRYPTION_DISABLED.into()));
-            }
+        if name.matches(Some(ENC), "CipherReference") {
+            refusal = Some(CIPHER_REFERENCE_REFUSED);
+        } else if name.matches(Some(ENC), "EncryptionMethod") {
+            refusal = attributes
+                .iter()
+                .filter(|attr| attr.name.local_name == "Algorithm")
+                .find_map(|attr| refused_algorithm(&attr.value, options));
         }
     }
-    Ok(())
+    match refusal {
+        Some(message) => Err(SamlError::Unsupported(message.into())),
+        None => Ok(()),
+    }
+}
+
+fn refused_algorithm(algorithm: &str, options: AssertionDecryptionOptions) -> Option<&'static str> {
+    if !options.allow_rsa15_key_transport_decryption
+        && algorithm == key_encryption_algorithm::RSA_1_5
+    {
+        Some(RSA15_DECRYPTION_DISABLED)
+    } else if !options.allow_cbc_decryption
+        && crate::constants::is_xml_encryption_cbc_algorithm(algorithm)
+    {
+        Some(CBC_DECRYPTION_DISABLED)
+    } else {
+        None
+    }
 }
 
 #[cfg(all(test, not(feature = "crypto-fips")))]
@@ -454,6 +466,8 @@ fn decrypt_in_document(
     }))
 }
 
+const WRAPPER_HEADROOM: usize = 512;
+
 fn decrypted_element(
     document: &XmlDocument<'_>,
     element: NodeId,
@@ -463,21 +477,24 @@ fn decrypted_element(
     limits: XmlLimits,
 ) -> Result<DecryptedElement, SamlError> {
     let peer_keys = require_encrypted_element_children(document, element, kind)?;
-    let decrypted = decrypt_with_keys(&encrypted_wrapper(document, element)?, enc_keys, options)?;
-    let plaintext = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
-    replacing(document, element, &decrypted, plaintext)
-}
-
-fn replacing(
-    document: &XmlDocument<'_>,
-    element: NodeId,
-    decrypted: &str,
-    plaintext: &str,
-) -> Result<DecryptedElement, SamlError> {
+    let mut decrypted =
+        decrypt_with_keys(&encrypted_wrapper(document, element)?, enc_keys, options)?;
+    let span = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
+    let range = node_range(document, element)?;
+    let bindings = changed_bindings(document, element)?;
+    let revealed_elements = work::revealed_elements(&decrypted);
+    let plaintext = if bindings.is_empty() && decrypted.capacity() - span.len() <= WRAPPER_HEADROOM
+    {
+        decrypted.truncate(span.end);
+        decrypted.drain(..span.start);
+        decrypted
+    } else {
+        with_namespace_declarations(&decrypted[span], bindings)?
+    };
     Ok(DecryptedElement {
-        range: node_range(document, element)?,
-        plaintext: with_namespace_declarations(plaintext, changed_bindings(document, element)?)?,
-        revealed_elements: work::revealed_elements(decrypted)?,
+        range,
+        plaintext,
+        revealed_elements: revealed_elements?,
     })
 }
 
@@ -518,8 +535,7 @@ fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<Stri
             nodes.remove_id(node);
         }
     }
-    const NAMESPACE_HEADROOM: usize = 512;
-    let capacity = document.node_serialized_size_hint(element) + NAMESPACE_HEADROOM;
+    let capacity = document.node_serialized_size_hint(element) + WRAPPER_HEADROOM;
     crate::xml::decode_utf8(canonical_nodes(document, &nodes, capacity)?)
 }
 
@@ -570,10 +586,10 @@ fn decrypted_plaintext(
     peer_keys: usize,
     kind: EncryptedElementKind,
     limits: XmlLimits,
-) -> Result<&str, SamlError> {
+) -> Result<Range<usize>, SamlError> {
     let plaintext = decrypted_child(wrapper, peer_keys, kind, limits)?;
     if plaintext.local_name == kind.plaintext {
-        return Ok(&wrapper[plaintext.start..plaintext.end]);
+        return Ok(plaintext.start..plaintext.end);
     }
     if kind
         .unsupported_plaintext
@@ -615,4 +631,41 @@ fn must_carry(kind: EncryptedElementKind) -> SamlError {
         "{} must carry one {}",
         kind.encrypted, kind.plaintext
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preflight_checks_every_algorithm_and_reports_the_first_refusal(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = format!(
+            r#"<wrapper xmlns="{ENC}" xmlns:p="urn:attributes">
+                 <EncryptionMethod xmlns="urn:other" Algorithm="{ENC}aes256-cbc"/>
+                 <EncryptionMethod Algorithm="{ENC}rsa-oaep-mgf1p" p:Algorithm="{ENC}rsa-1_5"/>
+                 <CipherReference/>
+               </wrapper>"#
+        );
+        let options = AssertionDecryptionOptions {
+            allow_cbc_decryption: false,
+            ..AssertionDecryptionOptions::default()
+        };
+        let error = refuse_before_decryption(&xml, options)
+            .err()
+            .ok_or("accepted RSA-v1.5")?;
+        assert!(matches!(error, SamlError::Unsupported(message) if message.contains("RSA-v1.5")));
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_reports_malformed_xml_before_a_policy_refusal(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let xml = format!(r#"<wrapper xmlns="{ENC}"><CipherReference/></wrong>"#);
+        let error = refuse_before_decryption(&xml, AssertionDecryptionOptions::default())
+            .err()
+            .ok_or("accepted malformed XML")?;
+        assert!(matches!(error, SamlError::Xml { .. }));
+        Ok(())
+    }
 }
