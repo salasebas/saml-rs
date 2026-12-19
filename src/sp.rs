@@ -31,6 +31,7 @@ pub(crate) struct LoginRequestOptions<'a> {
     pub relay_state: Option<&'a str>,
     pub force_authn: Option<bool>,
     pub assertion_consumer_service_index: Option<u16>,
+    pub assertion_consumer_service_url: Option<&'a str>,
     pub omit_acs_url: bool,
     pub response_binding: Option<Binding>,
     pub endpoint_transport: PeerEndpointTransport,
@@ -102,11 +103,11 @@ impl Engine {
         self.metadata.as_metadata().metadata_xml()
     }
 
-    fn entity_id(&self) -> String {
+    fn entity_id(&self) -> &str {
         self.setting
             .entity_id
-            .clone()
-            .or_else(|| self.metadata.as_metadata().entity_id().map(str::to_string))
+            .as_deref()
+            .or_else(|| self.metadata.as_metadata().entity_id())
             .unwrap_or_default()
     }
 
@@ -138,23 +139,21 @@ impl Engine {
             None
         } else {
             Some(
-                self.metadata
-                    .assertion_consumer_location(response_binding)
+                options
+                    .assertion_consumer_service_url
                     .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?,
             )
         };
-        let protocol_binding = (!uses_acs_index).then(|| response_binding.urn().to_string());
         validate_name_id_format(name_id_format)?;
         let id = generate_id();
         let issue_instant = issue_instant_at(now)?;
-        let issuer = self.entity_id();
         let request = AuthnRequestXml {
             id: &id,
             issue_instant: &issue_instant,
             destination: &destination,
             force_authn: options.force_authn,
-            protocol_binding: protocol_binding.as_deref(),
-            assertion_consumer_service_url: acs_url.as_deref(),
+            protocol_binding: (!uses_acs_index).then_some(response_binding.urn()),
+            assertion_consumer_service_url: acs_url,
             assertion_consumer_service_index: options.assertion_consumer_service_index,
             attribute_consuming_service_index: preferences.attribute_consuming_service_index,
             is_passive: preferences.is_passive,
@@ -162,7 +161,7 @@ impl Engine {
             requested_authn_context: preferences.requested_authn_context,
             scoping: preferences.scoping,
             extensions: preferences.extensions,
-            issuer: &issuer,
+            issuer: self.entity_id(),
             spid_issuer: preferences.spid_issuer,
             required_subject: preferences.required_subject,
             omit_name_id_policy: preferences.omit_name_id_policy,
@@ -340,7 +339,7 @@ impl Engine {
                 binding,
                 message: ExpectedMessage::LoginResponse {
                     audience: ExpectedAudience {
-                        entity_id: audience.as_str(),
+                        entity_id: audience,
                         require_restriction: self.setting.require_audience_restriction,
                     },
                     in_response_to: correlation,

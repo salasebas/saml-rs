@@ -96,11 +96,17 @@ impl SpMessages for sp::Engine {
         binding: Binding,
         options: &LoginRequestOptions<'_>,
     ) -> Result<BindingContext, SamlError> {
+        let acs = self
+            .metadata
+            .assertion_consumer_location(options.response_binding.unwrap_or(Binding::Post));
         self.create_typed_login_request(
             idp,
             SystemTime::now(),
             binding,
-            options,
+            &LoginRequestOptions {
+                assertion_consumer_service_url: acs.as_deref(),
+                ..*options
+            },
             &AuthnRequestPreferences::default(),
         )
     }

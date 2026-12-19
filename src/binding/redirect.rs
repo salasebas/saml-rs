@@ -18,7 +18,9 @@ pub(crate) fn redirect_binding_query(
     b64_value: &str,
     relay_state: Option<&str>,
 ) -> String {
-    let mut query = format!("{saml_param}=");
+    let mut query = String::with_capacity(saml_param.len() + 1 + b64_value.len());
+    query.push_str(saml_param);
+    query.push('=');
     query.extend(byte_serialize(b64_value.as_bytes()));
     if let Some(state) = relay_state {
         query.push_str("&RelayState=");
@@ -59,7 +61,7 @@ pub(crate) fn append_redirect_query(base_url: &str, query: &str) -> Result<Strin
             "&"
         }
     };
-    Ok(format!("{before_fragment}{separator}{query}{fragment}"))
+    Ok([before_fragment, separator, query, fragment].concat())
 }
 
 /// Build the octet string to sign for a signed HTTP-Redirect message.
