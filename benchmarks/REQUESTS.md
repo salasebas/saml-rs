@@ -210,7 +210,8 @@ It does not measure the SP lookup at the IdP in the first table.
 The adapters from the [original comparison](README.md) generate their
 own requests. Gamlastan records unsigned IDs in this control. Compare
 these results with the historical rows below or use the fixed-input
-rows above to compare the same messages and replay policy.
+rows above to compare identical messages. Both fixed-input adapters
+record only authenticated requests.
 
 **Time in µs / operations per second**
 
@@ -373,7 +374,11 @@ The old and new readers agreed on raw bytes and parameter matches for
 138,053 form inputs. A separate comparison ran 1,412 input and policy
 combinations through the public saml-rs APIs on both revisions. It
 compared the typed results, errors, repeated calls, issuer lookup and
-replay writes including their deadlines. The output matched byte for byte.
+replay cache operations. In 24 cases the receiver authenticated the request
+and rejected the second call as a replay. The driver checked the key and
+the [expiry deadline](../docs/conformance/metadata-and-replay.md) on each
+attempt, including the separate issuer lookup. The output matched byte
+for byte.
 
 ## Run conditions
 
@@ -396,9 +401,12 @@ once with its test keys, SP, IdP and ACS. POST carried a 491-byte unsigned
 or 2,800-byte signed document in a single Base64 field. The unsigned
 Redirect query was 438 bytes and the signed one was 888 bytes. The driver
 checked the saved request IDs and the expected authentication outcome.
-It used the fixture clock and a five-minute request lifetime. The SP
-lookup cases resolve the issuer of the same Redirect messages against a
-single configured SP.
+The driver used the fixture clock and a five-minute maximum request age.
+saml-rs also allows five minutes of clock skew. Its replay deadline is
+one microsecond after the last acceptable instant. The Gamlastan adapter
+uses the five-minute age without the extra tolerance. All four saved
+requests were fresh. The SP lookup cases resolve the issuer of the same
+Redirect messages against a single configured SP.
 
 saml-rs receives an owned POST field list and a raw Redirect query.
 Gamlastan receives a borrowed Base64 field or the full URL. The driver
