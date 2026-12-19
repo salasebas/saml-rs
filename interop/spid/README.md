@@ -43,8 +43,11 @@ The middle two rows record intermediate measurements. The command compares
 the final runs with [metadata](public-metadata.txt), [L1](request-l1.txt)
 and [L2 and L3](request-l2-l3.txt) row by row. No checks skipped or blocked
 in these two phases. Each public run starts a fresh login and checks that
-the response generator selects the SP entity ID as its audience. L2 and L3 stop there. L1 runs the [response catalog](#generic-acs-with-a-public-login)
-and then checks [logout](#logout-with-a-live-session).
+the response generator selects the SP entity ID as its audience.
+With the generic ACS, L2 and L3 stop there. L1 runs the
+[response catalog](#generic-acs-with-a-public-login) and then checks
+[logout](#logout-with-a-live-session). The [strict ACS](#strict-acs-with-a-public-login)
+runs the catalog at all three levels.
 
 - Baseline metadata rows 28, 35 and 36 now pass. Eight new rows check the
   attribute service. Three index checks replace six URL and binding checks.
@@ -57,7 +60,7 @@ and then checks [logout](#logout-with-a-live-session).
   checker supplies no IDs for those rows.
 - Signing raises the public metadata score from 69/76 to 78/78. The seven
   failures disappear. The suite adds a digest algorithm check and another
-  schema check. The fixture does not enforce the returned authentication level.
+  schema check. The generic ACS does not enforce the returned authentication level.
 
 ### Metadata signature and certificate
 
@@ -178,6 +181,71 @@ Axum's 403, no session cookie and a redirect from `/` to `/login`.
 A missing pending login, generation error, transport error, HTTP 400 or
 500, or inconsistent session blocks the case. The two baseline controls
 and all logout logins stay outside these totals.
+
+## Strict ACS with a public login
+
+Use the same image and request level to compare the two policies.
+
+```sh
+docker run --rm --network none -e SPID_LEVEL=1 "$image"
+docker run --rm --network none -e SPID_LEVEL=1 -e SPID_ACS=strict "$image"
+```
+
+The second run requires signatures on both the response and the assertion.
+[AgID permits an unsigned response](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/single-sign-on.rst#L145-L167).
+This fixture requires its signature to authenticate the response issuer
+and time. It can refuse an otherwise conforming IdP. The generic ACS
+keeps its original signature policy.
+
+Compare the [generic L1 rows](catalog.txt) with the [strict L1 rows](strict.txt).
+Each row counts once, including case 73 in the conditions group.
+
+| Checks | Generic matches | Strict matches | Newly refused IDs |
+| --- | ---: | ---: | --- |
+| Issuers and subject | 9/19 | 19/19 | 28, 30, 45 to 49, 70 to 72 |
+| Times, conditions and authentication | 26/34 | 34/34 | 14, 39, 40, 73, 74, 76, 92, 97 |
+| Signatures, structure and session | 55/58 | 58/58 | 3, 98, 99 |
+
+The [pinned suite](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/responses/settings.py#L109-L1010)
+defines these expectations. The [library](../../docs/conformance/web-browser-sso-acceptance.md)
+checks signatures, issuer identity, correlation, destination, status,
+bearer confirmation, audience values, time syntax, validity and replay.
+The [fixture](../../examples/axum-sp/src/spid/acs.rs) checks the accepted
+session before the handler creates a local session.
+
+- 27 to 31, 41 to 49 and 68 to 72 require both issuers. Only the response
+  can omit entity Format, as in 31. The [transient subject](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/single-sign-on.rst#L179-L202)
+  needs an IdP qualifier. This fixture recognizes only the IdP entity ID.
+- 11 to 15, 36 to 40 and 110 cover issuance. The fixture keeps the exact
+  IssueInstant from its own signed POST form. It accepts both issue times
+  from request through receipt, inclusive, with five minutes of clock
+  skew at each end. This local policy matches the library's default
+  tolerance. [Case 40](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/responses/templates/case-40.xml)
+  uses 2099. Issuance after the request alone is valid. Case 110 accepts
+  fractional seconds.
+- 63 to 66 and 73 to 82 cover bearer expiry and Conditions. The fixture
+  requires both bounds and an audience restriction. [Case 73](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/responses/templates/case-73.xml)
+  removes the restriction alone.
+- 88 to 90 and 92 to 97 require an authentication statement and a known
+  [SPID level at least as high as requested](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/single-sign-on.rst#L62-L83).
+  Cases 94 to 96 exercise L1 to L3 against each minimum. The fixture
+  requires SessionIndex only for an L1 request and refuses it otherwise.
+- 1 succeeds. 2 to 5, 100, xsw1 to xsw8 and xslt must fail signature or
+  structure checks. 8 to 10 and 32 to 35 cover IDs, versions and assertion
+  presence. 16 to 21, 51 to 62, 83 and 85 to 87 require correlation,
+  destination, bearer confirmation and the SP audience.
+- 22 to 24 and 26 refuse missing or invalid status. 104 to 108 and 111
+  return the application's refusal page for IdP errors 19 to 23 and 25.
+  The runner checks session state and HTTP status, not localized text.
+- [Attribute statements](https://github.com/italia/spid-regole-tecniche/blob/1e83863c1e643001bc484d9cbe9ed7e03558c9a0/single-sign-on.rst#L205-L220)
+  are optional. An empty statement fails 98. The fixture also requires
+  a value element for each attribute per 99. Case 103 allows either
+  outcome. Case 109 accepts an omitted attribute NameFormat.
+
+After each strict result the runner resends the same response with the
+original pending cookie and no session cookie. The handler takes the
+pending login before validation. The second POST must return 400 and
+leave the browser signed out, even after an initial refusal.
 
 ## Logout with a live session
 

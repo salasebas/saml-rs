@@ -10,6 +10,9 @@ use saml_rs::{
 
 use crate::{handlers, paths, shared_routes, AppState, Clock, Config};
 
+mod acs;
+pub(crate) use acs::PendingSpid;
+
 const POST_ACS: u16 = 0;
 const EMAIL_SERVICE: u16 = 1;
 
@@ -29,11 +32,39 @@ pub fn spid_router(
     level: &str,
     key: &str,
 ) -> Result<Router, SamlError> {
-    let force = match level {
-        "1" => false,
-        "2" | "3" => true,
+    build_router(config, clock, replay_cache, level, key, false)
+}
+
+/// Build the public SPID fixture with signed Response and assertion checks.
+///
+/// # Errors
+///
+/// Returns an error for an unknown level or invalid SP or IdP configuration.
+pub fn strict_spid_router(
+    config: Config,
+    clock: Clock,
+    replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    level: &str,
+    key: &str,
+) -> Result<Router, SamlError> {
+    build_router(config, clock, replay_cache, level, key, true)
+}
+
+fn build_router(
+    config: Config,
+    clock: Clock,
+    replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    level: &str,
+    key: &str,
+    strict: bool,
+) -> Result<Router, SamlError> {
+    let requested = match level {
+        "1" => 1,
+        "2" => 2,
+        "3" => 3,
         _ => return Err(SamlError::Invalid("SPID_LEVEL must be 1, 2, or 3".into())),
     };
+    let minimum = strict.then_some(requested);
     let context = RequestedAuthnContext::try_new(
         AuthnContextComparison::Minimum,
         [AuthnContextReference::class(format!(
@@ -41,7 +72,24 @@ pub fn spid_router(
         ))?],
     )?;
     let certificate = config.sp_signing_credential.certificate().clone();
-    let state = AppState::new(config, clock, replay_cache, Arc::default(), provider)?;
+    let state = AppState::new(
+        config,
+        clock,
+        replay_cache,
+        Arc::default(),
+        |builder, acs| {
+            let builder = if strict {
+                let mut policy = saml_rs::SpValidationPolicy::default();
+                policy.authn_request_signing = saml_rs::AuthnRequestSigningPolicy::Sign;
+                policy.assertion_signatures = saml_rs::AssertionSignaturePolicy::RequireSigned;
+                policy.response_signatures = saml_rs::ResponseSignaturePolicy::RequireSigned;
+                builder.validation(policy)
+            } else {
+                builder
+            };
+            provider(builder, acs)
+        },
+    )?;
     let metadata = public_metadata(state.sp.metadata_xml(), key)?;
     let entity = state
         .public_base_url
@@ -49,8 +97,8 @@ pub fn spid_router(
         .map_err(|error| SamlError::Invalid(error.to_string()))?;
     saml_rs::SpDescriptor::from_signed_metadata(entity.as_str(), &metadata, &[certificate])?;
     let login = get(move |state, query| {
-        handlers::login(state, query, move |login| {
-            let login = if force {
+        handlers::login(state, query, minimum, move |login| {
+            let login = if requested > 1 {
                 login.force_authentication()
             } else {
                 login

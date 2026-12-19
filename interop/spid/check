@@ -19,3 +19,13 @@ for level in 1 2 3; do
     (cd interop/spid && cat public-metadata.txt "$@") | diff -u - "$actual"
     awk '$2 == "total" || $1 == "logout"' "$actual"
 done
+
+echo "Public SP SpidL1 with strict ACS"
+docker run --rm --network none -e SPID_LEVEL=1 -e SPID_ACS=strict "$image" > "$actual"
+(cd interop/spid && cat public-metadata.txt request-l1.txt strict.txt) | diff -u - "$actual"
+awk '$1 == "catalog" && $2 == "total"' "$actual"
+for level in 2 3; do
+    echo "Public SP SpidL$level with strict ACS"
+    docker run --rm --network none -e SPID_LEVEL="$level" -e SPID_ACS=strict "$image" > "$actual"
+    awk '$1 == "catalog" && $2 == "total" { print; ok = ($0 == "catalog total 111 passed 111 failed 0 blocked 0") } END { exit !ok }' "$actual"
+done

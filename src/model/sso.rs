@@ -18,6 +18,7 @@ use crate::assertion_acceptance::{
     assertion_replays, latest_bearer_not_on_or_after, AssertionReplayId,
 };
 use crate::config::EntityId;
+use crate::constants::namespace;
 use crate::error::{SamlError, TimeWindowField};
 use crate::flow::FlowResult;
 use crate::util::Value;
@@ -116,6 +117,10 @@ pub struct SsoSession {
     assertion_id: AssertionId,
     assertion_issue_instant: SamlInstant,
     issuer: EntityId,
+    response_issuer: Option<String>,
+    response_issuer_format: Option<String>,
+    assertion_issuer_format: Option<String>,
+    incomplete_attribute_statement: bool,
     in_response_to: Option<MessageId>,
     relay_state: Option<RelayState>,
     name_id: Option<NameId>,
@@ -156,6 +161,29 @@ impl SsoSession {
     /// Selected assertion `IssueInstant`, normalized according to XML Schema whitespace rules.
     pub fn assertion_issue_instant(&self) -> &SamlInstant {
         &self.assertion_issue_instant
+    }
+
+    /// The direct Response issuer, if present. Require a signed Response
+    /// before relying on this value or its format for authentication.
+    pub fn response_issuer(&self) -> Option<&str> {
+        self.response_issuer.as_deref()
+    }
+
+    /// Explicit Format of the [Response issuer](Self::response_issuer).
+    pub fn response_issuer_format(&self) -> Option<&str> {
+        self.response_issuer_format.as_deref()
+    }
+
+    /// Explicit Format of the consumed assertion's [issuer](Self::issuer).
+    pub fn assertion_issuer_format(&self) -> Option<&str> {
+        self.assertion_issuer_format.as_deref()
+    }
+
+    /// Whether a statement lacks an Attribute or an Attribute lacks an AttributeValue.
+    /// Checks the consumed assertion before merging attributes with the same name and format.
+    /// An omitted statement does not count as an empty one.
+    pub fn has_incomplete_attribute_statement(&self) -> bool {
+        self.incomplete_attribute_statement
     }
 
     /// Assertion issuer.
@@ -586,6 +614,25 @@ impl ParsedSsoSession {
         let (not_before, not_on_or_after) = conditions_instants(&raw_flow.extract)?;
         let root = root?;
         let assertion = extracted_assertion(&root, &raw_flow.extract)?;
+        let response_issuer = direct_issuer(&root);
+        let assertion_issuer = direct_issuer(assertion);
+        let incomplete_attribute_statement = assertion
+            .children
+            .iter()
+            .filter(|child| child.is(namespace::ASSERTION, "AttributeStatement"))
+            .any(|statement| {
+                let mut attributes = statement
+                    .children
+                    .iter()
+                    .filter(|child| child.is(namespace::ASSERTION, "Attribute"))
+                    .peekable();
+                attributes.peek().is_none()
+                    || attributes.any(|attribute| {
+                        super::attribute_value::attribute_values(attribute)
+                            .next()
+                            .is_none()
+                    })
+            });
         let attributes = Attributes::received(assertion, &raw_flow.saml_content)?;
         let authn_statements = authn_statements_from_extract(&raw_flow.extract, assertion)?;
         let session_not_on_or_after = earliest_session_not_on_or_after(&authn_statements)?;
@@ -601,6 +648,10 @@ impl ParsedSsoSession {
             assertion_id,
             assertion_issue_instant,
             issuer,
+            response_issuer: response_issuer.map(|element| element.text.to_string()),
+            response_issuer_format: response_issuer.and_then(issuer_format),
+            assertion_issuer_format: assertion_issuer.and_then(issuer_format),
+            incomplete_attribute_statement,
             in_response_to,
             relay_state,
             name_id,
@@ -620,6 +671,19 @@ impl ParsedSsoSession {
             session,
         })
     }
+}
+
+fn direct_issuer(element: &dom::QualifiedElement) -> Option<&dom::QualifiedElement> {
+    element
+        .children
+        .iter()
+        .find(|child| child.is(namespace::ASSERTION, "Issuer"))
+}
+
+fn issuer_format(issuer: &dom::QualifiedElement) -> Option<String> {
+    issuer
+        .attr("Format")
+        .map(crate::xml::any_uri::collapse_whitespace)
 }
 
 fn earliest_session_not_on_or_after(

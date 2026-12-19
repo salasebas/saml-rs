@@ -27,6 +27,7 @@ type App = State<Arc<AppState>>;
 
 pub(crate) struct PendingLogin {
     pending: PendingAuthnRequest,
+    spid: Option<crate::spid::PendingSpid>,
     return_url: Url,
 }
 
@@ -41,6 +42,7 @@ pub(crate) async fn metadata(State(app): App) -> Response {
 pub(crate) async fn login(
     State(app): App,
     RawQuery(query): RawQuery,
+    minimum: Option<u8>,
     send: impl FnOnce(Login<'_>) -> Result<Started<AuthnRequest>, SamlError>,
 ) -> Result<Response, Failure> {
     const OPERATION: &str = "start_sso";
@@ -53,6 +55,10 @@ pub(crate) async fn login(
         RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
     );
     let started = send(login).map_err(|error| internal(OPERATION, error))?;
+    let spid = minimum
+        .map(|level| crate::spid::PendingSpid::from_request(&started, level))
+        .transpose()
+        .map_err(|error| internal(OPERATION, error))?;
     let mut response = match started.outbound.delivery() {
         OutboundDelivery::Redirect(location) => redirect(OPERATION, location)?,
         OutboundDelivery::PostForm(form) => {
@@ -89,6 +95,7 @@ pub(crate) async fn login(
         format!("{relay_state}:{secret}"),
         PendingLogin {
             pending: started.pending,
+            spid,
             return_url,
         },
         now + PENDING_LIFETIME,
@@ -116,6 +123,7 @@ pub(crate) async fn acs(
     let now = app.now();
     let PendingLogin {
         pending,
+        spid,
         return_url,
     } = app
         .stores
@@ -132,6 +140,11 @@ pub(crate) async fn acs(
         .recipient_endpoint(app.acs.clone())
         .inbound(input, &mut replay_cache)
         .map_err(|error| refused(OPERATION, request_id, error))?;
+    if let Some(profile) = spid {
+        profile
+            .check(&sso, now)
+            .map_err(|error| refused(OPERATION, request_id, error))?;
+    }
     let Some(logout_subject) = sso.logout_subject() else {
         return Err(refused(
             OPERATION,

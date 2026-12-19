@@ -85,7 +85,7 @@ def deliver(
     )
 
 
-def catalog(metadata: etree._Element) -> None:
+def catalog(metadata: etree._Element, *, replay: bool = False) -> None:
     seen: set[str] = set()
     counts = Counter()
     for case in RESPONSE_TESTS:
@@ -98,6 +98,7 @@ def catalog(metadata: etree._Element) -> None:
                 stage = "generator"
                 expected, xml = prepare(check, case)
                 stage = "transport"
+                pending = browser.cookies.copy()
                 response = deliver(browser, check, xml)
                 status = str(response.status_code)
                 stage = "home"
@@ -155,6 +156,15 @@ def catalog(metadata: etree._Element) -> None:
                 state,
             )
             counts[result] += 1
+            if replay:
+                browser.cookies = pending
+                retry = deliver(browser, check, xml)
+                if (
+                    retry.status_code != 400
+                    or retry.text != "Bad request.\n"
+                    or session_state(browser) != "absent"
+                ):
+                    raise RuntimeError(f"Pending login reused for {case}")
     print(
         "catalog total",
         counts.total(),

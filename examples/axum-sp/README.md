@@ -24,7 +24,14 @@ cargo test -p axum-sp
 Follow the [Docker instructions](../../interop/spid/README.md#public-sp-fixture)
 to run `SPID_LEVEL=1`, `2`, or `3` with synthetic metadata and POST login.
 The fixture calls [`spid_issuer()`](../../interop/spid/issuer.md) before signing.
-Leave this variable unset for the ordinary example below.
+Leave `SPID_LEVEL` unset for the ordinary example below.
+
+With `SPID_LEVEL` set, the default `spid_router` runs the generic ACS.
+Set `SPID_ACS=strict` to use `strict_spid_router`. It requires signatures
+on both the response and assertion, checks the pending minimum level and
+applies the [SPID fixture rules](../../interop/spid/README.md#strict-acs-with-a-public-login)
+before opening a session. For example, a signed response with an unsigned
+assertion previously opened a session and now returns 403 in strict mode.
 
 ## Mount SAML routes in an existing app
 
