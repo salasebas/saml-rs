@@ -7,6 +7,10 @@ use crate::util::normalize_cert_string;
 use crate::xml::{extract, ExtractorField};
 use bergshamra::sign;
 
+pub(super) fn test_certificates(certificates: &[String]) -> Vec<CertificatePem> {
+    certificates.iter().map(CertificatePem::new).collect()
+}
+
 #[test]
 fn external_reference_detection() {
     assert!(!is_external_reference(""));

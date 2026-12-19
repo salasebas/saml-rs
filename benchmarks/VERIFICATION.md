@@ -133,8 +133,9 @@ text, peer configuration and fixed inputs are prepared outside the timer.
 Both adapters create a fresh replay cache inside each timed `finish` and
 `finish-cold` call. Key loading and the first provider conversion occur
 inside the cold call. Gamlastan copies pinned DER and builds a
-`SamlVerifier`. The saml-rs verifier starts from certificate text and
-builds a new key manager for every call. Repeated calls reuse loaded keys.
+`SamlVerifier`. The saml-rs XML verifier starts from certificate text
+and builds a new key manager for each verification. Repeated calls reuse
+loaded keys.
 No message verdict, digest or decrypted assertion carries across calls.
 
 For the fixed cases, we exported a single corpus with the Rust preflight
@@ -263,10 +264,11 @@ under a stricter policy. Invalid credentials keep their original errors
 and retry on the next call. Concurrent initial loads can duplicate setup
 work. Only one successful load remains.
 
-Each message gets a fresh key manager in metadata order with the current
-HMAC secret, if any. Embedded and detached signatures, metadata imports,
-SOAP and logout use the same key preparation. The attribute authority
-selects signing certificates only when a signed reply requires them.
+For XML signatures, saml-rs builds a fresh key manager in metadata order
+with the current HMAC secret, if any. Detached verification uses the
+current HMAC secret or tries the certificates directly. Both paths reuse
+the loaded public keys. The attribute authority selects signing
+certificates only when a signed reply requires them.
 Replacing a descriptor replaces its trusted keys. No issuer-name lookup or
 process-wide key cache can add a withdrawn signer to a new descriptor.
 

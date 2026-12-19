@@ -306,11 +306,6 @@ fn is_external_reference(uri: &str) -> bool {
 }
 
 #[cfg(test)]
-fn test_certificates(certificates: &[String]) -> Vec<CertificatePem> {
-    certificates.iter().map(CertificatePem::new).collect()
-}
-
-#[cfg(test)]
 pub(crate) fn verify_signature(
     xml: &str,
     metadata_certs: &[String],
@@ -395,7 +390,7 @@ pub(crate) fn verify_signature_with_limits(
     verify_first_signature_in_document(
         xml,
         dom::parse_document(xml, limits)?,
-        &test_certificates(metadata_certs),
+        &tests::test_certificates(metadata_certs),
         XmlSignatureProfile::AllowWeakAlgorithms,
     )
 }
