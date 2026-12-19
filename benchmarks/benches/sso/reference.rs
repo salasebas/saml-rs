@@ -6,13 +6,16 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use criterion::Criterion;
 use gamlastan::{
     bindings::redirect::{redirect_encode, RedirectEncodeParams},
+    bindings::BindingError,
     core::protocol::response::{Response, ResponseRef},
+    crypto::CryptoError,
     crypto::{keys::build_idp_keys_manager, KeysManager, SamlSigner, SamlVerifier, VerifyResult},
     metadata::EntityDescriptorRef,
     profiles::sso::{
         sp::{create_authn_request, process_response_with_verified_signatures},
         web_browser::{AuthnRequestOptions, AuthnResult},
     },
+    profiles::ProfileError,
     security::{
         config::SecurityConfig,
         replay::{InMemoryReplayCache as ReplayStore, ReplayCache},
@@ -169,11 +172,7 @@ struct Receiver<'a> {
 }
 
 impl Receiver<'_> {
-    fn process(
-        &self,
-        body: &str,
-        cache: &FixtureCache,
-    ) -> Result<AuthnResult, gamlastan::profiles::ProfileError> {
+    fn process(&self, body: &str, cache: &FixtureCache) -> Result<AuthnResult, ProfileError> {
         self.process_for(body, cache, self.request)
     }
 
@@ -182,14 +181,17 @@ impl Receiver<'_> {
         body: &str,
         cache: &FixtureCache,
         request: Option<&str>,
-    ) -> Result<AuthnResult, gamlastan::profiles::ProfileError> {
-        let bytes = gamlastan::bindings::encoding::base64_decode(body).unwrap();
-        let (response, signatures) =
+    ) -> Result<AuthnResult, ProfileError> {
+        let bytes = gamlastan::bindings::encoding::base64_decode(body)?;
+        let (response, mut signatures) =
             verified_response(std::str::from_utf8(&bytes).unwrap(), &self.verifier);
         let mut ids = Vec::new();
-        for signature in &signatures {
-            let VerifyResult::Valid { references, .. } = signature else {
-                panic!("{signature:?}")
+        for signature in &mut signatures {
+            let references = match signature {
+                VerifyResult::Valid { references, .. } => references,
+                VerifyResult::Invalid { reason } => {
+                    return Err(CryptoError::VerificationFailed(std::mem::take(reason)).into());
+                }
             };
             for r in references {
                 assert!(r.digest_verified);
@@ -211,21 +213,34 @@ impl Receiver<'_> {
 }
 
 pub(super) fn reject_signature(c: &mut Criterion, body: &str) {
-    let verifier = verifier(fixture!("idp.xml"));
+    let receiver = post_receiver(1);
     let reject = || {
         let bytes = gamlastan::bindings::encoding::base64_decode(black_box(body)).unwrap();
         let doc = parse_secure(std::str::from_utf8(&bytes).unwrap()).unwrap();
-        verifier.verify_all_enveloped_document(&doc).unwrap()
+        receiver
+            .verifier
+            .verify_all_enveloped_document(&doc)
+            .unwrap()
     };
     assert!(matches!(
         reject().as_slice(),
         [VerifyResult::Invalid { .. }]
     ));
-    measure(c, "reject/signature/gamlastan", reject);
+    measure(c, "reject/signature-verify/gamlastan", reject);
+    let receive = || {
+        receiver
+            .process(black_box(body), &FixtureCache::default())
+            .unwrap_err()
+    };
+    assert!(matches!(
+        receive(),
+        ProfileError::Crypto(CryptoError::VerificationFailed(_))
+    ));
+    measure(c, "reject/signature/gamlastan", receive);
 }
 
-pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
-    let receiver = Receiver {
+fn post_receiver(count: usize) -> Receiver<'static> {
+    Receiver {
         verifier: verifier(fixture!("idp.xml")),
         security: SecurityConfig {
             require_signed_responses: true,
@@ -237,7 +252,11 @@ pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
         idp: IDP,
         acs: ACS,
         request: None,
-    };
+    }
+}
+
+pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
+    let receiver = post_receiver(count);
     let gamlastan_cache = FixtureCache::default();
     assert_eq!(
         receiver.process(body, &gamlastan_cache).unwrap().name_id,
@@ -245,7 +264,7 @@ pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
     );
     assert_eq!(gamlastan_cache.0.len(), 1);
     assert!(matches!(receiver.process(body, &gamlastan_cache),
-            Err(gamlastan::profiles::ProfileError::AssertionValidation(errors)) if errors.contains("replay")));
+            Err(ProfileError::AssertionValidation(errors)) if errors.contains("replay")));
     measure(c, &format!("post/signatures-{count}/gamlastan"), || {
         receiver
             .process(black_box(body), &FixtureCache::default())
@@ -258,9 +277,19 @@ pub(super) fn post(c: &mut Criterion, xml: &str, body: &str, count: usize) {
                 .process(black_box(body), &gamlastan_cache)
                 .unwrap_err()
         });
-        measure(c, "reject/base64/gamlastan", || {
-            gamlastan::bindings::encoding::base64_decode(black_box("!")).unwrap_err()
-        });
+        let decode = || gamlastan::bindings::encoding::base64_decode(black_box("!")).unwrap_err();
+        assert!(matches!(decode(), BindingError::Base64Decode(_)));
+        measure(c, "reject/base64-decode/gamlastan", decode);
+        let invalid = || {
+            receiver
+                .process(black_box("!"), &FixtureCache::default())
+                .unwrap_err()
+        };
+        assert!(matches!(
+            invalid(),
+            ProfileError::Binding(BindingError::Base64Decode(_))
+        ));
+        measure(c, "reject/base64/gamlastan", invalid);
         let resolve = || {
             let bytes = gamlastan::bindings::encoding::base64_decode(black_box(body)).unwrap();
             let doc = parse_secure(std::str::from_utf8(&bytes).unwrap()).unwrap();
