@@ -73,7 +73,10 @@ tell the mutant from the original, add it to `exclude_re` with the reason.
 Give the title a Conventional Commits prefix: `fix:`, `feat:`, or `feat!:` for
 a breaking change.
 
-The `Semver` job compares the public API of `saml-rs` with the base commit.
+The `Semver` job compares the public API of `saml-rs` with the base commit
+under the default features and again with only `serde`. The second check
+catches APIs that accidentally start requiring a crypto provider.
+See the [compatibility checklist](docs/api-compatibility.md) for the release comparison.
 When a change breaks callers, the job fails until the title has its `!` and the
 change adds or edits a migration guide. A title edit does not start CI, so run
 the job again after the edit.

@@ -65,8 +65,9 @@ fn typed_models_endpoint_url_accepts_absolute_http_urls() -> Result<(), Box<dyn 
 #[test]
 fn typed_models_endpoint_url_rejects_relative_urls() {
     assert!(matches!(
-        EndpointUrl::try_new("/acs"),
-        Err(SamlError::Invalid(_))
+        EndpointUrl::try_new("/acs?private"),
+        Err(SamlError::Invalid(detail)) if detail.contains("endpoint URL")
+            && detail.contains("absolute HTTP(S)") && !detail.contains("private")
     ));
 }
 

@@ -188,12 +188,16 @@ jobs:
         id: api
         run: |
           status=0
-          cargo semver-checks check-release --package saml-rs --default-features \
-            --baseline-rev 'HEAD^1' --release-type minor || status=$?
+          check_api() {
+            cargo semver-checks check-release --package saml-rs --baseline-rev 'HEAD^1' \
+              --release-type minor "$@" || status=$?
+            if ((status != 0 && status != 100)); then
+              exit "$status"
+            fi
+          }
+          check_api --default-features
+          check_api --only-explicit-features --features serde
           echo "status=$status" >> "$GITHUB_OUTPUT"
-          if ((status != 0 && status != 100)); then
-            exit "$status"
-          fi
       # A job that is run again receives the event of its first run, with the
       # title of that time. The API returns the current title.
       - name: Require a breaking title and a migration guide

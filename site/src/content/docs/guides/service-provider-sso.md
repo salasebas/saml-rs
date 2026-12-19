@@ -586,6 +586,58 @@ When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shib
 
 For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. `get_by_name_and_format` returns the first matching attribute. For a single-valued field, use `single_text` and reject ambiguous mappings across formats before account lookup.
 
+## Troubleshoot startup failures
+
+Keep diagnostics in the operator console. Send a generic failure to the browser.
+Log the setting name and a fixed hint. Omit URLs, identifiers, credentials,
+and SAML messages.
+
+### The ACS URL is relative
+
+Use the public URL registered with the IdP. A route such as `/acs` lacks a
+scheme and host. If your configuration loader uses `FromStr`, it can parse
+an `EndpointUrl` directly. Both forms preserve the supplied URL.
+
+```rust
+use saml_rs::{EndpointUrl, SamlError};
+
+assert!(matches!("/acs".parse::<EndpointUrl>(), Err(SamlError::Invalid(_))));
+let public_url = "https://sp.example.com/acs";
+let explicit = EndpointUrl::try_new(public_url)?;
+let parsed: EndpointUrl = public_url.parse()?;
+assert_eq!(parsed, explicit);
+# Ok::<(), SamlError>(())
+```
+
+### Signed login requests fail to build
+
+This example uses the default features. Without a crypto provider, the
+builder returns `SamlError::Unsupported` before it checks the key.
+
+With the default signature algorithm, signing every request requires a
+local signing certificate and its private key. The IdP's verification
+certificate cannot sign requests for the SP.
+
+```rust
+use saml_rs::{AuthnRequestSigningPolicy, SamlError, ServiceProvider, SpValidationPolicy};
+
+let mut policy = SpValidationPolicy::default();
+policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+let builder = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.validation(policy);
+let result = builder.build();
+if let Err(SamlError::MissingKey(_)) = &result {
+	eprintln!("Check the SP signing credential");
+}
+# assert!(matches!(result, Err(SamlError::MissingKey(_))));
+```
+
+Load the local pair from your secret store. Replace the example starting
+at `let result` with
+`let sp = builder.credentials(Credentials::signing(certificate, private_key)).build()?;`.
+Propagate any build failure before you serve requests.
+
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
 Compare the destination and recipient URLs in the IdP log. `provider.login().redirect()` uses

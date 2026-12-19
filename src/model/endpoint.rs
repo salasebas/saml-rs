@@ -4,6 +4,14 @@ use crate::error::SamlError;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EndpointUrl(String);
 
+impl std::str::FromStr for EndpointUrl {
+    type Err = SamlError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_new(value)
+    }
+}
+
 impl EndpointUrl {
     /// Validate and wrap an absolute HTTP(S) URL.
     ///
@@ -17,13 +25,13 @@ impl EndpointUrl {
     }
 
     pub(crate) fn parse(value: &str) -> Result<url::Url, SamlError> {
-        let parsed = url::Url::parse(value).map_err(|err| SamlError::Invalid(err.to_string()))?;
+        const REQUIREMENT: &str = "endpoint URL must be absolute HTTP(S)";
+        let parsed = url::Url::parse(value)
+            .map_err(|err| SamlError::Invalid(format!("{REQUIREMENT}: {err}")))?;
         if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() {
             return Ok(parsed);
         }
-        Err(SamlError::Invalid(
-            "endpoint URL must be absolute HTTP(S)".into(),
-        ))
+        Err(SamlError::Invalid(REQUIREMENT.into()))
     }
 
     /// Borrow the URL string.
