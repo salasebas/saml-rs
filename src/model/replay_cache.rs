@@ -107,16 +107,15 @@ impl ReplayCache for InMemoryReplayCache {
     /// prevents storage. Neither error removes a live key or changes its
     /// deadline.
     fn check_and_store(&mut self, key: ReplayKey, expires_at: SystemTime) -> Result<(), SamlError> {
-        self.store_at(&[(key, expires_at)], (self.clock)())
+        self.store_at((key, expires_at), Vec::new(), (self.clock)())
     }
 
     fn check_and_store_sso(
         &mut self,
         response: (ReplayKey, SystemTime),
-        mut assertions: Vec<(ReplayKey, SystemTime)>,
+        assertions: Vec<(ReplayKey, SystemTime)>,
     ) -> Result<(), SamlError> {
-        assertions.insert(0, response);
-        self.store_at(&assertions, (self.clock)())
+        self.store_at(response, assertions, (self.clock)())
     }
 
     fn check_and_store_live(
@@ -130,14 +129,15 @@ impl ReplayCache for InMemoryReplayCache {
                 field: crate::TimeWindowField::ReplayExpiration,
             });
         }
-        self.store_at(&[(key, expires_at)], now)
+        self.store_at((key, expires_at), Vec::new(), now)
     }
 }
 
 impl InMemoryReplayCache {
     fn store_at(
         &mut self,
-        records: &[(ReplayKey, SystemTime)],
+        first: (ReplayKey, SystemTime),
+        rest: Vec<(ReplayKey, SystemTime)>,
         now: SystemTime,
     ) -> Result<(), SamlError> {
         while let Some(entry) = self.expirations.first_entry() {
@@ -149,8 +149,16 @@ impl InMemoryReplayCache {
             }
         }
         let mut pending = HashSet::new();
-        for (key, expires_at) in records {
-            if self.entries.contains(key) || (*expires_at > now && !pending.insert(key)) {
+        let mut live = 0;
+        for (key, expires_at) in std::iter::once(&first).chain(&rest) {
+            let mut duplicate_in_batch = || {
+                if rest.len() > 1 {
+                    !pending.insert(key)
+                } else {
+                    live == 1 && key == &first.0
+                }
+            };
+            if self.entries.contains(key) || (*expires_at > now && duplicate_in_batch()) {
                 return Err(SamlError::ReplayDetected { key: key.clone() });
             }
             if *expires_at <= now && matches!(key, ReplayKey::Assertion(_)) {
@@ -158,22 +166,20 @@ impl InMemoryReplayCache {
                     InMemoryReplayCacheError::Expired,
                 ));
             }
+            live += usize::from(*expires_at > now);
         }
         if let Some(max_entries) = self
             .max_entries
-            .filter(|limit| pending.len() > limit.saturating_sub(self.entries.len()))
+            .filter(|limit| live > limit.saturating_sub(self.entries.len()))
         {
             return Err(SamlError::replay_cache_unavailable(
                 InMemoryReplayCacheError::Full { max_entries },
             ));
         }
-        for (key, expires_at) in records {
-            if *expires_at > now {
+        for (key, expires_at) in std::iter::once(first).chain(rest) {
+            if expires_at > now {
                 self.entries.insert(key.clone());
-                self.expirations
-                    .entry(*expires_at)
-                    .or_default()
-                    .push(key.clone());
+                self.expirations.entry(expires_at).or_default().push(key);
             }
         }
 

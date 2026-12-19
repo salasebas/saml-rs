@@ -138,11 +138,15 @@ fn replay(c: &mut Criterion) -> Result<(), SamlError> {
     let deadline = now() + Duration::from_secs(300);
     let message = ReplayKey::SsoResponse(MessageId::try_new("_response")?);
     let assertion = ReplayKey::Assertion(AssertionId::try_new("_assertion")?);
-    let insert = |store: &mut InMemoryReplayCache| {
-        store.check_and_store_sso(
+    let prepare = || {
+        (
             (message.clone(), deadline),
             vec![(assertion.clone(), deadline)],
         )
+    };
+    let insert = |store: &mut InMemoryReplayCache| {
+        let (response, assertions) = prepare();
+        store.check_and_store_sso(response, assertions)
     };
     #[cfg(feature = "gamlastan")]
     {
@@ -192,6 +196,75 @@ fn replay(c: &mut Criterion) -> Result<(), SamlError> {
     let mut duplicate = || insert(&mut store).unwrap_err();
     assert!(matches!(duplicate(), SamlError::ReplayDetected { .. }));
     measure(c, "cache/duplicate-10000/saml-rs", duplicate);
+    measure(c, "cache/prepare-pair/saml-rs", prepare);
+    measure_batched(
+        c,
+        "cache/duplicate-prepared/saml-rs",
+        prepare,
+        |(response, assertions)| store.check_and_store_sso(response, assertions).unwrap_err(),
+    );
+    measure_batched(
+        c,
+        "cache/duplicate-single/saml-rs",
+        || message.clone(),
+        |key| store.check_and_store(key, deadline).unwrap_err(),
+    );
+    measure(c, "cache/report-duplicate/saml-rs", || {
+        SamlError::ReplayDetected {
+            key: black_box(&message).clone(),
+        }
+    });
+    for count in [1, 32] {
+        let mut assertions = vec![(assertion.clone(), deadline)];
+        for i in 1..count {
+            assertions.push((
+                ReplayKey::Assertion(AssertionId::try_new(format!("_extra-{i}"))?),
+                deadline,
+            ));
+        }
+        let batch = || ((message.clone(), deadline), assertions.clone());
+
+        measure_batched(
+            c,
+            &format!("cache/insert-prepared-{count}/saml-rs"),
+            || (empty(), batch()),
+            |(mut cache, (response, assertions))| {
+                cache.check_and_store_sso(response, assertions).unwrap();
+                cache
+            },
+        );
+        let mut full = empty().with_max_entries(1);
+        full.check_and_store(
+            ReplayKey::Assertion(AssertionId::try_new("_occupied")?),
+            deadline,
+        )?;
+        let mut reject =
+            |(response, assertions)| full.check_and_store_sso(response, assertions).unwrap_err();
+        assert!(matches!(
+            reject(batch()),
+            SamlError::ReplayCacheUnavailable { .. }
+        ));
+        measure_batched(
+            c,
+            &format!("cache/refuse-capacity-{count}/saml-rs"),
+            batch,
+            reject,
+        );
+        let mut seen = empty();
+        seen.check_and_store(assertions.last().unwrap().0.clone(), deadline)?;
+        let mut duplicate =
+            |(response, assertions)| seen.check_and_store_sso(response, assertions).unwrap_err();
+        assert!(matches!(
+            duplicate(batch()),
+            SamlError::ReplayDetected { .. }
+        ));
+        measure_batched(
+            c,
+            &format!("cache/duplicate-last-{count}/saml-rs"),
+            batch,
+            duplicate,
+        );
+    }
     measure_batched(c, "cache/expire-10000/saml-rs", || fill(true), store_pair);
     Ok(())
 }
