@@ -586,6 +586,45 @@ When [loading the map](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.6.1/shib
 
 For example, if the map has only a rule for the mail OID with no format, configure both `Uri` and `Unspecified` for that issuer to preserve the fallback. If an explicit unspecified rule maps to another field, route that input there instead. A failed decoder does not trigger the fallback. `get_by_name_and_format` returns the first matching attribute. For a single-valued field, use `single_text` and reject ambiguous mappings across formats before account lookup.
 
+## Troubleshoot startup failures
+
+Show a generic error in the browser. Log only the setting name and a fixed
+hint for operators. Omit URLs, identifiers, credentials, and SAML messages.
+
+### The ACS URL is relative
+
+Use the full public URL registered with the IdP. Both `parse` and
+`EndpointUrl::try_new` require an absolute HTTP or HTTPS URL.
+
+```rust
+use saml_rs::{EndpointUrl, SamlError};
+
+assert!(matches!("/acs".parse::<EndpointUrl>(), Err(SamlError::Invalid(_))));
+let acs: EndpointUrl = "https://sp.example.com/acs".parse()?;
+# Ok::<(), SamlError>(())
+```
+
+### The SP lacks a signing key
+
+With the default signature algorithm, signing every request requires the SP's certificate
+and private key. Without a crypto provider, the builder returns
+`SamlError::Unsupported` before it checks the key.
+
+```rust
+use saml_rs::{AuthnRequestSigningPolicy, SamlError, ServiceProvider, SpValidationPolicy};
+
+let mut policy = SpValidationPolicy::default();
+policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
+let result = ServiceProvider::builder("https://sp.example.com/metadata")
+	.acs_post("https://sp.example.com/acs")
+	.validation(policy)
+	.build();
+assert!(matches!(result, Err(SamlError::MissingKey(_))));
+```
+
+Load the pair from your secret store and add
+`.credentials(Credentials::signing(certificate, private_key))` before `.build()`.
+
 ## Troubleshoot a Redirect destination mismatch with Shibboleth
 
 Compare the destination and recipient URLs in the IdP log. `provider.login().redirect()` uses
