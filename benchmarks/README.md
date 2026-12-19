@@ -6,7 +6,10 @@
 
 ## Repeat the run
 
-Check out `16c1e9db33525909d006f5bc30c64931f524e7fc` for the measured code.
+We measured `8ee2220410161f5839930f8111c83573b275b1f3`.
+Use this report's checkout to repeat the run. It includes the same
+benchmark workloads and a summary generator that accepts the two
+Gamlastan controls. Set `JAVA_HOME` and put Maven and the JDK on `PATH`.
 Run these commands at the repository root. Use Python 3.12+, Rust, Go 1.25+,
 Maven and JDK 17+. Each process runs separately.
 
@@ -19,22 +22,23 @@ python3 benchmarks/run.py --quick --rounds 3 --variants --crewjam --opensaml
     done
 )
 for i in 1 2 3; do
-    RUSTC_WRAPPER= CARGO_TARGET_DIR="$(mktemp -d)" /usr/bin/time -l \
+    dir=$(mktemp -d)
+    RUSTC_WRAPPER= CARGO_TARGET_DIR="$dir" /usr/bin/time -l \
         cargo build --locked --release -p axum-sp
+    stat -f %z "$dir/release/axum-sp"
 done
 ```
 
 The runner prints its directory under `benchmarks/target/`. Pass that path
 to `python3 benchmarks/summary.py` to rebuild `summary.csv` from the logs
-and Criterion estimates. The measured revision also writes Markdown.
-The current generator writes only CSV. For a shorter run omit the optional
-peer and variant flags. To time one public case, run
+and Criterion estimates. The runner also does this after the last suite.
+For a shorter run omit the optional peer and variant flags. To time one public case, run
 `cargo bench --locked -- 'finish/groups-500' --noplot` in `benchmarks/`.
 Set `SAML_BENCH_RSS=groups-500-4` to isolate one RSS workload.
 
 ## Run conditions
 
-On 2026-12-18 we used an Apple M5 Pro with 18 cores, 48 GiB RAM and
+On 2026-12-19 we used an Apple M5 Pro with 18 cores, 48 GiB RAM and
 arm64 macOS 26.7.3. The machine was shared. We ran the suites in sequence
 without waiting for idle time. Builds used cached dependencies. The clean
 Axum SP builds used empty target directories, default features and no
@@ -54,6 +58,9 @@ compiler wrapper. The macOS `time` command measures elapsed wall time.
   iterations and the GC profiler.
 
 ## Read the data
+
+We resumed only OpenSAML with the JDK on `PATH` after Maven could not
+locate Java. It used the same corpus as Crewjam.
 
 The CSV reports the median and range of pass medians, private batch
 averages, Go runs or Java fork medians in ns per operation. These are
@@ -85,19 +92,24 @@ or 129,823 bytes. The 1,000-IdP aggregate is 477,891 bytes.
   API's own state and output work. Both reuse RSA keys. Assertion encryption
   uses AES-256-GCM and RSA-OAEP with SHA-256 and MGF1-SHA256. The standalone
   encryption tests use OAEP-MGF1P. Compression settings differ.
+- `finish-prepared` and `post-prepared` move field construction outside
+  the measured call. The receiver still consumes the fields. This changes
+  the accounting boundary for both cumulative and peak heap.
 - Captured POSTs are unsolicited. The validation clock is 2026-12-17
   00:04:40 UTC. Gamlastan adjusts cache lifetime for wall time. Success
   uses fresh replay state. Replay rejection starts with a populated cache.
-  Gamlastan inserts two keys independently. saml-rs inserts the pair atomically.
+  Gamlastan stores the assertion ID for the captured POST. In the isolated
+  `cache/insert-pair` benchmark, Gamlastan inserts the response and assertion
+  IDs independently. saml-rs inserts the pair atomically.
 - For `reject/signature`, both Rust receivers start with the same POST
   value after a one-character change to `SignatureValue`. Both stop at
   refusal. The Gamlastan adapter builds an owned response before inspecting
   the signature result. saml-rs copies the POST field and applies its own
   validation policy. These costs differ even at the same entry point.
-  `reject/base64` sends `!` through both receivers. The published Gamlastan
-  rows at `16c1e9db3` measured only decoding through XML verification and
-  Base64 decoding, respectively. Run `reject/signature-verify` and
-  `reject/base64-decode` to reproduce those narrower controls.
+  `reject/base64` sends `!` through both receivers. The Gamlastan controls
+  `reject/signature-verify` and `reject/base64-decode` stop at verification
+  and decoding. Only those narrower operations match the old Gamlastan
+  rejection rows at `16c1e9db3`.
 - Crewjam starts with parsed forms, checks signatures present without
   requiring both, and skips replay storage for IdP requests. Its adapter
   has no P-256 row. OpenSAML checks pinned signatures and their profile,

@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 
+GAMLASTAN_CONTROLS = {
+    "reject/base64-decode": "reject/base64",
+    "reject/signature-verify": "reject/signature",
+}
+
 JAVA_CASES = {
     "parseRsa": "parse/rsa",
     "parseGroups100": "parse/groups-100",
@@ -100,7 +105,7 @@ def write_summary(directory: Path) -> None:
         opensaml(directory / "opensaml.json", results)
     path = directory / "summary.csv"
     with path.open("w", newline="") as file:
-        writer = csv.writer(file)
+        writer = csv.writer(file, lineterminator="\n")
         writer.writerow(
             [
                 "operation",
@@ -117,7 +122,8 @@ def write_summary(directory: Path) -> None:
         )
         for (build, name), sample in sorted(results.items()):
             case, library = name.rsplit("/", 1)
-            if not sample.ns or ("default", f"{case}/saml-rs") not in results:
+            reference = GAMLASTAN_CONTROLS.get(case, case) if library == "gamlastan" else case
+            if not sample.ns or ("default", f"{reference}/saml-rs") not in results:
                 raise ValueError(f"Missing timing for {build} {case}")
             writer.writerow(
                 [
