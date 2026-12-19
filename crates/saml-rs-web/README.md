@@ -17,7 +17,7 @@ It has no framework dependency. It uses the same `getrandom`, `url`, and
   origin and permits the auto-submit script by its hash.
 
 Local copies cost no workspace dependency, but every fix to these rules
-would need three edits and another for Warp. A public core API would commit
+would need four edits. A public core API would commit
 all users to browser policy. A shared handler would need to reconcile the
 different failure and storage contracts below.
 
@@ -88,3 +88,7 @@ APIs. Keep filters, body limits, ordered form extraction, cookie handling,
 pending storage, and rejection recovery in Warp. A refused callback must
 never fall through to a handler that grants access. Test that property with
 composed routes. Run the same independent browser suite with a Warp host.
+
+The [Warp host](../saml-rs-warp/README.md) runs the nine cases against
+PySAML2. Its [composition test](../saml-rs-warp/examples/warp_contract/tests.rs)
+also covers permissive fallback routes and recovery.

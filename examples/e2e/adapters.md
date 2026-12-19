@@ -26,7 +26,15 @@ The test expects one 303, one 400, and one session.
 default offset is zero. Each run writes to `test-results/adapters-<offset>`.
 Use a distinct offset and a host that applies it to run another adapter.
 
-## What passed with Axum and Actix Web
+## Run Warp
+
+Run the [Warp host](../../crates/saml-rs-warp/README.md) from `examples/e2e`.
+
+```sh
+SAML_CONTRACT_HOST="cargo run --locked -p saml-rs-warp --example warp_contract --" pnpm exec playwright test -c adapters.config.ts
+```
+
+## What passed with Axum, Actix Web and Warp
 
 The SP published a POST assertion consumer service (ACS) and a Redirect
 logout service. Both login directions used a signed HTTP-Redirect request
