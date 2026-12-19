@@ -52,7 +52,7 @@ pub(crate) fn create_request(
     bind_signed(
         setting,
         request.id.to_string(),
-        &xml,
+        xml,
         request.destination,
         relay_state,
         ParserType::ManageNameIdRequest,
@@ -71,7 +71,7 @@ pub(crate) fn create_response(
     bind_signed(
         setting,
         response.id.to_string(),
-        &xml,
+        xml,
         destination,
         relay_state,
         ParserType::ManageNameIdResponse,
@@ -256,7 +256,7 @@ fn parse_signed(
 fn bind_signed(
     setting: &EntitySetting,
     id: String,
-    xml: &str,
+    xml: String,
     destination: &str,
     relay_state: Option<&str>,
     parser_type: ParserType,

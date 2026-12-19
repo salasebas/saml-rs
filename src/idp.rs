@@ -11,7 +11,7 @@ use crate::flow::{
 };
 use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
 use crate::model::{
-    validate_issued_name_id, validate_name_id_format, Attribute, AuthnContextStrengths, ClockSkew,
+    validate_issued_name_id, validate_name_id_format, Attributes, AuthnContextStrengths, ClockSkew,
     IssuedAuthnContext, NameIdPolicy, RequestedAuthnContext, RequestedSubject, SessionIndex,
     Status, TopLevelStatusCode,
 };
@@ -36,7 +36,7 @@ pub(crate) struct LoginResponseOptions<'a> {
     pub relay_state: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct LoginResponseOverrides<'a> {
     #[cfg(crypto)]
     pub(crate) encrypt_identifier: bool,
@@ -48,7 +48,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) issuance_lifetime: Option<time::Duration>,
     pub(crate) status: Option<&'a Status>,
     pub(crate) status_message: Option<&'a str>,
-    pub(crate) typed_attributes: &'a [Attribute],
+    pub(crate) typed_attributes: Attributes,
     pub(crate) allow_null_attribute_values: bool,
     pub(crate) authn_context: Option<&'a IssuedAuthnContext>,
     pub(crate) authn_instant: Option<SystemTime>,
@@ -84,7 +84,6 @@ pub(crate) struct IssuedLoginResponse {
     pub(crate) session_index: Option<SessionIndex>,
 }
 
-#[derive(Clone, Copy)]
 struct LoginResponseRendering<'a> {
     name_id_format: Option<&'a str>,
     name_id_qualifiers: OutboundNameIdQualifiers<'a>,
@@ -92,7 +91,7 @@ struct LoginResponseRendering<'a> {
     issuance_lifetime: time::Duration,
     status: Option<&'a Status>,
     status_message: Option<&'a str>,
-    typed_attributes: &'a [Attribute],
+    typed_attributes: Attributes,
     allow_null_attribute_values: bool,
     authn_context: Option<&'a IssuedAuthnContext>,
     authn_instant: Option<SystemTime>,
@@ -250,7 +249,7 @@ impl Engine {
                 session_index: session_index.as_ref().map(SessionIndex::as_str),
                 authn_context,
             },
-            typed_attributes: rendering.typed_attributes,
+            typed_attributes: rendering.typed_attributes.as_slice(),
             allow_null_attribute_values: rendering.allow_null_attribute_values,
             allow_uppercase_scopes: self.allow_uppercase_scopes,
         };
@@ -328,7 +327,7 @@ impl Engine {
         binding: Binding,
         user: &User,
         options: &LoginResponseOptions<'_>,
-        overrides: LoginResponseOverrides<'_>,
+        mut overrides: LoginResponseOverrides<'_>,
     ) -> Result<IssuedLoginResponse, SamlError> {
         if matches!(binding, Binding::Artifact | Binding::Soap) {
             return Err(SamlError::UnsupportedBinding { binding });
@@ -354,7 +353,7 @@ impl Engine {
                     .unwrap_or(time::Duration::seconds(300)),
                 status: overrides.status,
                 status_message: overrides.status_message,
-                typed_attributes: overrides.typed_attributes,
+                typed_attributes: std::mem::take(&mut overrides.typed_attributes),
                 allow_null_attribute_values: overrides.allow_null_attribute_values,
                 authn_context: overrides.authn_context,
                 authn_instant: overrides.authn_instant,
@@ -370,9 +369,9 @@ impl Engine {
             .status
             .is_some_and(|status| status.top_level() != TopLevelStatusCode::Success);
         let signed = if error_response {
-            self.finalize_error_response(binding, &rendered.xml, overrides.transforms(sp))?
+            self.finalize_error_response(binding, rendered.xml, overrides.transforms(sp))?
         } else {
-            self.finalize_login_response(sp, &acs, binding, &rendered.xml, &overrides)?
+            self.finalize_login_response(sp, &acs, binding, rendered.xml, &overrides)?
         };
         let relay = options.relay_state.map(str::to_string);
         let (context, signature, sig_alg) =
@@ -440,16 +439,16 @@ impl Engine {
     fn finalize_error_response(
         &self,
         binding: Binding,
-        raw: &str,
+        xml: String,
         transforms: &[String],
     ) -> Result<String, SamlError> {
         let credential = crate::crypto::SigningCredential::from_setting(&self.setting)?;
         credential.require_certificate()?;
         if binding != Binding::Post {
-            return Ok(raw.to_string());
+            return Ok(xml);
         }
         credential.sign_xml(
-            raw,
+            xml,
             true,
             &self.setting.request_signature_algorithm,
             transforms,
@@ -461,7 +460,7 @@ impl Engine {
     fn finalize_error_response(
         &self,
         _binding: Binding,
-        _raw: &str,
+        _xml: String,
         _transforms: &[String],
     ) -> Result<String, SamlError> {
         Err(SamlError::Unsupported(
@@ -475,7 +474,7 @@ impl Engine {
         sp: &sp::Engine,
         acs: &AcsMetadataEndpoint,
         binding: Binding,
-        raw: &str,
+        mut xml: String,
         overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
         use crate::config::IdentifierEncryptionPolicy;
@@ -491,7 +490,6 @@ impl Engine {
         credential.require_certificate()?;
         let sig_alg = &self.setting.request_signature_algorithm;
 
-        let mut xml = raw.to_string();
         let transforms = overrides.transforms(sp);
 
         let recipient = EncryptionRecipient::from_setting(
@@ -519,7 +517,7 @@ impl Engine {
         }
         if sp.metadata.want_assertions_signed() {
             xml = credential.sign_xml(
-                &xml,
+                xml,
                 false,
                 sig_alg,
                 transforms,
@@ -528,14 +526,14 @@ impl Engine {
         }
         if self.setting.is_assertion_encrypted || overrides.encrypt_assertion {
             xml = encrypt_assertion_with_key_transport(
-                &xml,
+                xml,
                 &recipient,
                 &self.setting.tag_prefix_assertion,
             )?;
         }
         if binding == Binding::Post {
             xml = credential.sign_xml(
-                &xml,
+                xml,
                 true,
                 sig_alg,
                 transforms,
@@ -551,7 +549,7 @@ impl Engine {
         _sp: &sp::Engine,
         _acs: &AcsMetadataEndpoint,
         _binding: Binding,
-        _raw: &str,
+        _xml: String,
         overrides: &LoginResponseOverrides<'_>,
     ) -> Result<String, SamlError> {
         if overrides.requires_encrypted_id() {

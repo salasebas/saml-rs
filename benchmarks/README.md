@@ -1,6 +1,7 @@
 # SAML performance comparison
 
 [Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
+[SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
 [XML signature verification](VERIFICATION.md)
 
@@ -32,12 +33,17 @@ cargo bench --locked --features allocations -- --test
 
 - `login`, `logout`, `artifact` and `name-id-management` run the participating
   local roles together. They exclude the browser, network, TLS, user
-  authentication and external storage. SOAP assumes a protected channel.
+  authentication and external storage. Both libraries sign and verify the
+  SOAP logout request and response. For logout, saml-rs uses
+  `SoapChannel::unattested()`. For artifact resolution and attribute queries,
+  it assumes a mutually authenticated, confidential channel.
 - `redirect` and `request` build requests. `receive` accepts them at the IdP.
   `issue` builds a response. `finish` consumes it at the SP with the original
   request ID. Generated users have three attributes. The group cases add
-  one attribute with 100 or 500 values. Encryption uses AES-256-GCM and
-  RSA-OAEP with SHA-256 and MGF1-SHA256.
+  one attribute with 100 or 500 values. The 500-group cases also cover
+  signing both the assertion and response, and encrypting the assertion
+  before signing the response. Encryption uses AES-256-GCM and RSA-OAEP
+  with SHA-256 and MGF1-SHA256.
 - `post/signatures-*` accepts unsolicited SimpleSAMLphp responses. The
   second signature covers the assertion. Successful iterations start with
   fresh replay state. The replay case reuses the populated cache. The

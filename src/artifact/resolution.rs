@@ -61,7 +61,7 @@ pub(crate) fn resolve(
     let xml = writer.finish();
     let xml = match signing {
         ArtifactResolveSigning::Unsigned => xml,
-        ArtifactResolveSigning::Signed => sign_soap_message(setting, &xml)?,
+        ArtifactResolveSigning::Signed => sign_soap_message(setting, xml)?,
     };
     let request = SoapRequest::try_new(EndpointUrl::try_new(service.location())?, &xml)?;
     validation.check_and_store_message_replay(ReplayKey::Artifact(artifact.clone()))?;

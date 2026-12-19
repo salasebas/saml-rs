@@ -1,6 +1,6 @@
 use crate::{
     login, measure, now,
-    reference::{verifier, FixtureCache},
+    reference::{check_attributes, verifier, FixtureCache},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use criterion::Criterion;
@@ -55,7 +55,14 @@ fn certificate(pem: &str) -> Vec<u8> {
         .unwrap()
 }
 
-pub(super) fn run(c: &mut Criterion, body: &str, metadata: &str, request: &str) {
+pub(super) fn run(
+    c: &mut Criterion,
+    name: &str,
+    body: &str,
+    metadata: &str,
+    session: &saml_rs::SsoSession,
+) {
+    let request = session.in_response_to().unwrap().as_str();
     let mut keys = KeysManager::new();
     let mut key = loader::load_pem_auto(fixture!("sp-signing-key.pem").as_bytes(), None).unwrap();
     key.usage = KeyUsage::Decrypt;
@@ -96,11 +103,11 @@ pub(super) fn run(c: &mut Criterion, body: &str, metadata: &str, request: &str) 
     let cache = FixtureCache::default();
     let accepted = finish(body, &cache).unwrap();
     assert_eq!(accepted.name_id, login::USER);
-    assert_eq!(accepted.attributes.len(), 3);
+    check_attributes(&accepted, session);
     assert!(
         matches!(finish(body,&cache),Err(gamlastan::profiles::ProfileError::AssertionValidation(errors)) if errors.contains("replay"))
     );
-    measure(c, "finish/encrypted-assertion/gamlastan", || {
+    measure(c, &format!("finish/{name}/gamlastan"), || {
         finish(black_box(body), &FixtureCache::default()).unwrap()
     });
 
@@ -150,8 +157,8 @@ pub(super) fn run(c: &mut Criterion, body: &str, metadata: &str, request: &str) 
     assert!(xml.contains("#mgf1sha256"));
     let result = finish(&issued, &FixtureCache::default()).unwrap();
     assert_eq!(result.name_id, login::USER);
-    assert_eq!(result.attributes.len(), opts.attributes.len());
-    measure(c, "issue/encrypted-assertion/gamlastan", issue);
+    check_attributes(&result, session);
+    measure(c, &format!("issue/{name}/gamlastan"), issue);
 
     let exchange = crate::requests::exchange(false);
     let login = || {
@@ -161,7 +168,11 @@ pub(super) fn run(c: &mut Criterion, body: &str, metadata: &str, request: &str) 
         finish_for(&issue_for(&options), &FixtureCache::default(), &id).unwrap()
     };
     assert_eq!(login().name_id, login::USER);
-    measure(c, "login/encrypted-assertion/gamlastan", login);
+    measure(c, &format!("login/{name}/gamlastan"), login);
+
+    if name != "encrypted-assertion" {
+        return;
+    }
 
     let encrypt = || {
         let doc = parse_secure(black_box(fixture!("response.xml"))).unwrap();

@@ -36,7 +36,7 @@ impl SignedMessage {
 pub(crate) fn sign_message(
     setting: &EntitySetting,
     binding: Binding,
-    xml: &str,
+    xml: String,
     destination: &str,
     relay: Option<&str>,
     parser_type: ParserType,
@@ -49,7 +49,7 @@ pub(crate) fn sign_message(
         Binding::Redirect | Binding::SimpleSign => sign_detached_message(
             &SigningCredential::from_setting(setting)?,
             binding,
-            xml,
+            &xml,
             destination,
             relay,
             parser_type,
@@ -78,7 +78,7 @@ pub(crate) fn sign_message(
 }
 
 #[cfg(crypto)]
-pub(crate) fn sign_soap_message(setting: &EntitySetting, xml: &str) -> Result<String, SamlError> {
+pub(crate) fn sign_soap_message(setting: &EntitySetting, xml: String) -> Result<String, SamlError> {
     use crate::constants::transform_algorithm;
     use crate::crypto::SigningCredential;
 
@@ -95,7 +95,10 @@ pub(crate) fn sign_soap_message(setting: &EntitySetting, xml: &str) -> Result<St
 }
 
 #[cfg(not(crypto))]
-pub(crate) fn sign_soap_message(_setting: &EntitySetting, _xml: &str) -> Result<String, SamlError> {
+pub(crate) fn sign_soap_message(
+    _setting: &EntitySetting,
+    _xml: String,
+) -> Result<String, SamlError> {
     Err(SamlError::Unsupported(
         "signing SOAP messages requires a crypto provider feature".into(),
     ))
@@ -105,7 +108,7 @@ pub(crate) fn sign_soap_message(_setting: &EntitySetting, _xml: &str) -> Result<
 pub(crate) fn sign_message(
     _setting: &EntitySetting,
     _binding: Binding,
-    _xml: &str,
+    _xml: String,
     _destination: &str,
     _relay: Option<&str>,
     _parser_type: ParserType,

@@ -79,7 +79,7 @@ pub(crate) fn sign_generated_metadata(
             .inner
             .get_mut()
             .extend_from_slice(reader.into_inner());
-        crate::crypto::sign::sign_metadata(&writer.finish(), publisher)
+        crate::crypto::sign::sign_metadata(writer.finish(), publisher)
     }
     #[cfg(not(crypto))]
     {

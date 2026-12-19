@@ -182,38 +182,40 @@ pub(crate) fn encrypt_assertion(
     tag_prefix: &str,
 ) -> Result<String, SamlError> {
     encrypt_assertion_with_key_transport(
-        xml,
+        xml.to_owned(),
         &EncryptionRecipient::new([encrypt_cert], data_alg, key_alg.into()),
         tag_prefix,
     )
 }
 
 pub(crate) fn encrypt_assertion_with_key_transport(
-    xml: &str,
+    xml: String,
     recipient: &EncryptionRecipient<'_>,
     tag_prefix: &str,
 ) -> Result<String, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
     validate_namespace_prefix("EncryptedAssertion XML prefix", tag_prefix)?;
-    let doc = dom::parse_document(xml, crate::XmlLimits::default())?;
+    let doc = dom::parse_document(&xml, crate::XmlLimits::default())?;
     let assertion = doc
         .root
         .child_named("Assertion")
         .ok_or_else(|| SamlError::MissingMetadata("Assertion to encrypt".into()))?;
-    let assertion_xml = standalone_element(xml, assertion.start, assertion.end)?;
-    let (_, encrypted_data) = recipient.encrypt_first(assertion_xml.as_bytes())?;
-
-    let encrypted_assertion = format!(
-        "<{prefix}:EncryptedAssertion xmlns:{prefix}=\"{assertion_ns}\">{encrypted_data}</{prefix}:EncryptedAssertion>",
-        prefix = tag_prefix,
-        assertion_ns = namespace::ASSERTION,
+    let (start, end) = (assertion.start, assertion.end);
+    drop(doc);
+    let assertion_xml = standalone_element(&xml, start, end)?;
+    let before = format!(
+        r#"{}<{tag_prefix}:EncryptedAssertion xmlns:{tag_prefix}="{}">"#,
+        &xml[..start],
+        namespace::ASSERTION,
     );
-    Ok(format!(
-        "{}{}{}",
-        &xml[..assertion.start],
-        encrypted_assertion,
-        &xml[assertion.end..]
-    ))
+    let after = format!("</{tag_prefix}:EncryptedAssertion>{}", &xml[end..]);
+    drop(xml);
+
+    let (_, mut encrypted_data) = recipient.encrypt_first(assertion_xml.as_bytes())?;
+    drop(assertion_xml);
+    encrypted_data.insert_str(0, &before);
+    encrypted_data.push_str(&after);
+    Ok(encrypted_data)
 }
 
 fn qualified_name(document: &XmlDocument<'_>, node: NodeId, local_name: &str) -> String {

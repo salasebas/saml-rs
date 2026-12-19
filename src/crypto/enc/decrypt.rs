@@ -488,7 +488,7 @@ pub(super) fn changed_bindings<'d>(
         .collect())
 }
 
-fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<String, SamlError> {
+fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<Box<str>, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
     // bergshamra splices the plaintext into the wrapper text, and C14N
@@ -500,7 +500,7 @@ fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<Stri
             nodes.remove_id(node);
         }
     }
-    crate::xml::decode_utf8(canonical_nodes(document, &nodes)?)
+    crate::xml::decode_utf8(canonical_nodes(document, &nodes)?).map(String::into_boxed_str)
 }
 
 fn require_encrypted_element_children(

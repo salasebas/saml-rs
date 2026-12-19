@@ -1725,7 +1725,7 @@ fn typed_models_existing_login_response_flow_preserves_multi_value_attributes(
                 ..Default::default()
             },
             crate::idp::LoginResponseOverrides {
-                typed_attributes: &attributes,
+                typed_attributes: saml_rs::Attributes::new(attributes),
                 authn_instant: Some(now),
                 ..Default::default()
             },
