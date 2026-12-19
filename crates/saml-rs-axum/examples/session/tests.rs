@@ -4,9 +4,9 @@ use std::{
 };
 
 use axum::body::{to_bytes, Body};
-use saml_rs::{
-    Attribute, Attributes, IdentityProvider, InMemoryReplayCache, SpDescriptor, SsoAssertion,
-};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use saml_rs::{Attribute, Attributes, PostForm, SsoAssertion, SsoOutcome};
+use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
 use tower::ServiceExt as _;
 use tower_sessions::cookie::Cookie;
 use url::{form_urlencoded, Url};
@@ -15,13 +15,9 @@ use super::*;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
-const CERT: &str = include_str!("../../../../examples/axum-sp/keys/keycloak-realm-cert.pem");
-const KEY: &str = include_str!("../../../../examples/axum-sp/keys/keycloak-realm-key.pem");
-
 struct Demo {
     app: Router,
-    idp: IdentityProvider,
-    sp: SpDescriptor,
+    idp: TestIdp,
     start: SystemTime,
     elapsed: Arc<AtomicU64>,
 }
@@ -35,29 +31,17 @@ impl Demo {
             let elapsed = elapsed.clone();
             move || start + Duration::from_secs(elapsed.load(Ordering::Relaxed))
         };
-        let app = router(CERT, Arc::new(clock))?;
+        let app = router(IDP_CERTIFICATE, Arc::new(clock))?;
         let metadata = app
             .clone()
             .oneshot(Request::get("/saml/metadata").body(Body::empty())?)
             .await?;
         assert_eq!(metadata.status(), StatusCode::OK);
         let xml = to_bytes(metadata.into_body(), 64 * 1024).await?;
-        let sp = SpDescriptor::from_metadata_xml(
-            EntityId::try_new(SP)?,
-            std::str::from_utf8(&xml)?,
-            MetadataTrustPolicy::Unverified,
-        )?;
-        let idp = IdentityProvider::builder(IDP)
-            .sso_redirect(SSO)
-            .credentials(Credentials::signing(
-                CertificatePem::new(CERT),
-                PrivateKeyPem::new(KEY),
-            ))
-            .build()?;
+        let idp = TestIdp::new(IDP, SSO, EntityId::try_new(SP)?, std::str::from_utf8(&xml)?)?;
         Ok(Self {
             app,
             idp,
-            sp,
             start,
             elapsed,
         })
@@ -67,7 +51,20 @@ impl Demo {
         self.elapsed.store(seconds, Ordering::Relaxed);
     }
 
-    async fn login(&self, assertion: SsoAssertion, current: Option<&str>) -> TestResult<Response> {
+    async fn login(
+        &mut self,
+        assertion: SsoAssertion,
+        current: Option<&str>,
+    ) -> TestResult<Response> {
+        let (form, cookies) = self.capture(assertion, current).await?;
+        self.submit(&form, &cookies).await
+    }
+
+    async fn capture(
+        &mut self,
+        outcome: impl Into<SsoOutcome>,
+        current: Option<&str>,
+    ) -> TestResult<(PostForm, String)> {
         let mut request = Request::get("/saml/login");
         if let Some(current) = current {
             request = request.header(header::COOKIE, current);
@@ -85,13 +82,14 @@ impl Demo {
             cookies.push_str("; ");
             cookies.push_str(current);
         }
-        let peer = self.idp.service_provider(&self.sp);
-        let request = peer.receive_login(Duration::from_secs(300)).redirect(
-            location.query().ok_or("missing request")?,
-            &mut InMemoryReplayCache::new(),
-        )?;
-        let response = peer.respond_login(&request, assertion).post()?;
-        let form = response.post_form()?;
+        let form = self
+            .idp
+            .respond(location.query().ok_or("missing request")?, outcome)?;
+        Ok((form, cookies))
+    }
+
+    async fn submit(&self, form: &PostForm, cookies: &str) -> TestResult<Response> {
+        assert_eq!(form.action().as_str(), format!("{ORIGIN}/saml/acs"));
         let body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(
                 form.fields()
@@ -142,7 +140,7 @@ fn issued_cookie(response: &Response) -> TestResult<String> {
 
 #[tokio::test]
 async fn a_second_login_replaces_the_session_and_only_a_local_post_can_revoke_it() -> TestResult {
-    let demo = Demo::new().await?;
+    let mut demo = Demo::new().await?;
     let anonymous = demo
         .app
         .clone()
@@ -150,12 +148,21 @@ async fn a_second_login_replaces_the_session_and_only_a_local_post_can_revoke_it
         .await?;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     let assertion = SsoAssertion::new(alice()?, demo.start);
-    let first = issued_cookie(&demo.login(assertion.clone(), None).await?)?;
+    let (form, pending) = demo.capture(assertion.clone(), None).await?;
+    let first = issued_cookie(&demo.submit(&form, &pending).await?)?;
     let page = demo.page(&first).await?;
     assert_eq!(page.status(), StatusCode::OK);
     assert_eq!(
         to_bytes(page.into_body(), 1024).await?,
         "Signed in to account 1."
+    );
+
+    let replay = demo.submit(&form, &pending).await?;
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+    assert!(session_cookie(&replay)?.is_none());
+    assert_eq!(
+        demo.page(&pending).await?.status(),
+        StatusCode::UNAUTHORIZED
     );
 
     let fresh = issued_cookie(&demo.login(assertion, Some(&first)).await?)?;
@@ -188,7 +195,7 @@ async fn a_second_login_replaces_the_session_and_only_a_local_post_can_revoke_it
 
 #[tokio::test]
 async fn matching_email_cannot_replace_the_qualified_subject() -> TestResult {
-    let demo = Demo::new().await?;
+    let mut demo = Demo::new().await?;
     let unknown = NameId::persistent("cf50e449adb247ff88ca153c54d58871")?
         .with_name_qualifier(IDP)
         .with_sp_name_qualifier(SP);
@@ -201,7 +208,12 @@ async fn matching_email_cannot_replace_the_qualified_subject() -> TestResult {
                 "mail",
                 ["alice@example.com"],
             )]));
-        let denied = demo.login(assertion, None).await?;
+        let (form, pending) = demo.capture(assertion, None).await?;
+        let denied = demo.submit(&form, &pending).await?;
+        assert_eq!(
+            demo.page(&pending).await?.status(),
+            StatusCode::UNAUTHORIZED
+        );
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         assert!(session_cookie(&denied)?.is_none());
         assert_eq!(
@@ -219,7 +231,7 @@ async fn activity_cannot_extend_the_earlier_of_the_idp_and_application_deadlines
         (Some(12 * 3600), 8 * 3600),
         (None, 8 * 3600),
     ] {
-        let demo = Demo::new().await?;
+        let mut demo = Demo::new().await?;
         let mut assertion = SsoAssertion::new(alice()?, demo.start);
         if let Some(seconds) = idp_seconds {
             assertion =
@@ -243,7 +255,7 @@ async fn activity_cannot_extend_the_earlier_of_the_idp_and_application_deadlines
 
 #[tokio::test]
 async fn a_verified_login_that_has_expired_by_session_creation_is_refused() -> TestResult {
-    let demo = Demo::new().await?;
+    let mut demo = Demo::new().await?;
     let assertion = SsoAssertion::new(alice()?, demo.start)
         .session_not_on_or_after(demo.start + Duration::from_secs(600));
     demo.at(600);
@@ -253,6 +265,40 @@ async fn a_verified_login_that_has_expired_by_session_creation_is_refused() -> T
     assert_eq!(
         to_bytes(denied.into_body(), 1024).await?,
         "Sign-in expired."
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn idp_refusal_leaves_the_browser_anonymous() -> TestResult {
+    let mut demo = Demo::new().await?;
+    let (form, pending) = demo.capture(SsoOutcome::request_denied(), None).await?;
+    let response = form
+        .fields()
+        .iter()
+        .find(|field| field.name() == "SAMLResponse")
+        .ok_or("missing response")?;
+    let xml = STANDARD.decode(response.value())?;
+    let document = roxmltree::Document::parse(std::str::from_utf8(&xml)?)?;
+    assert!(document
+        .descendants()
+        .any(|node| node.has_tag_name("StatusCode")
+            && node.attribute("Value")
+                == Some("urn:oasis:names:tc:SAML:2.0:status:RequestDenied")));
+    assert!(document
+        .root_element()
+        .children()
+        .any(|node| node.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", "Signature"))));
+    let denied = demo.submit(&form, &pending).await?;
+    assert_eq!(denied.status(), StatusCode::OK);
+    assert!(session_cookie(&denied)?.is_none());
+    assert_eq!(
+        to_bytes(denied.into_body(), 1024).await?,
+        "SAML request failed"
+    );
+    assert_eq!(
+        demo.page(&pending).await?.status(),
+        StatusCode::UNAUTHORIZED
     );
     Ok(())
 }

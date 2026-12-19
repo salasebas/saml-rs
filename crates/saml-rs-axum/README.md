@@ -22,6 +22,9 @@ account, rotates the local session and enforces its deadline on each request.
 Choosing a different identifier with the same email fails. The keys and
 accounts are public test fixtures. Keep both servers on loopback.
 
+To [test the same routes without a server](../saml-rs-test/README.md), run
+`cargo test --locked -p saml-rs-axum --example session`.
+
 ## Add login to an app
 
 Obtain the IdP entity ID and metadata publisher certificates through a
