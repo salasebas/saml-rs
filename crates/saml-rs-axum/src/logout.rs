@@ -261,8 +261,9 @@ impl Saml {
             .runtime
             .run(move |_| {
                 let s = &app.0;
+                let idp = s.idp();
                 let mut logout =
-                    s.sp.identity_provider(&s.idp)
+                    s.sp.identity_provider(&idp)
                         .logout_subject(&subject)
                         .relay_state(relay);
                 if !s.allow_loopback_http {
@@ -331,9 +332,10 @@ impl Saml {
             .runtime
             .run(move |cache| {
                 let s = &app.0;
+                let idp = s.idp();
                 let request = PendingLogoutRequest::from_snapshot(pending.request)?;
                 let result =
-                    s.sp.identity_provider(&s.idp)
+                    s.sp.identity_provider(&idp)
                         .finish_logout(&request, s.validation(cache, "slo")?)
                         .inbound(input);
                 let subordinate = match &result {
@@ -368,12 +370,13 @@ impl Saml {
             .runtime
             .run(move |cache| {
                 let s = &app.0;
+                let idp = s.idp();
                 let validation = s
                     .validation(cache, "slo")?
                     .with_logout_request_fallback_max_age(s.pending_lifetime);
                 match s
                     .sp
-                    .identity_provider(&s.idp)
+                    .identity_provider(&idp)
                     .receive_logout(validation)
                     .inbound(input)
                 {
@@ -403,7 +406,8 @@ impl Saml {
             .runtime
             .run(move |_| {
                 let s = &app.0;
-                let peer = s.sp.identity_provider(&s.idp);
+                let idp = s.idp();
+                let peer = s.sp.identity_provider(&idp);
                 let mut reply = match &answer {
                     Ok((request, status)) => peer.respond_logout(request, status),
                     Err(refusal) => peer.respond_logout_refusal(refusal),

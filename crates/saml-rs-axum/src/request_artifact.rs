@@ -44,6 +44,13 @@ pub(crate) struct Requests {
     endpoint: EndpointUrl,
 }
 
+pub(crate) fn check_login(idp: &IdpDescriptor, allow_loopback_http: bool) -> Result<(), Error> {
+    let login = idp
+        .preferred_single_sign_on_location(SsoRequestBinding::Artifact)
+        .map_err(|_| Error::Configuration("missing or invalid IdP artifact login endpoint"))?;
+    http::check_endpoint(login.as_str(), allow_loopback_http)
+}
+
 impl Requests {
     pub(crate) fn new(
         base: &Url,
@@ -53,10 +60,7 @@ impl Requests {
         store: IssuedRequestArtifacts,
         allow_loopback_http: bool,
     ) -> Result<Self, Error> {
-        let login = idp
-            .preferred_single_sign_on_location(SsoRequestBinding::Artifact)
-            .map_err(|_| Error::Configuration("missing or invalid IdP artifact login endpoint"))?;
-        http::check_endpoint(login.as_str(), allow_loopback_http)?;
+        check_login(idp, allow_loopback_http)?;
         let service = config
             .metadata()
             .artifact_resolution_services()
@@ -107,7 +111,7 @@ pub(crate) async fn answer(app: Saml, request: Request) -> Result<Response, Erro
         .extensions()
         .get::<AuthenticatedSoapPeer>()
         .ok_or(Error::Forbidden)?;
-    peer.verify(s.idp.entity_id())?;
+    peer.verify(s.initial_idp.entity_id())?;
     let channel = peer.channel;
     http::content_type(request.headers(), "text/xml")?;
     let bytes = http::body(request.into_body(), s.body_limit).await?;
@@ -120,8 +124,13 @@ pub(crate) async fn answer(app: Saml, request: Request) -> Result<Response, Erro
                 return artifact::fault(SoapFaultCode::Client);
             };
             let mut store = requests.store.lock().map_err(|_| Error::Unavailable)?;
-            let answer =
-                s.sp.answer_artifact_resolve(&s.idp, xml, &requests.endpoint, &mut store, channel);
+            let answer = s.sp.answer_artifact_resolve(
+                &s.idp(),
+                xml,
+                &requests.endpoint,
+                &mut store,
+                channel,
+            );
             artifact::render_answer(answer, s.body_limit)
         })
         .await

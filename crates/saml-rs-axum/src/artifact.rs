@@ -70,6 +70,7 @@ fn channel() -> SoapChannel {
 
 pub(crate) async fn resolve(
     saml: &Saml,
+    idp: Arc<saml_rs::IdpDescriptor>,
     delivered: DeliveredArtifact,
 ) -> Result<Inbound<SsoResponse>, Error> {
     let s = &saml.0;
@@ -80,7 +81,7 @@ pub(crate) async fn resolve(
         .run(move |cache| {
             let s = &app.0;
             let resolution =
-                s.sp.identity_provider(&s.idp)
+                s.sp.identity_provider(&idp)
                     .resolve_artifact(delivered.artifact(), s.replay_retention)
                     .signed_soap(channel(), cache)?;
             Ok((resolution, delivered))

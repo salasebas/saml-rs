@@ -918,6 +918,7 @@ async fn unsolicited_login_requires_its_own_registered_endpoint_and_handler() ->
         accepted.headers()[header::LOCATION],
         "https://app.example.test/"
     );
+    assert!(saml.replace_identity_provider(1, descriptor(&federation.idp)?)?);
     let replay = post(&app, PATH, form.fields(), None).await?;
     assert_eq!(replay.status(), StatusCode::OK);
 

@@ -243,6 +243,16 @@ fn startup_requires_a_mounted_resolution_service_at_the_selected_index() -> Resu
         multiple.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
+    let saml = Saml::from_config(SP_BASE, sp_config(SOAP)?, descriptor.clone())
+        .request_artifacts(
+            ArtifactDelivery::post_form(INDEX),
+            IssuedRequestArtifacts::expire_after(LIFE),
+        )
+        .in_memory()?;
+    assert!(matches!(
+        saml.replace_identity_provider(1, peer.clone()),
+        Err(Error::Configuration(_))
+    ));
     let build = Saml::from_config(SP_BASE, sp_config(SOAP)?, peer)
         .request_artifacts(
             ArtifactDelivery::post_form(INDEX),

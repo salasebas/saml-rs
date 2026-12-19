@@ -73,3 +73,91 @@ async fn enabling_an_active_tenant_preserves_its_pending_login() -> TestResult {
     assert_eq!(visit(&app, LOGIN).await?.status(), StatusCode::NOT_FOUND);
     Ok(())
 }
+
+#[test]
+fn concurrent_refreshes_commit_each_revision_only_once() -> TestResult {
+    let saml = Federation::new()?.saml;
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let refresh = |peer| {
+        let saml = saml.clone();
+        let barrier = barrier.clone();
+        std::thread::spawn(move || {
+            barrier.wait();
+            saml.replace_identity_provider(2, peer)
+        })
+    };
+    let bounded = refresh(diagnostics::peer()?);
+    let unbounded = refresh(saml.identity_provider().clone());
+    let won = bounded.join().map_err(|_| "bounded refresh panicked")??;
+    assert_ne!(
+        won,
+        unbounded
+            .join()
+            .map_err(|_| "unbounded refresh panicked")??
+    );
+    assert_eq!(
+        saml.current_identity_provider()
+            .effective_valid_until()?
+            .is_some(),
+        won
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_refresh_preserves_trust_only_until_effective_expiry() -> TestResult {
+    let seconds = Arc::new(AtomicU64::new(0));
+    let clock = seconds.clone();
+    let idp = identity_provider()?;
+    let saml = Saml::builder(MOUNT, descriptor(&idp)?)
+        .on_error(|error| {
+            assert!(matches!(error, AdapterError::Saml(cause) if matches!(
+                cause.as_ref(), SamlError::TimeWindowInvalid {
+                    field: saml_rs::error::TimeWindowField::MetadataValidUntil, ..
+                }
+            )));
+            StatusCode::GONE.into_response()
+        })
+        .clock(move || now() + Duration::from_secs(clock.load(Ordering::SeqCst)))
+        .in_memory()?;
+    let tenants = saml_rs_axum::TenantRegistry::new();
+    tenants.insert("alpha", saml.routes(success))?;
+    let app = tenants.routes().layer(Extension("alpha"));
+    let fed = Federation::register(saml.clone(), idp)?;
+    let last = fed.start(&app, LOGIN).await?;
+    let expired = fed.start(&app, LOGIN).await?;
+    let peer = diagnostics::peer()?;
+    assert!(saml.replace_identity_provider(1, peer.clone())?);
+    seconds.store(60, Ordering::SeqCst);
+    let foreign = IdentityProvider::builder("https://other.example.test/metadata")
+        .sso_redirect("https://other.example.test/login")
+        .credentials(idp_credentials())
+        .build()?;
+    let wrong = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://other.example.test/metadata")?,
+        foreign.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        saml.replace_identity_provider(2, wrong),
+        Err(AdapterError::Configuration(_))
+    ));
+    for (at, login, expected) in [
+        (119, last, StatusCode::SEE_OTHER),
+        (120, expired, StatusCode::GONE),
+    ] {
+        let form = fed.answer(&login)?;
+        seconds.store(at, Ordering::SeqCst);
+        let response = post(&app, ACS, form.fields(), Some(&login.cookie)).await?;
+        assert_eq!(response.status(), expected);
+        check_cleared(&response, &login.cookie)?;
+    }
+    assert_eq!(visit(&app, LOGIN).await?.status(), StatusCode::GONE);
+    assert!(matches!(
+        saml.replace_identity_provider(2, peer),
+        Err(AdapterError::Configuration(_))
+    ));
+    assert!(saml.replace_identity_provider(2, descriptor(&fed.idp)?)?);
+    fed.start(&app, LOGIN).await?;
+    Ok(())
+}

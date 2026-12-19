@@ -191,6 +191,7 @@ impl Saml {
         retrieved_at: Option<SystemTime>,
     ) -> Vec<Diagnostic> {
         let inner = &self.0;
+        let idp = inner.idp();
         let now = inner.sp.now();
         let mut findings = Vec::new();
         let mut check = |field, deadline: Option<SystemTime>| {
@@ -211,7 +212,7 @@ impl Saml {
             check(*field, cert.not_after());
         }
         for usage in [CertUse::Signing, CertUse::Encryption] {
-            for (i, cert) in inner.idp.x509_certificates(usage).iter().enumerate() {
+            for (i, cert) in idp.x509_certificates(usage).iter().enumerate() {
                 let field = match usage {
                     CertUse::Signing => IdpSigning(i),
                     CertUse::Encryption => IdpEncryption(i),
@@ -220,13 +221,13 @@ impl Saml {
             }
         }
 
-        let expiry = inner.idp.effective_valid_until();
+        let expiry = idp.effective_valid_until();
         match expiry {
             Ok(Some(date)) => check(MetadataExpiry, Some(date)),
             Err(_) => check(MetadataExpiry, None),
             Ok(None) => {}
         }
-        match retrieved_at.and_then(|at| inner.idp.refresh_at(at).ok()) {
+        match retrieved_at.and_then(|at| idp.refresh_at(at).ok()) {
             None => check(MetadataRefresh, None),
             Some(Some(date)) if Some(date) != expiry.ok().flatten() => {
                 check(MetadataRefresh, Some(date))

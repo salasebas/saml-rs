@@ -2,7 +2,7 @@ use super::*;
 use saml_rs::{IdpConfig, MetadataLifetime, SsoEndpoint};
 use saml_rs_axum::{Deployment::*, DiagnosticField::*, DiagnosticKind::*};
 
-fn peer() -> TestResult<IdpDescriptor> {
+pub(super) fn peer() -> TestResult<IdpDescriptor> {
     let idp = IdpConfig::builder(
         EntityId::try_new(IDP)?,
         SsoEndpoint::redirect("https://idp.example.test/redirect")?,

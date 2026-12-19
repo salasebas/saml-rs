@@ -117,11 +117,8 @@ impl Login {
             + 'static,
     ) -> Result<Response, Error> {
         self.start(move |app, state| {
-            let login = app
-                .sp
-                .identity_provider(&app.idp)
-                .login()
-                .relay_state(state);
+            let idp = app.idp();
+            let login = app.sp.identity_provider(&idp).login().relay_state(state);
             build(if app.allow_loopback_http {
                 login
             } else {
@@ -156,9 +153,9 @@ impl Login {
                 let mut store = requests.store.lock().map_err(|_| {
                     SamlError::artifact_store_unavailable("request store lock poisoned")
                 })?;
-                app.sp.start_sso_artifact(&app.idp, options, &mut store)
+                app.sp.start_sso_artifact(&app.idp(), options, &mut store)
             } else {
-                app.sp.start_sso(&app.idp, options)
+                app.sp.start_sso(&app.idp(), options)
             }
         })
         .await
@@ -191,7 +188,7 @@ impl Login {
                 if pending.relay_state() != Some(&relay)
                     || started.outbound.relay_state() != Some(&relay)
                     || started.outbound.id() != pending.request_id()
-                    || pending.idp_entity_id() != s.idp.entity_id()
+                    || pending.idp_entity_id() != s.initial_idp.entity_id()
                 {
                     return Err(Error::Configuration("login replaced the pending request"));
                 }
@@ -442,7 +439,7 @@ impl Saml {
             let pending = PendingAuthnRequest::from_snapshot(record.request)?;
             if pending.acs().location().as_str() != s.url(leaf)
                 || pending.relay_state() != relay.as_ref()
-                || pending.idp_entity_id() != s.idp.entity_id()
+                || pending.idp_entity_id() != s.initial_idp.entity_id()
             {
                 return Err(Failure::correlation(Error::Forbidden));
             }
@@ -452,8 +449,9 @@ impl Saml {
                 record.context_id,
             )
         };
+        let idp = s.idp();
         let input = match input {
-            Input::Artifact(delivered) => artifact::resolve(self, delivered).await?,
+            Input::Artifact(delivered) => artifact::resolve(self, idp.clone(), delivered).await?,
             Input::Message(input) => input,
         };
         let logouts = match &s.logouts {
@@ -468,10 +466,10 @@ impl Saml {
                 let validation = s.validation(cache, leaf)?;
                 Ok(match request {
                     Some(request) => s.sp.finish_sso_with_outstanding_logout(
-                        &s.idp, &request, input, validation, &logouts,
+                        &idp, &request, input, validation, &logouts,
                     )?,
                     None => s.sp.accept_unsolicited_sso_with_outstanding_logout(
-                        &s.idp, input, validation, &logouts,
+                        &idp, input, validation, &logouts,
                     )?,
                 })
             })

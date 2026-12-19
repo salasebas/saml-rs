@@ -215,14 +215,50 @@ fn connections(
 Use `staff.routes(staff_login).merge(partners.routes(partner_login))` to
 give each connection a separate account policy.
 
-Call `saml.identity_provider().deadlines(retrieved_at)?` to get both deadlines.
-Fetch and authenticate new metadata at `refresh_at` when set. Stop using the
-old copy at `effective_valid_until` even if the refresh fails. Publish
-overlapping keys with `Credentials::with_additional_signing_certificate` before
-switching the active key. Replace the configured connection and keep its
-stores. Pending logins use the current trusted keys. To sign the SP metadata,
-pass a separate publisher credential to `sign_metadata` and distribute its
-certificate independently.
+### Rotate an IdP signing key
+
+Keep a clone of the `Saml` connection mounted in `TenantRegistry`.
+Start at revision zero and increment it before each fetch. Use the tenant's
+publisher pins to verify the download.
+
+```rust
+use saml_rs::{CertificatePem, IdpDescriptor};
+use saml_rs_axum::{Error, Saml};
+
+fn install(saml: &Saml, revision: u64, xml: &str, pins: &[CertificatePem]) -> Result<bool, Error> {
+	let issuer = saml.identity_provider().entity_id();
+	let peer = IdpDescriptor::from_signed_metadata(issuer.as_str(), xml, pins)?;
+	saml.replace_identity_provider(revision, peer)
+}
+```
+
+All local clones share the update and keep the connection ID, pending
+logins and replay cache. Valid updates with an equal or older revision
+return `Ok(false)`.
+
+- **Rotation.** Publish both keys with `Credentials::with_additional_signing_certificate`,
+  switch signers, then remove the old key.
+- **Pending logins.** The ACS selects keys after matching the callback.
+  After retirement, new callbacks need the new key. Verification already
+  underway can finish with the keys it selected.
+- **Refresh.** Save the retrieval time and schedule the next fetch with
+  `saml.current_identity_provider().deadlines(retrieved_at)?`.
+  The `identity_provider()` method returns the initial descriptor.
+- **Expiry.** A failed refresh never extends the effective `validUntil`.
+  Use `require_root_valid_until` at import to require an expiry date.
+
+Use a separate publisher credential with `sign_metadata` for SP metadata.
+
+**Emergency retirement**
+
+1. Stop traffic, drain requests and revoke affected sessions.
+2. Remove the key. Block older signed documents that restore it, even
+   if the fetch has a newer revision.
+3. Send the verified update and revision to every replica. Resume traffic
+   only on replicas that confirmed the change.
+
+Shared login stores do not distribute metadata. After a restart, ignore
+updates at or below the revision loaded at startup.
 
 ### Resolve a tenant on each request
 

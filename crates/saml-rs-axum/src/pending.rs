@@ -59,7 +59,7 @@ impl Attempt {
             "saml-rs-axum/v1",
             &s.connection,
             s.base.as_str(),
-            s.idp.entity_id().as_str(),
+            s.initial_idp.entity_id().as_str(),
             leaf,
             self.relay.as_str(),
             &self.secret,

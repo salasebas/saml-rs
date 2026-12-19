@@ -341,10 +341,15 @@ impl SamlBuilder {
             .as_ref()
             .map(|key| sp.signed_metadata_xml(key))
             .transpose()?;
+        let initial_idp = Arc::new(self.idp);
         Ok(Saml(Arc::new(Inner {
             diagnostics,
             sp,
-            idp: self.idp,
+            trusted: tokio::sync::watch::Sender::new(crate::Snapshot {
+                revision: 0,
+                descriptor: initial_idp.clone(),
+            }),
+            initial_idp,
             signed_metadata,
             runtime: Runtime::new(replay, self.concurrency)?,
             connection,
