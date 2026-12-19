@@ -862,7 +862,10 @@ pub(crate) fn validate_received_message(
         root: root.filter(|_| {
             matches!(
                 parser_type,
-                ParserType::SamlResponse | ParserType::SamlRequest
+                ParserType::SamlResponse
+                    | ParserType::SamlRequest
+                    | ParserType::LogoutRequest
+                    | ParserType::LogoutResponse
             )
         }),
         #[cfg(not(crypto))]

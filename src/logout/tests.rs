@@ -147,6 +147,7 @@ fn parse_attested_soap_logout_request_at(
             request,
             LogoutFlowValidation::typed(Some("https://idp/slo"), now, clock_skew),
         )
+        .map(|parsed| parsed.flow_result)
     })
 }
 
@@ -246,6 +247,7 @@ fn raw_logout_request_parser_does_not_infer_actual_recipient(
             request,
             LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
         )
+        .map(|parsed| parsed.flow_result)
     })?;
 
     assert_eq!(

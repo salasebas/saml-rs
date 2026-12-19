@@ -4,13 +4,14 @@ use crate::error::SamlError;
 use crate::flow::{
     correlated_status_message, flow_with_authentication,
     flow_with_expected_recipient_and_signature_evidence, AssertionSignatureRequirement,
-    ExpectedMessage, FlowOptions, FlowResult, HttpRequest, MessageWithoutAssertion, Peer,
-    ResponseSignatureRequirement, SignatureCheck, SignedMessageDestination,
+    ExpectedMessage, FlowOptions, FlowResult, FlowResultWithSignatureEvidence, HttpRequest,
+    MessageWithoutAssertion, Peer, ResponseSignatureRequirement, SignatureCheck,
+    SignedMessageDestination,
 };
 use crate::model::{ClockSkew, Status, StatusMessage};
 use crate::soap::{SoapBody, SoapChannel};
 use crate::xml::protocol_element::SamlElement;
-use crate::xml::status::read_status;
+use crate::xml::status::{read_status, status_from_root};
 use crate::xml::validate_protocol_profile;
 use std::time::SystemTime;
 
@@ -127,7 +128,7 @@ pub(crate) fn parse_logout_request_at(
     receipt: &LogoutReceipt,
     request: HttpRequest,
     validation: LogoutFlowValidation<'_>,
-) -> Result<FlowResult, SamlError> {
+) -> Result<FlowResultWithSignatureEvidence, SamlError> {
     let options = FlowOptions::for_message_without_assertion(
         MessageWithoutAssertion {
             binding: receipt.decode_as(),
@@ -179,27 +180,35 @@ pub(crate) fn parse_logout_response_at(
         peer,
     );
     receipt.verify_soap_signature(&options)?;
-    let flow = run_logout_flow(
+    let result = run_logout_flow(
         &options,
         request,
         validation.expected_recipient,
         receipt.signed_destination(),
     )?;
-    let status = read_status(&flow.saml_content, self_setting.xml_limits)
-        .and_then(|status| status.clone().require_success().map(|()| status));
-    let status_message = crate::xml::protocol_element::parse_saml_with_limits(
-        &flow.saml_content,
-        self_setting.xml_limits,
-    )
-    .ok()
-    .and_then(|response| {
-        correlated_status_message(
-            response,
-            Some(request_id),
-            validation.expected_recipient,
-            receipt.signed_destination(),
-        )
-    });
+    let flow = result.flow_result;
+    let status = match &result.root {
+        Some(root) => status_from_root(root),
+        None => read_status(&flow.saml_content, self_setting.xml_limits),
+    }
+    .and_then(|status| status.clone().require_success().map(|()| status));
+    let status_message = result
+        .root
+        .or_else(|| {
+            crate::xml::protocol_element::parse_saml_with_limits(
+                &flow.saml_content,
+                self_setting.xml_limits,
+            )
+            .ok()
+        })
+        .and_then(|response| {
+            correlated_status_message(
+                response,
+                Some(request_id),
+                validation.expected_recipient,
+                receipt.signed_destination(),
+            )
+        });
     match status {
         Ok(status) => Ok(ParsedLogoutResponse {
             flow,
@@ -215,19 +224,16 @@ fn run_logout_flow(
     request: HttpRequest,
     expected_recipient: Option<&str>,
     signed_destination: SignedMessageDestination,
-) -> Result<FlowResult, SamlError> {
+) -> Result<FlowResultWithSignatureEvidence, SamlError> {
     match expected_recipient {
-        Some(expected_recipient) => {
-            let result = flow_with_expected_recipient_and_signature_evidence(
-                options,
-                request,
-                expected_recipient,
-                AssertionSignatureRequirement::Compatible,
-                ResponseSignatureRequirement::Optional,
-                signed_destination,
-            )?;
-            Ok(result.into_flow_result())
-        }
-        None => Ok(flow_with_authentication(options, request)?.into_flow_result()),
+        Some(expected_recipient) => flow_with_expected_recipient_and_signature_evidence(
+            options,
+            request,
+            expected_recipient,
+            AssertionSignatureRequirement::Compatible,
+            ResponseSignatureRequirement::Optional,
+            signed_destination,
+        ),
+        None => flow_with_authentication(options, request),
     }
 }
