@@ -32,6 +32,7 @@ tracing = "0.1"
 url = "2.5.9"
 
 [dev-dependencies]
+saml-rs-test = { path = "../saml-rs-test" }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 axum-login = { version = "0.19", default-features = false }
 base64 = "0.23"

@@ -1,0 +1,14 @@
+[package]
+name = "saml-rs-test"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MPL-2.0"
+publish = false
+description = "In-process SAML identity provider for application tests"
+
+[dependencies]
+saml-rs = { path = "../..", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -2743,6 +2743,7 @@ dependencies = [
  "redis",
  "roxmltree",
  "saml-rs",
+ "saml-rs-test",
  "serde",
  "serde_json",
  "sha2",
@@ -2753,6 +2754,13 @@ dependencies = [
  "tower-sessions",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "saml-rs-test"
+version = "0.0.0"
+dependencies = [
+ "saml-rs",
 ]
 
 [[package]]

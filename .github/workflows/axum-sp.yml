@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "crates/saml-rs-axum/**"
+      - "crates/saml-rs-test/**"
       - "examples/axum-idp/check-nextcloud"
       - "examples/axum-sp/**"
       - "examples/e2e/**"
