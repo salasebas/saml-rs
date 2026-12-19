@@ -182,6 +182,9 @@ def main() -> None:
     req.test_profile_spid_sp()
     report("request", req.results)
     if level:
+        if os.environ.get("SPID_ACS") == "strict":
+            catalog(md.doc, replay=True)
+            return
         if level == "1":
             catalog(md.doc)
             logout(md.doc)

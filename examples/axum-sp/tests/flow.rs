@@ -858,3 +858,6 @@ async fn post_login_reaches_the_protected_page() -> TestResult {
     assert!(page.contains(NAME_ID));
     Ok(())
 }
+
+#[path = "flow/spid.rs"]
+mod spid;

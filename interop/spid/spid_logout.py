@@ -28,7 +28,7 @@ def verify_request(location: str, name: str, index: str) -> tuple[str, str]:
         ALGORITHM
     ]:
         raise ValueError("Unexpected logout query")
-    cert = x509.load_pem_x509_certificate(Path("/tmp/sp.crt").read_bytes())
+    cert = x509.load_pem_x509_certificate(Path("/tmp/public.crt").read_bytes())
     public_key = cert.public_key()
     if not isinstance(public_key, rsa.RSAPublicKey) or public_key.key_size < 2048:
         raise ValueError("Expected an RSA key of at least 2048 bits")

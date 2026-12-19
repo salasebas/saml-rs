@@ -34,7 +34,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let replay_cache = Arc::new(Mutex::new(InMemoryReplayCache::new()));
     let clock: axum_sp::Clock = Arc::new(SystemTime::now);
     let app = match env::var("SPID_LEVEL") {
-        Ok(level) => axum_sp::spid_router(config, clock, replay_cache, &level, &key)?,
+        Ok(level) => {
+            let router = match setting("SPID_ACS", "generic")?.as_str() {
+                "generic" => axum_sp::spid_router,
+                "strict" => axum_sp::strict_spid_router,
+                _ => return Err("SPID_ACS must be generic or strict".into()),
+            };
+            router(config, clock, replay_cache, &level, &key)?
+        }
         Err(VarError::NotPresent) => axum_sp::router(config, clock, replay_cache)?,
         Err(error) => return Err(error.into()),
     };

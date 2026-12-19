@@ -10,7 +10,7 @@ mod return_url;
 mod spid;
 mod store;
 
-pub use spid::spid_router;
+pub use spid::{spid_router, strict_spid_router};
 
 use std::{
     panic::RefUnwindSafe,
@@ -116,11 +116,11 @@ fn saml_routes() -> Router<Arc<AppState>> {
         .route(paths::METADATA, get(handlers::metadata))
         .route(
             paths::LOGIN,
-            get(|state, query| handlers::login(state, query, |login| login.redirect())),
+            get(|state, query| handlers::login(state, query, None, |login| login.redirect())),
         )
         .route(
             paths::LOGIN_POST,
-            get(|state, query| handlers::login(state, query, |login| login.post())),
+            get(|state, query| handlers::login(state, query, None, |login| login.post())),
         )
 }
 
