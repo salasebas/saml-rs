@@ -9,9 +9,11 @@ interop/spid/check
 The command builds the unpublished [Axum SP](../../examples/axum-sp)
 with RustCrypto and runs the suite in disposable containers with only
 loopback networking. It prints the totals and exits zero when the controls
-pass and the generic and public runs match their saved rows. A difference,
+pass and the runs meet the [regression criteria](results.md#what-ci-checks). A difference,
 an unexpected exception or a failed control stops the check. Review even
 improvements before replacing the baseline.
+
+See the [phase and ID comparison and deployment limits](results.md).
 
 ## Public SP fixture
 
