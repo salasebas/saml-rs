@@ -1,6 +1,6 @@
 # SAML performance comparison
 
-[Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) ·
+[Operation timings](RESULTS.md) · [Memory per operation](MEMORY.md) · [Process RSS](RSS.md) ·
 [AuthnRequest receipt](REQUESTS.md) · [SSO response issuance](ISSUANCE.md) ·
 [SSO response acceptance](SSO.md) · [XML parsing costs](XML.md) ·
 [XML signature verification](VERIFICATION.md) ·
@@ -139,7 +139,8 @@ executable uses the normal allocator. For the memory pass, Cargo supplies
 the paths to the benchmark counter and an isolated test binary built with
 `--cfg saml_bench_allocations`. The library has no dependency on the counter.
 Go uses `-benchmem` and Java uses the JMH GC profiler. Compare
-within a runtime. Neither process RSS nor long-term retention is measured. Estimate serial work in seconds per second by multiplying
+within a runtime. For resident memory during load and after release, run the
+[separate RSS workload](RSS.md). Estimate serial work in seconds per second by multiplying
 milliseconds per call by calls per second and dividing by 1,000.
 
 ## Recorded run

@@ -1,3 +1,4 @@
+pub(super) mod rss;
 use crate::{idp_credentials, measure, now, sp_credentials};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use criterion::Criterion;

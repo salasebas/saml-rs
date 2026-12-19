@@ -1907,6 +1907,7 @@ dependencies = [
  "criterion",
  "gamlastan",
  "jiff",
+ "libc",
  "mimalloc",
  "roxmltree",
  "saml-rs",

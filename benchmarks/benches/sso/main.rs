@@ -83,6 +83,9 @@ fn measure_batched<I, T>(
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if let Ok(case) = std::env::var("SAML_BENCH_RSS") {
+        return login::rss::run(&case);
+    }
     #[cfg(feature = "allocations")]
     assert!(
         std::env::args().any(|arg| arg == "--test"),
