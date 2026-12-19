@@ -4,7 +4,7 @@ export default defineConfig({
   testMatch: "tenants.spec.ts",
   webServer: {
     command: "../axum-sp/tenants",
-    url: "http://127.0.0.1:3000/saml/metadata",
+    wait: { stdout: /Beta control: (?<beta_control>[^\r\n]+)\r?\n/ },
     timeout: 180_000,
     gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
   },

@@ -188,6 +188,46 @@ stores. Pending logins use the current trusted keys. To sign the SP metadata,
 pass a separate publisher credential to `sign_metadata` and distribute its
 certificate independently.
 
+### Resolve a tenant on each request
+
+For a fixed listener, serve its prepared router directly. For live changes,
+serve `tenant_routes` on that listener and attach its key with `Extension`.
+Build each entry from one trusted `Saml` connection. Include the account,
+login, ACS, metadata, logout, and SLO routes in that entry.
+
+```rust
+use std::{collections::HashMap, sync::{Arc, Mutex}};
+use axum::{Extension, Router};
+use saml_rs_axum::{tenant_routes, Error};
+
+#[derive(Clone)]
+struct Tenant(&'static str);
+
+fn listener(key: Tenant, entries: Arc<Mutex<HashMap<&'static str, Router>>>) -> Router {
+	tenant_routes(move |Tenant(name)| {
+		let entries = entries.clone();
+		async move {
+			let routes = entries.lock().map_err(|_| Error::Unavailable)?;
+			Ok(routes.get(name).cloned())
+		}
+	})
+	.layer(Extension(key))
+}
+```
+
+Remove an entry to disable it. New requests receive 404, including callbacks
+and requests with a session cookie. A failed lookup returns 503. Requests
+already dispatched can finish on their original router. If revocation must
+take effect before a session write, check the active connection ID in the
+same transaction as the write.
+
+Keep the public key separate from the connection ID. When you reuse a key,
+give the new owner a fresh ID such as `.connection("staff-2")` on every
+replica. Scope sessions and logout records to that ID. The old pending
+attempts then expire without matching the new owner. Keep replay protection
+across changes. The [two-realm example](../../examples/axum-sp/examples/tenants.rs)
+uses separate in-memory stores and distinct cookie hosts.
+
 ## Choose storage and capacity
 
 `in_memory()` holds up to 4,096 pending attempts and 65,536 replay keys in

@@ -43,6 +43,8 @@ mod continuation;
 mod deployment;
 #[path = "login/limits.rs"]
 mod limits;
+#[path = "login/tenants.rs"]
+mod tenants;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 

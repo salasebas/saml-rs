@@ -36,4 +36,5 @@ for tenant in alpha beta; do
         exit 1
     }
 done
-"$target/debug/examples/tenants"
+mkfifo beta
+"$target/debug/examples/tenants" <>beta
