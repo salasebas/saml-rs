@@ -18,7 +18,7 @@ async function forward(port: number) {
     upstream.on("close", () => client.destroy());
     client.pipe(upstream).pipe(client);
   });
-  server.listen(0, host);
+  server.listen(process.argv[4] === "--contract" ? port + 10000 : 0, host);
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
