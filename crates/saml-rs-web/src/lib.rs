@@ -105,3 +105,9 @@ pub use attempts::{Attempts, Replay};
 #[cfg(feature = "redis")]
 pub use redis_store::RedisStore;
 pub use store::{MemoryStore, PendingStore, StoreError};
+
+mod logout;
+pub use logout::{
+    answer_logout, finish_logout, logout_return, start_logout, LogoutAttempt, LogoutHooks,
+    LogoutMessage, LogoutSessions, VerifiedLogout,
+};

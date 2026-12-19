@@ -23,6 +23,7 @@ saml-rs-web = { path = "../saml-rs-web" }
 url = "2.5.9"
 
 [dev-dependencies]
+time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 roxmltree = "0.21"
 getrandom = "0.4"
 

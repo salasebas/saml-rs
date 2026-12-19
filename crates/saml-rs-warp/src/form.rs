@@ -1,6 +1,6 @@
 use super::{invalid, query, Result};
 use futures_util::{Stream, StreamExt};
-use saml_rs::{Inbound, PostMessage};
+use saml_rs::{FormField, Inbound, PostMessage};
 use url::form_urlencoded;
 use warp::{
     http::{header, HeaderMap, StatusCode},
@@ -18,6 +18,26 @@ pub(super) fn form<M: PostMessage + Send + 'static>(
     binding: Binding,
     expected: &'static str,
 ) -> impl Filter<Extract = (Result<(HeaderMap, Inbound<M>)>,), Error = warp::Rejection> + Clone {
+    fields(path).map(move |input: Result<(HeaderMap, Vec<FormField>)>| {
+        let (headers, fields) = input?;
+        saml_rs_web::check_form(
+            matches!(binding, Binding::SimpleSign),
+            expected,
+            fields.iter().map(|f| (f.name(), f.value())),
+        )
+        .map_err(invalid)?;
+        let input = match binding {
+            Binding::Post => Inbound::post(fields),
+            Binding::SimpleSign => Inbound::simple_sign(fields),
+        };
+        Ok((headers, input))
+    })
+}
+
+pub(super) fn fields(
+    path: String,
+) -> impl Filter<Extract = (Result<(HeaderMap, Vec<FormField>)>,), Error = warp::Rejection> + Clone
+{
     warp::post()
         .and(warp::path::full())
         .and(query())
@@ -30,19 +50,17 @@ pub(super) fn form<M: PostMessage + Send + 'static>(
                     if !valid {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    let input = read(&headers, stream, binding, expected).await?;
+                    let input = read(&headers, stream).await?;
                     Ok((headers, input))
                 }
             },
         )
 }
 
-async fn read<M: PostMessage>(
+async fn read(
     req: &HeaderMap,
     stream: impl Stream<Item = std::result::Result<impl Buf, warp::Error>>,
-    binding: Binding,
-    expected: &str,
-) -> Result<Inbound<M>> {
+) -> Result<Vec<FormField>> {
     let mut types = req.get_all(header::CONTENT_TYPE).iter();
     if !types.next().and_then(|v| v.to_str().ok()).is_some_and(|v| {
         v.split(';').next().is_some_and(|t| {
@@ -66,15 +84,8 @@ async fn read<M: PostMessage>(
     percent_encoding::percent_decode(&body)
         .decode_utf8()
         .map_err(invalid)?;
-    let fields: Vec<_> = form_urlencoded::parse(&body).take(33).collect();
-    saml_rs_web::check_form(
-        matches!(binding, Binding::SimpleSign),
-        expected,
-        fields.iter().map(|(k, v)| (k.as_ref(), v.as_ref())),
-    )
-    .map_err(invalid)?;
-    Ok(match binding {
-        Binding::Post => Inbound::post_pairs(fields),
-        Binding::SimpleSign => Inbound::simple_sign_pairs(fields),
-    })
+    Ok(form_urlencoded::parse(&body)
+        .take(33)
+        .map(|(name, value)| FormField::new(name, value))
+        .collect())
 }

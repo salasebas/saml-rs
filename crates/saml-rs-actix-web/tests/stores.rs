@@ -15,10 +15,13 @@ use actix_web::{
 };
 use saml_rs::{
     AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId, IdentityProvider,
-    IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, MetadataTrustPolicy, NameId,
-    PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome,
+    IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy,
+    NameId, OutstandingLogout, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome, Status,
+    SubordinateStatusCode,
 };
-use saml_rs_actix_web::{Idp, MemoryStore, Sp};
+use saml_rs_actix_web::{
+    Idp, LogoutHooks, LogoutSessions, MemoryStore, Sp, StoreError, VerifiedLogout,
+};
 use std::{
     error::Error,
     sync::{Arc, Mutex},
@@ -101,6 +104,7 @@ fn assertion() -> SsoAssertion {
 
 #[derive(Clone)]
 struct Callback {
+    subject: LogoutSubject,
     cookie: Cookie<'static>,
     fields: Vec<(String, String)>,
 }
@@ -124,7 +128,13 @@ impl Callback {
             .iter()
             .map(|f| (f.name().to_owned(), f.value().to_owned()))
             .collect();
-        Ok(Self { cookie, fields })
+        let subject = LogoutSubject::new(NameId::email_address("alice@example.com"))
+            .with_session_index(response.session_index().ok_or("missing session")?.clone());
+        Ok(Self {
+            cookie,
+            fields,
+            subject,
+        })
     }
 
     async fn finish(self, state: web::Data<Sp>) -> StatusCode {
@@ -282,5 +292,289 @@ async fn another_replica_can_finish_a_signed_logout_once() -> TestResult {
             .unwrap_or_else(HttpResponse::from_error);
         assert_eq!(result.status(), expected);
     }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Records {
+    active: Vec<LogoutSubject>,
+    outstanding: Vec<OutstandingLogout>,
+    completed: usize,
+    revoked: usize,
+}
+
+#[derive(Clone, Default)]
+struct Sessions(Arc<Mutex<Records>>);
+
+impl LogoutSessions for Sessions {
+    fn revoke(&self, logout: VerifiedLogout<'_>) -> Result<(), StoreError> {
+        let issuer = EntityId::try_new(IDP).map_err(|e| StoreError::Unavailable(e.into()))?;
+        let mut records = self.0.lock().map_err(|_| StoreError::Conflict)?;
+        records.revoked += 1;
+        records
+            .active
+            .retain(|subject| !logout.request().matches_sp_session(&issuer, subject));
+        if let Some(record) = logout
+            .outstanding_logout()
+            .map_err(|e| StoreError::Unavailable(e.into()))?
+        {
+            records.outstanding.push(record);
+        }
+        Ok(())
+    }
+
+    fn outstanding(&self) -> Result<Vec<OutstandingLogout>, StoreError> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| StoreError::Conflict)?
+            .outstanding
+            .clone())
+    }
+
+    fn completed(&self) {
+        if let Ok(mut records) = self.0.lock() {
+            records.completed += 1;
+        }
+    }
+}
+
+#[actix_web::test]
+async fn signed_peer_logout_revokes_once_and_blocks_only_the_matching_in_flight_login() -> TestResult
+{
+    let sessions = Sessions::default();
+    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(sessions.clone())));
+    let matching = Callback::issue(state.clone()).await?;
+    let other = Callback::issue(state.clone()).await?;
+    sessions.0.lock().map_err(|_| "sessions")?.active =
+        vec![matching.subject.clone(), other.subject.clone()];
+    let issuer = idp()?;
+    let peer = descriptor(state.clone()).await?;
+    let service = issuer.service_provider(&peer);
+    let started = service.logout(&matching.subject).redirect()?;
+    let request = || -> TestResult<_> {
+        Ok(TestRequest::get()
+            .uri(started.outbound.redirect_url()?)
+            .to_http_request())
+    };
+    let answer = Sp::slo(state.clone(), request()?).await?;
+    service
+        .finish_logout(
+            &started.pending,
+            issuer
+                .validation_with_cache(&mut InMemoryReplayCache::new())
+                .with_replay_retention(Duration::from_secs(3600)),
+        )
+        .redirect(redirect(&answer)?.query().ok_or("missing answer")?)?;
+    let replay = Sp::slo(state.clone(), request()?)
+        .await
+        .unwrap_or_else(HttpResponse::from_error);
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+    {
+        let records = sessions.0.lock().map_err(|_| "sessions")?;
+        assert_eq!(records.revoked, 1);
+        assert_eq!(records.active, std::slice::from_ref(&other.subject));
+    }
+    assert_eq!(
+        matching.finish(state.clone()).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(other.finish(state).await, StatusCode::SEE_OTHER);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_full() -> TestResult
+{
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
+    let state = web::Data::new(sp()?.with_stores(MemoryStore::new(1), replay));
+    let login = Callback::issue(state.clone()).await?;
+    let mut session = Some(login.subject);
+    for (origin, path, status) in [
+        ("https://evil.example", "/goodbye", StatusCode::FORBIDDEN),
+        (
+            "https://sp.example.test",
+            "//evil.example",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "https://sp.example.test",
+            "/goodbye",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+    ] {
+        let request = TestRequest::post()
+            .uri(&format!("/saml/logout?return_to={path}"))
+            .insert_header((header::ORIGIN, origin))
+            .to_http_request();
+        let result = Sp::local_logout(state.clone(), &request, async || Ok(session.take())).await;
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            assert_eq!(result?.status(), status);
+            assert!(session.is_none());
+        } else {
+            assert_eq!(
+                result.unwrap_or_else(HttpResponse::from_error).status(),
+                status
+            );
+            assert!(session.is_some());
+        }
+    }
+    Ok(())
+}
+
+#[actix_web::test]
+async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> TestResult {
+    let sessions = Sessions::default();
+    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(sessions.clone())));
+    let issuer = idp()?;
+    let peer = descriptor(state.clone()).await?;
+    let service = issuer.service_provider(&peer);
+    for (status, expected) in [
+        (
+            Status::success().with_subordinate(SubordinateStatusCode::partial_logout()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Status::responder().with_subordinate(SubordinateStatusCode::partial_logout()),
+            StatusCode::FORBIDDEN,
+        ),
+        (Status::success(), StatusCode::SEE_OTHER),
+    ] {
+        let req = TestRequest::post()
+            .uri("/saml/logout?return_to=/goodbye")
+            .insert_header((header::ORIGIN, "https://sp.example.test"))
+            .to_http_request();
+        let subject = LogoutSubject::new(NameId::email_address("alice@example.com"))
+            .with_session_index(saml_rs::SessionIndex::try_new("session")?);
+        let start = Sp::local_logout(state.clone(), &req, async || Ok(Some(subject))).await?;
+        let cookie = start.cookies().next().ok_or("missing cookie")?.into_owned();
+        let logout = service
+            .receive_logout(
+                issuer
+                    .validation_with_cache(&mut InMemoryReplayCache::new())
+                    .with_logout_request_fallback_max_age(Duration::from_secs(300)),
+            )
+            .redirect(redirect(&start)?.query().ok_or("missing request")?)?;
+        let reply = service.respond_logout(&logout, &status).redirect()?;
+        let url = reply.redirect_url()?;
+        for (uri, code) in [
+            (format!("{url}&SAMLRequest=x"), StatusCode::BAD_REQUEST),
+            (url.replace("/slo?", "/other?"), StatusCode::BAD_REQUEST),
+            (url.to_string(), expected),
+            (url.to_string(), StatusCode::BAD_REQUEST),
+        ] {
+            let request = TestRequest::get()
+                .uri(&uri)
+                .cookie(cookie.clone())
+                .to_http_request();
+            let result = Sp::slo(state.clone(), request)
+                .await
+                .unwrap_or_else(HttpResponse::from_error);
+            assert_eq!(result.status(), code);
+            if code == StatusCode::SEE_OTHER {
+                assert_eq!(
+                    redirect(&result)?.as_str(),
+                    "https://sp.example.test/goodbye"
+                );
+            }
+        }
+        assert_eq!(
+            sessions.0.lock().map_err(|_| "sessions")?.completed,
+            usize::from(expected == StatusCode::SEE_OTHER)
+        );
+    }
+    Ok(())
+}
+
+#[path = "../../saml-rs-web/examples_support/sessions.rs"]
+mod sessions;
+
+#[actix_web::test]
+async fn logout_between_validation_and_commit_blocks_only_the_affected_connection() -> TestResult {
+    let sessions = sessions::Sessions::default();
+    let independent = sessions::Sessions::default();
+    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(sessions.clone())));
+    let login = Callback::issue(state.clone()).await?;
+    let started = idp()?
+        .service_provider(&descriptor(state.clone()).await?)
+        .logout(&login.subject)
+        .redirect()?;
+    let logout = TestRequest::get()
+        .uri(started.outbound.redirect_url()?)
+        .to_http_request();
+    let req = TestRequest::post()
+        .uri("/saml/acs")
+        .cookie(login.cookie)
+        .to_http_request();
+    Sp::acs(
+        state.clone(),
+        &req,
+        web::Form(login.fields),
+        async |verified| {
+            let session = verified.session();
+            let unavailable = actix_web::error::ErrorServiceUnavailable;
+            sessions
+                .insert("existing".into(), session)
+                .map_err(unavailable)?;
+            assert_eq!(
+                Sp::slo(state, logout).await?.status(),
+                StatusCode::SEE_OTHER
+            );
+            assert!(!sessions.contains_key("existing").map_err(unavailable)?);
+            assert!(matches!(
+                sessions.insert("late".into(), session),
+                Err(StoreError::Conflict)
+            ));
+            independent
+                .insert("other".into(), session)
+                .map_err(unavailable)?;
+            Ok(HttpResponse::Forbidden().finish())
+        },
+    )
+    .await?;
+    assert_eq!(sessions.len()?, 0);
+    assert_eq!(independent.remove("other")?, Some(login.subject));
+    Ok(())
+}
+
+#[actix_web::test]
+async fn unavailable_sessions_refuse_login_and_send_a_signed_logout_failure() -> TestResult {
+    struct Unavailable;
+
+    impl LogoutSessions for Unavailable {
+        fn outstanding(&self) -> Result<Vec<OutstandingLogout>, StoreError> {
+            Err(StoreError::Unavailable("session store offline".into()))
+        }
+
+        fn revoke(&self, _: VerifiedLogout<'_>) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable("session store offline".into()))
+        }
+    }
+
+    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(Unavailable)));
+    let login = Callback::issue(state.clone()).await?;
+    let issuer = idp()?;
+    let peer = descriptor(state.clone()).await?;
+    let service = issuer.service_provider(&peer);
+    let started = service.logout(&login.subject).redirect()?;
+    assert_eq!(
+        login.finish(state.clone()).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let req = TestRequest::get()
+        .uri(started.outbound.redirect_url()?)
+        .to_http_request();
+    let answer = Sp::slo(state, req).await?;
+    let result = service
+        .finish_logout(
+            &started.pending,
+            issuer
+                .validation_with_cache(&mut InMemoryReplayCache::new())
+                .with_replay_retention(Duration::from_secs(3600)),
+        )
+        .redirect(redirect(&answer)?.query().ok_or("missing answer")?);
+    assert!(
+        matches!(result, Err(saml_rs::SamlError::StatusNotSuccess { status, status_message: None, .. }) if status == Status::responder())
+    );
     Ok(())
 }

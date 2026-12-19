@@ -1,0 +1,309 @@
+use super::*;
+use rocket::http::Header;
+use saml_rs::{
+    EndpointUrl, Inbound, LogoutBinding, LogoutSubject, ReplayPolicy, RespondSlo,
+    SamlValidationContext, SessionIndex, SloEndpoint, StartSlo, SubordinateStatusCode,
+};
+use std::time::Duration;
+
+const ORIGIN: &str = "http://localhost:14980";
+const SLO: &str = "https://idp.example/federation/slo";
+
+struct Federation {
+    client: Client,
+    idp: IdentityProvider,
+    peer: SpDescriptor,
+}
+
+impl Federation {
+    async fn new(binding: LogoutBinding) -> ResultOf<Self> {
+        let idp = IdentityProvider::builder(ISSUER)
+            .sso_redirect(SSO)
+            .slo_endpoint(SloEndpoint::new(binding, EndpointUrl::try_new(SLO)?))
+            .credentials(idp_config(IDP)?.credentials().clone())
+            .build()?;
+        let state = sp_state(
+            idp.metadata_xml(),
+            0,
+            LoginOptions::default().with_logout_binding(binding),
+        )?;
+        let client = Client::tracked(sp_host(state, 14980)).await?;
+        let peer = SpDescriptor::from_metadata_xml(
+            EntityId::try_new(SP_ID)?,
+            &sp_metadata(&client).await?,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        Ok(Self { client, idp, peer })
+    }
+
+    async fn pending(&self) -> ResultOf<(String, SessionIndex)> {
+        let login = self.client.get("/saml/login").dispatch().await;
+        let url = Url::parse(login.headers().get_one("Location").ok_or("missing login")?)?;
+        let peer = self.idp.service_provider(&self.peer);
+        let request = peer.receive_login(Duration::from_secs(120)).redirect(
+            url.query().ok_or("no query")?,
+            &mut InMemoryReplayCache::new(),
+        )?;
+        let response = peer
+            .respond_login(
+                &request,
+                SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now()),
+            )
+            .post()?;
+        Ok((
+            body(response.post_form()?.fields()),
+            response.session_index().ok_or("no index")?.clone(),
+        ))
+    }
+
+    async fn login(&self) -> ResultOf<(String, SessionIndex)> {
+        let (data, index) = self.pending().await?;
+        let response = submit(&self.client, "/saml/acs", &data).dispatch().await;
+        Ok((
+            response
+                .cookies()
+                .get("account")
+                .ok_or("missing account")?
+                .value()
+                .to_owned(),
+            index,
+        ))
+    }
+}
+
+fn validation() -> SamlValidationContext<'static> {
+    SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache)
+}
+
+#[rocket::async_test]
+async fn signed_logout_only_revokes_targeted_sessions_and_blocks_matching_late_login(
+) -> ResultOf<()> {
+    let f = Federation::new(LogoutBinding::Redirect).await?;
+    let (other, _) = f.login().await?;
+    let (current, index) = f.login().await?;
+    let (late, late_index) = f.pending().await?;
+    let (unrelated, _) = f.pending().await?;
+    let subject =
+        LogoutSubject::new(NameId::email_address(ALICE)).with_session_indexes([index, late_index]);
+    let start = f.idp.start_slo(
+        &f.peer,
+        &subject,
+        StartSlo::redirect().relay_state(RelayState::try_new("signed")?),
+    )?;
+    let url = Url::parse(start.outbound.redirect_url()?)?;
+    let path = &url[url::Position::BeforePath..];
+    let client = &f.client;
+    assert_eq!(
+        client.head(path.to_owned()).dispatch().await.status(),
+        Status::MethodNotAllowed
+    );
+    assert_eq!(
+        client
+            .get(path.replace("RelayState=signed", "RelayState=changed"))
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    assert_eq!(client.get("/account").dispatch().await.status(), Status::Ok);
+    let result = client.get(path.to_owned()).dispatch().await;
+    let reply = Url::parse(
+        result
+            .headers()
+            .get_one("Location")
+            .ok_or("missing reply")?,
+    )?;
+    f.idp.finish_slo(
+        &f.peer,
+        &start.pending,
+        Inbound::redirect(reply.query().ok_or("missing response")?),
+        validation(),
+    )?;
+    assert_eq!(
+        client.get(path.to_owned()).dispatch().await.status(),
+        Status::BadRequest
+    );
+    let sessions = client.rocket().state::<Sessions>().ok_or("missing store")?;
+    assert!(!sessions.contains_key(&current)?);
+    assert!(sessions.contains_key(&other)?);
+    assert_eq!(
+        submit(client, "/saml/acs", &late).dispatch().await.status(),
+        Status::BadRequest
+    );
+    assert_eq!(
+        submit(client, "/saml/acs", &unrelated)
+            .dispatch()
+            .await
+            .status(),
+        Status::SeeOther
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
+    for (binding, options, status, expected) in [
+        (
+            LogoutBinding::Post,
+            RespondSlo::post(),
+            saml_rs::Status::success(),
+            Status::SeeOther,
+        ),
+        (
+            LogoutBinding::SimpleSign,
+            RespondSlo::simple_sign(),
+            saml_rs::Status::success().with_subordinate(SubordinateStatusCode::partial_logout()),
+            Status::Forbidden,
+        ),
+    ] {
+        let f = Federation::new(binding).await?;
+        let (_, index) = f.login().await?;
+        let client = &f.client;
+        let start = client
+            .post("/saml/logout?return_to=/goodbye")
+            .header(Header::new("Origin", ORIGIN))
+            .dispatch()
+            .await;
+        let cookie = start
+            .cookies()
+            .iter()
+            .find(|cookie| cookie.name().starts_with("__Host-saml_"))
+            .ok_or("missing correlation")?
+            .clone();
+        assert_eq!(cookie.same_site(), Some(SameSite::None));
+        assert_eq!(cookie.secure(), Some(true));
+        let form = fields(start, SLO).await?;
+        let input = if binding == LogoutBinding::Post {
+            Inbound::post(form)
+        } else {
+            Inbound::simple_sign(form)
+        };
+        let request = f.idp.receive_slo(&f.peer, input, validation())?;
+        assert_eq!(request.message().session_indexes(), [index]);
+        assert_eq!(
+            client.get("/account").dispatch().await.status(),
+            Status::Unauthorized
+        );
+        let reply = f.idp.respond_slo(&f.peer, &request, &status, options)?;
+        let data = body(reply.post_form()?.fields());
+        assert_eq!(
+            submit(client, "/saml/slo", &format!("{data}&SAMLRequest=bad"))
+                .dispatch()
+                .await
+                .status(),
+            Status::BadRequest
+        );
+        let result = submit(client, "/saml/slo", &data).dispatch().await;
+        assert_eq!(result.status(), expected);
+        assert_eq!(
+            result.headers().get_one("Location"),
+            (expected == Status::SeeOther).then_some("http://localhost:14980/goodbye")
+        );
+        assert_eq!(
+            submit(client, "/saml/slo", &data)
+                .cookie(cookie)
+                .dispatch()
+                .await
+                .status(),
+            Status::BadRequest
+        );
+    }
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn invalid_starts_preserve_access_but_peer_failure_keeps_the_account_revoked() -> ResultOf<()>
+{
+    let client = Client::tracked(sp_host(sp()?, 14980)).await?;
+    let login = client.get("/saml/login").dispatch().await;
+    let url = Url::parse(login.headers().get_one("Location").ok_or("missing login")?)?;
+    let response = submit(&client, "/saml/acs", &signed_response(&client, &url).await?)
+        .dispatch()
+        .await;
+    let account = response.cookies().get("account").ok_or("missing account")?;
+    assert_eq!(
+        client.post("/saml/logout").dispatch().await.status(),
+        Status::Forbidden
+    );
+    assert_eq!(
+        client
+            .post("/saml/logout?return_to=//example.org")
+            .header(Header::new("Origin", ORIGIN))
+            .dispatch()
+            .await
+            .status(),
+        Status::BadRequest
+    );
+    assert_eq!(client.get("/account").dispatch().await.status(), Status::Ok);
+    let result = client
+        .post("/saml/logout")
+        .header(Header::new("Origin", ORIGIN))
+        .dispatch()
+        .await;
+    assert_eq!(result.status(), Status::BadRequest);
+    assert_eq!(
+        result
+            .cookies()
+            .get("account")
+            .ok_or("no deletion")?
+            .max_age(),
+        Some(rocket::time::Duration::ZERO)
+    );
+    assert_eq!(
+        client
+            .get("/account")
+            .cookie(account.clone())
+            .dispatch()
+            .await
+            .status(),
+        Status::Unauthorized
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
+async fn redirect_routes_preserve_existing_host_post_and_head_handlers() -> ResultOf<()> {
+    #[post("/slo")]
+    fn custom_post() -> &'static str {
+        "host"
+    }
+    #[rocket::head("/slo")]
+    fn custom_head() -> Status {
+        Status::NoContent
+    }
+    #[post("/saml/<op>?mode=debug")]
+    fn debug_post(op: &str) -> String {
+        op.to_owned()
+    }
+    let app = host(14980)
+        .manage(sp()?)
+        .mount("/saml", Sp::routes())
+        .mount("/saml", routes![custom_post, custom_head])
+        .mount("/", routes![debug_post]);
+    let client = Client::tracked(app).await?;
+    assert_eq!(
+        client
+            .post("/saml/test?mode=debug")
+            .dispatch()
+            .await
+            .into_string()
+            .await
+            .as_deref(),
+        Some("test")
+    );
+    assert_eq!(
+        client
+            .post("/saml/slo")
+            .dispatch()
+            .await
+            .into_string()
+            .await
+            .as_deref(),
+        Some("host")
+    );
+    assert_eq!(
+        client.head("/saml/slo").dispatch().await.status(),
+        Status::NoContent
+    );
+    Ok(())
+}

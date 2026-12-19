@@ -6,6 +6,7 @@ use saml_rs::{
 };
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
 use saml_rs_warp::MemoryStore;
+use std::sync::Mutex;
 use url::{form_urlencoded, Url};
 use warp::test::request;
 
@@ -59,7 +60,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
     let starter = Arc::new(replica()?).login();
     let sessions = Sessions::default();
     let receiver = || -> TestResult<_> {
-        Ok(routes(Arc::new(replica()?), sessions.clone())
+        Ok(routes(replica()?, sessions.clone())
             .or(warp::post().map(|| "granted"))
             .recover(|_| async { Ok::<_, std::convert::Infallible>("granted") }))
     };
@@ -108,7 +109,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
         if denied {
             let response = post().body(body).reply(&app).await;
             assert_eq!(response.status(), 403);
-            assert!(sessions.lock().map_err(|_| "session lock")?.is_empty());
+            assert_eq!(sessions.len()?, 0);
             continue;
         }
         assert_eq!(
@@ -153,7 +154,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
         assert!(cookies
             .iter()
             .any(|v| v.starts_with("__Host-saml-") && v.contains("Max-Age=0")));
-        assert_eq!(sessions.lock().map_err(|_| "session lock")?.len(), 1);
+        assert_eq!(sessions.len()?, 1);
     }
     Ok(())
 }
@@ -203,4 +204,294 @@ async fn idp_replicas_refuse_replayed_requests_and_unavailable_replay_storage() 
         403
     );
     Ok(())
+}
+
+use saml_rs::{
+    EndpointUrl, Inbound, LogoutBinding, LogoutSubject, Outbound, OutboundDelivery, RespondSlo,
+    SloEndpoint, StartSlo, Status, SubordinateStatusCode,
+};
+use saml_rs_warp::LoginOptions;
+use warp::test::RequestBuilder;
+
+const ORIGIN: &str = "https://app.example";
+const PEER: &str = "https://idp.example";
+
+struct Federation {
+    app: warp::filters::BoxedFilter<(Response,)>,
+    idp: IdentityProvider,
+    sp: SpDescriptor,
+}
+
+impl Federation {
+    async fn new(binding: LogoutBinding, capacity: usize) -> TestResult<Self> {
+        let idp = IdentityProvider::builder(format!("{PEER}/metadata"))
+            .sso_redirect(format!("{PEER}/sso"))
+            .slo_endpoint(SloEndpoint::new(
+                binding,
+                EndpointUrl::try_new(format!("{PEER}/slo"))?,
+            ))
+            .credentials(idp_credentials())
+            .build()?;
+        let peer = IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(format!("{PEER}/metadata"))?,
+            idp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let provider = Sp::with_login_options(
+            format!("{ORIGIN}/saml").parse()?,
+            peer,
+            sp_credentials(),
+            LoginOptions::default().with_logout_binding(binding),
+        )?
+        .with_stores(
+            MemoryStore::new(capacity),
+            Arc::new(Mutex::new(InMemoryReplayCache::new())),
+        );
+        let app = routes(provider, Sessions::default())
+            .map(Reply::into_response)
+            .or(warp::any().map(|| "granted".into_response()))
+            .unify()
+            .boxed();
+        let xml = request().path("/saml/metadata").reply(&app).await;
+        let sp = SpDescriptor::from_metadata_xml(
+            EntityId::try_new(format!("{ORIGIN}/saml/metadata"))?,
+            std::str::from_utf8(xml.body())?,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        Ok(Self { app, idp, sp })
+    }
+
+    async fn pending(&self) -> TestResult<(RequestBuilder, LogoutSubject)> {
+        let start = request().path("/saml/login").reply(&self.app).await;
+        let url = Url::parse(start.headers()[header::LOCATION].to_str()?)?;
+        let peer = self.idp.service_provider(&self.sp);
+        let login = peer
+            .receive_login(std::time::Duration::from_secs(120))
+            .redirect(
+                url.query().ok_or("login query")?,
+                &mut InMemoryReplayCache::new(),
+            )?;
+        let name = NameId::email_address(ALICE);
+        let response = peer
+            .respond_login(&login, SsoAssertion::new(name.clone(), SystemTime::now()))
+            .post()?;
+        let subject = LogoutSubject::new(name)
+            .with_session_index(response.session_index().ok_or("index")?.clone());
+        Ok((
+            callback(&response)?.header("cookie", cookie(start.headers(), "__Host-")?),
+            subject,
+        ))
+    }
+
+    async fn login(&self) -> TestResult<(String, LogoutSubject)> {
+        let (post, subject) = self.pending().await?;
+        let response = post.reply(&self.app).await;
+        assert_eq!(response.status(), 303);
+        Ok((cookie(response.headers(), "account=")?, subject))
+    }
+
+    async fn account(&self, id: &str) -> StatusCode {
+        request()
+            .path("/account")
+            .header("cookie", id)
+            .reply(&self.app)
+            .await
+            .status()
+    }
+}
+
+fn cookie(headers: &warp::http::HeaderMap, prefix: &str) -> TestResult<String> {
+    Ok(headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|v| v.starts_with(prefix))
+        .ok_or("missing cookie")?
+        .split_once(';')
+        .ok_or("cookie attributes")?
+        .0
+        .to_owned())
+}
+
+fn callback<M>(message: &Outbound<M>) -> TestResult<RequestBuilder> {
+    Ok(match message.delivery() {
+        OutboundDelivery::Redirect(url) => {
+            request().path(&Url::parse(url)?[url::Position::BeforePath..])
+        }
+        OutboundDelivery::PostForm(form) => request()
+            .method("POST")
+            .path(Url::parse(form.action().as_str())?.path())
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(
+                form_urlencoded::Serializer::new(String::new())
+                    .extend_pairs(
+                        form.fields()
+                            .iter()
+                            .map(|field| (field.name(), field.value())),
+                    )
+                    .finish(),
+            ),
+        _ => return Err("expected browser delivery".into()),
+    })
+}
+
+#[tokio::test]
+async fn peer_revokes_only_selected_sessions_and_blocks_late_login() -> TestResult {
+    for (binding, options, expected) in [
+        (LogoutBinding::Redirect, StartSlo::redirect(), 303),
+        (LogoutBinding::Post, StartSlo::post(), 200),
+        (LogoutBinding::SimpleSign, StartSlo::simple_sign(), 200),
+    ] {
+        let fed = Federation::new(binding, 4).await?;
+        let (active, subject) = fed.login().await?;
+        let (other, _) = fed.login().await?;
+        let (late, pending) = fed.pending().await?;
+        let selected = subject.with_session_indexes(pending.session_indexes().iter().cloned());
+        let relay = saml_rs::RelayState::try_new("from IdP +/")?;
+        let started = fed
+            .idp
+            .start_slo(&fed.sp, &selected, options.relay_state(relay.clone()))?;
+        let logout = || callback(&started.outbound);
+        assert_eq!(logout()?.method("HEAD").reply(&fed.app).await.status(), 405);
+        assert_eq!(fed.account(&active).await, 200);
+        let response = logout()?.reply(&fed.app).await;
+        assert_eq!(response.status(), expected);
+        let completed = fed.idp.finish_slo(
+            &fed.sp,
+            &started.pending,
+            inbound(binding, response.headers(), response.body())?,
+            fed.idp
+                .validation_with_cache(&mut InMemoryReplayCache::new())
+                .with_replay_retention(std::time::Duration::from_secs(300)),
+        )?;
+        assert_eq!(completed.relay_state(), Some(&relay));
+        assert_eq!(logout()?.reply(&fed.app).await.status(), 400);
+        assert_eq!(fed.account(&active).await, 401);
+        assert_eq!(fed.account(&other).await, 200);
+        assert_eq!(late.reply(&fed.app).await.status(), 400);
+    }
+    Ok(())
+}
+
+fn local(cookie: &str) -> RequestBuilder {
+    request()
+        .method("POST")
+        .path("/saml/logout?return_to=/bye")
+        .header("origin", ORIGIN)
+        .header("cookie", cookie)
+}
+
+#[tokio::test]
+async fn invalid_local_request_keeps_session_but_failed_start_leaves_it_revoked() -> TestResult {
+    let fed = Federation::new(LogoutBinding::Redirect, 1).await?;
+    let (active, _) = fed.login().await?;
+    let _pending = fed.pending().await?;
+    assert_eq!(
+        local(&active)
+            .path("/saml/logout?return_to=//other")
+            .reply(&fed.app)
+            .await
+            .status(),
+        400
+    );
+    assert_eq!(
+        local(&active)
+            .header("origin", PEER)
+            .reply(&fed.app)
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(fed.account(&active).await, 200);
+    let failure = local(&active).reply(&fed.app).await;
+    assert_eq!(failure.status(), 503);
+    assert_eq!(failure.headers()[header::SET_COOKIE], CLEAR);
+    assert_eq!(fed.account(&active).await, 401);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
+    for (binding, options, partial) in [
+        (LogoutBinding::Redirect, RespondSlo::redirect(), true),
+        (LogoutBinding::Redirect, RespondSlo::redirect(), false),
+        (LogoutBinding::Post, RespondSlo::post(), false),
+        (LogoutBinding::SimpleSign, RespondSlo::simple_sign(), false),
+    ] {
+        let fed = Federation::new(binding, 2).await?;
+        let (active, _) = fed.login().await?;
+        let start = local(&active).reply(&fed.app).await;
+        let browser = cookie(start.headers(), "__Host-")?;
+        let logout = fed.idp.receive_slo(
+            &fed.sp,
+            inbound(binding, start.headers(), start.body())?,
+            fed.idp
+                .validation_with_cache(&mut InMemoryReplayCache::new())
+                .with_replay_retention(std::time::Duration::from_secs(300)),
+        )?;
+        let status = if partial {
+            Status::success().with_subordinate(SubordinateStatusCode::partial_logout())
+        } else {
+            Status::success()
+        };
+        let answer = fed.idp.respond_slo(&fed.sp, &logout, &status, options)?;
+        let finish = || -> TestResult<_> { Ok(callback(&answer)?.header("cookie", &browser)) };
+        let ambiguous = match answer.delivery() {
+            OutboundDelivery::Redirect(url) => finish()?.path(&format!(
+                "{}&SAMLRequest=other",
+                &Url::parse(url)?[url::Position::BeforePath..]
+            )),
+            OutboundDelivery::PostForm(_) => finish()?.path("/saml/slo?SAMLRequest=other"),
+            _ => return Err("expected browser delivery".into()),
+        };
+        assert_eq!(ambiguous.reply(&fed.app).await.status(), 400);
+        let response = finish()?.reply(&fed.app).await;
+        if partial {
+            assert_eq!(response.status(), 403);
+            assert!(!response.headers().contains_key(header::LOCATION));
+        } else {
+            assert_eq!(response.status(), 303);
+            assert_eq!(
+                response.headers()[header::LOCATION],
+                "https://app.example/bye"
+            );
+        }
+        assert_eq!(finish()?.reply(&fed.app).await.status(), 400);
+        assert_eq!(fed.account(&active).await, 401);
+    }
+    Ok(())
+}
+
+fn inbound<M: saml_rs::PostMessage + saml_rs::RedirectMessage>(
+    binding: LogoutBinding,
+    headers: &warp::http::HeaderMap,
+    body: &[u8],
+) -> TestResult<Inbound<M>> {
+    if binding == LogoutBinding::Redirect {
+        let location = Url::parse(headers[header::LOCATION].to_str()?)?;
+        return Ok(Inbound::redirect(
+            location.query().ok_or("missing SLO query")?,
+        ));
+    }
+    let doc = roxmltree::Document::parse_with_options(
+        std::str::from_utf8(body)?,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )?;
+    let fields = doc
+        .descendants()
+        .filter_map(|node| {
+            Some(saml_rs::FormField::new(
+                node.attribute("name")?,
+                node.attribute("value")?,
+            ))
+        })
+        .collect();
+    Ok(match binding {
+        LogoutBinding::Post => Inbound::post(fields),
+        LogoutBinding::SimpleSign => Inbound::simple_sign(fields),
+        _ => return Err("expected POST binding".into()),
+    })
 }

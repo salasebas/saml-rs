@@ -111,6 +111,47 @@ for the selected binding, even when the host specifies an index. They use
 the core to select a response target before the host authenticates anyone.
 The adapters still own HTTP extraction, transport checks, cookies and store configuration.
 
+## Browser logout coverage
+
+Each SP publishes one binding at `/slo`. Redirect is the default. To use POST
+or SimpleSign, pass `LoginOptions::default().with_logout_binding(binding)`
+to `Sp::with_login_options`. The IdP must publish the same binding.
+
+| Operation | Actix Web | Rocket | Warp |
+| --- | --- | --- | --- |
+| Same-origin POST to `/logout` | `Sp::local_logout` | `LocalLogout::revoke` | `Sp::local_logout` |
+| Redirect request or response | `Sp::slo` | `Sp::routes_with_logout` | `Sp::slo` |
+| POST or SimpleSign request or response | `Sp::slo_form` | `Sp::routes_with_logout` | `Sp::slo` |
+| Session targeting, replay, late login, partial logout, and failed starts | [Actix Web](../saml-rs-actix-web/tests/stores.rs) | [Rocket](../saml-rs-rocket/examples/rocket_contract/logout.rs) | [Warp](../saml-rs-warp/examples/warp_contract/tests.rs) |
+
+The local handler checks a single matching `Origin` and the optional local
+`return_to` path before it calls the host. Revoke the browser session and
+return its stored logout subject. Keep the session revoked if delivery or
+verification fails. Only a verified full success calls `completed` and
+returns to the saved path. Without a path, the browser sees Signed out.
+Both success and error responses with `PartialLogout` return 403.
+
+To accept IdP requests, configure one [session store](examples_support/sessions.rs)
+per connection. Share that store with the login handler and across replicas
+of the same connection. The examples use an in-memory store for one process.
+
+```rust
+let sessions = Sessions::default();
+let sp = sp.with_logout_hooks(LogoutHooks::new(sessions.clone()));
+```
+
+The [logout handler](src/logout.rs) verifies the request and claims it once
+before calling `LogoutSessions::revoke`. A failed revocation produces a signed
+`Responder` reply. Use `matches_sp_session` with the stored issuer and subject.
+Without a session index, revoke every matching session on that connection.
+Save the outstanding record with the revocation when the request supplies
+a readable NameID and a deadline.
+
+Both login paths load outstanding records before validation. A logout can
+still arrive between validation and session creation. Check again in the
+transaction that inserts the session. Retain records through the deadline
+plus clock skew.
+
 ## Where the responsibilities differ
 
 The core already [checks binding parameters](../../src/binding/parameters.rs),
@@ -125,7 +166,6 @@ to the core. The host decides trust, account access, and session lifetime.
 | Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. |
 | POST delivery | [outbound](../saml-rs-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-rs-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rs-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. |
 | ACS failure | [The ACS](../saml-rs-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-rs-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-rs-actix-web/src/sp.rs) maps refusals to 403 and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rs-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. |
-| SP logout | [finish_logout](../saml-rs-axum/src/logout.rs) checks PartialLogout on success and error. It warns instead of running the completion handler. | [Sp::slo](../saml-rs-actix-web/src/sp.rs) returns 403 for Success with PartialLogout and 400 on core errors. | [slo](../saml-rs-rocket/src/sp.rs) discards the completed status. Success with PartialLogout still displays Signed out. |
 
 All four adapters consume a matching attempt before SAML verification. A failed
 verification requires a new start even when a cookie remains. Pending state
@@ -147,11 +187,8 @@ The other adapters still lack these Axum capabilities.
   a clock. [Login](../saml-rs-axum/src/login.rs) carries an operation ID.
 - [SP and IdP routes](../saml-rs-axum/src/idp.rs) support request and response
   artifacts with SOAP resolution.
-- [Logout routes](../saml-rs-axum/src/logout.rs) check Origin on local starts,
-  handle inbound IdP logout, support POST and SimpleSign, and allow a local
-  return path and custom completion page. The SP can consult outstanding
-  logouts before accepting login. The other hosts own local revocation and
-  start only Redirect logout.
+- [Axum logout](../saml-rs-axum/src/logout.rs) can render a custom completion
+  page. The other adapters notify the host and can redirect to a local page.
 - [Tenant routing](../saml-rs-axum/src/tenants.rs), [live IdP replacement](../saml-rs-axum/src/lib.rs),
   [diagnostics](../saml-rs-axum/src/diagnostics.rs),
   [SP events](../saml-rs-axum/src/event.rs), and custom error pages are
