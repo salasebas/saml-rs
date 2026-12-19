@@ -7,7 +7,7 @@ use compact_str::CompactString;
 use crate::config::MetadataSignatureScope;
 use crate::constants::namespace;
 use crate::metadata::members::{self, GroupExtensions};
-use crate::metadata::{ParsedMetadata, RootValidUntil, SsoDescriptorRole};
+use crate::metadata::{MetadataSource, ParsedMetadata, RootValidUntil, SsoDescriptorRole};
 use crate::xml::any_uri::{collapse_whitespace, collapse_whitespace_cow};
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::CertificatePem;
@@ -274,7 +274,7 @@ impl MetadataAggregate {
             }
         };
         ParsedMetadata::from_path(
-            &self.xml,
+            MetadataSource::Aggregate(&self.xml),
             &members::path(&self.root, start)?,
             role,
             &self.index.extensions,
