@@ -33,6 +33,57 @@ applies the [SPID fixture rules](../../interop/spid/README.md#strict-acs-with-a-
 before opening a session. For example, a signed response with an unsigned
 assertion previously opened a session and now returns 403 in strict mode.
 
+## Sign in to two tenants in one browser
+
+The default command still runs one SP with one realm. To try two realms,
+stop the single SP and Keycloak first. You need Rust, Docker Compose, jq,
+OpenSSL, curl with `--retry-all-errors`, and IPv6 loopback.
+
+Run this command from the repository root.
+
+```sh
+examples/axum-sp/tenants
+```
+
+Open [Alpha](http://127.0.0.1:3000/) and [Beta](http://[::1]:3000/)
+in separate Chromium tabs. Sign in to each with `alice` and
+`alice-password`. Both pages show `alice@example.com`. The account lines
+show different tenants and issuers. Sign out of Alpha and reload Beta.
+Beta stays signed in.
+
+The [launcher](tenants) generates a signing key for each Keycloak realm and
+pins the matching certificate in local metadata. The [SP](examples/tenants.rs)
+binds each listener to one adapter router. Each accepts only its configured
+Host. The routers use the same paths, including `/login`, `/saml/acs`,
+`/logout`, and `/saml/slo`. Each owns its attempts, replay cache, and
+sessions. Distinct hosts keep the cookies separate. Ports alone would share
+cookies.
+
+The [verified login handler](src/adapter.rs) uses the tenant from the router.
+The [session](src/handlers.rs) identifies an account by that tenant, the
+verified issuer, and the NameID value. Neither an issuer query parameter nor
+an incoming assertion selects the router. These fixtures use email NameIDs.
+Use a stable subject agreed with each IdP before linking real accounts.
+
+Press Ctrl+C to stop the trial. The launcher removes Keycloak and the
+temporary keys. Restarting loses all sessions and pending requests.
+
+### Run the browser trial
+
+With both servers stopped, run the [Playwright test](../e2e/tenants.spec.ts)
+from the repository root. It requires Node.js and starts both servers.
+
+```sh
+cd examples/e2e
+./prepare
+node_modules/.bin/playwright test --config tenants.config.ts
+```
+
+If a listener fails to bind, free ports 3000 and 8080 and check that
+`::1` is available. If you get HTTP 421, use the exact links above.
+If the ACS rejects an old tab after a restart, start again at `/login`.
+Keep the loopback HTTP exception and the bundled SP key local to this trial.
+
 ## Try the adapter with the same application
 
 Leave `SPID_LEVEL` unset because the SPID router takes precedence.

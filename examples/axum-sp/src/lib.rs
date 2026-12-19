@@ -137,6 +137,7 @@ fn shared_routes() -> Router<Arc<AppState>> {
 
 #[derive(Clone)]
 struct Session {
+    account: Option<Account>,
     logout_subject: LogoutSubject,
     mail: Vec<String>,
 }
@@ -216,4 +217,15 @@ impl AppState {
     fn now(&self) -> SystemTime {
         (self.clock)()
     }
+}
+
+/// The fixed tenant attached to a router by the two-realm example.
+#[derive(Clone, Copy)]
+pub struct Tenant(pub &'static str);
+
+#[derive(Clone)]
+struct Account {
+    tenant: Tenant,
+    issuer: EntityId,
+    subject: String,
 }

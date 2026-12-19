@@ -148,6 +148,7 @@ pub(crate) async fn acs(
             .map_err(|error| refused(OPERATION, request_id, error))?;
     }
     let mut response = issue_session(
+        None,
         &app.stores.sessions,
         &sso,
         now,
@@ -166,6 +167,7 @@ pub(crate) async fn acs(
 }
 
 pub(crate) fn issue_session(
+    tenant: Option<crate::Tenant>,
     sessions: &Store<Session>,
     sso: &SsoSession,
     now: SystemTime,
@@ -198,6 +200,11 @@ pub(crate) fn issue_session(
         .filter_map(|value| value.as_str().map(str::to_owned))
         .collect();
     let session = Session {
+        account: tenant.map(|tenant| crate::Account {
+            tenant,
+            issuer: sso.issuer().clone(),
+            subject: logout_subject.name_id().value().to_owned(),
+        }),
         logout_subject,
         mail,
     };
@@ -225,6 +232,7 @@ pub(crate) fn account(
         None => None,
     };
     let Some(Session {
+        account,
         logout_subject,
         mail,
     }) = session
@@ -233,9 +241,17 @@ pub(crate) fn account(
     };
     let page = Html(format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Signed in</title>\n\
-         <p>Signed in as <strong>{}</strong>.</p>\n{}\
+         <p>Signed in as <strong>{}</strong>.</p>\n{}{}\
          <form method=\"post\" action=\"{}\"><button>Sign out</button></form>\n",
         escape_html(logout_subject.name_id().value()),
+        account
+            .map(|account| format!(
+                "<p>Account: {} / {} / {}</p>\n",
+                escape_html(account.tenant.0),
+                escape_html(account.issuer.as_str()),
+                escape_html(&account.subject)
+            ))
+            .unwrap_or_default(),
         mail.iter()
             .map(|address| format!("<p>Mail: {}</p>\n", escape_html(address)))
             .collect::<String>(),

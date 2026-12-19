@@ -110,6 +110,7 @@ async fn home(
 }
 
 async fn signed_in(
+    tenant: Option<axum::Extension<crate::Tenant>>,
     State(app): State<Arc<App>>,
     login: VerifiedLogin,
 ) -> Result<Response, handlers::Failure> {
@@ -130,6 +131,7 @@ async fn signed_in(
         return Err(handlers::Failure::Refused);
     }
     handlers::issue_session(
+        tenant.map(|axum::Extension(tenant)| tenant),
         &app.sessions,
         session,
         now,

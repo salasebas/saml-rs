@@ -46,3 +46,7 @@ expect_used = "warn"
 [[example]]
 name = "adapter_request_artifact"
 required-features = ["adapter"]
+
+[[example]]
+name = "tenants"
+required-features = ["adapter"]
