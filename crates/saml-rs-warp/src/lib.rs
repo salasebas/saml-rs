@@ -1,4 +1,4 @@
-//! Browser SSO and SP-initiated logout for Warp.
+//! Browser SSO and browser logout for Warp.
 
 mod form;
 mod pending;
@@ -21,7 +21,7 @@ use warp::{
     Filter, Reply,
 };
 
-pub use saml_rs_web::LoginOptions;
+pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
 pub use sp::{Sp, VerifiedLogin};
 
 type Result<T> = std::result::Result<T, StatusCode>;

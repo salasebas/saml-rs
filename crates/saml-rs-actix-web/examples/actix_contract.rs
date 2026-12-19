@@ -1,6 +1,6 @@
 //! Loopback browser contract. All credentials and account decisions are public test data.
 use actix_web::{
-    error::{ErrorForbidden, ErrorInternalServerError},
+    error::{ErrorForbidden, ErrorServiceUnavailable},
     http::header,
     middleware::DefaultHeaders,
     web, App, HttpRequest, HttpResponse, HttpServer, Result,
@@ -11,16 +11,16 @@ use saml_rs::{
     MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
     SsoOutcome, SsoResponseBinding, StartSso, Status, SubordinateStatusCode,
 };
-use saml_rs_actix_web::{Idp, LoginOptions, Sp, VerifiedLogin};
+use saml_rs_actix_web::{Idp, LoginOptions, LogoutHooks, Sp, VerifiedLogin};
 use std::{
-    collections::HashMap,
     io::{self, Read},
-    sync::Mutex,
     time::SystemTime,
 };
 
 const ALICE: &str = "alice@example.com";
-type Sessions = web::Data<Mutex<HashMap<String, LogoutSubject>>>;
+#[path = "../../saml-rs-web/examples_support/sessions.rs"]
+mod sessions;
+type Sessions = web::Data<sessions::Sessions>;
 
 #[cfg(feature = "redis")]
 fn redis_store(
@@ -69,8 +69,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(store) => sp.with_stores(store.clone(), store),
                 None => sp,
             };
-            let sp = web::Data::new(sp);
-            let sessions = Sessions::new(Mutex::default());
+            let sessions = sessions::Sessions::default();
+            let sp = web::Data::new(sp.with_logout_hooks(LogoutHooks::new(sessions.clone())));
+            let sessions = Sessions::new(sessions);
             HttpServer::new(move || {
                 App::new()
                     .wrap(
@@ -164,7 +165,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn unavailable<T>(_: T) -> actix_web::Error {
-    ErrorInternalServerError("Session unavailable")
+    ErrorServiceUnavailable("Session unavailable")
 }
 
 async fn acs(
@@ -218,15 +219,16 @@ fn sign_in(login: VerifiedLogin, sessions: Sessions) -> Result<HttpResponse> {
     if login.session().name_id_value() != Some(ALICE) {
         return Ok(HttpResponse::Unauthorized().finish());
     }
-    let subject = login
-        .session()
-        .logout_subject()
-        .ok_or_else(|| ErrorForbidden("Missing subject"))?;
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(unavailable)?;
     let id = format!("{:032x}", u128::from_be_bytes(bytes));
     let cookie = format!("account={id}; Path=/; HttpOnly; SameSite=Lax");
-    sessions.lock().map_err(unavailable)?.insert(id, subject);
+    sessions
+        .insert(id, login.session())
+        .map_err(|error| match error {
+            saml_rs_actix_web::StoreError::Conflict => ErrorForbidden("Login refused"),
+            _ => unavailable(error),
+        })?;
     Ok(login
         .redirect()
         .append_header((header::SET_COOKIE, cookie))
@@ -235,24 +237,26 @@ fn sign_in(login: VerifiedLogin, sessions: Sessions) -> Result<HttpResponse> {
 }
 
 async fn count(sessions: Sessions) -> Result<String> {
-    Ok(sessions.lock().map_err(unavailable)?.len().to_string())
+    Ok(sessions.len().map_err(unavailable)?.to_string())
 }
 
 async fn account(req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
-    let entries = sessions.lock().map_err(unavailable)?;
-    if !req
-        .cookie("account")
-        .is_some_and(|c| entries.contains_key(c.value()))
-    {
+    let Some(cookie) = req.cookie("account") else {
+        return Ok(HttpResponse::Unauthorized().finish());
+    };
+    if !sessions.contains_key(cookie.value()).map_err(unavailable)? {
         return Ok(HttpResponse::Unauthorized().finish());
     }
     Ok(HttpResponse::Ok().content_type("text/html").body(r#"alice@example.com<form method="post" action="/saml/logout"><button>Sign out</button></form>"#))
 }
 
-fn revoke(req: HttpRequest, sessions: Sessions) -> Result<LogoutSubject> {
-    let mut entries = sessions.lock().map_err(unavailable)?;
-    req.cookie("account")
-        .and_then(|c| entries.remove(c.value()))
+fn revoke(req: &HttpRequest, sessions: &Sessions) -> Result<LogoutSubject> {
+    let cookie = req
+        .cookie("account")
+        .ok_or_else(|| ErrorForbidden("No session"))?;
+    sessions
+        .remove(cookie.value())
+        .map_err(unavailable)?
         .ok_or_else(|| ErrorForbidden("No session"))
 }
 
@@ -265,7 +269,7 @@ fn clear(mut response: HttpResponse) -> HttpResponse {
 }
 
 async fn local(req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
-    revoke(req, sessions)?;
+    revoke(&req, &sessions)?;
     Ok(clear(
         HttpResponse::SeeOther()
             .insert_header((header::LOCATION, "/account"))
@@ -274,11 +278,8 @@ async fn local(req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
 }
 
 async fn logout(sp: web::Data<Sp>, req: HttpRequest, sessions: Sessions) -> Result<HttpResponse> {
-    let subject = revoke(req, sessions)?;
     Ok(clear(
-        Sp::logout(sp, subject)
-            .await
-            .unwrap_or_else(HttpResponse::from_error),
+        Sp::local_logout(sp, &req, async || revoke(&req, &sessions).map(Some)).await?,
     ))
 }
 

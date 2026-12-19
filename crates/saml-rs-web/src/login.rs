@@ -1,8 +1,9 @@
 use saml_rs::{
-    AcsEndpoint, AuthnRequest, Credentials, EndpointUrl, IdentityProvider, IdpConfig,
-    IdpDescriptor, LoginResponse, Outbound, Received, RelayState, SamlError, ServiceProvider,
-    SpDescriptor, SsoAssertionLocation, SsoEndpoint, SsoOutcome, SsoRequestBinding, SsoResponse,
-    SsoResponseBinding, StartSso, Started, Status, SubordinateStatusCode,
+    constants::Binding, AcsEndpoint, AuthnRequest, Credentials, EndpointUrl, IdentityProvider,
+    IdpConfig, IdpDescriptor, LoginResponse, LogoutBinding, Outbound, Received, RelayState,
+    SamlError, ServiceProvider, SloEndpoint, SpDescriptor, SsoAssertionLocation, SsoEndpoint,
+    SsoOutcome, SsoRequestBinding, SsoResponse, SsoResponseBinding, StartSso, Started, Status,
+    SubordinateStatusCode,
 };
 use url::Url;
 
@@ -11,9 +12,21 @@ use url::Url;
 pub struct LoginOptions {
     simple_sign: bool,
     unsolicited: bool,
+    logout: Option<LogoutBinding>,
 }
 
 impl LoginOptions {
+    /// Select the browser binding for both directions of Single Logout.
+    pub fn with_logout_binding(mut self, binding: LogoutBinding) -> Self {
+        self.logout = Some(binding);
+        self
+    }
+
+    /// The configured logout binding, or Redirect by default.
+    pub fn logout_binding(self) -> LogoutBinding {
+        self.logout.unwrap_or(LogoutBinding::Redirect)
+    }
+
     /// Publish a SimpleSign assertion consumer at `/simple-sign`.
     pub fn allow_simple_sign(mut self) -> Self {
         self.simple_sign = true;
@@ -46,9 +59,18 @@ impl LoginOptions {
         base: &str,
         credentials: Credentials,
     ) -> Result<ServiceProvider, SamlError> {
+        if !matches!(
+            self.logout_binding(),
+            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
+        ) {
+            return Err(SamlError::Invalid("expected browser logout binding".into()));
+        }
         let mut builder = ServiceProvider::builder(format!("{base}/metadata"))
             .acs_post(format!("{base}/acs"))
-            .slo_redirect(format!("{base}/slo"))
+            .slo_endpoint(SloEndpoint::new(
+                self.logout_binding(),
+                EndpointUrl::try_new(format!("{base}/slo"))?,
+            ))
             .credentials(credentials);
         if self.unsolicited {
             builder = builder.acs_endpoint(AcsEndpoint::post(format!("{base}/unsolicited"))?);
@@ -225,29 +247,49 @@ pub fn check_form<'a>(
     expected: &str,
     fields: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<(), &'static str> {
+    let binding = if simple_sign {
+        Binding::SimpleSign
+    } else {
+        Binding::Post
+    };
+    if message_field(binding, fields)? != expected {
+        return Err("unexpected message");
+    }
+    Ok(())
+}
+
+pub(crate) fn message_field<T: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
+    binding: Binding,
+    fields: impl IntoIterator<Item = (T, T)>,
+) -> Result<&'static str, &'static str> {
     let mut names = std::collections::HashSet::new();
     for (index, (name, value)) in fields.into_iter().enumerate() {
         if index >= 32 {
-            return Err("too many form fields");
+            return Err("too many binding fields");
         }
-        match name {
-            "SAMLRequest" | "SAMLResponse" if name != expected => return Err("unexpected message"),
-            "SAMLart" | "SAMLEncoding" => return Err("unexpected POST field"),
-            "SigAlg" | "Signature" | "KeyInfo" if !simple_sign => {
+        match name.borrow() {
+            "SAMLart" => return Err("unexpected artifact"),
+            "SAMLEncoding" if binding != Binding::Redirect => return Err("unexpected POST field"),
+            "SigAlg" | "Signature" | "KeyInfo" if binding == Binding::Post => {
                 return Err("unexpected SimpleSign field")
             }
-            "SAMLRequest" | "SAMLResponse" | "RelayState" | "SigAlg" | "Signature" | "KeyInfo" => {}
+            "SAMLRequest" | "SAMLResponse" | "RelayState" | "SigAlg" | "Signature" | "KeyInfo"
+            | "SAMLEncoding" => {}
             _ => continue,
-        }
-        if (name != "RelayState" && value.is_empty()) || !names.insert(name) {
+        };
+        if (name.borrow() != "RelayState" && value.borrow().is_empty()) || !names.insert(name) {
             return Err("empty or repeated binding field");
         }
-    }
-    if !names.contains(expected) {
-        return Err("missing SAML message");
     }
     if names.contains("Signature") && !names.contains("SigAlg") {
         return Err("missing signature algorithm");
     }
-    Ok(())
+    match (
+        names.contains("SAMLRequest"),
+        names.contains("SAMLResponse"),
+    ) {
+        (true, false) => Ok("SAMLRequest"),
+        (false, true) => Ok("SAMLResponse"),
+        _ => Err("expected one SAML message"),
+    }
 }

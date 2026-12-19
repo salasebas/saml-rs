@@ -15,8 +15,8 @@ use url::{Host, Url};
 mod idp;
 mod sp;
 pub use idp::{Idp, IdpLogin, IdpRequest};
-pub use saml_rs_web::LoginOptions;
-pub use sp::{Sp, UnsolicitedLogin, VerifiedLogin};
+pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
+pub use sp::{LocalLogout, LogoutReply, Sp, UnsolicitedLogin, VerifiedLogin};
 
 const LIFETIME: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Status>;
@@ -66,6 +66,7 @@ fn metadata(xml: &str) -> (ContentType, &str) {
 struct Query<'r> {
     raw: &'r str,
     path: &'r str,
+    form: bool,
 }
 
 #[rocket::async_trait]
@@ -79,6 +80,7 @@ impl<'r> FromRequest<'r> for Query<'r> {
         request::Outcome::Success(Self {
             raw: query,
             path: req.uri().path().as_str(),
+            form: req.content_type().is_some_and(|ct| ct.is_form()),
         })
     }
 }
@@ -140,6 +142,21 @@ async fn form(
     message: &str,
     binding: saml_rs::constants::Binding,
 ) -> Result<Vec<FormField>> {
+    let fields = form_fields(req, data, binding).await?;
+    saml_rs_web::check_form(
+        binding == saml_rs::constants::Binding::SimpleSign,
+        message,
+        fields.iter().map(|f| (f.name(), f.value())),
+    )
+    .map_err(|_| Status::BadRequest)?;
+    Ok(fields)
+}
+
+async fn form_fields(
+    req: &Request<'_>,
+    data: Data<'_>,
+    binding: saml_rs::constants::Binding,
+) -> Result<Vec<FormField>> {
     if req.method() != Method::Post {
         return Err(Status::MethodNotAllowed);
     }
@@ -171,7 +188,7 @@ async fn form(
     let simple = binding == saml_rs::constants::Binding::SimpleSign;
     let mut fields = Vec::new();
     for (key, value) in url::form_urlencoded::parse(&bytes) {
-        if !(key == message
+        if !(matches!(&*key, "SAMLRequest" | "SAMLResponse")
             || key == "RelayState"
             || (simple && matches!(&*key, "SigAlg" | "Signature" | "KeyInfo")))
             || fields.len() >= 32
@@ -180,11 +197,5 @@ async fn form(
         }
         fields.push(FormField::new(key, value))
     }
-    saml_rs_web::check_form(
-        simple,
-        message,
-        fields.iter().map(|f| (f.name(), f.value())),
-    )
-    .map_err(|_| Status::BadRequest)?;
     Ok(fields)
 }

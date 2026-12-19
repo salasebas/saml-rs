@@ -41,6 +41,14 @@ fn config() -> TestResult<IdpConfig> {
         .sso_post("https://idp.example/auth/post")
         .sso_endpoint(SsoEndpoint::simple_sign("https://idp.example/auth/simple")?)
         .sso_redirect("https://idp.example/auth/redirect")
+        .slo_endpoint(saml_rs::SloEndpoint::new(
+            saml_rs::LogoutBinding::Post,
+            saml_rs::EndpointUrl::try_new("https://idp.example/slo/post")?,
+        ))
+        .slo_endpoint(saml_rs::SloEndpoint::new(
+            saml_rs::LogoutBinding::SimpleSign,
+            saml_rs::EndpointUrl::try_new("https://idp.example/slo/simple")?,
+        ))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!(
                 "../../../examples/axum-sp/keys/keycloak-realm-cert.pem"
@@ -479,5 +487,88 @@ async fn a_valid_pending_cookie_cannot_turn_an_unsolicited_assertion_into_a_repl
     })
     .await;
     assert_eq!(rejection(result)?, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn signed_logout_forms_need_the_cookie_and_an_unambiguous_response() -> TestResult {
+    use saml_rs::{FormField, InMemoryReplayCache, LogoutBinding, LogoutSubject, SessionIndex};
+    use std::time::Duration;
+    let issuer = IdentityProvider::new(config()?);
+    let subject = LogoutSubject::new(NameId::email_address("alice@example.com"))
+        .with_session_index(SessionIndex::try_new("phone")?);
+    for (binding, action) in [
+        (LogoutBinding::Post, "https://idp.example/slo/post"),
+        (LogoutBinding::SimpleSign, "https://idp.example/slo/simple"),
+    ] {
+        let (sp, _) = providers(LoginOptions::default().with_logout_binding(binding)).await?;
+        let peer = SpDescriptor::from_metadata_xml(
+            EntityId::try_new("https://sp.example/custom/metadata")?,
+            &body(Sp::metadata(sp.clone()).await).await?,
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let start = Sp::logout(sp.clone(), subject.clone()).await?;
+        let cookie = start.cookies().next().ok_or("missing cookie")?.into_owned();
+        assert_eq!(cookie.same_site(), Some(actix_web::cookie::SameSite::None));
+        assert_eq!(cookie.secure(), Some(true));
+        let fields = form(start, action)
+            .await?
+            .into_iter()
+            .map(|(k, v)| FormField::new(k, v))
+            .collect();
+        let service = issuer.service_provider(&peer);
+        let mut cache = InMemoryReplayCache::new();
+        let receive = service.receive_logout(
+            issuer
+                .validation_with_cache(&mut cache)
+                .with_logout_request_fallback_max_age(Duration::from_secs(300)),
+        );
+        let logout = if binding == LogoutBinding::Post {
+            receive.post(fields)?
+        } else {
+            receive.simple_sign(fields)?
+        };
+        let status = Status::success();
+        let answer = service.respond_logout(&logout, &status);
+        let reply = if binding == LogoutBinding::Post {
+            answer.post()?
+        } else {
+            answer.simple_sign()?
+        };
+        let pairs: Fields = reply
+            .post_form()?
+            .fields()
+            .iter()
+            .map(|f| (f.name().to_owned(), f.value().to_owned()))
+            .collect();
+        let req = || TestRequest::post().uri("/custom/slo");
+        assert_eq!(
+            rejection(
+                Sp::slo_form(
+                    sp.clone(),
+                    req().to_http_request(),
+                    web::Form(pairs.clone())
+                )
+                .await
+            )?,
+            StatusCode::FORBIDDEN
+        );
+        let mut ambiguous = pairs.clone();
+        ambiguous.push(("SAMLRequest".into(), "other".into()));
+        assert_eq!(
+            rejection(
+                Sp::slo_form(
+                    sp.clone(),
+                    req().cookie(cookie.clone()).to_http_request(),
+                    web::Form(ambiguous)
+                )
+                .await
+            )?,
+            StatusCode::BAD_REQUEST
+        );
+        let complete =
+            Sp::slo_form(sp, req().cookie(cookie).to_http_request(), web::Form(pairs)).await?;
+        assert_eq!(body(complete).await?, "Signed out");
+    }
     Ok(())
 }

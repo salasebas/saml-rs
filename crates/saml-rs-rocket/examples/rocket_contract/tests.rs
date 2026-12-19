@@ -1,3 +1,5 @@
+#[path = "logout.rs"]
+mod logout_tests;
 use super::*;
 use rocket::{
     data::{Limits, ToByteUnit},
@@ -11,7 +13,7 @@ use saml_rs::{
 };
 use saml_rs_rocket::MemoryStore;
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use url::{form_urlencoded, Url};
 
 const ISSUER: &str = "http://127.0.0.1:14981/metadata";

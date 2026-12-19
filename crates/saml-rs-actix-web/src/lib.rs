@@ -1,4 +1,4 @@
-//! Browser SSO and SP-initiated logout for Actix Web.
+//! Browser SSO and Single Logout for Actix Web.
 
 mod pending;
 mod sp;
@@ -16,7 +16,7 @@ use std::time::Duration;
 use url::Url;
 
 use saml_rs_web::LoginAction;
-pub use saml_rs_web::LoginOptions;
+pub use saml_rs_web::{LoginOptions, LogoutHooks, LogoutSessions, VerifiedLogout};
 pub use sp::{Sp, VerifiedLogin};
 
 #[cfg(feature = "redis")]

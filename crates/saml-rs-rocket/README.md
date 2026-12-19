@@ -47,11 +47,13 @@ Supply the trusted IdP descriptor and your signing credentials. Register the
 SP alongside your own managed state. The example uses this arrangement.
 
 ```rust,ignore
-let sp = Sp::new("https://app.example/saml", idp, credentials)?;
+let sp = Sp::new("https://app.example/saml", idp, credentials)?
+    .with_logout_hooks(LogoutHooks::new(sessions.clone()));
+let saml_routes = sp.routes_with_logout();
 let app = rocket::build()
     .manage(sessions)
     .manage(sp)
-    .mount("/saml", Sp::routes())
+    .mount("/saml", saml_routes)
     .mount("/saml", routes![acs, logout])
     .mount("/", routes![account, local]);
 ```
@@ -92,12 +94,36 @@ only `SAMLResponse` and `RelayState`. SimpleSign also accepts `SigAlg`,
 `Signature`, and `KeyInfo`. Rocket discards cookie changes when it
 runs an error catcher. A consumed request stays consumed on the server.
 
-Local logout revokes the account session. For SP-initiated federated logout,
-pass the revoked subject to `sp.logout_async(jar, &subject).await`.
-The synchronous `Sp::login` and `Sp::logout` only work with the default local store.
-The adapter verifies the
-Redirect response at `/slo` and retains replay claims for an hour when the
-response has no expiry.
+## Mount single logout
+
+Use `sp.routes_with_logout()` instead of `Sp::routes()` to accept IdP requests
+or form responses. Redirect uses GET and reserves HEAD at `/slo`. Form
+bindings use POST. The original `Sp::routes()` accepts only Redirect responses.
+Use `LoginOptions::with_logout_binding` to select POST or SimpleSign for
+both directions. The adapter checks the method and binding before it
+consumes a pending response.
+
+Require the `LocalLogout` request guard on `POST /saml/logout`. The guard
+checks for one matching Origin and validates the optional `return_to` query
+parameter before the handler runs. Call `start.revoke(...).await` to revoke
+the account, remove its cookie, and return the stored logout subject.
+Return `None` for local logout only. Return the `LogoutReply` directly so
+Rocket sends the cookie removal even if the federated request fails.
+Full success redirects to the stored path or displays "Signed out" when
+you omit the path. Partial logout returns 403.
+
+If your application already handles CSRF and revocation, pass the revoked
+subject to `sp.logout_async(jar, &subject).await`. The synchronous
+`Sp::login` and `Sp::logout` only work with the default local store.
+
+To accept IdP requests, implement `LogoutSessions` for this connection
+and register it with `Sp::with_logout_hooks`. The adapter verifies the
+request and claims its replay entry before calling `revoke`. Revoke matching
+sessions and save outstanding logouts in the same transaction. Both login
+guards check outstanding logouts. Repeat the check when you commit a session
+to cover concurrent revocation. The [example store](../saml-rs-web/examples_support/sessions.rs)
+uses one lock for these operations. Share the records across replicas in
+production. The adapter calls `completed` only after full SP-initiated success.
 
 ## Mount an IdP
 
@@ -117,9 +143,8 @@ remains available for GET handlers that return HTTP errors on refusal.
 
 ## Scope and storage
 
-Unlike the Axum adapter, this integration uses Rocket guards and responders
-and has no artifact binding, IdP-initiated
-logout or tenant router. It supports one peer per role. By default, each SP holds up to
+This integration uses Rocket guards and responders. It supports one peer
+per role and has no artifact binding or tenant router. By default, each SP holds up to
 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
 replay entries. Restarting the process loses these records. Store account sessions separately.
 

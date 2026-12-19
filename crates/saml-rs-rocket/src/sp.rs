@@ -1,17 +1,23 @@
-use crate::{endpoint, invalid, metadata, replay, Delivery, LoginOptions, Query, Replay, Result};
+use crate::{
+    endpoint, invalid, metadata, replay, Delivery, LoginOptions, LogoutHooks, Query, Replay,
+    Result, StoreError,
+};
 use rocket::{
     data::{self, Data, FromData},
     get,
-    http::{uri::Reference, ContentType, Cookie, CookieJar, SameSite, Status},
-    response::Redirect,
+    http::{uri::Reference, ContentType, Cookie, CookieJar, Method, SameSite, Status},
+    post,
+    request::{self, FromRequest},
+    response::{status::Custom, Redirect, Responder},
     routes, Request, Route, State,
 };
 use saml_rs::{
-    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
-    PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot, RelayState,
-    SamlError, ServiceProvider, SsoResponseBinding, SsoSession, StartSso,
+    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
+    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
+    PendingLogoutRequestSnapshot, RelayState, SamlError, ServiceProvider, SsoResponseBinding,
+    SsoSession, StartSso,
 };
-use saml_rs_web::Attempts;
+use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -31,7 +37,8 @@ struct Connection {
     options: LoginOptions,
     slo: EndpointUrl,
     logins: Pending<(PendingAuthnRequestSnapshot, String)>,
-    logouts: Pending<PendingLogoutRequestSnapshot>,
+    logouts: Pending<LogoutAttempt<PendingLogoutRequestSnapshot>>,
+    hooks: LogoutHooks,
     replay: Replay,
 }
 
@@ -191,6 +198,7 @@ impl Sp {
         Ok(Self(Arc::new(Connection {
             logins: Pending::Local(Arc::default()),
             logouts: Pending::Local(Arc::default()),
+            hooks: LogoutHooks::default(),
             sp: Arc::new(sp),
             idp,
             base: base.to_owned(),
@@ -200,9 +208,27 @@ impl Sp {
         })))
     }
 
-    /// Mount alongside the host's POST ACS and logout handlers.
+    /// Connect verified logout requests and login checks to this peer's session store.
+    #[must_use]
+    pub fn with_logout_hooks(mut self, hooks: LogoutHooks) -> Self {
+        Arc::make_mut(&mut self.0).hooks = hooks;
+        self
+    }
+
+    /// Mount metadata, login and Redirect logout responses only.
+    /// Use [`Self::routes_with_logout`] instead to accept IdP requests or forms.
     pub fn routes() -> Vec<Route> {
-        routes![sp_metadata, login, slo]
+        routes![sp_metadata, login, slo_response]
+    }
+
+    /// Mount metadata, login and the configured browser logout service.
+    /// Reserve HEAD to prevent Rocket from forwarding it to the GET handler.
+    pub fn routes_with_logout(&self) -> Vec<Route> {
+        if self.0.options.logout_binding() == LogoutBinding::Redirect {
+            routes![sp_metadata, login, slo, slo_head]
+        } else {
+            routes![sp_metadata, login, slo_post]
+        }
     }
 
     /// Start login with the default local store and a local return path.
@@ -259,7 +285,14 @@ impl Sp {
     /// Fails if the request cannot be issued or stored.
     pub fn logout(&self, jar: &CookieJar<'_>, subject: &LogoutSubject) -> Result<Delivery> {
         let (delivery, relay, snapshot) = self.start_logout(subject)?;
-        self.0.logouts.save_local(jar, relay, snapshot)?;
+        self.0.logouts.save_local(
+            jar,
+            relay,
+            LogoutAttempt {
+                snapshot,
+                path: None,
+            },
+        )?;
         Ok(delivery)
     }
 
@@ -272,10 +305,28 @@ impl Sp {
         jar: &CookieJar<'_>,
         subject: &LogoutSubject,
     ) -> Result<Delivery> {
-        let (delivery, relay, snapshot) = self.start_logout(subject)?;
+        self.send_logout(jar, subject.clone(), None).await
+    }
+
+    async fn send_logout(
+        &self,
+        jar: &CookieJar<'_>,
+        subject: LogoutSubject,
+        path: Option<String>,
+    ) -> Result<Delivery> {
+        let sp = self.clone();
+        let (delivery, relay, snapshot) =
+            rocket::tokio::task::spawn_blocking(move || sp.start_logout(&subject))
+                .await
+                .map_err(|_| Status::InternalServerError)??;
         self.0
             .logouts
-            .save(self.0.sp.now(), jar, relay, snapshot)
+            .save(
+                self.0.sp.now(),
+                jar,
+                relay,
+                LogoutAttempt { snapshot, path },
+            )
             .await?;
         Ok(delivery)
     }
@@ -287,12 +338,14 @@ impl Sp {
         let c = &self.0;
         endpoint(c.slo.as_str())?;
         let relay = RelayState::try_new(token()?).map_err(invalid)?;
-        let started =
-            c.sp.identity_provider(&c.idp)
-                .logout_subject(subject)
-                .relay_state(relay.clone())
-                .redirect()
-                .map_err(invalid)?;
+        let started = saml_rs_web::start_logout(
+            &c.sp,
+            &c.idp,
+            subject,
+            relay.clone(),
+            c.options.logout_binding(),
+        )
+        .map_err(invalid)?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.snapshot()))
     }
@@ -317,39 +370,221 @@ async fn login(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Resu
     state.login_async(jar, &path, StartSso::redirect()).await
 }
 
-#[get("/slo")]
-async fn slo(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<&'static str> {
-    let c = &state.0;
-    if query.path != endpoint(c.slo.as_str())?.path() {
-        return Err(Status::BadRequest);
-    }
-    let input = Inbound::redirect(query.raw.to_owned());
-    let snapshot = c
-        .logouts
-        .take(
-            c.sp.now(),
-            jar,
-            input.unverified_relay_state().map_err(invalid)?,
-        )
-        .await?;
-    let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
-    let c = c.clone();
-    rocket::tokio::task::spawn_blocking(move || {
-        let mut cache = c.replay.cache();
-        let validation =
-            c.sp.validation_with_cache(&mut *cache)
-                .with_replay_retention(std::time::Duration::from_secs(3600))
-                .with_recipient_endpoint(c.slo.clone());
-        c.sp.identity_provider(&c.idp)
-            .finish_logout(&pending, validation)
-            .inbound(input)
-            .map_err(invalid)?;
-        Ok("Signed out")
-    })
-    .await
-    .map_err(|_| Status::InternalServerError)?
+/// A same-origin POST to the configured mount's `/logout` route.
+pub struct LocalLogout<'r> {
+    sp: &'r Sp,
+    jar: &'r CookieJar<'r>,
+    target: Redirect,
+    path: Option<String>,
 }
 
+impl<'r> LocalLogout<'r> {
+    fn read(req: &'r Request<'_>, query: Query<'_>) -> Result<Self> {
+        let sp = req
+            .rocket()
+            .state::<Sp>()
+            .ok_or(Status::InternalServerError)?;
+        let base = endpoint(&sp.0.base)?;
+        if req.method() != Method::Post
+            || query.path != endpoint(&format!("{}/logout", sp.0.base))?.path()
+        {
+            return Err(Status::BadRequest);
+        }
+        if !req
+            .headers()
+            .get("Origin")
+            .eq([base.origin().ascii_serialization()])
+        {
+            return Err(Status::Forbidden);
+        }
+        let path = saml_rs_web::logout_return(&base, query.raw).map_err(|_| Status::BadRequest)?;
+        let target = return_to(&base, path.as_deref().unwrap_or("/"))?;
+        Ok(Self {
+            sp,
+            jar: req.cookies(),
+            target,
+            path,
+        })
+    }
+
+    /// Revoke the account before starting SLO. Return `None` for local logout only.
+    /// Remove the host cookie in the closure. Return the reply directly so Rocket
+    /// sends the cookie removal even when the peer request cannot start.
+    pub async fn revoke(
+        self,
+        revoke: impl FnOnce() -> std::result::Result<Option<LogoutSubject>, StoreError>,
+    ) -> LogoutReply {
+        match revoke() {
+            Ok(None) => LogoutReply::Return(self.target),
+            Ok(Some(subject)) => match self.sp.send_logout(self.jar, subject, self.path).await {
+                Ok(delivery) => LogoutReply::Send(delivery),
+                Err(status) => LogoutReply::Failed(Custom(status, "Federated logout failed")),
+            },
+            Err(_) => LogoutReply::Failed(Custom(
+                Status::ServiceUnavailable,
+                "Session store unavailable",
+            )),
+        }
+    }
+}
+
+#[rocket::async_trait]
+impl<'r> FromRequest<'r> for LocalLogout<'r> {
+    type Error = ();
+    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
+        req.guard::<Query<'_>>()
+            .await
+            .and_then(|query| match Self::read(req, query) {
+                Ok(value) => request::Outcome::Success(value),
+                Err(status) => request::Outcome::Error((status, ())),
+            })
+    }
+}
+
+/// A logout response that retains the host's cookie changes.
+#[derive(Responder)]
+#[non_exhaustive]
+pub enum LogoutReply {
+    /// A SAML request or response.
+    Send(Delivery),
+    /// A validated local destination.
+    Return(Redirect),
+    /// A successful exchange without a return path.
+    Complete(&'static str),
+    /// An explicit error response that bypasses Rocket's error catcher.
+    Failed(Custom<&'static str>),
+}
+
+#[rocket::head("/slo")]
+fn slo_head() -> Status {
+    Status::MethodNotAllowed
+}
+
+#[get("/slo")]
+async fn slo_response(
+    state: &State<Sp>,
+    jar: &CookieJar<'_>,
+    query: Query<'_>,
+) -> Result<LogoutReply> {
+    let message = redirect_message(state, query)?;
+    if matches!(message, LogoutMessage::Request(_)) {
+        return Err(Status::BadRequest);
+    }
+    state.receive_logout(jar, message).await
+}
+
+#[get("/slo")]
+async fn slo(state: &State<Sp>, jar: &CookieJar<'_>, query: Query<'_>) -> Result<LogoutReply> {
+    state
+        .receive_logout(jar, redirect_message(state, query)?)
+        .await
+}
+
+fn redirect_message(state: &Sp, query: Query<'_>) -> Result<LogoutMessage> {
+    let c = &state.0;
+    if c.options.logout_binding() != LogoutBinding::Redirect {
+        return Err(Status::MethodNotAllowed);
+    }
+    if query.form || query.path != endpoint(c.slo.as_str())?.path() {
+        return Err(Status::BadRequest);
+    }
+    LogoutMessage::redirect(query.raw).map_err(invalid)
+}
+
+struct LogoutForm(LogoutMessage);
+
+#[rocket::async_trait]
+impl<'r> FromData<'r> for LogoutForm {
+    type Error = ();
+    async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
+        let result = async {
+            let sp = req
+                .rocket()
+                .state::<Sp>()
+                .ok_or(Status::InternalServerError)?;
+            let binding = sp.0.options.logout_binding();
+            if !matches!(binding, LogoutBinding::Post | LogoutBinding::SimpleSign) {
+                return Err(Status::MethodNotAllowed);
+            }
+            if req.uri().path().as_str() != endpoint(sp.0.slo.as_str())?.path() {
+                return Err(Status::BadRequest);
+            }
+            let fields = crate::form_fields(req, data, binding.into()).await?;
+            LogoutMessage::form(binding, fields).map_err(invalid)
+        }
+        .await;
+        match result {
+            Ok(message) => data::Outcome::Success(Self(message)),
+            Err(status) => data::Outcome::Error((status, ())),
+        }
+    }
+}
+
+#[post("/slo", data = "<form>")]
+async fn slo_post(state: &State<Sp>, jar: &CookieJar<'_>, form: LogoutForm) -> Result<LogoutReply> {
+    state.receive_logout(jar, form.0).await
+}
+
+impl Sp {
+    async fn receive_logout(
+        &self,
+        jar: &CookieJar<'_>,
+        message: LogoutMessage,
+    ) -> Result<LogoutReply> {
+        let c = self.0.clone();
+        let task = match message {
+            LogoutMessage::Request(input) => rocket::tokio::task::spawn_blocking(move || {
+                let response = saml_rs_web::answer_logout(
+                    &c.sp,
+                    &c.idp,
+                    &mut *c.replay.cache(),
+                    c.slo.clone(),
+                    c.options.logout_binding(),
+                    input,
+                    &c.hooks,
+                )
+                .map_err(invalid)?;
+                Delivery::new(&response).map(LogoutReply::Send)
+            }),
+            LogoutMessage::Response(input) => {
+                let attempt = c
+                    .logouts
+                    .take(
+                        c.sp.now(),
+                        jar,
+                        input.unverified_relay_state().map_err(invalid)?,
+                    )
+                    .await?;
+                let pending =
+                    PendingLogoutRequest::from_snapshot(attempt.snapshot).map_err(invalid)?;
+                let reply = match attempt.path {
+                    Some(path) => LogoutReply::Return(return_to(&endpoint(&c.base)?, &path)?),
+                    None => LogoutReply::Complete("Signed out"),
+                };
+                rocket::tokio::task::spawn_blocking(move || {
+                    if saml_rs_web::finish_logout(
+                        &c.sp,
+                        &c.idp,
+                        &mut *c.replay.cache(),
+                        c.slo.clone(),
+                        &pending,
+                        input,
+                    )
+                    .map_err(invalid)?
+                    {
+                        return Ok(LogoutReply::Failed(Custom(
+                            Status::Forbidden,
+                            "Partial logout",
+                        )));
+                    }
+                    c.hooks.completed();
+                    Ok(reply)
+                })
+            }
+        };
+        task.await.map_err(|_| Status::InternalServerError)?
+    }
+}
 /// A correlated, verified POST response. The host still authorizes the subject.
 pub struct VerifiedLogin {
     session: SsoSession,
@@ -407,11 +642,12 @@ impl VerifiedLogin {
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();
-            let validation =
-                c.sp.validation_with_cache(&mut *cache)
-                    .with_recipient_endpoint(pending.acs().location().clone());
             let session =
-                c.sp.finish_sso(&c.idp, &pending, input, validation)
+                c.sp.identity_provider(&c.idp)
+                    .finish_login(&pending)
+                    .recipient_endpoint(pending.acs().location().clone())
+                    .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
+                    .inbound(input, &mut *cache)
                     .map_err(invalid)?;
             Ok(Self { session, redirect })
         })
@@ -458,10 +694,11 @@ impl UnsolicitedLogin {
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();
-            let validation =
-                c.sp.validation_with_cache(&mut *cache)
-                    .with_recipient_endpoint(acs);
-            c.sp.accept_unsolicited_sso(&c.idp, input, validation)
+            c.sp.identity_provider(&c.idp)
+                .accept_unsolicited_login()
+                .recipient_endpoint(acs)
+                .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
+                .inbound(input, &mut *cache)
                 .map(Self)
                 .map_err(invalid)
         })

@@ -27,9 +27,10 @@ use private credentials, and protect logout against cross-site requests.
    Pass the POST form at `/acs` to `Sp::acs`. Keep repeated fields in order.
    Check the verified issuer and subject against your account policy.
    Create a session only on approval. Add your cookies to `login.redirect()`.
-4. For local logout, revoke the session and clear its cookie. For federated
-   logout, also pass its saved subject to `Sp::logout` and append the
-   clearing cookie even if the remote logout fails.
+4. Pass same-origin POST requests at `/logout` to `Sp::local_logout`.
+   Revoke the session in the callback. Return its saved subject for
+   federated logout or `None` for local logout. Append a clearing cookie
+   to the returned response even if the adapter failed to start logout.
 5. To run an IdP, configure a core `IdentityProvider` and trusted `SpDescriptor`.
    Share `Idp::new` the same way. Mount `Idp::metadata` and call `Idp::sso`
    at the advertised Redirect endpoint. The example requires signed requests.
@@ -69,6 +70,30 @@ requirements before issuing an assertion. The IdP answers protocol refusals
 before it calls your handler. Enable `Idp::allow_simple_sign_responses` only
 for a peer with a published SimpleSign consumer.
 
+## Handle Single Logout
+
+The example uses Redirect for requests and responses at `/slo`.
+For POST or SimpleSign, select `LogoutBinding::Post` or
+`LogoutBinding::SimpleSign` with `LoginOptions::with_logout_binding`.
+Register `web::post().to(Sp::slo_form)` at `/slo` in place of the GET route.
+Use HTTPS for both form targets.
+
+To accept signed IdP requests, call `Sp::with_logout_hooks` with
+`LogoutHooks::new(sessions)` before sharing the SP. Implement
+`LogoutSessions` for one connection as in the
+[example store](../saml-rs-web/examples_support/sessions.rs).
+In one transaction, revoke sessions selected by `matches_sp_session` and
+save any record from `outstanding_logout()`. The adapter reads outstanding
+records before verifying each login. Check them again when saving a session
+so a concurrent logout cannot restore access. The hooks run on Actix
+blocking workers.
+
+For SP-initiated logout, `/logout?return_to=/goodbye` saves the local path
+until a verified success. Without a path, the browser sees "Signed out".
+Only full success calls `completed`. Partial logout returns HTTP 403.
+If your app already validates the request and revokes the session, call
+`Sp::logout` with the saved subject.
+
 ## Storage and scope
 
 By default, each SP keeps up to 4,096 pending logins and 4,096 pending logouts for five
@@ -82,8 +107,7 @@ Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
 Compared with [Axum](../saml-rs-axum/README.md), this adapter uses Actix
-handlers and `web::block`. It supports SP-initiated Redirect logout.
-It has no tenant routing, artifact binding, or IdP-initiated logout.
+handlers and `web::block`. It has no tenant routing or artifact binding.
 
 ## Share state across replicas
 

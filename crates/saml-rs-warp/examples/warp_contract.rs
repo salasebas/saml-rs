@@ -1,16 +1,13 @@
 //! Loopback browser contract. All credentials and account decisions are public test data.
 use saml_rs::{
     Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy,
-    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome,
+    IdentityProvider, IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, NameId,
+    PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome,
 };
-use saml_rs_warp::VerifiedLogin;
-use saml_rs_warp::{Idp, Sp};
+use saml_rs_warp::{Idp, LogoutHooks, Sp, StoreError, VerifiedLogin};
 use std::sync::Arc;
 use std::{
-    collections::HashMap,
     io::{self, Read},
-    sync::Mutex,
     time::SystemTime,
 };
 use warp::{
@@ -20,7 +17,9 @@ use warp::{
 };
 
 const ALICE: &str = "alice@example.com";
-type Sessions = Arc<Mutex<HashMap<String, LogoutSubject>>>;
+#[path = "../../saml-rs-web/examples_support/sessions.rs"]
+mod sessions;
+use sessions::Sessions;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -42,7 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(store) => sp.with_stores(store.clone(), store),
                 None => sp,
             };
-            warp::serve(routes(Arc::new(sp), Sessions::default()))
+            warp::serve(routes(sp, Sessions::default()))
                 .run(([127, 0, 0, 1], 14980 + offset))
                 .await;
         }
@@ -88,20 +87,25 @@ fn identity_provider(base: &str) -> Result<IdentityProvider, saml_rs::SamlError>
     policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     IdentityProvider::builder(format!("{base}/metadata"))
         .sso_redirect(format!("{base}/sso"))
-        .credentials(Credentials::signing(
-            CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
-            PrivateKeyPem::new(include_str!(
-                "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
-            )),
-        ))
+        .credentials(idp_credentials())
         .validation(policy)
         .build()
 }
 
+fn idp_credentials() -> Credentials {
+    Credentials::signing(
+        CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
+        PrivateKeyPem::new(include_str!(
+            "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+        )),
+    )
+}
+
 fn routes(
-    sp: Arc<Sp>,
+    sp: Sp,
     sessions: Sessions,
 ) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
+    let sp = Arc::new(sp.with_logout_hooks(LogoutHooks::new(sessions.clone())));
     let store = sessions.clone();
     let acs = sp.acs(move |login| {
         let store = store.clone();
@@ -111,41 +115,39 @@ fn routes(
     let store = sessions.clone();
     let count = warp::path!("sessions")
         .and(warp::get())
-        .map(move || match store.lock() {
-            Ok(entries) => entries.len().to_string().into_response(),
+        .map(move || match store.len() {
+            Ok(count) => count.to_string().into_response(),
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         });
+    let store = sessions.clone();
+    let logout = warp::path("saml").and(sp.local_logout(CLEAR, move |headers| {
+        let mut accounts = headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|cookie| cookie.trim().strip_prefix("account="));
+        match (accounts.next(), accounts.next()) {
+            (Some(id), None) => store.remove(id),
+            (None, None) => Ok(None),
+            _ => Err(StoreError::Conflict),
+        }
+    }));
     let session = warp::cookie::optional::<String>("account").map(move |id| (id, sessions.clone()));
     let account = warp::path!("account")
         .and(warp::get())
         .and(session.clone())
         .map(account);
-    let local = warp::path!("local")
-        .and(warp::post())
-        .and(session.clone())
-        .map(|session| match revoke(session) {
-            Ok(_) => clear(
+    let local = warp::path!("local").and(warp::post()).and(session).map(
+        |(id, store): (Option<String>, Sessions)| match id.map(|id| store.remove(&id)).transpose() {
+            Ok(Some(Some(_))) => clear(
                 warp::reply::with_header(StatusCode::SEE_OTHER, header::LOCATION, "/account")
                     .into_response(),
             ),
-            Err(status) => status.into_response(),
-        });
-    let logout = warp::path!("saml" / "logout")
-        .and(warp::post())
-        .and(session)
-        .then(move |session| {
-            let sp = sp.clone();
-            async move {
-                match revoke(session) {
-                    Ok(subject) => clear(
-                        sp.logout(subject)
-                            .await
-                            .unwrap_or_else(Reply::into_response),
-                    ),
-                    Err(status) => status.into_response(),
-                }
-            }
-        });
+            Ok(_) => StatusCode::FORBIDDEN.into_response(),
+            Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        },
+    );
     saml.or(count).or(account).or(local).or(logout)
 }
 
@@ -153,44 +155,32 @@ fn sign_in(login: VerifiedLogin, sessions: &Sessions) -> Result<Response, Status
     if login.session().name_id_value() != Some(ALICE) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let subject = login
-        .session()
-        .logout_subject()
-        .ok_or(StatusCode::FORBIDDEN)?;
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let id = format!("{:032x}", u128::from_be_bytes(bytes));
     let cookie = format!("account={id}; Path=/; HttpOnly; SameSite=Lax");
     sessions
-        .lock()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .insert(id, subject);
+        .insert(id, login.session())
+        .map_err(|error| match error {
+            StoreError::Conflict => StatusCode::FORBIDDEN,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        })?;
     Ok(warp::reply::with_header(login.redirect(), header::SET_COOKIE, cookie).into_response())
 }
 
 fn account((id, sessions): (Option<String>, Sessions)) -> Response {
-    let Ok(entries) = sessions.lock() else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    if !id.is_some_and(|id| entries.contains_key(&id)) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    match id.map(|id| sessions.contains_key(&id)).transpose() {
+        Ok(Some(true)) => {}
+        Ok(_) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
     warp::reply::html(r#"alice@example.com<form method="post" action="/saml/logout"><button>Sign out</button></form>"#).into_response()
 }
 
-fn revoke((id, sessions): (Option<String>, Sessions)) -> Result<LogoutSubject, StatusCode> {
-    let mut entries = sessions
-        .lock()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    id.and_then(|id| entries.remove(&id))
-        .ok_or(StatusCode::FORBIDDEN)
-}
+const CLEAR: header::HeaderValue = header::HeaderValue::from_static("account=; Path=/; Max-Age=0");
 
 fn clear(mut response: Response) -> Response {
-    response.headers_mut().append(
-        header::SET_COOKIE,
-        header::HeaderValue::from_static("account=; Path=/; Max-Age=0"),
-    );
+    response.headers_mut().append(header::SET_COOKIE, CLEAR);
     response
 }
 

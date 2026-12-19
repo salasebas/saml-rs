@@ -9,21 +9,22 @@ use rocket::{
 };
 use saml_rs::{
     Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject,
-    MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, SsoResponseBinding, StartSso,
+    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, NameId,
+    PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding,
+    StartSso,
 };
 use saml_rs_rocket::{
-    Delivery, Idp, IdpLogin, IdpRequest, LoginOptions, Sp, UnsolicitedLogin, VerifiedLogin,
+    Delivery, Idp, IdpLogin, IdpRequest, LocalLogout, LoginOptions, LogoutHooks, LogoutReply, Sp,
+    UnsolicitedLogin, VerifiedLogin,
 };
 use std::{
-    collections::HashMap,
     io::{self, Read},
-    sync::Mutex,
     time::SystemTime,
 };
 
-type Sessions = Mutex<HashMap<String, LogoutSubject>>;
+#[path = "../../saml-rs-web/examples_support/sessions.rs"]
+mod sessions;
+use sessions::Sessions;
 type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 const ALICE: &str = "alice@example.com";
 
@@ -105,10 +106,13 @@ fn sp_state(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<Sp> {
 }
 
 fn sp_host(sp: Sp, port: u16) -> Rocket<Build> {
+    let sessions = Sessions::default();
+    let sp = sp.with_logout_hooks(LogoutHooks::new(sessions.clone()));
+    let routes = sp.routes_with_logout();
     host(port)
-        .manage(Sessions::default())
+        .manage(sessions)
         .manage(sp)
-        .mount("/saml", Sp::routes())
+        .mount("/saml", routes)
         .mount(
             "/saml",
             routes![acs, logout, start_post, start_simple, simple, unsolicited],
@@ -173,14 +177,16 @@ fn acs(
     if login.session().name_id_value() != Some(ALICE) {
         return Err(Status::Unauthorized);
     }
-    let subject = login.session().logout_subject().ok_or(Status::Forbidden)?;
+
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| Status::InternalServerError)?;
     let id = format!("{:032x}", u128::from_be_bytes(bytes));
     sessions
-        .lock()
-        .map_err(|_| Status::InternalServerError)?
-        .insert(id.clone(), subject);
+        .insert(id.clone(), login.session())
+        .map_err(|error| match error {
+            saml_rs_rocket::StoreError::Conflict => Status::Forbidden,
+            _ => Status::ServiceUnavailable,
+        })?;
     jar.add(
         Cookie::build(("account", id))
             .path("/")
@@ -199,14 +205,13 @@ impl<'r> FromRequest<'r> for Account {
         let Some(sessions) = req.rocket().state::<Sessions>() else {
             return request::Outcome::Error((Status::InternalServerError, ()));
         };
-        let Ok(store) = sessions.lock() else {
-            return request::Outcome::Error((Status::InternalServerError, ()));
+        let Some(cookie) = req.cookies().get("account") else {
+            return request::Outcome::Error((Status::Unauthorized, ()));
         };
-        match req.cookies().get("account") {
-            Some(c) if store.contains_key(c.value()) => {
-                request::Outcome::Success(Self(c.value().into()))
-            }
-            _ => request::Outcome::Error((Status::Unauthorized, ())),
+        match sessions.contains_key(cookie.value()) {
+            Ok(true) => request::Outcome::Success(Self(cookie.value().into())),
+            Ok(false) => request::Outcome::Error((Status::Unauthorized, ())),
+            Err(_) => request::Outcome::Error((Status::ServiceUnavailable, ())),
         }
     }
 }
@@ -220,25 +225,10 @@ fn account(_account: Account) -> RawHtml<&'static str> {
 
 #[get("/sessions")]
 fn count(sessions: &State<Sessions>) -> Result<String, Status> {
-    Ok(sessions
-        .lock()
-        .map_err(|_| Status::InternalServerError)?
+    sessions
         .len()
-        .to_string())
-}
-
-fn revoke(
-    account: Account,
-    sessions: &State<Sessions>,
-    jar: &CookieJar<'_>,
-) -> Result<LogoutSubject, Status> {
-    let subject = sessions
-        .lock()
-        .map_err(|_| Status::InternalServerError)?
-        .remove(&account.0)
-        .ok_or(Status::Unauthorized)?;
-    jar.remove("account");
-    Ok(subject)
+        .map(|len| len.to_string())
+        .map_err(|_| Status::ServiceUnavailable)
 }
 
 #[post("/local")]
@@ -247,18 +237,28 @@ fn local(
     sessions: &State<Sessions>,
     jar: &CookieJar<'_>,
 ) -> Result<Redirect, Status> {
-    revoke(account, sessions, jar)?;
+    sessions
+        .remove(&account.0)
+        .map_err(|_| Status::ServiceUnavailable)?
+        .ok_or(Status::Unauthorized)?;
+    jar.remove("account");
     Ok(Redirect::to("/"))
 }
 
 #[post("/logout")]
 async fn logout(
+    start: LocalLogout<'_>,
     account: Account,
     sessions: &State<Sessions>,
     jar: &CookieJar<'_>,
-    sp: &State<Sp>,
-) -> Result<Delivery, Status> {
-    sp.logout_async(jar, &revoke(account, sessions, jar)?).await
+) -> LogoutReply {
+    start
+        .revoke(|| {
+            let subject = sessions.remove(&account.0)?;
+            jar.remove("account");
+            Ok(subject)
+        })
+        .await
 }
 
 fn identity_provider(xml: &str, offset: u16) -> ResultOf<Rocket<Build>> {

@@ -59,9 +59,7 @@ Only a verified login reaches `sign_in`. Link the subject at the trusted
 issuer to an authorized account before creating a session. Set your cookie
 on `login.redirect()`. The adapter appends its clearing cookie. Check the
 account cookie against the store on every protected request. Revoke it on
-local logout. For federated logout, also pass the revoked subject to
-`sp.logout(subject).await`. The SP verifies the Redirect response at
-`/saml/slo` and returns 403 for partial success.
+local logout.
 
 Reserve the callback paths before any catch-all route. The ACS and SLO
 filters return HTTP replies for failures on matched paths. Warp's
@@ -69,6 +67,34 @@ filters return HTTP replies for failures on matched paths. Warp's
 can still handle unrelated routes. The ACS reads at most 1 MiB of form
 data into memory and accepts up to 32 fields. It rejects repeated binding
 fields, encoded bodies and ambiguous content types.
+
+## Configure logout
+
+Mount `sp.slo()` at `/saml/slo`. The default binding is Redirect. To use
+POST or SimpleSign, pass `LoginOptions::default().with_logout_binding(binding)`
+to `Sp::with_login_options`. Choose a binding that the IdP advertises.
+
+For IdP requests, call `sp.with_logout_hooks(LogoutHooks::new(sessions))`
+before wrapping the SP in an `Arc`. Without hooks, the SP rejects peer
+requests. The [example store](../saml-rs-web/examples_support/sessions.rs)
+implements `LogoutSessions`. Its `revoke` method checks the issuer and subject
+of each session with `matches_sp_session`. It removes matching sessions and
+records outstanding logouts under one lock. Both login flows check these
+records. Check them again when you commit a session to cover a concurrent
+logout. Share the records across replicas of the same connection.
+
+Mount `sp.local_logout(clear_cookie, revoke)` under the same prefix.
+POST to `/saml/logout` with a matching Origin and an optional local
+`return_to` query parameter. The filter checks both before it calls
+`revoke` on a blocking worker. Use the headers to revoke the local session.
+Return `Ok(None)` for a local redirect or `Ok(Some(subject))` to start
+federated logout. The filter clears the cookie even if the start fails.
+If you already revoke the session in your own route, call
+`sp.logout(subject).await` and clear your cookie there.
+
+Only verified full success calls `LogoutSessions::completed` and redirects
+to the stored path. Without a path, federated logout returns `Signed out`.
+Partial logout returns 403. Keep the local session revoked in every case.
 
 ## Choose login bindings
 
@@ -109,7 +135,7 @@ it calls your decision handler.
 Warp uses filters and host callbacks. A refused login returns 403 instead
 of Axum's default protocol error page with status 200. The host owns local
 logout and the decision to start federated logout. Warp supports one peer
-per role. It lacks Axum's artifacts, peer-initiated logout, live tenant
+per role. It lacks Axum's artifacts, live tenant
 routing, events and configurable concurrency and read limits.
 
 By default, each SP holds 4,096 pending logins and 4,096 pending

@@ -9,12 +9,12 @@ use super::{
 };
 use super::{query, reply, Result};
 use saml_rs::{
-    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutSubject, PendingAuthnRequest,
-    PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot,
-    ServiceProvider, SsoSession, SubordinateStatusCode,
+    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
+    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
+    PendingLogoutRequestSnapshot, ServiceProvider, SsoSession,
 };
 use saml_rs::{SamlError, SsoResponse, StartSso};
-use saml_rs_web::Attempts;
+use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage};
 use std::{convert::Infallible, future::Future, sync::Arc};
 use tokio::task::spawn_blocking;
 use url::{form_urlencoded, Url};
@@ -57,6 +57,7 @@ pub struct Sp {
     logins: Attempts,
     logouts: Attempts,
     replay: Replay,
+    hooks: LogoutHooks,
 }
 
 impl Sp {
@@ -128,6 +129,7 @@ impl Sp {
             sp,
             idp,
             replay: replay(),
+            hooks: LogoutHooks::default(),
         })
     }
 
@@ -272,6 +274,7 @@ impl Sp {
                 .sp
                 .identity_provider(&state.idp)
                 .finish_login(&pending)
+                .outstanding_logouts(&state.hooks.outstanding()?)
                 .recipient_endpoint(endpoint)
                 .inbound(input, state.replay.cache().as_mut())
         })
@@ -328,7 +331,12 @@ impl Sp {
                         .with_recipient_endpoint(endpoint);
                     state
                         .sp
-                        .accept_unsolicited_sso(&state.idp, input, validation)
+                        .accept_unsolicited_sso_with_outstanding_logout(
+                            &state.idp,
+                            input,
+                            validation,
+                            &state.hooks.outstanding().map_err(validation_error)?,
+                        )
                         .map_err(validation_error)
                 })
                 .await
@@ -345,90 +353,208 @@ impl Sp {
         Ok(warp::path!("unsolicited").and(callback).boxed())
     }
 
+    /// Set the session store and completion callback for this connection.
+    #[must_use]
+    pub fn with_logout_hooks(mut self, hooks: LogoutHooks) -> Self {
+        self.hooks = hooks;
+        self
+    }
+
+    /// Mount a same-origin POST at `/logout`. Resolve and revoke the session
+    /// from the headers on a blocking worker. Return its subject to start
+    /// federated logout, or `None` for local logout. The adapter appends the
+    /// clearing cookie after revocation even if the peer exchange cannot start.
+    pub fn local_logout<F>(
+        self: &Arc<Self>,
+        clear: header::HeaderValue,
+        revoke: F,
+    ) -> BoxedFilter<(Response,)>
+    where
+        F: Fn(HeaderMap) -> std::result::Result<Option<LogoutSubject>, crate::StoreError>
+            + Send
+            + Sync
+            + Clone
+            + 'static,
+    {
+        let state = self.clone();
+        let callback = warp::post()
+            .and(warp::path::full())
+            .and(query())
+            .and(warp::header::headers_cloned())
+            .then(
+                move |path: warp::path::FullPath, raw: String, headers: HeaderMap| {
+                    let state = state.clone();
+                    let revoke = revoke.clone();
+                    let clear = clear.clone();
+                    async move {
+                        if path.as_str() != format!("{}/logout", state.base.path()) {
+                            return StatusCode::BAD_REQUEST.into_response();
+                        }
+                        let origin = state.base.origin().ascii_serialization();
+                        if !headers.get_all(header::ORIGIN).iter().eq([origin.as_str()]) {
+                            return StatusCode::FORBIDDEN.into_response();
+                        }
+                        let Ok(target) = saml_rs_web::logout_return(&state.base, &raw) else {
+                            return StatusCode::BAD_REQUEST.into_response();
+                        };
+                        let Ok(Ok(subject)) = spawn_blocking(move || revoke(headers)).await else {
+                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        };
+                        let mut response = match subject {
+                            Some(subject) => reply(state.start_logout(subject, target).await),
+                            None => reply(state.signed_out(Some(target.as_deref().unwrap_or("/")))),
+                        };
+                        response.headers_mut().append(header::SET_COOKIE, clear);
+                        response
+                    }
+                },
+            )
+            .recover(callback_error)
+            .unify();
+        warp::path!("logout").and(callback).boxed()
+    }
+
     /// After revoking the local session, start federated logout for its subject.
     ///
     /// # Errors
     /// Returns an error if the request cannot be signed, delivered or stored.
     pub async fn logout(self: &Arc<Self>, subject: LogoutSubject) -> Result<Response> {
-        let state = self;
+        self.start_logout(subject, None).await
+    }
+
+    async fn start_logout(
+        self: &Arc<Self>,
+        subject: LogoutSubject,
+        target: Option<String>,
+    ) -> Result<Response> {
         let key = relay()?;
-        let app = state.clone();
+        let app = self.clone();
         let nonce = key.clone();
         let started = spawn_blocking(move || {
-            app.sp
-                .identity_provider(&app.idp)
-                .logout_subject(&subject)
-                .relay_state(nonce)
-                .redirect()
+            saml_rs_web::start_logout(
+                &app.sp,
+                &app.idp,
+                &subject,
+                nonce,
+                app.options.logout_binding(),
+            )
         })
         .await
         .map_err(internal)?
         .map_err(internal)?;
         save(
-            state.sp.now(),
-            &state.logouts,
+            self.sp.now(),
+            &self.logouts,
             key,
-            started.pending.snapshot(),
-            outbound(&started.outbound, local_http(&state.base))?,
+            LogoutAttempt {
+                snapshot: started.pending.snapshot(),
+                path: target,
+            },
+            outbound(&started.outbound, local_http(&self.base))?,
         )
         .await
     }
 
-    /// Verify the Redirect logout response before reporting completion.
+    /// Verify logout responses and handle signed IdP requests at `/slo`.
     pub fn slo(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
         let state = self.clone();
-        let callback = warp::get()
-            .and(warp::path::full())
-            .and(query())
-            .and(warp::header::headers_cloned())
-            .then(move |path: warp::path::FullPath, raw, req| {
-                let state = state.clone();
-                async move {
-                    if path.as_str() != format!("{}/slo", state.base.path()) {
-                        return StatusCode::BAD_REQUEST.into_response();
+        let path = format!("{}/slo", state.base.path());
+        let binding = self.options.logout_binding();
+        let input = if binding == LogoutBinding::Redirect {
+            warp::get()
+                .and(warp::path::full())
+                .and(query())
+                .and(warp::header::headers_cloned())
+                .map(move |actual: warp::path::FullPath, raw: String, req| {
+                    if actual.as_str() != path {
+                        return Err(StatusCode::BAD_REQUEST);
                     }
-                    reply(Self::finish(state, raw, req).await)
-                }
+                    Ok((req, LogoutMessage::redirect(&raw).map_err(invalid)?))
+                })
+                .boxed()
+        } else {
+            super::form::fields(path)
+                .map(move |fields: Result<_>| {
+                    let (req, fields) = fields?;
+                    Ok((req, LogoutMessage::form(binding, fields).map_err(invalid)?))
+                })
+                .boxed()
+        };
+        let callback = input
+            .then(move |input| {
+                let state = state.clone();
+                async move { reply(state.receive_logout(input).await) }
             })
             .recover(callback_error)
             .unify();
         warp::path!("slo").and(callback).boxed()
     }
 
-    async fn finish(state: Arc<Self>, raw: String, req: HeaderMap) -> Result<Response> {
-        let input = Inbound::redirect(raw);
-        let (snapshot, clear): (PendingLogoutRequestSnapshot, _) = take(
-            state.sp.now(),
-            &state.logouts,
+    async fn receive_logout(
+        self: Arc<Self>,
+        input: Result<(HeaderMap, LogoutMessage)>,
+    ) -> Result<Response> {
+        let (req, message) = input?;
+        let endpoint = EndpointUrl::try_new(format!("{}/slo", self.base)).map_err(internal)?;
+        let input = match message {
+            LogoutMessage::Response(input) => input,
+            LogoutMessage::Request(input) => {
+                return spawn_blocking(move || {
+                    let response = saml_rs_web::answer_logout(
+                        &self.sp,
+                        &self.idp,
+                        self.replay.cache().as_mut(),
+                        endpoint,
+                        self.options.logout_binding(),
+                        input,
+                        &self.hooks,
+                    )
+                    .map_err(validation_error)?;
+                    outbound(&response, local_http(&self.base))
+                })
+                .await
+                .map_err(internal)?;
+            }
+        };
+        let (pending, clear): (LogoutAttempt<PendingLogoutRequestSnapshot>, _) = take(
+            self.sp.now(),
+            &self.logouts,
             &req,
             input.unverified_relay_state().map_err(invalid)?,
         )
         .await?;
-        let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
-        let partial = spawn_blocking(move || {
-            let mut replay = state.replay.cache();
-            let validation = state
-                .sp
-                .validation_with_cache(replay.as_mut())
-                .with_replay_retention(std::time::Duration::from_secs(3600))
-                .with_recipient_endpoint(EndpointUrl::try_new(format!("{}/slo", state.base))?);
-            state
-                .sp
-                .identity_provider(&state.idp)
-                .finish_logout(&pending, validation)
-                .inbound(input)
-                .map(|result| {
-                    result.response().status().subordinate()
-                        == Some(&SubordinateStatusCode::partial_logout())
-                })
+        let result = spawn_blocking(move || {
+            let request = PendingLogoutRequest::from_snapshot(pending.snapshot).map_err(invalid)?;
+            let partial = saml_rs_web::finish_logout(
+                &self.sp,
+                &self.idp,
+                self.replay.cache().as_mut(),
+                endpoint,
+                &request,
+                input,
+            )
+            .map_err(validation_error)?;
+            if partial {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let response = self.signed_out(pending.path.as_deref())?;
+            self.hooks.completed();
+            Ok(response)
         })
         .await
-        .map_err(internal)?
-        .map_err(validation_error)?;
-        if partial {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        Ok(warp::reply::with_header("Signed out", header::SET_COOKIE, clear).into_response())
+        .map_err(internal)?;
+        Ok(warp::reply::with_header(reply(result), header::SET_COOKIE, clear).into_response())
+    }
+
+    fn signed_out(&self, target: Option<&str>) -> Result<Response> {
+        let Some(path) = target else {
+            return Ok("Signed out".into_response());
+        };
+        let url = saml_rs_web::local_return(&self.base, path).map_err(invalid)?;
+        Ok(
+            warp::reply::with_header(StatusCode::SEE_OTHER, header::LOCATION, url.as_str())
+                .into_response(),
+        )
     }
 }
 
