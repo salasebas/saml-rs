@@ -103,6 +103,7 @@ const repositoryFiles = [
 	'interop/spid/issuer.md',
 	'interop/spring/selection.md',
 	'src/crypto/enc/encrypt.rs',
+	'src/tests/attribute_value_content.rs',
 	'tests/attribute_query.rs',
 	'tests/conformance_algorithms.rs',
 	'tests/fixtures/PROVENANCE.md',
