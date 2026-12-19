@@ -3,8 +3,9 @@
 mod policies_without_crypto;
 
 use saml_rs::{
-    AttributeAuthority, AttributeQuery, EntityId, MetadataTrustPolicy, NameId, SamlError,
-    ServiceProvider, SoapChannel, SoapRequest, SoapResponse, TimeWindowField,
+    AttributeAuthority, AttributeQuery, EntityId, MetadataTrustPolicy, NameId, ResourceLimit,
+    SamlError, ServiceProvider, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SoapResponse,
+    TimeWindowField, XmlLimits,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
@@ -117,6 +118,55 @@ fn asks_for_one_attribute_and_reads_both_values() -> Result<(), Box<dyn std::err
         )?
         .ok_or("missing mail")?;
     assert_eq!(mail.text_values()?, ["a@example.org", "b@example.org"]);
+    Ok(())
+}
+
+#[test]
+fn generated_query_preserves_xml_limits_and_character_checks(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let aa = authority(METADATA)?;
+    let requester = EntityId::try_new("https://sp.example")?;
+    let build = |subject| aa.query(requester.clone(), subject, MAIL, NOW);
+    let maximum = XmlLimits::default().max_attribute_value_bytes;
+    build(NameId::new("alice").with_name_qualifier("&".repeat(maximum)))?;
+    assert!(matches!(
+        build(NameId::new("alice").with_name_qualifier("x".repeat(maximum + 1))),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlAttributeValueBytes,
+            maximum: actual,
+            ..
+        }) if actual == maximum
+    ));
+    assert!(matches!(
+        build(NameId::new("alice\0")),
+        Err(SamlError::Xml { message, .. }) if message.contains("U+0000")
+    ));
+    Ok(())
+}
+
+#[test]
+fn soap_fault_is_not_a_query_response() -> Result<(), Box<dyn std::error::Error>> {
+    let fault = SoapFault::new(SoapFaultCode::Server);
+    assert!(matches!(
+        query()?.finish(fault.envelope(), SoapChannel::mutually_authenticated_confidential(), NOW),
+        Err(SamlError::ProtocolProfile(message)) if message == "expected an AttributeQuery Response"
+    ));
+    Ok(())
+}
+
+#[test]
+fn query_requires_a_protocol_status() -> Result<(), Box<dyn std::error::Error>> {
+    let query = query()?;
+    let xml = response(query.request())?.replace("p:Status", "Status");
+    let reply = SoapResponse::try_new(&xml)?;
+    assert!(matches!(
+        query.finish(
+            reply.envelope(),
+            SoapChannel::mutually_authenticated_confidential(),
+            NOW
+        ),
+        Err(SamlError::StatusMissing)
+    ));
     Ok(())
 }
 

@@ -17,6 +17,7 @@ use crate::xml::{xs_boolean, XmlLimits};
 
 mod authentication;
 mod fault;
+mod query;
 pub(crate) use authentication::SoapAuthentication;
 pub use fault::ReceivedSoapFaultCode;
 
