@@ -51,7 +51,12 @@ cargo test -p axum-sp --test flow
 cargo test -p saml-rs --test external_replay_cache -- --ignored
 ```
 
-The Axum tests run in process. They leave Kellnr sessions, live peers,
-tenant isolation and certificate refresh with durable shared state unverified.
+The separate [Kellnr browser trial](../interop/kellnr/README.md) used
+`5379a1a40`. Denial created no session. Login granted access to a protected
+operation and local logout revoked it. The adapter kept one pending request
+in a private cookie and used an in-memory replay cache. This review used
+the recorded results. It did not repeat the trial or verify live external
+peers, tenant isolation or certificate refresh with durable shared state.
+
 The independent model review covers the endpoint and compatibility changes.
 The [external security review](security-review.md) remains a proposal.
