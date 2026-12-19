@@ -19,6 +19,43 @@ protected channel. It cannot verify signatures or return a mapped identifier.
 The SP can forward an encrypted result on that channel if the response is
 unsigned. It rejects signed responses without a crypto provider.
 
+## Verify a handoff
+
+Run the [selected-peer test](../../tests/name_id_mapping.rs) from the
+repository root. Install Python 3.14, OpenSSL, xmllint and xmlsec1 1.3.13.
+The test uses the protocol schema and local imports from python3-saml
+v1.16.0. If you already have that checkout from `scripts/fetch-saml-sources`,
+skip the clone.
+
+```sh
+git clone --depth 1 --branch v1.16.0 https://github.com/SAML-Toolkits/python3-saml.git \
+  ~/.cache/saml-rs/implementations/python3-saml@v1.16.0
+cargo test --locked --test name_id_mapping -- --ignored
+```
+
+The [transport](../../interop/name_id_mapping.py) creates temporary certificates
+and hosts both endpoints on one loopback server. It trusts only the shop's
+client certificate. The shop trusts only the server certificate. The test
+uses locally generated metadata and no replay cache.
+
+1. The shop requests a mapping for Alice. The IdP authorizes the shop,
+   Alice's existing identifier and the carrier together. The test validates
+   both requests and the successful response with xmllint.
+2. The shop posts the exact `EncryptedID` from `finish` to the carrier.
+   The carrier runs xmlsec1 with `--enabled-key-data enc-key,rsa` and
+   `--lax-key-search` to use its one local RSA key. The same operation with
+   an unrelated key fails. The carrier checks the persistent format and both
+   qualifiers before looking up shipment `shipment-42`.
+3. The IdP denies the request for Bob. The shop receives
+   `InvalidNameIDPolicy` without either identifier element. The test skips
+   schema validation for this [status-only refusal](#refusals-over-soap).
+
+The shipment lookup is an application example. An encrypted identifier
+alone proves neither the caller's identity nor permission to read a shipment.
+Authenticate and authorize the caller separately. The crate returns XML for
+the target's own consumer. This peer accepts a plaintext source over mutual
+TLS. The requester cannot contact a peer that requires an encrypted source.
+
 ## Support
 
 | Feature | Section | Identity provider | Service provider |
