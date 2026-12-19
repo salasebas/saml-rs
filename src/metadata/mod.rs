@@ -42,7 +42,7 @@ pub use generate::{
 pub use idp::{ArtifactResolutionServiceEndpoint, IdpMetadata, IdpRole, RefedsErrorCode};
 pub use key_certificates::EncryptionKeyDescriptor;
 pub use lifetime::MetadataLifetime;
-pub(crate) use read::{MetadataDocument, ParsedMetadata};
+pub(crate) use read::{MetadataDocument, MetadataSource, ParsedMetadata};
 pub use refresh::MetadataDeadlines;
 pub(crate) use role::SsoDescriptorRole;
 pub use scope::MetadataScope;

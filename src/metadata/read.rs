@@ -13,15 +13,15 @@ use super::{bound_extensions, endpoints, KeyCertificates, Metadata};
 
 const MULTIPLE_ENTITY_DESCRIPTORS: &str = "metadata has more than one EntityDescriptor";
 
-pub(crate) struct MetadataDocument {
-    pub(crate) xml: Arc<str>,
+pub(crate) struct MetadataDocument<'xml> {
+    pub(crate) xml: &'xml str,
     pub(crate) root: SamlElement,
     member_start: Option<usize>,
     extensions: GroupExtensions,
 }
 
-impl MetadataDocument {
-    pub(crate) fn parse(xml: &str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
+impl<'xml> MetadataDocument<'xml> {
+    pub(crate) fn parse(xml: &'xml str, policy: &crate::XmlPolicy) -> Result<Self, SamlError> {
         let roots = dom::parse_qualified_roots(xml, policy.limits)?;
         crate::schema::validate(xml, policy.schema_validator)?;
         if roots
@@ -42,14 +42,14 @@ impl MetadataDocument {
         };
         let root = roots.single()?;
         Ok(Self {
-            xml: Arc::from(xml),
+            xml,
             root,
             member_start,
             extensions,
         })
     }
 
-    pub(crate) fn from_mdq(xml: &str) -> Result<Self, SamlError> {
+    pub(crate) fn from_mdq(xml: &'xml str) -> Result<Self, SamlError> {
         let root = parse_saml(xml)?;
         if !root.is(namespace::METADATA, "EntityDescriptor") {
             return Err(SamlError::Invalid(
@@ -57,7 +57,7 @@ impl MetadataDocument {
             ));
         }
         Ok(Self {
-            xml: Arc::from(xml),
+            xml,
             root,
             member_start: None,
             extensions: GroupExtensions::default(),
@@ -72,7 +72,12 @@ impl MetadataDocument {
         } else {
             &[&self.root]
         };
-        ParsedMetadata::from_path(&self.xml, selected, role, &self.extensions)
+        ParsedMetadata::from_path(
+            MetadataSource::Individual(self.xml),
+            selected,
+            role,
+            &self.extensions,
+        )
     }
 }
 
@@ -91,8 +96,13 @@ fn single_member(root: &SamlElement, extensions: &mut GroupExtensions) -> Result
     Ok(start)
 }
 
+pub(crate) enum MetadataSource<'a> {
+    Individual(&'a str),
+    Aggregate(&'a Arc<str>),
+}
+
 pub(crate) struct ParsedMetadata<'a> {
-    xml: Arc<str>,
+    xml: MetadataSource<'a>,
     descriptors: SelectedDescriptors<'a>,
     description: DescriptionElements,
     bound_extensions: Vec<SamlElement>,
@@ -100,7 +110,7 @@ pub(crate) struct ParsedMetadata<'a> {
 
 impl<'a> ParsedMetadata<'a> {
     pub(crate) fn from_path(
-        xml: &Arc<str>,
+        xml: MetadataSource<'a>,
         path: &[&'a SamlElement],
         role: SsoDescriptorRole,
         extensions: &GroupExtensions,
@@ -110,7 +120,7 @@ impl<'a> ParsedMetadata<'a> {
             .ok_or_else(|| SamlError::xml("EntityDescriptor is not in the document"))?;
         let descriptors = role.descriptors(entity, path)?;
         Ok(Self {
-            xml: Arc::clone(xml),
+            xml,
             descriptors,
             description: DescriptionElements::from_entity(entity),
             bound_extensions: bound_extensions::from_path(groups, entity, extensions),
@@ -136,7 +146,10 @@ impl<'a> ParsedMetadata<'a> {
             .collect();
         let metadata = Metadata {
             algorithm_support: descriptors.algorithm_support,
-            xml: self.xml,
+            xml: match self.xml {
+                MetadataSource::Individual(xml) => Arc::from(xml),
+                MetadataSource::Aggregate(xml) => Arc::clone(xml),
+            },
             name_id_formats,
             entity_id: descriptors.entity_id,
             key_certificates,

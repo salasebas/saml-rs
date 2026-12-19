@@ -135,7 +135,7 @@ pub(super) fn select_peer_metadata<'a>(
         )));
     }
     let (trust, _) = ensure_metadata_trust(
-        &document.xml,
+        document.xml,
         &document.root,
         trust,
         MetadataSignatureScope::Root,
