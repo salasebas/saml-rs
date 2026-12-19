@@ -280,6 +280,27 @@ impl ServiceProvider {
             .transpose()
     }
 
+    /// Suggest one current IdP for the user to confirm (Profiles §4.3.4).
+    ///
+    /// Pass all raw `_saml_idp` values before URL decoding and only the
+    /// trusted peers allowed for this login. A cookie proves neither an
+    /// authenticated session nor permission to access a tenant.
+    ///
+    /// Ask the user to choose on `None`. This includes missing or repeated
+    /// cookies, values over 8192 bytes, malformed or multiple entries, and
+    /// any lookup or validity failure. The SP checks metadata expiry with
+    /// its clock. The cookie itself carries no timestamp.
+    pub fn suggested_idp_from_cookie(
+        &self,
+        values: &[&str],
+        peers: &MetadataAggregate,
+    ) -> Option<IdpDescriptor> {
+        let id = crate::discovery::single_cookie_id(values)?;
+        let idp = peers.idp_descriptor(&id).ok()?;
+        idp.ensure_valid_at(self.now()).ok()?;
+        Some(idp)
+    }
+
     /// Local SP metadata XML.
     pub fn metadata_xml(&self) -> &str {
         self.engine().metadata_xml()

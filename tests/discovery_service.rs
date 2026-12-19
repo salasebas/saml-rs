@@ -139,3 +139,48 @@ fn only_a_unique_configured_selection_can_resume_login() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn cookie_suggests_only_one_current_trusted_idp() -> TestResult {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let peers = MetadataAggregate::from_xml(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" validUntil="2030-01-01T00:00:00Z">
+            <EntityDescriptor entityID="urn:idp">
+                <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example.org/sso"/>
+                </IDPSSODescriptor>
+            </EntityDescriptor>
+        </EntitiesDescriptor>"#,
+        MetadataTrustPolicy::Unverified,
+        XmlLimits::default(),
+    )?;
+    let end = UNIX_EPOCH + Duration::from_secs(1_893_456_000);
+    let sp = builder()
+        .build()?
+        .with_clock(move || end - Duration::from_secs(1));
+    let value = "dXJuOmlkcA%3D%3D";
+    let idp = sp
+        .suggested_idp_from_cookie(&[value], &peers)
+        .ok_or("missing suggestion")?;
+    assert_eq!(idp.entity_id().as_str(), "urn:idp");
+    for values in [
+        &[][..],
+        &[value, value],
+        &["dXJuOm9sZA%3D%3D"],
+        &["%ZZ%20dXJuOmlkcA%3D%3D"],
+        &["dXJuOmlkcA==%20dXJuOmlkcA=="],
+        &["dXJuOmlkcA==+dXJuOm9sZA=="],
+        &[&"A".repeat(8193)],
+    ] {
+        assert!(
+            sp.suggested_idp_from_cookie(values, &peers).is_none(),
+            "{values:?}"
+        );
+    }
+    assert!(sp
+        .with_clock(move || end)
+        .suggested_idp_from_cookie(&[value], &peers)
+        .is_none());
+    Ok(())
+}
