@@ -7,9 +7,9 @@ use std::{
 
 use axum::response::{Redirect, Response};
 use saml_rs::{
-    AcsEndpoint, ClockSkew, Credentials, EndpointUrl, IdpDescriptor, InMemoryReplayCache,
-    LogoutBinding, OutstandingLogout, ReplayCache, ServiceProvider, SloEndpoint, SpConfig,
-    SsoRequestBinding, X509Credential,
+    AcsEndpoint, ArtifactDelivery, ClockSkew, Credentials, EndpointUrl, IdpDescriptor,
+    InMemoryReplayCache, IssuedRequestArtifacts, LogoutBinding, OutstandingLogout, ReplayCache,
+    ServiceProvider, SloEndpoint, SpConfig, SsoRequestBinding, X509Credential,
 };
 use url::Url;
 
@@ -40,6 +40,7 @@ pub struct SamlBuilder {
     artifact: Option<Arc<dyn ArtifactResolver>>,
     unsolicited: bool,
     simple_sign: bool,
+    requests: Option<(ArtifactDelivery, IssuedRequestArtifacts)>,
     request_binding: SsoRequestBinding,
     logouts: Option<Box<dyn Fn() -> Logouts + Send + Sync>>,
     failure_page: Option<Box<FailurePage>>,
@@ -71,6 +72,7 @@ impl Saml {
             artifact: None,
             unsolicited: false,
             simple_sign: false,
+            requests: None,
             request_binding: SsoRequestBinding::Redirect,
             logouts: None,
             failure_page: None,
@@ -122,7 +124,7 @@ impl SamlBuilder {
     }
 
     /// Select Redirect, POST or SimpleSign for the default login route.
-    /// [HTTP-Artifact](Self::artifact) is available for responses only.
+    /// For Artifact, configure [request storage](Self::request_artifacts) first.
     pub fn login_binding(mut self, binding: SsoRequestBinding) -> Self {
         self.request_binding = binding;
         self
@@ -132,6 +134,21 @@ impl SamlBuilder {
     /// separately with the application's session revocation handlers.
     pub fn slo(mut self, binding: LogoutBinding) -> Self {
         self.slo = Some(binding);
+        self
+    }
+
+    /// Send request artifacts from the login route and serve the selected SOAP callback.
+    ///
+    /// Use [Saml::from_config] with a published HTTPS service for this index.
+    /// Authenticate the IdP and attach [crate::AuthenticatedSoapPeer] to each callback.
+    /// All replicas serving this index must share the same single-use store.
+    pub fn request_artifacts(
+        mut self,
+        delivery: ArtifactDelivery,
+        store: IssuedRequestArtifacts,
+    ) -> Self {
+        self.requests = Some((delivery, store));
+        self.request_binding = SsoRequestBinding::Artifact;
         self
     }
 
@@ -272,8 +289,23 @@ impl SamlBuilder {
         ) {
             return Err(Error::Configuration("expected a browser logout binding"));
         }
-        http::check_login_binding(self.request_binding)?;
+        if self.request_binding != SsoRequestBinding::Artifact || self.requests.is_none() {
+            http::check_login_binding(self.request_binding)?;
+        }
         let config = self.sp_config(&base)?;
+        let requests = self
+            .requests
+            .map(|(delivery, store)| {
+                crate::request_artifact::Requests::new(
+                    &base,
+                    &config,
+                    &self.idp,
+                    delivery,
+                    store,
+                    self.allow_loopback_http,
+                )
+            })
+            .transpose()?;
         if (self.slo.is_some() || self.artifact.is_some())
             && !config
                 .credentials()
@@ -309,6 +341,7 @@ impl SamlBuilder {
             artifact: self.artifact,
             unsolicited: self.unsolicited,
             simple_sign: self.simple_sign,
+            requests,
             request_binding: self.request_binding,
             logouts: self.logouts,
             failure_page: self.failure_page,

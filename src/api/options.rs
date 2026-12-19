@@ -76,6 +76,14 @@ impl StartSso {
         Self::new(RequestDelivery::Artifact(delivery))
     }
 
+    /// The browser delivery for a request artifact, if selected.
+    pub fn artifact_delivery(&self) -> Option<ArtifactDelivery> {
+        match self.delivery {
+            RequestDelivery::Artifact(delivery) => Some(delivery),
+            RequestDelivery::Browser(_) => None,
+        }
+    }
+
     fn new(delivery: RequestDelivery) -> Self {
         Self {
             delivery,

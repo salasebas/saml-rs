@@ -42,3 +42,7 @@ disallowed_methods = "allow"
 panic = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+
+[[example]]
+name = "adapter_request_artifact"
+required-features = ["adapter"]

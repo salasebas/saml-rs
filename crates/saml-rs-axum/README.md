@@ -306,10 +306,75 @@ return the streaming response. `Idp::with_artifacts` requires a shared
 single-use artifact store and a protected resolution endpoint. The
 [SOAP tests](tests/artifact.rs) connect two routers in process.
 
-The login routes support Redirect, POST and SimpleSign requests. To send an
-AuthnRequest by artifact, use the core's `ServiceProvider::start_sso_artifact`
-with a separate `IssuedRequestArtifacts` store and publish the SP's SOAP
-endpoint. The IdP resolves it with `IdentityProvider::resolve_request_artifact`.
+## Send a login request by HTTP-Artifact
+
+By default, the SP sends a Redirect request and receives a POST response.
+Use an artifact when the browser should carry a single-use handle instead
+of the request XML. The IdP retrieves the XML over SOAP before it calls
+your login handler. Both parties must authenticate each other and protect
+the confidentiality and integrity of the exchange.
+
+Publish an HTTPS SOAP service in the SP configuration. Publish
+`SsoEndpoint::artifact` at a separate IdP path. Exchange trusted metadata.
+The example uses index 7 and one process per role.
+
+```rust,no_run
+use saml_rs::{ArtifactDelivery, ArtifactResolutionService, EndpointUrl,
+    IdpConfig, IdpDescriptor, InMemoryReplayCache, IssuedRequestArtifacts,
+    SpConfigBuilder, SpDescriptor};
+use saml_rs_axum::{ArtifactResolver, Idp, Saml};
+use std::{sync::{Arc, Mutex}, time::Duration};
+
+# fn configure(sp: SpConfigBuilder, trusted_idp: IdpDescriptor,
+#     config: IdpConfig, trusted_sp: SpDescriptor, transport: impl ArtifactResolver + 'static)
+#     -> Result<(), Box<dyn std::error::Error>> {
+let sp = sp.artifact_resolution_service(ArtifactResolutionService::new(
+    7, EndpointUrl::try_new("https://app.example.org/saml/resolve")?,
+)).build()?;
+let app = Saml::from_config("https://app.example.org/saml", sp, trusted_idp)
+    .request_artifacts(
+        ArtifactDelivery::redirect(7),
+        IssuedRequestArtifacts::expire_after(Duration::from_secs(60)),
+    )
+    .in_memory()?;
+
+let idp = Idp::new_with_request_artifacts(
+    "https://idp.example.org/saml", config, trusted_sp,
+    Arc::new(Mutex::new(InMemoryReplayCache::new())), transport,
+)?;
+# Ok(())
+# }
+```
+
+Mount each role with `routes` as before. For a form POST, change
+`ArtifactDelivery::redirect(7)` to `ArtifactDelivery::post_form(7)`.
+Both keep the pending login, cookie and RelayState. To choose a response
+binding separately, pass `StartSso::artifact(delivery).response_binding(binding)`
+to `login().send_with_options` and enable the matching consumer.
+
+At the SP, pass the absolute public HTTPS URI of the callback to Axum.
+If the server receives only a path, reconstruct the URI from trusted
+listener configuration after checking the host and path. At the IdP,
+the resolver must establish mutual TLS with the selected SP before it
+sends the unsigned SOAP request. Attach the verified remote identity to
+the incoming SP request and the resolver's HTTP response at the IdP.
+
+```rust
+# use saml_rs::{EntityId, SoapChannel};
+# use saml_rs_axum::AuthenticatedSoapPeer;
+# fn attest(extensions: &mut axum::http::Extensions, verified_peer: EntityId) {
+extensions.insert(AuthenticatedSoapPeer::new(
+    verified_peer, SoapChannel::mutually_authenticated_confidential(),
+));
+# }
+```
+
+Map the peer certificate to its trusted entity ID. Never take that ID
+from a browser, forwarded header or SOAP body. For multiple replicas,
+share the pending and replay stores and use `IssuedRequestArtifacts::with_store`
+for all SPs serving the same index. Keep request and response stores separate.
+See the [Shibboleth trial](../../examples/axum-sp/shibboleth/README.md#request-artifacts)
+and the [two-router tests](tests/artifact/request.rs).
 
 ## Decide which integration to use
 

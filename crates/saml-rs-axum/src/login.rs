@@ -131,23 +131,35 @@ impl Login {
         .await
     }
 
-    /// Start with Redirect, POST or SimpleSign options, replacing any supplied RelayState.
+    /// Start with core options, replacing any supplied RelayState.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::send`]. The core rejects [`StartSso::artifact`]
-    /// because request artifacts require a separate store.
+    /// Returns the errors of [`Self::send`]. Artifact delivery requires
+    /// [crate::SamlBuilder::request_artifacts] for the selected index.
     pub async fn send_with_options(self, options: StartSso) -> Result<Response, Error> {
         self.start(move |app, state| {
             let options = options.relay_state(state);
-            app.sp.start_sso(
-                &app.idp,
-                if app.allow_loopback_http {
-                    options
-                } else {
-                    options.require_https()
-                },
-            )
+            let options = if app.allow_loopback_http {
+                options
+            } else {
+                options.require_https()
+            };
+            if let Some(delivery) = options.artifact_delivery() {
+                let requests = app
+                    .requests
+                    .as_ref()
+                    .filter(|r| r.delivery.endpoint_index() == delivery.endpoint_index())
+                    .ok_or_else(|| {
+                        SamlError::Invalid("unmounted request artifact service".into())
+                    })?;
+                let mut store = requests.store.lock().map_err(|_| {
+                    SamlError::artifact_store_unavailable("request store lock poisoned")
+                })?;
+                app.sp.start_sso_artifact(&app.idp, options, &mut store)
+            } else {
+                app.sp.start_sso(&app.idp, options)
+            }
         })
         .await
     }
@@ -269,6 +281,13 @@ impl Saml {
                 self.consumer(Consumer::Artifact, handler),
             );
         }
+        if let Some(requests) = &self.0.requests {
+            let app = self.clone();
+            routes = routes.route(
+                &requests.path,
+                post(move |request| crate::request_artifact::answer(app, request)),
+            );
+        }
         routes
     }
 
@@ -279,6 +298,12 @@ impl Saml {
             SsoRequestBinding::Redirect => login.redirect().await,
             SsoRequestBinding::Post => login.post().await,
             SsoRequestBinding::SimpleSign => login.send(|login| login.simple_sign()).await,
+            SsoRequestBinding::Artifact => {
+                let requests = self.0.requests.as_ref().ok_or(Error::Forbidden)?;
+                login
+                    .send_with_options(StartSso::artifact(requests.delivery))
+                    .await
+            }
             _ => Err(Error::Configuration("unsupported login binding")),
         }
     }
@@ -385,40 +410,23 @@ impl Saml {
         let leaf = kind.leaf();
         http::ensure_path(&req, &s.path(leaf))?;
         let (parts, body) = req.into_parts();
-        let input = if parts.method == Method::GET {
-            let query = parts
-                .uri
-                .query()
-                .ok_or(Error::Invalid("missing artifact query"))?;
-            if query.len() > s.body_limit || query.split('&').count() > http::MAX_FIELDS {
-                return Err(Error::TooLarge);
-            }
-            for (name, _) in url::form_urlencoded::parse(query.as_bytes()) {
-                check_artifact_field(&name)?;
-            }
-            Input::Artifact(DeliveredArtifact::from_query(query)?)
+        let input = if matches!(kind, Consumer::Artifact) {
+            Input::Artifact(read_artifact(&parts, body, s.body_limit).await?)
         } else {
             let fields = http::form_body(&parts.headers, body, s.body_limit).await?;
-            if matches!(kind, Consumer::Artifact) {
-                for field in &fields {
-                    check_artifact_field(field.name())?;
-                }
-                Input::Artifact(DeliveredArtifact::from_form(&fields)?)
+            let binding = if matches!(kind, Consumer::SimpleSign) {
+                Binding::SimpleSign
             } else {
-                let binding = if matches!(kind, Consumer::SimpleSign) {
-                    Binding::SimpleSign
-                } else {
-                    Binding::Post
-                };
-                if http::form_kind(binding, &fields)? != http::MessageKind::Response {
-                    return Err(Error::Invalid("expected a login response"));
-                }
-                Input::Message(if binding == Binding::SimpleSign {
-                    Inbound::simple_sign(fields)
-                } else {
-                    Inbound::post(fields)
-                })
+                Binding::Post
+            };
+            if http::form_kind(binding, &fields)? != http::MessageKind::Response {
+                return Err(Error::Invalid("expected a login response"));
             }
+            Input::Message(if binding == Binding::SimpleSign {
+                Inbound::simple_sign(fields)
+            } else {
+                Inbound::post(fields)
+            })
         };
         let (request, redirect, context_id) = if matches!(kind, Consumer::Unsolicited) {
             (None, Redirect::to(&http::return_to(&s.base, None)?), None)
@@ -490,5 +498,32 @@ fn check_artifact_field(name: &str) -> Result<(), Error> {
             Err(Error::Invalid("mixed artifact and message fields"))
         }
         _ => Ok(()),
+    }
+}
+
+pub(crate) async fn read_artifact(
+    parts: &Parts,
+    body: Body,
+    limit: usize,
+) -> Result<DeliveredArtifact, Error> {
+    if parts.method == Method::GET {
+        let query = parts
+            .uri
+            .query()
+            .ok_or(Error::Invalid("missing artifact query"))?;
+        if query.len() > limit || query.split('&').count() > http::MAX_FIELDS {
+            return Err(Error::TooLarge);
+        }
+        for (name, _) in url::form_urlencoded::parse(query.as_bytes()) {
+            check_artifact_field(&name)?;
+        }
+
+        Ok(DeliveredArtifact::from_query(query)?)
+    } else {
+        let fields = http::form_body(&parts.headers, body, limit).await?;
+        for field in &fields {
+            check_artifact_field(field.name())?;
+        }
+        Ok(DeliveredArtifact::from_form(&fields)?)
     }
 }

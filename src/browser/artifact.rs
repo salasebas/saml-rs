@@ -42,7 +42,8 @@ impl ArtifactDelivery {
         }
     }
 
-    pub(crate) fn endpoint_index(self) -> u16 {
+    /// The issuer's published SOAP service index.
+    pub fn endpoint_index(self) -> u16 {
         self.endpoint_index
     }
 

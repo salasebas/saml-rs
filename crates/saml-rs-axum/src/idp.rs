@@ -22,7 +22,8 @@ use url::{form_urlencoded, Url};
 
 use crate::{artifact, http, Error, Runtime, DEFAULT_BODY_LIMIT, DEFAULT_CONCURRENCY};
 
-const MAX_REQUEST_AGE: Duration = Duration::from_secs(300);
+pub(crate) const REPLAY_RETENTION: Duration = Duration::from_secs(3600);
+pub(crate) const MAX_REQUEST_AGE: Duration = Duration::from_secs(300);
 
 /// Host an identity provider for one trusted service provider.
 ///
@@ -64,6 +65,7 @@ pub struct Idp {
     pub(crate) runtime: Runtime,
     pub(crate) body_limit: usize,
     pub(crate) artifact: Option<artifact::Issuance>,
+    pub(crate) requests: Option<Box<dyn crate::ArtifactResolver>>,
     base: Url,
     endpoints: Vec<SignOn>,
     resolution: Vec<ArtifactResolutionService>,
@@ -107,6 +109,56 @@ impl Idp {
         sp: SpDescriptor,
         replay: impl ReplayCache + Clone + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        Self::configure(public_url, config, sp, replay, None)
+    }
+
+    /// Accept request artifacts by GET and POST for one trusted SP.
+    ///
+    /// Follow [Self::new] for replay storage. The resolver must use mutual
+    /// authentication, integrity and confidentiality with this SP and return
+    /// [crate::AuthenticatedSoapPeer] in the response extensions.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [Self::new] and rejects missing Artifact SSO
+    /// or SOAP services, ambiguous indices and non-HTTPS SOAP URLs.
+    pub fn new_with_request_artifacts(
+        public_url: &str,
+        config: IdpConfig,
+        sp: SpDescriptor,
+        replay: impl ReplayCache + Clone + Send + Sync + 'static,
+        resolver: impl crate::ArtifactResolver + 'static,
+    ) -> Result<Self, Error> {
+        let mut indices = std::collections::HashSet::new();
+        let mut has_soap = false;
+        for service in sp.artifact_resolution_services()? {
+            if service.is_soap() {
+                http::check_endpoint(service.location(), false)?;
+                has_soap = true;
+            }
+            if !indices.insert(service.index()) {
+                return Err(Error::Configuration("ambiguous SP resolution index"));
+            }
+        }
+        if !has_soap
+            || !config
+                .metadata()
+                .sso_endpoints()
+                .iter()
+                .any(|e| e.binding() == SsoRequestBinding::Artifact)
+        {
+            return Err(Error::Configuration("missing request artifact endpoint"));
+        }
+        Self::configure(public_url, config, sp, replay, Some(Box::new(resolver)))
+    }
+
+    fn configure(
+        public_url: &str,
+        config: IdpConfig,
+        sp: SpDescriptor,
+        replay: impl ReplayCache + Clone + Send + Sync + 'static,
+        requests: Option<Box<dyn crate::ArtifactResolver>>,
+    ) -> Result<Self, Error> {
         let base = http::mount(public_url, false)?;
         if !config
             .credentials()
@@ -118,13 +170,17 @@ impl Idp {
         for endpoint in config.metadata().sso_endpoints() {
             let binding = endpoint.binding();
             let path = local_path(&base, endpoint.location().as_str())?;
-            http::check_login_binding(binding)?;
+            if binding != SsoRequestBinding::Artifact || requests.is_none() {
+                http::check_login_binding(binding)?;
+            }
             if path == format!("{}metadata", base.path())
                 || endpoints.iter().any(|other| {
                     other.binding == binding
                         || (other.path == path
-                            && binding != SsoRequestBinding::Redirect
-                            && other.binding != SsoRequestBinding::Redirect)
+                            && (binding == SsoRequestBinding::Artifact
+                                || other.binding == SsoRequestBinding::Artifact
+                                || (binding != SsoRequestBinding::Redirect
+                                    && other.binding != SsoRequestBinding::Redirect)))
                 })
             {
                 return Err(Error::Configuration("ambiguous IdP login routes"));
@@ -137,6 +193,7 @@ impl Idp {
             sp,
             runtime: Runtime::new(replay, DEFAULT_CONCURRENCY)?,
             body_limit: DEFAULT_BODY_LIMIT,
+            requests,
             artifact: None,
             simple_sign_responses: false,
             base,
@@ -173,10 +230,7 @@ impl Idp {
         let service = self
             .resolution
             .iter()
-            .find(|service| {
-                delivery == ArtifactDelivery::redirect(service.index())
-                    || delivery == ArtifactDelivery::post_form(service.index())
-            })
+            .find(|service| delivery.endpoint_index() == service.index())
             .ok_or(Error::Configuration("unknown artifact resolution index"))?;
         let path = local_path(&self.base, service.location().as_str())?;
         if path == format!("{}metadata", self.base.path())
@@ -222,7 +276,13 @@ impl Idp {
             let login = move |State(state): State<S>, request: Request| async move {
                 http::ensure_path(&request, &path)?;
                 let (mut parts, body) = request.into_parts();
-                let input = read_login(binding, &parts, body, idp.body_limit).await?;
+                let input = if binding == SsoRequestBinding::Artifact {
+                    Input::Artifact(
+                        crate::login::read_artifact(&parts, body, idp.body_limit).await?,
+                    )
+                } else {
+                    Input::Message(read_login(binding, &parts, body, idp.body_limit).await?)
+                };
                 let runtime = idp.runtime.clone();
                 let action = runtime.run(move |cache| idp.receive(input, cache)).await?;
                 let mut response = match action {
@@ -239,7 +299,11 @@ impl Idp {
                 http::no_store(&mut response);
                 Ok::<_, Error>(response)
             };
-            let method = if binding == SsoRequestBinding::Redirect {
+            let method = if binding == SsoRequestBinding::Artifact {
+                get(login.clone())
+                    .post(login)
+                    .head(http::method_not_allowed)
+            } else if binding == SsoRequestBinding::Redirect {
                 get(login).head(http::method_not_allowed)
             } else {
                 post(login)
@@ -258,18 +322,27 @@ impl Idp {
 
     fn receive(
         self: Arc<Self>,
-        input: Inbound<AuthnRequest>,
+        input: Input,
         cache: &mut dyn ReplayCache,
     ) -> Result<Action, Error> {
         let peer = self.idp.service_provider(&self.sp);
-        let received = match peer.receive_login(MAX_REQUEST_AGE).inbound(input, cache) {
-            Ok(received) => received,
-            Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
-                return self
-                    .select(|binding| self.issue(peer.respond_login_refusal(&refusal), binding))
-                    .map(Action::Answer);
-            }
-            Err(error) => return Err(error.into()),
+        let result = match input {
+            Input::Message(input) => peer
+                .receive_login(MAX_REQUEST_AGE)
+                .inbound(input, cache)
+                .map_err(Error::from),
+            Input::Artifact(delivered) => crate::request_artifact::resolve(&self, delivered, cache),
+        };
+        let received = match result {
+            Err(Error::Saml(error)) => match *error {
+                SamlError::AuthnRequestRefused { refusal, .. } => {
+                    return self
+                        .select(|binding| self.issue(peer.respond_login_refusal(&refusal), binding))
+                        .map(Action::Answer);
+                }
+                error => return Err(error.into()),
+            },
+            other => other?,
         };
         let (binding, location) =
             self.select(|binding| Ok((binding, peer.sso_assertion_location(&received, binding)?)))?;
@@ -381,6 +454,11 @@ async fn read_login(
         }
         _ => Err(Error::Configuration("unsupported IdP login binding")),
     }
+}
+
+enum Input {
+    Message(Inbound<AuthnRequest>),
+    Artifact(saml_rs::DeliveredArtifact),
 }
 
 enum Action {
