@@ -26,7 +26,7 @@ use saml_rs::{
     SamlValidationContext, ServiceProvider, SessionIndex, SloEndpoint, SpDescriptor, SsoAssertion,
     StartSlo, Status, SubordinateStatusCode,
 };
-use saml_rs_axum::{Error, LocalLogout, Saml, SamlBuilder, VerifiedLogout};
+use saml_rs_axum::{Error, LocalLogout, Outcome, Saml, SamlBuilder, Stage, VerifiedLogout};
 use tokio::sync::{Mutex, Notify};
 use tower::ServiceExt as _;
 use url::{form_urlencoded, Url};
@@ -345,7 +345,12 @@ async fn sp_logout_revokes_the_local_session_first_and_completes_once() -> TestR
         (LogoutBinding::Post, RespondSlo::post()),
         (LogoutBinding::SimpleSign, RespondSlo::simple_sign()),
     ] {
-        let fed = Federation::new(binding)?;
+        let (tx, events) = std::sync::mpsc::channel();
+        let fed = Federation::configured(binding, |builder| {
+            builder.on_event(move |event| {
+                let _ = tx.send((event.stage, event.outcome));
+            })
+        })?;
         let (cookie, reply) = fed.start(Status::success(), options).await?;
         let missing = send(&fed.app, callback(&reply, None)?).await?;
         assert_eq!(missing.status(), StatusCode::FORBIDDEN);
@@ -362,6 +367,15 @@ async fn sp_logout_revokes_the_local_session_first_and_completes_once() -> TestR
         let repeated = send(&fed.app, callback(&reply, Some(&cookie))?).await?;
         assert_eq!(repeated.status(), StatusCode::BAD_REQUEST);
         assert_eq!(fed.sessions.lock().await.remote_calls, 0);
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Logout, Outcome::Started),
+                (Stage::Slo, Outcome::CorrelationFailed),
+                (Stage::Slo, Outcome::Verified),
+                (Stage::Slo, Outcome::CorrelationFailed)
+            ]
+        );
     }
     Ok(())
 }
@@ -374,7 +388,12 @@ async fn idp_logout_revokes_only_matching_sessions_and_answers_the_signed_reques
         (LogoutBinding::Post, StartSlo::post()),
         (LogoutBinding::SimpleSign, StartSlo::simple_sign()),
     ] {
-        let fed = Federation::new(binding)?;
+        let (tx, events) = std::sync::mpsc::channel();
+        let fed = Federation::configured(binding, |builder| {
+            builder.on_event(move |event| {
+                let _ = tx.send((event.stage, event.outcome));
+            })
+        })?;
         let relay = RelayState::try_new("idp+state & %2B")?;
         let started = fed.idp.start_slo(
             &fed.sp,
@@ -391,6 +410,13 @@ async fn idp_logout_revokes_only_matching_sessions_and_answers_the_signed_reques
         assert_eq!(completed.relay_state(), Some(&relay));
         let repeated = send(&fed.app, callback(&started.outbound, None)?).await?;
         assert_eq!(repeated.status(), StatusCode::OK);
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Slo, Outcome::Verified),
+                (Stage::Slo, Outcome::ReplayRejected)
+            ]
+        );
         let records = fed.sessions.lock().await;
         assert_eq!(records.remote_calls, 1);
         assert_eq!(records.active, [subject("office")?]);

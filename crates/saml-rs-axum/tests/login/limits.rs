@@ -98,9 +98,13 @@ async fn media_type_body_and_field_limits_apply_before_consumption() -> TestResu
 #[tokio::test]
 async fn full_pending_and_replay_stores_do_not_bypass_checks_or_issue_a_session() -> TestResult {
     let idp = identity_provider()?;
+    let (tx, events) = std::sync::mpsc::channel();
     let replay = InMemoryReplayCache::with_clock(now).with_max_entries(0);
     let saml = Saml::builder(MOUNT, descriptor(&idp)?)
         .clock(now)
+        .on_event(move |event| {
+            let _ = tx.send(event.outcome);
+        })
         .on_error(|error| {
             let reason = match error {
                 AdapterError::Storage(StoreError::Full) => "Cannot start login",
@@ -131,6 +135,14 @@ async fn full_pending_and_replay_stores_do_not_bypass_checks_or_issue_a_session(
         .to_str()?
         .contains("no-store"));
     assert_eq!(body(denied).await?, "Cannot complete login");
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            Outcome::Started,
+            Outcome::StorageFailed,
+            Outcome::StorageFailed
+        ]
+    );
     assert_eq!(visit(&app, LOGIN).await?.status(), StatusCode::SEE_OTHER);
     Ok(())
 }

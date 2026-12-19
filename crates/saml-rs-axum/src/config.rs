@@ -43,6 +43,7 @@ pub struct SamlBuilder {
     requests: Option<(ArtifactDelivery, IssuedRequestArtifacts)>,
     request_binding: SsoRequestBinding,
     logouts: Option<Box<dyn Fn() -> Logouts + Send + Sync>>,
+    observer: Option<Box<dyn Fn(crate::Event) + Send + Sync>>,
     failure_page: Option<Box<FailurePage>>,
     logout_page: Option<Box<LogoutPage>>,
 }
@@ -75,6 +76,7 @@ impl Saml {
             requests: None,
             request_binding: SsoRequestBinding::Redirect,
             logouts: None,
+            observer: None,
             failure_page: None,
             logout_page: None,
         }
@@ -228,6 +230,14 @@ impl SamlBuilder {
         self
     }
 
+    /// Observe each completed SP login and logout route synchronously.
+    /// ACS verification precedes the host handler. Keep this callback short and panic-free.
+    /// Direct calls to [`crate::Login`] bypass the built-in login route.
+    pub fn on_event(mut self, observe: impl Fn(crate::Event) + Send + Sync + 'static) -> Self {
+        self.observer = Some(Box::new(observe));
+        self
+    }
+
     /// Render a custom failure response. Use [`Error::status`] for the HTTP
     /// status. Keep error sources and SAML data off the page.
     pub fn on_error(mut self, render: impl Fn(&Error) -> Response + Send + Sync + 'static) -> Self {
@@ -344,6 +354,7 @@ impl SamlBuilder {
             requests,
             request_binding: self.request_binding,
             logouts: self.logouts,
+            observer: self.observer,
             failure_page: self.failure_page,
             logout_page: self.logout_page,
         })))

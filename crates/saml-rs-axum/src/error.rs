@@ -93,7 +93,7 @@ impl Error {
     pub(crate) fn respond(
         self,
         page: Option<&(dyn Fn(&Error) -> Response + Send + Sync)>,
-    ) -> Response {
+    ) -> (Response, Option<String>) {
         let status = self.status();
         let mut response = match page {
             Some(render) => render(&self),
@@ -104,19 +104,20 @@ impl Error {
                 .into_response(),
             None => (status, "SAML request failed").into_response(),
         };
-        if let Ok(id) = http::token() {
+        let request_id = http::token().ok();
+        if let Some(id) = &request_id {
             tracing::warn!(request_id = %id, status = status.as_u16(), "SAML exchange failed");
-            if let Ok(value) = HeaderValue::from_str(&id) {
+            if let Ok(value) = HeaderValue::from_str(id) {
                 response.headers_mut().insert("x-request-id", value);
             }
         }
         http::no_store(&mut response);
-        response
+        (response, request_id)
     }
 }
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        self.respond(None)
+        self.respond(None).0
     }
 }

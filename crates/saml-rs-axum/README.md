@@ -267,6 +267,42 @@ an `x-request-id` for diagnosis. Use `on_error` and `Error::status` to render
 your own page. Keep error sources private. Your application can still refuse
 an authenticated account with HTTP 403.
 
+## Count verified logins
+
+Register `on_event` on the SP builder before you choose stores. This counter
+includes verified assertions even when your handler denies access. Count
+sessions separately where your application commits them.
+
+```rust
+use saml_rs_axum::{Outcome, SamlBuilder, Stage};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static VERIFIED: AtomicU64 = AtomicU64::new(0);
+
+fn count_logins(builder: SamlBuilder) -> SamlBuilder {
+	builder.on_event(|event| {
+		if (event.stage, event.outcome) == (Stage::Acs, Outcome::Verified) {
+			VERIFIED.fetch_add(1, Ordering::Relaxed);
+		}
+	})
+}
+```
+
+Each completed SP login or logout route emits one event. The built-in
+start routes report when a request is ready or logout stays local. A direct
+`saml.login()` call bypasses the login route. The ACS reports verification
+before it calls your handler. SLO reports the result after processing the
+response or preparing the reply to a request. A signed refusal or failed
+revocation can produce a reply without a successful logout.
+
+`CorrelationFailed` includes missing or expired attempts. Only a confirmed
+duplicate yields `ReplayRejected`. Use `stage` and `outcome` as metric labels.
+The optional `request_id` matches the failure page's `x-request-id` and trace.
+It identifies one HTTP request and never links separate browser visits.
+Events omit messages, attributes, subject IDs, cookies, RelayState and secrets.
+The callback runs inline. Keep it short and panic-free. Export metrics outside
+the adapter.
+
 ## Add Single Logout
 
 Configure `slo(LogoutBinding::Redirect)`, POST or SimpleSign with signing
