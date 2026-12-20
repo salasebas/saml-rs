@@ -1,4 +1,6 @@
 //! Browser rules shared by the unpublished web adapters.
+mod setup;
+pub use setup::{MountedSp, SpSetup};
 
 mod event;
 pub use event::{Event, Observer, Outcome, Stage};

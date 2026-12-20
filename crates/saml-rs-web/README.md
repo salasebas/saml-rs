@@ -335,11 +335,38 @@ A stale browser cookie cannot restore a consumed attempt. Use native
 error handling to keep each framework's status and routing rules.
 A status alone cannot identify the SAML cause.
 
+## SP configuration
+
+Use `Sp::new(base, idp, credentials)?` for the default entity ID at
+`{base}/metadata`. Use `Sp::from_config(base, idp, config)?` for an existing
+`SpConfig`. Its entity ID can stay the same when the public mount moves.
+Actix Web and Warp take a `Url`. Rocket takes a `&str`.
+
+For a separate metadata publisher or clock, pass
+`SpSetup::from(config).sign_metadata(publisher).clock(now)` as the third
+argument. Use `SpSetup::new(credentials)` to keep the derived entity ID.
+Signing runs once at startup. Supply the same clock to external replay caches.
+
+| SP capability | Actix Web | Rocket | Warp |
+| --- | --- | --- | --- |
+| Default and registered entity, signed metadata, clock and Redirect login | [actix_setup](../saml-rs-actix-web/examples/actix_setup.rs) | [rocket_setup](../saml-rs-rocket/examples/rocket_setup.rs) | [warp_setup](../saml-rs-warp/examples/warp_setup.rs) |
+| POST ACS correlation, expiry, replay and tenant isolation | [actix_tenants](../saml-rs-actix-web/examples/actix_tenants.rs) | [rocket_tenants](../saml-rs-rocket/examples/rocket_tenants.rs) | [warp_tenants](../saml-rs-warp/examples/warp_tenants.rs) |
+
+Run each example with `cargo run -p <adapter-crate> --example <name>`.
+The [shared checks](src/setup.rs) require the configured ACS, logout and
+artifact resolution endpoints to match the selected routes. Use
+`login_options` and `artifacts` to enable optional callbacks. Unlike
+[Axum](../saml-rs-axum/src/config.rs), these adapters reject extra endpoints
+in those sets to avoid advertising callbacks outside the mount. ACS indexes
+can vary. The selected POST consumer must be `{base}/acs`.
+
 ## Remaining differences from Axum
 
-- [SP configuration](../saml-rs-axum/src/config.rs) accepts an existing
-  SpConfig, a separate entity ID, signed metadata and a clock. Axum can
-  carry an application context ID through login.
+- [Axum](../saml-rs-axum/src/login.rs) stores a private operation ID per login.
+  The other adapters store a local return path with the pending request.
+  Keep private state in the host session and recheck ownership after verified
+  login. A return path or RelayState cannot authorize an operation. Per-login
+  IDs need a trusted input on each start and a compatible pending record.
 - Axum offers [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs)
   for certificates, metadata deadlines and storage. The other hosts own
   deployment checks.

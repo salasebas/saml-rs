@@ -44,10 +44,12 @@ fn query() -> impl Filter<Extract = (String,), Error = std::convert::Infallible>
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
 use saml_rs_web::Replay;
-pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
+pub use saml_rs_web::{MemoryStore, PendingStore, SpSetup, StoreError};
+
+const REPLAY_LIMIT: usize = 16384;
 
 fn replay() -> Replay {
-    Replay::memory(16384)
+    Replay::memory(REPLAY_LIMIT)
 }
 
 fn internal<T>(_: T) -> StatusCode {

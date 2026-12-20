@@ -51,3 +51,7 @@ test = true
 [[example]]
 name = "actix_artifacts"
 test = true
+
+[[example]]
+name = "actix_setup"
+test = true

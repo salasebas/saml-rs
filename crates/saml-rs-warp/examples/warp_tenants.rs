@@ -1,17 +1,12 @@
 //! Exercise two live SP tenants with in-process requests and test keys.
 #[path = "../../saml-rs-web/examples/tenants/flow.rs"]
 mod flow;
-use saml_rs::{Credentials, IdpDescriptor};
+use saml_rs::IdpDescriptor;
 use saml_rs_warp::{Sp, TenantRegistry};
 use tokio::task::yield_now;
 
-fn provider(
-    base: &str,
-    idp: IdpDescriptor,
-    keys: Credentials,
-    options: saml_rs_web::LoginOptions,
-) -> flow::Result<Sp> {
-    Ok(Sp::with_login_options(base.parse()?, idp, keys, options)?)
+fn provider(base: &str, idp: IdpDescriptor, setup: saml_rs_web::SpSetup) -> flow::Result<Sp> {
+    Ok(Sp::from_config(base.parse()?, idp, setup)?)
 }
 
 use saml_rs_warp::{tenant_routes, TenantResolver};

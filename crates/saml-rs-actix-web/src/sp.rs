@@ -3,7 +3,7 @@ use super::{
     event::{complete, Failure},
     form, internal, invalid, local_http, metadata, outbound,
     pending::{relay, save, take},
-    replay, AuthenticatedSoapPeer, Event, Input, LoginOptions, Outcome, Replay, SpArtifacts, Stage,
+    AuthenticatedSoapPeer, Event, Input, LoginOptions, Outcome, Replay, SpArtifacts, Stage,
 };
 use actix_web::{
     error::{ErrorBadRequest, ErrorForbidden},
@@ -44,6 +44,7 @@ pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
+    signed: Option<String>,
     idp: saml_rs_web::TrustedIdp,
     connection: Option<String>,
     logins: Attempts,
@@ -153,6 +154,25 @@ impl Sp {
         options: LoginOptions,
         artifacts: SpArtifacts,
     ) -> Result<Self> {
+        Self::from_config(
+            base,
+            idp,
+            crate::SpSetup::new(credentials)
+                .login_options(options)
+                .artifacts(artifacts),
+        )
+    }
+
+    /// Mount an existing [saml_rs::SpConfig] or customize it with [crate::SpSetup].
+    /// Register POST at /acs and Redirect logout at /slo by default.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, conflicting callbacks and metadata signing failures.
+    pub fn from_config(
+        base: Url,
+        idp: IdpDescriptor,
+        setup: impl Into<crate::SpSetup>,
+    ) -> Result<Self> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.path().ends_with('/')
             || base.query().is_some()
@@ -162,8 +182,15 @@ impl Sp {
         {
             return Err(ErrorBadRequest("Invalid SP base URL"));
         }
-        let sp = artifacts
-            .provider(options, base.as_str(), credentials)
+        let saml_rs_web::MountedSp {
+            sp,
+            options,
+            artifacts,
+            signed,
+            replay,
+            custom_entity,
+            ..
+        } = saml_rs_web::MountedSp::new(base.as_str(), setup.into(), crate::REPLAY_LIMIT)
             .map_err(internal)?;
         Ok(Self {
             options,
@@ -174,19 +201,22 @@ impl Sp {
                 idp.entity_id().as_str(),
                 "acs",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
-            ),
+            )
+            .for_entity(custom_entity.as_deref()),
             logouts: Attempts::new(
                 env!("CARGO_PKG_NAME"),
                 base.as_str(),
                 idp.entity_id().as_str(),
                 "slo",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
-            ),
+            )
+            .for_entity(custom_entity.as_deref()),
             base,
             sp,
             idp: saml_rs_web::TrustedIdp::new(idp),
             connection: None,
-            replay: replay(),
+            replay,
+            signed,
             hooks: LogoutHooks::default(),
             logout_page: Box::new(signed_out),
             observer: Observer::default(),
@@ -259,7 +289,12 @@ impl Sp {
 
     /// Publish SP metadata.
     pub async fn metadata(state: web::Data<Self>) -> HttpResponse {
-        metadata(state.sp.metadata_xml())
+        metadata(
+            state
+                .signed
+                .as_deref()
+                .unwrap_or_else(|| state.sp.metadata_xml()),
+        )
     }
 
     /// Start a Redirect login with an optional local return_to path.

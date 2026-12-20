@@ -2,8 +2,8 @@ use crate::{IdpArtifacts, SpArtifacts};
 use saml_rs::{
     constants::Binding, AcsEndpoint, AuthnRequest, Credentials, EndpointUrl, IdentityProvider,
     IdpConfig, IdpDescriptor, LoginResponse, LogoutBinding, Outbound, Received, RelayState,
-    SamlError, ServiceProvider, SloEndpoint, SpDescriptor, SsoAssertionLocation, SsoEndpoint,
-    SsoOutcome, SsoRequestBinding, SsoResponse, SsoResponseBinding, StartSso, Started, Status,
+    SamlError, ServiceProvider, SpDescriptor, SsoAssertionLocation, SsoEndpoint, SsoOutcome,
+    SsoRequestBinding, SsoResponse, SsoResponseBinding, StartSso, Started, Status,
     SubordinateStatusCode,
 };
 use std::sync::Arc;
@@ -78,36 +78,6 @@ impl LoginOptions {
         credentials: Credentials,
     ) -> Result<ServiceProvider, SamlError> {
         SpArtifacts::default().provider(self, base, credentials)
-    }
-
-    pub(crate) fn builder(
-        self,
-        base: &str,
-        credentials: Credentials,
-    ) -> Result<saml_rs::ServiceProviderBuilder, SamlError> {
-        if !matches!(
-            self.logout_binding(),
-            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
-        ) {
-            return Err(SamlError::Invalid("expected browser logout binding".into()));
-        }
-        let mut builder = ServiceProvider::builder(format!("{base}/metadata"))
-            .acs_post(format!("{base}/acs"))
-            .credentials(credentials);
-        if self.publishes_single_logout_service() {
-            builder = builder.slo_endpoint(SloEndpoint::new(
-                self.logout_binding(),
-                EndpointUrl::try_new(format!("{base}/slo"))?,
-            ));
-        }
-        if self.unsolicited {
-            builder = builder.acs_endpoint(AcsEndpoint::post(format!("{base}/unsolicited"))?);
-        }
-        if self.simple_sign {
-            builder =
-                builder.acs_endpoint(AcsEndpoint::simple_sign(format!("{base}/simple-sign"))?);
-        }
-        Ok(builder)
     }
 
     /// Bind the request to the adapter's RelayState before saving browser state.

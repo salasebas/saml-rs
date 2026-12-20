@@ -56,3 +56,7 @@ test = true
 [[example]]
 name = "rocket_artifacts"
 test = true
+
+[[example]]
+name = "rocket_setup"
+test = true
