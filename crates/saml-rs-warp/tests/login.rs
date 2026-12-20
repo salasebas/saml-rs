@@ -25,6 +25,7 @@ use warp::{
 async fn browser_posts_to_the_selected_binding_once() -> TestResult {
     let sp = service(
         LoginOptions::default()
+            .without_single_logout_service()
             .allow_simple_sign()
             .allow_unsolicited_login(),
     )?;
@@ -329,6 +330,22 @@ async fn grouped_routes_match_manual_registration() -> TestResult {
         } else {
             (login.boxed(), sp.routes(deny)?)
         };
+        let metadata = request().path("/org/auth/metadata").reply(&grouped).await;
+        let xml = std::str::from_utf8(metadata.body())?;
+        let peer = trusted(xml)?;
+        assert_eq!(
+            roxmltree::Document::parse(xml)?
+                .descendants()
+                .filter(|node| node.has_tag_name("SingleLogoutService"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            peer.single_logout_location(binding.unwrap_or(Redirect))?
+                .as_ref()
+                .map(|url| url.as_str()),
+            Some("https://app.example/org/auth/slo")
+        );
         let manual = warp::path!("org" / "auth" / ..).and(manual);
         for path in [
             "/org/auth/metadata",
@@ -353,5 +370,37 @@ async fn grouped_routes_match_manual_registration() -> TestResult {
             }
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn login_only_metadata_matches_the_mounted_routes() -> TestResult {
+    let sp = service(
+        LoginOptions::default()
+            .without_single_logout_service()
+            .with_logout_binding(saml_rs::LogoutBinding::Post),
+    )?;
+    let deny = |_: saml_rs_warp::VerifiedLogin| async { StatusCode::FORBIDDEN.into_response() };
+    let routes = sp.routes(deny)?;
+    let metadata = request().path("/org/auth/metadata").reply(&routes).await;
+    let xml = std::str::from_utf8(metadata.body())?;
+    trusted(xml)?;
+    assert!(!xml.contains("SingleLogoutService"));
+    assert!(xml.contains("https://app.example/org/auth/acs"));
+    for method in ["GET", "POST"] {
+        assert_eq!(
+            request()
+                .method(method)
+                .path("/org/auth/slo")
+                .reply(&routes)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(matches!(
+        sp.routes_with_logout(deny),
+        Err(saml_rs::SamlError::MissingMetadata(service)) if service == "SingleLogoutService"
+    ));
     Ok(())
 }

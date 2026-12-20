@@ -370,9 +370,12 @@ impl Sp {
     }
 
     /// Mount metadata, login and the configured browser logout service.
+    /// With [LoginOptions::without_single_logout_service], mount only metadata and login.
     /// Reserve HEAD to prevent Rocket from forwarding it to the GET handler.
     pub fn routes_with_logout(&self) -> Vec<Route> {
-        if self.0.options.logout_binding() == LogoutBinding::Redirect {
+        if !self.0.options.publishes_single_logout_service() {
+            routes![sp_metadata, login]
+        } else if self.0.options.logout_binding() == LogoutBinding::Redirect {
             routes![sp_metadata, login, slo, slo_head]
         } else {
             routes![sp_metadata, login, slo_post]

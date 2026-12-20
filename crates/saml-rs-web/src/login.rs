@@ -14,17 +14,33 @@ use url::Url;
 pub struct LoginOptions {
     simple_sign: bool,
     unsolicited: bool,
+    omit_logout_service: bool,
     logout: Option<LogoutBinding>,
 }
 
 impl LoginOptions {
+    /// Omit `SingleLogoutService` from SP metadata for a login-only deployment.
+    /// Setting a browser binding with [Self::with_logout_binding] before or after
+    /// this call keeps the service omitted. Unsupported bindings still fail validation.
+    /// Keep the service enabled if you register logout handlers separately.
+    #[must_use]
+    pub fn without_single_logout_service(mut self) -> Self {
+        self.omit_logout_service = true;
+        self
+    }
+
+    /// Whether SP metadata advertises the logout endpoint at `/slo`.
+    pub fn publishes_single_logout_service(self) -> bool {
+        !self.omit_logout_service
+    }
+
     /// Select the browser binding for both directions of Single Logout.
     pub fn with_logout_binding(mut self, binding: LogoutBinding) -> Self {
         self.logout = Some(binding);
         self
     }
 
-    /// The configured logout binding, or Redirect by default.
+    /// The configured binding, or Redirect by default, even when the service is omitted.
     pub fn logout_binding(self) -> LogoutBinding {
         self.logout.unwrap_or(LogoutBinding::Redirect)
     }
@@ -77,11 +93,13 @@ impl LoginOptions {
         }
         let mut builder = ServiceProvider::builder(format!("{base}/metadata"))
             .acs_post(format!("{base}/acs"))
-            .slo_endpoint(SloEndpoint::new(
+            .credentials(credentials);
+        if self.publishes_single_logout_service() {
+            builder = builder.slo_endpoint(SloEndpoint::new(
                 self.logout_binding(),
                 EndpointUrl::try_new(format!("{base}/slo"))?,
-            ))
-            .credentials(credentials);
+            ));
+        }
         if self.unsolicited {
             builder = builder.acs_endpoint(AcsEndpoint::post(format!("{base}/unsolicited"))?);
         }

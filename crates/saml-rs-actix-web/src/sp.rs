@@ -193,7 +193,8 @@ impl Sp {
 
     /// Build a scope per worker with metadata, Redirect login and POST ACS.
     /// Mount at the app root. The host handler must call [Self::acs].
-    /// Metadata still advertises SLO. Register it separately or use [Self::routes_with_logout].
+    /// For login only, use [LoginOptions::without_single_logout_service]. Otherwise,
+    /// register logout separately or use [Self::routes_with_logout].
     ///
     /// # Errors
     /// Rejects a prefix with empty segments or characters outside the URL unreserved set.
@@ -229,7 +230,7 @@ impl Sp {
     /// Add the configured peer logout method to [Self::routes]. Register local logout separately.
     ///
     /// # Errors
-    /// Returns the prefix error from [Self::routes].
+    /// Rejects an omitted logout service or an invalid [Self::routes] prefix.
     pub fn routes_with_logout<H, Args>(
         state: web::Data<Self>,
         acs: H,
@@ -239,6 +240,9 @@ impl Sp {
         Args: actix_web::FromRequest + 'static,
         H::Output: actix_web::Responder + 'static,
     {
+        if !state.options.publishes_single_logout_service() {
+            return Err(ErrorBadRequest("SingleLogoutService is disabled"));
+        }
         let binding = state.options.logout_binding();
         let routes = Self::routes(state, acs)?;
         Ok(move || {
