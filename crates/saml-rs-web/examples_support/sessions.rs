@@ -5,8 +5,8 @@ use saml_rs_web::{LogoutSessions, StoreError, VerifiedLogout};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
+    time::SystemTime,
 };
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 #[derive(Default, Clone)]
 pub(crate) struct Sessions(Arc<Mutex<State>>);
@@ -18,7 +18,7 @@ struct State {
 }
 
 struct Record {
-    expires: OffsetDateTime,
+    expires: SystemTime,
     request: Received<LogoutRequest>,
     logout: OutstandingLogout,
 }
@@ -29,7 +29,7 @@ impl Sessions {
             .0
             .lock()
             .map_err(|_| StoreError::Unavailable("session lock poisoned".into()))?;
-        let now = OffsetDateTime::now_utc();
+        let now = SystemTime::now();
         state.logouts.retain(|record| record.expires > now);
         Ok(state)
     }
@@ -68,12 +68,11 @@ impl LogoutSessions for Sessions {
             .outstanding_logout()
             .map_err(|e| StoreError::Unavailable(e.into()))?
         {
-            let deadline = OffsetDateTime::parse(logout.not_on_or_after().as_str(), &Rfc3339)
+            let expires = logout
+                .expires_at(ClockSkew::five_minutes())
                 .map_err(|e| StoreError::Unavailable(e.into()))?;
-            let skew =
-                time::Duration::milliseconds(ClockSkew::five_minutes().not_on_or_after_millis());
             state.logouts.push(Record {
-                expires: deadline.saturating_add(skew),
+                expires,
                 request: verified.request().clone(),
                 logout,
             });

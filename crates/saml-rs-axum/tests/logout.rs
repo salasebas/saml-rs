@@ -761,3 +761,22 @@ async fn a_signed_request_without_not_on_or_after_has_a_finite_lifetime() -> Tes
     assert!(records.outstanding.is_empty());
     Ok(())
 }
+
+#[test]
+fn logout_storage_uses_the_configured_not_on_or_after_skew() -> TestResult {
+    let fed = Federation::new(LogoutBinding::Redirect)?;
+    let saml = Saml::builder(MOUNT, fed.saml.identity_provider().clone())
+        .clock_skew(saml_rs::ClockSkew::from_millis(1000, 7500))
+        .in_memory()?;
+    let record = OutstandingLogout::try_new(
+        EntityId::try_new(IDP)?,
+        NameId::new("alice"),
+        vec![],
+        saml_rs::SamlInstant::try_new("1970-01-01T00:00:01Z")?,
+    )?;
+    assert_eq!(
+        saml.outstanding_logout_expires_at(&record)?,
+        UNIX_EPOCH + Duration::from_millis(8500)
+    );
+    Ok(())
+}

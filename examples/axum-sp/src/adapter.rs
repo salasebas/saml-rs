@@ -12,9 +12,8 @@ use axum::{
     routing::get,
     Router,
 };
-use saml_rs::{ClockSkew, InMemoryReplayCache, LogoutBinding, OutstandingLogout};
+use saml_rs::{InMemoryReplayCache, LogoutBinding, OutstandingLogout};
 use saml_rs_axum::{Error, LocalLogout, Login, MemoryStore, Saml, VerifiedLogin, VerifiedLogout};
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use crate::{
     cookie, handlers, paths, return_url::same_origin_return_url, store::Store, Clock, Config,
@@ -122,8 +121,9 @@ async fn signed_in(
         .lock(now)
         .map_err(|_| handlers::Failure::Internal)?;
     if session.issuer() != app.saml.identity_provider().entity_id()
-        || active.iter().any(|(_, logout)| {
-            logout
+        || active.iter().any(|record| {
+            record
+                .verified
                 .request()
                 .matches_sp_session(session.issuer(), &subject)
         })
@@ -159,6 +159,12 @@ async fn local_logout(
 }
 
 async fn revoke(State(app): State<Arc<App>>, logout: VerifiedLogout) -> Result<(), Error> {
+    let pending = if let Some(record) = logout.outstanding_logout()? {
+        let expires = app.saml.outstanding_logout_expires_at(&record)?;
+        Some((record, expires))
+    } else {
+        None
+    };
     let mut active = app.logouts.lock((app.clock)())?;
     let issuer = app.saml.identity_provider().entity_id();
     app.sessions
@@ -168,31 +174,37 @@ async fn revoke(State(app): State<Arc<App>>, logout: VerifiedLogout) -> Result<(
                 .matches_sp_session(issuer, &session.logout_subject)
         })
         .map_err(|_| Error::Unavailable)?;
-    if let Some(record) = logout.outstanding_logout()? {
-        let deadline = OffsetDateTime::parse(record.not_on_or_after().as_str(), &Rfc3339)
-            .map_err(|_| Error::Unavailable)?;
-        let skew = time::Duration::milliseconds(ClockSkew::five_minutes().not_on_or_after_millis());
-        active.push((deadline.saturating_add(skew), logout));
+    if let Some((record, expires)) = pending {
+        active.push(Record {
+            expires,
+            verified: logout,
+            logout: record,
+        });
     }
     Ok(())
 }
 
-type Records = Vec<(OffsetDateTime, VerifiedLogout)>;
+struct Record {
+    expires: SystemTime,
+    verified: VerifiedLogout,
+    logout: OutstandingLogout,
+}
 
 #[derive(Default)]
-struct Logouts(Mutex<Records>);
+struct Logouts(Mutex<Vec<Record>>);
 
 impl Logouts {
-    fn lock(&self, now: SystemTime) -> Result<MutexGuard<'_, Records>, Error> {
+    fn lock(&self, now: SystemTime) -> Result<MutexGuard<'_, Vec<Record>>, Error> {
         let mut records = self.0.lock().map_err(|_| Error::Unavailable)?;
-        records.retain(|(expires, _)| *expires > now);
+        records.retain(|record| record.expires > now);
         Ok(records)
     }
 
     fn active(&self, now: SystemTime) -> Result<Vec<OutstandingLogout>, Error> {
-        self.lock(now)?
+        Ok(self
+            .lock(now)?
             .iter()
-            .filter_map(|(_, logout)| logout.outstanding_logout().transpose())
-            .collect()
+            .map(|entry| entry.logout.clone())
+            .collect())
     }
 }
