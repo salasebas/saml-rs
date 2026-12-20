@@ -12,7 +12,10 @@ fn login_counts_all_fields_including_repeated_extensions() -> Result<(), Box<dyn
     let input = login_form::<AuthnRequest>(Binding::Post, fields.clone())?;
     assert_eq!(input.binding(), Binding::Post);
     fields.push(FormField::new("extra", "value"));
-    assert!(login_form::<AuthnRequest>(Binding::Post, fields).is_err());
+    assert!(matches!(
+        login_form::<AuthnRequest>(Binding::Post, fields),
+        Err("too many binding fields")
+    ));
     Ok(())
 }
 
@@ -20,16 +23,28 @@ fn login_counts_all_fields_including_repeated_extensions() -> Result<(), Box<dyn
 fn login_requires_one_message_in_the_expected_direction() {
     let response = FormField::new("SAMLResponse", "response");
     let request = FormField::new("SAMLRequest", "request");
-    assert!(login_form::<AuthnRequest>(Binding::Post, vec![response.clone()]).is_err());
-    assert!(login_form::<SsoResponse>(Binding::Post, vec![request.clone()]).is_err());
-    for extra in [
-        request,
-        response.clone(),
-        FormField::new("SAMLart", "artifact"),
+    assert!(matches!(
+        login_form::<AuthnRequest>(Binding::Post, vec![response.clone()]),
+        Err("unexpected message")
+    ));
+    assert!(matches!(
+        login_form::<SsoResponse>(Binding::Post, vec![request.clone()]),
+        Err("unexpected message")
+    ));
+    for (extra, reason) in [
+        (request, "expected one SAML message"),
+        (response.clone(), "empty or repeated binding field"),
+        (FormField::new("SAMLart", "artifact"), "unexpected artifact"),
     ] {
-        assert!(login_form::<SsoResponse>(Binding::Post, vec![response.clone(), extra]).is_err());
+        assert_eq!(
+            login_form::<SsoResponse>(Binding::Post, vec![response.clone(), extra]).err(),
+            Some(reason)
+        );
     }
-    assert!(login_form::<SsoResponse>(Binding::Redirect, vec![response]).is_err());
+    assert!(matches!(
+        login_form::<SsoResponse>(Binding::Redirect, vec![response]),
+        Err("expected POST or SimpleSign")
+    ));
 }
 
 #[test]
@@ -40,7 +55,10 @@ fn simple_sign_fields_belong_only_to_simple_sign() -> Result<(), Box<dyn std::er
         FormField::new("SigAlg", "algorithm"),
         FormField::new("Signature", "signature"),
     ];
-    assert!(login_form::<SsoResponse>(Binding::Post, fields.clone()).is_err());
+    assert!(matches!(
+        login_form::<SsoResponse>(Binding::Post, fields.clone()),
+        Err("unexpected SimpleSign field")
+    ));
     let input = login_form::<SsoResponse>(Binding::SimpleSign, fields)?;
     assert_eq!(input.binding(), Binding::SimpleSign);
     assert_eq!(
