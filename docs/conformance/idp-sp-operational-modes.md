@@ -115,9 +115,11 @@ evidence for all the [host duties](#application-duties).
 In [Enhanced Client/Proxy SSO](ecp.md) the SP exchanges PAOS messages
 with the client. The client forwards the request over the modified SOAP
 binding and receives the IdP's SOAP response. The separate ECP column
-applies to the client. The interoperability check with `requests-ecp`
-0.3.2 completed this XML exchange over pipes. It exercised neither HTTP
-negotiation nor TLS. The [IdP refusal limits](ecp.md#request-refusals)
+applies to the client. The [loopback HTTP check](../../interop/paos.py) with
+`requests-ecp` 0.3.2 covers PAOS negotiation, content types and a successful
+login with both saml-rs providers. The host simulates user authentication.
+TLS and HTTP fault handling remain outside this check.
+The [IdP refusal limits](ecp.md#request-refusals)
 also apply.
 
 ### IdP
