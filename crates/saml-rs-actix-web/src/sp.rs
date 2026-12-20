@@ -46,6 +46,7 @@ pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
+    diagnostics: saml_rs_web::SpDiagnostics,
     signed: Option<String>,
     idp: saml_rs_web::TrustedIdp,
     connection: Option<String>,
@@ -104,6 +105,43 @@ impl Sp {
         self.idp.current()
     }
 
+    /// Inspect a built connection locally using one reading of its configured clock.
+    ///
+    /// Include deadlines at either edge of the warning window and any already due.
+    /// Supply the original IdP metadata retrieval time to check cache durations.
+    /// Without it, refresh timing is unknown. A known expiry still applies.
+    /// Certificate dates help plan rotation and do not determine SAML trust.
+    /// No network, storage or validation policy changes occur.
+    ///
+    /// Before mounting the routes, send findings to the operator log.
+    ///
+    /// ```
+    /// use saml_rs_actix_web::{Deployment, Sp};
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// fn startup(sp: &Sp, retrieved_at: SystemTime) {
+    ///     let week = Duration::from_secs(7 * 24 * 60 * 60);
+    ///     for finding in sp.diagnostics(Deployment::Replicated, week, Some(retrieved_at)) {
+    ///         eprintln!("{finding}");
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub fn diagnostics(
+        &self,
+        deployment: crate::Deployment,
+        warning_window: std::time::Duration,
+        retrieved_at: Option<std::time::SystemTime>,
+    ) -> Vec<crate::Diagnostic> {
+        self.diagnostics.check(
+            &self.current_identity_provider(),
+            self.sp.now(),
+            deployment,
+            warning_window,
+            retrieved_at,
+        )
+    }
+
     /// Authenticate metadata first. Assign increasing revisions before fetching.
     /// Pending callbacks use the keys current at verification. Stale updates return false.
     ///
@@ -125,6 +163,7 @@ impl Sp {
         pending: impl crate::PendingStore + 'static,
         replay: impl saml_rs::ReplayCache + Clone + Send + Sync + 'static,
     ) -> Self {
+        self.diagnostics.set_stores(&pending, &replay);
         let pending = std::sync::Arc::new(pending);
         self.logins.use_store(pending.clone());
         self.logouts.use_store(pending);
@@ -196,6 +235,7 @@ impl Sp {
             sp,
             options,
             artifacts,
+            diagnostics,
             signed,
             replay,
             execution,
@@ -230,6 +270,7 @@ impl Sp {
             connection: None,
             execution,
             replay,
+            diagnostics,
             signed,
             hooks: LogoutHooks::default(),
             logout_page: Box::new(signed_out),

@@ -35,6 +35,7 @@ pub struct Sp(Arc<Connection>);
 struct Connection {
     execution: saml_rs_web::Execution,
     sp: Arc<ServiceProvider>,
+    diagnostics: saml_rs_web::SpDiagnostics,
     signed: Option<String>,
     custom_entity: Option<String>,
     idp: saml_rs_web::TrustedIdp,
@@ -142,6 +143,43 @@ impl Sp {
         self.0.idp.current()
     }
 
+    /// Inspect a built connection locally using one reading of its configured clock.
+    ///
+    /// Include deadlines at either edge of the warning window and any already due.
+    /// Supply the original IdP metadata retrieval time to check cache durations.
+    /// Without it, refresh timing is unknown. A known expiry still applies.
+    /// Certificate dates help plan rotation and do not determine SAML trust.
+    /// No network, storage or validation policy changes occur.
+    ///
+    /// Before mounting the routes, send findings to the operator log.
+    ///
+    /// ```
+    /// use saml_rs_rocket::{Deployment, Sp};
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// fn startup(sp: &Sp, retrieved_at: SystemTime) {
+    ///     let week = Duration::from_secs(7 * 24 * 60 * 60);
+    ///     for finding in sp.diagnostics(Deployment::Replicated, week, Some(retrieved_at)) {
+    ///         eprintln!("{finding}");
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub fn diagnostics(
+        &self,
+        deployment: crate::Deployment,
+        warning_window: std::time::Duration,
+        retrieved_at: Option<std::time::SystemTime>,
+    ) -> Vec<crate::Diagnostic> {
+        self.0.diagnostics.check(
+            &self.current_identity_provider(),
+            self.0.sp.now(),
+            deployment,
+            warning_window,
+            retrieved_at,
+        )
+    }
+
     /// Authenticate metadata first. Assign increasing revisions before fetching.
     /// Pending callbacks use the keys current at verification. Stale updates return false.
     ///
@@ -166,6 +204,7 @@ impl Sp {
     ) -> Self {
         let pending = Arc::new(pending);
         let state = Arc::make_mut(&mut self.0);
+        state.diagnostics.set_stores(pending.as_ref(), &replay);
         let idp = state.idp.current();
         let peer = idp.entity_id().as_str();
         state.logins = Pending::Shared(
@@ -261,6 +300,7 @@ impl Sp {
             sp,
             options,
             artifacts,
+            diagnostics,
             signed,
             replay,
             custom_entity,
@@ -283,6 +323,7 @@ impl Sp {
             artifacts,
             slo,
             replay,
+            diagnostics,
             signed,
             custom_entity,
         })))

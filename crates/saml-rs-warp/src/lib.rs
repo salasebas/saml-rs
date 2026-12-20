@@ -45,7 +45,10 @@ fn query() -> impl Filter<Extract = (String,), Error = std::convert::Infallible>
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
 use saml_rs_web::Replay;
-pub use saml_rs_web::{MemoryStore, PendingStore, SpSetup, StoreError};
+pub use saml_rs_web::{
+    Deployment, Diagnostic, DiagnosticField, DiagnosticKind, MemoryStore, PendingStore, SpSetup,
+    StoreError,
+};
 
 const REPLAY_LIMIT: usize = 16384;
 

@@ -6,11 +6,11 @@ use std::{
 };
 
 use saml_rs::{
-    constants::CertUse, CertificatePem, Credentials, InMemoryReplayCache, IssuedRequestArtifacts,
+    constants::CertUse, CertificatePem, Credentials, IdpDescriptor, InMemoryReplayCache,
     X509Credential,
 };
 
-use crate::{MemoryStore, Saml};
+use crate::MemoryStore;
 use DiagnosticField::*;
 
 /// Where callbacks for this connection can arrive.
@@ -111,18 +111,52 @@ impl Diagnostic {
     }
 }
 
-pub(crate) struct Inputs {
-    certificates: Vec<(DiagnosticField, CertificatePem)>,
-    stores: Vec<Diagnostic>,
+/// What the adapter can establish about an enabled store without I/O.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreScope {
+    /// The built-in store lives in this process.
+    ProcessLocal,
+    /// The host must verify sharing across replicas.
+    Unknown,
 }
 
-impl Inputs {
-    pub(crate) fn new(
+impl From<&saml_rs::IssuedRequestArtifacts> for StoreScope {
+    fn from(store: &saml_rs::IssuedRequestArtifacts) -> Self {
+        if store.is_in_memory() {
+            Self::ProcessLocal
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+impl StoreScope {
+    fn diagnostic(self, field: DiagnosticField) -> Diagnostic {
+        Diagnostic {
+            field,
+            kind: match self {
+                Self::ProcessLocal => DiagnosticKind::ProcessLocal,
+                Self::Unknown => DiagnosticKind::Unknown,
+            },
+            deadline: None,
+        }
+    }
+}
+
+/// Public certificate inventory and storage scope of one mounted SP.
+#[derive(Clone)]
+pub struct SpDiagnostics {
+    certificates: Vec<(DiagnosticField, CertificatePem)>,
+    stores: Vec<Diagnostic>,
+    requests: Option<Diagnostic>,
+}
+
+impl SpDiagnostics {
+    /// Capture the SP certificates and default process-local stores.
+    pub fn new(
         credentials: &Credentials,
         publisher: Option<&X509Credential>,
-        pending: &dyn Any,
-        replay: &dyn Any,
-        requests: Option<&IssuedRequestArtifacts>,
+        request_store: Option<StoreScope>,
     ) -> Self {
         let mut certificates = Vec::new();
         if let Some(cert) = credentials.signing_certificate() {
@@ -142,7 +176,19 @@ impl Inputs {
             certificates.push((MetadataSigning, key.certificate().clone()));
         }
 
-        let mut stores = Vec::new();
+        Self {
+            certificates,
+            stores: vec![
+                StoreScope::ProcessLocal.diagnostic(PendingStore),
+                StoreScope::ProcessLocal.diagnostic(ReplayStore),
+            ],
+            requests: request_store.map(|scope| scope.diagnostic(RequestArtifactStore)),
+        }
+    }
+
+    /// Inspect concrete store types before the adapter erases them.
+    pub fn set_stores(&mut self, pending: &dyn Any, replay: &dyn Any) {
+        self.stores.clear();
         for (field, store) in [(PendingStore, pending), (ReplayStore, replay)] {
             #[cfg(feature = "redis")]
             if store.is::<crate::RedisStore>() {
@@ -151,48 +197,24 @@ impl Inputs {
             let local = store.is::<MemoryStore>()
                 || store.is::<Arc<Mutex<InMemoryReplayCache>>>()
                 || store.is::<&Mutex<InMemoryReplayCache>>();
-            stores.push(storage(field, local));
-        }
-        if let Some(store) = requests {
-            stores.push(storage(RequestArtifactStore, store.is_in_memory()));
-        }
-        Self {
-            certificates,
-            stores,
+            let scope = if local {
+                StoreScope::ProcessLocal
+            } else {
+                StoreScope::Unknown
+            };
+            self.stores.push(scope.diagnostic(field));
         }
     }
-}
 
-fn storage(field: DiagnosticField, local: bool) -> Diagnostic {
-    Diagnostic {
-        field,
-        kind: if local {
-            DiagnosticKind::ProcessLocal
-        } else {
-            DiagnosticKind::Unknown
-        },
-        deadline: None,
-    }
-}
-
-impl Saml {
-    /// Inspect a built connection locally using one reading of its configured clock.
-    ///
-    /// Include deadlines at either edge of the warning window and any already due.
-    /// Supply the original IdP metadata retrieval time to check cache durations.
-    /// Without it, refresh timing is unknown. A known expiry still applies.
-    /// Certificate dates help plan rotation and do not determine SAML trust.
-    /// No network, storage or validation policy changes occur.
-    #[must_use]
-    pub fn diagnostics(
+    /// Check the current trusted peer and configured stores without I/O.
+    pub fn check(
         &self,
+        idp: &IdpDescriptor,
+        now: SystemTime,
         deployment: Deployment,
         warning_window: Duration,
         retrieved_at: Option<SystemTime>,
     ) -> Vec<Diagnostic> {
-        let inner = &self.0;
-        let idp = inner.idp();
-        let now = inner.sp.now();
         let mut findings = Vec::new();
         let mut check = |field, deadline: Option<SystemTime>| {
             let kind = match deadline.map(|date| date.duration_since(now)) {
@@ -208,7 +230,7 @@ impl Saml {
             });
         };
 
-        for (field, cert) in &inner.diagnostics.certificates {
+        for (field, cert) in &self.certificates {
             check(*field, cert.not_after());
         }
         for usage in [CertUse::Signing, CertUse::Encryption] {
@@ -235,7 +257,8 @@ impl Saml {
             _ => {}
         }
         if deployment == Deployment::Replicated {
-            findings.extend_from_slice(&inner.diagnostics.stores);
+            findings.extend_from_slice(&self.stores);
+            findings.extend(self.requests);
         }
         findings
     }
