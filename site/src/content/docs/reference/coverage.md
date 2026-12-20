@@ -95,7 +95,12 @@ signature. Retrieval never creates or renews a session.
 
 Both roles generate descriptors and import peer metadata. [Federation metadata](conformance/metadata-and-replay.md#metadata-documents) can contain many peers. `MetadataAggregate::from_xml` indexes an `EntitiesDescriptor` for lookup by entity ID. With `MetadataTrustPolicy::RequireSignature`, the importer verifies the root against pinned certificates and excludes members whose signatures fail verification.
 
-The IdP creates the [discovery cookie](conformance/identity-provider-discovery.md). Your application sets it. The SP does not read it.
+The IdP builds the [discovery cookie](conformance/identity-provider-discovery.md). The IdP application sends it in `Set-Cookie`.
+The SP application reads the `Cookie` headers and passes all raw `_saml_idp` values to `sp.suggested_idp_from_cookie`.
+The SP suggests an IdP only if a single cookie contains one entry that matches a trusted IdP with current metadata.
+Ask the user to confirm the suggestion or choose an IdP. If there is no suggestion or the application cannot detect duplicate cookies, show the chooser.
+A suggestion grants no session or tenant access. The SP can use an external discovery service.
+The crate neither runs a discovery service nor relays `AuthnRequest` through a common-domain server.
 
 [Identifiers](conformance/identifiers.md) include transient and persistent NameIDs, `subject-id`, and `pairwise-id`. Accepted attributes retain their name format.
 
