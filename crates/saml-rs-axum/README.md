@@ -342,8 +342,9 @@ fn shared(
   an uncertain write or switches to local storage.
 - Grant the [documented commands](../saml-rs-web/src/redis_store.rs) on every key in the
   namespace. The Lua scripts use [Redis ACL checks](https://redis.io/docs/latest/develop/programmability/lua-api/#redisacl_check_cmdcommand-arg)
-  before modifying records. Each operation opens a connection. Run synchronous
-  replay calls on blocking workers, as the adapter does.
+  before modifying records. Store clones share a multiplexed connection within
+  each Tokio runtime. Run synchronous replay calls on blocking workers, as
+  the adapter does.
 - A custom cache for signed IdP requests and age-limited logout must implement
   `check_and_store_live`. Return `SamlError::replay_expired()` at or after
   the deadline. See [how to test a shared cache](../../docs/test-replay-cache.md).

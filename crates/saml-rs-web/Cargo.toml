@@ -14,7 +14,7 @@ redis = ["dep:redis", "dep:tokio"]
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [dependencies]
-tokio = { version = "1", features = ["rt", "time"], optional = true }
+tokio = { version = "1.49", features = ["rt", "sync", "time"], optional = true }
 async-trait = "0.1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
