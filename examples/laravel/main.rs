@@ -1,9 +1,9 @@
 #[cfg(crypto)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
-        Attribute, AttributeNameFormat, Attributes, CertificatePem, Credentials, EntityId,
-        IdentityProvider, MetadataTrustPolicy, NameId, PrivateKeyPem, RespondSso, ServiceProvider,
-        SpDescriptor, SsoAssertion,
+        AttributeNameFormat, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider,
+        MetadataTrustPolicy, NameId, PrivateKeyPem, RespondSso, ServiceProvider, SpDescriptor,
+        SsoAssertion,
     };
     use std::time::SystemTime;
 
@@ -29,8 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let assertion =
         SsoAssertion::new(NameId::new("alice"), SystemTime::now()).attributes(Attributes::new([
-            Attribute::text("role", ["auditor"]).with_name_format(AttributeNameFormat::Basic),
-            Attribute::text("role", ["viewer"]).with_name_format(AttributeNameFormat::Unspecified),
+            AttributeNameFormat::Basic.text("role", ["auditor"]),
+            AttributeNameFormat::Unspecified.text("role", ["viewer"]),
         ]));
     let response = idp.initiate_sso(&descriptor, assertion, RespondSso::post())?;
     let encoded = response

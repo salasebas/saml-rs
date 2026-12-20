@@ -1,9 +1,9 @@
 #[cfg(crypto)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
-        Attribute, AttributeNameFormat, Attributes, CertificatePem, Credentials, EndpointUrl,
-        EntityId, IdentityProvider, IdpDescriptor, Inbound, MetadataTrustPolicy, NameId,
-        PrivateKeyPem, RelayState, ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
+        AttributeNameFormat, Attributes, CertificatePem, Credentials, EndpointUrl, EntityId,
+        IdentityProvider, IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, PrivateKeyPem,
+        RelayState, ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
         SubordinateStatusCode,
     };
     use std::time::{Duration, SystemTime};
@@ -61,15 +61,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.respond_login(&request, SsoOutcome::request_denied())
             .post()?
     } else {
+        let basic = AttributeNameFormat::Basic;
         let assertion = SsoAssertion::new(
             NameId::email_address("alice@example.com"),
             SystemTime::now(),
         )
         .attributes(Attributes::new([
-            Attribute::text("mail", ["alice.work@example.com"])
-                .with_name_format(AttributeNameFormat::Basic),
-            Attribute::text("role", ["reader", "editor"])
-                .with_name_format(AttributeNameFormat::Basic),
+            basic.text("mail", ["alice.work@example.com"]),
+            basic.text("role", ["reader", "editor"]),
         ]));
         app.respond_login(&request, assertion).post()?
     };

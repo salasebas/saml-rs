@@ -221,17 +221,18 @@ fn attribute_name_format_identifiers_are_the_core_uris() {
 #[test]
 fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_format(
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let basic = AttributeNameFormat::Basic;
+    let custom = AttributeNameFormat::Custom(DEPLOYMENT_FORMAT.to_owned());
     let attributes = Attributes::new(vec![
-        Attribute::new("displayName", values(&["Alice Example"]))
-            .with_name_format(AttributeNameFormat::Unspecified),
+        AttributeNameFormat::Unspecified.text("displayName", ["Alice Example"]),
         Attribute::from_inet_org_person("mail", values(&["a@example.com", "b@example.com"]))
             .ok_or("missing mail mapping")?
             .with_friendly_name("mail"),
-        Attribute::new("eduPersonAffiliation", values(&["member", "staff"]))
-            .with_name_format(AttributeNameFormat::Basic),
-        Attribute::new("role", values(&["admin"]))
-            .with_name_format(AttributeNameFormat::Custom(DEPLOYMENT_FORMAT.to_string())),
-        Attribute::new("locale", values(&["en"])),
+        basic.text("eduPersonAffiliation", ["member", "staff"]),
+        custom.text("role", [String::from("admin")]),
+        basic.text("role", ["reader", "editor"]),
+        AttributeNameFormat::Uri.text("urn:example:uid", ["alice"]),
+        Attribute::text("locale", ["en"]),
         Attribute::new("groups", Vec::new()),
     ]);
 
@@ -245,6 +246,7 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
         (MAIL_OID, URI),
         ("eduPersonAffiliation", BASIC),
         ("role", DEPLOYMENT_FORMAT),
+        ("urn:example:uid", URI),
     ] {
         let tag = attribute_tag(&exchange.xml, name)?;
         assert!(tag.contains(&format!("NameFormat=\"{format}\"")), "{tag}");
@@ -286,6 +288,33 @@ fn identity_provider_produces_and_service_provider_consumes_each_attribute_name_
     assert_eq!(
         attribute(&exchange.session, MAIL_OID)?.inet_org_person_name(),
         Some("mail")
+    );
+    let (_, roles) = exchange
+        .xml
+        .split_once(&format!(
+            "<saml:Attribute Name=\"role\" NameFormat=\"{BASIC}\">"
+        ))
+        .ok_or("missing Basic role")?;
+    let (roles, _) = roles
+        .split_once("</saml:Attribute>")
+        .ok_or("unterminated role")?;
+    let (_, rest) = roles.split_once(">reader<").ok_or("missing reader")?;
+    assert!(rest.contains(">editor<"));
+    let received = exchange.session.attributes();
+    assert_eq!(received.by_name("role").count(), 2);
+    assert_eq!(
+        received.in_format(&basic).text_values("role")?,
+        Some(vec!["reader", "editor"])
+    );
+    assert_eq!(
+        received.in_format(&custom).text_values("role")?,
+        Some(vec!["admin"])
+    );
+    assert_eq!(
+        received
+            .in_format(&AttributeNameFormat::Uri)
+            .text_values("urn:example:uid")?,
+        Some(vec!["alice"])
     );
     let locale = attribute(&exchange.session, "locale")?;
     assert_eq!(locale.name_format(), None);

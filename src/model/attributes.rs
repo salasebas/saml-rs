@@ -35,6 +35,28 @@ pub enum AttributeNameFormat {
 }
 
 impl AttributeNameFormat {
+    /// Create a text attribute with this explicit `NameFormat`.
+    ///
+    /// Reuse the format for several attributes. Use [`Attribute::text`] to omit
+    /// `NameFormat`, even when the effective format is [`Self::Unspecified`].
+    ///
+    /// ```
+    /// use saml_rs::{AttributeNameFormat, Attributes};
+    ///
+    /// let basic = AttributeNameFormat::Basic;
+    /// let attributes = Attributes::new([
+    ///     basic.text("mail", ["alice@example.com"]),
+    ///     basic.text("role", ["reader", "editor"]),
+    /// ]);
+    /// ```
+    pub fn text(
+        &self,
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Attribute {
+        Attribute::text(name, values).with_name_format(self.clone())
+    }
+
     /// Return the SAML attribute name format URI.
     pub fn as_uri(&self) -> &str {
         match self {
@@ -89,10 +111,10 @@ const INET_ORG_PERSON: &[(&str, &str)] = &[
 /// # Examples
 ///
 /// ```
-/// use saml_rs::{Attribute, AttributeNameFormat};
+/// use saml_rs::AttributeNameFormat;
 ///
-/// let mail = Attribute::text("urn:oid:0.9.2342.19200300.100.1.3", ["alice@example.com"])
-///     .with_name_format(AttributeNameFormat::Uri)
+/// let mail = AttributeNameFormat::Uri
+///     .text("urn:oid:0.9.2342.19200300.100.1.3", ["alice@example.com"])
 ///     .with_friendly_name("mail");
 ///
 /// assert_eq!(mail.name_format(), Some(&AttributeNameFormat::Uri));
@@ -154,6 +176,7 @@ impl Attribute {
     /// Create an attribute without `NameFormat` from text values in iteration order.
     ///
     /// Each string becomes one [`AttributeValue::Text`], including an empty string.
+    /// Use [`AttributeNameFormat::text`] to set an explicit format.
     /// Use [`Self::new`] for mixed values or an attribute without values.
     pub fn text(
         name: impl Into<String>,
@@ -663,8 +686,7 @@ impl Attributes {
     ///
     /// let attributes = Attributes::new([
     ///     Attribute::text("role", ["staff"]),
-    ///     Attribute::text("role", ["admin"])
-    ///         .with_name_format(AttributeNameFormat::Basic),
+    ///     AttributeNameFormat::Basic.text("role", ["admin"]),
     /// ]);
     ///
     /// let basic = attributes.get_by_name_and_format("role", &AttributeNameFormat::Basic);

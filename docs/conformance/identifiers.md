@@ -60,7 +60,7 @@ of Subject Identifier §3.5, as the
 
 ### Attribute values
 
-`Attribute::text` creates one `AttributeValue::Text` per string in iteration order.
+`Attribute::text` and `AttributeNameFormat::text` create one `AttributeValue::Text` per string in iteration order.
 By default the IdP writes `AttributeValue::Text` as escaped `xs:string` text and
 `AttributeValue::NameId` as a `NameID` element. Use `AttributeValue::from`
 to convert a `NameId`. The SP distinguishes text, null, a `NameID`, and
