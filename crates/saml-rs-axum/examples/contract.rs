@@ -231,10 +231,10 @@ fn sp_startup_uses_memory_only_when_redis_is_unset() -> ResultOf<()> {
         "http://127.0.0.1:14981/slo",
     )];
     let xml = generate_idp_metadata(&idp)?;
-    service_provider(&xml, None)?;
+    let _ = service_provider(&xml, None)?;
 
     #[cfg(feature = "redis")]
-    service_provider(&xml, Some("redis://127.0.0.1/".into()))?;
+    let _ = service_provider(&xml, Some("redis://127.0.0.1/".into()))?;
 
     #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
