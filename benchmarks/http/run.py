@@ -11,12 +11,13 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection
 from pathlib import Path
-from typing import Generator, TextIO
+from typing import TextIO
 from urllib.parse import urlsplit
 
 ADAPTERS = ("axum", "actix-web", "rocket", "warp")
@@ -178,30 +179,30 @@ def batch(
     n = len(flows)
     if stream:
         after, peak, end, count = counters(stream)
-        return dict(
-            live_B=after,
-            peak_B=peak,
-            delta_B=after - before,
-            B_op=round((end - total) / n),
-            alloc_op=round((count - calls) / n, 1),
-        )
+        return {
+            "live_B": after,
+            "peak_B": peak,
+            "delta_B": after - before,
+            "B_op": round((end - total) / n),
+            "alloc_op": round((count - calls) / n, 1),
+        }
     samples = sorted(t for group in times for t in group)
-    return dict(
-        p95_us=round(samples[math.ceil(0.95 * n) - 1]),
-        p99_us=round(samples[math.ceil(0.99 * n) - 1]),
-        ok_s=round(n / duration),
-        errors=0,
-    )
+    return {
+        "p95_us": round(samples[math.ceil(0.95 * n) - 1]),
+        "p99_us": round(samples[math.ceil(0.99 * n) - 1]),
+        "ok_s": round(n / duration),
+        "errors": 0,
+    }
 
 
 def redis_stats(path: str) -> dict[str, int]:
     info = output("redis-cli", "-s", path, "INFO")
     fields = dict(line.split(":", 1) for line in info.splitlines() if ":" in line)
-    return dict(
-        connections=int(fields["total_connections_received"]),
-        used_B=int(fields["used_memory"]),
-        peak_B=int(fields["used_memory_peak"]),
-    )
+    return {
+        "connections": int(fields["total_connections_received"]),
+        "used_B": int(fields["used_memory"]),
+        "peak_B": int(fields["used_memory_peak"]),
+    }
 
 
 def rss(pid: int) -> int:
@@ -214,6 +215,7 @@ def measure(adapter: str, scenario: str, concurrency: int, counted: bool) -> dic
     }
     env["SAML_HTTP_BENCH"] = "1"
     env["TOKIO_WORKER_THREADS"] = "3"
+    env["ROCKET_WORKERS"] = "3"
     with ExitStack() as stack:
         folder = stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp"))
         if scenario == "redis":
@@ -341,26 +343,26 @@ def main() -> None:
         probe.bind(("127.0.0.1", 14980))
     build()
     rows = []
-    report = dict(
-        command="python3 " + " ".join(sys.argv),
-        revision=output("git", "rev-parse", "HEAD"),
-        platform=platform.platform(),
-        cpu_count=os.cpu_count(),
-        cpu=output("sysctl", "-n", "machdep.cpu.brand_string")
+    report = {
+        "command": "python3 " + " ".join(sys.argv),
+        "revision": output("git", "rev-parse", "HEAD"),
+        "platform": platform.platform(),
+        "cpu_count": os.cpu_count(),
+        "cpu": output("sysctl", "-n", "machdep.cpu.brand_string")
         if sys.platform == "darwin"
         else platform.machine(),
-        profile="release",
-        python=platform.python_version(),
-        rust=output("rustc", "-V"),
-        redis=output("redis-server", "--version")
+        "profile": "release",
+        "python": platform.python_version(),
+        "rust": output("rustc", "-V"),
+        "redis": output("redis-server", "--version")
         if args.scenario in (None, "redis")
         else None,
-        warmup=WARMUP,
-        operations=COUNT,
-        rounds=ROUNDS,
-        drain_ms=100,
-        rows=rows,
-    )
+        "warmup": WARMUP,
+        "operations": COUNT,
+        "rounds": ROUNDS,
+        "drain_ms": 100,
+        "rows": rows,
+    }
     for adapter in ADAPTERS:
         if args.adapter and adapter != args.adapter:
             continue
@@ -370,13 +372,13 @@ def main() -> None:
             for c in [args.concurrency] if args.concurrency else [1, 8]:
                 print(adapter, scenario, c, flush=True)
                 rows.append(
-                    dict(
-                        adapter=adapter,
-                        scenario=scenario,
-                        concurrency=c,
-                        latency=measure(adapter, scenario, c, False),
-                        memory=measure(adapter, scenario, c, True),
-                    )
+                    {
+                        "adapter": adapter,
+                        "scenario": scenario,
+                        "concurrency": c,
+                        "latency": measure(adapter, scenario, c, False),
+                        "memory": measure(adapter, scenario, c, True),
+                    }
                 )
     args.output.write_text(json.dumps(report, separators=(",", ":")) + "\n")
 
