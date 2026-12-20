@@ -190,6 +190,29 @@ pub struct SpArtifacts {
     resolver: Option<Transport<SoapReply>>,
 }
 
+pub(crate) struct Callbacks {
+    primary: AcsEndpoint,
+    additional: Vec<AcsEndpoint>,
+    logout: Option<saml_rs::SloEndpoint>,
+    resolution: Option<ArtifactResolutionService>,
+}
+
+impl Callbacks {
+    pub(crate) fn matches(&self, config: &saml_rs::SpConfig) -> bool {
+        let published = config.metadata();
+        let acs = published.acs_endpoints();
+        self.logout.as_slice() == published.slo_endpoints()
+            && self.resolution.as_slice() == published.artifact_resolution_services()
+            && acs.len() == 1 + self.additional.len()
+            && std::iter::once(&self.primary)
+                .chain(&self.additional)
+                .all(|route| {
+                    acs.iter()
+                        .any(|a| a.binding() == route.binding() && a.location() == route.location())
+                })
+    }
+}
+
 impl SpArtifacts {
     /// Publish the SP's HTTPS /resolve endpoint and retain requests in this process.
     pub fn issue_requests(self, index: u16, endpoint: EndpointUrl, lifetime: Duration) -> Self {
@@ -240,24 +263,64 @@ impl SpArtifacts {
         self.checked_provider(self.config(options, base, credentials)?)
     }
 
+    pub(crate) fn callbacks(&self, options: LoginOptions, base: &str) -> Result<Callbacks> {
+        use saml_rs::{LogoutBinding, SloEndpoint};
+        if !matches!(
+            options.logout_binding(),
+            LogoutBinding::Redirect | LogoutBinding::Post | LogoutBinding::SimpleSign
+        ) {
+            return Err(SamlError::Invalid("expected browser logout binding".into()));
+        }
+        let primary = AcsEndpoint::post(format!("{base}/acs"))?;
+        let logout = options
+            .publishes_single_logout_service()
+            .then(|| {
+                EndpointUrl::try_new(format!("{base}/slo"))
+                    .map(|url| SloEndpoint::new(options.logout_binding(), url))
+            })
+            .transpose()?;
+        let mut additional = Vec::new();
+        if options.unsolicited() {
+            additional.push(AcsEndpoint::post(format!("{base}/unsolicited"))?);
+        }
+        if options.simple_sign() {
+            additional.push(AcsEndpoint::simple_sign(format!("{base}/simple-sign"))?);
+        }
+        if self.responses() {
+            let endpoint = AcsEndpoint::artifact(format!("{base}/artifact"))?;
+            https(endpoint.location())?;
+            additional.push(endpoint);
+        }
+        let resolution = self.requests.as_ref().map(|r| r.service.clone());
+        if let Some(service) = &resolution {
+            if https(service.location())?.as_str() != format!("{base}/resolve") {
+                return Err(invalid());
+            }
+        }
+        Ok(Callbacks {
+            primary,
+            additional,
+            logout,
+            resolution,
+        })
+    }
+
     pub(crate) fn config(
         &self,
         options: LoginOptions,
         base: &str,
         credentials: Credentials,
     ) -> Result<saml_rs::SpConfig> {
-        let mut builder = options.builder(base, credentials)?;
-        if self.responses() {
-            let endpoint = AcsEndpoint::artifact(format!("{base}/artifact"))?;
-            https(endpoint.location())?;
-            builder = builder.acs_endpoint(endpoint);
-        }
-        let mut config = builder.into_config_builder()?;
-        if let Some(requests) = &self.requests {
-            if https(requests.service.location())?.as_str() != format!("{base}/resolve") {
-                return Err(invalid());
-            }
-            config = config.artifact_resolution_service(requests.service.clone());
+        let routes = self.callbacks(options, base)?;
+        let mut config = saml_rs::SpConfig::builder(
+            EntityId::try_new(format!("{base}/metadata"))?,
+            routes.primary,
+        )
+        .credentials(credentials)
+        .acs_endpoints(routes.additional)
+        .slo_endpoints(routes.logout);
+        if let Some(service) = routes.resolution {
+            config = config.artifact_resolution_service(service);
         }
         config.build()
     }

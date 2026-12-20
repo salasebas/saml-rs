@@ -99,20 +99,7 @@ impl MountedSp {
         let config = match source {
             Source::Derived(keys) => artifacts.config(options, base, keys)?,
             Source::Registered(config) => {
-                let expected = artifacts.config(options, base, Default::default())?;
-                let routes = expected.metadata();
-                let published = config.metadata();
-                let acs = published.acs_endpoints();
-                if routes.slo_endpoints() != published.slo_endpoints()
-                    || routes.artifact_resolution_services()
-                        != published.artifact_resolution_services()
-                    || routes.acs_endpoints().len() != acs.len()
-                    || !routes.acs_endpoints().iter().all(|route| {
-                        acs.iter().any(|a| {
-                            a.binding() == route.binding() && a.location() == route.location()
-                        })
-                    })
-                {
+                if !artifacts.callbacks(options, base)?.matches(&config) {
                     return Err(SamlError::Invalid(
                         "SP callbacks do not match the mount".into(),
                     ));
@@ -173,6 +160,10 @@ pub struct MountedSp {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/common/policies_without_crypto.rs"]
+mod policies_without_crypto;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use saml_rs::{AcsEndpoint, AssertionId, ReplayKey};
@@ -180,9 +171,13 @@ mod tests {
 
     const BASE: &str = "https://sp.example.org/auth";
 
+    fn builder() -> saml_rs::ServiceProviderBuilder {
+        ServiceProvider::builder("urn:test:registered")
+            .validation(policies_without_crypto::sp_validation_without_crypto())
+    }
+
     #[test]
     fn callbacks_must_match_the_mount_and_selected_post_consumer() -> Result<(), SamlError> {
-        let builder = || ServiceProvider::builder("urn:test:registered");
         let primary = format!("{BASE}/acs");
         let logout = format!("{BASE}/slo");
         for config in [
@@ -225,7 +220,11 @@ mod tests {
     #[test]
     fn local_replay_retains_live_claims_on_the_host_clock() -> Result<(), SamlError> {
         let now = SystemTime::UNIX_EPOCH;
-        let mounted = MountedSp::new(BASE, SpSetup::new(Default::default()).clock(move || now), 1)?;
+        let config = builder()
+            .acs_post(format!("{BASE}/acs"))
+            .slo_redirect(format!("{BASE}/slo"))
+            .build_config()?;
+        let mounted = MountedSp::new(BASE, SpSetup::from(config).clock(move || now), 1)?;
         let key = ReplayKey::Assertion(AssertionId::try_new("_claim")?);
         let end = now + Duration::from_secs(1);
         mounted.replay.cache().check_and_store(key.clone(), end)?;
