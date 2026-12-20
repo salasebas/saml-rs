@@ -128,7 +128,7 @@ mod attempts;
 #[cfg(feature = "redis")]
 mod redis_store;
 mod store;
-pub use attempts::{Attempts, Replay};
+pub use attempts::{valid_context_id, Attempts, LoginAttempt, Replay};
 #[cfg(feature = "redis")]
 pub use redis_store::RedisStore;
 pub use store::{MemoryStore, PendingStore, StoreError};

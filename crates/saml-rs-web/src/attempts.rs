@@ -29,6 +29,20 @@ impl Replay {
     }
 }
 
+/// The request snapshot, local path and optional private operation ID.
+/// Keep writing the original pair for logins without a context.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct LoginAttempt<T>(
+    pub T,
+    pub String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub Option<String>,
+);
+
+/// A host may attach up to 1024 bytes to a pending login.
+pub fn valid_context_id(id: &str) -> bool {
+    (1..=1024).contains(&id.len())
+}
+
 /// Pending attempts scoped to one adapter, SP mount, peer and callback.
 #[derive(Clone)]
 pub struct Attempts {
@@ -146,6 +160,22 @@ impl Attempts {
 mod tests {
     use super::*;
     use crate::MemoryStore;
+
+    #[test]
+    fn context_free_logins_keep_the_original_pair() -> serde_json::Result<()> {
+        let pair = br#"["snapshot","/orders"]"#;
+        let attempt: LoginAttempt<String> = serde_json::from_slice(pair)?;
+        assert_eq!(attempt.2, None);
+        assert_eq!(serde_json::to_vec(&attempt)?, pair);
+        Ok(())
+    }
+
+    #[test]
+    fn context_limit_counts_bytes() {
+        assert!(!valid_context_id(""));
+        assert!(valid_context_id(&"é".repeat(512)));
+        assert!(!valid_context_id(&"é".repeat(513)));
+    }
 
     #[tokio::test]
     async fn only_the_original_callback_can_consume_a_live_attempt() -> Result<(), StoreError> {

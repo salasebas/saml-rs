@@ -118,6 +118,12 @@ the request. See `error_page` in the [contract example](examples/warp_contract.r
 
 ## Choose login bindings
 
+To resume a [private operation](../saml-rs-web/README.md#private-login-context),
+use `sp.login_with_context(options, context_filter)`.
+Supply a filter that selects one server-side `String` per request.
+Check `login.context_id()` against the verified account before continuing.
+Upgrade all callback replicas before enabling IDs.
+
 Replace `sp.login()` with `sp.login_with(options)`. Choose
 `StartSso::redirect()`, `StartSso::post()` or `StartSso::simple_sign()`.
 Set authentication requirements such as `.force_authn(ForceAuthn::Required)`

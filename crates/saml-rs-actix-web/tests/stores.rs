@@ -117,7 +117,27 @@ struct Callback {
 impl Callback {
     async fn issue(state: web::Data<Sp>) -> TestResult<Self> {
         let peer = descriptor(state.clone()).await?;
-        let login = start(state).await?;
+        Self::from_login(peer, start(state).await?)
+    }
+
+    async fn operation(state: web::Data<Sp>, id: &str) -> TestResult<Self> {
+        let peer = descriptor(state.clone()).await?;
+        let login = Sp::login_with_context(
+            state,
+            TestRequest::get()
+                .uri("/saml/login?return_to=/account")
+                .to_http_request(),
+            saml_rs::StartSso::redirect(),
+            id.to_owned(),
+        )
+        .await?;
+        for (_, value) in login.headers().iter() {
+            assert!(!value.to_str()?.contains(id));
+        }
+        Self::from_login(peer, login)
+    }
+
+    fn from_login(peer: SpDescriptor, login: HttpResponse) -> TestResult<Self> {
         let cookie = login.cookies().next().ok_or("missing cookie")?.into_owned();
         let location = redirect(&login)?;
         let issuer = idp()?;
@@ -143,11 +163,26 @@ impl Callback {
     }
 
     async fn finish(self, state: web::Data<Sp>) -> StatusCode {
+        self.finish_operation(state, None).await
+    }
+
+    async fn finish_operation(self, state: web::Data<Sp>, expected: Option<&str>) -> StatusCode {
         let request = TestRequest::post()
             .uri("/saml/acs")
             .cookie(self.cookie)
             .to_http_request();
         let result = Sp::acs(state, &request, web::Form(self.fields), async |login| {
+            assert_eq!(login.context_id(), expected);
+            if let Some(id) = login.context_id() {
+                let owner = match id {
+                    "private-order-A" | "private-order-B" => "alice@example.com",
+                    "private-order-C" => "bob@example.com",
+                    _ => return Err(actix_web::error::ErrorForbidden("Unknown order")),
+                };
+                if login.session().name_id_value() != Some(owner) {
+                    return Err(actix_web::error::ErrorForbidden("Order owner mismatch"));
+                }
+            }
             assert_eq!(login.session().name_id_value(), Some("alice@example.com"));
             Ok(login.redirect().finish())
         })
@@ -730,7 +765,7 @@ async fn busy_acs_preserves_the_attempt_until_failed_verification_releases_capac
         configured_sp(|setup| setup.concurrency(1))?
             .with_logout_hooks(LogoutHooks::new(sessions.clone())),
     );
-    let mut bad = Callback::issue(state.clone()).await?;
+    let mut bad = Callback::operation(state.clone(), "invalid-response").await?;
     bad.fields
         .iter_mut()
         .find(|(name, _)| name == "SAMLResponse")
@@ -764,11 +799,68 @@ async fn pending_cookie_and_attempt_expire_at_the_configured_second() -> TestRes
             .clock(move || now + Duration::from_secs(clock.load(Ordering::Relaxed)))
     })?);
     let valid = Callback::issue(state.clone()).await?;
-    let expired = Callback::issue(state.clone()).await?;
+    let expired = Callback::operation(state.clone(), "expired-operation").await?;
     assert_eq!(valid.cookie.max_age(), Some(time::Duration::seconds(15)));
     elapsed.store(14, Ordering::Relaxed);
     assert_eq!(valid.finish(state.clone()).await, StatusCode::SEE_OTHER);
     elapsed.store(15, Ordering::Relaxed);
     assert_eq!(expired.finish(state).await, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn private_context_follows_the_verified_attempt_across_replicas() -> TestResult {
+    let pending = MemoryStore::new(2);
+    let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
+    let replica = |tenant| -> TestResult<_> {
+        Ok(web::Data::new(
+            sp()?
+                .with_connection(tenant)?
+                .with_stores(pending.clone(), replay.clone()),
+        ))
+    };
+    let state = replica("alpha")?;
+    let invalid = Sp::login_with_context(
+        state.clone(),
+        TestRequest::get().to_http_request(),
+        saml_rs::StartSso::redirect(),
+        String::new(),
+    )
+    .await
+    .unwrap_or_else(HttpResponse::from_error);
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert!(invalid.cookies().next().is_none());
+    let first = Callback::operation(state.clone(), "private-order-A").await?;
+    let second = Callback::operation(state, "private-order-B").await?;
+    let mut swapped = first.clone();
+    swapped.cookie.set_value(second.cookie.value().to_owned());
+    assert_eq!(
+        swapped.finish(replica("alpha")?).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        first.clone().finish(replica("beta")?).await,
+        StatusCode::BAD_REQUEST
+    );
+    for (callback, order) in [(second, "private-order-B"), (first, "private-order-A")] {
+        assert_eq!(
+            callback
+                .clone()
+                .finish_operation(replica("alpha")?, Some(order))
+                .await,
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(
+            callback.finish(replica("alpha")?).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let denied = Callback::operation(replica("alpha")?, "private-order-C").await?;
+    assert_eq!(
+        denied
+            .finish_operation(replica("alpha")?, Some("private-order-C"))
+            .await,
+        StatusCode::FORBIDDEN
+    );
     Ok(())
 }

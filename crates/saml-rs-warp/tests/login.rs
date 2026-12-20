@@ -56,8 +56,14 @@ async fn browser_posts_to_the_selected_binding_once() -> TestResult {
             );
             let app = warp::path!("org" / "auth" / ..).and(
                 login
-                    .or(sp.acs(|login| async move { login.redirect() }))
-                    .or(sp.simple_sign_acs(|login| async move { login.redirect() })?)
+                    .or(sp.acs(|login| async move {
+                        assert_eq!(login.context_id(), None);
+                        login.redirect()
+                    }))
+                    .or(sp.simple_sign_acs(|login| async move {
+                        assert_eq!(login.context_id(), None);
+                        login.redirect()
+                    })?)
                     .or(sp.unsolicited_acs(|_| async { StatusCode::NO_CONTENT.into_response() })?),
             );
             let start = request()
@@ -554,5 +560,138 @@ async fn body_limits_reject_oversize_and_stalled_callbacks() -> TestResult {
     let response =
         tokio::time::timeout(Duration::from_secs(2), warp::service(app).call(req)).await??;
     assert_eq!(response.status(), 408);
+    Ok(())
+}
+
+#[tokio::test]
+async fn private_operations_follow_only_their_verified_login() -> TestResult {
+    use std::{
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Mutex,
+        },
+        time::{Duration, SystemTime},
+    };
+    let now = SystemTime::now();
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let pending = saml_rs_warp::MemoryStore::new(8);
+    let replay = Arc::new(Mutex::new(saml_rs::InMemoryReplayCache::new()));
+    let tenant = |name: &str| -> TestResult<_> {
+        let clock = elapsed.clone();
+        let setup = saml_rs_warp::SpSetup::new(demo::credentials())
+            .pending_lifetime(Duration::from_secs(7))
+            .clock(move || now + Duration::from_secs(clock.load(Ordering::Relaxed)));
+        Ok(Arc::new(
+            demo::configured(setup)?
+                .with_connection(name)?
+                .with_stores(pending.clone(), replay.clone()),
+        ))
+    };
+    let sp = tenant("current")?;
+    let other = tenant("other")?.acs(|_| async { StatusCode::OK.into_response() });
+    let metadata = request().path("/metadata").reply(&sp.metadata()).await;
+    let peer = trusted(std::str::from_utf8(metadata.body())?)?;
+    let idp = Arc::new(Idp::with_mount(ISSUER.parse()?, provider()?, peer)?);
+    let issuer = warp::path("company").and(idp.sso(|_, _| async { SsoOutcome::Success(alice()) }));
+
+    let operations = [
+        ("private-export", "alice@example.org"),
+        ("private-order", "alice@example.org"),
+        ("private-invoice", "bob@example.org"),
+    ];
+    let context = warp::header::<usize>("x-operation").and_then(move |index: usize| async move {
+        operations
+            .get(index)
+            .map(|(id, _)| id.to_string())
+            .ok_or_else(warp::reject::not_found)
+    });
+    let invalid = sp.login_with_context(StartSso::post(), warp::any().map(|| "x".repeat(1025)));
+    let rejected = request().path("/login").reply(&invalid).await;
+    assert_eq!(rejected.status(), 400);
+    assert!(!rejected.headers().contains_key(header::SET_COOKIE));
+    let login = sp.login_with_context(StartSso::post(), context);
+    let (recorded, seen) = std::sync::mpsc::channel();
+    let acs = tenant("current")?.acs(move |login| {
+        let recorded = recorded.clone();
+        async move {
+            let Some(id) = login.context_id() else {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            };
+            assert!(recorded.send(id.to_owned()).is_ok());
+            if operations
+                .iter()
+                .any(|&(key, owner)| key == id && login.session().name_id_value() == Some(owner))
+            {
+                login.redirect()
+            } else {
+                StatusCode::FORBIDDEN.into_response()
+            }
+        }
+    });
+
+    let begin = async |index: usize| -> TestResult<_> {
+        let start = request()
+            .path("/login?return_to=/account")
+            .header("x-operation", index.to_string())
+            .reply(&login)
+            .await;
+        for value in start.headers().values() {
+            assert!(!value.to_str()?.contains("private-"));
+        }
+        assert!(!std::str::from_utf8(start.body())?.contains("private-"));
+        let cookie = start.headers()[header::SET_COOKIE]
+            .to_str()?
+            .split_once(';')
+            .ok_or("missing cookie")?
+            .0;
+        let body = form(start.body(), &format!("{ISSUER}/post"))?;
+        let response = post("/company/post", &body).reply(&issuer).await;
+        let answer = form(response.body(), &format!("{BASE}/acs"))?;
+        let relay = form_urlencoded::parse(answer.as_bytes())
+            .find(|(k, _)| k == "RelayState")
+            .ok_or("missing RelayState")?
+            .1
+            .into_owned();
+        assert_eq!(relay.len(), 64);
+        assert!(relay.bytes().all(|b| b.is_ascii_hexdigit()));
+        Ok((cookie.to_owned(), answer, relay))
+    };
+    let (first, a, relay_a) = begin(0).await?;
+    let (second, b, relay_b) = begin(1).await?;
+    assert_ne!(relay_a, relay_b);
+    let mount = warp::path!("org" / "auth" / ..);
+    let acs = mount.and(acs);
+    let other = mount.and(other);
+    let submit =
+        |answer: &str, cookies: &str| post("/org/auth/acs", answer).header("cookie", cookies);
+    let swapped = second.replace(&relay_b, &relay_a);
+    assert_eq!(submit(&a, &swapped).reply(&acs).await.status(), 400);
+    assert_eq!(submit(&a, &first).reply(&other).await.status(), 400);
+    let cookies = format!("{first}; {second}");
+    for answer in [&b, &a] {
+        let result = submit(answer, &cookies).reply(&acs).await;
+        assert_eq!(result.status(), 303);
+        assert_eq!(
+            result.headers()[header::LOCATION],
+            "https://app.example/account"
+        );
+        assert_eq!(submit(answer, &cookies).reply(&acs).await.status(), 400);
+    }
+    let (cookie, invoice, _) = begin(2).await?;
+    assert_eq!(submit(&invoice, &cookie).reply(&acs).await.status(), 403);
+
+    let (cookie, valid, relay) = begin(0).await?;
+    let (_, unrelated, wrong) = begin(1).await?;
+    let mismatched = unrelated.replace(&wrong, &relay);
+    for answer in [&mismatched, &valid] {
+        assert_eq!(submit(answer, &cookie).reply(&acs).await.status(), 400);
+    }
+    let (cookie, expired, _) = begin(0).await?;
+    elapsed.store(7, Ordering::Relaxed);
+    assert_eq!(submit(&expired, &cookie).reply(&acs).await.status(), 400);
+    assert_eq!(
+        seen.try_iter().collect::<Vec<_>>(),
+        ["private-order", "private-export", "private-invoice"]
+    );
     Ok(())
 }

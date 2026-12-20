@@ -12,21 +12,27 @@ use actix_web::{
 };
 use saml_rs::{
     constants::Binding, Credentials, EndpointUrl, FormField, IdpDescriptor, LogoutBinding,
-    LogoutSubject, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SsoSession, StartSso,
+    LogoutSubject, PendingAuthnRequest, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+    SamlError, ServiceProvider, SsoSession, StartSso,
 };
 use saml_rs_web::{
-    Attempts, Execution, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Permit,
+    Attempts, Execution, LoginAttempt, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Permit,
 };
 use url::{form_urlencoded, Url};
 
 /// A verified SAML session and its server-side return target.
 pub struct VerifiedLogin {
+    context_id: Option<String>,
     session: SsoSession,
     target: Url,
 }
 
 impl VerifiedLogin {
+    /// Private ID supplied at login. Check that the verified account still owns the operation.
+    pub fn context_id(&self) -> Option<&str> {
+        self.context_id.as_deref()
+    }
+
     /// Check local account access against this session before granting access.
     pub fn session(&self) -> &SsoSession {
         &self.session
@@ -370,7 +376,29 @@ impl Sp {
         req: HttpRequest,
         options: StartSso,
     ) -> Result<HttpResponse> {
-        let result = Self::start_login(&state, req, options).await;
+        Self::login_attempt(state, req, options, None).await
+    }
+
+    /// Start login with a private, host-selected operation ID of 1 to 1024 bytes.
+    ///
+    /// # Errors
+    /// Rejects invalid IDs and the same failures as [Self::login_with].
+    pub async fn login_with_context(
+        state: web::Data<Self>,
+        req: HttpRequest,
+        options: StartSso,
+        context_id: String,
+    ) -> Result<HttpResponse> {
+        Self::login_attempt(state, req, options, Some(context_id)).await
+    }
+
+    async fn login_attempt(
+        state: web::Data<Self>,
+        req: HttpRequest,
+        options: StartSso,
+        context_id: Option<String>,
+    ) -> Result<HttpResponse> {
+        let result = Self::start_login(&state, req, options, context_id).await;
         complete(
             &state.observer,
             Stage::Login,
@@ -382,7 +410,14 @@ impl Sp {
         state: &web::Data<Self>,
         req: HttpRequest,
         options: StartSso,
+        context_id: Option<String>,
     ) -> Result<HttpResponse, Failure> {
+        if context_id
+            .as_deref()
+            .is_some_and(|id| !saml_rs_web::valid_context_id(id))
+        {
+            return Err(invalid(()).into());
+        }
         let query = form_urlencoded::parse(req.query_string().as_bytes());
         let path = query
             .filter(|(name, _)| name == "return_to")
@@ -415,7 +450,11 @@ impl Sp {
             state.sp.now(),
             &state.logins,
             key,
-            (started.pending.snapshot(), path.into_owned()),
+            LoginAttempt(
+                started.pending.into_snapshot(),
+                path.into_owned(),
+                context_id,
+            ),
             outbound(&started.outbound, local_http(&state.base))?,
         )
         .await
@@ -578,7 +617,7 @@ impl Sp {
         let relay = input.relay().map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
         let permit = state.acquire()?;
-        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) =
+        let (LoginAttempt(snapshot, path, context_id), clear) =
             take(state.sp.now(), &state.logins, req, relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
         let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
@@ -612,7 +651,14 @@ impl Sp {
                 }
             })
         })?;
-        Ok((VerifiedLogin { session, target }, clear))
+        Ok((
+            VerifiedLogin {
+                session,
+                target,
+                context_id,
+            },
+            clear,
+        ))
     }
 
     /// Render the response after verified, complete SP-initiated logout.
