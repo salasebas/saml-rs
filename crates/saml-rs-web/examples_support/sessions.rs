@@ -9,7 +9,10 @@ use std::{
 };
 
 #[derive(Default, Clone)]
-pub(crate) struct Sessions(Arc<Mutex<State>>);
+pub(crate) struct Sessions(
+    Arc<Mutex<State>>,
+    #[cfg(test)] Arc<std::sync::atomic::AtomicUsize>,
+);
 
 #[derive(Default)]
 struct State {
@@ -24,6 +27,11 @@ struct Record {
 }
 
 impl Sessions {
+    #[cfg(test)]
+    pub(crate) fn completions(&self) -> usize {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, State>, StoreError> {
         let mut state = self
             .0
@@ -62,6 +70,11 @@ impl Sessions {
 }
 
 impl LogoutSessions for Sessions {
+    #[cfg(test)]
+    fn completed(&self) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn revoke(&self, verified: VerifiedLogout<'_>) -> Result<(), StoreError> {
         let mut state = self.lock()?;
         if let Some(logout) = verified

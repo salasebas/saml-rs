@@ -1,5 +1,9 @@
 use crate::{Outcome, Stage};
-use actix_web::{error::ErrorServiceUnavailable, Error, HttpResponse, Result};
+use actix_web::{
+    error::ErrorServiceUnavailable,
+    http::{header, StatusCode},
+    Error, HttpResponse, ResponseError, Result,
+};
 use saml_rs::SamlError;
 use saml_rs_web::Observer;
 
@@ -8,7 +12,62 @@ pub(super) struct Failure {
     outcome: Outcome,
 }
 
+/// Failure after an SP logout attempt was consumed. Use
+/// `error.as_error::<LogoutError>()` to distinguish failures with the same status.
+/// Keep the headers from `error.error_response()` when replacing the body.
+#[derive(Debug)]
+pub struct LogoutError {
+    error: Error,
+    outcome: Outcome,
+    clear: header::HeaderValue,
+}
+
+impl LogoutError {
+    /// The same classification reported to the event observer.
+    pub fn outcome(&self) -> Outcome {
+        self.outcome
+    }
+}
+
+impl std::fmt::Display for LogoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for LogoutError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+impl ResponseError for LogoutError {
+    fn status_code(&self) -> StatusCode {
+        self.error.as_response_error().status_code()
+    }
+
+    fn error_response(&self) -> HttpResponse {
+        let mut response = self.error.error_response();
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, self.clear.clone());
+        response
+    }
+}
+
 impl Failure {
+    pub(super) fn clear_attempt(self, clear: header::HeaderValue) -> Self {
+        Self {
+            error: LogoutError {
+                error: self.error,
+                outcome: self.outcome,
+                clear,
+            }
+            .into(),
+            outcome: self.outcome,
+        }
+    }
+
     pub(super) fn into_response(self) -> (HttpResponse, Outcome) {
         (HttpResponse::from_error(self.error), self.outcome)
     }

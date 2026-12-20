@@ -20,7 +20,8 @@ use saml_rs::{
     SubordinateStatusCode,
 };
 use saml_rs_actix_web::{
-    Idp, LogoutHooks, LogoutSessions, MemoryStore, Outcome, Sp, Stage, StoreError, VerifiedLogout,
+    Idp, LogoutError, LogoutHooks, LogoutSessions, MemoryStore, Outcome, Sp, Stage, StoreError,
+    VerifiedLogout,
 };
 use std::{
     error::Error,
@@ -408,6 +409,11 @@ async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_
         ("https://evil.example", "/goodbye", StatusCode::FORBIDDEN),
         (
             "https://sp.example.test",
+            "/one&return_to=/two",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "https://sp.example.test",
             "//evil.example",
             StatusCode::BAD_REQUEST,
         ),
@@ -449,6 +455,7 @@ async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_
             (Stage::Login, Outcome::Started),
             (Stage::Logout, Outcome::Failed),
             (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::Failed),
             (Stage::Logout, Outcome::StorageFailed),
             (Stage::Logout, Outcome::LocalLogout)
         ]
@@ -458,11 +465,7 @@ async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_
 
 #[actix_web::test]
 async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> TestResult {
-    let sessions = Sessions::default();
-    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(sessions.clone())));
     let issuer = idp()?;
-    let peer = descriptor(state.clone()).await?;
-    let service = issuer.service_provider(&peer);
     for (status, expected) in [
         (
             Status::success().with_subordinate(SubordinateStatusCode::partial_logout()),
@@ -472,8 +475,24 @@ async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> Test
             Status::responder().with_subordinate(SubordinateStatusCode::partial_logout()),
             StatusCode::FORBIDDEN,
         ),
+        (Status::responder(), StatusCode::BAD_REQUEST),
         (Status::success(), StatusCode::SEE_OTHER),
+        (Status::success(), StatusCode::OK),
     ] {
+        let sessions = Sessions::default();
+        let mut state = sp()?.with_logout_hooks(LogoutHooks::new(sessions.clone()));
+        let (send, rendered) = std::sync::mpsc::channel();
+        if expected != StatusCode::SEE_OTHER {
+            state = state.on_logout_complete(move |target| {
+                let _ = send.send(target);
+                HttpResponse::Ok()
+                    .cookie(Cookie::new("notice", "done"))
+                    .body("Goodbye")
+            });
+        }
+        let state = web::Data::new(state);
+        let peer = descriptor(state.clone()).await?;
+        let service = issuer.service_provider(&peer);
         let req = TestRequest::post()
             .uri("/saml/logout?return_to=/goodbye")
             .insert_header((header::ORIGIN, "https://sp.example.test"))
@@ -491,11 +510,19 @@ async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> Test
             .redirect(redirect(&start)?.query().ok_or("missing request")?)?;
         let reply = service.respond_logout(&logout, &status).redirect()?;
         let url = reply.redirect_url()?;
-        for (uri, code) in [
-            (format!("{url}&SAMLRequest=x"), StatusCode::BAD_REQUEST),
-            (url.replace("/slo?", "/other?"), StatusCode::BAD_REQUEST),
-            (url.to_string(), expected),
-            (url.to_string(), StatusCode::BAD_REQUEST),
+        for (uri, code, consumed) in [
+            (
+                format!("{url}&SAMLRequest=x"),
+                StatusCode::BAD_REQUEST,
+                false,
+            ),
+            (
+                url.replace("/slo?", "/other?"),
+                StatusCode::BAD_REQUEST,
+                false,
+            ),
+            (url.to_string(), expected, true),
+            (url.to_string(), StatusCode::BAD_REQUEST, false),
         ] {
             let request = TestRequest::get()
                 .uri(&uri)
@@ -503,9 +530,32 @@ async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> Test
                 .to_http_request();
             let result = Sp::slo(state.clone(), request)
                 .await
-                .unwrap_or_else(HttpResponse::from_error);
+                .unwrap_or_else(|error| {
+                    let Some(failure) = error.as_error::<LogoutError>() else {
+                        return HttpResponse::from_error(error);
+                    };
+                    let page = match failure.outcome() {
+                        Outcome::PartialLogout => "Some sessions remain active",
+                        Outcome::PeerRefused => "Sign-out declined",
+                        _ => "Sign-out failed",
+                    };
+                    error.error_response().set_body(page).map_into_boxed_body()
+                });
             assert_eq!(result.status(), code);
-            if code == StatusCode::SEE_OTHER {
+            assert_eq!(result.cookies().any(|c| c.name() == cookie.name() && c.max_age() == Some(time::Duration::ZERO)), consumed);
+            if code == StatusCode::OK {
+                assert!(result
+                    .cookies()
+                    .any(|c| c.name() == "notice" && c.value() == "done"));
+                assert_eq!(to_bytes(result.into_body()).await?, "Goodbye");
+            } else if consumed && code == StatusCode::FORBIDDEN {
+                assert_eq!(
+                    to_bytes(result.into_body()).await?,
+                    "Some sessions remain active"
+                );
+            } else if consumed && code == StatusCode::BAD_REQUEST {
+                assert_eq!(to_bytes(result.into_body()).await?, "Sign-out declined");
+            } else if code == StatusCode::SEE_OTHER {
                 assert_eq!(
                     redirect(&result)?.as_str(),
                     "https://sp.example.test/goodbye"
@@ -514,8 +564,17 @@ async fn only_complete_logout_notifies_and_redirects_to_the_saved_path() -> Test
         }
         assert_eq!(
             sessions.0.lock().map_err(|_| "sessions")?.completed,
-            usize::from(expected == StatusCode::SEE_OTHER)
+            usize::from(expected.is_success() || expected.is_redirection())
         );
+        let targets = rendered.try_iter().collect::<Vec<_>>();
+        if expected == StatusCode::OK {
+            assert_eq!(
+                targets,
+                [Some(Url::parse("https://sp.example.test/goodbye")?)]
+            );
+        } else {
+            assert!(targets.is_empty());
+        }
     }
     Ok(())
 }
@@ -567,6 +626,7 @@ async fn logout_between_validation_and_commit_blocks_only_the_affected_connectio
     )
     .await?;
     assert_eq!(sessions.len()?, 0);
+    assert_eq!(sessions.completions(), 0);
     assert_eq!(independent.remove("other")?, Some(login.subject));
     Ok(())
 }

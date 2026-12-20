@@ -250,6 +250,7 @@ const ORIGIN: &str = "https://app.example";
 const PEER: &str = "https://idp.example";
 
 struct Federation {
+    sessions: Sessions,
     events: std::sync::mpsc::Receiver<(Stage, Outcome)>,
     app: warp::filters::BoxedFilter<(Response,)>,
     idp: IdentityProvider,
@@ -258,6 +259,14 @@ struct Federation {
 
 impl Federation {
     async fn new(binding: LogoutBinding, capacity: usize) -> TestResult<Self> {
+        Self::configured(binding, capacity, std::convert::identity).await
+    }
+
+    async fn configured(
+        binding: LogoutBinding,
+        capacity: usize,
+        configure: impl FnOnce(Sp) -> Sp,
+    ) -> TestResult<Self> {
         let idp = IdentityProvider::builder(format!("{PEER}/metadata"))
             .sso_redirect(format!("{PEER}/sso"))
             .slo_endpoint(SloEndpoint::new(
@@ -285,7 +294,8 @@ impl Federation {
             MemoryStore::new(capacity),
             Arc::new(Mutex::new(InMemoryReplayCache::new())),
         );
-        let app = routes(provider, Sessions::default())?
+        let sessions = Sessions::default();
+        let app = routes(configure(provider), sessions.clone())?
             .map(Reply::into_response)
             .or(warp::any().map(|| "granted".into_response()))
             .unify()
@@ -301,6 +311,7 @@ impl Federation {
             idp,
             sp,
             events,
+            sessions,
         })
     }
 
@@ -439,14 +450,14 @@ async fn invalid_local_request_keeps_session_but_failed_start_leaves_it_revoked(
     let fed = Federation::new(LogoutBinding::Redirect, 1).await?;
     let (active, _) = fed.login().await?;
     let _pending = fed.pending().await?;
-    assert_eq!(
-        local(&active)
-            .path("/saml/logout?return_to=//other")
+    for query in ["return_to=//other", "return_to=/bye&return_to=/again"] {
+        let response = local(&active)
+            .path(&format!("/saml/logout?{query}"))
             .reply(&fed.app)
-            .await
-            .status(),
-        400
-    );
+            .await;
+        assert_eq!(response.status(), 400);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
     assert_eq!(
         local(&active)
             .header("origin", PEER)
@@ -468,6 +479,7 @@ async fn invalid_local_request_keeps_session_but_failed_start_leaves_it_revoked(
             (Stage::Login, Outcome::Started),
             (Stage::Logout, Outcome::Failed),
             (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::Failed),
             (Stage::Logout, Outcome::StorageFailed),
             (Stage::Logout, Outcome::LocalLogout),
         ]
@@ -479,15 +491,69 @@ async fn invalid_local_request_keeps_session_but_failed_start_leaves_it_revoked(
 
 #[tokio::test]
 async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
-    for (binding, options, partial) in [
-        (LogoutBinding::Redirect, RespondSlo::redirect(), true),
-        (LogoutBinding::Redirect, RespondSlo::redirect(), false),
-        (LogoutBinding::Post, RespondSlo::post(), false),
-        (LogoutBinding::SimpleSign, RespondSlo::simple_sign(), false),
+    for (binding, options, status, outcome, custom) in [
+        (
+            LogoutBinding::Redirect,
+            RespondSlo::redirect(),
+            Status::success().with_subordinate(SubordinateStatusCode::partial_logout()),
+            Outcome::PartialLogout,
+            true,
+        ),
+        (
+            LogoutBinding::Redirect,
+            RespondSlo::redirect(),
+            Status::responder(),
+            Outcome::PeerRefused,
+            true,
+        ),
+        (
+            LogoutBinding::Redirect,
+            RespondSlo::redirect(),
+            Status::success(),
+            Outcome::Verified,
+            true,
+        ),
+        (
+            LogoutBinding::Redirect,
+            RespondSlo::redirect(),
+            Status::success(),
+            Outcome::Verified,
+            false,
+        ),
+        (
+            LogoutBinding::Post,
+            RespondSlo::post(),
+            Status::success(),
+            Outcome::Verified,
+            false,
+        ),
+        (
+            LogoutBinding::SimpleSign,
+            RespondSlo::simple_sign(),
+            Status::success(),
+            Outcome::Verified,
+            false,
+        ),
     ] {
-        let fed = Federation::new(binding, 2).await?;
+        let (tx, rendered) = std::sync::mpsc::channel();
+        let fed = Federation::configured(binding, 2, |sp| {
+            if !custom {
+                return sp;
+            }
+            sp.on_logout_complete(move |url| {
+                let _ = tx.send(url);
+                warp::reply::with_header("Goodbye", header::SET_COOKIE, "theme=dark")
+                    .into_response()
+            })
+        })
+        .await?;
         let (active, _) = fed.login().await?;
         let start = local(&active).reply(&fed.app).await;
+        assert!(start
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|cookie| cookie == CLEAR));
         let browser = cookie(start.headers(), "__Host-")?;
         let logout = fed.idp.receive_slo(
             &fed.sp,
@@ -496,11 +562,7 @@ async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
                 .validation_with_cache(&mut InMemoryReplayCache::new())
                 .with_replay_retention(std::time::Duration::from_secs(300)),
         )?;
-        let status = if partial {
-            Status::success().with_subordinate(SubordinateStatusCode::partial_logout())
-        } else {
-            Status::success()
-        };
+
         let answer = fed.idp.respond_slo(&fed.sp, &logout, &status, options)?;
         let finish = || -> TestResult<_> { Ok(callback(&answer)?.header("cookie", &browser)) };
         let ambiguous = match answer.delivery() {
@@ -512,10 +574,30 @@ async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
             _ => return Err("expected browser delivery".into()),
         };
         assert_eq!(ambiguous.reply(&fed.app).await.status(), 400);
+        assert_eq!(fed.sessions.completions(), 0);
+        assert_eq!(rendered.try_iter().count(), 0);
         let response = finish()?.reply(&fed.app).await;
-        if partial {
-            assert_eq!(response.status(), 403);
+        let cookies = response.headers().get_all(header::SET_COOKIE);
+        let name = browser.split_once('=').ok_or("cookie name")?.0;
+        let clear = format!("{name}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None");
+        assert!(cookies.iter().any(|value| value == clear.as_str()));
+        if outcome != Outcome::Verified {
+            if outcome == Outcome::PartialLogout {
+                assert_eq!(response.status(), 403);
+                assert_eq!(response.body(), "Sign-in or logout was denied.");
+            } else {
+                assert_eq!(response.status(), 400);
+                assert_eq!(response.body(), "Invalid sign-in or logout request.");
+            }
             assert!(!response.headers().contains_key(header::LOCATION));
+        } else if custom {
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.body(), "Goodbye");
+            assert!(cookies.iter().any(|value| value == "theme=dark"));
+            assert_eq!(
+                rendered.try_recv()?,
+                Some(Url::parse("https://app.example/bye")?)
+            );
         } else {
             assert_eq!(response.status(), 303);
             assert_eq!(
@@ -523,7 +605,18 @@ async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
                 "https://app.example/bye"
             );
         }
-        assert_eq!(finish()?.reply(&fed.app).await.status(), 400);
+        assert_eq!(
+            fed.sessions.completions(),
+            usize::from(outcome == Outcome::Verified)
+        );
+        let replay = finish()?.reply(&fed.app).await;
+        assert_eq!(replay.status(), 400);
+        assert!(!replay.headers().contains_key(header::SET_COOKIE));
+        assert_eq!(rendered.try_iter().count(), 0);
+        assert_eq!(
+            fed.sessions.completions(),
+            usize::from(outcome == Outcome::Verified)
+        );
         assert_eq!(
             fed.events.try_iter().collect::<Vec<_>>(),
             [
@@ -531,14 +624,7 @@ async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
                 (Stage::Acs, Outcome::Verified),
                 (Stage::Logout, Outcome::Started),
                 (Stage::Slo, Outcome::Failed),
-                (
-                    Stage::Slo,
-                    if partial {
-                        Outcome::PartialLogout
-                    } else {
-                        Outcome::Verified
-                    }
-                ),
+                (Stage::Slo, outcome),
                 (Stage::Slo, Outcome::CorrelationFailed),
             ]
         );

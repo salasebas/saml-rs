@@ -12,12 +12,13 @@ const SLO: &str = "https://idp.example/federation/slo";
 struct Federation {
     client: Client,
     events: Receiver<(Stage, Outcome)>,
+    replies: Receiver<()>,
     idp: IdentityProvider,
     peer: SpDescriptor,
 }
 
 impl Federation {
-    async fn new(binding: LogoutBinding) -> ResultOf<Self> {
+    async fn new(binding: LogoutBinding, custom_reply: bool) -> ResultOf<Self> {
         let idp = IdentityProvider::builder(ISSUER)
             .sso_redirect(SSO)
             .slo_endpoint(SloEndpoint::new(binding, EndpointUrl::try_new(SLO)?))
@@ -29,6 +30,18 @@ impl Federation {
             LoginOptions::default().with_logout_binding(binding),
         )?;
         let (state, events) = observed(state);
+        let (send, replies) = mpsc::channel();
+        let state = if custom_reply {
+            state.on_logout_complete(move |target| {
+                let _ = send.send(());
+                match target {
+                    Some(redirect) => rocket::Either::Left(redirect),
+                    None => rocket::Either::Right(RawHtml("<p>Goodbye</p>")),
+                }
+            })
+        } else {
+            state
+        };
         let client = Client::tracked(sp_host(state, 14980)).await?;
         let peer = SpDescriptor::from_metadata_xml(
             EntityId::try_new(SP_ID)?,
@@ -40,6 +53,7 @@ impl Federation {
             idp,
             peer,
             events,
+            replies,
         })
     }
 
@@ -85,7 +99,7 @@ fn validation() -> SamlValidationContext<'static> {
 #[rocket::async_test]
 async fn signed_logout_only_revokes_targeted_sessions_and_blocks_matching_late_login(
 ) -> ResultOf<()> {
-    let f = Federation::new(LogoutBinding::Redirect).await?;
+    let f = Federation::new(LogoutBinding::Redirect, true).await?;
     let (other, _) = f.login().await?;
     let (current, index) = f.login().await?;
     let (late, late_index) = f.pending().await?;
@@ -133,6 +147,8 @@ async fn signed_logout_only_revokes_targeted_sessions_and_blocks_matching_late_l
     let sessions = client.rocket().state::<Sessions>().ok_or("missing store")?;
     assert!(!sessions.contains_key(&current)?);
     assert!(sessions.contains_key(&other)?);
+    assert_eq!(sessions.completions(), 0);
+    assert_eq!(f.replies.try_iter().count(), 0);
     assert_eq!(
         submit(client, "/saml/acs", &late).dispatch().await.status(),
         Status::BadRequest
@@ -185,28 +201,70 @@ async fn local_logout_reports_one_result_per_attempt() -> ResultOf<()> {
 
 #[rocket::async_test]
 async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
-    for (binding, options, status, expected) in [
+    for (binding, options, status, custom_reply, expected, outcome) in [
         (
             LogoutBinding::Post,
             RespondSlo::post(),
             saml_rs::Status::success(),
+            false,
             Status::SeeOther,
+            Outcome::Verified,
+        ),
+        (
+            LogoutBinding::Post,
+            RespondSlo::post(),
+            saml_rs::Status::success(),
+            true,
+            Status::SeeOther,
+            Outcome::Verified,
+        ),
+        (
+            LogoutBinding::Post,
+            RespondSlo::post(),
+            saml_rs::Status::success(),
+            true,
+            Status::Ok,
+            Outcome::Verified,
         ),
         (
             LogoutBinding::SimpleSign,
             RespondSlo::simple_sign(),
             saml_rs::Status::success().with_subordinate(SubordinateStatusCode::partial_logout()),
+            true,
             Status::Forbidden,
+            Outcome::PartialLogout,
+        ),
+        (
+            LogoutBinding::Post,
+            RespondSlo::post(),
+            saml_rs::Status::requester().with_request_denied(),
+            true,
+            Status::Forbidden,
+            Outcome::PeerRefused,
         ),
     ] {
-        let f = Federation::new(binding).await?;
+        let f = Federation::new(binding, custom_reply).await?;
         let (_, index) = f.login().await?;
         let client = &f.client;
+        let sessions = client.rocket().state::<Sessions>().ok_or("missing store")?;
+        let path = if expected == Status::Ok {
+            "/saml/logout"
+        } else {
+            "/saml/logout?return_to=/goodbye"
+        };
         let start = client
-            .post("/saml/logout?return_to=/goodbye")
+            .post(path)
             .header(Header::new("Origin", ORIGIN))
             .dispatch()
             .await;
+        assert_eq!(
+            start
+                .cookies()
+                .get("account")
+                .ok_or("no deletion")?
+                .max_age(),
+            Some(rocket::time::Duration::ZERO)
+        );
         let cookie = start
             .cookies()
             .iter()
@@ -236,11 +294,41 @@ async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
                 .status(),
             Status::BadRequest
         );
+        assert_eq!(sessions.completions(), 0);
+        assert_eq!(f.replies.try_iter().count(), 0);
         let result = submit(client, "/saml/slo", &data).dispatch().await;
         assert_eq!(result.status(), expected);
         assert_eq!(
             result.headers().get_one("Location"),
             (expected == Status::SeeOther).then_some("http://localhost:14980/goodbye")
+        );
+        if outcome == Outcome::PeerRefused {
+            assert!(result.headers().get_one("Set-Cookie").is_none());
+            assert_eq!(
+                result.into_string().await.as_deref(),
+                Some("SAML request refused")
+            );
+        } else {
+            let removal = result.cookies().get(cookie.name()).ok_or("no deletion")?;
+            assert_eq!(removal.max_age(), Some(rocket::time::Duration::ZERO));
+            assert_eq!(removal.secure(), Some(true));
+            if expected == Status::Ok {
+                assert_eq!(
+                    result.into_string().await.as_deref(),
+                    Some("<p>Goodbye</p>")
+                );
+            } else if outcome == Outcome::PartialLogout {
+                assert_eq!(
+                    result.into_string().await.as_deref(),
+                    Some("Partial logout")
+                );
+            }
+        }
+        let completions = usize::from(outcome == Outcome::Verified);
+        assert_eq!(sessions.completions(), completions);
+        assert_eq!(
+            f.replies.try_iter().count(),
+            if custom_reply { completions } else { 0 }
         );
         assert_eq!(
             submit(client, "/saml/slo", &data)
@@ -250,6 +338,8 @@ async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
                 .status(),
             Status::BadRequest
         );
+        assert_eq!(sessions.completions(), completions);
+        assert_eq!(f.replies.try_iter().count(), 0);
         assert_eq!(
             f.events.try_iter().collect::<Vec<_>>(),
             [
@@ -257,14 +347,7 @@ async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
                 (Stage::Acs, Outcome::Verified),
                 (Stage::Logout, Outcome::Started),
                 (Stage::Slo, Outcome::Failed),
-                (
-                    Stage::Slo,
-                    if expected == Status::SeeOther {
-                        Outcome::Verified
-                    } else {
-                        Outcome::PartialLogout
-                    }
-                ),
+                (Stage::Slo, outcome),
                 (Stage::Slo, Outcome::CorrelationFailed),
             ]
         );
@@ -290,16 +373,18 @@ async fn invalid_starts_preserve_access_but_peer_failure_keeps_the_account_revok
         client.post("/saml/logout").dispatch().await.status(),
         Status::Forbidden
     );
-    assert_eq!(
-        client
-            .post("/saml/logout?return_to=//example.org")
-            .header(Header::new("Origin", ORIGIN))
-            .dispatch()
-            .await
-            .status(),
-        Status::BadRequest
-    );
-    assert_eq!(client.get("/account").dispatch().await.status(), Status::Ok);
+    for query in ["return_to=//example.org", "return_to=/one&return_to=/two"] {
+        assert_eq!(
+            client
+                .post(format!("/saml/logout?{query}"))
+                .header(Header::new("Origin", ORIGIN))
+                .dispatch()
+                .await
+                .status(),
+            Status::BadRequest
+        );
+        assert_eq!(client.get("/account").dispatch().await.status(), Status::Ok);
+    }
     let result = client
         .post("/saml/logout")
         .header(Header::new("Origin", ORIGIN))
@@ -313,6 +398,10 @@ async fn invalid_starts_preserve_access_but_peer_failure_keeps_the_account_revok
             .ok_or("no deletion")?
             .max_age(),
         Some(rocket::time::Duration::ZERO)
+    );
+    assert_eq!(
+        result.into_string().await.as_deref(),
+        Some("Federated logout failed")
     );
     assert_eq!(
         client

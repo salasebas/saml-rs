@@ -118,12 +118,18 @@ fn sp_host(sp: Sp, port: u16) -> Rocket<Build> {
     host(port)
         .manage(sessions)
         .manage(sp)
+        .register("/saml", rocket::catchers![forbidden])
         .mount("/saml", routes)
         .mount(
             "/saml",
             routes![acs, logout, start_post, start_simple, simple, unsolicited],
         )
         .mount("/", routes![home, account, local, count])
+}
+
+#[rocket::catch(403)]
+fn forbidden() -> &'static str {
+    "SAML request refused"
 }
 
 #[get("/")]

@@ -313,15 +313,36 @@ The other adapters observe their public start operations directly.
 Use `StartSso` to request fresh or passive authentication. The host
 must enforce the requested policy.
 
+## Choose the response after SP logout
+
+In Actix Web, Rocket and Warp, call `Sp::on_logout_complete` before sharing
+the SP. The callback runs
+after `LogoutSessions::completed` if you installed a session store.
+Only verified full success runs either callback. Without a renderer the
+browser follows the saved local URL or sees "Signed out". Keep the
+account revoked on failure. Never redirect from an incoming RelayState.
+
+| Host and signed tests | Success callback input and output | Application error page and correlation cookie |
+| --- | --- | --- |
+| [Axum](../saml-rs-axum/tests/logout.rs) | `SamlBuilder::on_logout_complete` takes a renderer from `Redirect` to `Response` | `on_error` receives `&Error`. Axum clears consumed attempts. |
+| [Actix Web](../saml-rs-actix-web/tests/stores.rs) | `Option<Url>` to `HttpResponse` | Match `LogoutError::outcome` after consumption. Replace the response body to keep the clearing cookie. |
+| [Rocket](../saml-rs-rocket/examples/rocket_contract/logout.rs) | `Option<Redirect>` to a Rocket `Responder` | A [403 catcher](../saml-rs-rocket/examples/rocket_contract.rs) handles peer refusal. Rocket resets cookie changes on catcher paths. Partial logout sends an explicit 403 with cookie removal. |
+| [Warp](../saml-rs-warp/examples/warp_contract/tests.rs) | `Option<Url>` to `Response` | [Map the matched reply](../saml-rs-warp/examples/warp_contract.rs) by `StatusCode`. Keep its clearing cookie. Rejection could select a fallback route. |
+
+The three adapters reject repeated or off-site `return_to` values before
+revocation. Their tests also replay the signed callback after consumption.
+A stale browser cookie cannot restore a consumed attempt. Use native
+error handling to keep each framework's status and routing rules.
+A status alone cannot identify the SAML cause.
+
 ## Remaining differences from Axum
 
 - [SP configuration](../saml-rs-axum/src/config.rs) accepts an existing
   SpConfig, a separate entity ID, signed metadata and a clock. Axum can
   carry an application context ID through login.
-- Axum offers `on_error`, `on_logout_complete` and
-  [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs) for certificates,
-  metadata deadlines and storage. The other hosts own error pages and
-  deployment checks. Their logout hooks notify the host on completion.
+- Axum offers [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs)
+  for certificates, metadata deadlines and storage. The other hosts own
+  deployment checks.
 - Axum exposes concurrency, skew, pending lifetime, replay retention and
   body limits. It also limits body read time. Actix Web relies on its form
   extractor for body limits. Rocket uses the `saml` or `forms` limit.

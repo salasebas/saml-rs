@@ -50,6 +50,7 @@ pub struct Sp {
     logouts: Attempts,
     replay: Replay,
     hooks: LogoutHooks,
+    logout_page: Box<dyn Fn(Option<Url>) -> HttpResponse + Send + Sync>,
     observer: Observer,
 }
 
@@ -187,6 +188,7 @@ impl Sp {
             connection: None,
             replay: replay(),
             hooks: LogoutHooks::default(),
+            logout_page: Box::new(signed_out),
             observer: Observer::default(),
         })
     }
@@ -510,6 +512,20 @@ impl Sp {
         Ok((VerifiedLogin { session, target }, clear))
     }
 
+    /// Render the response after verified, complete SP-initiated logout.
+    ///
+    /// The callback receives the validated local return URL, or `None` without
+    /// a return path. By default the browser follows that URL or sees `Signed out`.
+    /// The adapter appends the cookie that clears the consumed attempt.
+    #[must_use]
+    pub fn on_logout_complete(
+        mut self,
+        render: impl Fn(Option<Url>) -> HttpResponse + Send + Sync + 'static,
+    ) -> Self {
+        self.logout_page = Box::new(render);
+        self
+    }
+
     /// Use the host's session store for this connection's logout and login checks.
     #[must_use]
     pub fn with_logout_hooks(mut self, hooks: LogoutHooks) -> Self {
@@ -696,46 +712,49 @@ impl Sp {
             input.unverified_relay_state().map_err(invalid)?,
         )
         .await?;
-        let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
-        let target = path
-            .map(|path| saml_rs_web::local_return(&state.base, &path))
-            .transpose()
-            .map_err(invalid)?;
-        let partial = web::block(move || {
-            let partial = saml_rs_web::finish_logout(
-                &state.sp,
-                &state.idp.current(),
-                state.replay.cache().as_mut(),
-                endpoint,
-                &pending,
-                input,
-            )?;
-            if !partial {
-                state.hooks.completed();
+        let result = async {
+            let pending = PendingLogoutRequest::from_snapshot(snapshot).map_err(invalid)?;
+            let target = path
+                .map(|path| saml_rs_web::local_return(&state.base, &path))
+                .transpose()
+                .map_err(invalid)?;
+            let worker = state.clone();
+            let partial = web::block(move || {
+                let partial = saml_rs_web::finish_logout(
+                    &worker.sp,
+                    &worker.idp.current(),
+                    worker.replay.cache().as_mut(),
+                    endpoint,
+                    &pending,
+                    input,
+                )?;
+                if !partial {
+                    worker.hooks.completed();
+                }
+                Ok(partial)
+            })
+            .await
+            .map_err(internal)?
+            .map_err(|err| Failure::saml(err, receive_error))?;
+            if partial {
+                return Err(Failure::partial());
             }
-            Ok(partial)
-        })
-        .await
-        .map_err(internal)?
-        .map_err(|err| Failure::saml(err, receive_error))?;
-        if partial {
-            return Err(Failure::partial());
+            Ok((state.logout_page)(target))
         }
-        if let Some(target) = target {
-            return Ok((
-                HttpResponse::SeeOther()
-                    .append_header((header::SET_COOKIE, clear))
-                    .insert_header((header::LOCATION, target.as_str()))
-                    .finish(),
-                Outcome::Verified,
-            ));
-        }
-        Ok((
-            HttpResponse::Ok()
-                .append_header((header::SET_COOKIE, clear))
-                .body("Signed out"),
-            Outcome::Verified,
-        ))
+        .await;
+        let mut response =
+            result.map_err(|failure: Failure| failure.clear_attempt(clear.clone()))?;
+        response.headers_mut().append(header::SET_COOKIE, clear);
+        Ok((response, Outcome::Verified))
+    }
+}
+
+fn signed_out(target: Option<Url>) -> HttpResponse {
+    match target {
+        Some(url) => HttpResponse::SeeOther()
+            .insert_header((header::LOCATION, url.as_str()))
+            .finish(),
+        None => HttpResponse::Ok().body("Signed out"),
     }
 }
 
