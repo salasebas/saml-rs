@@ -56,7 +56,7 @@ let client = client_builder().https_only(true).build()?;
 let mut alpha = Publisher::new(base, ALPHA, &pins)?;
 alpha.refresh(&client, SystemTime::now).await?;
 let current = alpha.tenant.current(sp.now())?;
-let started = sp.start_sso(&current.idp, StartSso::post())?;
+let started = sp.identity_provider(&current.idp).login().post()?;
 ```
 
 Refresh at `current.refresh`. The writer replaces the verified descriptor
