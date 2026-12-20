@@ -1,17 +1,68 @@
 use super::{invalid, query, Result};
 use futures_util::{Stream, StreamExt};
 use saml_rs::{constants::Binding, FormField, Inbound};
+use std::time::Duration;
 use url::form_urlencoded;
 use warp::{
     http::{header, HeaderMap, StatusCode},
     Buf, Filter,
 };
 
+/// Limits for a complete form or SOAP request body.
+#[derive(Debug, Copy, Clone)]
+pub struct BodyLimits {
+    bytes: usize,
+    timeout: Option<Duration>,
+}
+
+impl Default for BodyLimits {
+    fn default() -> Self {
+        Self {
+            bytes: 1024 * 1024,
+            timeout: None,
+        }
+    }
+}
+
+impl BodyLimits {
+    pub(super) fn soap(self) -> Self {
+        Self {
+            bytes: self.bytes.min(saml_rs_web::ARTIFACT_LIMIT),
+            ..self
+        }
+    }
+
+    /// Set the byte limit and an optional deadline for reading the whole body.
+    /// Enable the Tokio time driver when setting a deadline.
+    ///
+    /// # Errors
+    /// Rejects zero limits and values outside the buffer or clock range.
+    pub fn new(
+        bytes: usize,
+        timeout: Option<Duration>,
+    ) -> std::result::Result<Self, saml_rs::SamlError> {
+        if bytes == 0 || bytes > isize::MAX as usize {
+            return Err(saml_rs::SamlError::Invalid(
+                "invalid body byte limit".into(),
+            ));
+        }
+        if timeout
+            .is_some_and(|t| t.is_zero() || std::time::Instant::now().checked_add(t).is_none())
+        {
+            return Err(saml_rs::SamlError::Invalid(
+                "invalid body read timeout".into(),
+            ));
+        }
+        Ok(Self { bytes, timeout })
+    }
+}
+
 pub(super) fn form<M: saml_rs_web::LoginMessage + Send + 'static>(
     path: String,
     binding: Binding,
+    limits: BodyLimits,
 ) -> impl Filter<Extract = (Result<(HeaderMap, Inbound<M>)>,), Error = warp::Rejection> + Clone {
-    fields(path).map(move |input: Result<(HeaderMap, Vec<FormField>)>| {
+    fields(limits, path).map(move |input: Result<(HeaderMap, Vec<FormField>)>| {
         let (headers, fields) = input?;
         let input = saml_rs_web::login_form(binding, fields).map_err(invalid)?;
         Ok((headers, input))
@@ -22,8 +73,11 @@ pub(super) use saml_rs_web::LoginInput as Login;
 
 pub(super) type Input<M> = Result<(HeaderMap, Login<M>)>;
 
-pub(super) fn artifact<M: Send + 'static>(path: String) -> warp::filters::BoxedFilter<(Input<M>,)> {
-    let post = fields(path.clone()).map(|input: Result<(HeaderMap, Vec<FormField>)>| {
+pub(super) fn artifact<M: Send + 'static>(
+    path: String,
+    limits: BodyLimits,
+) -> warp::filters::BoxedFilter<(Input<M>,)> {
+    let post = fields(limits, path.clone()).map(|input: Result<(HeaderMap, Vec<FormField>)>| {
         let (headers, fields) = input?;
         Ok((
             headers,
@@ -49,6 +103,7 @@ pub(super) fn artifact<M: Send + 'static>(path: String) -> warp::filters::BoxedF
 }
 
 pub(super) fn fields(
+    limits: BodyLimits,
     path: String,
 ) -> impl Filter<Extract = (Result<(HeaderMap, Vec<FormField>)>,), Error = warp::Rejection> + Clone
 {
@@ -64,7 +119,13 @@ pub(super) fn fields(
                     if !valid {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    let body = read(&headers, stream, "application/x-www-form-urlencoded").await?;
+                    let body = read(
+                        limits,
+                        &headers,
+                        stream,
+                        "application/x-www-form-urlencoded",
+                    )
+                    .await?;
                     let input = decode(&body)?;
                     Ok((headers, input))
                 }
@@ -73,6 +134,7 @@ pub(super) fn fields(
 }
 
 pub(super) async fn read(
+    limits: BodyLimits,
     req: &HeaderMap,
     stream: impl Stream<Item = std::result::Result<impl Buf, warp::Error>>,
     expected: &str,
@@ -87,16 +149,24 @@ pub(super) async fn read(
     {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
-    let mut body = Vec::new();
-    futures_util::pin_mut!(stream);
-    while let Some(chunk) = stream.next().await {
-        let mut chunk = chunk.map_err(invalid)?;
-        if chunk.remaining() > 1024 * 1024 - body.len() {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    let collect = async {
+        let mut body = Vec::new();
+        futures_util::pin_mut!(stream);
+        while let Some(chunk) = stream.next().await {
+            let mut chunk = chunk.map_err(invalid)?;
+            if chunk.remaining() > limits.bytes - body.len() {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
         }
-        body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
+        Ok(body)
+    };
+    match limits.timeout {
+        Some(t) => tokio::time::timeout(t, collect)
+            .await
+            .map_err(|_| StatusCode::REQUEST_TIMEOUT)?,
+        None => collect.await,
     }
-    Ok(body)
 }
 
 fn decode(body: &[u8]) -> Result<Vec<FormField>> {

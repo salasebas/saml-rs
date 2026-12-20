@@ -1,3 +1,5 @@
+#[path = "limits.rs"]
+mod limits;
 #[path = "logout.rs"]
 mod logout_tests;
 #[path = "test_idp.rs"]

@@ -20,8 +20,8 @@ use saml_rs::{
     SubordinateStatusCode,
 };
 use saml_rs_actix_web::{
-    Idp, LogoutError, LogoutHooks, LogoutSessions, MemoryStore, Outcome, Sp, Stage, StoreError,
-    VerifiedLogout,
+    Idp, LogoutError, LogoutHooks, LogoutSessions, MemoryStore, Outcome, Sp, SpSetup, Stage,
+    StoreError, VerifiedLogout,
 };
 use std::{
     error::Error,
@@ -52,18 +52,22 @@ fn idp() -> TestResult<IdentityProvider> {
 }
 
 fn sp() -> TestResult<Sp> {
+    configured_sp(std::convert::identity)
+}
+
+fn configured_sp(configure: impl FnOnce(SpSetup) -> SpSetup) -> TestResult<Sp> {
     let peer = IdpDescriptor::from_metadata_xml(
         EntityId::try_new(IDP)?,
         idp()?.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
-    Ok(Sp::new(
+    Ok(Sp::from_config(
         BASE.parse()?,
         peer,
-        Credentials::signing(
+        configure(SpSetup::new(Credentials::signing(
             CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
             PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
-        ),
+        ))),
     )?)
 }
 
@@ -713,5 +717,58 @@ async fn a_signed_reply_to_an_expired_request_reports_refusal_without_revocation
         events.try_iter().collect::<Vec<_>>(),
         [(Stage::Slo, Outcome::RequestRefused)]
     );
+    Ok(())
+}
+
+#[actix_web::test]
+async fn busy_acs_preserves_the_attempt_until_failed_verification_releases_capacity() -> TestResult
+{
+    use futures_util::FutureExt;
+
+    let sessions = Sessions::default();
+    let state = web::Data::new(
+        configured_sp(|setup| setup.concurrency(1))?
+            .with_logout_hooks(LogoutHooks::new(sessions.clone())),
+    );
+    let mut bad = Callback::issue(state.clone()).await?;
+    bad.fields
+        .iter_mut()
+        .find(|(name, _)| name == "SAMLResponse")
+        .ok_or("missing response")?
+        .1 = "invalid".into();
+    let retry = Callback::issue(state.clone()).await?;
+    let mut verifying = std::pin::pin!(bad.finish(state.clone()));
+    {
+        let _lock = sessions.0.lock().map_err(|_| "sessions")?;
+        assert!(verifying.as_mut().now_or_never().is_none());
+        assert_eq!(
+            retry.clone().finish(state.clone()).now_or_never(),
+            Some(StatusCode::SERVICE_UNAVAILABLE)
+        );
+    }
+    assert_eq!(verifying.await, StatusCode::BAD_REQUEST);
+    assert_eq!(retry.finish(state).await, StatusCode::SEE_OTHER);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn pending_cookie_and_attempt_expire_at_the_configured_second() -> TestResult {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let now = SystemTime::now();
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let clock = elapsed.clone();
+    let state = web::Data::new(configured_sp(|setup| {
+        setup
+            .pending_lifetime(Duration::from_secs(15))
+            .clock(move || now + Duration::from_secs(clock.load(Ordering::Relaxed)))
+    })?);
+    let valid = Callback::issue(state.clone()).await?;
+    let expired = Callback::issue(state.clone()).await?;
+    assert_eq!(valid.cookie.max_age(), Some(time::Duration::seconds(15)));
+    elapsed.store(14, Ordering::Relaxed);
+    assert_eq!(valid.finish(state.clone()).await, StatusCode::SEE_OTHER);
+    elapsed.store(15, Ordering::Relaxed);
+    assert_eq!(expired.finish(state).await, StatusCode::BAD_REQUEST);
     Ok(())
 }

@@ -220,22 +220,59 @@ pub(super) async fn run(
     let now = SystemTime::now();
     let elapsed = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let seconds = elapsed.clone();
+    struct SlowLookup(Arc<std::sync::atomic::AtomicU64>);
+    impl LogoutSessions for SlowLookup {
+        fn revoke(&self, _: VerifiedLogout<'_>) -> std::result::Result<(), StoreError> {
+            Err(StoreError::Conflict)
+        }
+
+        fn outstanding(&self) -> std::result::Result<Vec<OutstandingLogout>, StoreError> {
+            self.0.store(60, std::sync::atomic::Ordering::Relaxed);
+            Ok(Vec::new())
+        }
+    }
+    let deadline = time::OffsetDateTime::from(now + Duration::from_secs(60));
+    let valid_until = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        deadline.year(),
+        u8::from(deadline.month()),
+        deadline.day(),
+        deadline.hour(),
+        deadline.minute(),
+        deadline.second()
+    );
+    let expiring = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(ISSUER)?,
+        &old.metadata_xml().replacen(
+            "entityID=",
+            &format!("validUntil=\"{valid_until}\" entityID="),
+            1,
+        ),
+        MetadataTrustPolicy::Unverified,
+    )?;
     let (events, received) = std::sync::mpsc::channel();
     let timed = super::provider(
         base,
-        trusted(&old)?,
+        expiring,
         SpSetup::new(credentials.clone())
             .login_options(options)
             .clock(move || {
                 now + Duration::from_secs(seconds.load(std::sync::atomic::Ordering::Relaxed))
             }),
     )?
+    .with_logout_hooks(LogoutHooks::new(SlowLookup(elapsed.clone())))
     .on_event(move |event| {
         if event.stage == saml_rs_web::Stage::Acs {
             let _ = events.send(event.outcome);
         }
     });
-    registries[0].insert("/alpha", Arc::new(timed))?;
+    let timed = Arc::new(timed);
+    registries[0].insert("/alpha", timed.clone())?;
+    let attempt = start(0, "/alpha/login").await?;
+    let signed = response(&old, &peer, &attempt)?;
+    assert_eq!(post(0, acs, &attempt.cookie, &signed).await?, 400);
+    assert_eq!(received.try_recv()?, saml_rs_web::Outcome::Failed);
+    elapsed.store(0, std::sync::atomic::Ordering::Relaxed);
     let attempt = start(0, "/alpha/login").await?;
     let signed = response(&old, &peer, &attempt)?;
     elapsed.store(300, std::sync::atomic::Ordering::Relaxed);
@@ -310,6 +347,27 @@ pub(super) async fn run(
         .post()?;
     let message = encode(issued.post_form()?);
     let path = "/alpha/unsolicited";
+    elapsed.store(0, std::sync::atomic::Ordering::Relaxed);
+    registries[0].insert("/alpha", timed)?;
+    assert_eq!(post(0, path, "", &message).await?, 400);
+    assert_eq!(received.try_recv()?, saml_rs_web::Outcome::Failed);
+    let behind = SystemTime::now() - Duration::from_secs(120);
+    for (skew, expected) in [
+        (saml_rs::ClockSkew::strict(), 400),
+        (saml_rs::ClockSkew::five_minutes(), 200),
+    ] {
+        let receiver = super::provider(
+            base,
+            trusted(&old)?,
+            SpSetup::new(credentials.clone())
+                .login_options(options)
+                .clock(move || behind)
+                .clock_skew(skew),
+        )?;
+        registries[0].insert("/alpha", Arc::new(receiver))?;
+        assert_eq!(post(0, path, "", &message).await?, expected);
+    }
+    registries[0].insert("/alpha", alpha[0].clone())?;
     assert_eq!(post(1, path, "", &message).await?, 400);
     assert_eq!(post(0, path, "", &message).await?, 200);
     assert!(alpha[0].replace_identity_provider(1, trusted(&overlap)?)?);
@@ -328,17 +386,21 @@ pub(super) async fn run(
     let logout = start(0, "/alpha/logout").await?;
     let mut replay = InMemoryReplayCache::new();
     let service = old.service_provider(&peer);
-    let request = service
-        .receive_logout(
-            old.validation_with_cache(&mut replay)
-                .with_logout_request_fallback_max_age(Duration::from_secs(300)),
-        )
-        .redirect(&query(&logout)?)?;
-    let reply = service
-        .respond_logout(&request, &Status::success())
-        .redirect()?;
-    let url = Url::parse(reply.redirect_url()?)?;
-    let slo = format!("/alpha/slo?{}", url.query().ok_or("missing logout query")?);
+    let answer_logout = |logout: &Reply, replay: &mut InMemoryReplayCache| -> Result<_> {
+        let request = service
+            .receive_logout(
+                old.validation_with_cache(replay)
+                    .with_logout_request_fallback_max_age(Duration::from_secs(300)),
+            )
+            .redirect(&query(logout)?)?;
+        let reply = service
+            .respond_logout(&request, &Status::success())
+            .redirect()?;
+        let url = Url::parse(reply.redirect_url()?)?;
+        let slo = format!("/alpha/slo?{}", url.query().ok_or("missing logout query")?);
+        Ok((slo, reply.id().clone()))
+    };
+    let (slo, _) = answer_logout(&logout, &mut replay)?;
     let beta_slo = slo.replace("/alpha/", "/beta/");
     assert_eq!(send(1, &beta_slo, &logout.cookie, "").await?.status, 400);
     registries[1].insert("/alpha", replacement[1].clone())?;
@@ -348,9 +410,9 @@ pub(super) async fn run(
     assert_eq!(send(0, &slo, &logout.cookie, "").await?.status, 400);
     let initiated = service.logout(&subject()?).redirect()?;
     let request = Url::parse(initiated.outbound.redirect_url()?)?;
-    let query = request.query().ok_or("missing logout request")?;
-    let path = format!("/alpha/slo?{query}");
-    assert_eq!(start(1, &format!("/beta/slo?{query}")).await?.status, 400);
+    let raw = request.query().ok_or("missing logout request")?;
+    let path = format!("/alpha/slo?{raw}");
+    assert_eq!(start(1, &format!("/beta/slo?{raw}")).await?.status, 400);
     let answer = start(1, &path).await?;
     assert_eq!(answer.status, 303);
     service
@@ -367,6 +429,34 @@ pub(super) async fn run(
     assert_eq!(start(0, &path).await?.status, 400);
     assert_eq!(alpha_logouts.outstanding()?.len(), 1);
     assert!(beta_logouts.outstanding()?.is_empty());
+    let instant = SystemTime::now();
+    let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let clock = ticks.clone();
+    let now =
+        move || instant + Duration::from_secs(clock.load(std::sync::atomic::Ordering::Relaxed));
+    let mut claims = Arc::new(Mutex::new(InMemoryReplayCache::with_clock(now.clone())));
+    let receiver = super::provider(
+        base,
+        trusted(&old)?,
+        SpSetup::new(credentials.clone())
+            .login_options(options)
+            .clock(now)
+            .replay_retention(Duration::from_secs(30)),
+    )?
+    .with_stores(MemoryStore::new(1), claims.clone());
+    registries[0].insert("/alpha", Arc::new(receiver))?;
+    let logout = start(0, "/alpha/logout").await?;
+    let (slo, id) = answer_logout(&logout, &mut replay)?;
+    assert_eq!(send(0, &slo, &logout.cookie, "").await?.status, 200);
+    let key = ReplayKey::LogoutResponse(id);
+    let end = instant + Duration::from_secs(60);
+    ticks.store(29, std::sync::atomic::Ordering::Relaxed);
+    assert!(matches!(
+        claims.check_and_store(key.clone(), end),
+        Err(saml_rs::SamlError::ReplayDetected { .. })
+    ));
+    ticks.store(30, std::sync::atomic::Ordering::Relaxed);
+    claims.check_and_store(key, end)?;
     registries[1].remove("/alpha")?;
     assert_eq!(start(1, "/beta/login").await?.status, 303);
     Ok(())

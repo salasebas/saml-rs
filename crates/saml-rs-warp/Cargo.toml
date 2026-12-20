@@ -21,7 +21,7 @@ http-body = "1"
 serde = "1"
 saml-rs = { path = "../..", default-features = false, features = ["serde"] }
 warp = "0.4.3"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "time"] }
 percent-encoding = "2.3"
 futures-util = "0.3"
 saml-rs-web = { path = "../saml-rs-web" }

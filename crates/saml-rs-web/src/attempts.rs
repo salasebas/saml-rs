@@ -29,10 +29,11 @@ impl Replay {
     }
 }
 
-/// Five-minute attempts scoped to one adapter, SP mount, peer and callback.
+/// Pending attempts scoped to one adapter, SP mount, peer and callback.
 #[derive(Clone)]
 pub struct Attempts {
     scope: Sha256,
+    lifetime: Duration,
     connection: Option<String>,
     store: Arc<dyn PendingStore>,
 }
@@ -53,9 +54,22 @@ impl Attempts {
         }
         Self {
             scope,
+            lifetime: crate::execution::PENDING,
             store,
             connection: None,
         }
+    }
+
+    /// Set the lifetime for newly stored attempts.
+    #[must_use]
+    pub fn with_lifetime(mut self, lifetime: Duration) -> Self {
+        self.lifetime = lifetime;
+        self
+    }
+
+    /// Use the same lifetime for the browser cookie.
+    pub fn lifetime(&self) -> Duration {
+        self.lifetime
     }
 
     /// Separate registered entities that share a mount. Preserve derived keys.
@@ -107,7 +121,8 @@ impl Attempts {
                 &self.key(relay, secret),
                 bytes,
                 now,
-                now + Duration::from_secs(300),
+                now.checked_add(self.lifetime)
+                    .ok_or_else(|| StoreError::unavailable("pending deadline overflow"))?,
             )
             .await
     }

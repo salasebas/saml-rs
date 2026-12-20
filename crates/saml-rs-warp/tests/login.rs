@@ -404,3 +404,155 @@ async fn login_only_metadata_matches_the_mounted_routes() -> TestResult {
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn pending_slot_and_cookie_expire_together() -> TestResult {
+    use std::{
+        sync::atomic::{AtomicU64, Ordering},
+        time::{Duration, SystemTime},
+    };
+    let now = SystemTime::now();
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let clock = elapsed.clone();
+    let setup = saml_rs_warp::SpSetup::new(demo::credentials())
+        .pending_lifetime(Duration::from_secs(7))
+        .clock(move || now + Duration::from_secs(clock.load(Ordering::Relaxed)));
+    let sp = Arc::new(demo::configured(setup)?.with_stores(
+        saml_rs_warp::MemoryStore::new(1),
+        Arc::new(std::sync::Mutex::new(saml_rs::InMemoryReplayCache::new())),
+    ));
+    let login = sp.login();
+    let start = || request().path("/login").reply(&login);
+    let first = start().await;
+    assert!(first.headers()[header::SET_COOKIE]
+        .to_str()?
+        .contains("; Max-Age=7;"));
+    elapsed.store(6, Ordering::Relaxed);
+    assert_eq!(start().await.status(), 503);
+    elapsed.store(7, Ordering::Relaxed);
+    assert_eq!(start().await.status(), 303);
+    Ok(())
+}
+
+#[tokio::test]
+async fn busy_connection_keeps_the_callback_retryable_and_releases_failed_work() -> TestResult {
+    use std::{
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc, Mutex,
+        },
+        time::{Duration, SystemTime},
+    };
+    let block = Arc::new(AtomicBool::new(false));
+    let armed = block.clone();
+    let (entered, waiting) = mpsc::channel();
+    let (resume, paused) = mpsc::channel();
+    let paused = Mutex::new(paused);
+    let setup = saml_rs_warp::SpSetup::new(demo::credentials())
+        .concurrency(1)
+        .clock(move || {
+            if armed.swap(false, Ordering::Relaxed) {
+                let _ = entered.send(());
+                if let Ok(rx) = paused.lock() {
+                    let _ = rx.recv_timeout(Duration::from_secs(5));
+                }
+            }
+            SystemTime::now()
+        });
+    let sp = Arc::new(demo::configured(setup)?.with_connection("org")?);
+    let app = sp.routes(|login| async move { login.redirect() })?;
+    let metadata = request().path("/metadata").reply(&sp.metadata()).await;
+    let peer = trusted(std::str::from_utf8(metadata.body())?)?;
+    let idp = Arc::new(Idp::with_mount(ISSUER.parse()?, provider()?, peer)?);
+    let issuer = warp::path("company").and(idp.sso(|_, _| async { SsoOutcome::Success(alice()) }));
+    let start = request().path("/org/auth/login").reply(&app).await;
+    let cookie = start.headers()[header::SET_COOKIE]
+        .to_str()?
+        .split_once(';')
+        .ok_or("missing cookie")?
+        .0;
+    let url = url::Url::parse(start.headers()[header::LOCATION].to_str()?)?;
+    let response = request()
+        .path(&url[url::Position::BeforePath..])
+        .reply(&issuer)
+        .await;
+    let answer = form(response.body(), &format!("{BASE}/acs"))?;
+    let complete = || {
+        post("/org/auth/acs", &answer)
+            .header("cookie", cookie)
+            .reply(&app)
+    };
+
+    block.store(true, Ordering::Relaxed);
+    let login = sp.login();
+    let job = tokio::spawn(async move { request().path("/login").reply(&login).await });
+    tokio::task::spawn_blocking(move || waiting.recv_timeout(Duration::from_secs(5))).await??;
+    assert_eq!(complete().await.status(), 503);
+    let resolve = sp.resolve();
+    let soap = || {
+        request()
+            .method("POST")
+            .path("/resolve")
+            .header("content-type", "text/xml")
+            .body("bad")
+            .reply(&resolve)
+    };
+    assert_eq!(soap().await.status(), 503);
+    resume.send(())?;
+    assert_eq!(job.await?.status(), 303);
+    assert_eq!(soap().await.status(), 403);
+    assert_eq!(complete().await.status(), 303);
+    assert_eq!(complete().await.status(), 400);
+    Ok(())
+}
+
+#[tokio::test]
+async fn body_limits_reject_oversize_and_stalled_callbacks() -> TestResult {
+    use saml_rs_warp::{BodyLimits, SpSetup};
+    use std::time::Duration;
+    use tower_service::Service;
+    for (bytes, deadline) in [
+        (0, None),
+        (usize::MAX, None),
+        (1, Some(Duration::ZERO)),
+        (1, Some(Duration::MAX)),
+    ] {
+        assert!(matches!(
+            BodyLimits::new(bytes, deadline),
+            Err(saml_rs::SamlError::Invalid(_))
+        ));
+    }
+    let limits = BodyLimits::new(4, Some(Duration::from_millis(20)))?;
+    let sp =
+        Arc::new(demo::configured(SpSetup::new(demo::credentials()))?.with_body_limits(limits));
+    let app = sp.routes(|login| async move { login.redirect() })?;
+    assert_eq!(
+        post("/org/auth/acs", "abcd").reply(&app).await.status(),
+        400
+    );
+    assert_eq!(
+        post("/org/auth/acs", "abcde").reply(&app).await.status(),
+        413
+    );
+    let metadata = request().path("/metadata").reply(&sp.metadata()).await;
+    let peer = trusted(std::str::from_utf8(metadata.body())?)?;
+    let idp =
+        Arc::new(Idp::with_mount(ISSUER.parse()?, provider()?, peer)?.with_body_limits(limits));
+    let soap = request()
+        .method("POST")
+        .path("/resolve")
+        .header("content-type", "text/xml")
+        .body("abcde")
+        .reply(&idp.resolve())
+        .await;
+    assert_eq!(soap.status(), 413);
+    let stalled =
+        futures_util::stream::pending::<Result<http_body::Frame<&'static [u8]>, std::io::Error>>();
+    let req = warp::http::Request::post("/org/auth/acs")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(http_body_util::StreamBody::new(stalled))?;
+    let response =
+        tokio::time::timeout(Duration::from_secs(2), warp::service(app).call(req)).await??;
+    assert_eq!(response.status(), 408);
+    Ok(())
+}

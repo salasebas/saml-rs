@@ -1,7 +1,5 @@
 //! Mountable browser SSO for Rocket. See the contract example for both roles.
 
-use std::time::Duration;
-
 use rocket::{
     data::{Data, ToByteUnit},
     http::{uri::Reference, ContentType, Method, Status},
@@ -12,6 +10,8 @@ use rocket::{
 use saml_rs::{FormField, Outbound, OutboundDelivery, SamlError};
 use url::{Host, Url};
 
+mod body;
+pub use body::BodyReadTimeout;
 mod artifact;
 pub use artifact::{SoapRequest, SoapResponse};
 pub use saml_rs_web::{AuthenticatedSoapPeer, IdpArtifacts, SoapReply, SpArtifacts};
@@ -26,7 +26,6 @@ pub use saml_rs_web::{
 pub use sp::{LocalLogout, LogoutReply, Sp, UnsolicitedLogin, VerifiedLogin};
 pub use tenants::Tenant;
 
-const LIFETIME: Duration = Duration::from_secs(300);
 type Result<T> = std::result::Result<T, Status>;
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
@@ -173,18 +172,11 @@ async fn form_bytes(req: &Request<'_>, data: Data<'_>) -> Result<Vec<u8>> {
         .get("saml")
         .or_else(|| req.limits().get("forms"))
         .unwrap_or(32.kibibytes());
-    let bytes = data
-        .open(limit)
-        .into_bytes()
-        .await
-        .map_err(|_| Status::BadRequest)?;
-    if !bytes.is_complete() {
-        return Err(Status::PayloadTooLarge);
-    }
+    let bytes = body::read(req, data, limit).await?;
     percent_encoding::percent_decode(&bytes)
         .decode_utf8()
         .map_err(|_| Status::BadRequest)?;
-    Ok(bytes.into_inner())
+    Ok(bytes)
 }
 
 async fn form_fields(
