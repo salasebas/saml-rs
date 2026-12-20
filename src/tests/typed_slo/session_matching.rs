@@ -140,6 +140,10 @@ fn a_signed_base_id_cannot_select_a_session_by_index_alone(
         "<saml:NameID>alice@example.com</saml:NameID>",
         r#"<saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:example="urn:example:identifiers" xsi:type="example:AccountID">alice@example.com</saml:BaseID>"#,
     );
+    let xml = xml.replace(
+        "Version=",
+        r#"NotOnOrAfter="2099-01-01T00:00:00Z" Version="#,
+    );
     let received = receive_crafted_logout_request(
         &xml,
         LogoutBinding::Post,
@@ -147,6 +151,7 @@ fn a_signed_base_id_cannot_select_a_session_by_index_alone(
         RequestProtection::Signed,
         validation(),
     )?;
+    assert_eq!(received.outstanding_logout()?, None);
     assert!(!received.matches_sp_session(&EntityId::try_new(IDP_ENTITY_ID)?, &subject()?));
     Ok(())
 }
@@ -347,5 +352,19 @@ fn peer_soap_logout_requires_a_reply_on_the_same_exchange() -> Result<(), Box<dy
         completed.response().in_response_to(),
         Some(started.pending.request_id())
     );
+    Ok(())
+}
+
+#[test]
+fn a_logout_without_a_deadline_cannot_be_recorded() -> Result<(), Box<dyn std::error::Error>> {
+    let received = receive_crafted_logout_request(
+        &logout_request_xml("_no_deadline", IDP_ENTITY_ID, Some(SP_SLO_POST)),
+        LogoutBinding::Post,
+        LocalSloRole::Sp,
+        RequestProtection::Signed,
+        validation(),
+    )?;
+    assert!(received.message().name_id().is_some());
+    assert_eq!(received.outstanding_logout()?, None);
     Ok(())
 }

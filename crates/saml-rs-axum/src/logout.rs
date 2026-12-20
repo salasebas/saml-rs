@@ -1,4 +1,4 @@
-use std::{future::Future, sync::Arc};
+use std::{future::Future, sync::Arc, time::SystemTime};
 
 use axum::{
     extract::{Request, State},
@@ -89,16 +89,7 @@ impl VerifiedLogout {
     ///
     /// Returns an error if the deadline cannot be represented.
     pub fn outstanding_logout(&self) -> Result<Option<OutstandingLogout>, Error> {
-        let request = self.request.message();
-        let (Some(name_id), Some(deadline)) = (request.name_id(), request.not_on_or_after()) else {
-            return Ok(None);
-        };
-        Ok(Some(OutstandingLogout::try_new(
-            request.issuer().clone(),
-            name_id.clone(),
-            request.session_indexes().to_vec(),
-            deadline.clone(),
-        )?))
+        self.request.outstanding_logout().map_err(Error::from)
     }
 }
 
@@ -109,6 +100,18 @@ struct PendingLogout {
 }
 
 impl Saml {
+    /// Return the exclusive storage deadline using this connection's SSO clock skew.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the adjusted deadline cannot be represented exactly.
+    pub fn outstanding_logout_expires_at(
+        &self,
+        record: &OutstandingLogout,
+    ) -> Result<SystemTime, Error> {
+        record.expires_at(self.0.skew).map_err(Error::from)
+    }
+
     /// Mount the local logout POST and the configured Single Logout service.
     ///
     /// `local` revokes the browser session before the adapter sends a request.

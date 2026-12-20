@@ -25,6 +25,8 @@ const IDP_ENTITY_ID: &str = "https://idp.example.com/metadata";
 const SP_ACS: &str = "https://sp.example.com/acs";
 const IDP_SSO: &str = "https://idp.example.com/sso";
 
+const ISSUED_AT: i64 = 1_800_000_000;
+
 fn principal() -> NameId {
     NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress)
 }
@@ -61,8 +63,9 @@ fn issued_sso_for(name_id: NameId) -> Result<IssuedSso, Box<dyn std::error::Erro
     .credentials(signing_credentials())
     .validation(IdpValidationPolicy::default())
     .build()?;
-    let sp = ServiceProvider::new(sp_config);
-    let idp = IdentityProvider::new(idp_config);
+    let now = system_time_at(ISSUED_AT)?;
+    let sp = ServiceProvider::new(sp_config).with_clock(move || now);
+    let idp = IdentityProvider::new(idp_config).with_clock(move || now);
     let sp_descriptor = SpDescriptor::from_metadata_xml(
         EntityId::try_new(SP_ENTITY_ID)?,
         sp.metadata_xml(),
@@ -78,18 +81,17 @@ fn issued_sso_for(name_id: NameId) -> Result<IssuedSso, Box<dyn std::error::Erro
     let received = idp.receive_sso(
         &sp_descriptor,
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
-        SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache)
-            .with_clock_skew(ClockSkew::strict()),
+        SamlValidationContext::new(now, ReplayPolicy::NoCache).with_clock_skew(ClockSkew::strict()),
     )?;
     let response = idp.respond_sso(
         &sp_descriptor,
         &received,
-        SsoAssertion::new(name_id.clone(), SystemTime::now()),
+        SsoAssertion::new(name_id.clone(), now),
         RespondSso::post(),
     )?;
     let unsolicited = idp.initiate_sso(
         &sp_descriptor,
-        SsoAssertion::new(name_id, SystemTime::now()),
+        SsoAssertion::new(name_id, now),
         RespondSso::post(),
     )?;
     Ok(IssuedSso {
@@ -105,13 +107,6 @@ fn issued_sso_for(name_id: NameId) -> Result<IssuedSso, Box<dyn std::error::Erro
 
 fn time_invalid(message: &str) -> SamlError {
     SamlError::Invalid(message.into())
-}
-
-fn unix_seconds() -> Result<i64, SamlError> {
-    let elapsed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| time_invalid("validation instant is before the Unix epoch"))?;
-    i64::try_from(elapsed.as_secs()).map_err(|_| time_invalid("validation instant is too large"))
 }
 
 fn system_time_at(seconds: i64) -> Result<SystemTime, SamlError> {
@@ -215,7 +210,7 @@ fn accept_unsolicited(
 fn finish_sso_rejects_a_later_assertion_for_the_same_principal_and_session(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     assert_eq!(accepted.name_id(), Some(&principal()));
     let index = session_index(&accepted)?;
@@ -234,7 +229,7 @@ fn finish_sso_rejects_a_later_assertion_for_the_same_principal_and_session(
 fn accept_unsolicited_sso_rejects_a_later_assertion_for_the_same_principal_and_session(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = accept_unsolicited(&issued, now, ClockSkew::strict(), None)?;
     assert_eq!(accepted.in_response_to(), None);
     let index = session_index(&accepted)?;
@@ -257,7 +252,7 @@ fn accept_unsolicited_sso_rejects_a_later_assertion_for_the_same_principal_and_s
 fn outstanding_logout_at_or_after_not_on_or_after_does_not_reject(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     let index = session_index(&accepted)?;
     let at_deadline = logout(principal(), vec![index.clone()], now)?;
@@ -280,13 +275,28 @@ fn outstanding_logout_at_or_after_not_on_or_after_does_not_reject(
 fn outstanding_logout_uses_the_not_on_or_after_clock_skew() -> Result<(), Box<dyn std::error::Error>>
 {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 120;
+    let now = ISSUED_AT + 120;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     let index = session_index(&accepted)?;
     let thirty_seconds_ago = logout(principal(), vec![index.clone()], now - 30)?;
     let one_minute_ago = logout(principal(), vec![index.clone()], now - 60)?;
     let at_now = logout(principal(), vec![index], now)?;
     let minute = ClockSkew::from_millis(0, 60_000);
+
+    assert_eq!(
+        at_now.expires_at(ClockSkew::strict())?,
+        system_time_at(now)?
+    );
+    assert_eq!(
+        at_now.expires_at(ClockSkew::five_minutes())?,
+        system_time_at(now + 300)?
+    );
+    assert_eq!(one_minute_ago.expires_at(minute)?, system_time_at(now)?);
+    assert!(matches!(
+        finish(&issued, now - 1, minute, Some(&one_minute_ago)),
+        Err(SamlError::AssertionMatchesOutstandingLogout)
+    ));
+    finish(&issued, now + 1, minute, Some(&one_minute_ago))?;
 
     match finish(&issued, now, minute, Some(&thirty_seconds_ago)) {
         Err(SamlError::AssertionMatchesOutstandingLogout) => {}
@@ -323,7 +333,7 @@ fn outstanding_logout_uses_the_not_on_or_after_clock_skew() -> Result<(), Box<dy
 fn outstanding_logout_does_not_reject_a_different_principal_or_session(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     let index = session_index(&accepted)?;
     let other_principal = logout(
@@ -387,7 +397,7 @@ fn sso_accepts_later_assertions_for_a_different_name_id_namespace(
         &LogoutSubject::new(sign_out),
         StartSlo::post(),
     )?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let received = issued.sp.receive_slo(
         &issued.idp_descriptor,
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
@@ -415,7 +425,7 @@ fn sso_accepts_later_assertions_for_a_different_name_id_namespace(
 fn outstanding_logout_with_unspecified_format_rejects_an_assertion_without_format(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso_for(NameId::new("alice@example.com"))?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     assert_eq!(accepted.name_id().ok_or("missing NameID")?.format(), None);
 
@@ -437,7 +447,7 @@ fn outstanding_logout_with_unspecified_format_rejects_an_assertion_without_forma
 fn outstanding_logout_with_a_custom_spelling_of_the_format_rejects_the_assertion(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let email = NameIdFormat::EmailAddress.as_uri();
     for spelling in [email.to_string(), format!(" {email} ")] {
         let outstanding = logout(
@@ -459,7 +469,7 @@ fn outstanding_logout_with_a_custom_spelling_of_the_format_rejects_the_assertion
 fn outstanding_logout_without_a_session_index_rejects_every_session_of_the_principal(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let outstanding = logout(principal(), Vec::new(), now + 120)?;
     match finish(&issued, now, ClockSkew::strict(), Some(&outstanding)) {
         Err(SamlError::AssertionMatchesOutstandingLogout) => Ok(()),
@@ -474,7 +484,7 @@ fn outstanding_logout_without_a_session_index_rejects_every_session_of_the_princ
 fn rejected_outstanding_logout_still_records_the_bearer_assertion(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let accepted = finish(&issued, now, ClockSkew::strict(), None)?;
     let outstanding = logout(principal(), vec![session_index(&accepted)?], now + 120)?;
     let mut cache = InMemoryReplayCache::with_clock(|| SystemTime::UNIX_EPOCH);
@@ -520,7 +530,7 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
         &LogoutSubject::new(principal.clone()),
         StartSlo::post(),
     )?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let received = issued.sp.receive_slo(
         &issued.idp_descriptor,
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
@@ -537,6 +547,7 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
             .ok_or("expected a deadline")?
             .clone(),
     )?;
+    assert_eq!(received.outstanding_logout()?.as_ref(), Some(&outstanding));
     match finish(&issued, now, ClockSkew::strict(), Some(&outstanding)) {
         Err(SamlError::AssertionMatchesOutstandingLogout) => Ok(()),
         other => Err(format!(
@@ -550,7 +561,7 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
 fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let issued = issued_sso()?;
-    let now = unix_seconds()? + 2;
+    let now = ISSUED_AT + 2;
     let carol = logout(
         NameId::new("carol@example.com").with_format(NameIdFormat::EmailAddress),
         vec![],
@@ -607,6 +618,49 @@ fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
             accept(&[], &mut cache),
             Err(SamlError::ReplayDetected { .. })
         ));
+    }
+    Ok(())
+}
+
+#[test]
+fn outstanding_logout_expiry_rejects_overflow() -> Result<(), Box<dyn std::error::Error>> {
+    let record = OutstandingLogout::try_new(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        principal(),
+        vec![],
+        SamlInstant::try_new("9999-12-31T23:59:59Z")?,
+    )?;
+    assert!(matches!(
+        record.expires_at(ClockSkew::five_minutes()),
+        Err(SamlError::TimeWindowInvalid {
+            field: saml_rs::TimeWindowField::LogoutRequestNotOnOrAfter,
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn outstanding_logout_expiry_never_truncates_fractional_seconds(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let record = OutstandingLogout::try_new(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        principal(),
+        vec![],
+        SamlInstant::try_new("1970-01-01T00:00:00.000000001Z")?,
+    )?;
+    let tick = Duration::from_nanos(1);
+    let expiry = record.expires_at(ClockSkew::strict());
+    if UNIX_EPOCH + tick == UNIX_EPOCH {
+        assert!(matches!(
+            expiry,
+            Err(SamlError::TimeWindowInvalid {
+                field: saml_rs::TimeWindowField::LogoutRequestNotOnOrAfter,
+                ..
+            })
+        ));
+    } else {
+        assert_eq!(expiry?.duration_since(UNIX_EPOCH)?, tick);
     }
     Ok(())
 }

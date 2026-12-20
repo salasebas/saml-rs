@@ -304,8 +304,12 @@ Code: `src/model/logout.rs`, `src/model/subject.rs`, `src/model/outstanding_logo
 
 `Received<LogoutRequest>::matches_sp_session` checks one stored session
 against a request that `ServiceProvider::receive_slo` authenticated.
-`OutstandingLogout::try_new` records the same request for the
-[later-assertion check](web-browser-sso-acceptance.md#service-provider-outstanding-logout).
+`Received<LogoutRequest>::outstanding_logout` derives a record for the
+[later-assertion check](web-browser-sso-acceptance.md#service-provider-outstanding-logout)
+when the request has a readable `NameID` and a deadline. A store can restore
+the record with `OutstandingLogout::try_new`. With the same clock skew as
+SSO validation, `OutstandingLogout::expires_at` gives the first instant
+when the record no longer blocks a matching assertion.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

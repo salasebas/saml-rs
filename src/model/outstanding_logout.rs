@@ -3,9 +3,13 @@ use super::sso::SsoSession;
 use super::subject::NameId;
 use super::validation::SamlValidationContext;
 use crate::config::EntityId;
-use crate::error::SamlError;
-use crate::validator::effective_not_on_or_after;
+use crate::error::{SamlError, TimeWindowField};
+use crate::validator::{
+    effective_not_on_or_after, offset_datetime_from_system_time, system_time_from_offset_datetime,
+};
 use crate::xml::parse_saml_utc_date_time;
+use crate::{ClockSkew, LogoutRequest, Received};
+use std::time::SystemTime;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 /// A caller-stored record of an authenticated IdP `LogoutRequest`.
@@ -29,17 +33,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 /// fn remember_logout(
 ///     received: &Received<LogoutRequest>,
 /// ) -> Result<Option<OutstandingLogout>, SamlError> {
-///     let request = received.message();
-///     let (Some(name_id), Some(deadline)) = (request.name_id(), request.not_on_or_after()) else {
-///         return Ok(None);
-///     };
-///     let logout = OutstandingLogout::try_new(
-///         request.issuer().clone(),
-///         name_id.clone(),
-///         request.session_indexes().to_vec(),
-///         deadline.clone(),
-///     )?;
-///     Ok(Some(logout))
+///     received.outstanding_logout()
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +43,31 @@ pub struct OutstandingLogout {
     session_indexes: Vec<SessionIndex>,
     not_on_or_after: SamlInstant,
     deadline: OffsetDateTime,
+}
+
+impl Received<LogoutRequest> {
+    /// Derive a record for later assertions from an authenticated IdP request.
+    ///
+    /// Returns `None` without a readable `NameID` or `NotOnOrAfter`. The record
+    /// does not authorize revocation. Check the connection and use
+    /// [`Self::matches_sp_session`] to select local sessions.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if the deadline cannot be represented.
+    pub fn outstanding_logout(&self) -> Result<Option<OutstandingLogout>, SamlError> {
+        let request = self.message();
+        let (Some(name_id), Some(deadline)) = (request.name_id(), request.not_on_or_after()) else {
+            return Ok(None);
+        };
+        OutstandingLogout::try_new(
+            request.issuer().clone(),
+            name_id.clone(),
+            request.session_indexes().to_vec(),
+            deadline.clone(),
+        )
+        .map(Some)
+    }
 }
 
 impl OutstandingLogout {
@@ -115,6 +134,29 @@ impl OutstandingLogout {
         &self.not_on_or_after
     }
 
+    /// Return the first instant when this record stops blocking matching assertions.
+    ///
+    /// Use the same clock skew as SSO validation. The stored [`Self::not_on_or_after`]
+    /// excludes this tolerance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::TimeWindowInvalid`] if `SystemTime` cannot represent the
+    /// adjusted deadline exactly.
+    pub fn expires_at(&self, skew: ClockSkew) -> Result<SystemTime, SamlError> {
+        let deadline = self.effective_deadline(skew)?;
+        let field = TimeWindowField::LogoutRequestNotOnOrAfter;
+        let instant = system_time_from_offset_datetime(deadline, field)?;
+        if offset_datetime_from_system_time(instant)? != deadline {
+            return Err(SamlError::TimeWindowInvalid { field });
+        }
+        Ok(instant)
+    }
+
+    fn effective_deadline(&self, skew: ClockSkew) -> Result<OffsetDateTime, SamlError> {
+        effective_not_on_or_after(self.deadline, skew.not_on_or_after_millis())
+    }
+
     pub(crate) fn matches_unexpired(
         &self,
         session: &SsoSession,
@@ -129,11 +171,7 @@ impl OutstandingLogout {
             return Ok(false);
         }
         let now = validation.now_offset()?;
-        let effective = effective_not_on_or_after(
-            self.deadline,
-            validation.clock_skew().not_on_or_after_millis(),
-        )?;
-        Ok(now < effective)
+        Ok(now < self.effective_deadline(validation.clock_skew())?)
     }
 
     fn same_session(&self, session: &SsoSession) -> bool {

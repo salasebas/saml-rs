@@ -21,17 +21,7 @@ impl VerifiedLogout<'_> {
     /// # Errors
     /// Returns an error if the deadline cannot be represented.
     pub fn outstanding_logout(&self) -> Result<Option<OutstandingLogout>, SamlError> {
-        let request = self.0.message();
-        let (Some(name), Some(end)) = (request.name_id(), request.not_on_or_after()) else {
-            return Ok(None);
-        };
-        OutstandingLogout::try_new(
-            request.issuer().clone(),
-            name.clone(),
-            request.session_indexes().to_vec(),
-            end.clone(),
-        )
-        .map(Some)
+        self.0.outstanding_logout()
     }
 }
 
