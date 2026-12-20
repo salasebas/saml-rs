@@ -23,6 +23,7 @@ saml-rs-web = { path = "../saml-rs-web" }
 url = "2.5.9"
 
 [dev-dependencies]
+tokio-postgres = "0.7"
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 futures-util = "0.3"
 roxmltree = "0.21"

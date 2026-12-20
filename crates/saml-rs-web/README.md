@@ -121,6 +121,48 @@ cargo run --locked -p saml-rs-rocket --example rocket_tenants
 cargo run --locked -p saml-rs-warp --example warp_tenants
 ```
 
+### Replicas with Redis and PostgreSQL
+
+Run this command from the workspace root with Docker Compose available.
+
+```sh
+scripts/check-web-replicas
+```
+
+Expect `shared::two_instances ... ok` for [Axum](../../examples/axum-sp/tests/flow/shared.rs)
+and `shared_replicas ... ok` once for each adapter below. Each runs the
+[same scenario](examples/tenants/shared.rs) through two in-process apps
+with independent registries and database connections. Redis 7 holds pending
+requests and replay keys. Only the host writes sessions to PostgreSQL 16.
+
+| SP host | Redirect login and POST ACS | Expired trust at login / ACS | Local POST logout |
+| --- | --- | --- | --- |
+| [Actix Web](../saml-rs-actix-web/examples/actix_tenants.rs) | Tenant extractor and verified callback | 500 / 400 | Host handler |
+| [Rocket](../saml-rs-rocket/examples/rocket_tenants.rs) | Tenant and verified login guards | 400 / 400 | Host route |
+| [Warp](../saml-rs-warp/examples/warp_tenants.rs) | Tenant filter and verified callback | 500 / 400 | Host filter |
+
+Alpha starts login on A. B rejects the new key until it receives the
+overlap revision, then accepts both keys. B still accepts the old key
+after A retires it. Once updated, B rejects the old key and ignores a
+stale revision. A wrong issuer leaves trust intact until `validUntil`.
+The test advances B's clock to that boundary and installs fresh metadata
+to recover. The host delivers each revision and removal explicitly.
+
+A can revoke a session that B issued. Beta cannot read or revoke it.
+After both hosts disable Alpha, two concurrent submissions of one Beta
+response produce one 303, one 400 and one session row. Use the in-memory
+examples above for protocol logout. The replica test covers local logout
+with synthetic cookies. It skips browser cookie and CSRF enforcement
+because the test clients call the handlers directly.
+
+The script removes containers and volumes on exit. After a forced stop,
+replace PROJECT with the exact `axum-shared-<pid>` or `web-replicas-<pid>`
+project name from the log and run this command.
+
+```sh
+docker compose -f examples/axum-sp/compose.shared.yaml -p PROJECT down -v
+```
+
 ## Browser SSO coverage
 
 These adapters use the same core operations as [Axum login](../saml-rs-axum/src/login.rs)
@@ -476,8 +518,7 @@ for those requests to finish or expire before restoring old readers.
 
 ## Remaining differences from Axum
 
-- The tenant examples exercise in-process rotation. The browser suite
-  does not prove rotation across live replicas with Redis and PostgreSQL.
-  Still test an attempt across a key change, stale and expired metadata,
-  refresh failure, concurrent consumption, tenant disablement and isolation,
-  and session revocation across replicas in one deployment.
+- When active IdP metadata expires, the [replica tests](#replicas-with-redis-and-postgresql)
+  see 400 at the ACS in Actix Web, Rocket and Warp. The
+  [Axum example](../../examples/axum-sp/tests/flow/shared.rs) renders a
+  failure page with 200. All four refuse the login.
