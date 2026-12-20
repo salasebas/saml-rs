@@ -25,6 +25,8 @@ use saml_rs::{
     SpDescriptor, SpValidationPolicy, SsoEndpoint, StartNameIdManagement, Status, X509Credential,
 };
 
+mod extension_key;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";

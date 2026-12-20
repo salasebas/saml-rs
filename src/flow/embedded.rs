@@ -167,6 +167,7 @@ pub(super) fn prepare_after_detached_signature(
             opts,
             assertion_signature,
             ResponseSignatureRequirement::Optional,
+            MessageAuthentication::Authenticated,
         );
     }
     if parser_type != ParserType::SamlResponse {
@@ -181,7 +182,12 @@ pub(super) fn prepare_after_detached_signature(
         });
     }
     drop(root);
-    let response = decrypt_assertions(SignatureSource::new(&xml), parser_type, opts)?;
+    let response = decrypt_assertions(
+        SignatureSource::new(&xml),
+        parser_type,
+        MessageAuthentication::Authenticated,
+        opts,
+    )?;
     let assertion = selected_assertion_range(&response.root);
     verify_decrypted_assertions(
         &response,
@@ -208,6 +214,7 @@ pub(super) fn verify_and_prepare(
     opts: &FlowOptions<'_>,
     assertion_signature: AssertionSignatureRequirement,
     response_signature: ResponseSignatureRequirement,
+    detached: MessageAuthentication,
 ) -> Result<PreparedMessage, SamlError> {
     let mut processed = 0;
     let mut source = SignatureSource::new(&xml);
@@ -237,6 +244,7 @@ pub(super) fn verify_and_prepare(
             drop(root);
             return prepare_decrypted_then_verified(
                 source,
+                detached,
                 opts,
                 assertion_signature,
                 &mut processed,
@@ -270,11 +278,12 @@ pub(super) fn verify_and_prepare(
 
 fn prepare_decrypted_then_verified(
     source: SignatureSource<'_>,
+    detached: MessageAuthentication,
     opts: &FlowOptions<'_>,
     assertion_signature: AssertionSignatureRequirement,
     processed: &mut usize,
 ) -> Result<PreparedMessage, SamlError> {
-    let response = decrypt_assertions(source, ParserType::SamlResponse, opts)?;
+    let response = decrypt_assertions(source, ParserType::SamlResponse, detached, opts)?;
     let verified = crate::crypto::verify::verify_signatures_in_document(
         processed,
         &mut SignatureSource::new(&response.xml),
@@ -306,7 +315,12 @@ fn prepare_verified_then_decrypted(
 ) -> Result<PreparedMessage, SamlError> {
     let has_plaintext_assertion = root.child_named("Assertion").is_some();
     drop(root);
-    let response = decrypt_assertions(source, ParserType::SamlResponse, opts)?;
+    let response = decrypt_assertions(
+        source,
+        ParserType::SamlResponse,
+        response_authentication(verified),
+        opts,
+    )?;
     let assertion = selected_assertion_range(&response.root);
     if has_plaintext_assertion {
         meet_assertion_signature_requirement(assertion_signature, verified)?;

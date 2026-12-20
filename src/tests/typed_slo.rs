@@ -2,6 +2,8 @@
 
 mod asynchronous;
 mod elliptic_curve;
+#[cfg(not(feature = "crypto-fips"))]
+mod extension_key;
 mod request_age;
 mod response_location;
 

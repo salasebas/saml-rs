@@ -561,3 +561,26 @@ fn a_decrypted_assertion_signed_with_a_prefix_list_verifies_only_in_the_signed_c
     }
     Ok(())
 }
+
+#[test]
+fn simple_sign_covers_the_key_before_the_inner_signature_is_checked(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exchange = Exchange {
+        sp: decrypting_sp(
+            AcsEndpoint::simple_sign(SP_ACS_SIMPLE)?.with_default(),
+            require_signed(),
+            XmlPolicy::default(),
+        )?,
+        ..exchange_simple_sign(SpValidationPolicy::default())?
+    };
+    let encrypted = encrypt_first(&assertion_signed(&exchange)?, AES_128_GCM, CERT)?;
+    let (key, xml) = crate::tests::typed_sso::with_extension_key(&encrypted)?;
+    let xml = xml.replacen(
+        "<samlp:Status>",
+        &format!("<samlp:Extensions>{key}</samlp:Extensions><samlp:Status>"),
+        1,
+    );
+    let session = accept_simple_sign(&exchange, &xml)?;
+    assert_eq!(session.name_id(), Some(&principal()));
+    Ok(())
+}

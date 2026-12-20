@@ -387,9 +387,11 @@ mod tests {
                     &format!("<saml:Subject>{name_id}</saml:Subject>"),
                 ),
                 &[SP_PRIVKEY.into()],
-                options,
+                AssertionDecryptionOptions {
+                    authentication: crate::flow::MessageAuthentication::Authenticated,
+                    ..options
+                },
                 limits,
-                crate::flow::MessageAuthentication::Authenticated,
             )?;
             let logout = decrypt_logout_request_encrypted_id(
                 &wrap("samlp:LogoutRequest", &name_id),

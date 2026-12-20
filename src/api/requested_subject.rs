@@ -50,9 +50,11 @@ fn decrypted_content(
     decrypt_authn_request_encrypted_id(
         xml,
         &setting.decryption_keys,
-        setting.into(),
+        crate::crypto::enc::AssertionDecryptionOptions {
+            authentication,
+            ..setting.into()
+        },
         setting.xml_limits,
-        authentication,
     )
 }
 

@@ -455,6 +455,7 @@ fn verify_and_prepare(
     _opts: &FlowOptions<'_>,
     _assertion_signature: AssertionSignatureRequirement,
     _response_signature: ResponseSignatureRequirement,
+    _detached: MessageAuthentication,
 ) -> Result<PreparedMessage, SamlError> {
     Err(SamlError::Unsupported(
         "signature verification requires a crypto provider feature".into(),
@@ -684,6 +685,7 @@ fn decrypt_assertion_elements(
             &prepared.saml_content,
             prepared.response_root()?,
             prepared.assertion_xml(),
+            prepared.authentication,
             prepared.decryption_work,
             opts,
         )?;
@@ -797,6 +799,7 @@ pub(crate) fn validate_received_message(
                 opts,
                 assertion_signature,
                 response_signature,
+                MessageAuthentication::Unauthenticated,
             )?,
             None,
         ),

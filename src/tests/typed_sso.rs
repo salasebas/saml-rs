@@ -1531,7 +1531,18 @@ fn typed_default_post_satisfies_required_response_signature(
 /// `EncryptedData`, named by a `RetrievalMethod`: the SAML Core Errata 05 E43
 /// placement that OpenSAML's `Encrypter` writes by default.
 #[cfg(not(feature = "crypto-fips"))]
-fn with_peer_encrypted_key(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub(super) fn with_peer_encrypted_key(xml: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let (key, mut xml) = with_extension_key(xml)?;
+    let data_end_tag = "</xenc:EncryptedData>";
+    let data_end = xml.find(data_end_tag).ok_or("missing EncryptedData end")? + data_end_tag.len();
+    xml.insert_str(data_end, &key);
+    Ok(xml)
+}
+
+#[cfg(not(feature = "crypto-fips"))]
+pub(super) fn with_extension_key(
+    xml: &str,
+) -> Result<(String, String), Box<dyn std::error::Error>> {
     const ENC: &str = "http://www.w3.org/2001/04/xmlenc#";
     let start = xml
         .find("<xenc:EncryptedKey>")
@@ -1544,14 +1555,7 @@ fn with_peer_encrypted_key(xml: &str) -> Result<String, Box<dyn std::error::Erro
         1,
     );
     let retrieval = format!("<ds:RetrievalMethod URI=\"#_peer_key\" Type=\"{ENC}EncryptedKey\"/>");
-    let data_end_tag = "</xenc:EncryptedData>";
-    let data_end = xml.find(data_end_tag).ok_or("missing EncryptedData end")? + data_end_tag.len();
-    Ok(format!(
-        "{}{retrieval}{}{key}{}",
-        &xml[..start],
-        &xml[end..data_end],
-        &xml[data_end..]
-    ))
+    Ok((key, format!("{}{retrieval}{}", &xml[..start], &xml[end..])))
 }
 
 #[cfg(not(feature = "crypto-fips"))]

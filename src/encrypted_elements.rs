@@ -1,7 +1,7 @@
 #[cfg(crypto)]
 use crate::constants::ParserType;
 use crate::error::SamlError;
-use crate::flow::FlowOptions;
+use crate::flow::{FlowOptions, MessageAuthentication};
 use crate::xml::dom::QualifiedElement;
 
 #[cfg(crypto)]
@@ -24,6 +24,7 @@ pub(crate) fn decrypt_verified_assertion_elements(
     saml_content: &str,
     original_root: &QualifiedElement,
     assertion: Option<&str>,
+    authentication: MessageAuthentication,
     accounted_work: usize,
     opts: &FlowOptions<'_>,
 ) -> Result<(String, QualifiedElement, Option<std::ops::Range<usize>>), SamlError> {
@@ -36,6 +37,7 @@ pub(crate) fn decrypt_verified_assertion_elements(
         saml_content,
         &keys,
         crate::crypto::enc::AssertionDecryptionOptions {
+            authentication,
             accounted_work,
             ..opts.into()
         },
@@ -85,6 +87,7 @@ pub(crate) fn decrypt_verified_assertion_elements(
     _saml_content: &str,
     _root: &QualifiedElement,
     _assertion: Option<&str>,
+    _authentication: MessageAuthentication,
     _accounted_work: usize,
     _opts: &FlowOptions<'_>,
 ) -> Result<(String, QualifiedElement, Option<std::ops::Range<usize>>), SamlError> {
@@ -116,6 +119,7 @@ pub(crate) struct DecryptedResponse {
 pub(crate) fn decrypt_assertions(
     source: crate::crypto::verify::SignatureSource<'_>,
     parser_type: ParserType,
+    authentication: MessageAuthentication,
     opts: &FlowOptions<'_>,
 ) -> Result<DecryptedResponse, SamlError> {
     use crate::crypto::{enc::decrypt_assertions_with_limits, keys::load_decryption_keys};
@@ -123,7 +127,10 @@ pub(crate) fn decrypt_assertions(
     let decrypted = decrypt_assertions_with_limits(
         source,
         &load_decryption_keys(opts.decryption_keys)?,
-        opts.into(),
+        crate::crypto::enc::AssertionDecryptionOptions {
+            authentication,
+            ..opts.into()
+        },
         opts.xml_limits,
     )?;
     let root = crate::schema::document(&decrypted.xml, opts.xml_limits, opts.schema_validator)?;

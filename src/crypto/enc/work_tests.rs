@@ -48,15 +48,16 @@ fn unsigned_requested_subject_uses_the_canonicalized_data_algorithm(
         &[KEY.into()],
         AssertionDecryptionOptions::default(),
         XmlLimits::default(),
-        MessageAuthentication::Unauthenticated,
     )?
     .is_none());
     assert!(decrypt_authn_request_encrypted_id(
         &request,
         &[KEY.into()],
-        AssertionDecryptionOptions::default(),
+        AssertionDecryptionOptions {
+            authentication: MessageAuthentication::Authenticated,
+            ..Default::default()
+        },
         XmlLimits::default(),
-        MessageAuthentication::Authenticated,
     )?
     .is_some());
     Ok(())
@@ -111,14 +112,8 @@ fn other_inbound_encrypted_elements_preflight_the_document(
             ..AssertionDecryptionOptions::default()
         };
         for result in [
-            decrypt_authn_request_encrypted_id(
-                &request,
-                &[KEY.into()],
-                options,
-                limits,
-                MessageAuthentication::Unauthenticated,
-            )
-            .map(|_| ()),
+            decrypt_authn_request_encrypted_id(&request, &[KEY.into()], options, limits)
+                .map(|_| ()),
             decrypt_logout_request_encrypted_id(&logout, &keys, options, limits).map(|_| ()),
             decrypt_root_child(&manage, MANAGED_NAME_ID, &keys, options, limits).map(|_| ()),
             decrypt_root_child(&manage, NEW_ID, &keys, options, limits).map(|_| ()),
@@ -216,5 +211,37 @@ fn shared_key_cannot_cross_assertions() -> Result<(), Box<dyn std::error::Error>
         matches!(result, Err(SamlError::Crypto { .. })),
         "{result:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn management_charges_both_key_copies_before_decrypting_either_identifier(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let data = r##"<x:EncryptedData><ds:KeyInfo><ds:RetrievalMethod URI="#key" Type="http://www.w3.org/2001/04/xmlenc#EncryptedKey"/></ds:KeyInfo></x:EncryptedData>"##;
+    let xml = format!(
+        r#"<p:ManageNameIDRequest xmlns:p="{}" xmlns:s="{}" xmlns:ds="{}" xmlns:x="{ENC}">
+        <p:Extensions><x:EncryptedKey Id="key"/></p:Extensions>
+        <s:EncryptedID>{data}</s:EncryptedID>
+        <p:NewEncryptedID>{data}</p:NewEncryptedID>
+        </p:ManageNameIDRequest>"#,
+        namespace::PROTOCOL,
+        namespace::ASSERTION,
+        namespace::DSIG
+    );
+    let options = AssertionDecryptionOptions {
+        authentication: MessageAuthentication::Authenticated,
+        max_decryption_work: 4,
+        ..Default::default()
+    };
+    let keys = [read_private_key(KEY, None)?];
+    for kind in [MANAGED_NAME_ID, NEW_ID] {
+        assert!(matches!(
+            decrypt_root_child(&xml, kind, &keys, options, XmlLimits::default()),
+            Err(SamlError::LimitExceeded {
+                limit: crate::ResourceLimit::DecryptionWork,
+                maximum: 4
+            })
+        ));
+    }
     Ok(())
 }
