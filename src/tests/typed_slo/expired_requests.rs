@@ -22,6 +22,7 @@ fn an_expired_browser_request_is_answered_with_its_relay_state(
         return Err("an expired request must carry a refusal".into());
     };
     assert_eq!(refusal.reason(), LogoutRequestRefusalReason::Expired);
+    assert!(refusal.error().is_none());
     let response = idp.respond_slo_refusal(&sp_descriptor, &refusal, RespondSlo::post())?;
     assert_eq!(response.relay_state(), Some(&relay_state));
     Ok(())

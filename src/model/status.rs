@@ -461,6 +461,16 @@ impl Status {
         self
     }
 
+    /// Set the subordinate code to `RequestDenied`, keeping the top-level code.
+    ///
+    /// Compare a login response with `Status::responder().with_request_denied()`
+    /// to recognize the decision from [`crate::SsoOutcome::request_denied`].
+    /// A `Requester` denial has a different status.
+    #[must_use]
+    pub fn with_request_denied(self) -> Self {
+        self.with_subordinate(SubordinateStatusCode::request_denied())
+    }
+
     pub(crate) fn check_writable(&self) -> Result<(), SamlError> {
         if self
             .subordinate

@@ -239,6 +239,7 @@ fn a_version_refusal_comes_before_content_refusals() -> TestResult {
             "{content}",
         );
         assert!(refusal.content_error().is_none(), "{content}");
+        assert!(refusal.error().is_none());
     }
     Ok(())
 }

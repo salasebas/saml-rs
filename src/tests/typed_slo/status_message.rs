@@ -67,6 +67,14 @@ fn signed_logout_error_carries_status_message_in_every_binding(
             assert!(!error.to_string().contains("Could not end the session"));
             assert!(!format!("{error:?}").contains("Could not end the session"));
             assert_eq!(error.status(), Some(&status));
+            assert_eq!(
+                error.status(),
+                Some(&Status::responder().with_request_denied())
+            );
+            assert_ne!(
+                error.status(),
+                Some(&Status::requester().with_request_denied())
+            );
             let SamlError::StatusNotSuccess { status_message, .. } = error else {
                 return Err(format!("expected StatusNotSuccess, got {error:?}").into());
             };

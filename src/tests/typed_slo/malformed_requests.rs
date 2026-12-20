@@ -85,6 +85,10 @@ fn an_authenticated_malformed_request_is_answered_with_requester(
                 "{binding:?}, {defect}"
             );
             assert!(refusal.content_error().is_some(), "{binding:?}, {defect}");
+            assert!(std::ptr::eq(
+                refusal.error().ok_or("missing refusal cause")?,
+                refusal.content_error().ok_or("missing content error")?
+            ));
             let response = sp.respond_slo_refusal(
                 &idp_descriptor,
                 &refusal,

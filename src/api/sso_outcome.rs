@@ -4,8 +4,7 @@ use std::time::SystemTime;
 use crate::config::NameIdFormat;
 use crate::entity::User;
 use crate::model::{
-    Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status, SubordinateStatusCode,
-    TopLevelStatusCode,
+    Attributes, AuthnContextReference, IssuedAuthnContext, NameId, Status, TopLevelStatusCode,
 };
 use crate::xml::any_uri::{collapse_whitespace, is_absolute_uri_reference};
 use crate::xml::OutboundNameIdQualifiers;
@@ -255,7 +254,7 @@ impl SsoOutcome {
     /// For [`SamlError::AuthnRequestRefused`], use
     /// [`crate::ServiceProviderPeer::respond_login_refusal`] to preserve the refusal status.
     pub fn request_denied() -> Self {
-        Self::Failure(Status::responder().with_subordinate(SubordinateStatusCode::request_denied()))
+        Self::Failure(Status::responder().with_request_denied())
     }
 
     pub(super) fn take_parts(&mut self) -> Result<OutcomeParts<'_>, SamlError> {

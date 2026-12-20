@@ -144,6 +144,12 @@ fn assert_denied(receipt: &NameIdManagementReceipt, in_response_to: Option<&str>
         return Err(format!("a request with a bad signature was accepted: {receipt:?}").into());
     };
     assert_eq!(refused.reason(), NameIdManagementRefusal::RequestDenied);
+    assert!(std::ptr::eq(
+        refused.error().ok_or("missing refusal cause")?,
+        refused.signature_error().ok_or("missing signature error")?
+    ));
+    assert!(refused.content_error().is_none());
+    assert!(refused.decryption_error().is_none());
     assert!(
         matches!(
             refused.signature_error(),

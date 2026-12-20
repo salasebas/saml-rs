@@ -13,7 +13,7 @@ use kellnr_http::state::AppStateData;
 use saml_rs::{
     CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor, InMemoryReplayCache,
     Inbound, MetadataTrustPolicy, NameId, Outbound, PrivateKeyPem, SamlError, SpDescriptor,
-    SsoAssertion, SsoOutcome, Status, SubordinateStatusCode,
+    SsoAssertion, SsoOutcome, Status,
 };
 
 #[path = "sp.rs"]
@@ -116,8 +116,7 @@ async fn answer(
 }
 
 fn denied(error: &SamlError) -> bool {
-    error.status()
-        == Some(&Status::responder().with_subordinate(SubordinateStatusCode::request_denied()))
+    error.status() == Some(&Status::responder().with_request_denied())
 }
 
 async fn sign_in(

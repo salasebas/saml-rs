@@ -1,7 +1,7 @@
 # Check a Kellnr session after SAML login
 
 Run the [Kellnr server](https://github.com/kellnr/kellnr/tree/a0540a99e352492136d7e4ff3d3e541c91c149d3)
-with [saml-rs](https://github.com/salasebas/saml-rs/tree/210b643c978ed0a74c45c0f30f063116bad9125e)
+with saml-rs from the current commit
 as a path dependency. Compare the core with the Axum adapter from the same commit.
 This local trial provides no evidence of upstream adoption,
 independent security assessment or upstream endorsement.
@@ -12,7 +12,7 @@ Use a disposable local environment. Anyone with access to the test IdP can
 sign in as Alice. Keep port 17853 free. Never deploy the patched server or
 reuse its credentials.
 
-Use a full checkout with the pinned saml-rs commit. Install Bash, Git with
+Commit local saml-rs changes before running the trial. Install Bash, Git with
 `clone --revision`, GitHub CLI, tar, Rust, Cargo, a C toolchain, CMake,
 pkg-config, OpenSSL, curl with `--json`, ripgrep, SQLite, jq, and agent-browser
 with Chromium. The local run used macOS, Rust 1.99.1, Git 2.50.1, and

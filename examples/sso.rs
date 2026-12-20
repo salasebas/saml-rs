@@ -4,7 +4,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AttributeNameFormat, Attributes, CertificatePem, Credentials, EndpointUrl, EntityId,
         IdentityProvider, IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, PrivateKeyPem,
         RelayState, ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
-        SubordinateStatusCode,
     };
     use std::time::{Duration, SystemTime};
 
@@ -86,8 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = match result {
         Ok(session) => session,
         Err(error) => {
-            let denied =
-                Status::responder().with_subordinate(SubordinateStatusCode::request_denied());
+            let denied = Status::responder().with_request_denied();
             if error.status() == Some(&denied) {
                 println!("SP  <- login denied    = RequestDenied");
                 return Ok(());

@@ -5,9 +5,7 @@ use super::extract::{
     required_str, saml_utc_instant, session_indexes_from_value,
 };
 use super::identifiers::{MessageId, SamlInstant, SessionIndex};
-use super::status::{
-    answerable_statuses, RequestVersionMismatch, Status, StatusMessage, SubordinateStatusCode,
-};
+use super::status::{answerable_statuses, RequestVersionMismatch, Status, StatusMessage};
 use super::subject::NameId;
 use super::{EndpointUrl, Received, RelayState};
 use crate::browser::LogoutBinding;
@@ -135,7 +133,7 @@ impl RefusedLogoutRequest {
             relay_state: relay_state.cloned(),
             binding,
             reason: LogoutRequestRefusalReason::Expired,
-            status: Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+            status: Status::requester().with_request_denied(),
             error: None,
         }
     }
@@ -151,7 +149,7 @@ impl RefusedLogoutRequest {
             relay_state: None,
             binding: LogoutBinding::Soap,
             reason: LogoutRequestRefusalReason::RequestDenied,
-            status: Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+            status: Status::requester().with_request_denied(),
             error: Some(Arc::new(error)),
         }
     }
@@ -166,13 +164,20 @@ impl RefusedLogoutRequest {
         &self.status
     }
 
+    /// Borrow the local cause, if any. Use [`Self::reason`] to classify the refusal.
+    ///
+    /// Keep this diagnostic out of browser responses and operational events.
+    pub fn error(&self) -> Option<&SamlError> {
+        self.error.as_deref()
+    }
+
     /// What was wrong with the request, for
     /// [`LogoutRequestRefusalReason::MalformedRequest`].
     ///
     /// The error stays local: the response carries only the SAML status.
     pub fn content_error(&self) -> Option<&SamlError> {
         match self.reason {
-            LogoutRequestRefusalReason::MalformedRequest => self.error.as_deref(),
+            LogoutRequestRefusalReason::MalformedRequest => self.error(),
             LogoutRequestRefusalReason::VersionMismatch
             | LogoutRequestRefusalReason::RequestDenied
             | LogoutRequestRefusalReason::Expired => None,
@@ -185,7 +190,7 @@ impl RefusedLogoutRequest {
     /// The error stays local: the response carries only the SAML status.
     pub fn signature_error(&self) -> Option<&SamlError> {
         match self.reason {
-            LogoutRequestRefusalReason::RequestDenied => self.error.as_deref(),
+            LogoutRequestRefusalReason::RequestDenied => self.error(),
             LogoutRequestRefusalReason::VersionMismatch
             | LogoutRequestRefusalReason::MalformedRequest
             | LogoutRequestRefusalReason::Expired => None,

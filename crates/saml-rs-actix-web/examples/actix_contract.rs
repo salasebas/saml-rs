@@ -8,8 +8,7 @@ use actix_web::{
 use saml_rs::{
     Attribute, Attributes, CertificatePem, Credentials, EntityId, ForceAuthn, IdentityProvider,
     IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy, NameId, PrivateKeyPem,
-    SpDescriptor, SsoAssertion, SsoOutcome, SsoResponseBinding, StartSso, Status,
-    SubordinateStatusCode,
+    SpDescriptor, SsoAssertion, SsoOutcome, SsoResponseBinding, StartSso,
 };
 use saml_rs_actix_web::{Idp, LoginOptions, LogoutHooks, Sp, VerifiedLogin};
 use std::{
@@ -303,8 +302,6 @@ fn decision(allow: bool) -> SsoOutcome {
                 .attributes(Attributes::new([Attribute::text("mail", [ALICE])])),
         )
     } else {
-        SsoOutcome::Failure(
-            Status::responder().with_subordinate(SubordinateStatusCode::request_denied()),
-        )
+        SsoOutcome::request_denied()
     }
 }

@@ -17,7 +17,7 @@ use axum::{
 use saml_rs::{
     Attribute, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
     IdpValidationPolicy, InMemoryReplayCache, LogoutBinding, LogoutSubject, MetadataTrustPolicy,
-    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, Status, SubordinateStatusCode,
+    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, Status,
 };
 use saml_rs_axum::{Error, Idp, IdpLogin, LocalLogout, Saml, VerifiedLogin, VerifiedLogout};
 use tower_sessions::cookie::Cookie;
@@ -54,11 +54,7 @@ fn service_provider(xml: &str) -> ResultOf<Router> {
         .on_logout_complete(|_| "Signed out".into_response())
         .on_error(|error| match error {
             Error::Saml(source)
-                if source.status()
-                    == Some(
-                        &Status::responder()
-                            .with_subordinate(SubordinateStatusCode::request_denied()),
-                    ) =>
+                if source.status() == Some(&Status::responder().with_request_denied()) =>
             {
                 StatusCode::FORBIDDEN.into_response()
             }
@@ -202,9 +198,7 @@ fn identity_provider(xml: &str) -> ResultOf<Router> {
 
 async fn decide(headers: HeaderMap, login: IdpLogin) -> Result<Response, Error> {
     if cookie(&headers, "decision").as_deref() != Some("allow") {
-        return login
-            .deny(Status::responder().with_subordinate(SubordinateStatusCode::request_denied()))
-            .await;
+        return login.deny(Status::responder().with_request_denied()).await;
     }
     login
         .accept(

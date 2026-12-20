@@ -14,8 +14,7 @@ use crate::flow::Peer;
 use crate::idp;
 use crate::metadata::IdpMetadata;
 use crate::model::{
-    answerable_statuses, AnswerableStatuses, EndpointUrl, MessageId, RequestVersionMismatch,
-    Status, SubordinateStatusCode,
+    answerable_statuses, AnswerableStatuses, EndpointUrl, MessageId, RequestVersionMismatch, Status,
 };
 use crate::soap::{
     read_soap_body, read_soap_status_response, reject_processing_instructions,
@@ -616,7 +615,7 @@ pub(crate) fn answer<S: ArtifactStore + ?Sized>(
             SoapAuthentication::Channel,
         ) => {
             return refuse(
-                &Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+                &Status::requester().with_request_denied(),
                 ArtifactRelease::RequestDenied,
                 error,
             )
