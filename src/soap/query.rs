@@ -15,7 +15,8 @@ use crate::{NameIdFormat, SamlError, XmlLimits};
 
 impl SoapRequest {
     pub(crate) fn attribute_query(
-        query: &PendingQuery,
+        query: &mut PendingQuery,
+        names: &[&str],
         now: SystemTime,
     ) -> Result<Self, SamlError> {
         let endpoint = query.authority.endpoint.clone();
@@ -41,11 +42,30 @@ impl SoapRequest {
             (&query.subject).into(),
         );
         xml.end("a:Subject");
-        xml.empty("a:Attribute", &[("Name", &query.name), ("NameFormat", URI)]);
+        let limits = XmlLimits::default();
+        for (position, &name) in names.iter().enumerate() {
+            if name.len() > limits.max_attribute_value_bytes {
+                return Err(SamlError::LimitExceeded {
+                    limit: crate::ResourceLimit::XmlAttributeValueBytes,
+                    maximum: limits.max_attribute_value_bytes,
+                });
+            }
+            if !crate::xml::any_uri::is_absolute_uri_reference(name)
+                || name.contains(['\r', '\n', '\t'])
+            {
+                return Err(SamlError::Invalid(
+                    "expected an absolute attribute URI that round-trips through XML".into(),
+                ));
+            }
+            if query.positions.insert(name.to_owned(), position).is_some() {
+                return Err(SamlError::Invalid("duplicate attribute URI".into()));
+            }
+            xml.empty("a:Attribute", &[("Name", name), ("NameFormat", URI)]);
+            limits.check_input_bytes(xml.bytes_written())?;
+        }
         xml.end("p:AttributeQuery");
 
         let payload = xml.finish();
-        let limits = XmlLimits::default();
         if payload.len() > limits.max_attribute_value_bytes
             || payload.len() > limits.max_element_text_bytes
             || payload.len() > limits.max_bytes

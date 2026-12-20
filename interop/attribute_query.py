@@ -18,17 +18,22 @@ from saml2.samlp import STATUS_REQUEST_DENIED
 from saml2.server import Server
 from saml2.xmldsig import DIGEST_SHA256, SIG_RSA_SHA256
 
+MAIL = "urn:oid:0.9.2342.19200300.100.1.3"
+GIVEN = "urn:oid:2.5.4.42"
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
         query = aa.parse_attribute_query(body, BINDING_SOAP).message
         assert query.issuer.text == "https://sp.example"
-        assert query.subject.name_id.text in ("alice", "bob", "denied")
-        (attribute,) = query.attribute
-        assert attribute.name == "urn:oid:0.9.2342.19200300.100.1.3"
-        assert attribute.name_format == "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
-        if query.subject.name_id.text == "denied":
+        subject = query.subject.name_id.text
+        expected = [MAIL] if subject in ("alice", "bob", "denied") else [MAIL, GIVEN]
+        assert [attribute.name for attribute in query.attribute] == expected
+        for attribute in query.attribute:
+            assert attribute.name_format == "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+            assert not attribute.attribute_value
+        if subject in ("denied", "both-denied"):
             response = aa.create_error_response(
                 query.id,
                 None,
@@ -37,13 +42,20 @@ class Handler(BaseHTTPRequestHandler):
                 sign_alg=SIG_RSA_SHA256,
                 digest_alg=DIGEST_SHA256,
             )
-        elif query.subject.name_id.text == "bob":
+        elif subject in ("bob", "neither"):
             response = aa._response(
                 query.id, sign=True, sign_alg=SIG_RSA_SHA256, digest_alg=DIGEST_SHA256
             )
         else:
+            mail = ["a@example.org", "b@example.org"]
+            identity = {
+                "alice": {"mail": mail},
+                "both": {"givenName": ["Alice"], "mail": mail},
+                "mail-only": {"mail": mail},
+                "given-only": {"givenName": ["Alice"]},
+            }[subject]
             response = aa.create_attribute_response(
-                {"mail": ["a@example.org", "b@example.org"]},
+                identity,
                 query.id,
                 None,
                 query.issuer.text,

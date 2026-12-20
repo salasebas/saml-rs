@@ -31,7 +31,9 @@ accept `recipient_endpoint` and `clock_skew` before validation.
   it and call `resolve_assertion`. The SP calls `start_assertion_retrieval` on
   the selected IdP and `finish` after GET. Retrieval creates no session.
 - For attribute queries, select the authority with `sp.attribute_authority(&aa)`.
-  The SP reads its clock at `query` and again at `finish`.
+  The SP reads its clock at `query` or `query_many` and again at `finish`.
+  For a standalone collection, call `AttributeAuthority::query_many` and
+  `MultiAttributeQuery::finish` with your own send and receipt times.
 - Both roles accept `.inbound(input)` on `receive_logout` and `finish_logout`.
   The SP starts logout with `logout(&session)` or `logout_subject(&subject)`.
   For [asynchronous logout](single-logout.md#asynchronous-single-logout), the SP

@@ -67,6 +67,10 @@ impl XmlWriter {
         }
     }
 
+    pub(crate) fn bytes_written(&self) -> usize {
+        self.inner.get_ref().len()
+    }
+
     pub(crate) fn finish(self) -> String {
         match String::from_utf8(self.inner.into_inner()) {
             Ok(xml) => xml,

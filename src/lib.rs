@@ -116,6 +116,7 @@ mod assertion_acceptance;
 mod attribute_query;
 pub use api::{AttributeAuthorityPeer, BoundAttributeQuery};
 pub use attribute_query::{AttributeQuery, AttributeQueryOutcome};
+pub use attribute_query::{MultiAttributeQuery, MultiAttributeQueryOutcome};
 pub use metadata::AttributeAuthority;
 mod binding;
 pub mod browser;
@@ -147,6 +148,7 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
+pub use api::BoundMultiAttributeQuery;
 #[cfg(crypto)]
 pub use api::{AssertionRetrieval, SigningIdentityProviderPeer, SigningServiceProviderPeer};
 pub use api::{AsyncLogout, AsyncLogoutSupport, ReceiveLogoutWithAsync};

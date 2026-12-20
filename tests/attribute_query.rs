@@ -15,6 +15,7 @@ const METADATA: &str = r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:m
 <AttributeService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://aa.example:8443/query"/>
 </AttributeAuthorityDescriptor></EntityDescriptor>"#;
 const MAIL: &str = "urn:oid:0.9.2342.19200300.100.1.3";
+const GIVEN: &str = "urn:oid:2.5.4.42";
 const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
 fn authority(metadata: &str) -> Result<AttributeAuthority, SamlError> {
@@ -122,12 +123,105 @@ fn asks_for_one_attribute_and_reads_both_values() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn query_many_matches_by_name_and_rejects_ambiguous_releases(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let aa = authority(METADATA)?;
+    let requester = EntityId::try_new("https://sp.example")?;
+    let build = |names: &[&str]| aa.query_many(requester.clone(), subject(), names, NOW);
+    for names in [
+        &[][..],
+        &[MAIL, MAIL],
+        &[MAIL, "relative"],
+        &[MAIL, "urn:a\tb"],
+    ] {
+        assert!(matches!(build(names), Err(SamlError::Invalid(_))));
+    }
+    let names = [MAIL, GIVEN];
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let given = format!(
+        r#"<Attribute Name="{GIVEN}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"><AttributeValue>Alice</AttributeValue></Attribute>"#
+    );
+    let query = build(&names)?;
+    let xml = response(query.request())?.replace(
+        "<AttributeStatement>",
+        &format!("<AttributeStatement>{given}"),
+    );
+    let reply = SoapResponse::try_new(&xml)?;
+    let attrs = query.finish(reply.envelope(), channel, NOW)?;
+    assert_eq!(
+        attrs
+            .iter()
+            .map(saml_rs::Attribute::name)
+            .collect::<Vec<_>>(),
+        names
+    );
+    assert_eq!(
+        attrs.as_slice()[0].text_values()?,
+        ["a@example.org", "b@example.org"]
+    );
+    for extra in [
+        given.replace(GIVEN, MAIL),
+        given.replace(GIVEN, "urn:other"),
+        given.replace("attrname-format:uri", "attrname-format:basic"),
+        given.replace(
+            r#" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri""#,
+            "",
+        ),
+        given.repeat(2),
+    ] {
+        let query = build(&names)?;
+        let xml = response(query.request())?.replace(
+            "</AttributeStatement>",
+            &format!("{extra}</AttributeStatement>"),
+        );
+        let reply = SoapResponse::try_new(&xml)?;
+        assert!(matches!(
+            query.finish(reply.envelope(), channel, NOW),
+            Err(SamlError::ProtocolProfile(_))
+        ));
+    }
+    let query = build(&names)?;
+    let xml = response(query.request())?;
+    let (before, rest) = xml
+        .split_once("<AttributeStatement>")
+        .ok_or("missing statement")?;
+    let (_, after) = rest
+        .split_once("</AttributeStatement>")
+        .ok_or("missing statement end")?;
+    let reply = SoapResponse::try_new(&format!("{before}<AttributeStatement/>{after}"))?;
+    assert!(matches!(
+        query.finish(reply.envelope(), channel, NOW),
+        Err(SamlError::ProtocolProfile(_))
+    ));
+    Ok(())
+}
+
+#[test]
 fn generated_query_preserves_xml_limits_and_character_checks(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let aa = authority(METADATA)?;
     let requester = EntityId::try_new("https://sp.example")?;
     let build = |subject| aa.query(requester.clone(), subject, MAIL, NOW);
     let maximum = XmlLimits::default().max_attribute_value_bytes;
+    let oversized = format!("urn:{}", "x".repeat(maximum - 3));
+    assert!(matches!(
+        aa.query_many(requester.clone(), subject(), &[MAIL, &oversized], NOW),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlAttributeValueBytes,
+            ..
+        })
+    ));
+    let escaped: Vec<_> = (0..16)
+        .map(|i| format!("urn:{i}:{}", "&".repeat(maximum - 8)))
+        .collect();
+    let names: Vec<_> = escaped.iter().map(String::as_str).collect();
+    assert!(matches!(
+        aa.query_many(requester.clone(), subject(), &names, NOW),
+        Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::XmlBytes,
+            ..
+        })
+    ));
     build(NameId::new("alice").with_name_qualifier("&".repeat(maximum)))?;
     assert!(matches!(
         build(NameId::new("alice").with_name_qualifier("x".repeat(maximum + 1))),
@@ -167,6 +261,20 @@ fn distinguishes_received_faults_from_invalid_replies() -> Result<(), Box<dyn st
     assert!(matches!(
         query()?.finish_with_fault(xml, channel, NOW)?,
         AttributeQueryOutcome::Fault(ReceivedSoapFaultCode::Standard(SoapFaultCode::Server))
+    ));
+    let aa = authority(METADATA)?;
+    let sp = sp(NOW)?;
+    let peer = sp.attribute_authority(&aa);
+    let many = || peer.query_many(subject(), &[MAIL, GIVEN]);
+    assert!(matches!(
+        many()?.finish_with_fault(xml, SoapChannel::unattested()),
+        Err(SamlError::SoapChannelProtection)
+    ));
+    assert!(matches!(
+        many()?.finish_with_fault(xml, channel)?,
+        saml_rs::MultiAttributeQueryOutcome::Fault(ReceivedSoapFaultCode::Standard(
+            SoapFaultCode::Server
+        ))
     ));
     let vendor = xml
         .replace("<soap:Envelope ", r#"<soap:Envelope xmlns:v="urn:vendor" "#)
@@ -486,6 +594,47 @@ fn pysaml2_over_mutual_tls() -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         matches!(denied.finish(&reply, channel), Err(SamlError::StatusNotSuccess { status, .. }) if status.top_level().as_uri() == "urn:oasis:names:tc:SAML:2.0:status:Responder")
     );
+
+    let peer = sp.attribute_authority(&aa);
+    let names = [MAIL, GIVEN];
+    let mail = (MAIL, &["a@example.org", "b@example.org"][..]);
+    let given = (GIVEN, &["Alice"][..]);
+    for (subject, expected) in [
+        ("both", &[mail, given][..]),
+        ("mail-only", &[mail]),
+        ("given-only", &[given]),
+        ("neither", &[]),
+    ] {
+        let query = peer.query_many(NameId::new(subject), &names)?;
+        let reply = post(&dir, query.request())?;
+        let released = query.finish(&reply, channel)?;
+        assert_eq!(released.as_slice().len(), expected.len(), "{subject}");
+        for (attribute, (name, values)) in released.iter().zip(expected) {
+            assert_eq!(attribute.name(), *name, "{subject}");
+            assert_eq!(attribute.text_values()?, *values, "{subject}");
+        }
+    }
+
+    let denied = peer.query_many(NameId::new("both-denied"), &names)?;
+    let reply = post(&dir, denied.request())?;
+    assert!(
+        matches!(denied.finish(&reply, channel), Err(SamlError::StatusNotSuccess { status, .. }) if status.top_level().as_uri() == "urn:oasis:names:tc:SAML:2.0:status:Responder")
+    );
+
+    let query = aa.query_many(
+        EntityId::try_new("https://sp.example")?,
+        NameId::new("both"),
+        &names,
+        SystemTime::now(),
+    )?;
+    let reply = post(&dir, query.request())?.replace("Alice", "Eve");
+    assert!(matches!(
+        query.finish(&reply, channel, SystemTime::now()),
+        Err(SamlError::SignatureVerification {
+            reason: saml_rs::SignatureVerificationReason::ReferenceDigest,
+            ..
+        })
+    ));
 
     let now = SystemTime::now();
     let late = aa.query(

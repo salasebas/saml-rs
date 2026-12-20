@@ -214,8 +214,14 @@ fn applies_the_requesters_signature_profile() -> Result<(), Box<dyn std::error::
             .query(NameId::new("alice"), "urn:mail")?;
         let typed_reply = reply(typed.request())?;
         let outcome = typed.finish_with_fault(typed_reply.envelope(), channel);
+        let many = sp
+            .attribute_authority(&aa)
+            .query_many(NameId::new("alice"), &["urn:mail", "urn:given"])?;
+        let many_reply = reply(many.request())?;
+        let released = many.finish_with_fault(many_reply.envelope(), channel);
         let result = query.finish(xml.envelope(), channel);
         if strict {
+            assert!(matches!(released, Err(SamlError::AlgorithmUnsupported)));
             assert!(matches!(outcome, Err(SamlError::AlgorithmUnsupported)));
             assert!(matches!(result, Err(SamlError::AlgorithmUnsupported)));
         } else {
@@ -223,6 +229,9 @@ fn applies_the_requesters_signature_profile() -> Result<(), Box<dyn std::error::
                 outcome?,
                 saml_rs::AttributeQueryOutcome::Response(None)
             ));
+            assert!(
+                matches!(released?, saml_rs::MultiAttributeQueryOutcome::Response(attrs) if attrs.as_slice().is_empty())
+            );
             assert!(result?.is_none());
         }
     }
