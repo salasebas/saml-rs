@@ -323,7 +323,7 @@ impl IdentityProviderPeer<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when [`StartPaosSso::provider_name`]
+    /// Returns [`SamlError::Invalid`] when the SOAP URL or [`StartPaosSso::provider_name`]
     /// contains a character XML 1.0 forbids, or when the
     /// [`StartPaosSso::acs_url`] is not published. Returns [`SamlError`] when
     /// the default assertion consumer is missing, relay state is invalid or
@@ -335,6 +335,11 @@ impl IdentityProviderPeer<'_> {
         idp.ensure_valid_at(now)?;
         let engine = self.sp.engine();
         let setting = &engine.setting;
+        if !options.soap_endpoint.as_str().chars().all(is_xml_char) {
+            return Err(SamlError::Invalid(
+                "SOAP endpoint must not contain a character XML 1.0 forbids".into(),
+            ));
+        }
         if let Some(relay_state) = &options.relay_state {
             relay_state.ensure_sendable()?;
             if !relay_state.as_str().chars().all(is_xml_char) {

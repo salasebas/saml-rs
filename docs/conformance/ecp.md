@@ -38,7 +38,7 @@ cannot sign a response and the SP cannot establish a session.
 
 - **Supported:** The IdP can answer a refusal for an expired request, an
   unsupported response binding, or a missing required signature when the
-  selected SP has a trusted PAOS consumer.
+  requested consumer resolves to a trusted PAOS endpoint for the selected SP.
 - **Not supported:** As in [browser SSO](web-browser-sso-acceptance.md#error-response-to-a-refused-request),
   a failed signature check leaves no trusted request to answer. The IdP
   also cannot send a SAML response to an unverified consumer.

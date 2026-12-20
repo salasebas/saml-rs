@@ -185,7 +185,7 @@ pub(super) fn read_paos_response(
         if !is_relay && !entry.is(PAOS_VERSION, "Response") {
             return Ok(false);
         }
-        if entry.attr_ns(SOAP_NAMESPACE, "actor") != Some(SOAP_ACTOR_NEXT)
+        if soap::header_actor(entry) != SOAP_ACTOR_NEXT
             || crate::xml::xs_boolean(entry.attr_ns(SOAP_NAMESPACE, "mustUnderstand")) != Some(true)
             || !entry.children.is_empty()
         {
@@ -290,9 +290,12 @@ fn header_tokens<'a>(
 }
 
 fn has_paos_version(header: &str) -> bool {
-    header_tokens(header, &[',', ';'], &['"', '\'']).any(|token| {
-        token.split_once('=').is_some_and(|(name, value)| {
-            name.trim_end() == "ver" && matches_quoted(value.trim_start(), PAOS_VERSION)
+    header_tokens(header, &[';'], &['"', '\'']).any(|segment| {
+        segment.split_once('=').is_some_and(|(name, value)| {
+            name.trim_end() == "ver"
+                && header_tokens(value, &[','], &['"', '\''])
+                    .take_while(|version| version.starts_with(['"', '\'']))
+                    .any(|version| matches_quoted(version, PAOS_VERSION))
         })
     })
 }
@@ -355,6 +358,20 @@ mod tests {
         let paos =
             "ver=\"urn:liberty:paos:2003-08\",\"urn:oasis:names:tc:SAML:2.0:profiles:SSO:ecp\"";
         assert!(check_paos_client_headers("application/vnd.paos+xml", paos).is_ok());
+    }
+
+    #[test]
+    fn paos_version_can_follow_another_version_but_not_an_extension() -> Result<(), SamlError> {
+        let versions = format!(r#"ver="urn:example:new","{PAOS_VERSION}";"{ECP_PROFILE}""#);
+        check_paos_client_headers(PAOS_MEDIA_TYPE, &versions)?;
+        let extension = format!(
+            r#"ver="urn:example:new",ext="urn:example:ext","{PAOS_VERSION}";"{ECP_PROFILE}""#
+        );
+        assert!(matches!(
+            check_paos_client_headers(PAOS_MEDIA_TYPE, &extension),
+            Err(SamlError::ProtocolProfile(message)) if message.contains("ver=")
+        ));
+        Ok(())
     }
 
     #[test]

@@ -597,15 +597,18 @@ fn read_envelope_body(
     })
 }
 
+pub(crate) fn header_actor(entry: &SamlElement) -> &str {
+    entry
+        .attr_ns(SOAP_NAMESPACE, "actor")
+        .unwrap_or_default()
+        .trim_matches([' ', '\t', '\r', '\n'])
+}
+
 fn process_header(
     entry: &SamlElement,
     process: &mut impl FnMut(&SamlElement) -> Result<bool, SamlError>,
 ) -> Result<(), SamlError> {
-    let actor = entry
-        .attr_ns(SOAP_NAMESPACE, "actor")
-        .unwrap_or_default()
-        .trim_matches([' ', '\t', '\r', '\n']);
-    if !matches!(actor, "" | SOAP_ACTOR_NEXT) {
+    if !matches!(header_actor(entry), "" | SOAP_ACTOR_NEXT) {
         return Ok(());
     }
     if !process(entry)? && xs_boolean(entry.attr_ns(SOAP_NAMESPACE, "mustUnderstand")) == Some(true)

@@ -82,6 +82,8 @@ impl ServiceProviderPeer<'_> {
             LoginRoute::Paos(soap_endpoint),
             &validation,
         )?;
+        let acs = resolve_paos_acs(self.sp.metadata(), Some(&request))?;
+        setting.check_login_signing_role(acs.role)?;
         if let Some(refusal) = refusal {
             return Err(SamlError::PaosRequestRefused {
                 refusal: Box::new(RefusedPaosRequest(RefusedAuthnRequest::new(
@@ -89,8 +91,6 @@ impl ServiceProviderPeer<'_> {
                 ))),
             });
         }
-        let acs = resolve_paos_acs(self.sp.metadata(), Some(&request))?;
-        setting.check_login_signing_role(acs.role)?;
         if authentication == MessageAuthentication::Authenticated {
             validation.check_and_store_authn_request(&request)?;
         }

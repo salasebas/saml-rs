@@ -78,7 +78,6 @@ fn parties_with(idp: IdpConfigBuilder, policy: SpValidationPolicy) -> Result<Par
     let idp = IdentityProvider::new(
         idp.soap_sso(EndpointUrl::try_new(IDP_SOAP)?)
             .credentials(credentials())
-            .validation(IdpValidationPolicy::default())
             .build()?,
     );
     let sp_descriptor = SpDescriptor::from_metadata_xml(
@@ -359,6 +358,24 @@ fn paos_response_returns_the_session_index_the_service_provider_accepts(
     Ok(())
 }
 
+fn check_signed_error(
+    envelope: &str,
+    pending: &PendingPaosSso,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let document = Document::parse(envelope)?;
+    let response = child(document.root_element(), "Body")
+        .and_then(|body| child(body, "Response"))
+        .ok_or("missing SAML response")?;
+    assert_eq!(
+        response.attribute("InResponseTo"),
+        Some(pending.request_id().as_str())
+    );
+    assert!(response
+        .children()
+        .any(|node| node.has_tag_name((saml_rs::constants::namespace::DSIG, "Signature"))));
+    Ok(())
+}
+
 #[test]
 fn failed_authentication_does_not_establish_a_session() -> Result<(), Box<dyn std::error::Error>> {
     let (sp, idp, sp_descriptor, idp_descriptor) = parties()?;
@@ -378,6 +395,7 @@ fn failed_authentication_does_not_establish_a_session() -> Result<(), Box<dyn st
         .service_provider(&sp_descriptor)
         .respond_paos_login(&received, SsoOutcome::Failure(authn_failed.clone()))?;
     assert_eq!(rejected.http_status(), 200);
+    check_signed_error(rejected.envelope(), &started.pending)?;
     assert!(!rejected.envelope().contains("Assertion>"));
     let sp_request = enhanced_client_takes_response(&client, rejected.envelope())?;
     match sp.identity_provider(&idp_descriptor).finish_paos_login(
@@ -511,6 +529,18 @@ fn signed_response_with_namespaces_declared_on_the_envelope_is_finished(
         validation(&mut InMemoryReplayCache::new()),
     )?;
     assert_eq!(session.name_id(), Some(&principal()));
+    Ok(())
+}
+
+#[test]
+fn unsigned_start_rejects_a_soap_url_with_an_invalid_xml_character() -> Result<(), SamlError> {
+    let (sp, _, _, idp) = parties()?;
+    let endpoint = EndpointUrl::try_new(format!("{IDP_SOAP}\u{1}"))?;
+    assert!(matches!(
+        sp.identity_provider(&idp)
+            .start_paos_login(StartPaosSso::new(endpoint).allow_unsigned_authn_request()),
+        Err(SamlError::Invalid(_))
+    ));
     Ok(())
 }
 
@@ -712,7 +742,7 @@ fn service_provider_processes_relay_state_and_paos_response_headers(
     );
     let headers = format!(
         "{other_actor_state}{paos_response}{}",
-        relay_state_header("state")
+        relay_state_header("state").replace("actor/next\"", "actor/next \"")
     );
     let session = sp.identity_provider(&idp_descriptor).finish_paos_login(
         &started.pending,

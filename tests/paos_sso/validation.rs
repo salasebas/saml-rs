@@ -10,14 +10,29 @@ fn signed_request_replay_is_refused() -> Result<(), Box<dyn std::error::Error>> 
         .start_paos_login(StartPaosSso::new(endpoint.clone()))?;
     let (_, request) = enhanced_client_takes_authn_request(started.http_response.envelope())?;
     let mut cache = InMemoryReplayCache::new();
-    let mut receive = || {
+    let mut receive = |envelope: &str| {
         let validation = SamlValidationContext::with_cache(SystemTime::now(), &mut cache)
             .with_replay_retention(Duration::from_secs(300));
         idp.service_provider(&sp_descriptor)
-            .receive_paos_login(&request, &endpoint, validation)
+            .receive_paos_login(envelope, &endpoint, validation)
     };
-    receive()?;
-    assert!(matches!(receive(), Err(SamlError::ReplayDetected { .. })));
+    let relay = relay_state_header("state");
+    for header in [relay.replace(r#" SOAP-ENV:mustUnderstand="1""#, ""), relay] {
+        let forwarded =
+            request.replace("</SOAP-ENV:Header>", &format!("{header}</SOAP-ENV:Header>"));
+        assert!(matches!(
+            receive(&forwarded),
+            Err(SamlError::SoapEnvelope {
+                fault: SoapFaultCode::Client,
+                ..
+            })
+        ));
+    }
+    receive(&request)?;
+    assert!(matches!(
+        receive(&request),
+        Err(SamlError::ReplayDetected { .. })
+    ));
     Ok(())
 }
 
@@ -48,6 +63,7 @@ fn expired_request_can_be_answered_with_a_signed_refusal() -> Result<(), Box<dyn
         AuthnRequestRefusalReason::OutsideAgeWindow
     );
     let answer = peer.respond_paos_login_refusal(&refusal)?;
+    check_signed_error(answer.envelope(), &started.pending)?;
     let response = enhanced_client_takes_response(&client, answer.envelope())?;
     let denied = Status::requester().with_subordinate(SubordinateStatusCode::try_new(
         saml_rs::constants::status_code::REQUEST_DENIED,
@@ -310,6 +326,14 @@ fn unsigned_request_cannot_select_an_unpublished_or_browser_acs(
         "urn:oasis:names:tc:SAML:2.0:bindings:PAOS",
         "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
     );
+    assert!(matches!(
+        receive(&browser.replace(SP_ACS, "https://sp.example.com/acs/post")),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        receive(&indexed.replace(r#"Index="7""#, r#"Index="0""#)),
+        Err(SamlError::MissingMetadata(_))
+    ));
     let second = "https://sp.example.com/second";
     let Err(SamlError::PaosRequestRefused { refusal, .. }) =
         receive(&browser.replace(SP_ACS, second))
@@ -391,6 +415,92 @@ fn an_empty_relay_state_must_still_be_echoed() -> Result<(), Box<dyn std::error:
             Err(SamlError::RelayStateMismatch { .. })
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn paos_signing_is_independent_of_browser_signing() -> Result<(), Box<dyn std::error::Error>> {
+    let mut policy = SpValidationPolicy::default();
+    policy.authn_request_signing = saml_rs::AuthnRequestSigningPolicy::DoNotSign;
+    let (sp, idp, descriptor, peer) = parties_with(idp_builder()?, policy.clone())?;
+    let endpoint = EndpointUrl::try_new(IDP_SOAP)?;
+    let options = StartPaosSso::new(endpoint.clone());
+    let started = sp
+        .identity_provider(&peer)
+        .start_paos_login(options.clone())?;
+    let (_, request) = enhanced_client_takes_authn_request(started.http_response.envelope())?;
+    let received = idp.service_provider(&descriptor).receive_paos_login(
+        &request,
+        &endpoint,
+        validation(&mut InMemoryReplayCache::new()),
+    )?;
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Authenticated
+    );
+
+    let keyless = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            AcsEndpoint::post("https://sp.example.com/acs/post")?,
+        )
+        .paos_acs(EndpointUrl::try_new(SP_ACS)?, 7)
+        .validation(policy)
+        .build()?,
+    );
+    let selected = keyless.identity_provider(&peer);
+    assert!(
+        matches!(selected.start_paos_login(options.clone()), Err(SamlError::MissingKey(key)) if key == "private_key")
+    );
+    selected.start_paos_login(options.allow_unsigned_authn_request())?;
+    Ok(())
+}
+
+#[test]
+fn idp_signature_requirement_overrides_opt_out_and_refuses_unsigned_requests(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (_, _, _, old_peer) = parties()?;
+    let (sp, idp, descriptor, peer) = parties_with(
+        idp_builder()?.validation(IdpValidationPolicy::default().require_signed_authn_requests()),
+        SpValidationPolicy::default(),
+    )?;
+    let endpoint = EndpointUrl::try_new(IDP_SOAP)?;
+    let options = StartPaosSso::new(endpoint.clone()).allow_unsigned_authn_request();
+    let signed = sp
+        .identity_provider(&peer)
+        .start_paos_login(options.clone())?;
+    let (_, request) = enhanced_client_takes_authn_request(signed.http_response.envelope())?;
+    let selected = idp.service_provider(&descriptor);
+    let received = selected.receive_paos_login(
+        &request,
+        &endpoint,
+        validation(&mut InMemoryReplayCache::new()),
+    )?;
+    assert_eq!(
+        received.authentication(),
+        MessageAuthentication::Authenticated
+    );
+
+    let unsigned = sp.identity_provider(&old_peer).start_paos_login(options)?;
+    let (client, request) = enhanced_client_takes_authn_request(unsigned.http_response.envelope())?;
+    let Err(SamlError::PaosRequestRefused { refusal, .. }) = selected.receive_paos_login(
+        &request,
+        &endpoint,
+        validation(&mut InMemoryReplayCache::new()),
+    ) else {
+        return Err("expected an unsigned request refusal".into());
+    };
+    assert_eq!(refusal.reason(), AuthnRequestRefusalReason::Unsigned);
+    let answer = selected.respond_paos_login_refusal(&refusal)?;
+    check_signed_error(answer.envelope(), &unsigned.pending)?;
+    let response = enhanced_client_takes_response(&client, answer.envelope())?;
+    let denied = Status::requester().with_subordinate(SubordinateStatusCode::try_new(
+        saml_rs::constants::status_code::REQUEST_DENIED,
+    )?);
+    assert!(matches!(
+        sp.identity_provider(&peer).finish_paos_login(&unsigned.pending, &response, validation(&mut InMemoryReplayCache::new())),
+        Err(SamlError::StatusNotSuccess {status,..}) if status == denied
+    ));
     Ok(())
 }
 
