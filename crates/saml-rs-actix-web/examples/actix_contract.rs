@@ -72,6 +72,7 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let sessions = sessions::Sessions::default();
             let sp = web::Data::new(sp.with_logout_hooks(LogoutHooks::new(sessions.clone())));
             let sessions = Sessions::new(sessions);
+            let routes = Sp::routes_with_logout(sp, acs)?;
             HttpServer::new(move || {
                 App::new()
                     .wrap(
@@ -79,15 +80,11 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .add(("x-worker", format!("{:?}", std::thread::current().id()))),
                     )
                     .app_data(sessions.clone())
-                    .app_data(sp.clone())
                     .route("/account", web::get().to(account))
                     .route("/sessions", web::get().to(count))
                     .route("/local", web::post().to(local))
                     .service(
-                        web::scope("/saml")
-                            .route("/metadata", web::get().to(Sp::metadata))
-                            .route("/login", web::get().to(Sp::login))
-                            .route("/acs", web::post().to(acs))
+                        routes()
                             .configure(|routes| {
                                 if extra {
                                     routes
@@ -97,8 +94,7 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         .route("/unsolicited", web::post().to(unsolicited));
                                 }
                             })
-                            .route("/logout", web::post().to(logout))
-                            .route("/slo", web::get().to(Sp::slo)),
+                            .route("/logout", web::post().to(logout)),
                     )
             })
             .workers(3)

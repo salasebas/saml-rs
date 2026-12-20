@@ -68,7 +68,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
 
     let sessions = Sessions::default();
     let receiver = || -> TestResult<_> {
-        Ok(routes(observed()?, sessions.clone())
+        Ok(routes(observed()?, sessions.clone())?
             .or(warp::post().map(|| "granted"))
             .recover(|_| async { Ok::<_, std::convert::Infallible>("granted") }))
     };
@@ -285,7 +285,7 @@ impl Federation {
             MemoryStore::new(capacity),
             Arc::new(Mutex::new(InMemoryReplayCache::new())),
         );
-        let app = routes(provider, Sessions::default())
+        let app = routes(provider, Sessions::default())?
             .map(Reply::into_response)
             .or(warp::any().map(|| "granted".into_response()))
             .unify()

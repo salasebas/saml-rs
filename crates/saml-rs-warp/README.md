@@ -42,13 +42,20 @@ For a base of `https://app.example/saml`, mount the filters like this.
 
 ```rust,ignore
 let store = sessions.clone();
-let acs = sp.acs(move |login| {
+let saml = sp.routes_with_logout(move |login| {
 	let store = store.clone();
 	async move { sign_in(login, &store).unwrap_or_else(Reply::into_response) }
-});
-let saml = warp::path("saml").and(sp.metadata().or(sp.login()).or(acs).or(sp.slo()));
+})?;
 let app = saml.or(account).or(local).or(logout);
 ```
+
+For metadata, Redirect login and POST ACS alone, replace `routes_with_logout`
+with `routes` and keep the same closure.
+The SP still advertises `/slo` in metadata. Use `routes_with_logout` if
+your peer sends logout messages there. Mount each group once at the app
+root. Use nonempty path segments with ASCII letters, digits or
+`-._~`. Register SimpleSign, unsolicited login and Artifact separately
+when enabled. Keep individual handlers for custom paths and tenants.
 
 Start at `/saml/login?return_to=/account`. The SP stores the local target,
 then redirects to the IdP. The POST callback matches RelayState and a

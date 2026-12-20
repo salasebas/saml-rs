@@ -43,7 +43,7 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(store) => sp.with_stores(store.clone(), store),
                 None => sp,
             };
-            warp::serve(routes(sp, Sessions::default()))
+            warp::serve(routes(sp, Sessions::default())?)
                 .run(([127, 0, 0, 1], 14980 + offset))
                 .await;
         }
@@ -104,14 +104,14 @@ fn idp_credentials() -> Credentials {
 fn routes(
     sp: Sp,
     sessions: Sessions,
-) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
+) -> Result<impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone, saml_rs::SamlError>
+{
     let sp = Arc::new(sp.with_logout_hooks(LogoutHooks::new(sessions.clone())));
     let store = sessions.clone();
-    let acs = sp.acs(move |login| {
+    let saml = sp.routes_with_logout(move |login| {
         let store = store.clone();
         async move { sign_in(login, &store).unwrap_or_else(Reply::into_response) }
-    });
-    let saml = warp::path("saml").and(sp.metadata().or(sp.login()).or(acs).or(sp.slo()));
+    })?;
     let store = sessions.clone();
     let count = warp::path!("sessions")
         .and(warp::get())
@@ -148,7 +148,7 @@ fn routes(
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         },
     );
-    saml.or(count).or(account).or(local).or(logout)
+    Ok(saml.or(count).or(account).or(local).or(logout))
 }
 
 fn sign_in(login: VerifiedLogin, sessions: &Sessions) -> Result<Response, StatusCode> {

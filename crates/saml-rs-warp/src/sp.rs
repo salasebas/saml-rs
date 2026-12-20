@@ -276,6 +276,71 @@ impl Sp {
         })
     }
 
+    /// Mount metadata, Redirect login and POST ACS at the configured public path.
+    /// Metadata still advertises SLO. Register it separately or use [Self::routes_with_logout].
+    ///
+    /// # Errors
+    /// Rejects a prefix with empty segments or characters outside the URL unreserved set.
+    pub fn routes<F, Fut>(
+        self: &Arc<Self>,
+        sign_in: F,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        self.mount(self.login_routes(sign_in))
+    }
+
+    fn login_routes<F, Fut>(self: &Arc<Self>, sign_in: F) -> BoxedFilter<(Response,)>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        self.metadata()
+            .or(self.login())
+            .unify()
+            .or(self.acs(sign_in))
+            .unify()
+            .boxed()
+    }
+
+    /// Add the configured peer logout method to [Self::routes]. Register local logout separately.
+    ///
+    /// # Errors
+    /// Returns the prefix error from [Self::routes].
+    pub fn routes_with_logout<F, Fut>(
+        self: &Arc<Self>,
+        sign_in: F,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        self.mount(self.login_routes(sign_in).or(self.slo()).unify().boxed())
+    }
+
+    fn mount(
+        &self,
+        mut routes: BoxedFilter<(Response,)>,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError> {
+        let path = saml_rs_web::route_prefix(&self.base)?;
+        for segment in path[1..].rsplit('/') {
+            routes = warp::path(segment.to_owned()).and(routes).boxed();
+        }
+        Ok(warp::path::full()
+            .and(warp::path::peek())
+            .and_then(
+                |actual: warp::path::FullPath, remaining: warp::path::Peek| {
+                    let matches = actual.as_str().strip_prefix('/') == Some(remaining.as_str());
+                    async move { matches.then_some(()).ok_or_else(warp::reject::not_found) }
+                },
+            )
+            .untuple_one()
+            .and(routes)
+            .boxed())
+    }
+
     /// Publish SP metadata.
     pub fn metadata(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
         let state = self.clone();
