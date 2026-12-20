@@ -306,6 +306,18 @@ attempts then expire without matching the new owner. Keep replay protection
 across changes. The [two-realm example](../../examples/axum-sp/examples/tenants.rs)
 uses separate in-memory stores and distinct cookie hosts.
 
+## Run the contract SP with Redis
+
+The [contract SP](examples/contract.rs) uses memory when `SAML_REDIS_URL`
+is unset. If you set it, the SP refuses to start without the `redis` feature
+or with an empty, non-Unicode or malformed URL. It connects on first use.
+To try a local test database, run from the repository root.
+
+```sh
+uv run examples/axum-sp/pysaml2_idp.py metadata |
+  SAML_REDIS_URL=redis://127.0.0.1/ cargo run --locked -p saml-rs-axum --features redis --example contract -- sp
+```
+
 ## Choose storage and capacity
 
 `in_memory()` holds up to 4,096 pending attempts and 65,536 replay keys in

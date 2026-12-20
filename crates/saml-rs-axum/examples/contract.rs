@@ -31,7 +31,10 @@ pub(crate) async fn main() -> ResultOf<()> {
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let (port, app) = match std::env::args().nth(1).as_deref() {
-        Some("sp") => (14980, service_provider(&xml)?),
+        Some("sp") => (
+            14980,
+            service_provider(&xml, std::env::var_os("SAML_REDIS_URL"))?,
+        ),
         Some("idp") => (3101, identity_provider(&xml)?),
         _ => return Err("choose sp or idp and pipe in trusted peer metadata".into()),
     };
@@ -40,7 +43,7 @@ pub(crate) async fn main() -> ResultOf<()> {
     Ok(())
 }
 
-fn service_provider(xml: &str) -> ResultOf<Router> {
+fn service_provider(xml: &str, redis_url: Option<std::ffi::OsString>) -> ResultOf<Router> {
     let issuer = EntityId::try_new("http://127.0.0.1:14981/metadata")?;
     let idp =
         IdpDescriptor::from_metadata_xml(issuer.clone(), xml, MetadataTrustPolicy::Unverified)?;
@@ -60,17 +63,18 @@ fn service_provider(xml: &str) -> ResultOf<Router> {
             }
             _ => error.status().into_response(),
         });
-    #[cfg(feature = "redis")]
-    let saml = match std::env::var("SAML_REDIS_URL") {
-        Ok(url) => {
-            let store = saml_rs_axum::RedisStore::new(&url, "axum-sp", 4096)?;
+    let saml = match redis_url {
+        None => saml.in_memory()?,
+        #[cfg(not(feature = "redis"))]
+        Some(_) => return Err("SAML_REDIS_URL requires the redis feature".into()),
+        #[cfg(feature = "redis")]
+        Some(url) => {
+            let url = url.to_str().ok_or("invalid SAML_REDIS_URL")?;
+            let store = saml_rs_axum::RedisStore::new(url, "axum-sp", 4096)
+                .map_err(|_| "invalid SAML_REDIS_URL")?;
             saml.stores(store.clone(), store)?
         }
-        Err(std::env::VarError::NotPresent) => saml.in_memory()?,
-        Err(error) => return Err(error.into()),
     };
-    #[cfg(not(feature = "redis"))]
-    let saml = saml.in_memory()?;
     Ok(saml
         .routes(sign_in)
         .merge(saml.logout_routes(
@@ -206,4 +210,51 @@ async fn decide(headers: HeaderMap, login: IdpLogin) -> Result<Response, Error> 
                 .attributes(Attributes::new([Attribute::text("mail", [ALICE])])),
         )
         .await
+}
+
+#[test]
+fn sp_startup_uses_memory_only_when_redis_is_unset() -> ResultOf<()> {
+    use saml_rs::{
+        constants::Binding,
+        metadata::{generate_idp_metadata, Endpoint, IdpMetadataInput},
+    };
+
+    let mut idp = IdpMetadataInput::default();
+    idp.entity_id = "http://127.0.0.1:14981/metadata".to_owned();
+    idp.signing_certs = vec![saml_rs_test::IDP_CERTIFICATE.to_owned()];
+    idp.single_sign_on_services = vec![Endpoint::new(
+        Binding::Redirect,
+        "http://127.0.0.1:14981/sso",
+    )];
+    idp.single_logout_services = vec![Endpoint::new(
+        Binding::Redirect,
+        "http://127.0.0.1:14981/slo",
+    )];
+    let xml = generate_idp_metadata(&idp)?;
+    service_provider(&xml, None)?;
+
+    #[cfg(feature = "redis")]
+    service_provider(&xml, Some("redis://127.0.0.1/".into()))?;
+
+    #[cfg(unix)]
+    use std::os::unix::ffi::OsStrExt;
+    for value in [
+        #[cfg(not(feature = "redis"))]
+        "redis://127.0.0.1/".into(),
+        "".into(),
+        "invalid://private".into(),
+        #[cfg(unix)]
+        std::ffi::OsStr::from_bytes(b"private\xff").to_owned(),
+    ] {
+        let error = service_provider(&xml, Some(value))
+            .err()
+            .ok_or("SP accepted invalid Redis configuration")?;
+        let expected = if cfg!(feature = "redis") {
+            "invalid SAML_REDIS_URL"
+        } else {
+            "SAML_REDIS_URL requires the redis feature"
+        };
+        assert_eq!(error.to_string(), expected);
+    }
+    Ok(())
 }
