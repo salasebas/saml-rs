@@ -1,8 +1,8 @@
 use std::process::Command;
 
-use axum_sp::{shared::router, Tenant};
+use axum_sp::{shared::live_router, Tenant};
 use saml_rs::SamlError;
-use saml_rs_axum::RedisStore;
+use saml_rs_axum::{RedisStore, Saml, TenantRegistry};
 use tokio_postgres::{Client, NoTls};
 
 use super::*;
@@ -37,9 +37,13 @@ async fn database() -> TestResult<Client> {
     Ok(client)
 }
 
-async fn instance(name: &'static str) -> TestResult<Harness> {
+async fn instance(
+    registry: &TenantRegistry<Tenant>,
+    name: &'static str,
+) -> TestResult<(Harness, Saml)> {
     let mut app = Harness::new().await?;
-    app.router = router(
+    let seconds = app.clock_seconds.clone();
+    let (routes, saml) = live_router(
         database().await?,
         &redis_url()?,
         Tenant(name),
@@ -47,15 +51,18 @@ async fn instance(name: &'static str) -> TestResult<Harness> {
             CertificatePem::new(SP_CERTIFICATE),
             PrivateKeyPem::new(SP_PRIVATE_KEY),
         ),
+        move || UNIX_EPOCH + Duration::from_secs(seconds.load(Ordering::SeqCst)),
     )
     .await?;
+    assert!(registry.insert(Tenant(name), routes)?);
+    app.router = registry.routes().layer(axum::Extension(Tenant(name)));
     let metadata = app.get(paths::METADATA, None).await?;
     app.sp_descriptor = SpDescriptor::from_metadata_xml(
         EntityId::try_new(SP_ENTITY_ID)?,
         &body_text(metadata).await?,
         MetadataTrustPolicy::Unverified,
     )?;
-    Ok(app)
+    Ok((app, saml))
 }
 
 fn claim(
@@ -104,9 +111,11 @@ async fn two_instances() -> TestResult {
         .await?;
     }
     replay_claims(&redis_url()?).await?;
-    let a = instance("alpha").await?;
-    let b = instance("alpha").await?;
-    let beta = instance("beta").await?;
+    let first = TenantRegistry::new();
+    let second = TenantRegistry::new();
+    let (a, _) = instance(&first, "alpha").await?;
+    let (b, _) = instance(&second, "alpha").await?;
+    let (beta, _) = instance(&second, "beta").await?;
     let login = a.start_login(None).await?;
     let fields = a.respond(&login, alice(a.start))?;
     let browser = Some(login.pending_cookie.as_str());
@@ -176,10 +185,12 @@ async fn two_instances() -> TestResult {
         claim(cache, key.clone(), IDP_ISSUANCE_LIFETIME).await?,
         Err(SamlError::ReplayCacheUnavailable { .. })
     ));
-    drop((a, b, beta, db));
+    drop((a, b, beta, first, second, db));
     compose(&["up", "-d", "--wait"])?;
-    let a = instance("alpha").await?;
-    let b = instance("alpha").await?;
+    let first = TenantRegistry::new();
+    let second = TenantRegistry::new();
+    let (mut a, alpha_a) = instance(&first, "alpha").await?;
+    let (b, alpha_b) = instance(&second, "alpha").await?;
     let cache = RedisStore::new(&redis_url()?, "alpha", 4096)?;
     assert!(matches!(
         claim(cache, key.clone(), IDP_ISSUANCE_LIFETIME).await?,
@@ -215,5 +226,157 @@ async fn two_instances() -> TestResult {
     assert!(clear.contains("Max-Age=0"));
     assert!(body_text(signed_out).await?.contains("Signed out."));
     assert_eq!(a.protected_page(&cookie).await?, None);
+    let (beta_a, _) = instance(&first, "beta").await?;
+    let (beta_b, _) = instance(&second, "beta").await?;
+    let beta_login = beta_a.start_login(None).await?;
+    let (session, signer) = rotate(&a, &alpha_a, &b, &alpha_b).await?;
+    a.idp = signer;
+    let pending = a.start_login(None).await?;
+    let fields = a.respond(&pending, alice(a.start))?;
+    assert!(second.remove(&Tenant("alpha"))?);
+    assert_eq!(
+        b.get("/", Some(&session)).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(a.protected_page(&session).await?.is_some());
+    let blocked = b
+        .post(paths::ACS, &fields, Some(&pending.pending_cookie))
+        .await?;
+    assert_eq!(blocked.status(), StatusCode::NOT_FOUND);
+    assert_eq!(set_cookie(&blocked, "sp_session"), None);
+    let resumed = a
+        .post(paths::ACS, &fields, Some(&pending.pending_cookie))
+        .await?;
+    assert_eq!(resumed.status(), StatusCode::SEE_OTHER);
+    assert!(first.remove(&Tenant("alpha"))?);
+    for app in [&a, &b] {
+        assert_eq!(
+            app.get(paths::LOGIN, None).await?.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let beta_cookie = finish(
+        &beta_a,
+        &beta_b,
+        &beta_login,
+        &beta_a.idp,
+        StatusCode::SEE_OTHER,
+    )
+    .await?
+    .ok_or("missing Beta session")?;
+    assert_eq!(
+        beta_a.protected_page(&beta_cookie).await?,
+        Some(format!("beta {IDP_ENTITY_ID} {NAME_ID}"))
+    );
+    assert_eq!(beta_b.protected_page(&session).await?, None);
     Ok(())
+}
+
+fn descriptor(idp: &IdentityProvider) -> TestResult<IdpDescriptor> {
+    Ok(IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        idp.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?)
+}
+
+async fn finish(
+    origin: &Harness,
+    receiver: &Harness,
+    login: &StartedLogin,
+    signer: &IdentityProvider,
+    expected: StatusCode,
+) -> TestResult<Option<String>> {
+    let response = signer.respond_sso(
+        &origin.sp_descriptor,
+        &login.request,
+        alice(origin.start),
+        RespondSso::post(),
+    )?;
+    let fields = form_pairs(response.post_form()?.fields());
+    let result = receiver
+        .post(paths::ACS, &fields, Some(&login.pending_cookie))
+        .await?;
+    assert_eq!(result.status(), expected);
+    let cookie = set_cookie(&result, "sp_session");
+    assert_eq!(cookie.is_some(), expected == StatusCode::SEE_OTHER);
+    Ok(cookie)
+}
+
+async fn rotate(
+    a: &Harness,
+    first: &Saml,
+    b: &Harness,
+    second: &Saml,
+) -> TestResult<(String, IdentityProvider)> {
+    use saml_rs::MetadataLifetime;
+    let keys = credentials(
+        include_str!("../../../../tests/fixtures/key/idp/cert.cer"),
+        include_str!("../../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"),
+    );
+    let expiry = Duration::from_secs(120);
+    let provider = |issuer: &str, keys| -> TestResult<IdentityProvider> {
+        Ok(IdentityProvider::new(
+            IdpConfig::builder(
+                EntityId::try_new(issuer)?,
+                SsoEndpoint::redirect("https://idp.example.test/sso")?,
+            )
+            .credentials(keys)
+            .metadata_lifetime(MetadataLifetime::ValidUntil(b.start + expiry))
+            .build()?,
+        ))
+    };
+    let overlap = provider(
+        IDP_ENTITY_ID,
+        keys.clone()
+            .with_additional_signing_certificate(CertificatePem::new(IDP_CERTIFICATE)),
+    )?;
+    let current = provider(IDP_ENTITY_ID, keys.clone())?;
+    let accepted = StatusCode::SEE_OTHER;
+    let refused = StatusCode::OK;
+    let old = a.start_login(None).await?;
+    let new = a.start_login(None).await?;
+    let retired = a.start_login(None).await?;
+    assert!(first.replace_identity_provider(1, descriptor(&overlap)?)?);
+    finish(a, b, &a.start_login(None).await?, &current, refused).await?;
+    assert!(second.replace_identity_provider(1, descriptor(&overlap)?)?);
+    finish(a, b, &old, &a.idp, accepted).await?;
+    finish(a, b, &new, &current, accepted).await?;
+
+    assert!(first.replace_identity_provider(2, descriptor(&current)?)?);
+    finish(a, b, &a.start_login(None).await?, &a.idp, accepted).await?;
+    assert!(second.replace_identity_provider(2, descriptor(&current)?)?);
+    assert!(!second.replace_identity_provider(1, descriptor(&overlap)?)?);
+    finish(a, b, &retired, &a.idp, refused).await?;
+
+    let wrong = provider("https://other.example.test/metadata", keys.clone())?;
+    let foreign = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new("https://other.example.test/metadata")?,
+        wrong.metadata_xml(),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    assert!(matches!(
+        second.replace_identity_provider(3, foreign),
+        Err(saml_rs_axum::Error::Configuration(_))
+    ));
+    let last = a.start_login(None).await?;
+    let expired = a.start_login(None).await?;
+    b.set_clock(expiry - Duration::from_secs(1))?;
+    let session = finish(a, b, &last, &current, accepted)
+        .await?
+        .ok_or("missing rotated session")?;
+    b.set_clock(expiry)?;
+    finish(a, b, &expired, &current, refused).await?;
+    assert_eq!(b.get(paths::LOGIN, None).await?.status(), refused);
+    let renewed = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::redirect("https://idp.example.test/sso")?,
+        )
+        .credentials(keys)
+        .build()?,
+    );
+    assert!(second.replace_identity_provider(3, descriptor(&renewed)?)?);
+    finish(a, b, &a.start_login(None).await?, &renewed, accepted).await?;
+    Ok((session, renewed))
 }

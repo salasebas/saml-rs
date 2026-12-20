@@ -317,10 +317,36 @@ from the repository root on a trusted development machine.
 examples/axum-sp/check-shared
 ```
 
-The [test](tests/flow/shared.rs) starts login on A and finishes on B.
-Both Axum routers run in one process. The test checks concurrent callbacks,
-tenant isolation, expiry, logout, outages, and recovery after restarts.
-Each run uses its own loopback ports and removes its containers and volumes.
+Expect `test shared::two_instances ... ok`. The [test](tests/flow/shared.rs)
+runs two independent Axum registries in one process against Redis and
+PostgreSQL. Each run uses its own loopback ports. On exit, the script runs
+`docker compose down -v`. After a forced kill, use the project name from
+the log in `docker compose -f examples/axum-sp/compose.shared.yaml -p axum-shared-<pid> down -v`.
+
+- Start an Alpha login on A and finish on B. Only one concurrent callback
+  gets a session. Beta cannot claim the login, read the session, or end it.
+  Logout on B removes access on A. The test also checks session expiry,
+  storage outages, and recovery after restart.
+- Rotate Alpha's keys during login. B rejects the new key until it receives
+  the overlap revision. It then accepts both keys until it receives the
+  retirement revision. An older revision cannot restore the retired key.
+- Reject a refresh with the wrong issuer. B accepts the current key until
+  `validUntil`, refuses login and callbacks at expiry, and resumes after a
+  valid refresh. The test advances only B's SAML clock. A SAML failure
+  returns an HTTP 200 error page without a session cookie.
+- Disable Alpha on B. New requests return 404 there. A can still finish the
+  same callback until you disable Alpha there too. Beta's pending login
+  still succeeds across replicas.
+
+Redis and PostgreSQL share login and session state. Each replica reads the
+initial trusted metadata at startup. The host must authenticate updates,
+persist the latest revision and tenant status, and apply them on every
+replica before routing traffic after a restart. The test calls
+`replace_identity_provider` on the connection from `shared::live_router`
+and removes routes from each `TenantRegistry` separately. There is no
+propagation deadline. Requests already dispatched can finish. Removing
+routes leaves stored sessions intact. For urgent retirement, drain traffic,
+revoke affected sessions, and wait for every serving replica to confirm.
 
 With the `shared` feature, give each [router](src/shared.rs) a PostgreSQL
 connection. Replicas of one tenant share a Redis URL and signing key.
