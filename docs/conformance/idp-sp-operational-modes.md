@@ -117,8 +117,9 @@ with the client. The client forwards the request over the modified SOAP
 binding and receives the IdP's SOAP response. The separate ECP column
 applies to the client. The [loopback HTTP check](../../interop/paos.py) with
 `requests-ecp` 0.3.2 covers PAOS negotiation, content types and a successful
-login with both saml-rs providers. The host simulates user authentication.
-TLS and HTTP fault handling remain outside this check.
+login with both saml-rs providers. The HTTP host simulates login.
+The [TLS run](ecp.md#local-transport-test) authenticates the user.
+HTTP fault handling remains outside this check.
 The [IdP refusal limits](ecp.md#request-refusals)
 also apply.
 
@@ -281,6 +282,14 @@ It cannot establish which authentication method or cipher the host used.
 - The [attribute requester](attribute-query.md) accepts only
   `SoapChannel::mutually_authenticated_confidential()`. This restriction
   applies to the optional requester exchange outside the provider modes.
+
+The [local provider test](../../interop/README.md#provider-soap-and-uri)
+exercises request and response artifacts, both SOAP logout directions,
+both IdP SOAP management directions with a test SP, and assertion retrieval
+by URI. It checks server identity and authenticates the requesting provider
+with HTTP Basic or a client certificate over TLS 1.3. These checks do not
+establish support for the historical protocols and suites below or any
+operational mode.
 
 The tests `web_sso_without_confidentiality_withholds_the_message` and
 `distinguishes_received_faults_from_invalid_replies` check refusals

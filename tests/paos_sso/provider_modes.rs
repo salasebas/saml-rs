@@ -1,3 +1,6 @@
+#[path = "provider_tls.rs"]
+mod provider_tls;
+
 use super::*;
 use saml_rs::{
     ArtifactDelivery, ArtifactResolutionService, CommonDomainCookieLifetime, DeliveredArtifact,
@@ -32,6 +35,11 @@ struct Providers {
 
 impl Providers {
     fn new(mode: Mode) -> Result<Self, SamlError> {
+        let (sp, idp) = Self::builders(mode)?;
+        Self::build(sp, idp)
+    }
+
+    fn builders(mode: Mode) -> Result<(saml_rs::SpConfigBuilder, IdpConfigBuilder), SamlError> {
         let mut sp = SpConfig::builder(
             EntityId::try_new(SP_ENTITY_ID)?,
             AcsEndpoint::post("https://sp.example.com/acs/post")?.with_default(),
@@ -69,6 +77,10 @@ impl Providers {
                     "https://idp.example.com/nameid",
                 )?));
         }
+        Ok((sp, idp))
+    }
+
+    fn build(sp: saml_rs::SpConfigBuilder, idp: IdpConfigBuilder) -> Result<Self, SamlError> {
         let sp = ServiceProvider::new(sp.build()?);
         let idp = IdentityProvider::new(idp.build()?);
         let sp_peer = SpDescriptor::from_metadata_xml(
