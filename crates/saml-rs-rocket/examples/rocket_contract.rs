@@ -29,7 +29,7 @@ type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 const ALICE: &str = "alice@example.com";
 
 #[rocket::main]
-async fn main() -> ResultOf<()> {
+pub(crate) async fn main() -> ResultOf<()> {
     #[cfg(not(feature = "redis"))]
     if std::env::var_os("SAML_REDIS_URL").is_some() {
         return Err("SAML_REDIS_URL requires the redis feature".into());
@@ -57,10 +57,15 @@ async fn main() -> ResultOf<()> {
 }
 
 fn host(port: u16) -> Rocket<Build> {
+    let mut config = rocket::Config::debug_default();
+    if std::env::var_os("SAML_HTTP_BENCH").is_some() {
+        config.workers = 3;
+        config.log_level = rocket::config::LogLevel::Off;
+    }
     rocket::custom(rocket::Config {
         port,
         address: std::net::Ipv4Addr::LOCALHOST.into(),
-        ..rocket::Config::debug_default()
+        ..config
     })
 }
 

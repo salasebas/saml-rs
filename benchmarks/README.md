@@ -1,7 +1,7 @@
 # SAML benchmarks
 
 [Compare libraries](data/README.md) · [All measurements](data/summary.csv) · [Samples](data/samples.json.gz) ·
-[Process memory](data/rss.csv) · [Clean builds](data/build.csv)
+[Process memory](data/rss.csv) · [Clean builds](data/build.csv) · [HTTP adapters](http/README.md)
 
 Keep the latest measurement for each case here. Put comparisons with the
 base revision in the pull request. For a new comparison, measure both

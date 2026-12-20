@@ -1,0 +1,34 @@
+[workspace]
+
+[package]
+name = "adapter-http"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["redis"]
+redis = ["saml-rs-axum/redis", "saml-rs-actix-web/redis", "saml-rs-rocket/redis", "saml-rs-warp/redis"]
+memory = []
+
+[dependencies]
+saml-rs = { path = "../.." }
+saml-rs-axum = { path = "../../crates/saml-rs-axum" }
+saml-rs-actix-web = { path = "../../crates/saml-rs-actix-web" }
+saml-rs-rocket = { path = "../../crates/saml-rs-rocket" }
+saml-rs-warp = { path = "../../crates/saml-rs-warp" }
+saml-rs-web = { path = "../../crates/saml-rs-web" }
+actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
+rocket = { version = "0.5.4", default-features = false }
+warp = { version = "0.4.3", features = ["server"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+getrandom = "0.4"
+time = { version = "0.3", features = ["parsing"] }
+tower-sessions = "0.15"
+url = "2"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("crypto-bergshamra", "crypto-rustcrypto", "crypto-aws-lc", "crypto-fips"))'] }
