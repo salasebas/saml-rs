@@ -171,29 +171,13 @@ impl MetadataAggregate {
     /// Iterate over SAML 2.0 IdPs in document order, once per entity ID.
     ///
     /// Each item uses [the named lookup](Self::idp_descriptor), including
-    /// its trust policy and validity bounds. Check the time before displaying
-    /// a peer. A local filter leaves named lookups unchanged.
+    /// its trust policy and validity bounds. This includes expired IdPs.
+    /// For a chooser, use [`Self::unexpired_idp_descriptors`].
     ///
     /// The iterator skips [excluded members](Self::excluded_entity_ids).
     /// It yields an error for a missing or blank ID, a duplicate ID (even
     /// across roles), or a failed descriptor import. Iteration can continue
     /// after an error.
-    ///
-    /// ```
-    /// # use saml_rs::{MetadataAggregate, SamlError};
-    /// # fn list(aggregate: &MetadataAggregate, now: std::time::SystemTime) -> Result<(), SamlError> {
-    /// for idp in aggregate.idp_descriptors() {
-    ///     let idp = idp?;
-    ///     if idp.effective_valid_until()?.is_some_and(|end| now >= end) {
-    ///         continue;
-    ///     }
-    ///     if idp.registration_authority()? == Some("https://federation.example.org") {
-    ///         println!("{}", idp.entity_id().as_str());
-    ///     }
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
     pub fn idp_descriptors(&self) -> impl Iterator<Item = Result<IdpDescriptor, SamlError>> + '_ {
         let mut duplicates = HashSet::new();
         members::entities(&self.root).filter_map(move |member| {
@@ -210,6 +194,41 @@ impl MetadataAggregate {
                 _ => {}
             }
             Some(EntityId::try_new(id).and_then(|id| self.idp_descriptor(&id)))
+        })
+    }
+
+    /// List IdPs whose metadata has not expired at `now`.
+    ///
+    /// This lazily filters [`Self::idp_descriptors`] in document order. It skips an
+    /// IdP once `now` reaches its [effective deadline](IdpDescriptor::effective_valid_until).
+    /// It keeps IdPs without a deadline. To require a deadline on the aggregate
+    /// itself, call [`Self::require_root_valid_until`] at import.
+    ///
+    /// Import and deadline errors remain in the iterator. You can continue
+    /// after each error. Apply your own policy before displaying an IdP.
+    ///
+    /// ```
+    /// # use saml_rs::{MetadataAggregate, SamlError};
+    /// # fn list(aggregate: &MetadataAggregate, now: std::time::SystemTime) -> Result<(), SamlError> {
+    /// for idp in aggregate.unexpired_idp_descriptors(now) {
+    ///     let idp = idp?;
+    ///     if idp.registration_authority()? == Some("https://federation.example.org") {
+    ///         println!("{}", idp.entity_id().as_str());
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn unexpired_idp_descriptors(
+        &self,
+        now: SystemTime,
+    ) -> impl Iterator<Item = Result<IdpDescriptor, SamlError>> + '_ {
+        self.idp_descriptors().filter_map(move |item| {
+            item.and_then(|idp| {
+                let deadline = idp.effective_valid_until()?;
+                Ok(deadline.is_none_or(|end| now < end).then_some(idp))
+            })
+            .transpose()
         })
     }
 

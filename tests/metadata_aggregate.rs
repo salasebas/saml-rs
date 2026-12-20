@@ -127,6 +127,7 @@ fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
         <EntityDescriptor entityID="same"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
         <EntityDescriptor><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
         <EntityDescriptor entityID="broken"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" WantAuthnRequestsSigned="bad"/></EntityDescriptor>
+        <EntityDescriptor entityID="bad-date" validUntil="invalid"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/></EntityDescriptor>
         <EntityDescriptor entityID="old"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:1.1:protocol"/></EntityDescriptor>
         <EntityDescriptor entityID="dual">
             <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
@@ -136,8 +137,14 @@ fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
     </EntitiesDescriptor>"#;
     let aggregate =
         MetadataAggregate::from_xml(xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
-    let mut members = aggregate.idp_descriptors();
-    let _: &dyn std::panic::UnwindSafe = &members;
+    check_members(aggregate.idp_descriptors())?;
+    check_members(aggregate.unexpired_idp_descriptors(std::time::UNIX_EPOCH))
+}
+
+fn check_members(
+    mut members: impl Iterator<Item = Result<saml_rs::IdpDescriptor, SamlError>>
+        + std::panic::UnwindSafe,
+) -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         matches!(members.next(), Some(Err(SamlError::DuplicateMetadataEntity {entity_id, ..})) if entity_id.as_str() == "same")
     );
@@ -147,6 +154,13 @@ fn idp_enumeration_reports_ambiguous_and_invalid_members_and_continues(
     assert!(
         matches!(members.next(), Some(Err(SamlError::Invalid(message))) if message.contains("WantAuthnRequestsSigned"))
     );
+    assert!(matches!(
+        members.next(),
+        Some(Err(SamlError::TimeWindowInvalid {
+            field: saml_rs::TimeWindowField::MetadataValidUntil,
+            ..
+        }))
+    ));
     assert_eq!(
         members
             .next()
