@@ -130,7 +130,7 @@ binding. The host must publish and mount the chosen endpoints.
 
 | Operation | Actix Web | Rocket | Warp |
 | --- | --- | --- | --- |
-| SP starts Redirect, POST or SimpleSign with `StartSso` | `Sp::login_with` | `Sp::login` | `Sp::login_with` |
+| SP starts Redirect, POST or SimpleSign with `StartSso` | `Sp::login_with` | `Sp::login_async` | `Sp::login_with` |
 | IdP receives Redirect | `Idp::sso` | `IdpRequest` request guard | `Idp::sso` |
 | IdP receives POST or SimpleSign | `Idp::sso_form` | `IdpRequest` data guard | `Idp::sso` |
 | IdP selects a published ACS or sends a protocol refusal | `Idp::with_mount` | `Idp::new` and `IdpRequest::decide` | `Idp::with_mount` |
@@ -238,51 +238,93 @@ validates messages, determines replay claims, and supplies binding headers.
 hash. Each adapter passes the original Redirect query or ordered POST fields
 to the core. The host decides trust, account access, and session lifetime.
 
-| Responsibility | Axum | Actix Web | Rocket |
-| --- | --- | --- | --- |
-| Browser correlation | [Attempt](../saml-rs-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-rs-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rs-rocket/src/sp.rs) reads CookieJar. Local storage checks relay and age before removal. Configured stores look up relay and secret together. |
-| Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. |
-| POST delivery | [outbound](../saml-rs-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-rs-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rs-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. |
-| ACS failure | [The ACS](../saml-rs-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-rs-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-rs-actix-web/src/sp.rs) maps refusals to 403 and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rs-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. |
+| Responsibility | Axum | Actix Web | Rocket | Warp |
+| --- | --- | --- | --- | --- |
+| Browser correlation | [Attempt](../saml-rs-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-rs-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rs-rocket/src/sp.rs) reads CookieJar. Local storage checks relay and age before removal. Configured stores look up relay and secret together. | [Pending](../saml-rs-warp/src/pending.rs) checks all cookie headers for duplicates and matches relay and secret together. |
+| Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. | [Login](../saml-rs-warp/src/sp.rs) rejects duplicates, U+FFFD and paths over 4,096 bytes. |
+| POST delivery | [outbound](../saml-rs-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-rs-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rs-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. | [Outbound](../saml-rs-warp/src/lib.rs) requires HTTPS for POST and appends binding headers. |
+| ACS failure | [The ACS](../saml-rs-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-rs-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-rs-actix-web/src/sp.rs) maps peer refusals to 403, unavailable pending, replay or outstanding logout stores to 503, and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rs-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. | [Filters](../saml-rs-warp/src/sp.rs) return failures inside the matched route. Only the host response gets the clearing cookie. |
 
 All four adapters consume a matching attempt before SAML verification. A failed
 verification requires a new start even when a cookie remains. Pending state
 does not replace the core's replay cache. The one-hour fallback for logout
 responses is configurable on the Axum SP and fixed in the other three.
 
-## What the browser suite does not prove
+## Observe SP routes
 
-The [same nine cases](../../examples/e2e/adapters.md) passed before and after
-extraction on each real server with PySAML2 in both roles. The extra
-[Actix race](../../examples/e2e/actix.spec.ts) also passed both times.
-The [Axum host](../saml-rs-axum/examples/contract.rs) maps RequestDenied to
-403 and overrides logout completion. These results describe those hosts.
+Register the callback before sharing the SP with workers or mounting routes.
+The [Actix Web, Rocket and Warp hosts](../../examples/e2e/adapters.md) print the stage and
+outcome to standard error. To report only failures, use the suggested check.
 
-The other adapters still lack these Axum capabilities.
+```rust
+use saml_rs_warp::Sp;
+
+fn observe(sp: Sp) -> Sp {
+	sp.on_event(|event| {
+		if let Some(action) = event.outcome.action() {
+			eprintln!("{:?} {:?}: {action}", event.stage, event.outcome);
+		}
+	})
+}
+```
+
+Change the import to `saml_rs_actix_web::Sp` or `saml_rs_rocket::Sp` for the
+other hosts. The callback runs inline. Keep it short and panic-free.
+The [event](src/event.rs) contains only two enums. Use those as metric labels.
+Keep raw errors, SAML messages, identifiers, cookies and credentials out of logs.
+
+| SP step | What one completed operation reports |
+| --- | --- |
+| `Login` | `Started` when the request is ready for delivery |
+| `Acs` | `Verified` before host authorization, including unsolicited and artifact login |
+| `Logout` | `LocalLogout` when the host returns no subject, or `Started` for federated logout |
+| `Slo` | `Verified` after a full success or a successful reply to a peer request |
+
+Failures replace the success event. A missing attempt yields
+`CorrelationFailed`. Only a duplicate detected by the replay cache yields
+`ReplayRejected`. A peer refusal yields `PeerRefused`. A signed reply can
+report `RequestRefused` or `StorageFailed` even when delivery succeeds.
+Keep the local session revoked after `PartialLogout`. Other failures yield
+`Failed`. Count sessions where the host commits them.
+
+Routing and extraction failures before the SP runs have no observer.
+Metadata, SOAP resolution, IdP policy and host-only routes such as `/local`
+are separate. The browser suite checks session effects. The adapter tests
+below also check event counts.
+
+| Capability | Axum | Actix Web | Rocket | Warp |
+| --- | --- | --- | --- | --- |
+| Register | [SamlBuilder::on_event](../saml-rs-axum/src/config.rs) | [Sp::on_event](../saml-rs-actix-web/src/sp.rs) | [Sp::on_event](../saml-rs-rocket/src/sp.rs) | [Sp::on_event](../saml-rs-warp/src/sp.rs) |
+| Login options and custom mounts | [Login::send_with_options](../saml-rs-axum/src/login.rs) | `Sp::login_with` in a scope | `Sp::login_async` under a mount | `Sp::login_with` under a path filter |
+| SP metadata and ACS | `Saml::routes`, `acs_for`, `unsolicited_acs` | `Sp::metadata` and individual ACS handlers | `Sp::routes` and login guards | `Sp::metadata` and individual ACS filters |
+| IdP login and refusal | [Idp::routes](../saml-rs-axum/src/idp.rs), `IdpLogin::deny` | `Idp::sso` and form handlers | `IdpRequest::decide` | `Idp::sso` |
+| Logout | [Saml::logout_routes](../saml-rs-axum/src/logout.rs) | `Sp::local_logout`, `slo`, `slo_form` | `LocalLogout::revoke`, `Sp::routes_with_logout` | `Sp::local_logout`, `slo` |
+| Event tests | [Login](../saml-rs-axum/tests/login.rs), [logout](../saml-rs-axum/tests/logout.rs) | [Login](../saml-rs-actix-web/tests/browser.rs), [logout](../saml-rs-actix-web/tests/stores.rs) | [Login](../saml-rs-rocket/examples/rocket_contract/tests.rs), [logout](../saml-rs-rocket/examples/rocket_contract/logout.rs) | [Contract](../saml-rs-warp/examples/warp_contract/tests.rs) |
+| Runnable usage | [Counter](../saml-rs-axum/README.md#count-verified-logins) | [Actix Web](../saml-rs-actix-web/examples/actix_contract.rs) | [Rocket](../saml-rs-rocket/examples/rocket_contract.rs) | [Warp](../saml-rs-warp/examples/warp_contract.rs) |
+
+Axum emits login starts from its built-in route. Direct `saml.login()`
+calls bypass it. Its event also carries an optional failure page ID.
+The other adapters observe their public start operations directly.
+Use `StartSso` to request fresh or passive authentication. The host
+must enforce the requested policy.
+
+## Remaining differences from Axum
 
 - [SP configuration](../saml-rs-axum/src/config.rs) accepts an existing
-  SpConfig, a separate entity ID, signed metadata, and
-  a clock. [Login](../saml-rs-axum/src/login.rs) carries an operation ID.
-- [Axum logout](../saml-rs-axum/src/logout.rs) can render a custom completion
-  page. The other adapters notify the host and can redirect to a local page.
-- [Diagnostics](../saml-rs-axum/src/diagnostics.rs),
-  [SP events](../saml-rs-axum/src/event.rs), and custom error pages are
-  separate capabilities. The Axum SP also exposes concurrency, skew,
-  pending lifetime, replay retention, and body limits.
-- Axum checks the callback path and rejects POST queries, encoded bodies,
-  and repeated content types. It bounds form fields and body read time.
-  Actix delegates extraction to the host's ordered form extractor.
-  Rocket checks the method, path, content type and body limit.
-  Neither has Axum's per-connection blocking work limit.
-
-## Decision for Warp
-
-Reuse the shared browser rules and the core's public binding and validation
-APIs. Keep filters, body limits, ordered form extraction, cookie handling,
-and rejection recovery in Warp. The adapters share the atomic storage contract. A refused callback must
-never fall through to a handler that grants access. Test that property with
-composed routes. Run the same independent browser suite with a Warp host.
-
-The [Warp host](../saml-rs-warp/README.md) runs the nine cases against
-PySAML2. Its [composition test](../saml-rs-warp/examples/warp_contract/tests.rs)
-also covers permissive fallback routes and recovery.
+  SpConfig, a separate entity ID, signed metadata and a clock. Axum can
+  carry an application context ID through login.
+- Axum offers `on_error`, `on_logout_complete` and
+  [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs) for certificates,
+  metadata deadlines and storage. The other hosts own error pages and
+  deployment checks. Their logout hooks notify the host on completion.
+- Axum exposes concurrency, skew, pending lifetime, replay retention and
+  body limits. It also limits body read time. Actix Web relies on its form
+  extractor for body limits. Rocket uses the `saml` or `forms` limit.
+  [Warp](../saml-rs-warp/src/form.rs) caps forms at 1 MiB. All three
+  reject POST queries and encoded form bodies and check at most 32 fields.
+  Rocket and Warp also reject repeated content types.
+- The tenant examples exercise in-process rotation. The browser suite
+  does not prove rotation across live replicas with Redis and PostgreSQL.
+  Still test an attempt across a key change, stale and expired metadata,
+  refresh failure, concurrent consumption, tenant disablement and isolation,
+  and session revocation across replicas in one deployment.

@@ -14,7 +14,7 @@ use saml_rs::{
     MetadataTrustPolicy, NameId, PrivateKeyPem, RelayState, ServiceProvider, SpDescriptor,
     SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding, StartSso, Status,
 };
-use saml_rs_actix_web::{Idp, LoginOptions, Sp};
+use saml_rs_actix_web::{Idp, LoginOptions, Outcome, Sp, Stage};
 use std::time::SystemTime;
 use url::Url;
 
@@ -60,22 +60,30 @@ fn config() -> TestResult<IdpConfig> {
         .build_config()?)
 }
 
-async fn providers(options: LoginOptions) -> TestResult<(web::Data<Sp>, Idp)> {
+type Events = std::sync::mpsc::Receiver<(Stage, Outcome)>;
+
+async fn providers(options: LoginOptions) -> TestResult<(web::Data<Sp>, Idp, Events)> {
+    let (send, events) = std::sync::mpsc::channel();
     let config = config()?;
     let peer = IdpDescriptor::from_metadata_xml(
         EntityId::try_new("https://idp.example/metadata")?,
         IdentityProvider::new(config.clone()).metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
-    let sp = web::Data::new(Sp::with_login_options(
-        "https://sp.example/custom".parse()?,
-        peer,
-        Credentials::signing(
-            CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
-            PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
-        ),
-        options,
-    )?);
+    let sp = web::Data::new(
+        Sp::with_login_options(
+            "https://sp.example/custom".parse()?,
+            peer,
+            Credentials::signing(
+                CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
+                PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),
+            ),
+            options,
+        )?
+        .on_event(move |event| {
+            let _ = send.send((event.stage, event.outcome));
+        }),
+    );
     let peer = SpDescriptor::from_metadata_xml(
         EntityId::try_new("https://sp.example/custom/metadata")?,
         &body(Sp::metadata(sp.clone()).await).await?,
@@ -84,6 +92,7 @@ async fn providers(options: LoginOptions) -> TestResult<(web::Data<Sp>, Idp)> {
     Ok((
         sp,
         Idp::with_mount("https://idp.example/auth".parse()?, config, peer)?,
+        events,
     ))
 }
 
@@ -96,7 +105,7 @@ fn accept() -> SsoOutcome {
 
 #[actix_web::test]
 async fn redirect_requires_the_advertised_mount() -> TestResult {
-    let (sp, idp) = providers(LoginOptions::default()).await?;
+    let (sp, idp, _) = providers(LoginOptions::default()).await?;
     let start = Sp::login(
         sp,
         TestRequest::get().uri("/custom/login").to_http_request(),
@@ -149,7 +158,7 @@ async fn form(response: HttpResponse, action: &str) -> TestResult<Fields> {
 
 #[actix_web::test]
 async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> TestResult {
-    let (sp, idp) = providers(
+    let (sp, idp, events) = providers(
         LoginOptions::default()
             .allow_simple_sign()
             .allow_unsolicited_login(),
@@ -185,6 +194,10 @@ async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> T
                 .relay_state(RelayState::try_new("fixed")?),
         )
         .await?;
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [(Stage::Login, Outcome::Started)]
+        );
         let cookie = login
             .headers()
             .get(header::SET_COOKIE)
@@ -238,6 +251,7 @@ async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> T
             )
             .await;
             assert_eq!(rejection(result)?, StatusCode::BAD_REQUEST);
+            assert_eq!(events.try_iter().count(), 1);
         }
         let consume = async |cookie: &str| {
             let req = TestRequest::post()
@@ -274,13 +288,28 @@ async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> T
             assert_eq!(rejection(result)?, StatusCode::FORBIDDEN);
         }
         assert_eq!(rejection(consume(&cookie).await)?, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Acs, Outcome::CorrelationFailed),
+                (
+                    Stage::Acs,
+                    if allow {
+                        Outcome::Verified
+                    } else {
+                        Outcome::PeerRefused
+                    }
+                ),
+                (Stage::Acs, Outcome::CorrelationFailed)
+            ]
+        );
     }
     Ok(())
 }
 
 #[actix_web::test]
 async fn unsolicited_needs_a_separate_opt_in_and_cannot_redirect_or_replay() -> TestResult {
-    let (disabled, _) = providers(LoginOptions::default()).await?;
+    let (disabled, _, disabled_events) = providers(LoginOptions::default()).await?;
     let metadata = body(Sp::metadata(disabled.clone()).await).await?;
     assert!(!metadata.contains("/unsolicited"));
     assert!(!metadata.contains("/simple-sign"));
@@ -291,7 +320,7 @@ async fn unsolicited_needs_a_separate_opt_in_and_cannot_redirect_or_replay() -> 
         rejection(Sp::login(disabled.clone(), req).await)?,
         StatusCode::BAD_REQUEST
     );
-    let (sp, _) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
+    let (sp, _, events) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
     let entity = "https://sp.example/custom/metadata";
     let target = ServiceProvider::builder(entity)
         .acs_post("https://sp.example/custom/unsolicited")
@@ -343,6 +372,21 @@ async fn unsolicited_needs_a_separate_opt_in_and_cannot_redirect_or_replay() -> 
     assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
     assert!(!accepted.headers().contains_key(header::LOCATION));
     assert_eq!(rejection(consume(sp).await)?, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        disabled_events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Failed),
+            (Stage::Acs, Outcome::Failed)
+        ]
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Acs, Outcome::CorrelationFailed),
+            (Stage::Acs, Outcome::Verified),
+            (Stage::Acs, Outcome::ReplayRejected)
+        ]
+    );
     Ok(())
 }
 
@@ -431,7 +475,7 @@ async fn expired_request_requires_an_enabled_refusal_binding() -> TestResult {
 
 #[actix_web::test]
 async fn a_valid_pending_cookie_cannot_turn_an_unsolicited_assertion_into_a_reply() -> TestResult {
-    let (sp, _) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
+    let (sp, _, _) = providers(LoginOptions::default().allow_unsolicited_login()).await?;
     let start = Sp::login(
         sp.clone(),
         TestRequest::get().uri("/custom/login").to_http_request(),
@@ -501,7 +545,8 @@ async fn signed_logout_forms_need_the_cookie_and_an_unambiguous_response() -> Te
         (LogoutBinding::Post, "https://idp.example/slo/post"),
         (LogoutBinding::SimpleSign, "https://idp.example/slo/simple"),
     ] {
-        let (sp, _) = providers(LoginOptions::default().with_logout_binding(binding)).await?;
+        let (sp, _, events) =
+            providers(LoginOptions::default().with_logout_binding(binding)).await?;
         let peer = SpDescriptor::from_metadata_xml(
             EntityId::try_new("https://sp.example/custom/metadata")?,
             &body(Sp::metadata(sp.clone()).await).await?,
@@ -569,6 +614,15 @@ async fn signed_logout_forms_need_the_cookie_and_an_unambiguous_response() -> Te
         let complete =
             Sp::slo_form(sp, req().cookie(cookie).to_http_request(), web::Form(pairs)).await?;
         assert_eq!(body(complete).await?, "Signed out");
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Logout, Outcome::Started),
+                (Stage::Slo, Outcome::CorrelationFailed),
+                (Stage::Slo, Outcome::Failed),
+                (Stage::Slo, Outcome::Verified)
+            ]
+        );
     }
     Ok(())
 }

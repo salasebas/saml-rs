@@ -394,7 +394,7 @@ impl Saml {
                 };
                 let (status, outcome) = match revoke(verified).await {
                     Ok(()) => (Status::success(), Outcome::Verified),
-                    Err(error) => (Status::responder(), Outcome::failure(&error)),
+                    Err(error) => (Status::responder(), error.outcome()),
                 };
                 (Ok((request, status)), outcome)
             }

@@ -25,8 +25,8 @@ use warp::{
 
 mod tenants;
 pub use saml_rs_web::{
-    AuthenticatedSoapPeer, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, SoapReply,
-    SpArtifacts, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
+    AuthenticatedSoapPeer, Event, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, Outcome,
+    SoapReply, SpArtifacts, Stage, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
 };
 pub use sp::{Sp, VerifiedLogin};
 pub use tenants::tenant_routes;

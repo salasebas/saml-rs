@@ -5,7 +5,7 @@ use saml_rs::{
     InMemoryReplayCache,
 };
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
-use saml_rs_warp::MemoryStore;
+use saml_rs_warp::{MemoryStore, Outcome, Stage};
 use std::sync::Mutex;
 use url::{form_urlencoded, Url};
 use warp::test::request;
@@ -57,10 +57,18 @@ async fn unavailable_store_issues_neither_a_redirect_nor_a_cookie() -> TestResul
 }
 
 async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
-    let starter = Arc::new(replica()?).login();
+    let (tx, events) = std::sync::mpsc::channel();
+    let observed = || -> TestResult<_> {
+        let tx = tx.clone();
+        Ok(replica()?.on_event(move |event| {
+            let _ = tx.send((event.stage, event.outcome));
+        }))
+    };
+    let starter = Arc::new(observed()?).login();
+
     let sessions = Sessions::default();
     let receiver = || -> TestResult<_> {
-        Ok(routes(replica()?, sessions.clone())
+        Ok(routes(observed()?, sessions.clone())
             .or(warp::post().map(|| "granted"))
             .recover(|_| async { Ok::<_, std::convert::Infallible>("granted") }))
     };
@@ -76,6 +84,10 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
     let acs = "/saml/acs";
     assert_eq!(request().path(acs).reply(&app).await.status(), 405);
     assert_eq!(request().path("/account").reply(&app).await.status(), 401);
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [(Stage::Acs, Outcome::Failed)]
+    );
     for denied in [true, false] {
         let start = request()
             .path("/login?return_to=/account")
@@ -110,6 +122,14 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
             let response = post().body(body).reply(&app).await;
             assert_eq!(response.status(), 403);
             assert_eq!(sessions.len()?, 0);
+            assert_eq!(
+                events.try_iter().collect::<Vec<_>>(),
+                [
+                    (Stage::Login, Outcome::Started),
+                    (Stage::Acs, Outcome::PeerRefused),
+                ]
+            );
+
             continue;
         }
         assert_eq!(
@@ -129,6 +149,15 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
         let full = request().path("/saml/login").reply(&app).await;
         assert_eq!(full.status(), 503);
         assert!(!full.headers().contains_key(header::SET_COOKIE));
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Login, Outcome::Started),
+                (Stage::Acs, Outcome::Failed),
+                (Stage::Acs, Outcome::Failed),
+                (Stage::Login, Outcome::StorageFailed),
+            ]
+        );
         let (first, second) = tokio::join!(
             post().body(&body).reply(&app),
             post().body(&body).reply(&competitor)
@@ -155,6 +184,10 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
             .iter()
             .any(|v| v.starts_with("__Host-saml-") && v.contains("Max-Age=0")));
         assert_eq!(sessions.len()?, 1);
+        let results = events.try_iter().collect::<Vec<_>>();
+        assert_eq!(results.len(), 2);
+        assert!(results.contains(&(Stage::Acs, Outcome::Verified)));
+        assert!(results.contains(&(Stage::Acs, Outcome::CorrelationFailed)));
     }
     Ok(())
 }
@@ -217,6 +250,7 @@ const ORIGIN: &str = "https://app.example";
 const PEER: &str = "https://idp.example";
 
 struct Federation {
+    events: std::sync::mpsc::Receiver<(Stage, Outcome)>,
     app: warp::filters::BoxedFilter<(Response,)>,
     idp: IdentityProvider,
     sp: SpDescriptor,
@@ -237,12 +271,16 @@ impl Federation {
             idp.metadata_xml(),
             MetadataTrustPolicy::Unverified,
         )?;
+        let (tx, events) = std::sync::mpsc::channel();
         let provider = Sp::with_login_options(
             format!("{ORIGIN}/saml").parse()?,
             peer,
             sp_credentials(),
             LoginOptions::default().with_logout_binding(binding),
         )?
+        .on_event(move |event| {
+            let _ = tx.send((event.stage, event.outcome));
+        })
         .with_stores(
             MemoryStore::new(capacity),
             Arc::new(Mutex::new(InMemoryReplayCache::new())),
@@ -258,7 +296,12 @@ impl Federation {
             std::str::from_utf8(xml.body())?,
             MetadataTrustPolicy::Unverified,
         )?;
-        Ok(Self { app, idp, sp })
+        Ok(Self {
+            app,
+            idp,
+            sp,
+            events,
+        })
     }
 
     async fn pending(&self) -> TestResult<(RequestBuilder, LogoutSubject)> {
@@ -366,6 +409,16 @@ async fn peer_revokes_only_selected_sessions_and_blocks_late_login() -> TestResu
         )?;
         assert_eq!(completed.relay_state(), Some(&relay));
         assert_eq!(logout()?.reply(&fed.app).await.status(), 400);
+        let slo = fed
+            .events
+            .try_iter()
+            .filter(|(stage, _)| *stage == Stage::Slo)
+            .map(|(_, outcome)| outcome)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            slo,
+            [Outcome::Failed, Outcome::Verified, Outcome::ReplayRejected]
+        );
         assert_eq!(fed.account(&active).await, 401);
         assert_eq!(fed.account(&other).await, 200);
         assert_eq!(late.reply(&fed.app).await.status(), 400);
@@ -406,6 +459,20 @@ async fn invalid_local_request_keeps_session_but_failed_start_leaves_it_revoked(
     let failure = local(&active).reply(&fed.app).await;
     assert_eq!(failure.status(), 503);
     assert_eq!(failure.headers()[header::SET_COOKIE], CLEAR);
+    assert_eq!(local("theme=dark").reply(&fed.app).await.status(), 303);
+    assert_eq!(
+        fed.events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::Verified),
+            (Stage::Login, Outcome::Started),
+            (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::StorageFailed),
+            (Stage::Logout, Outcome::LocalLogout),
+        ]
+    );
+
     assert_eq!(fed.account(&active).await, 401);
     Ok(())
 }
@@ -457,6 +524,25 @@ async fn only_complete_logout_redirects_to_the_stored_path() -> TestResult {
             );
         }
         assert_eq!(finish()?.reply(&fed.app).await.status(), 400);
+        assert_eq!(
+            fed.events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Login, Outcome::Started),
+                (Stage::Acs, Outcome::Verified),
+                (Stage::Logout, Outcome::Started),
+                (Stage::Slo, Outcome::Failed),
+                (
+                    Stage::Slo,
+                    if partial {
+                        Outcome::PartialLogout
+                    } else {
+                        Outcome::Verified
+                    }
+                ),
+                (Stage::Slo, Outcome::CorrelationFailed),
+            ]
+        );
+
         assert_eq!(fed.account(&active).await, 401);
     }
     Ok(())

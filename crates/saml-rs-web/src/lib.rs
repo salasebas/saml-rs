@@ -1,5 +1,7 @@
 //! Browser rules shared by the unpublished web adapters.
 
+mod event;
+pub use event::{Event, Observer, Outcome, Stage};
 mod tenants;
 pub use tenants::{TenantRegistry, TenantResolver, TrustedIdp, Unavailable};
 mod login;
@@ -112,8 +114,8 @@ pub use store::{MemoryStore, PendingStore, StoreError};
 
 mod logout;
 pub use logout::{
-    answer_logout, finish_logout, logout_return, start_logout, LogoutAttempt, LogoutHooks,
-    LogoutMessage, LogoutSessions, VerifiedLogout,
+    answer_logout, answer_logout_with_outcome, finish_logout, logout_return, start_logout,
+    LogoutAttempt, LogoutHooks, LogoutMessage, LogoutSessions, VerifiedLogout,
 };
 
 mod artifact;

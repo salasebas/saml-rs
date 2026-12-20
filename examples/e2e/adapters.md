@@ -26,15 +26,28 @@ The test expects one 303, one 400, and one session.
 default offset is zero. Each run writes to `test-results/adapters-<offset>`.
 Use a distinct offset and a host that applies it to run another adapter.
 
-## Run Warp
+## Run all four hosts
 
-Run the [Warp host](../../crates/saml-rs-warp/README.md) from `examples/e2e`.
+Run these commands in `examples/e2e` after setup. Each invocation starts and
+stops its own servers. Run them in order because Axum and Warp share ports.
 
 ```sh
+pnpm exec playwright test -c adapters.config.ts
+pnpm test:actix
+SAML_CONTRACT_OFFSET=25000 SAML_CONTRACT_HOST="cargo run --locked -p saml-rs-rocket --example rocket_contract --" pnpm exec playwright test -c adapters.config.ts
 SAML_CONTRACT_HOST="cargo run --locked -p saml-rs-warp --example warp_contract --" pnpm exec playwright test -c adapters.config.ts
 ```
 
-## What passed with Axum, Actix Web and Warp
+Expect nine cases per framework and one extra Actix worker race.
+The [Rocket host](../../crates/saml-rs-rocket/README.md),
+[Actix host](../../crates/saml-rs-actix-web/README.md) and
+[Warp host](../../crates/saml-rs-warp/README.md) print SP events.
+A successful login reports `Login Started` then `Acs Verified`.
+A denied SAML response reports `Acs PeerRefused`. The host's `/local`
+route bypasses the adapter. See the [event tests](../../crates/saml-rs-web/README.md#observe-sp-routes)
+for local-only logout through the adapter.
+
+## What passed with all four hosts
 
 The SP published a POST assertion consumer service (ACS) and a Redirect
 logout service. Both login directions used a signed HTTP-Redirect request

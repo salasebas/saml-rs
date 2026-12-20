@@ -35,7 +35,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match std::env::args().nth(1).as_deref() {
         Some("sp") => {
-            let sp = service_provider(&xml, offset)?;
+            let sp = service_provider(&xml, offset)?.on_event(|event| {
+                eprintln!("{:?} {:?}", event.stage, event.outcome);
+            });
             #[cfg(feature = "redis")]
             let sp = match redis_store("sp", offset)? {
                 Some(store) => sp.with_stores(store.clone(), store),

@@ -1,7 +1,9 @@
 use super::{
-    artifact, form, internal, invalid, local_http, metadata, outbound,
+    artifact,
+    event::{complete, Failure},
+    form, internal, invalid, local_http, metadata, outbound,
     pending::{relay, save, take},
-    replay, AuthenticatedSoapPeer, Input, LoginOptions, Replay, SpArtifacts,
+    replay, AuthenticatedSoapPeer, Event, Input, LoginOptions, Outcome, Replay, SpArtifacts, Stage,
 };
 use actix_web::{
     error::{ErrorBadRequest, ErrorForbidden},
@@ -13,7 +15,7 @@ use saml_rs::{
     PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
     PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SsoSession, StartSso,
 };
-use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage};
+use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage, Observer};
 use url::{form_urlencoded, Url};
 
 /// A verified SAML session and its server-side return target.
@@ -48,9 +50,18 @@ pub struct Sp {
     logouts: Attempts,
     replay: Replay,
     hooks: LogoutHooks,
+    observer: Observer,
 }
 
 impl Sp {
+    /// Observe each completed SP login and logout route synchronously.
+    /// ACS verification precedes the host handler. Keep the callback short and panic-free.
+    #[must_use]
+    pub fn on_event(mut self, observe: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        self.observer = Observer::new(observe);
+        self
+    }
+
     /// Stable session and pending-state namespace. Defaults to the mount URL.
     pub fn connection(&self) -> &str {
         self.connection.as_deref().unwrap_or(self.base.as_str())
@@ -176,6 +187,7 @@ impl Sp {
             connection: None,
             replay: replay(),
             hooks: LogoutHooks::default(),
+            observer: Observer::default(),
         })
     }
 
@@ -202,6 +214,19 @@ impl Sp {
         req: HttpRequest,
         options: StartSso,
     ) -> Result<HttpResponse> {
+        let result = Self::start_login(&state, req, options).await;
+        complete(
+            &state.observer,
+            Stage::Login,
+            result.map(|response| (response, Outcome::Started)),
+        )
+    }
+
+    async fn start_login(
+        state: &web::Data<Self>,
+        req: HttpRequest,
+        options: StartSso,
+    ) -> Result<HttpResponse, Failure> {
         let query = form_urlencoded::parse(req.query_string().as_bytes());
         let path = query
             .filter(|(name, _)| name == "return_to")
@@ -209,7 +234,7 @@ impl Sp {
             .next()
             .unwrap_or("/".into());
         if path.len() > 4096 {
-            return Err(invalid(()));
+            return Err(invalid(()).into());
         }
         saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let key = relay()?;
@@ -227,7 +252,7 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(|err| Failure::saml(err, internal))?;
         save(
             state.sp.now(),
             &state.logins,
@@ -251,7 +276,7 @@ impl Sp {
         Self::finish(
             state,
             req,
-            Input::Message(form(req, fields, false, "SAMLResponse")?),
+            form(req, fields, false, "SAMLResponse").map(Input::Message),
             "acs",
             sign_in,
         )
@@ -268,17 +293,12 @@ impl Sp {
         fields: web::Form<Vec<(String, String)>>,
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
-        if !state.options.simple_sign() {
-            return Err(invalid(()));
-        }
-        Self::finish(
-            state,
-            req,
-            Input::Message(form(req, fields, true, "SAMLResponse")?),
-            "simple-sign",
-            sign_in,
-        )
-        .await
+        let input = if state.options.simple_sign() {
+            form(req, fields, true, "SAMLResponse").map(Input::Message)
+        } else {
+            Err(invalid(()))
+        };
+        Self::finish(state, req, input, "simple-sign", sign_in).await
     }
 
     /// Accept IdP-initiated POST at `/unsolicited` under a separate account policy.
@@ -292,24 +312,33 @@ impl Sp {
         fields: web::Form<Vec<(String, String)>>,
         decide: impl AsyncFnOnce(SsoSession) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
-        if !state.options.unsolicited()
-            || req.path() != format!("{}/unsolicited", state.base.path())
-        {
-            return Err(invalid(()));
+        let observer = state.observer.clone();
+        let result = async {
+            if !state.options.unsolicited()
+                || req.path() != format!("{}/unsolicited", state.base.path())
+            {
+                return Err(invalid(()).into());
+            }
+            let input = form(req, fields, false, "SAMLResponse")?;
+            let session = web::block(move || {
+                state
+                    .sp
+                    .identity_provider(&state.idp.current())
+                    .accept_unsolicited_login()
+                    .outstanding_logouts(&state.hooks.outstanding()?)
+                    .recipient_endpoint(EndpointUrl::try_new(format!(
+                        "{}/unsolicited",
+                        state.base
+                    ))?)
+                    .inbound(input, state.replay.cache().as_mut())
+            })
+            .await
+            .map_err(internal)?
+            .map_err(|err| Failure::saml(err, receive_error))?;
+            Ok((session, Outcome::Verified))
         }
-        let input = form(req, fields, false, "SAMLResponse")?;
-        let session = web::block(move || {
-            state
-                .sp
-                .identity_provider(&state.idp.current())
-                .accept_unsolicited_login()
-                .outstanding_logouts(&state.hooks.outstanding()?)
-                .recipient_endpoint(EndpointUrl::try_new(format!("{}/unsolicited", state.base))?)
-                .inbound(input, state.replay.cache().as_mut())
-        })
-        .await
-        .map_err(internal)?
-        .map_err(receive_error)?;
+        .await;
+        let session = complete(&observer, Stage::Acs, result)?;
         decide(session).await
     }
 
@@ -323,11 +352,12 @@ impl Sp {
         payload: web::Payload,
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
-        if !state.artifacts.responses() {
-            return Err(invalid(()));
-        }
-        let delivered = artifact::read(req, payload).await?;
-        Self::finish(state, req, Input::Artifact(delivered), "artifact", sign_in).await
+        let input = if state.artifacts.responses() {
+            artifact::read(req, payload).await.map(Input::Artifact)
+        } else {
+            Err(invalid(()))
+        };
+        Self::finish(state, req, input, "artifact", sign_in).await
     }
 
     /// Answer a SOAP request for a request artifact. Insert the authenticated
@@ -355,12 +385,31 @@ impl Sp {
     async fn finish(
         state: web::Data<Self>,
         req: &HttpRequest,
-        input: Input<saml_rs::SsoResponse>,
+        input: Result<Input<saml_rs::SsoResponse>>,
         leaf: &str,
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
+        let observer = state.observer.clone();
+        let result = Self::verify(state, req, input, leaf).await;
+        let (login, clear) = complete(
+            &observer,
+            Stage::Acs,
+            result.map(|value| (value, Outcome::Verified)),
+        )?;
+        let mut response = sign_in(login).await?;
+        response.headers_mut().append(header::SET_COOKIE, clear);
+        Ok(response)
+    }
+
+    async fn verify(
+        state: web::Data<Self>,
+        req: &HttpRequest,
+        input: Result<Input<saml_rs::SsoResponse>>,
+        leaf: &str,
+    ) -> Result<(VerifiedLogin, header::HeaderValue), Failure> {
+        let input = input?;
         if req.path() != format!("{}/{leaf}", state.base.path()) {
-            return Err(invalid(()));
+            return Err(invalid(()).into());
         }
         let relay = input.relay().map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
@@ -369,7 +418,7 @@ impl Sp {
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
         let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         if pending.acs().location() != &endpoint {
-            return Err(invalid(()));
+            return Err(Failure::correlation(invalid(())));
         }
         let session = web::block(move || {
             let idp = state.idp.current();
@@ -386,17 +435,15 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(|err| {
-            if matches!(err, saml_rs::SamlError::ReplayCacheUnavailable { .. }) {
-                actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
-            } else if err.status().is_some() {
-                ErrorForbidden("Login refused")
-            } else {
-                invalid(err)
-            }
+            Failure::saml(err, |err| {
+                if err.status().is_some() {
+                    ErrorForbidden("Login refused")
+                } else {
+                    receive_error(err)
+                }
+            })
         })?;
-        let mut response = sign_in(VerifiedLogin { session, target }).await?;
-        response.headers_mut().append(header::SET_COOKIE, clear);
-        Ok(response)
+        Ok((VerifiedLogin { session, target }, clear))
     }
 
     /// Use the host's session store for this connection's logout and login checks.
@@ -419,31 +466,37 @@ impl Sp {
         req: &HttpRequest,
         revoke: impl AsyncFnOnce() -> Result<Option<LogoutSubject>>,
     ) -> Result<HttpResponse> {
-        if req.method() != actix_web::http::Method::POST
-            || req.path() != format!("{}/logout", state.base.path())
-        {
-            return Err(invalid(()));
+        let result = async {
+            if req.method() != actix_web::http::Method::POST
+                || req.path() != format!("{}/logout", state.base.path())
+            {
+                return Err(invalid(()).into());
+            }
+            let expected = state.base.origin().ascii_serialization();
+            if !req
+                .headers()
+                .get_all(header::ORIGIN)
+                .map(|v| v.as_bytes())
+                .eq([expected.as_bytes()])
+            {
+                return Err(ErrorForbidden("Same-origin POST required").into());
+            }
+            let path =
+                saml_rs_web::logout_return(&state.base, req.query_string()).map_err(invalid)?;
+            let Some(subject) = revoke().await? else {
+                let target = saml_rs_web::local_return(&state.base, path.as_deref().unwrap_or("/"))
+                    .map_err(invalid)?;
+                let response = HttpResponse::SeeOther()
+                    .insert_header((header::LOCATION, target.as_str()))
+                    .finish();
+                return Ok((response, Outcome::LocalLogout));
+            };
+            Ok(Self::start_logout(&state, subject, path)
+                .await
+                .unwrap_or_else(Failure::into_response))
         }
-        let expected = state.base.origin().ascii_serialization();
-        if !req
-            .headers()
-            .get_all(header::ORIGIN)
-            .map(|v| v.as_bytes())
-            .eq([expected.as_bytes()])
-        {
-            return Err(ErrorForbidden("Same-origin POST required"));
-        }
-        let path = saml_rs_web::logout_return(&state.base, req.query_string()).map_err(invalid)?;
-        let Some(subject) = revoke().await? else {
-            let target = saml_rs_web::local_return(&state.base, path.as_deref().unwrap_or("/"))
-                .map_err(invalid)?;
-            return Ok(HttpResponse::SeeOther()
-                .insert_header((header::LOCATION, target.as_str()))
-                .finish());
-        };
-        Ok(Self::start_logout(state, subject, path)
-            .await
-            .unwrap_or_else(HttpResponse::from_error))
+        .await;
+        complete(&state.observer, Stage::Logout, result)
     }
 
     /// After revoking the local session, start federated logout for its subject.
@@ -451,14 +504,15 @@ impl Sp {
     /// # Errors
     /// Returns an error if the request cannot be signed, delivered or stored.
     pub async fn logout(state: web::Data<Self>, subject: LogoutSubject) -> Result<HttpResponse> {
-        Self::start_logout(state, subject, None).await
+        let result = Self::start_logout(&state, subject, None).await;
+        complete(&state.observer, Stage::Logout, result)
     }
 
     async fn start_logout(
-        state: web::Data<Self>,
+        state: &web::Data<Self>,
         subject: LogoutSubject,
         path: Option<String>,
-    ) -> Result<HttpResponse> {
+    ) -> Result<(HttpResponse, Outcome), Failure> {
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();
@@ -473,7 +527,7 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(|err| Failure::saml(err, internal))?;
         save(
             state.sp.now(),
             &state.logouts,
@@ -485,6 +539,7 @@ impl Sp {
             outbound(&started.outbound, local_http(&state.base))?,
         )
         .await
+        .map(|response| (response, Outcome::Started))
     }
 
     /// Handle a Redirect logout request or response at `/slo`.
@@ -492,13 +547,18 @@ impl Sp {
     /// # Errors
     /// Rejects misrouted or invalid messages, missing correlation and partial logout.
     pub async fn slo(state: web::Data<Self>, req: HttpRequest) -> Result<HttpResponse> {
-        if req.method() != actix_web::http::Method::GET
-            || state.options.logout_binding() != LogoutBinding::Redirect
-        {
-            return Err(invalid(()));
+        let observer = state.observer.clone();
+        let result = async {
+            if req.method() != actix_web::http::Method::GET
+                || state.options.logout_binding() != LogoutBinding::Redirect
+            {
+                return Err(invalid(()).into());
+            }
+            let message = LogoutMessage::redirect(req.query_string()).map_err(invalid)?;
+            Self::receive_logout(state, &req, message).await
         }
-        let message = LogoutMessage::redirect(req.query_string()).map_err(invalid)?;
-        Self::receive_logout(state, &req, message).await
+        .await;
+        complete(&observer, Stage::Slo, result)
     }
 
     /// Handle POST or SimpleSign logout at `/slo`. Keep duplicate fields in order.
@@ -510,37 +570,42 @@ impl Sp {
         req: HttpRequest,
         fields: web::Form<Vec<(String, String)>>,
     ) -> Result<HttpResponse> {
-        let binding = state.options.logout_binding();
-        if req.method() != actix_web::http::Method::POST
-            || !matches!(binding, LogoutBinding::Post | LogoutBinding::SimpleSign)
-            || req.uri().query().is_some()
-            || req.headers().contains_key(header::CONTENT_ENCODING)
-        {
-            return Err(invalid(()));
+        let observer = state.observer.clone();
+        let result = async {
+            let binding = state.options.logout_binding();
+            if req.method() != actix_web::http::Method::POST
+                || !matches!(binding, LogoutBinding::Post | LogoutBinding::SimpleSign)
+                || req.uri().query().is_some()
+                || req.headers().contains_key(header::CONTENT_ENCODING)
+            {
+                return Err(invalid(()).into());
+            }
+            let fields = fields
+                .into_inner()
+                .into_iter()
+                .map(|(k, v)| FormField::new(k, v))
+                .collect();
+            let message = LogoutMessage::form(binding, fields).map_err(invalid)?;
+            Self::receive_logout(state, &req, message).await
         }
-        let fields = fields
-            .into_inner()
-            .into_iter()
-            .map(|(k, v)| FormField::new(k, v))
-            .collect();
-        let message = LogoutMessage::form(binding, fields).map_err(invalid)?;
-        Self::receive_logout(state, &req, message).await
+        .await;
+        complete(&observer, Stage::Slo, result)
     }
 
     async fn receive_logout(
         state: web::Data<Self>,
         req: &HttpRequest,
         message: LogoutMessage,
-    ) -> Result<HttpResponse> {
+    ) -> Result<(HttpResponse, Outcome), Failure> {
         if req.path() != format!("{}/slo", state.base.path()) {
-            return Err(invalid(()));
+            return Err(invalid(()).into());
         }
         let endpoint = EndpointUrl::try_new(format!("{}/slo", state.base)).map_err(internal)?;
         let input = match message {
             LogoutMessage::Request(input) => {
                 let loopback = local_http(&state.base);
-                let reply = web::block(move || {
-                    saml_rs_web::answer_logout(
+                let (reply, outcome) = web::block(move || {
+                    saml_rs_web::answer_logout_with_outcome(
                         &state.sp,
                         &state.idp.current(),
                         state.replay.cache().as_mut(),
@@ -552,8 +617,8 @@ impl Sp {
                 })
                 .await
                 .map_err(internal)?
-                .map_err(receive_error)?;
-                return outbound(&reply, loopback);
+                .map_err(|err| Failure::saml(err, receive_error))?;
+                return Ok((outbound(&reply, loopback)?, outcome));
             }
             LogoutMessage::Response(input) => input,
         };
@@ -588,19 +653,25 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(receive_error)?;
+        .map_err(|err| Failure::saml(err, receive_error))?;
         if partial {
-            return Err(ErrorForbidden("Partial logout"));
+            return Err(Failure::partial());
         }
         if let Some(target) = target {
-            return Ok(HttpResponse::SeeOther()
-                .append_header((header::SET_COOKIE, clear))
-                .insert_header((header::LOCATION, target.as_str()))
-                .finish());
+            return Ok((
+                HttpResponse::SeeOther()
+                    .append_header((header::SET_COOKIE, clear))
+                    .insert_header((header::LOCATION, target.as_str()))
+                    .finish(),
+                Outcome::Verified,
+            ));
         }
-        Ok(HttpResponse::Ok()
-            .append_header((header::SET_COOKIE, clear))
-            .body("Signed out"))
+        Ok((
+            HttpResponse::Ok()
+                .append_header((header::SET_COOKIE, clear))
+                .body("Signed out"),
+            Outcome::Verified,
+        ))
     }
 }
 

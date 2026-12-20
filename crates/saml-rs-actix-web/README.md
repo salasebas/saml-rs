@@ -148,3 +148,10 @@ before mounting the SP or IdP. The example uses memory unless you set
 uv run examples/axum-sp/pysaml2_idp.py metadata |
   SAML_REDIS_URL=redis://127.0.0.1/ cargo run --locked -p saml-rs-actix-web --features redis --example actix_contract -- sp
 ```
+
+## Observe login and logout
+
+Call [`Sp::on_event`](../saml-rs-web/README.md#observe-sp-routes) before
+mounting the SP. The [browser example](../../examples/e2e/adapters.md#run-all-four-hosts)
+reports each completed step. Use `event.outcome.action()` for a suggested
+operator check when a step fails.

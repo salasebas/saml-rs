@@ -1,5 +1,8 @@
-use super::Result;
 use super::{internal, invalid};
+use super::{
+    sp::{Exchange, Failure},
+    Result,
+};
 use saml_rs::RelayState;
 use saml_rs_web::Attempts;
 use warp::{
@@ -29,7 +32,7 @@ pub(super) async fn save<T: serde::Serialize>(
     relay: RelayState,
     pending: T,
     mut response: Response,
-) -> Result<Response> {
+) -> Exchange<Response> {
     let secret = token()?;
     let name = relay.as_str();
     response
@@ -38,7 +41,7 @@ pub(super) async fn save<T: serde::Serialize>(
     store
         .save(now, name, &secret, &pending)
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(|_| Failure::storage())?;
     Ok(response)
 }
 
@@ -47,31 +50,34 @@ pub(super) async fn take<T: serde::de::DeserializeOwned>(
     store: &Attempts,
     req: &HeaderMap,
     relay: Option<RelayState>,
-) -> Result<(T, header::HeaderValue)> {
-    let relay = relay.ok_or_else(|| invalid(()))?;
+) -> Exchange<(T, header::HeaderValue)> {
+    let relay = relay.ok_or_else(|| Failure::correlation(StatusCode::BAD_REQUEST))?;
     let name = relay.as_str();
     if name.len() != 64 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid(()));
+        return Err(Failure::correlation(StatusCode::BAD_REQUEST));
     }
     let key = format!("__Host-saml-{name}");
     let cookies = req
         .get_all(header::COOKIE)
         .iter()
         .map(|v| v.to_str().map_err(invalid))
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>>>()
+        .map_err(Failure::correlation)?;
     let mut matches = cookies
         .into_iter()
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
         .filter_map(|(name, value)| (name == key).then_some(value));
-    let secret = matches.next().ok_or(StatusCode::FORBIDDEN)?;
+    let secret = matches
+        .next()
+        .ok_or_else(|| Failure::correlation(StatusCode::FORBIDDEN))?;
     if matches.next().is_some() {
-        return Err(invalid(()));
+        return Err(Failure::correlation(StatusCode::BAD_REQUEST));
     }
     let value = store
         .take(now, name, secret)
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or_else(|| invalid(()))?;
+        .map_err(|_| Failure::storage())?
+        .ok_or_else(|| Failure::correlation(StatusCode::BAD_REQUEST))?;
     Ok((value, cookie(name, "", 0)?))
 }

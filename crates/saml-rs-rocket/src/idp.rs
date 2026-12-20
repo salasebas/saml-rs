@@ -190,7 +190,7 @@ impl<'r> IdpRequest<'r> {
         } else {
             let query = match req.guard::<Query>().await {
                 request::Outcome::Success(q) => q,
-                request::Outcome::Error((s, ())) | request::Outcome::Forward(s) => return Err(s),
+                request::Outcome::Error((s, _)) | request::Outcome::Forward(s) => return Err(s),
             };
             if url::form_urlencoded::parse(query.raw.as_bytes()).any(|(key, _)| key == "SAMLart") {
                 return Err(Status::BadRequest);

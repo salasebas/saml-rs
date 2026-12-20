@@ -20,7 +20,7 @@ use saml_rs::{
     SubordinateStatusCode,
 };
 use saml_rs_actix_web::{
-    Idp, LogoutHooks, LogoutSessions, MemoryStore, Sp, StoreError, VerifiedLogout,
+    Idp, LogoutHooks, LogoutSessions, MemoryStore, Outcome, Sp, Stage, StoreError, VerifiedLogout,
 };
 use std::{
     error::Error,
@@ -396,7 +396,12 @@ async fn signed_peer_logout_revokes_once_and_blocks_only_the_matching_in_flight_
 async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_full() -> TestResult
 {
     let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
-    let state = web::Data::new(sp()?.with_stores(MemoryStore::new(1), replay));
+    let (send, events) = std::sync::mpsc::channel();
+    let state = web::Data::new(sp()?.with_stores(MemoryStore::new(1), replay).on_event(
+        move |event| {
+            let _ = send.send((event.stage, event.outcome));
+        },
+    ));
     let login = Callback::issue(state.clone()).await?;
     let mut session = Some(login.subject);
     for (origin, path, status) in [
@@ -428,6 +433,26 @@ async fn local_logout_checks_origin_and_path_before_revoking_even_if_storage_is_
             assert!(session.is_some());
         }
     }
+    let req = TestRequest::post()
+        .uri("/saml/logout")
+        .insert_header((header::ORIGIN, "https://sp.example.test"))
+        .to_http_request();
+    assert_eq!(
+        Sp::local_logout(state, &req, async || Ok(session.take()))
+            .await?
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::StorageFailed),
+            (Stage::Logout, Outcome::LocalLogout)
+        ]
+    );
     Ok(())
 }
 
@@ -560,7 +585,14 @@ async fn unavailable_sessions_refuse_login_and_send_a_signed_logout_failure() ->
         }
     }
 
-    let state = web::Data::new(sp()?.with_logout_hooks(LogoutHooks::new(Unavailable)));
+    let (send, events) = std::sync::mpsc::channel();
+    let state = web::Data::new(
+        sp()?
+            .with_logout_hooks(LogoutHooks::new(Unavailable))
+            .on_event(move |event| {
+                let _ = send.send((event.stage, event.outcome));
+            }),
+    );
     let login = Callback::issue(state.clone()).await?;
     let issuer = idp()?;
     let peer = descriptor(state.clone()).await?;
@@ -584,6 +616,42 @@ async fn unavailable_sessions_refuse_login_and_send_a_signed_logout_failure() ->
         .redirect(redirect(&answer)?.query().ok_or("missing answer")?);
     assert!(
         matches!(result, Err(saml_rs::SamlError::StatusNotSuccess { status, status_message: None, .. }) if status == Status::responder())
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::StorageFailed),
+            (Stage::Slo, Outcome::StorageFailed),
+        ]
+    );
+    Ok(())
+}
+
+#[actix_web::test]
+async fn a_signed_reply_to_an_expired_request_reports_refusal_without_revocation() -> TestResult {
+    let sessions = Sessions::default();
+    let (send, events) = std::sync::mpsc::channel();
+    let state = web::Data::new(
+        sp()?
+            .with_logout_hooks(LogoutHooks::new(sessions.clone()))
+            .on_event(move |event| {
+                let _ = send.send((event.stage, event.outcome));
+            }),
+    );
+    let issuer = idp()?.with_clock(|| SystemTime::now() - Duration::from_secs(3600));
+    let peer = descriptor(state.clone()).await?;
+    let subject = LogoutSubject::new(NameId::email_address("alice@example.com"));
+    let started = issuer.service_provider(&peer).logout(&subject).redirect()?;
+    let req = TestRequest::get()
+        .uri(started.outbound.redirect_url()?)
+        .to_http_request();
+    let response = Sp::slo(state, req).await?;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(sessions.0.lock().map_err(|_| "sessions")?.revoked, 0);
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [(Stage::Slo, Outcome::RequestRefused)]
     );
     Ok(())
 }

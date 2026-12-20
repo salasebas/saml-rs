@@ -1,4 +1,4 @@
-use super::{internal, invalid};
+use super::{event::Failure, internal, invalid};
 use actix_web::{error::ErrorForbidden, http::header, HttpRequest, HttpResponse, Result};
 use saml_rs::RelayState;
 use saml_rs_web::Attempts;
@@ -26,7 +26,7 @@ pub(super) async fn save<T: serde::Serialize>(
     relay: RelayState,
     pending: T,
     mut response: HttpResponse,
-) -> Result<HttpResponse> {
+) -> Result<HttpResponse, Failure> {
     let secret = token()?;
     let name = relay.as_str();
     response
@@ -35,7 +35,7 @@ pub(super) async fn save<T: serde::Serialize>(
     store
         .save(now, name, &secret, &pending)
         .await
-        .map_err(|_| actix_web::error::ErrorServiceUnavailable("SAML storage unavailable"))?;
+        .map_err(Failure::storage)?;
     Ok(response)
 }
 
@@ -44,29 +44,32 @@ pub(super) async fn take<T: serde::de::DeserializeOwned>(
     store: &Attempts,
     req: &HttpRequest,
     relay: Option<RelayState>,
-) -> Result<(T, header::HeaderValue)> {
-    let relay = relay.ok_or_else(|| invalid(()))?;
+) -> Result<(T, header::HeaderValue), Failure> {
+    let relay = relay.ok_or_else(|| Failure::correlation(invalid(())))?;
     let name = relay.as_str();
     if name.len() != 64 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid(()));
+        return Err(Failure::correlation(invalid(())));
     }
     let key = format!("__Host-saml-{name}");
     let secret = {
-        let cookies = req.cookies().map_err(invalid)?;
+        let cookies = req
+            .cookies()
+            .map_err(invalid)
+            .map_err(Failure::correlation)?;
         let mut matches = cookies.iter().filter(|c| c.name() == key);
         let secret = matches
             .next()
-            .ok_or_else(|| ErrorForbidden("Missing browser correlation"))?
+            .ok_or_else(|| Failure::correlation(ErrorForbidden("Missing browser correlation")))?
             .value();
         if matches.next().is_some() {
-            return Err(invalid(()));
+            return Err(Failure::correlation(invalid(())));
         }
         secret.to_owned()
     };
     let value = store
         .take(now, name, &secret)
         .await
-        .map_err(|_| actix_web::error::ErrorServiceUnavailable("SAML storage unavailable"))?
-        .ok_or_else(|| invalid(()))?;
+        .map_err(Failure::storage)?
+        .ok_or_else(|| Failure::correlation(invalid(())))?;
     Ok((value, cookie(name, "", 0)?))
 }

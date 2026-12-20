@@ -14,7 +14,9 @@ use saml_rs::{
     PendingLogoutRequestSnapshot, ServiceProvider, SsoSession,
 };
 use saml_rs::{SamlError, SsoResponse, StartSso};
-use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage};
+use saml_rs_web::{
+    Attempts, Event, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Outcome, Stage,
+};
 use std::{convert::Infallible, future::Future, sync::Arc};
 use tokio::task::spawn_blocking;
 use url::{form_urlencoded, Url};
@@ -60,9 +62,88 @@ pub struct Sp {
     logouts: Attempts,
     replay: Replay,
     hooks: LogoutHooks,
+    observer: Observer,
 }
 
+pub(super) struct Failure {
+    status: StatusCode,
+    outcome: Outcome,
+}
+
+impl From<StatusCode> for Failure {
+    fn from(status: StatusCode) -> Self {
+        Self {
+            status,
+            outcome: Outcome::Failed,
+        }
+    }
+}
+
+impl Failure {
+    fn validation(err: SamlError) -> Self {
+        let outcome = Outcome::failure(&err);
+        let status = if matches!(err, SamlError::ReplayCacheUnavailable { .. }) {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        Self { status, outcome }
+    }
+
+    fn start(err: SamlError) -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            outcome: Outcome::failure(&err),
+        }
+    }
+
+    pub(super) fn correlation(status: StatusCode) -> Self {
+        Self {
+            status,
+            outcome: Outcome::CorrelationFailed,
+        }
+    }
+
+    pub(super) fn storage() -> Self {
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            outcome: Outcome::StorageFailed,
+        }
+    }
+}
+
+pub(super) type Exchange<T> = std::result::Result<T, Failure>;
+
 impl Sp {
+    /// Replace the observer for login, assertion consumption and logout.
+    /// The callback runs synchronously. Verification precedes the host's sign-in decision.
+    #[must_use]
+    pub fn on_event(mut self, observe: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        self.observer = Observer::new(observe);
+        self
+    }
+
+    fn recover(&self, stage: Stage) -> impl Fn(warp::Rejection) -> Recovery + Clone {
+        let observer = self.observer.clone();
+        move |err| {
+            observer.emit(stage, Outcome::Failed);
+            callback_error(err)
+        }
+    }
+
+    fn complete<T>(&self, stage: Stage, result: Exchange<T>, success: Outcome) -> Result<T> {
+        match result {
+            Ok(value) => {
+                self.observer.emit(stage, success);
+                Ok(value)
+            }
+            Err(error) => {
+                self.observer.emit(stage, error.outcome);
+                Err(error.status)
+            }
+        }
+    }
+
     /// Stable session and pending-state namespace. Defaults to the mount URL.
     pub fn connection(&self) -> &str {
         self.connection.as_deref().unwrap_or(self.base.as_str())
@@ -191,6 +272,7 @@ impl Sp {
             connection: None,
             replay: replay(),
             hooks: LogoutHooks::default(),
+            observer: Observer::default(),
         })
     }
 
@@ -218,22 +300,25 @@ impl Sp {
             .then(move |raw| {
                 let state = state.clone();
                 let options = options.clone();
-                async move { reply(Self::start(state, raw, options).await) }
+                async move {
+                    let result = state.start(raw, options).await;
+                    reply(state.complete(Stage::Login, result, Outcome::Started))
+                }
             })
             .boxed()
     }
 
-    async fn start(state: Arc<Self>, raw: String, options: StartSso) -> Result<Response> {
+    async fn start(self: &Arc<Self>, raw: String, options: StartSso) -> Exchange<Response> {
         let mut paths = form_urlencoded::parse(raw.as_bytes())
             .filter(|(name, _)| name == "return_to")
             .map(|(_, v)| v);
         let path = paths.next().unwrap_or("/".into());
         if paths.next().is_some() || path.contains('\u{fffd}') || path.len() > 4096 {
-            return Err(invalid(()));
+            return Err(invalid(()).into());
         }
-        saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
+        saml_rs_web::local_return(&self.base, &path).map_err(invalid)?;
         let key = relay()?;
-        let app = state.clone();
+        let app = self.clone();
         let nonce = key.clone();
         let started = spawn_blocking(move || {
             app.artifacts.start(
@@ -247,13 +332,13 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(Failure::start)?;
         save(
-            state.sp.now(),
-            &state.logins,
+            self.sp.now(),
+            &self.logins,
             key,
             (started.pending.snapshot(), path.into_owned()),
-            outbound(&started.outbound, local_http(&state.base))?,
+            outbound(&started.outbound, local_http(&self.base))?,
         )
         .await
     }
@@ -354,9 +439,19 @@ impl Sp {
             .then(move |input| {
                 let state = state.clone();
                 let sign_in = sign_in.clone();
-                async move { reply(Self::consume(state, leaf, input, sign_in).await) }
+                async move {
+                    let result = Self::consume(state.clone(), leaf, input).await;
+                    match state.complete(Stage::Acs, result, Outcome::Verified) {
+                        Ok((login, clear)) => {
+                            let mut response = sign_in(login).await;
+                            response.headers_mut().append(header::SET_COOKIE, clear);
+                            response
+                        }
+                        Err(status) => status.into_response(),
+                    }
+                }
             })
-            .recover(callback_error)
+            .recover(self.recover(Stage::Acs))
             .unify();
         warp::path(leaf)
             .and(warp::path::end())
@@ -364,12 +459,11 @@ impl Sp {
             .boxed()
     }
 
-    async fn consume<Fut: Future<Output = Response>>(
+    async fn consume(
         state: Arc<Self>,
         leaf: &str,
         input: Input<SsoResponse>,
-        sign_in: impl FnOnce(VerifiedLogin) -> Fut,
-    ) -> Result<Response> {
+    ) -> Exchange<(VerifiedLogin, header::HeaderValue)> {
         let (req, input) = input?;
         let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) = take(
             state.sp.now(),
@@ -382,7 +476,7 @@ impl Sp {
         let target = saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
         if pending.acs().location() != &endpoint {
-            return Err(StatusCode::BAD_REQUEST);
+            return Err(Failure::correlation(StatusCode::BAD_REQUEST));
         }
         let session = spawn_blocking(move || {
             let idp = state.idp.current();
@@ -399,17 +493,16 @@ impl Sp {
         .await
         .map_err(internal)?
         .map_err(|err| {
-            if matches!(err, saml_rs::SamlError::ReplayCacheUnavailable { .. }) {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else if err.status().is_some() {
-                StatusCode::FORBIDDEN
+            if err.status().is_some() {
+                Failure {
+                    status: StatusCode::FORBIDDEN,
+                    outcome: Outcome::failure(&err),
+                }
             } else {
-                invalid(err)
+                Failure::validation(err)
             }
         })?;
-        let mut response = sign_in(VerifiedLogin { session, target }).await;
-        response.headers_mut().append(header::SET_COOKIE, clear);
-        Ok(response)
+        Ok((VerifiedLogin { session, target }, clear))
     }
 
     /// Receive IdP-initiated POSTs at `/unsolicited` under a separate account policy.
@@ -438,6 +531,7 @@ impl Sp {
             let state = state.clone();
             let sign_in = sign_in.clone();
             async move {
+                let observer = state.clone();
                 let result = spawn_blocking(move || {
                     let (_, input) = input?;
                     let mut replay = state.replay.cache();
@@ -453,20 +547,20 @@ impl Sp {
                             &state.idp.current(),
                             input,
                             validation,
-                            &state.hooks.outstanding().map_err(validation_error)?,
+                            &state.hooks.outstanding().map_err(Failure::validation)?,
                         )
-                        .map_err(validation_error)
+                        .map_err(Failure::validation)
                 })
                 .await
-                .map_err(internal)
+                .map_err(|err| Failure::from(internal(err)))
                 .and_then(std::convert::identity);
-                match result {
+                match observer.complete(Stage::Acs, result, Outcome::Verified) {
                     Ok(session) => sign_in(session).await,
                     Err(status) => status.into_response(),
                 }
             }
         })
-        .recover(callback_error)
+        .recover(self.recover(Stage::Acs))
         .unify();
         Ok(warp::path!("unsolicited").and(callback).boxed())
     }
@@ -505,29 +599,50 @@ impl Sp {
                     let revoke = revoke.clone();
                     let clear = clear.clone();
                     async move {
+                        let fail = |status: StatusCode, outcome| {
+                            state.observer.emit(Stage::Logout, outcome);
+                            status.into_response()
+                        };
                         if path.as_str() != format!("{}/logout", state.base.path()) {
-                            return StatusCode::BAD_REQUEST.into_response();
+                            return fail(StatusCode::BAD_REQUEST, Outcome::Failed);
                         }
                         let origin = state.base.origin().ascii_serialization();
                         if !headers.get_all(header::ORIGIN).iter().eq([origin.as_str()]) {
-                            return StatusCode::FORBIDDEN.into_response();
+                            return fail(StatusCode::FORBIDDEN, Outcome::Failed);
                         }
                         let Ok(target) = saml_rs_web::logout_return(&state.base, &raw) else {
-                            return StatusCode::BAD_REQUEST.into_response();
+                            return fail(StatusCode::BAD_REQUEST, Outcome::Failed);
                         };
-                        let Ok(Ok(subject)) = spawn_blocking(move || revoke(headers)).await else {
-                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        let subject = match spawn_blocking(move || revoke(headers)).await {
+                            Ok(Ok(subject)) => subject,
+                            Ok(Err(_)) => {
+                                return fail(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    Outcome::StorageFailed,
+                                )
+                            }
+                            Err(_) => {
+                                return fail(StatusCode::SERVICE_UNAVAILABLE, Outcome::Failed)
+                            }
                         };
-                        let mut response = match subject {
-                            Some(subject) => reply(state.start_logout(subject, target).await),
-                            None => reply(state.signed_out(Some(target.as_deref().unwrap_or("/")))),
+                        let (result, outcome) = match subject {
+                            Some(subject) => {
+                                (state.start_logout(subject, target).await, Outcome::Started)
+                            }
+                            None => (
+                                state
+                                    .signed_out(Some(target.as_deref().unwrap_or("/")))
+                                    .map_err(Failure::from),
+                                Outcome::LocalLogout,
+                            ),
                         };
+                        let mut response = reply(state.complete(Stage::Logout, result, outcome));
                         response.headers_mut().append(header::SET_COOKIE, clear);
                         response
                     }
                 },
             )
-            .recover(callback_error)
+            .recover(self.recover(Stage::Logout))
             .unify();
         warp::path!("logout").and(callback).boxed()
     }
@@ -537,14 +652,18 @@ impl Sp {
     /// # Errors
     /// Returns an error if the request cannot be signed, delivered or stored.
     pub async fn logout(self: &Arc<Self>, subject: LogoutSubject) -> Result<Response> {
-        self.start_logout(subject, None).await
+        self.complete(
+            Stage::Logout,
+            self.start_logout(subject, None).await,
+            Outcome::Started,
+        )
     }
 
     async fn start_logout(
         self: &Arc<Self>,
         subject: LogoutSubject,
         target: Option<String>,
-    ) -> Result<Response> {
+    ) -> Exchange<Response> {
         let key = relay()?;
         let app = self.clone();
         let nonce = key.clone();
@@ -559,7 +678,7 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(Failure::start)?;
         save(
             self.sp.now(),
             &self.logouts,
@@ -601,9 +720,17 @@ impl Sp {
         let callback = input
             .then(move |input| {
                 let state = state.clone();
-                async move { reply(state.receive_logout(input).await) }
+                async move {
+                    let (response, outcome) = state
+                        .clone()
+                        .receive_logout(input)
+                        .await
+                        .unwrap_or_else(|error| (error.status.into_response(), error.outcome));
+                    state.observer.emit(Stage::Slo, outcome);
+                    response
+                }
             })
-            .recover(callback_error)
+            .recover(self.recover(Stage::Slo))
             .unify();
         warp::path!("slo").and(callback).boxed()
     }
@@ -611,14 +738,14 @@ impl Sp {
     async fn receive_logout(
         self: Arc<Self>,
         input: Result<(HeaderMap, LogoutMessage)>,
-    ) -> Result<Response> {
+    ) -> Exchange<(Response, Outcome)> {
         let (req, message) = input?;
         let endpoint = EndpointUrl::try_new(format!("{}/slo", self.base)).map_err(internal)?;
         let input = match message {
             LogoutMessage::Response(input) => input,
             LogoutMessage::Request(input) => {
                 return spawn_blocking(move || {
-                    let response = saml_rs_web::answer_logout(
+                    let (response, outcome) = saml_rs_web::answer_logout_with_outcome(
                         &self.sp,
                         &self.idp.current(),
                         self.replay.cache().as_mut(),
@@ -627,8 +754,8 @@ impl Sp {
                         input,
                         &self.hooks,
                     )
-                    .map_err(validation_error)?;
-                    outbound(&response, local_http(&self.base))
+                    .map_err(Failure::validation)?;
+                    Ok((outbound(&response, local_http(&self.base))?, outcome))
                 })
                 .await
                 .map_err(internal)?;
@@ -651,9 +778,12 @@ impl Sp {
                 &request,
                 input,
             )
-            .map_err(validation_error)?;
+            .map_err(Failure::validation)?;
             if partial {
-                return Err(StatusCode::FORBIDDEN);
+                return Err(Failure {
+                    status: StatusCode::FORBIDDEN,
+                    outcome: Outcome::PartialLogout,
+                });
             }
             let response = self.signed_out(pending.path.as_deref())?;
             self.hooks.completed();
@@ -661,7 +791,14 @@ impl Sp {
         })
         .await
         .map_err(internal)?;
-        Ok(warp::reply::with_header(reply(result), header::SET_COOKIE, clear).into_response())
+        let (response, outcome) = match result {
+            Ok(response) => (response, Outcome::Verified),
+            Err(error) => (error.status.into_response(), error.outcome),
+        };
+        Ok((
+            warp::reply::with_header(response, header::SET_COOKIE, clear).into_response(),
+            outcome,
+        ))
     }
 
     fn signed_out(&self, target: Option<&str>) -> Result<Response> {
@@ -676,21 +813,13 @@ impl Sp {
     }
 }
 
-fn validation_error(err: SamlError) -> StatusCode {
-    if matches!(err, SamlError::ReplayCacheUnavailable { .. }) {
-        StatusCode::SERVICE_UNAVAILABLE
-    } else {
-        invalid(err)
-    }
-}
+type Recovery = std::future::Ready<std::result::Result<Response, Infallible>>;
 
-pub(super) async fn callback_error(
-    err: warp::Rejection,
-) -> std::result::Result<Response, Infallible> {
-    Ok(if err.find::<warp::reject::MethodNotAllowed>().is_some() {
+pub(super) fn callback_error(err: warp::Rejection) -> Recovery {
+    let status = if err.find::<warp::reject::MethodNotAllowed>().is_some() {
         StatusCode::METHOD_NOT_ALLOWED
     } else {
         StatusCode::BAD_REQUEST
-    }
-    .into_response())
+    };
+    std::future::ready(Ok(status.into_response()))
 }
