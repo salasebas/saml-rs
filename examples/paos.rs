@@ -17,13 +17,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let sp_id = EntityId::try_new("https://sp.example.com/metadata")?;
     let idp_id = EntityId::try_new("https://idp.example.com/metadata")?;
-    let soap = EndpointUrl::try_new("https://idp.example.com/soap")?;
+    let port = client::negotiate()?;
+    let (soap, consumer) = match port {
+        Some(port) => (
+            format!("http://127.0.0.1:{port}/soap"),
+            format!("http://127.0.0.1:{port}/paos"),
+        ),
+        None => (
+            "https://idp.example.com/soap".into(),
+            "https://sp.example.com/paos".into(),
+        ),
+    };
+    let soap = EndpointUrl::try_new(soap)?;
     let sp = ServiceProvider::new(
         SpConfig::builder(
             sp_id.clone(),
             AcsEndpoint::post("https://sp.example.com/acs")?,
         )
-        .paos_acs(EndpointUrl::try_new("https://sp.example.com/paos")?, 1)
+        .paos_acs(EndpointUrl::try_new(consumer)?, 1)
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!(
                 "../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer"
@@ -60,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = provider.start_paos_login(
         StartPaosSso::new(soap.clone()).relay_state(RelayState::try_new("demo&state")?),
     )?;
-    let (client, forwarded) = client::begin(started.http_response.envelope())?;
+    let (client, forwarded) = client::begin(&started.http_response, port.is_some())?;
 
     let mut idp_cache = InMemoryReplayCache::new();
     let request = app.receive_paos_login(
@@ -77,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SystemTime::now(),
     );
     let response = app.respond_paos_login(&request, assertion)?;
-    let returned = client.finish(response.envelope())?;
+    let returned = client.finish(&response)?;
 
     let mut sp_cache = InMemoryReplayCache::new();
     let session = provider.finish_paos_login(
