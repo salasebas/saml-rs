@@ -5,14 +5,19 @@
 [![codecov](https://codecov.io/gh/salasebas/saml-rs/branch/main/graph/badge.svg)](https://codecov.io/gh/salasebas/saml-rs)
 
 saml-rs is a pure Rust library for SAML 2.0. Use it to accept logins as a
-service provider (SP) or issue them as an identity provider (IdP). It supports
-browser single sign-on (SSO), Single Logout, and metadata exchange. Your
-application handles HTTP, authentication, sessions, and storage.
+service provider (SP) or issue them as an identity provider (IdP).
 
-Check [SAML coverage](docs/conformance/idp-sp-operational-modes.md#feature-matrix)
-for supported flows and bindings on `main`. If one is missing,
-[open an issue](https://github.com/salasebas/saml-rs/issues) with the flow
-you need and the product you use.
+With a crypto provider, both roles support browser single sign-on,
+Enhanced Client/Proxy (ECP) login, artifact resolution, Single Logout,
+and metadata exchange. Both support name identifier management over
+HTTP-Redirect. The IdP also supports it over SOAP. Your application
+handles HTTP, authentication, sessions, and storage.
+
+The [coverage matrix](docs/conformance/idp-sp-operational-modes.md#feature-matrix)
+lists the flows and bindings each role supports. For full and Lite mode
+requirements, see [how the build, security policy, and host affect conformance](docs/conformance/idp-sp-operational-modes.md#what-blocks-each-mode).
+If a flow is missing, [open an issue](https://github.com/salasebas/saml-rs/issues)
+with the flow you need and the product you use.
 
 ## Get started
 

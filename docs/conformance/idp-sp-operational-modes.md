@@ -140,9 +140,10 @@ also apply.
   provider neither sends nor accepts the protocol, as the
   [library policies](name-id-management.md#library-policies) of name
   identifier management record.
-- `an_identity_provider_without_the_service_neither_sends_nor_accepts`
-  covers SOAP. It does not establish both Redirect directions and
-  metadata omission in the same configuration.
+- The [Redirect tests](../../src/tests/name_id_management_redirect/no_service.rs)
+  check that the same IdP omits the service from metadata and refuses
+  both initiation and receipt. The [SOAP tests](../../tests/name_id_management.rs)
+  check both directions and metadata omission separately.
 
 ### SP
 
@@ -157,9 +158,11 @@ not enable this exchange.
   supports both HTTP-Redirect exchanges and neither SOAP exchange.
   Leave `ManageNameIDService` unset, including the variant with a
   separate response location.
-- `a_provider_without_its_own_endpoint_neither_sends_nor_accepts`
-  checks SP initiation and receipt over Redirect. The same test does
-  not check the published metadata.
+- The [Redirect tests](../../src/tests/name_id_management_redirect/no_service.rs)
+  check that the same SP omits the service from metadata and refuses
+  both initiation and receipt. These tests establish the exclusions
+  for each provider. They do not exercise all required Lite exchanges
+  in either configuration.
 
 ### All four modes
 
@@ -224,10 +227,12 @@ algorithms beyond the §4 set.
 | AES-128 and AES-256 | `MUST` | Conformance §4.2 | Supported | Supported | [XML Encryption](xml-security-algorithms.md#xml-encryption) |
 | Triple DES, RSA-v1.5, and RSA-OAEP | `MUST` | Conformance §4.2 | Partial | Partial | [Encryption algorithms by provider](xml-security-algorithms.md#encryption-algorithms-by-provider) |
 
-Both roles resolve keys only inside the encrypted element. A reference
-to a key elsewhere in the same message fails on every build. A wider
-lookup would need to establish signature coverage for both the data
-and the key. The limit affects these receivers.
+Both roles can resolve a key inside the encrypted element. During login,
+the SP can also [share a key within one authenticated assertion](xml-security-algorithms.md#keys-shared-within-an-assertion)
+for an `EncryptedID` or `EncryptedAttribute`. The SP cannot
+follow a reference outside that assertion, even when the response is
+signed. Other decryption paths still require the key inside the encrypted
+element. These limits apply on every build with a crypto provider.
 
 - The SP decrypts `EncryptedAssertion`, `EncryptedID`, and
   `EncryptedAttribute` in login responses.

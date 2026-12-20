@@ -2,6 +2,7 @@
 //! Errata 05 E8, E12, E14, and E55.
 #![cfg(crypto)]
 
+mod no_service;
 mod response_location;
 
 use super::common;
@@ -1665,41 +1666,6 @@ fn request_goes_to_the_service_provider_role_of_a_dual_role_peer() -> TestResult
         .outbound
         .redirect_url()?
         .starts_with(&format!("{SP_MANAGE}?")));
-    Ok(())
-}
-
-#[test]
-fn a_provider_without_its_own_endpoint_neither_sends_nor_accepts() -> TestResult {
-    let lite_sp = sp_with(&[])?;
-    let sp = sp()?;
-    let idp = idp()?;
-    let (sp_peer, idp_peer) = (sp_descriptor(&sp)?, idp_descriptor(&idp)?);
-
-    let started = lite_sp.start_name_id_management_redirect(
-        &idp_peer,
-        &alice(),
-        &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
-    );
-    assert!(
-        matches!(started, Err(SamlError::MissingMetadata(element)) if element == "ManageNameIDService")
-    );
-
-    let from_idp = idp.start_name_id_management_redirect(
-        &sp_peer,
-        &alice(),
-        &NameIdChange::Terminate,
-        StartNameIdManagement::new(),
-    )?;
-    let received = lite_sp.receive_name_id_management_redirect(
-        &idp_peer,
-        request_input(&from_idp.outbound)?,
-        ReceiveNameIdManagement::new(),
-        validation(),
-    );
-    assert!(
-        matches!(received, Err(SamlError::MissingMetadata(element)) if element == "ManageNameIDService")
-    );
     Ok(())
 }
 
