@@ -36,8 +36,11 @@ fn acs_form(login: VerifiedLogin) -> rocket::response::Redirect {
 }
 
 #[get("/artifact")]
-fn sso(request: IdpRequest<'_>) -> Result<Delivery, Status> {
+fn sso(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     request.decide(|login| {
+        if jar.get("decline").is_some() {
+            return login.respond(SsoOutcome::request_denied());
+        }
         login.respond(SsoOutcome::Success(SsoAssertion::new(
             NameId::email_address("alice@example.org"),
             SystemTime::now(),
@@ -46,8 +49,8 @@ fn sso(request: IdpRequest<'_>) -> Result<Delivery, Status> {
 }
 
 #[post("/artifact", data = "<request>")]
-fn sso_form(request: IdpRequest<'_>) -> Result<Delivery, Status> {
-    sso(request)
+fn sso_form(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+    sso(request, jar)
 }
 
 #[post("/resolve", data = "<request>")]
@@ -65,6 +68,10 @@ async fn clients(case: flow::Case, form: bool) -> ResultOf<(Client, Client)> {
     let f = flow::setup(case, form)?;
     let sp = Sp::with_artifacts(flow::SP, f.idp, f.credentials, f.options, f.sp_artifacts)?;
     let idp = Idp::with_artifacts(f.config, f.sp, f.idp_artifacts)?;
+    mount(sp, idp).await
+}
+
+async fn mount(sp: Sp, idp: Idp) -> ResultOf<(Client, Client)> {
     let sp = Client::tracked(rocket::build().manage(sp).mount("/sp", Sp::routes()).mount(
         "/sp",
         routes![start, artifact_head, acs, acs_form, resolve_request],
@@ -202,6 +209,37 @@ mod tests {
     async fn artifacts_are_single_use_in_both_directions() -> ResultOf<()> {
         run(false).await?;
         run(true).await
+    }
+
+    #[rocket::async_test]
+    async fn signed_denial_resolves_without_a_session() -> ResultOf<()> {
+        use saml_rs_rocket::{Outcome, Stage};
+        let f = flow::setup(flow::Case::Success, false)?;
+        let (send, events) = std::sync::mpsc::channel();
+        let sp = Sp::with_artifacts(flow::SP, f.idp, f.credentials, f.options, f.sp_artifacts)?
+            .on_event(move |event| {
+                let _ = send.send((event.stage, event.outcome));
+            });
+        let idp = Idp::with_artifacts(f.config, f.sp, f.idp_artifacts)?;
+        let (sp, idp) = mount(sp, idp).await?;
+        let request = fields(sp.get("/sp/start?form=false").dispatch().await, false).await?;
+        let refusal = idp
+            .get(format!("/idp/artifact?{request}"))
+            .cookie(rocket::http::Cookie::new("decline", "1"))
+            .dispatch()
+            .await;
+        let response = fields(refusal, false).await?;
+        let result = deliver(&sp, "/sp/artifact", &response, false).await;
+        assert_eq!(result.status(), Status::Forbidden);
+        assert!(result.headers().get_one("Location").is_none());
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Login, Outcome::Started),
+                (Stage::Acs, Outcome::PeerRefused),
+            ]
+        );
+        Ok(())
     }
 
     #[rocket::async_test]

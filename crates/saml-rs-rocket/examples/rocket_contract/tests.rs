@@ -424,7 +424,7 @@ fn start(binding: &str, sp: &State<Sp>, jar: &CookieJar<'_>) -> Result<Delivery,
 }
 
 #[post("/post", data = "<request>")]
-fn require_fresh_login(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+fn require_fresh_login(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     request.decide(|login| {
         if login.request().message().force_authn() != Some(ForceAuthn::Required) {
             return Err(Status::ImATeapot);
@@ -920,3 +920,6 @@ async fn another_replica_rejects_an_unsolicited_response_already_accepted() -> R
     }
     Ok(())
 }
+
+#[path = "decision.rs"]
+mod decision;

@@ -141,6 +141,19 @@ account policy runs. Inspect `login.request()` inside the closure. Call
 `SsoOutcome::request_denied()`. The original `IdpLogin` request guard
 remains available for GET handlers that return HTTP errors on refusal.
 
+For an [async account lookup](examples/rocket_contract/decision.rs), use
+`request.decide_async(async |received| { ... }).await`. Return an
+`SsoOutcome` on success. Rocket signs the response and stores any artifact
+on a blocking worker. A policy error stops delivery. Both callbacks skip
+protocol refusals and keep the tenant selected before authentication.
+Git users can drop the lifetime from `IdpRequest` and `IdpLogin`.
+
+Check `received.authentication()` before relying on request data. Authenticate
+the user separately. The [session example](../../examples/axum-idp/src/policies/session.rs)
+checks ForceAuthn, IsPassive and the requested authentication context.
+For a requested subject, compare its `name_id()` with the authenticated
+account using `strongly_matches`. Deny unsupported identifiers and mismatches.
+
 ## Mount HTTP-Artifact
 
 Run the [in-memory example](examples/rocket_artifacts.rs) from the repository root.

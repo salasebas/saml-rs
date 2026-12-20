@@ -123,6 +123,26 @@ pub(crate) fn headers(target: &mut HeaderMap, headers: &[HttpHeader]) -> Result<
     Ok(())
 }
 
+/// Transport policy for custom handlers that deliver a core browser message.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum BrowserDelivery {
+    /// Require HTTPS for every destination.
+    #[default]
+    HttpsOnly,
+    /// Also allow HTTP to localhost or a loopback IP for local development.
+    AllowLoopbackHttp,
+}
+
+impl BrowserDelivery {
+    /// Convert a redirect or POST form with the adapter's browser headers.
+    ///
+    /// # Errors
+    /// Rejects unsafe targets, invalid headers and non-browser messages.
+    pub fn outbound<M>(self, out: &Outbound<M>) -> Result<Response, Error> {
+        outbound(out, matches!(self, Self::AllowLoopbackHttp))
+    }
+}
+
 pub(crate) fn outbound<M>(out: &Outbound<M>, allow_loopback_http: bool) -> Result<Response, Error> {
     let mut response = match out.delivery() {
         OutboundDelivery::Redirect(url) => {

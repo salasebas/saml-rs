@@ -105,7 +105,7 @@ if [[ $adapter == 1 ]]; then
 else
     web -fsSL -c cookies "$login_url" >login
     token=$(sed -n 's/.*name="token" value="\([^"]*\)".*/\1/p' login)
-    web -fsS -d "choice=carol&token=$token" "$idp/decision" >form
+    web -fsS -b cookies -d "choice=carol&token=$token" "$idp/decision" >form
 fi
 [[ $(xmllint --xpath 'string(//*[local-name()="form"]/@action)' form) == "$saml/acs" ]]
 response=$(xmllint --xpath 'string(//*[@name="SAMLResponse"]/@value)' form)

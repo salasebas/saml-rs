@@ -16,6 +16,7 @@ use saml_rs::{
     SamlError, SpDescriptor, SsoEndpoint, SsoOutcome, SsoRequestBinding,
 };
 
+use std::sync::Arc;
 use url::Url;
 
 use saml_rs_web::LoginAction;
@@ -110,8 +111,8 @@ fn form<M: saml_rs_web::LoginMessage>(
 /// One identity provider and its trusted SP. Share this through Actix application data.
 pub struct Idp {
     artifacts: IdpArtifacts,
-    idp: IdentityProvider,
-    sp: SpDescriptor,
+    idp: Arc<IdentityProvider>,
+    sp: Arc<SpDescriptor>,
     replay: Replay,
     endpoints: Option<Vec<(String, SsoEndpoint)>>,
     simple_sign_responses: bool,
@@ -132,8 +133,8 @@ impl Idp {
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
             artifacts: IdpArtifacts::default(),
-            idp,
-            sp,
+            idp: Arc::new(idp),
+            sp: Arc::new(sp),
             replay: replay(),
             endpoints: None,
             simple_sign_responses: false,
@@ -321,16 +322,15 @@ impl Idp {
         input: Input<AuthnRequest>,
         decide: impl AsyncFnOnce(&Received<AuthnRequest>) -> SsoOutcome,
     ) -> Result<HttpResponse> {
-        let app = state.clone();
         let action = web::block(move || {
             saml_rs_web::idp_login(
-                &app.idp,
-                &app.sp,
+                state.idp.clone(),
+                state.sp.clone(),
                 input,
                 endpoint.map(|e| e.location().clone()),
-                app.replay.cache().as_mut(),
-                app.simple_sign_responses,
-                &app.artifacts,
+                state.replay.cache().as_mut(),
+                state.simple_sign_responses,
+                &state.artifacts,
             )
         })
         .await
@@ -341,32 +341,17 @@ impl Idp {
             }
             _ => ErrorForbidden("SSO request rejected"),
         })?;
-        let (request, binding) = match action {
+        let login = match action {
             LoginAction::Answer(response) => return outbound(&response, false),
-            LoginAction::Ask {
-                request,
-                binding,
-                location,
-            } => {
-                post_target(location.as_str())
-                    .ok_or_else(|| ErrorForbidden("SSO request rejected"))?;
-                (request, binding)
-            }
+            LoginAction::Ask(login) => login,
         };
-        let outcome = decide(&request).await;
-        let response = web::block(move || {
-            saml_rs_web::issue(
-                state
-                    .idp
-                    .service_provider(&state.sp)
-                    .respond_login(&request, outcome),
-                binding,
-                &state.artifacts,
-            )
-        })
-        .await
-        .map_err(internal)?
-        .map_err(internal)?;
+        post_target(login.location().as_str())
+            .ok_or_else(|| ErrorForbidden("SSO request rejected"))?;
+        let outcome = decide(login.request()).await;
+        let response = web::block(move || login.respond(outcome))
+            .await
+            .map_err(internal)?
+            .map_err(internal)?;
         outbound(&response, false)
     }
 }

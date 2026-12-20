@@ -363,6 +363,12 @@ fn shared(
 
 ## Protect browser requests
 
+For a custom handler that already has a core browser message, use
+`BrowserDelivery::HttpsOnly.outbound(&response)`. The [local IdP demo](../../examples/axum-idp/src/main.rs)
+opts into `BrowserDelivery::AllowLoopbackHttp` for HTTP on loopback.
+For HTTPS IdP routes, store the extracted `IdpLogin` server-side with a
+short expiry and a browser session key. Consume it with `accept` or `deny`.
+
 The adapter keeps the return URL and optional context ID on the server.
 The browser carries a random RelayState and a separate secret in a
 `__Host-` cookie with `Path=/`, `Secure`, `HttpOnly` and `SameSite=None`.

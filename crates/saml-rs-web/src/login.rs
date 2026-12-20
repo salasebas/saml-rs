@@ -6,6 +6,7 @@ use saml_rs::{
     SsoOutcome, SsoRequestBinding, SsoResponse, SsoResponseBinding, StartSso, Started, Status,
     SubordinateStatusCode,
 };
+use std::sync::Arc;
 use url::Url;
 
 /// Additional browser callbacks. Only solicited POST is enabled by default.
@@ -212,16 +213,43 @@ impl LoginInput<SsoResponse> {
 /// What the IdP must do before invoking the host's authentication policy.
 pub enum LoginAction {
     /// Check the transport of the published target, then ask the host.
-    Ask {
-        /// Validated request.
-        request: Box<Received<AuthnRequest>>,
-        /// Binding to use for success or denial.
-        binding: SsoResponseBinding,
-        /// Published destination.
-        location: EndpointUrl,
-    },
+    Ask(IdpLogin),
     /// Deliver a protocol refusal without asking the host.
     Answer(Box<Outbound<SsoResponse>>),
+}
+
+/// A verified request and the configuration selected when it arrived.
+pub struct IdpLogin {
+    idp: Arc<IdentityProvider>,
+    sp: Arc<SpDescriptor>,
+    artifacts: IdpArtifacts,
+    request: Arc<Received<AuthnRequest>>,
+    binding: SsoResponseBinding,
+    location: EndpointUrl,
+}
+
+impl IdpLogin {
+    /// Share the verified request with the host policy.
+    pub fn request(&self) -> &Arc<Received<AuthnRequest>> {
+        &self.request
+    }
+
+    /// Check this published destination before invoking the policy.
+    pub fn location(&self) -> &EndpointUrl {
+        &self.location
+    }
+
+    /// Sign and deliver the decision using the original peer and binding.
+    ///
+    /// # Errors
+    /// Returns signing or delivery errors.
+    pub fn respond(self, outcome: SsoOutcome) -> Result<Outbound<SsoResponse>, SamlError> {
+        let response = self
+            .idp
+            .service_provider(&self.sp)
+            .respond_login(&self.request, outcome);
+        issue(response, self.binding, &self.artifacts)
+    }
 }
 
 /// Select a published response binding or answer a protocol refusal.
@@ -229,21 +257,19 @@ pub enum LoginAction {
 /// # Errors
 /// Returns validation and signing errors or fails if no enabled binding matches.
 pub fn idp_login(
-    idp: &IdentityProvider,
-    sp: &SpDescriptor,
+    idp: Arc<IdentityProvider>,
+    sp: Arc<SpDescriptor>,
     input: LoginInput<AuthnRequest>,
     recipient: Option<EndpointUrl>,
     cache: &mut dyn saml_rs::ReplayCache,
     allow_simple_sign_responses: bool,
     artifacts: &IdpArtifacts,
 ) -> Result<LoginAction, SamlError> {
-    let peer = idp.service_provider(sp);
+    let peer = idp.service_provider(&sp);
     let received = match input {
-        LoginInput::Artifact(delivered) => artifacts.resolve(idp, sp, delivered, cache),
+        LoginInput::Artifact(delivered) => artifacts.resolve(&idp, &sp, delivered, cache),
         LoginInput::Message(input) => {
-            let mut login = idp
-                .service_provider(sp)
-                .receive_login(std::time::Duration::from_secs(300));
+            let mut login = peer.receive_login(std::time::Duration::from_secs(300));
             if let Some(endpoint) = recipient {
                 login = login.recipient_endpoint(endpoint);
             }
@@ -253,7 +279,7 @@ pub fn idp_login(
     let request = match received {
         Err(SamlError::AuthnRequestRefused { refusal, .. }) => {
             let response = select(
-                sp,
+                &sp,
                 allow_simple_sign_responses,
                 artifacts.responses(),
                 |binding| issue(peer.respond_login_refusal(&refusal), binding, artifacts),
@@ -263,7 +289,7 @@ pub fn idp_login(
         other => other?,
     };
     let (binding, location) = select(
-        sp,
+        &sp,
         allow_simple_sign_responses,
         artifacts.responses(),
         |binding| Ok((binding, peer.sso_assertion_location(&request, binding)?)),
@@ -273,11 +299,14 @@ pub fn idp_login(
             if binding == SsoResponseBinding::Artifact {
                 crate::artifact::https(&location)?;
             }
-            return Ok(LoginAction::Ask {
-                request: Box::new(request),
+            return Ok(LoginAction::Ask(IdpLogin {
+                idp,
+                sp,
+                artifacts: artifacts.clone(),
+                request: Arc::new(request),
                 binding,
                 location,
-            });
+            }));
         }
         SsoAssertionLocation::UnpublishedProtocolBinding => {
             Status::requester().with_subordinate(SubordinateStatusCode::unsupported_binding())
@@ -324,7 +353,7 @@ fn select<T>(
 ///
 /// # Errors
 /// Returns signing or delivery errors for the selected response.
-pub fn issue(
+fn issue(
     response: LoginResponse<'_>,
     binding: SsoResponseBinding,
     artifacts: &IdpArtifacts,

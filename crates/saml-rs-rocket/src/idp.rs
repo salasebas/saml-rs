@@ -9,7 +9,7 @@ use rocket::{
 };
 use saml_rs::{
     AuthnRequest, IdentityProvider, IdpConfig, Inbound, Received, SpDescriptor, SsoEndpoint,
-    SsoOutcome, SsoRequestBinding, SsoResponseBinding,
+    SsoOutcome, SsoRequestBinding,
 };
 use saml_rs_web::LoginInput;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ pub struct Idp {
     sso: Vec<SsoEndpoint>,
     simple_sign_responses: bool,
     provider: Arc<IdentityProvider>,
-    sp: SpDescriptor,
+    sp: Arc<SpDescriptor>,
     replay: Replay,
 }
 
@@ -70,7 +70,7 @@ impl Idp {
             sso,
             simple_sign_responses: false,
             provider: Arc::new(IdentityProvider::new(config)),
-            sp,
+            sp: Arc::new(sp),
             replay: replay(),
         })
     }
@@ -113,16 +113,12 @@ fn idp_metadata<'r>(state: crate::Tenant<'r, Idp>) -> (ContentType, &'r str) {
 }
 
 /// A validated login request awaiting the host's authentication decision.
-pub struct IdpLogin<'r> {
-    state: &'r Idp,
-    request: Box<Received<AuthnRequest>>,
-    binding: SsoResponseBinding,
-}
+pub struct IdpLogin(saml_rs_web::IdpLogin);
 
-impl IdpLogin<'_> {
+impl IdpLogin {
     /// Inspect the verified request before choosing the account.
     pub fn request(&self) -> &Received<AuthnRequest> {
-        &self.request
+        self.0.request()
     }
 
     /// Sign a successful assertion or a refusal and deliver it on the selected binding.
@@ -130,35 +126,47 @@ impl IdpLogin<'_> {
     /// # Errors
     /// Fails if the core cannot issue the response or the target is unsafe.
     pub fn respond(self, outcome: SsoOutcome) -> Result<Delivery> {
-        let response = self
-            .state
-            .provider
-            .service_provider(&self.state.sp)
-            .respond_login(&self.request, outcome);
-        let out =
-            saml_rs_web::issue(response, self.binding, &self.state.artifacts).map_err(invalid)?;
-        Delivery::new(&out)
+        Delivery::new(&self.0.respond(outcome).map_err(invalid)?)
     }
 }
 
 /// A browser request or an automatic protocol refusal.
 /// Use as a request guard for GET and a data guard for POST.
 /// Reserve HEAD on the artifact path so Rocket cannot retry it as GET.
-pub struct IdpRequest<'r>(std::result::Result<IdpLogin<'r>, Delivery>);
+pub struct IdpRequest(std::result::Result<IdpLogin, Delivery>);
 
-impl<'r> IdpRequest<'r> {
+impl IdpRequest {
     /// Answer a protocol refusal directly or ask the host to decide a validated request.
     ///
     /// # Errors
     /// Returns an error if the host cannot issue its reply.
-    pub fn decide(self, policy: impl FnOnce(IdpLogin<'r>) -> Result<Delivery>) -> Result<Delivery> {
+    pub fn decide(self, policy: impl FnOnce(IdpLogin) -> Result<Delivery>) -> Result<Delivery> {
         match self.0 {
             Ok(login) => policy(login),
             Err(answer) => Ok(answer),
         }
     }
 
-    async fn read(req: &'r Request<'_>, data: Option<Data<'r>>) -> Result<Self> {
+    /// Await the host policy, then sign and deliver on a blocking worker.
+    /// Protocol refusals bypass the policy.
+    ///
+    /// # Errors
+    /// Returns policy, worker or delivery failures.
+    pub async fn decide_async(
+        self,
+        policy: impl AsyncFnOnce(&Received<AuthnRequest>) -> Result<SsoOutcome>,
+    ) -> Result<Delivery> {
+        let login = match self.0 {
+            Ok(login) => login,
+            Err(answer) => return Ok(answer),
+        };
+        let outcome = policy(login.request()).await?;
+        rocket::tokio::task::spawn_blocking(move || login.respond(outcome))
+            .await
+            .map_err(|_| Status::InternalServerError)?
+    }
+
+    async fn read<'r>(req: &'r Request<'_>, data: Option<Data<'r>>) -> Result<Self> {
         let state = crate::tenants::resolve::<Idp>(req).await?;
         let method = if data.is_some() {
             Method::Post
@@ -200,8 +208,8 @@ impl<'r> IdpRequest<'r> {
         let artifacts = state.artifacts.clone();
         let action = rocket::tokio::task::spawn_blocking(move || {
             saml_rs_web::idp_login(
-                &provider,
-                &sp,
+                provider,
+                sp,
                 input,
                 Some(location),
                 replay.cache().as_mut(),
@@ -213,17 +221,9 @@ impl<'r> IdpRequest<'r> {
         .map_err(|_| Status::InternalServerError)?
         .map_err(invalid)?;
         match action {
-            saml_rs_web::LoginAction::Ask {
-                request,
-                binding,
-                location,
-            } => {
-                endpoint(location.as_str())?;
-                Ok(Self(Ok(IdpLogin {
-                    state,
-                    request,
-                    binding,
-                })))
+            saml_rs_web::LoginAction::Ask(login) => {
+                endpoint(login.location().as_str())?;
+                Ok(Self(Ok(IdpLogin(login))))
             }
             saml_rs_web::LoginAction::Answer(response) => Ok(Self(Err(Delivery::new(&response)?))),
         }
@@ -231,7 +231,7 @@ impl<'r> IdpRequest<'r> {
 }
 
 #[rocket::async_trait]
-impl<'r> FromRequest<'r> for IdpLogin<'r> {
+impl<'r> FromRequest<'r> for IdpLogin {
     type Error = ();
     async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
         match IdpRequest::read(req, None).await {
@@ -243,7 +243,7 @@ impl<'r> FromRequest<'r> for IdpLogin<'r> {
 }
 
 #[rocket::async_trait]
-impl<'r> FromRequest<'r> for IdpRequest<'r> {
+impl<'r> FromRequest<'r> for IdpRequest {
     type Error = ();
     async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
         match Self::read(req, None).await {
@@ -254,7 +254,7 @@ impl<'r> FromRequest<'r> for IdpRequest<'r> {
 }
 
 #[rocket::async_trait]
-impl<'r> FromData<'r> for IdpRequest<'r> {
+impl<'r> FromData<'r> for IdpRequest {
     type Error = ();
     async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
         match Self::read(req, Some(data)).await {
