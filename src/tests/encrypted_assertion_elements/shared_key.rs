@@ -338,3 +338,30 @@ fn encrypted_subject_retrieves_key_in_signed_advice() -> Result<(), Box<dyn std:
     assert_eq!(session.name_id(), Some(&alice()));
     Ok(())
 }
+
+#[test]
+fn repeated_shared_key_references_require_one_target() -> Result<(), Box<dyn std::error::Error>> {
+    let (before, after) = STATEMENT
+        .rsplit_once("</KeyInfo>")
+        .ok_or("missing KeyInfo")?;
+    let with_reference = |id: &str, children: &str| {
+        format!(
+            r##"{before}<RetrievalMethod URI="#{id}" Type="http://www.w3.org/2001/04/xmlenc#EncryptedKey">{children}</RetrievalMethod></KeyInfo>{after}"##
+        )
+    };
+    let session = finish(&with_reference("shared", ""), "", 4, false)??;
+    assert_eq!(
+        session.attributes().as_slice().last(),
+        Some(&Attribute::text("role", ["role-value"]))
+    );
+    for statement in [
+        with_reference("other", ""),
+        with_reference("shared", "<Transforms/>"),
+    ] {
+        assert!(matches!(
+            finish(&statement, "", 4, false)?,
+            Err(crate::SamlError::Crypto { .. })
+        ));
+    }
+    Ok(())
+}

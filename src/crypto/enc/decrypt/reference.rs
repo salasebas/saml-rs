@@ -8,10 +8,15 @@ fn referenced_id<'a>(doc: &'a XmlDocument<'_>, wrapper: NodeId) -> Option<&'a st
     let mut children = doc
         .children_iter(info)
         .filter(|&id| doc.element(id).is_some());
-    let method = children.next()?;
+    let id = retrieval_id(doc, children.next()?)?;
+    children
+        .all(|method| retrieval_id(doc, method) == Some(id))
+        .then_some(id)
+}
+
+fn retrieval_id<'a>(doc: &'a XmlDocument<'_>, method: NodeId) -> Option<&'a str> {
     let element = doc.element(method)?;
-    if children.next().is_some()
-        || !element.matches_name_ns(namespace::DSIG, "RetrievalMethod")
+    if !element.matches_name_ns(namespace::DSIG, "RetrievalMethod")
         || doc
             .children_iter(method)
             .any(|id| doc.element(id).is_some())
