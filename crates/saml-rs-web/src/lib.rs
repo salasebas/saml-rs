@@ -3,7 +3,9 @@
 mod tenants;
 pub use tenants::{TenantRegistry, TenantResolver, TrustedIdp, Unavailable};
 mod login;
-pub use login::{check_form, idp_login, issue, sso_endpoints, LoginAction, LoginOptions};
+pub use login::{
+    check_form, idp_login, issue, sso_endpoints, LoginAction, LoginInput, LoginOptions,
+};
 use saml_rs::PostForm;
 use url::Url;
 
@@ -113,3 +115,11 @@ pub use logout::{
     answer_logout, finish_logout, logout_return, start_logout, LogoutAttempt, LogoutHooks,
     LogoutMessage, LogoutSessions, VerifiedLogout,
 };
+
+mod artifact;
+pub use artifact::{
+    artifact_form, artifact_query, AuthenticatedSoapPeer, IdpArtifacts, SoapReply, SpArtifacts,
+};
+
+mod issuance;
+pub use issuance::issue_artifact;

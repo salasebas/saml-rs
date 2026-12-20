@@ -1,4 +1,5 @@
-use crate::{endpoint, invalid, metadata, replay, Delivery, Query, Replay, Result, LIFETIME};
+use crate::{endpoint, invalid, metadata, replay, Delivery, Query, Replay, Result};
+use crate::{IdpArtifacts, SoapRequest, SoapResponse};
 use rocket::{
     data::{self, Data, FromData},
     get,
@@ -10,10 +11,12 @@ use saml_rs::{
     AuthnRequest, IdentityProvider, IdpConfig, Inbound, Received, SpDescriptor, SsoEndpoint,
     SsoOutcome, SsoRequestBinding, SsoResponseBinding,
 };
+use saml_rs_web::LoginInput;
 use std::sync::Arc;
 
 /// One identity provider with a trusted SP and a configurable replay cache.
 pub struct Idp {
+    artifacts: IdpArtifacts,
     sso: Vec<SsoEndpoint>,
     simple_sign_responses: bool,
     provider: Arc<IdentityProvider>,
@@ -37,7 +40,21 @@ impl Idp {
     /// # Errors
     /// Requires a signing key and distinct browser SSO endpoints.
     pub fn new(config: IdpConfig, sp: SpDescriptor) -> std::result::Result<Self, &'static str> {
-        let sso = saml_rs_web::sso_endpoints(&config).map_err(|_| "invalid SSO endpoints")?;
+        Self::with_artifacts(config, sp, IdpArtifacts::default())
+    }
+
+    /// Configure HTTP-Artifact delivery and resolution for this IdP.
+    ///
+    /// # Errors
+    /// Requires a signing key and distinct SSO endpoints.
+    pub fn with_artifacts(
+        config: IdpConfig,
+        sp: SpDescriptor,
+        artifacts: IdpArtifacts,
+    ) -> std::result::Result<Self, &'static str> {
+        let sso = artifacts
+            .sso_endpoints(&config)
+            .map_err(|_| "invalid SSO endpoints")?;
         for service in &sso {
             endpoint(service.location().as_str())
                 .map_err(|_| "expected an HTTPS or loopback endpoint")?;
@@ -49,12 +66,31 @@ impl Idp {
             return Err("missing IdP signing key");
         }
         Ok(Self {
+            artifacts,
             sso,
             simple_sign_responses: false,
             provider: Arc::new(IdentityProvider::new(config)),
             sp,
             replay: replay(),
         })
+    }
+
+    /// Answer a signed response artifact lookup over HTTPS.
+    ///
+    /// # Errors
+    /// Rejects a disabled service, a wrong path or an unauthorized lookup.
+    pub async fn answer(&self, request: SoapRequest) -> Result<SoapResponse> {
+        let provider = self.provider.clone();
+        let sp = self.sp.clone();
+        let artifacts = self.artifacts.clone();
+        rocket::tokio::task::spawn_blocking(move || {
+            artifacts
+                .answer(&provider, &sp, &request.path, &request.body)
+                .map(SoapResponse)
+                .map_err(|_| Status::Forbidden)
+        })
+        .await
+        .map_err(|_| Status::InternalServerError)?
     }
 
     /// Allow SimpleSign responses to SPs that advertise that binding.
@@ -99,13 +135,15 @@ impl IdpLogin<'_> {
             .provider
             .service_provider(&self.state.sp)
             .respond_login(&self.request, outcome);
-        let out = saml_rs_web::issue(response, self.binding).map_err(invalid)?;
+        let out =
+            saml_rs_web::issue(response, self.binding, &self.state.artifacts).map_err(invalid)?;
         Delivery::new(&out)
     }
 }
 
 /// A browser request or an automatic protocol refusal.
 /// Use as a request guard for GET and a data guard for POST.
+/// Reserve HEAD on the artifact path so Rocket cannot retry it as GET.
 pub struct IdpRequest<'r>(std::result::Result<IdpLogin<'r>, Delivery>);
 
 impl<'r> IdpRequest<'r> {
@@ -134,17 +172,20 @@ impl<'r> IdpRequest<'r> {
             .sso
             .iter()
             .find(|sso| {
-                (sso.binding() == SsoRequestBinding::Redirect) == (method == Method::Get)
+                (sso.binding() == SsoRequestBinding::Artifact
+                    || (sso.binding() == SsoRequestBinding::Redirect) == (method == Method::Get))
                     && endpoint(sso.location().as_str())
                         .is_ok_and(|url| url.path() == req.uri().path().as_str())
             })
             .ok_or(Status::BadRequest)?;
-        let input = if let Some(data) = data {
+        let input = if service.binding() == SsoRequestBinding::Artifact {
+            LoginInput::Artifact(crate::artifact::read(req, data).await?)
+        } else if let Some(data) = data {
             let fields = crate::form(req, data, "SAMLRequest", service.binding().into()).await?;
             if service.binding() == SsoRequestBinding::SimpleSign {
-                Inbound::simple_sign(fields)
+                LoginInput::Message(Inbound::simple_sign(fields))
             } else {
-                Inbound::post(fields)
+                LoginInput::Message(Inbound::post(fields))
             }
         } else {
             let query = match req.guard::<Query>().await {
@@ -154,20 +195,24 @@ impl<'r> IdpRequest<'r> {
             if url::form_urlencoded::parse(query.raw.as_bytes()).any(|(key, _)| key == "SAMLart") {
                 return Err(Status::BadRequest);
             }
-            Inbound::redirect(query.raw)
+            LoginInput::Message(Inbound::redirect(query.raw))
         };
         let provider = state.provider.clone();
         let sp = state.sp.clone();
         let location = service.location().clone();
         let replay = state.replay.clone();
         let simple_sign = state.simple_sign_responses;
+        let artifacts = state.artifacts.clone();
         let action = rocket::tokio::task::spawn_blocking(move || {
-            let received = provider
-                .service_provider(&sp)
-                .receive_login(LIFETIME)
-                .recipient_endpoint(location)
-                .inbound(input, replay.cache().as_mut());
-            saml_rs_web::idp_login(&provider, &sp, received, simple_sign)
+            saml_rs_web::idp_login(
+                &provider,
+                &sp,
+                input,
+                Some(location),
+                replay.cache().as_mut(),
+                simple_sign,
+                &artifacts,
+            )
         })
         .await
         .map_err(|_| Status::InternalServerError)?

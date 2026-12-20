@@ -12,6 +12,9 @@ use rocket::{
 use saml_rs::{FormField, Outbound, OutboundDelivery, SamlError};
 use url::{Host, Url};
 
+mod artifact;
+pub use artifact::{SoapRequest, SoapResponse};
+pub use saml_rs_web::{AuthenticatedSoapPeer, IdpArtifacts, SoapReply, SpArtifacts};
 mod idp;
 mod sp;
 pub use idp::{Idp, IdpLogin, IdpRequest};
@@ -157,11 +160,7 @@ async fn form(
     Ok(fields)
 }
 
-async fn form_fields(
-    req: &Request<'_>,
-    data: Data<'_>,
-    binding: saml_rs::constants::Binding,
-) -> Result<Vec<FormField>> {
+async fn form_bytes(req: &Request<'_>, data: Data<'_>) -> Result<Vec<u8>> {
     if req.method() != Method::Post {
         return Err(Status::MethodNotAllowed);
     }
@@ -190,6 +189,15 @@ async fn form_fields(
     percent_encoding::percent_decode(&bytes)
         .decode_utf8()
         .map_err(|_| Status::BadRequest)?;
+    Ok(bytes.into_inner())
+}
+
+async fn form_fields(
+    req: &Request<'_>,
+    data: Data<'_>,
+    binding: saml_rs::constants::Binding,
+) -> Result<Vec<FormField>> {
+    let bytes = form_bytes(req, data).await?;
     let simple = binding == saml_rs::constants::Binding::SimpleSign;
     let mut fields = Vec::new();
     for (key, value) in url::form_urlencoded::parse(&bytes) {

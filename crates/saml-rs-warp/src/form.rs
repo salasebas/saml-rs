@@ -34,6 +34,36 @@ pub(super) fn form<M: PostMessage + Send + 'static>(
     })
 }
 
+pub(super) use saml_rs_web::LoginInput as Login;
+
+pub(super) type Input<M> = Result<(HeaderMap, Login<M>)>;
+
+pub(super) fn artifact<M: Send + 'static>(path: String) -> warp::filters::BoxedFilter<(Input<M>,)> {
+    let post = fields(path.clone()).map(|input: Result<(HeaderMap, Vec<FormField>)>| {
+        let (headers, fields) = input?;
+        Ok((
+            headers,
+            Login::Artifact(saml_rs_web::artifact_form(&fields).map_err(invalid)?),
+        ))
+    });
+    warp::get()
+        .and(warp::path::full())
+        .and(query())
+        .and(warp::header::headers_cloned())
+        .map(move |actual: warp::path::FullPath, raw: String, headers| {
+            if actual.as_str() != path {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            Ok((
+                headers,
+                Login::Artifact(saml_rs_web::artifact_query(&raw).map_err(invalid)?),
+            ))
+        })
+        .or(post)
+        .unify()
+        .boxed()
+}
+
 pub(super) fn fields(
     path: String,
 ) -> impl Filter<Extract = (Result<(HeaderMap, Vec<FormField>)>,), Error = warp::Rejection> + Clone
@@ -50,23 +80,24 @@ pub(super) fn fields(
                     if !valid {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    let input = read(&headers, stream).await?;
+                    let body = read(&headers, stream, "application/x-www-form-urlencoded").await?;
+                    let input = decode(&body)?;
                     Ok((headers, input))
                 }
             },
         )
 }
 
-async fn read(
+pub(super) async fn read(
     req: &HeaderMap,
     stream: impl Stream<Item = std::result::Result<impl Buf, warp::Error>>,
-) -> Result<Vec<FormField>> {
+    expected: &str,
+) -> Result<Vec<u8>> {
     let mut types = req.get_all(header::CONTENT_TYPE).iter();
     if !types.next().and_then(|v| v.to_str().ok()).is_some_and(|v| {
-        v.split(';').next().is_some_and(|t| {
-            t.trim()
-                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
-        })
+        v.split(';')
+            .next()
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case(expected))
     }) || types.next().is_some()
         || req.contains_key(header::CONTENT_ENCODING)
     {
@@ -81,10 +112,14 @@ async fn read(
         }
         body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
     }
-    percent_encoding::percent_decode(&body)
+    Ok(body)
+}
+
+fn decode(body: &[u8]) -> Result<Vec<FormField>> {
+    percent_encoding::percent_decode(body)
         .decode_utf8()
         .map_err(invalid)?;
-    Ok(form_urlencoded::parse(&body)
+    Ok(form_urlencoded::parse(body)
         .take(33)
         .map(|(name, value)| FormField::new(name, value))
         .collect())

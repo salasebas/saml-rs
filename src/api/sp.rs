@@ -331,6 +331,14 @@ impl ServiceProvider {
         &self.config.engine
     }
 
+    /// Check which local assertion consumer a login will select before issuing a request.
+    ///
+    /// # Errors
+    /// Returns an error if the endpoint is missing or its binding conflicts with the index.
+    pub fn selected_acs(&self, options: &StartSso) -> Result<AcsEndpoint, SamlError> {
+        selected_acs(self.engine(), options.response_binding, options.acs_index)
+    }
+
     /// Start SP-initiated Web SSO.
     ///
     /// For [`StartSso::artifact`], use [`Self::start_sso_artifact`] instead.
@@ -445,7 +453,7 @@ impl ServiceProvider {
         };
         let now = self.now();
         let peer_idp = idp_engine_at(idp, now)?;
-        let acs = selected_acs(self.engine(), options.response_binding, options.acs_index)?;
+        let acs = self.selected_acs(&options)?;
         let response_binding = acs.binding();
         let raw_options = LoginRequestOptions {
             relay_state: options.relay_state.as_ref().map(RelayState::as_str),

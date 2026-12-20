@@ -47,3 +47,7 @@ expect_used = "warn"
 [[example]]
 name = "actix_tenants"
 test = true
+
+[[example]]
+name = "actix_artifacts"
+test = true

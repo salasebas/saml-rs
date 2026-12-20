@@ -106,8 +106,26 @@ Workers share these stores within one process. Restarting loses the state.
 Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
-Compared with [Axum](../saml-rs-axum/README.md), this adapter uses Actix
-handlers and `web::block`. It lacks artifact binding.
+## Exchange artifacts
+
+Run `cargo run --locked -p saml-rs-actix-web --example actix_artifacts`.
+The [example](examples/actix_artifacts.rs) sends requests and responses by
+GET and POST. Its [in-process transports](../saml-rs-web/examples/artifacts/flow.rs)
+use test keys and simulate peer authentication.
+
+Use `Sp::with_artifacts` and `Idp::with_artifacts` to configure each direction.
+For request artifacts, start login with `StartSso::artifact`. Pass GET and POST
+at the advertised IdP artifact endpoint to `Idp::sso_artifact`. Mount
+`Sp::resolve` for POST at the SP's resolution endpoint. Authenticate the IdP
+over mutually authenticated TLS and insert `AuthenticatedSoapPeer` into the
+request extensions. Derive its identity from the authenticated connection.
+
+For response artifacts, select `SsoResponseBinding::Artifact`. Pass GET and
+POST at the SP's `/artifact` to `Sp::artifact_acs`. Mount `Idp::resolve` for
+POST at the advertised HTTPS resolution endpoint. The IdP verifies the SP's
+signed request. Both resolvers run on blocking workers. Authenticate the
+HTTPS server, reject redirects, and bound response size and time in your
+transport. Start a new login if resolution fails.
 
 ## Route tenants and rotate keys
 

@@ -2,8 +2,10 @@
 
 mod form;
 mod pending;
+mod soap;
 mod sp;
 
+use form::{Input, Login};
 use saml_rs_web::LoginAction;
 
 use saml_rs::{
@@ -11,7 +13,7 @@ use saml_rs::{
     Received, SamlError, SpDescriptor, SsoOutcome, SsoRequestBinding,
 };
 use std::future::Future;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::task::spawn_blocking;
 use url::Url;
 use warp::{
@@ -23,8 +25,8 @@ use warp::{
 
 mod tenants;
 pub use saml_rs_web::{
-    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
-    VerifiedLogout,
+    AuthenticatedSoapPeer, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, SoapReply,
+    SpArtifacts, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
 };
 pub use sp::{Sp, VerifiedLogin};
 pub use tenants::tenant_routes;
@@ -109,6 +111,7 @@ fn local_http(url: &Url) -> bool {
 
 /// One identity provider and its trusted SP. Share one `Arc<Idp>` across filters.
 pub struct Idp {
+    artifacts: IdpArtifacts,
     idp: IdentityProvider,
     sp: SpDescriptor,
     replay: Replay,
@@ -122,7 +125,7 @@ struct Endpoint {
     binding: SsoRequestBinding,
     recipient: EndpointUrl,
 }
-type Request = Result<(HeaderMap, Inbound<AuthnRequest>)>;
+type Request = Input<AuthnRequest>;
 
 impl Idp {
     /// Use a replay cache whose clones share atomic claims across all replicas.
@@ -138,6 +141,7 @@ impl Idp {
     /// Configure a Redirect SSO endpoint with POST responses.
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
+            artifacts: IdpArtifacts::default(),
             idp,
             sp,
             replay: replay(),
@@ -155,6 +159,19 @@ impl Idp {
         config: IdpConfig,
         sp: SpDescriptor,
     ) -> std::result::Result<Self, SamlError> {
+        Self::with_artifacts(base, config, sp, IdpArtifacts::default())
+    }
+
+    /// Serve the configured browser bindings and enable artifact resolution over HTTPS.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, credentials or login endpoints.
+    pub fn with_artifacts(
+        base: Url,
+        config: IdpConfig,
+        sp: SpDescriptor,
+        artifacts: IdpArtifacts,
+    ) -> std::result::Result<Self, SamlError> {
         if base.scheme() != "https"
             || base.query().is_some()
             || base.fragment().is_some()
@@ -171,9 +188,14 @@ impl Idp {
                 "IdP signing credentials required".into(),
             ));
         }
+        if artifacts.resolution_endpoint().is_some_and(|endpoint| {
+            endpoint.as_str() != format!("{}/resolve", base.as_str().trim_end_matches('/'))
+        }) {
+            return Err(SamlError::Invalid("invalid IdP resolution mount".into()));
+        }
         let prefix = format!("{}/", base.path().trim_end_matches('/'));
         let mut endpoints = Vec::new();
-        for endpoint in saml_rs_web::sso_endpoints(&config)? {
+        for endpoint in artifacts.sso_endpoints(&config)? {
             let url = Url::parse(endpoint.location().as_str())
                 .map_err(|_| SamlError::Invalid("invalid SSO URL".into()))?;
             let relative = url
@@ -197,6 +219,7 @@ impl Idp {
             return Err(SamlError::Invalid("no login endpoints".into()));
         }
         Ok(Self {
+            artifacts,
             endpoints,
             ..Self::new(IdentityProvider::new(config), sp)
         })
@@ -218,6 +241,12 @@ impl Idp {
             .boxed()
     }
 
+    /// Mount the SOAP endpoint for signed resolution requests at `/resolve` over HTTPS.
+    pub fn resolve(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
+        let state = self.clone();
+        soap::filter(move |path, _, body| state.artifacts.answer(&state.idp, &state.sp, path, body))
+    }
+
     /// Validate a login request under the configured policy before the host decides.
     /// Check [`Received::authentication`] before trusting request contents.
     pub fn sso<F, Fut>(self: &Arc<Self>, decide: F) -> BoxedFilter<(Response,)>
@@ -230,13 +259,23 @@ impl Idp {
             let decide = decide.clone();
             let recipient = endpoint.map(|e| e.recipient.clone());
             let input: BoxedFilter<(Request,)> = match endpoint {
+                Some(e) if e.binding == SsoRequestBinding::Artifact => {
+                    form::artifact(e.path.clone())
+                        .or(warp::any().map(|| Err(StatusCode::METHOD_NOT_ALLOWED)))
+                        .unify()
+                        .boxed()
+                }
                 Some(e) if e.binding != SsoRequestBinding::Redirect => {
                     let binding = if e.binding == SsoRequestBinding::Post {
                         form::Binding::Post
                     } else {
                         form::Binding::SimpleSign
                     };
-                    form::form(e.path.clone(), binding, "SAMLRequest").boxed()
+                    form::form(e.path.clone(), binding, "SAMLRequest")
+                        .map(|input: Result<_>| {
+                            input.map(|(headers, message)| (headers, Login::Message(message)))
+                        })
+                        .boxed()
                 }
                 _ => {
                     let expected = endpoint.map(|e| e.path.clone());
@@ -253,7 +292,7 @@ impl Idp {
                             {
                                 return Err(StatusCode::BAD_REQUEST);
                             }
-                            Ok((headers, Inbound::redirect(raw)))
+                            Ok((headers, Login::Message(Inbound::redirect(raw))))
                         })
                         .boxed()
                 }
@@ -291,19 +330,21 @@ impl Idp {
 
     async fn answer<Fut: Future<Output = SsoOutcome>>(
         self: Arc<Self>,
-        input: Inbound<AuthnRequest>,
+        input: Login<AuthnRequest>,
         recipient: Option<EndpointUrl>,
         decide: impl FnOnce(Arc<Received<AuthnRequest>>) -> Fut,
     ) -> Result<Response> {
         let app = self.clone();
         let action = spawn_blocking(move || {
-            let peer = app.idp.service_provider(&app.sp);
-            let mut login = peer.receive_login(Duration::from_secs(300));
-            if let Some(endpoint) = recipient {
-                login = login.recipient_endpoint(endpoint);
-            }
-            let received = login.inbound(input, app.replay.cache().as_mut());
-            saml_rs_web::idp_login(&app.idp, &app.sp, received, app.simple_responses)
+            saml_rs_web::idp_login(
+                &app.idp,
+                &app.sp,
+                input,
+                recipient,
+                app.replay.cache().as_mut(),
+                app.simple_responses,
+                &app.artifacts,
+            )
         })
         .await
         .map_err(internal)?
@@ -332,6 +373,7 @@ impl Idp {
                     .service_provider(&self.sp)
                     .respond_login(&received, outcome),
                 binding,
+                &self.artifacts,
             )
         })
         .await

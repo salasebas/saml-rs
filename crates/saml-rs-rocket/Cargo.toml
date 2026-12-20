@@ -52,3 +52,7 @@ expect_used = "warn"
 [[example]]
 name = "rocket_tenants"
 test = true
+
+[[example]]
+name = "rocket_artifacts"
+test = true

@@ -1,8 +1,4 @@
-use std::{
-    future::Future,
-    sync::Arc,
-    time::{Duration, SystemTime},
-};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use axum::{
     body::{Body, Bytes},
@@ -11,9 +7,9 @@ use axum::{
     response::Response,
 };
 use saml_rs::{
-    Artifact, ArtifactDelivery, ArtifactStore, DeliveredArtifact, EndpointUrl, HttpHeader, Inbound,
-    IssuedArtifact, LoginResponse, MessageConfidentiality, MessageIntegrity, PartyAuthentication,
-    SamlError, SoapBodyElement, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SsoResponse,
+    ArtifactDelivery, ArtifactStore, DeliveredArtifact, EndpointUrl, HttpHeader, Inbound,
+    LoginResponse, MessageConfidentiality, MessageIntegrity, PartyAuthentication, SamlError,
+    SoapBodyElement, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SsoResponse,
 };
 
 use crate::{http, Error, Idp, Saml};
@@ -157,54 +153,13 @@ impl Issuance {
     }
 
     pub(crate) fn issue(&self, login: LoginResponse<'_>) -> Result<Response, Error> {
-        let mut pending = PendingArtifact {
-            backend: (self.store)(),
-            record: None,
-        };
-        let outbound = login.artifact(self.delivery, &mut pending)?;
-        let response = http::outbound(&outbound, false)?;
-        let (key, entry) = pending.record.ok_or(Error::Unavailable)?;
-        pending.backend.store(&key, entry)?;
-        Ok(response)
+        saml_rs_web::issue_artifact(login, self.delivery, (self.store)(), |outbound| {
+            http::outbound(&outbound, false)
+        })
     }
 
     pub(crate) fn path(&self) -> &str {
         &self.path
-    }
-}
-
-// LoginResponse::artifact writes the message before returning the selected ACS.
-// Keep that write local until the browser response passes the HTTPS check.
-struct PendingArtifact {
-    backend: Box<dyn ArtifactStore>,
-    record: Option<(Artifact, IssuedArtifact)>,
-}
-
-impl ArtifactStore for PendingArtifact {
-    fn lifetime(&self) -> Result<Duration, SamlError> {
-        self.backend.lifetime()
-    }
-
-    fn now(&self) -> Result<SystemTime, SamlError> {
-        self.backend.now()
-    }
-
-    fn store(&mut self, key: &Artifact, entry: IssuedArtifact) -> Result<(), SamlError> {
-        if self.record.is_some() {
-            return Err(SamlError::artifact_store_unavailable(
-                "multiple artifacts for one response",
-            ));
-        }
-        self.record = Some((key.clone(), entry));
-        Ok(())
-    }
-
-    fn lookup(&mut self, key: &Artifact) -> Result<Option<IssuedArtifact>, SamlError> {
-        self.backend.lookup(key)
-    }
-
-    fn consume(&mut self, key: &Artifact, entry: &IssuedArtifact) -> Result<bool, SamlError> {
-        self.backend.consume(key, entry)
     }
 }
 

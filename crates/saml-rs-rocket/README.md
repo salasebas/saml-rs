@@ -15,7 +15,7 @@ uv run examples/axum-sp/pysaml2_idp.py metadata |
 ```
 
 Use `sp-extended` instead of `sp` to advertise SimpleSign and unsolicited
-callbacks. To exercise every request and response binding with both Rocket
+callbacks. To exercise the POST, Redirect, and SimpleSign bindings with both Rocket
 roles in memory, run the [contract tests](examples/rocket_contract/tests.rs).
 
 ```sh
@@ -141,9 +141,34 @@ account policy runs. Inspect `login.request()` inside the closure. Call
 `SsoOutcome::request_denied()`. The original `IdpLogin` request guard
 remains available for GET handlers that return HTTP errors on refusal.
 
+## Mount HTTP-Artifact
+
+Run the [in-memory example](examples/rocket_artifacts.rs) from the repository root.
+
+```sh
+cargo run --locked -p saml-rs-rocket --example rocket_artifacts
+```
+
+Use `Sp::with_artifacts` and `Idp::with_artifacts` to enable each direction
+separately. For request artifacts, configure `SpArtifacts::issue_requests`
+and `IdpArtifacts::resolve_requests`. Give the IdP a distinct artifact SSO
+endpoint. Mount `IdpRequest` there. For response artifacts, configure
+`IdpArtifacts::issue_responses` and `SpArtifacts::resolve_responses`.
+Mount `VerifiedLogin` at the SP's `/artifact` path. Both endpoints take
+a required request guard on GET and a required data guard on POST.
+Reserve HEAD on both paths with a handler that returns 405. Otherwise
+Rocket retries HEAD as GET and can redeem the artifact.
+
+On each issuer, mount a POST handler at the advertised resolution service
+with a required `SoapRequest` data guard. Return the `SoapResponse` from
+`Sp::answer` or `Idp::answer`. Require HTTPS. The IdP verifies signed
+resolution requests. The SP requires an `AuthenticatedSoapPeer` from
+your host's authenticated channel, such as mutual TLS. The example
+simulates this channel in memory. Never use its fixed identity on a network.
+
 ## Scope and storage
 
-This integration uses Rocket guards and responders. It lacks artifact binding.
+This integration uses Rocket guards and responders.
 By default, each SP holds up to
 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
 replay entries. Restarting the process loses these records. Store account sessions separately.

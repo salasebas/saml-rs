@@ -1,6 +1,6 @@
 use super::{
-    form::{form, Binding},
-    LoginOptions,
+    form::{form, Binding, Input, Login},
+    LoginOptions, SpArtifacts,
 };
 use super::{
     internal, invalid, local_http, metadata, outbound,
@@ -50,6 +50,7 @@ impl VerifiedLogin {
 
 /// A service provider with bounded, configurable pending and replay stores.
 pub struct Sp {
+    artifacts: SpArtifacts,
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
@@ -143,6 +144,20 @@ impl Sp {
         credentials: Credentials,
         options: LoginOptions,
     ) -> std::result::Result<Self, SamlError> {
+        Self::with_artifacts(base, idp, credentials, options, SpArtifacts::default())
+    }
+
+    /// Enable request or response artifacts at the public mount.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, credentials or artifact settings.
+    pub fn with_artifacts(
+        base: Url,
+        idp: IdpDescriptor,
+        credentials: Credentials,
+        options: LoginOptions,
+        artifacts: SpArtifacts,
+    ) -> std::result::Result<Self, SamlError> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.path().ends_with('/')
             || base.query().is_some()
@@ -152,9 +167,10 @@ impl Sp {
         {
             return Err(saml_rs::SamlError::Invalid("Invalid SP base URL".into()));
         }
-        let sp = options.provider(base.as_str(), credentials)?;
+        let sp = artifacts.provider(options, base.as_str(), credentials)?;
         Ok(Self {
             options,
+            artifacts,
             logins: Attempts::new(
                 env!("CARGO_PKG_NAME"),
                 base.as_str(),
@@ -220,7 +236,8 @@ impl Sp {
         let app = state.clone();
         let nonce = key.clone();
         let started = spawn_blocking(move || {
-            app.options.start(
+            app.artifacts.start(
+                app.options,
                 app.base.as_str(),
                 &app.sp,
                 &app.idp.current(),
@@ -270,6 +287,38 @@ impl Sp {
         Ok(self.consumer("simple-sign", Binding::SimpleSign, sign_in))
     }
 
+    /// Answer request artifact resolution at `/resolve`. The host must insert an
+    /// [`crate::AuthenticatedSoapPeer`] request extension after authenticating the TLS client.
+    pub fn resolve(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
+        let state = self.clone();
+        super::soap::filter(move |path, peer, body| {
+            let peer =
+                peer.ok_or_else(|| SamlError::Invalid("missing authenticated SOAP peer".into()))?;
+            state
+                .artifacts
+                .answer(&state.sp, &state.idp.current(), path, peer, body)
+        })
+    }
+
+    /// Consume a correlated artifact by GET or POST at `/artifact`.
+    ///
+    /// # Errors
+    /// Fails unless response artifacts are enabled.
+    pub fn artifact_acs<F, Fut>(
+        self: &Arc<Self>,
+        sign_in: F,
+    ) -> std::result::Result<BoxedFilter<(Response,)>, SamlError>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        if !self.artifacts.responses() {
+            return Err(SamlError::Invalid("response artifacts are disabled".into()));
+        }
+        let input = super::form::artifact(format!("{}/artifact", self.base.path()));
+        Ok(self.callback("artifact", input, sign_in))
+    }
+
     fn consumer<F, Fut>(
         self: &Arc<Self>,
         leaf: &'static str,
@@ -280,19 +329,35 @@ impl Sp {
         F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Response> + Send + 'static,
     {
-        let state = self.clone();
-        let callback = form(
+        let input = form(
             format!("{}/{leaf}", self.base.path()),
             binding,
             "SAMLResponse",
         )
-        .then(move |input| {
-            let state = state.clone();
-            let sign_in = sign_in.clone();
-            async move { reply(Self::consume(state, leaf, input, sign_in).await) }
-        })
-        .recover(callback_error)
-        .unify();
+        .map(|input: Result<_>| input.map(|(headers, message)| (headers, Login::Message(message))))
+        .boxed();
+        self.callback(leaf, input, sign_in)
+    }
+
+    fn callback<F, Fut>(
+        self: &Arc<Self>,
+        leaf: &'static str,
+        input: BoxedFilter<(Input<SsoResponse>,)>,
+        sign_in: F,
+    ) -> BoxedFilter<(Response,)>
+    where
+        F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Response> + Send + 'static,
+    {
+        let state = self.clone();
+        let callback = input
+            .then(move |input| {
+                let state = state.clone();
+                let sign_in = sign_in.clone();
+                async move { reply(Self::consume(state, leaf, input, sign_in).await) }
+            })
+            .recover(callback_error)
+            .unify();
         warp::path(leaf)
             .and(warp::path::end())
             .and(callback)
@@ -302,7 +367,7 @@ impl Sp {
     async fn consume<Fut: Future<Output = Response>>(
         state: Arc<Self>,
         leaf: &str,
-        input: Result<(HeaderMap, Inbound<SsoResponse>)>,
+        input: Input<SsoResponse>,
         sign_in: impl FnOnce(VerifiedLogin) -> Fut,
     ) -> Result<Response> {
         let (req, input) = input?;
@@ -310,7 +375,7 @@ impl Sp {
             state.sp.now(),
             &state.logins,
             &req,
-            input.unverified_relay_state().map_err(invalid)?,
+            input.relay().map_err(invalid)?,
         )
         .await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
@@ -320,13 +385,16 @@ impl Sp {
             return Err(StatusCode::BAD_REQUEST);
         }
         let session = spawn_blocking(move || {
+            let idp = state.idp.current();
+            let mut cache = state.replay.cache();
+            let input = input.inbound(&state.sp, &idp, &state.artifacts, cache.as_mut())?;
             state
                 .sp
-                .identity_provider(&state.idp.current())
+                .identity_provider(&idp)
                 .finish_login(&pending)
                 .outstanding_logouts(&state.hooks.outstanding()?)
                 .recipient_endpoint(endpoint)
-                .inbound(input, state.replay.cache().as_mut())
+                .inbound(input, cache.as_mut())
         })
         .await
         .map_err(internal)?
@@ -616,7 +684,9 @@ fn validation_error(err: SamlError) -> StatusCode {
     }
 }
 
-async fn callback_error(err: warp::Rejection) -> std::result::Result<Response, Infallible> {
+pub(super) async fn callback_error(
+    err: warp::Rejection,
+) -> std::result::Result<Response, Infallible> {
     Ok(if err.find::<warp::reject::MethodNotAllowed>().is_some() {
         StatusCode::METHOD_NOT_ALLOWED
     } else {
