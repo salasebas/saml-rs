@@ -38,29 +38,9 @@ to `SpConfigBuilder::slo_endpoint`. For HTTP-Redirect, use `ServiceProvider::bui
 2. Save `logout.pending` with the browser session. Send the signed request in `logout.outbound` to the browser.
 3. When the response arrives, restore the pending request. Call `finish_logout` with the binding that delivered the response.
 
-```rust
-# use saml_rs::{
-#     FormField, IdpDescriptor, PendingLogoutRequest, PendingLogoutRequestSnapshot,
-#     SamlValidationContext, ServiceProvider, SsoSession,
-# };
-# fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
-# fn load_snapshot() -> PendingLogoutRequestSnapshot { unimplemented!() }
-# fn log_out(
-#     sp: ServiceProvider,
-#     idp: IdpDescriptor,
-#     session: SsoSession,
-#     response_fields: Vec<FormField>,
-#     validation: SamlValidationContext<'_>,
-# ) -> Result<(), Box<dyn std::error::Error>> {
-let provider = sp.identity_provider(&idp);
-let logout = provider.logout(&session).post()?;
-store_with_session(logout.pending.into_snapshot());
-
-let pending = PendingLogoutRequest::from_snapshot(load_snapshot())?;
-let completed = provider.finish_logout(&pending, validation).post(response_fields)?;
-let status = completed.status();
-# Ok(()) }
-```
+For POST, start with `provider.logout(&session).post()?`. Follow the
+[logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
+to verify the response and read `completed.status()`.
 
 For HTTP-Redirect, start with `.redirect()?` and pass the raw response query to `.redirect(query)?`.
 
@@ -77,9 +57,8 @@ To specify a reason, call `.reason(uri)` before choosing the binding.
 
 ### Start with a stored subject
 
-Run [the logout example](https://github.com/salasebas/saml-rs/blob/main/examples/slo.rs)
-with `cargo run -p saml-rs --example slo`. The SP counts the session indexes.
-The IdP checks the full identifier and the index it issued before it reports success.
+The [example](#next) counts the SP session indexes. The IdP checks the full
+identifier and the index it issued before it reports success.
 
 Before you store a subject, check `session.is_one_time_use()`. If it returns
 `true`, [use the assertion immediately](../reference/conformance/metadata-and-replay.md#onetimeuse-application-duties)
@@ -95,12 +74,8 @@ with collapsed whitespace and no qualifiers. If the IdP issued an invalid
 identifier, keep it intact for incoming logout requests. End the local
 session and arrange logout at the IdP separately.
 
-```rust
-# use saml_rs::{IdentityProviderPeer, LogoutSubject, RelayState, SamlError};
-# fn start(provider: IdentityProviderPeer<'_>, subject: LogoutSubject, state: RelayState) -> Result<(), SamlError> {
-let logout = provider.logout_subject(&subject).relay_state(state).redirect()?;
-# Ok(()) }
-```
+For Redirect with a correlation key, use
+`provider.logout_subject(&subject).relay_state(state).redirect()?`.
 
 ### Store the pending request
 
@@ -108,6 +83,7 @@ Consume each live pending logout once. If you allow reuse, supply a replay
 cache and set `with_replay_retention` to cover the full reuse window.
 A successful logout response has no expiry for the cache to use.
 
+Save `logout.pending.into_snapshot()` and restore it with `PendingLogoutRequest::from_snapshot`.
 Keep the snapshot on the server or authenticate it if the browser carries it.
 The SP trusts it to identify the request. The `serde` feature supports
 [JSON snapshots](../reference/features.md#serialize-pending-snapshots-with-serde).
@@ -215,30 +191,11 @@ or `accept_unsolicited_sso_with_outstanding_logout`.
    Continue if one exchange fails. For an incoming SOAP request, use a synchronous binding that needs no browser.
 4. End the matching local sessions. Report the outcome to the initiating SP with `respond_logout`.
 
-In the example, your `logout_status_for` function handles steps 2 and 3 and ends the local sessions.
+In the handlers below, `logout_status_for` coordinates the other participants and ends local sessions.
 Use `Status::success()` if local logout succeeds or an error such as `Status::responder()` if it fails.
 If any other participant was unreachable or failed to confirm logout,
 add `SubordinateStatusCode::partial_logout()` with `Status::with_subordinate`.
 See [the IdP's logout duties](../reference/conformance/single-logout.md#session-authority-application-duties).
-
-```rust
-# use saml_rs::{
-#     FormField, IdentityProvider, LogoutRequest, Received,
-#     SamlError, SamlValidationContext, SpDescriptor, Status,
-# };
-# fn logout_status_for(request: &Received<LogoutRequest>) -> Result<Status, SamlError> { unimplemented!() }
-# fn answer(
-#     idp: IdentityProvider,
-#     sp: SpDescriptor,
-#     request_fields: Vec<FormField>,
-#     validation: SamlValidationContext<'_>,
-# ) -> Result<(), SamlError> {
-let peer = idp.service_provider(&sp);
-let logout_request = peer.receive_logout(validation).post(request_fields)?;
-let status = logout_status_for(&logout_request)?;
-let logout_response = peer.respond_logout(&logout_request, &status).post()?;
-# Ok(()) }
-```
 
 The IdP can respond over any browser binding the SP publishes.
 The response preserves the request's `RelayState`.

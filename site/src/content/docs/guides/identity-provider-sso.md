@@ -12,21 +12,8 @@ For HTTP-POST, pass every decoded form field to `receive_login`, including dupli
 Before you issue the assertion, [check the request and authenticate the user](#decide-whether-to-authenticate). Use the user's verified mail address and release only roles the SP may receive. `NameId::email_address` sets the format without verifying ownership. For `authenticated_at`, pass the original login time even if you reuse a session. The SP can check that time in `AuthnInstant`.
 
 ```rust
-# use std::time::{Duration, SystemTime};
-# use saml_rs::{
-#     AttributeNameFormat, Attributes, CertificatePem, Credentials,
-#     AuthnRequest, EndpointUrl, FormField, IdentityProvider, NameId, Received, SsoOutcome, SsoEndpoint, SsoRequestBinding,
-#     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
-# };
-# struct User { email: String, mail: String, roles: Vec<String>, authenticated_at: SystemTime }
-# fn authenticate_and_authorize(request: &Received<AuthnRequest>) -> Result<Option<User>, SamlError> { unimplemented!() }
-# fn answer(
-#     credentials: Credentials,
-#     sp_metadata_xml: &str,
-#     metadata_signing_cert: CertificatePem,
-#     request_fields: Vec<FormField>,
-#     mut replay_cache: impl ReplayCache,
-# ) -> Result<(), SamlError> {
+# use saml_rs::{CertificatePem, Credentials, EndpointUrl, IdentityProvider, SamlError, SpDescriptor, SsoEndpoint, SsoRequestBinding};
+# fn setup(credentials: Credentials, sp_metadata_xml: &str, metadata_signing_cert: CertificatePem) -> Result<(), SamlError> {
 let login_url = EndpointUrl::try_new("https://idp.example.com/sso")?;
 let idp = IdentityProvider::builder("https://idp.example.com/metadata")
     .credentials(credentials)
@@ -40,32 +27,17 @@ let sp = SpDescriptor::from_signed_metadata(
 )?;
 
 let app = idp.service_provider(&sp);
-let max_age = Duration::from_secs(300);
-let request = app.receive_login(max_age)
-	.recipient_endpoint(login_url)
-	.post(request_fields, &mut replay_cache)?;
-
-let response = match authenticate_and_authorize(&request)? {
-	Some(user) => {
-		let basic = AttributeNameFormat::Basic;
-		let mut attributes = vec![basic.text("mail", [user.mail])];
-		if !user.roles.is_empty() {
-			attributes.push(basic.text("role", user.roles));
-		}
-		let name_id = NameId::email_address(user.email);
-		let assertion = SsoAssertion::new(name_id, user.authenticated_at)
-			.attributes(Attributes::new(attributes));
-		app.respond_login(&request, assertion).post()?
-	}
-	None => app.respond_login(&request, SsoOutcome::request_denied()).post()?,
-};
 # Ok(()) }
 ```
 
-Implement `authenticate_and_authorize` in your application. Return `None` to
-deny an accepted request. Keep the explicit public recipient in production,
-especially when several routes accept the same binding. The local Axum IdP
+Pass `app` and `login_url` to the [POST handler](https://github.com/salasebas/saml-rs/blob/main/README.md#issue-a-login-on-main).
+Keep the explicit public recipient in production, especially when several routes
+accept the same binding. The local [Axum IdP](https://github.com/salasebas/saml-rs/tree/main/examples/axum-idp)
 can omit it because it registers a single Redirect URL.
+
+In the authentication callback, return `None` to deny login. Otherwise build
+`SsoAssertion::new(NameId::email_address(user.email), user.authenticated_at)`
+and [attach authorized attributes](#release-attributes-to-an-sp) in the Basic format.
 
 The [paired SP](service-provider-sso.md#calls) requires one nonempty `mail` value.
 Omit `role` if you have no roles to release.
@@ -88,17 +60,7 @@ Use `InMemoryReplayCache` for one process. For a shared store, implement `Replay
 
 To decline an accepted request, send `SsoOutcome::request_denied()`. The SP receives `Responder` with `RequestDenied` and no assertion. Include only a `status_message` safe for the SP and browser to see.
 
-```rust
-# use saml_rs::{
-#     AuthnRequest, IdentityProvider, Received, SamlError, SpDescriptor, SsoOutcome,
-# };
-# fn refuse(idp: IdentityProvider, sp: SpDescriptor, request: Received<AuthnRequest>) -> Result<(), SamlError> {
-let response = idp.service_provider(&sp)
-	.respond_login(&request, SsoOutcome::request_denied())
-	.status_message("Sign-in cancelled.")
-	.post()?;
-# Ok(()) }
-```
+To include a message, call `.status_message("Sign-in cancelled.")` before `.post()`.
 
 The SP can read the status with `error.status()` for diagnostics. An error
 response can be unsigned and omit `InResponseTo`. Never create a session
@@ -119,16 +81,8 @@ Each call to `sso_post` or `sso_redirect` adds a URL. If several URLs share
 a binding, supply the public URL of the receiving route from trusted configuration.
 Without that URL, the `Destination` check returns `SamlError::RecipientEndpointAmbiguous`.
 
-```rust
-# use saml_rs::{EndpointUrl, Inbound, ReplayCache, SamlError, ServiceProviderPeer};
-# use std::time::Duration;
-# fn receive(app: ServiceProviderPeer<'_>, max_age: Duration, receiving_url: EndpointUrl, pairs: Vec<(String, String)>, cache: &mut dyn ReplayCache) -> Result<(), SamlError> {
-let input = Inbound::post_pairs(pairs);
-let request = app.receive_login(max_age)
-	.recipient_endpoint(receiving_url)
-	.inbound(input, cache)?;
-# Ok(()) }
-```
+For decoded pairs, pass `Inbound::post_pairs(pairs)` to `.inbound(input, cache)`
+after `.recipient_endpoint(receiving_url)`.
 
 ### HTTP-POST-SimpleSign
 
@@ -274,16 +228,10 @@ For a requested context you cannot meet, use `SubordinateStatusCode::no_authn_co
 
 ### Preserve the authentication context when proxying
 
-Append the authorities you trust from the upstream assertion in their original order. Add the IdP you contacted last. Both calls preserve the class and declaration references.
-
-```rust
-# use saml_rs::{SamlError, SsoAssertion};
-# fn proxy(assertion: SsoAssertion, trusted_authorities: &[String], upstream_idp: &str) -> Result<SsoAssertion, SamlError> {
-assertion
-	.authenticating_authorities(trusted_authorities)?
-	.authenticating_authority(upstream_idp)
-# }
-```
+Pass trusted authorities from the upstream assertion to
+`assertion.authenticating_authorities(trusted_authorities)?` in their original order.
+Append the IdP you contacted with `.authenticating_authority(upstream_idp)`.
+Both calls preserve the class and declaration references.
 
 ## Keep the request while the user signs in
 
@@ -366,35 +314,6 @@ Read `request.message().name_id_policy()` and supply the requested standard form
 Configure each allowed field's `Name` and `NameFormat` per SP. Pass only those fields to `SsoAssertion::attributes`. Omit unmapped fields and send no attributes to an unlisted SP.
 
 Use `AttributeNameFormat::text` to set the format for text values. Use `Attribute::text` to omit `NameFormat`, which means `Unspecified`. For other value types, set the format with `with_name_format`. A `Basic` name must be an XML name. `with_friendly_name` adds a label such as `mail`. The SP still uses `Name` and `NameFormat` to identify the attribute.
-
-```rust
-# use std::time::SystemTime;
-# use saml_rs::{
-#     Attribute, AttributeNameFormat, Attributes, AuthnRequest, IdentityProvider, NameId,
-#     Received, RespondSso, SpDescriptor, SsoAssertion,
-# };
-# fn respond(
-#     idp: IdentityProvider,
-#     sp: SpDescriptor,
-#     request: Received<AuthnRequest>,
-#     name_id: NameId,
-#     authenticated_at: SystemTime,
-# ) -> Result<(), Box<dyn std::error::Error>> {
-let mail = Attribute::from_inet_org_person_text("mail", ["alice@example.com"])
-    .ok_or("unknown inetOrgPerson name")?;
-let attributes = Attributes::new([
-    mail.with_friendly_name("mail"),
-    AttributeNameFormat::Basic.text("eduPersonAffiliation", ["member", "staff"]),
-]);
-
-let response = idp.respond_sso(
-    &sp,
-    &request,
-    SsoAssertion::new(name_id, authenticated_at).attributes(attributes),
-    RespondSso::post(),
-)?;
-# Ok(()) }
-```
 
 `Attribute::from_inet_org_person_text` maps `mail` to `urn:oid:0.9.2342.19200300.100.1.3` with the URI format.
 Local names are case-sensitive. Unknown names return `None`.

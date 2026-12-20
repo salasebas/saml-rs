@@ -3,30 +3,17 @@ title: "Cargo features"
 description: "Crypto providers, optional algorithms, and the stored format for pending requests."
 ---
 
-By default, `saml-rs` uses RustCrypto for signing, verification, and encryption.
-
-| Feature | Effect |
-| --- | --- |
-| `crypto-bergshamra` (default) | Enables `crypto-rustcrypto` and all three capabilities below. |
-| `crypto-rustcrypto` | Selects RustCrypto. |
-| `crypto-aws-lc` | Selects AWS-LC. |
-| `crypto-fips` | Selects AWS-LC with FIPS attestation. |
-| `crypto-legacy-algorithms` | Enables Bergshamra's legacy algorithms. |
-| `crypto-post-quantum` | Enables Bergshamra's post-quantum algorithms. |
-| `crypto-pkcs11` | Enables Bergshamra's PKCS#11 support. |
-| `serde` | Enables serialization and deserialization of pending snapshots, `NameId`, and `NameIdFormat`. |
-
-Selecting multiple providers fails at compile time. The three Bergshamra capabilities require a provider. See [Crypto provider](../guides/crypto-provider.md) for setup and [AWS-LC and FIPS](../guides/crypto-provider.md#aws-lc-and-fips) for algorithm limits.
+Check the [Cargo manifest](https://github.com/salasebas/saml-rs/blob/main/Cargo.toml)
+under `[features]` for the feature list and which capabilities the default RustCrypto build enables.
+Selecting multiple providers fails at compile time. Legacy algorithms, post-quantum algorithms, and PKCS#11 require a provider. See [Crypto provider](../guides/crypto-provider.md) for setup and [AWS-LC and FIPS](../guides/crypto-provider.md#aws-lc-and-fips) for algorithm limits.
 
 With `default-features = false` and no provider, the crate can still build messages, parse metadata, and extract fields. Signing, verification, and encryption return `SamlError::Unsupported`.
 
 With `crypto-fips`, `KeyEncryptionAlgorithm::default()` uses XML Encryption 1.1 RSA-OAEP with SHA-256 for both the digest and MGF1. Encryption with `KeyEncryptionAlgorithm::RsaOaepMgf1p` fails.
 
-Bergshamra lists custom algorithm URIs in [provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.0/docs/provider-capabilities.md).
-
 ## Serialize pending snapshots with `serde`
 
-The optional `serde` feature implements `Serialize` and `Deserialize` for these snapshots and their nested types.
+The optional `serde` feature also covers `NameId` and `NameIdFormat`. It implements `Serialize` and `Deserialize` for these snapshots and their nested types.
 
 | Snapshot | Returned by |
 | --- | --- |

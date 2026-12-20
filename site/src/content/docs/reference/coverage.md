@@ -5,37 +5,25 @@ description: SAML 2.0 messages and bindings by role, including the limits of HTT
 
 ## Messages and bindings
 
-A service provider (SP) requests sign-in. An identity provider (IdP) issues the response.
-
-| Exchange | Sender | Binding |
-| --- | --- | --- |
-| [Sign-in request](../guides/service-provider-sso.md) | SP | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact |
-| [Sign-in response](../guides/identity-provider-sso.md) | IdP | HTTP-POST, HTTP-POST-SimpleSign, HTTP-Artifact |
-| [Single Logout](../guides/single-logout.md) | Either role | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, SOAP |
-| [Change or terminate a NameID](../guides/name-id-management.md) | Either role | HTTP-Redirect. The IdP also supports SOAP |
+Check the [feature matrix](conformance/idp-sp-operational-modes.md#feature-matrix)
+and the binding notes below it for support by role. To configure a browser flow, follow the
+[SP login](../guides/service-provider-sso.md#choose-the-request-binding-and-the-response-acs),
+[IdP response](../guides/identity-provider-sso.md#choose-a-binding),
+[logout](../guides/single-logout.md), or
+[NameID management](../guides/name-id-management.md) guide.
 
 ## Enhanced Client/Proxy login
 
-The SP and IdP exchange messages through an enhanced client.
-Publish a PAOS assertion consumer service with `paos_acs(url, index)`
-and the IdP's SOAP login endpoint with `soap_sso(url)`.
-Browser login keeps its existing defaults.
+Run `cargo run -p saml-rs --example paos` from the repository root.
+The [PAOS example](https://github.com/salasebas/saml-rs/blob/main/examples/paos.rs)
+configures both endpoints and passes the login through a simulated client.
+Browser login defaults stay the same.
 
-1. At the SP, pass the client's `Accept` and `PAOS` headers to
-   `check_paos_client_headers`. If the check succeeds, call
-   `start_paos_login` on the selected IdP. Save `pending` for that client
-   and return `http_response`.
-2. At the IdP, call `receive_paos_login` on the selected SP with the
-   forwarded envelope and your configured SOAP endpoint. For
-   `SamlError::PaosRequestRefused`, call `respond_paos_login_refusal`.
-   For an accepted request, authenticate the user and pass the outcome
-   to `respond_paos_login`.
-3. When the client posts the response to the PAOS consumer, call
-   `finish_paos_login` with the saved request. Create a session only on success.
-
-Your application supplies transport, peer trust, and replay storage.
-See the [provider rules and limits](conformance/ecp.md) and the
-[PAOS example](https://github.com/salasebas/saml-rs/blob/main/examples/paos.rs).
+Supply transport, peer trust, and replay storage. Check the client's
+`Accept` and `PAOS` headers before starting login. Keep the pending request
+with that client. For `SamlError::PaosRequestRefused`, call
+`respond_paos_login_refusal`. Create a session only after `finish_paos_login`
+succeeds. See the [provider rules and limits](conformance/ecp.md).
 
 ## Supported SOAP exchanges
 
@@ -118,23 +106,15 @@ signature. Retrieval never creates or renews a session.
 
 Both roles generate descriptors and import peer metadata. [Federation metadata](conformance/metadata-and-replay.md#metadata-documents) can contain many peers. `MetadataAggregate::from_xml` indexes an `EntitiesDescriptor` for lookup by entity ID. With `MetadataTrustPolicy::RequireSignature`, the importer verifies the root against pinned certificates and excludes members whose signatures fail verification.
 
-The IdP builds the [discovery cookie](conformance/identity-provider-discovery.md). The IdP application sends it in `Set-Cookie`.
-The SP application reads the `Cookie` headers and passes all raw `_saml_idp` values to `sp.suggested_idp_from_cookie`.
-The SP suggests an IdP only if a single cookie contains one entry that matches a trusted IdP with current metadata.
-Ask the user to confirm the suggestion or choose an IdP. If there is no suggestion or the application cannot detect duplicate cookies, show the chooser.
-A suggestion grants no session or tenant access. The SP can use an external discovery service.
+The [IdP sets the discovery cookie](../guides/identity-provider-sso.md#discovery-cookie).
+The [SP can suggest a trusted IdP or use an external chooser](../guides/service-provider-sso.md#choose-an-identity-provider).
 The crate neither runs a discovery service nor relays `AuthnRequest` through a common-domain server.
 
 [Identifiers](conformance/identifiers.md) include transient and persistent NameIDs, `subject-id`, and `pairwise-id`. Accepted attributes retain their name format.
 
 ## Unsupported profiles
 
-- HTTP-Artifact for logout messages.
-- NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
-- Authentication and authorization decision queries, and the attribute authority role.
-- Requests by assertion ID over SOAP.
-- The enhanced client role in Enhanced Client/Proxy SSO.
-
+See [unsupported exchanges by role](conformance/idp-sp-operational-modes.md#exchanges-not-implemented).
 The crate does not claim full [IdP or SP conformance](conformance/idp-sp-operational-modes.md#exchanges-not-implemented). See [security checks](security.md) and [algorithms by build](conformance/xml-security-algorithms.md) for validation and cryptography limits.
 
-The [conformance records](conformance.md) list the rules for each supported flow. Run `cargo doc -p saml-rs --open` from the repository root to read the API reference for `main`.
+The [conformance records](conformance.md) list the rules for each supported flow.

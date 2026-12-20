@@ -14,14 +14,7 @@ By default, the IdP accepts unsigned login requests unless SP metadata requires 
 To require signatures for every SP, pass `.validation(IdpValidationPolicy::default().require_signed_authn_requests())` to the IdP builder.
 If you already have a custom policy, use `.validation(policy.require_signed_authn_requests())` to keep its XML signature profile.
 
-For the service provider (SP), start with the policy below.
-
-```rust
-# use saml_rs::SpValidationPolicy;
-let policy = SpValidationPolicy::default();
-```
-
-To require a signature on the assertion itself, set `assertion_signatures`
+For the service provider (SP), start with `SpValidationPolicy::default()`. To require a signature on the assertion itself, set `assertion_signatures`
 on the SP policy. This leaves the accepted algorithms unchanged.
 
 ```rust

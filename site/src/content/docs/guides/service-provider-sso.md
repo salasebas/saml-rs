@@ -12,70 +12,18 @@ For a manual test with Microsoft Entra ID, Okta, or Google Workspace, follow the
 
 ## Calls
 
-The example combines two HTTP handlers. Supply the session store, browser
-response, and [replay cache](#replay) in your application.
+Use the [POST login handlers](https://github.com/salasebas/saml-rs/blob/main/README.md#accept-a-login-on-main)
+to configure the SP and verify signed metadata. Select the same trusted
+`provider = sp.identity_provider(&idp)` in both handlers.
 
-1. Verify the IdP metadata. Generate a random `RelayState` for each login.
-2. Save the pending request in the browser's server-side session before you send the form.
-3. At the POST ACS, keep every field, including duplicates. Use the unverified
-   `RelayState` only to find the pending request for that browser.
-4. Pass the same input and the configured public URL of the receiving route to the SP.
-5. Use the verified session to [identify the account](#identify-the-account) and [limit its lifetime](#cap-the-application-session).
+1. Generate a random `RelayState`. Save the pending request in the browser's
+   server-side session before sending the HTML form with all outbound headers.
+2. At the ACS, [restore the request](#restore-the-pending-request). Verify the
+   original input with the configured public URL and a [shared replay cache](#replay).
+3. On success, [identify the account](#identify-the-account) and
+   [cap the application session](#cap-the-application-session).
 
-```rust
-# use saml_rs::{
-#     AcsEndpoint, AttributeNameFormat, CertificatePem, Credentials, EndpointUrl, IdpDescriptor, Inbound, SsoResponseBinding,
-#     PendingAuthnRequest, PendingAuthnRequestSnapshot, RelayState, ReplayCache, ServiceProvider,
-# };
-# fn store_with_session(state: &RelayState, snapshot: PendingAuthnRequestSnapshot) {}
-# fn send_to_browser(html: String, headers: &[saml_rs::HttpHeader]) -> Result<(), saml_rs::SamlError> { unimplemented!() }
-# fn take_live_for_browser(key: &RelayState) -> Option<PendingAuthnRequestSnapshot> { unimplemented!() }
-# fn sign_in(
-#     credentials: Credentials,
-#     idp_metadata_xml: &str,
-#     metadata_signing_cert: CertificatePem,
-#     mut replay_cache: impl ReplayCache,
-#     state: RelayState,
-#     pairs: Vec<(String, String)>,
-# ) -> Result<(), Box<dyn std::error::Error>> {
-let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
-let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-	.acs_endpoint(AcsEndpoint::new(SsoResponseBinding::Post, acs.clone()))
-	.credentials(credentials)
-	.build()?;
-
-let idp = IdpDescriptor::from_signed_metadata(
-	"https://idp.example.com/metadata",
-	idp_metadata_xml,
-	&[metadata_signing_cert],
-)?;
-
-let provider = sp.identity_provider(&idp);
-let started = provider.login().relay_state(state.clone()).post()?;
-store_with_session(&state, started.pending.into_snapshot());
-let html = started.outbound.post_form()?.to_html_document();
-send_to_browser(html, started.outbound.headers())?;
-
-let input = Inbound::post_pairs(pairs);
-let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
-let snapshot = take_live_for_browser(&key).ok_or("no live login for this browser")?;
-let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
-let session = provider.finish_login(&pending)
-	.recipient_endpoint(acs)
-	.inbound(input, &mut replay_cache)?;
-
-let fields = session.attributes().in_format(&AttributeNameFormat::Basic);
-let mail = fields.require_text("mail")?;
-if mail.is_empty() {
-	return Err("empty mail attribute".into());
-}
-let roles = fields.text_values("role")?;
-let display_id = session.name_id_value();
-let indexes = session.session_indexes();
-# Ok(()) }
-```
-
-Send the form as HTML with all outbound headers. For one login use
+For one login use
 `provider.login()`. For reusable options, pass a `StartSso` to `sp.start_sso(&idp, options)?`.
 
 If you only have a URL string, use `.acs_post(url)`. A second `.acs_post`
@@ -83,8 +31,8 @@ replaces that URL. Each `.acs_endpoint` appends an endpoint. Keep the
 registration order and mark an explicit default with `.with_default()`
 when the first eligible ACS should not be the default.
 
-Implement `take_live_for_browser` as an atomic removal after you check the
-browser cookie. The [Axum example](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/src/handlers.rs)
+Check the browser cookie before you atomically remove the live request.
+The [Axum example](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/src/handlers.rs)
 uses a separate cookie secret for each login. The [paired IdP](identity-provider-sso.md#calls)
 sends one mail address and optional roles in the Basic format.
 [Configure the names and formats](#map-attribute-names-to-your-fields) for your IdP.
@@ -116,9 +64,9 @@ to store snapshots as JSON.
 If you use `RelayState` to locate a pending login on a POST-only route, treat
 it as an unverified key. Never use it as an identity or return URL.
 
-1. Build `let input = Inbound::post_pairs(pairs);` from all decoded name and value pairs.
+1. Build `let input = Inbound::post_pairs(pairs);` from all decoded pairs, including duplicates.
 2. Use `input.unverified_relay_state()?` to look up the pending login. Check the browser cookie before you remove the record.
-3. Verify the same input at the receiving URL as in [Calls](#calls).
+3. Pass the same input to `provider.finish_login(&pending).recipient_endpoint(acs).inbound(input, cache)?`.
 
 ### Accept an IdP-initiated login
 
@@ -156,13 +104,7 @@ For an IdP that publishes HTTP-Redirect, send the request by Redirect and
 ask for HTTP-POST at your assertion consumer service (ACS). POST is the
 default response binding even when the request uses Redirect.
 
-```rust
-# use saml_rs::{IdpDescriptor, SamlError, ServiceProvider};
-# fn start(sp: &ServiceProvider, idp: &IdpDescriptor) -> Result<(), SamlError> {
-let started = sp.identity_provider(idp).login().redirect()?;
-let location = started.outbound.redirect_url()?;
-# Ok(()) }
-```
+Use `let started = provider.login().redirect()?;` and read `location` from `started.outbound.redirect_url()?`.
 
 [Store the pending request](../reference/features.md#serialize-pending-snapshots-with-serde)
 before redirecting the browser to `location`. Send the URL unchanged with
@@ -306,15 +248,8 @@ Set `public_acs` to the public URL of the receiving route from trusted
 configuration. It must be a published ACS for the pending binding. Without
 that override, `finish_login` uses the pending ACS location.
 
-On the dedicated route at index 7, always select SimpleSign.
-
-```rust
-# use saml_rs::{EndpointUrl, FormField, IdentityProviderPeer, PendingAuthnRequest, ReplayCache, SamlError};
-# fn dedicated(provider: IdentityProviderPeer<'_>, pending: &PendingAuthnRequest, fields: Vec<FormField>, cache: &mut dyn ReplayCache) -> Result<(), SamlError> {
-let acs = EndpointUrl::try_new("https://sp.example.com/acs/simple")?;
-let session = provider.finish_login(pending).recipient_endpoint(acs).simple_sign(fields, cache)?;
-# Ok(()) }
-```
+On the dedicated route at index 7, always call
+`provider.finish_login(pending).recipient_endpoint(public_acs).simple_sign(fields, cache)?`.
 
 Without `Signature`, the library applies POST signature rules and still
 checks the SimpleSign destination. Both routes require a replay cache.
@@ -385,6 +320,7 @@ reported for each index, read both values from the same statement.
 
 ```rust
 # fn inspect(session: &saml_rs::SsoSession) {
+let indexes = session.session_indexes();
 for statement in session.authn_statements() {
 	let index = statement.session_index();
 	let class_uri = statement.authn_context_class_uri();
@@ -450,52 +386,11 @@ any other format returns `None`. The SP groups repeated pairs and keeps all
 their values. If you also configure aliases, reject ambiguous matches before
 you use a field for account lookup.
 
-```rust
-# use saml_rs::{AttributeNameFormat, EntityId, SsoSession};
-# fn read_fields(session: SsoSession) -> Result<(), Box<dyn std::error::Error>> {
-# fn load_attribute_names(issuer: &EntityId) -> Result<IdpAttributeNames, Box<dyn std::error::Error>> {
-#     unimplemented!()
-# }
-struct AttributeName {
-    name: String,
-    name_format: AttributeNameFormat,
-}
-
-struct IdpAttributeNames {
-    email: AttributeName,
-    groups: Option<AttributeName>,
-}
-
-let names = load_attribute_names(session.issuer())?;
-let email = session.attributes()
-    .in_format(&names.email.name_format)
-    .require_text(&names.email.name)?;
-if email.is_empty() {
-    return Err("the identity provider sent an empty email address".into());
-}
-let groups = match names.groups {
-    Some(groups) => session.attributes().text_values(&groups.name, &groups.name_format)?,
-    None => None,
-};
-# Ok(()) }
-```
-
-Reject a login if a required field is missing. Ignore unconfigured names.
-The configured names above can use different formats. When the IdP sends
-both fields in the same format, select it once. Here mail is optional.
-
-```rust
-# use saml_rs::{AttributeNameFormat, SamlError, SsoSession};
-# fn read_optional_fields(session: &SsoSession) -> Result<(), SamlError> {
-let fields = session.attributes().in_format(&AttributeNameFormat::Basic);
-let mail = fields.single_text("mail")?;
-let groups = fields.text_values("groups")?;
-# Ok(()) }
-```
-
-Each lookup on `fields` takes the exact SAML name and rejects duplicate
-matches. For required mail, use `fields.require_text("mail")?` and check
-for an empty string as above.
+Load the mapping by `session.issuer()`. Reject missing required fields and
+ignore unconfigured names. For each format, select
+`let fields = session.attributes().in_format(&format);` as in the
+[SSO example](https://github.com/salasebas/saml-rs/blob/main/examples/sso.rs).
+Each lookup takes the exact SAML name and rejects duplicate matches.
 
 | Field | Method on `fields` | Checks |
 | --- | --- | --- |
@@ -518,20 +413,9 @@ ignore it. Use `by_friendly_name` only for display because labels can repeat.
 
 ## Cap the application session
 
-Use the earlier of your local deadline and the IdP's earliest
-`SessionNotOnOrAfter`. The latter excludes clock skew. If the IdP omits it,
-keep your local deadline.
-
-```rust
-# fn expiry(session: saml_rs::SsoSession, local_deadline: std::time::SystemTime) {
-let expires_at = match session.session_not_on_or_after() {
-	Some(bound) => local_deadline.min(bound),
-	None => local_deadline,
-};
-# }
-```
-
-At or after `expires_at`, require a new login, even if you have yet to create
+Cap your local deadline at `session.session_not_on_or_after()` if present.
+This is the earliest IdP session deadline and excludes clock skew.
+At or after the deadline, require a new login, even before you create
 the session. `session.not_on_or_after()` applies to the assertion's conditions.
 
 ## Replay
@@ -629,13 +513,7 @@ hint for operators. Omit URLs, identifiers, credentials, and SAML messages.
 Use the full public URL registered with the IdP. Both `parse` and
 `EndpointUrl::try_new` require an absolute HTTP or HTTPS URL.
 
-```rust
-use saml_rs::{EndpointUrl, SamlError};
-
-assert!(matches!("/acs".parse::<EndpointUrl>(), Err(SamlError::Invalid(_))));
-let acs: EndpointUrl = "https://sp.example.com/acs".parse()?;
-# Ok::<(), SamlError>(())
-```
+For example, `/acs` returns `SamlError::Invalid`. Use `https://sp.example.com/acs`.
 
 ### The SP lacks a signing key
 
@@ -643,17 +521,8 @@ With the default signature algorithm, signing every request requires the SP's ce
 and private key. Without a crypto provider, the builder returns
 `SamlError::Unsupported` before it checks the key.
 
-```rust
-use saml_rs::{AuthnRequestSigningPolicy, SamlError, ServiceProvider, SpValidationPolicy};
-
-let mut policy = SpValidationPolicy::default();
-policy.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-let result = ServiceProvider::builder("https://sp.example.com/metadata")
-	.acs_post("https://sp.example.com/acs")
-	.validation(policy)
-	.build();
-assert!(matches!(result, Err(SamlError::MissingKey(_))));
-```
+With `AuthnRequestSigningPolicy::Sign`, a missing key causes
+`SamlError::MissingKey` at build time.
 
 Load the pair from your secret store and add
 `.credentials(Credentials::signing(certificate, private_key))` before `.build()`.
@@ -675,8 +544,6 @@ The same path without the query passed signature verification.
 ## Next
 
 Follow [Run the example](../tutorial/run-the-sso-example.md) to run both sides from a checkout.
-
-The same calls are in the [crate-root SSO example](https://github.com/salasebas/saml-rs/blob/main/src/lib.rs). Run `cargo doc -p saml-rs --open` from the repository root to read the API reference for `main`.
 
 Issue the response with [Identity provider](identity-provider-sso.md). End the session with [Single Logout](single-logout.md).
 

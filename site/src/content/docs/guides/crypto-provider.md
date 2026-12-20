@@ -7,11 +7,7 @@ Keep the default RustCrypto provider unless you need [AWS-LC or FIPS](#aws-lc-an
 
 ## Default
 
-```sh
-cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
-```
-
-`crypto-bergshamra` selects RustCrypto together with Bergshamra's legacy-algorithm, post-quantum, and PKCS#11 capabilities. `saml-rs` initializes that provider before the first crypto operation.
+The [default installation](../start/install.md) enables `crypto-bergshamra`. This feature selects RustCrypto together with Bergshamra's legacy-algorithm, post-quantum, and PKCS#11 capabilities. `saml-rs` initializes that provider before the first crypto operation.
 
 If your application uses RustCrypto and commits `Cargo.lock`, check that it resolves [`ecdsa`](https://rustsec.org/advisories/RUSTSEC-2026-0675.html) to at least 0.17.1 and [`p521`](https://rustsec.org/advisories/RUSTSEC-2026-0662.html) to at least 0.14.1.
 
@@ -41,10 +37,6 @@ on a FIPS build.
 Bergshamra supports AWS-LC and FIPS on Linux x86_64 and aarch64. This repository tests providers on Linux x86_64.
 
 Check the [signature](../reference/conformance/xml-security-algorithms.md#signature-algorithms-by-build) and [encryption](../reference/conformance/xml-security-algorithms.md#encryption-algorithms-by-provider) tables against your peers' algorithms before switching. Bergshamra lists custom URIs in [provider capabilities](https://github.com/kushaldas/bergshamra/blob/v0.12.0/docs/provider-capabilities.md).
-
-- The default build supports all algorithms required by Conformance §§4.1 and 4.2 and both SHA-1 `SigAlg` methods for HTTP-Redirect and HTTP-POST-SimpleSign. RustCrypto without `crypto-legacy-algorithms` lacks DSA-SHA1, Triple DES, and RSA-v1.5.
-- `crypto-aws-lc` can verify incoming RSA-SHA1 Redirect and XML signatures.
-- `crypto-fips` rejects RSA-SHA1 signing and verification and SHA-1 `RSA_OAEP_MGF1P` key transport.
 
 Disable default features and select one provider. For AWS-LC, run the following command. For FIPS mode, replace `crypto-aws-lc` with `crypto-fips`.
 
