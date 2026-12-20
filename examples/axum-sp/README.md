@@ -107,7 +107,7 @@ Keep the loopback HTTP exception and the bundled SP key local to this trial.
 ## Try the adapter with the same application
 
 Leave `SPID_LEVEL` unset because the SPID router takes precedence.
-Enable `adapter` to use the [unpublished Axum crate](../../crates/saml-rs-axum/README.md).
+Enable `adapter` to use the [Axum crate](../../crates/saml-rs-axum/README.md).
 The [alternative router](src/adapter.rs) keeps the application's URLs, keys,
 explicit request signing policy, session store and account page. It calls
 `Saml::from_config` and registers each handler at the existing path.

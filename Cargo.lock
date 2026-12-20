@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs-actix-web"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "actix-web",
  "futures-util",
@@ -3606,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs-axum"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3635,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs-rocket"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "getrandom 0.4.4",
  "percent-encoding",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs-warp"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
@@ -3681,7 +3681,7 @@ dependencies = [
 
 [[package]]
 name = "saml-rs-web"
-version = "0.0.0"
+version = "0.9.0"
 dependencies = [
  "async-trait",
  "getrandom 0.4.4",

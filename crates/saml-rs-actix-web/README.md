@@ -1,7 +1,11 @@
 # Mount SAML in Actix Web
 
 Use Rust 1.89 or newer and Actix Web 4.11 or later in the 4.x series.
-This workspace crate is unpublished. The lockfile selects Actix Web 4.24.2.
+The lockfile selects Actix Web 4.24.2.
+
+Before the first release, use `cargo add --path ../saml-rs/crates/saml-rs-actix-web`
+from an application next to the checkout. Once the crate appears on crates.io,
+run `cargo add saml-rs-actix-web` instead. Use the same release of `saml-rs`.
 
 ## Run both roles locally
 

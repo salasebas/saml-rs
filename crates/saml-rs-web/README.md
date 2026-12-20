@@ -1,6 +1,6 @@
 # What the web adapters share
 
-The unpublished [saml-rs-web](src/lib.rs) crate owns browser helpers and
+The [saml-rs-web](src/lib.rs) crate owns browser helpers and
 storage shared by the four adapters. It has no framework dependency.
 
 - Call `token` separately for RelayState and the browser secret. Each call

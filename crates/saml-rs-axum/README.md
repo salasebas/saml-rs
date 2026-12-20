@@ -1,9 +1,12 @@
 # SAML for Axum
 
-`saml-rs-axum` is an unpublished workspace crate for Axum 0.8 and Rust 1.89
-or newer. Use it from a checkout with the matching `saml-rs`. The adapter
+Use `saml-rs-axum` with Axum 0.8 and Rust 1.89 or newer. The adapter
 handles HTTP, browser correlation and replay storage. Your handler decides
 who can sign in and creates the application session.
+
+Before the first release, use `cargo add --path ../saml-rs/crates/saml-rs-axum`
+from an application next to the checkout. Once the crate appears on crates.io,
+run `cargo add saml-rs-axum` instead. Use the same release of `saml-rs`.
 
 To try a complete login, start the [session example](examples/session.rs)
 and the demo IdP in separate terminals at the repository root.
@@ -576,12 +579,8 @@ user, or a repeated callback after logout. The
 tested the adapter on the IdP side. Nextcloud verified the response and
 managed the SP session. Neither local trial demonstrates upstream adoption.
 
-`saml-rs-axum` remains an optional workspace crate with `publish = false`.
-Revisit publication when an independent host can review the API against
-its deployment.
-A release would require maintaining compatibility with Axum, the core's
-crypto features and stored snapshots, plus Redis when enabled. The core
-has no Axum dependency.
+The adapter tracks Axum compatibility, the core crypto features, stored
+snapshots, and optional Redis support. The core has no Axum dependency.
 
 ## Run the checks
 

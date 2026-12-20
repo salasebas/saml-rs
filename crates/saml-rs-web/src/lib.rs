@@ -1,4 +1,4 @@
-//! Browser rules shared by the unpublished web adapters.
+//! Browser rules shared by the web adapters.
 mod execution;
 pub use execution::{Execution, Permit};
 mod diagnostics;

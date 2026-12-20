@@ -77,18 +77,14 @@ Kellnr controls access, issues its own cookie, and handles local logout.
 Chromium submitted the adapter's first POST automatically. The direct
 flow needed **Continue**. Both used **Continue** for the IdP response.
 
-## Packaging recommendation
+## Trial results
 
-Keep the adapter as an unpublished pilot and retain the direct example.
 The SP module shrank from 111 lines to 34, including imports and excluding
 the shared fixture and session code. The adapter also supports separate
 pending attempts where the control has one slot. Those benefits make a
 strong case for reuse. Neither path needed a new public API.
 
-This trial used Axum 0.8.9. Publishing would commit maintainers to support
-Axum version compatibility, browser cookie policy, and store behavior.
-Revisit publication when an independent host wants to use the routes
-and can review the API against its deployment. This single-process,
+This trial used Axum 0.8.9. This single-process,
 same-origin trial leaves cross-site cookies, external metadata trust,
 distributed stores, certificate rotation, and SAML Single Logout untested.
 Both peers read metadata generated in the test process.
