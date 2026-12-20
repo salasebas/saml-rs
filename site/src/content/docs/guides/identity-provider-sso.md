@@ -14,7 +14,7 @@ Before you issue the assertion, [check the request and authenticate the user](#d
 ```rust
 # use std::time::{Duration, SystemTime};
 # use saml_rs::{
-#     Attribute, AttributeNameFormat, Attributes, CertificatePem, Credentials,
+#     AttributeNameFormat, Attributes, CertificatePem, Credentials,
 #     EndpointUrl, FormField, IdentityProvider, NameId,
 #     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
@@ -45,12 +45,11 @@ let request = app.receive_login(max_age)
 	.post(request_fields, &mut replay_cache)?;
 
 let name_id = NameId::email_address("alice@example.com");
+let basic = AttributeNameFormat::Basic;
 let assertion = SsoAssertion::new(name_id, authenticated_at)
 	.attributes(Attributes::new([
-		Attribute::text("mail", ["alice.work@example.com"])
-			.with_name_format(AttributeNameFormat::Basic),
-		Attribute::text("role", ["reader", "editor"])
-			.with_name_format(AttributeNameFormat::Basic),
+		basic.text("mail", ["alice.work@example.com"]),
+		basic.text("role", ["reader", "editor"]),
 	]));
 let response = app.respond_login(&request, assertion).post()?;
 # Ok(()) }
@@ -349,7 +348,7 @@ Read `request.message().name_id_policy()` and supply the requested standard form
 
 Configure each allowed field's `Name` and `NameFormat` per SP. Pass only those fields to `SsoAssertion::attributes`. Omit unmapped fields and send no attributes to an unlisted SP.
 
-Use `with_name_format` for `Unspecified`, `Uri`, `Basic`, or a `Custom` URI. Omitting `NameFormat` means `Unspecified`. A `Basic` name must be an XML name. `with_friendly_name` adds a label such as `mail`. The SP still uses `Name` and `NameFormat` to identify the attribute.
+Use `AttributeNameFormat::text` to set the format for text values. Use `Attribute::text` to omit `NameFormat`, which means `Unspecified`. For other value types, set the format with `with_name_format`. A `Basic` name must be an XML name. `with_friendly_name` adds a label such as `mail`. The SP still uses `Name` and `NameFormat` to identify the attribute.
 
 ```rust
 # use std::time::SystemTime;
@@ -368,8 +367,7 @@ let mail = Attribute::from_inet_org_person_text("mail", ["alice@example.com"])
     .ok_or("unknown inetOrgPerson name")?;
 let attributes = Attributes::new([
     mail.with_friendly_name("mail"),
-    Attribute::text("eduPersonAffiliation", ["member", "staff"])
-        .with_name_format(AttributeNameFormat::Basic),
+    AttributeNameFormat::Basic.text("eduPersonAffiliation", ["member", "staff"]),
 ]);
 
 let response = idp.respond_sso(
