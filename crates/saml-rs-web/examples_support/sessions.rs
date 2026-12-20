@@ -27,7 +27,15 @@ struct Record {
 }
 
 impl Sessions {
-    #[cfg(test)]
+    #[cfg(all(
+        test,
+        any(
+            feature = "crypto-bergshamra",
+            feature = "crypto-rustcrypto",
+            feature = "crypto-aws-lc",
+            feature = "crypto-fips"
+        )
+    ))]
     pub(crate) fn completions(&self) -> usize {
         self.1.load(std::sync::atomic::Ordering::Relaxed)
     }
