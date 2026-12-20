@@ -103,6 +103,7 @@ fn run(host: &mut Host) -> TestResult {
         Inbound::soap(&xml, channel),
         validation(&mut providers.idp_cache),
     )?;
+    assert_eq!(received.message().name_id(), Some(subject.name_id()));
     assert_eq!(
         received.message().session_indexes(),
         subject.session_indexes()
@@ -302,8 +303,9 @@ fn management(
             .and_then(|n| n.attribute("Value")),
         Some("urn:oasis:names:tc:SAML:2.0:status:Success")
     );
+    let current = apply_sp_alias(request.message())?;
     let started = peer
-        .terminate_name_id(request.message().name_id())
+        .terminate_name_id(&current)
         .soap(IdentifierEncryptionPolicy::PlaintextIdentifiers, channel)?;
     let xml = host.post("https://sp.example.com/nameid", started.request())?;
     let body = SoapBodyElement::from_envelope(&xml)?;
@@ -315,6 +317,7 @@ fn management(
         .root_element()
         .children()
         .any(|n| n.has_tag_name((protocol, "Terminate"))));
+    assert_soap_alias(doc.root_element());
     let id = doc
         .root_element()
         .attribute("ID")

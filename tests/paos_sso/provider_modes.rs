@@ -22,6 +22,27 @@ fn redirect_query<Message>(
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn apply_sp_alias(request: &saml_rs::ManageNameIdRequest) -> Result<NameId, &'static str> {
+    let NameIdChange::NewId(alias) = request.change() else {
+        return Err("expected an SP alias change");
+    };
+    Ok(request.name_id().clone().with_sp_provided_id(alias))
+}
+
+fn assert_soap_alias(root: Node<'_, '_>) {
+    let identifier = root
+        .children()
+        .find(|node| node.has_tag_name(("urn:oasis:names:tc:SAML:2.0:assertion", "NameID")));
+    assert_eq!(
+        identifier.and_then(|node| node.text()),
+        Some("current-value")
+    );
+    assert_eq!(
+        identifier.and_then(|node| node.attribute("SPProvidedID")),
+        Some("sp-alias")
+    );
+}
+
 enum Mode {
     Lite,
     Full,
@@ -147,6 +168,7 @@ impl Providers {
             Inbound::redirect(redirect_query(&logout.outbound)?),
             validation(&mut self.idp_cache),
         )?;
+        assert_eq!(received.message().name_id(), Some(subject.name_id()));
         assert_eq!(
             received.message().session_indexes(),
             subject.session_indexes()
@@ -273,6 +295,7 @@ impl Providers {
             ),
             validation(&mut self.idp_cache),
         )?;
+        assert_eq!(received.message().name_id(), Some(subject.name_id()));
         assert_eq!(
             received.message().session_indexes(),
             subject.session_indexes()
@@ -331,6 +354,7 @@ impl Providers {
         at_sp
             .finish_name_id_management(&started.pending, validation(&mut self.sp_cache))
             .redirect(Inbound::redirect(redirect_query(&reply)?))?;
+        let current = apply_sp_alias(request.message())?;
         let started = at_idp
             .change_name_id(&current, "alice-new@example.com")
             .redirect()?;
@@ -340,6 +364,7 @@ impl Providers {
         else {
             return Err("sp refused Redirect management".into());
         };
+        assert_eq!(request.message().name_id().sp_provided_id(), Some("alias"));
         assert_eq!(
             request.message().change(),
             &NameIdChange::NewId("alice-new@example.com".into())
@@ -387,11 +412,13 @@ impl Providers {
                 .attribute("InResponseTo"),
             Some("_sp_manage_request")
         );
+        let current = apply_sp_alias(request.message())?;
         let started = peer
-            .terminate_name_id(request.message().name_id())
+            .terminate_name_id(&current)
             .soap(IdentifierEncryptionPolicy::PlaintextIdentifiers, channel)?;
         let body = SoapBodyElement::from_envelope(started.request().envelope())?;
         let doc = Document::parse(body.xml())?;
+        assert_soap_alias(doc.root_element());
         let id = doc
             .root_element()
             .attribute("ID")
