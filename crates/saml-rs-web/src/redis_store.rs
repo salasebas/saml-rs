@@ -1,16 +1,28 @@
 use std::{
+    collections::VecDeque,
     fmt,
     num::TryFromIntError,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
 use redis::{aio::MultiplexedConnection, AsyncConnectionConfig, Client};
 use saml_rs::{ReplayCache, ReplayKey, SamlError};
 use sha2::{Digest, Sha256};
+use tokio::{
+    runtime::{Handle, Id},
+    sync::OnceCell,
+};
 
 use crate::store::{PendingStore, StoreError};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_RUNTIMES: usize = 512;
+
+struct RuntimeConnection {
+    runtime: Id,
+    connection: OnceCell<MultiplexedConnection>,
+}
 
 /// Shared pending state and replay protection on a single Redis 7 or newer server.
 ///
@@ -32,6 +44,7 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 #[derive(Clone)]
 pub struct RedisStore {
     client: Client,
+    connections: Arc<Mutex<VecDeque<Arc<RuntimeConnection>>>>,
     namespace: [u8; 32],
     pending_capacity: usize,
 }
@@ -45,7 +58,10 @@ impl fmt::Debug for RedisStore {
 }
 
 impl RedisStore {
-    /// Configure a store without connecting. Each operation opens a connection.
+    /// Configure a store without connecting. Clones share one multiplexed
+    /// connection per Tokio runtime. The store caches up to 512 connections
+    /// and evicts the oldest when another runtime needs one. Replay calls
+    /// outside Tokio use a fresh connection for their temporary runtime.
     ///
     /// Use a stable, nonempty `namespace` and the same `pending_capacity` on
     /// every replica. The limit applies to pending exchanges across the whole
@@ -61,6 +77,7 @@ impl RedisStore {
             return Err(StoreError::unavailable("empty Redis namespace"));
         }
         Ok(Self {
+            connections: Arc::default(),
             client: Client::open(url).map_err(StoreError::unavailable)?,
             namespace: Sha256::digest(namespace).into(),
             pending_capacity,
@@ -74,6 +91,43 @@ impl RedisStore {
         self.client
             .get_multiplexed_async_connection_with_config(&config)
             .await
+    }
+
+    fn runtime_connection(&self) -> redis::RedisResult<Arc<RuntimeConnection>> {
+        let runtime = Handle::current().id();
+        let mut entries = self
+            .connections
+            .lock()
+            .map_err(|_| std::io::Error::other("Redis connection cache poisoned"))?;
+        if let Some(entry) = entries.iter().find(|entry| entry.runtime == runtime) {
+            return Ok(Arc::clone(entry));
+        }
+        if entries.len() == MAX_RUNTIMES {
+            entries.pop_front();
+        }
+        let entry = Arc::new(RuntimeConnection {
+            runtime,
+            connection: OnceCell::new(),
+        });
+        entries.push_back(Arc::clone(&entry));
+        Ok(entry)
+    }
+
+    async fn query<T: redis::FromRedisValue>(&self, command: &redis::Cmd) -> redis::RedisResult<T> {
+        let entry = self.runtime_connection()?;
+        let connection = tokio::time::timeout(
+            IO_TIMEOUT,
+            entry.connection.get_or_try_init(|| self.connect()),
+        )
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+        let result = command.query_async(&mut connection.clone()).await;
+        if result.is_err() {
+            if let Ok(mut entries) = self.connections.lock() {
+                entries.retain(|cached| !Arc::ptr_eq(cached, &entry));
+            }
+        }
+        result
     }
 
     fn key(&self, family: &[u8], key: &str) -> Vec<u8> {
@@ -148,18 +202,19 @@ impl PendingStore for RedisStore {
     ) -> Result<(), StoreError> {
         let (now, _) = timestamp(now).map_err(StoreError::unavailable)?;
         let (deadline, expires_ms) = timestamp(expires_at).map_err(StoreError::unavailable)?;
-        let mut connection = self.connect().await.map_err(StoreError::unavailable)?;
-        let status: String = redis::cmd("EVAL")
-            .arg(INSERT)
-            .arg(2)
-            .arg(self.key(b"pending:", key))
-            .arg(self.key(b"expirations:", ""))
-            .arg(now)
-            .arg(deadline)
-            .arg(expires_ms)
-            .arg(self.pending_capacity)
-            .arg(value)
-            .query_async(&mut connection)
+        let status: String = self
+            .query(
+                redis::cmd("EVAL")
+                    .arg(INSERT)
+                    .arg(2)
+                    .arg(self.key(b"pending:", key))
+                    .arg(self.key(b"expirations:", ""))
+                    .arg(now)
+                    .arg(deadline)
+                    .arg(expires_ms)
+                    .arg(self.pending_capacity)
+                    .arg(value),
+            )
             .await
             .map_err(StoreError::unavailable)?;
         match status.as_str() {
@@ -173,16 +228,16 @@ impl PendingStore for RedisStore {
 
     async fn take(&self, key: &str, now: SystemTime) -> Result<Option<Vec<u8>>, StoreError> {
         let (now, _) = timestamp(now).map_err(StoreError::unavailable)?;
-        let mut connection = self.connect().await.map_err(StoreError::unavailable)?;
-        redis::cmd("EVAL")
-            .arg(TAKE)
-            .arg(2)
-            .arg(self.key(b"pending:", key))
-            .arg(self.key(b"expirations:", ""))
-            .arg(now)
-            .query_async(&mut connection)
-            .await
-            .map_err(StoreError::unavailable)
+        self.query(
+            redis::cmd("EVAL")
+                .arg(TAKE)
+                .arg(2)
+                .arg(self.key(b"pending:", key))
+                .arg(self.key(b"expirations:", ""))
+                .arg(now),
+        )
+        .await
+        .map_err(StoreError::unavailable)
     }
 }
 
@@ -276,15 +331,11 @@ impl RedisStore {
 
     fn execute(&self, command: redis::Cmd) -> Result<i64, SamlError> {
         // redis-rs's synchronous UnixStream::connect ignores the connection timeout.
-        let store = self.clone();
-        let run = async move {
-            let mut connection = store.connect().await?;
-            command.query_async::<i64>(&mut connection).await
-        };
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        if let Ok(runtime) = Handle::try_current() {
+            let store = self.clone();
             let (send, receive) = std::sync::mpsc::sync_channel(1);
             let task = runtime.spawn(async move {
-                let _ = send.send(run.await);
+                let _ = send.send(store.query::<i64>(&command).await);
             });
             return receive
                 .recv_timeout(IO_TIMEOUT * 2)
@@ -298,8 +349,59 @@ impl RedisStore {
             .enable_all()
             .build()
             .map_err(SamlError::replay_cache_unavailable)?;
-        let result = runtime.block_on(run);
+        let result = runtime.block_on(async {
+            let mut connection = self.connect().await?;
+            command.query_async(&mut connection).await
+        });
         runtime.shutdown_background();
         result.map_err(SamlError::replay_cache_unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires SAML_RS_REDIS_URL with CLIENT ID and CLIENT KILL"]
+    fn clones_share_only_live_runtime_connections() -> Result<(), Box<dyn std::error::Error>> {
+        let url = std::env::var("SAML_RS_REDIS_URL")?;
+        let store = RedisStore::new(&url, &getrandom::u64()?.to_string(), 1)?;
+        let runtimes = (0..9)
+            .map(|_| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut id = redis::cmd("CLIENT");
+        id.arg("ID");
+        let mut ids = Vec::new();
+        for runtime in &runtimes {
+            let connection = runtime.block_on(store.query::<u64>(&id))?;
+            assert!(!ids.contains(&connection));
+            ids.push(connection);
+        }
+        let clone = store.clone();
+        for (runtime, expected) in runtimes.iter().zip(&ids) {
+            assert_eq!(runtime.block_on(clone.query::<u64>(&id))?, *expected);
+        }
+
+        let first = &runtimes[0];
+        let original = ids[0];
+        let mut admin = redis::Client::open(url)?.get_connection()?;
+        let killed: u64 = redis::cmd("CLIENT")
+            .arg("KILL")
+            .arg("ID")
+            .arg(original)
+            .query(&mut admin)?;
+        assert_eq!(killed, 1);
+        let now = SystemTime::UNIX_EPOCH;
+        assert!(matches!(
+            first.block_on(store.take("missing", now)),
+            Err(StoreError::Unavailable(_))
+        ));
+        assert_eq!(first.block_on(store.take("missing", now))?, None);
+        Ok(())
     }
 }

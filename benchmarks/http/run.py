@@ -196,9 +196,12 @@ def batch(
 
 
 def redis_stats(path: str) -> dict[str, int]:
-    info = output("redis-cli", "-s", path, "INFO")
+    info = output("redis-cli", "-s", path, "INFO", "stats", "memory", "commandstats")
     fields = dict(line.split(":", 1) for line in info.splitlines() if ":" in line)
     return {
+        "evals": int(
+            fields.get("cmdstat_eval", "calls=0").split(",")[0].removeprefix("calls=")
+        ),
         "connections": int(fields["total_connections_received"]),
         "used_B": int(fields["used_memory"]),
         "peak_B": int(fields["used_memory_peak"]),
@@ -284,11 +287,11 @@ def measure(adapter: str, scenario: str, concurrency: int, counted: bool) -> dic
                 sample[phase] = batch(pool, clients, flows, phase, stream)
                 if stream and scenario == "redis":
                     stats = redis_stats(path)
-                    if (
-                        phase == "login"
-                        and stats["connections"] <= before["connections"] + 1
-                    ):
-                        raise ValueError("no Redis activity during login")
+                    evals = stats["evals"] - before["evals"]
+                    if phase == "login" and evals != size:
+                        raise ValueError(
+                            f"expected {size} Redis login scripts, got {evals}"
+                        )
                     sample[phase]["redis_connections"] = (
                         stats["connections"] - before["connections"] - 1
                     )
