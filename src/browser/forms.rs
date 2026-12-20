@@ -82,7 +82,6 @@ impl PostForm {
     /// # Examples
     ///
     /// ```
-    /// use saml_rs::StartSso;
     /// # use saml_rs::{
     /// #     AcsEndpoint, EntityId, IdentityProvider, IdpConfig, IdpDescriptor, MetadataTrustPolicy,
     /// #     ServiceProvider, SpConfig, SsoEndpoint,
@@ -109,7 +108,7 @@ impl PostForm {
     /// #     idp.metadata_xml(),
     /// #     MetadataTrustPolicy::Unverified,
     /// # )?;
-    /// let started = sp.start_sso(&idp, StartSso::post())?;
+    /// let started = sp.identity_provider(&idp).login().post()?;
     /// let page = started.outbound.post_form()?.to_html_document();
     /// assert!(page.contains(r#"<form method="post" action="https://idp.example.com/sso">"#));
     /// # Ok(()) }

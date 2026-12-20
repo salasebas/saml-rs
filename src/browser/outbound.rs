@@ -100,7 +100,7 @@ pub enum OutboundDelivery<'a> {
 /// # Examples
 ///
 /// ```
-/// use saml_rs::{AuthnRequest, Outbound, StartSso};
+/// use saml_rs::{AuthnRequest, Outbound};
 /// # use saml_rs::{
 /// #     AcsEndpoint, EntityId, IdentityProvider, IdpConfig, IdpDescriptor, MetadataTrustPolicy,
 /// #     ServiceProvider, SpConfig, SsoEndpoint,
@@ -128,10 +128,11 @@ pub enum OutboundDelivery<'a> {
 /// #     idp.metadata_xml(),
 /// #     MetadataTrustPolicy::Unverified,
 /// # )?;
-/// let redirect: Outbound<AuthnRequest> = sp.start_sso(&idp, StartSso::redirect())?.outbound;
+/// let provider = sp.identity_provider(&idp);
+/// let redirect: Outbound<AuthnRequest> = provider.login().redirect()?.outbound;
 /// assert!(redirect.redirect_url()?.contains("SAMLRequest="));
 ///
-/// let post = sp.start_sso(&idp, StartSso::post())?.outbound;
+/// let post = provider.login().post()?.outbound;
 /// assert_eq!(post.post_form()?.action().as_str(), "https://idp.example.com/sso/post");
 /// # Ok(()) }
 /// ```
