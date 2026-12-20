@@ -58,22 +58,20 @@ differ. All batches fit below capacity and finish before expiry.
   The runner checks one Redis `EVAL` per login even when the server reuses a
   connection.
 
-## Baseline with eight clients
+## Login starts with eight clients
 
-[Samples and environment](baseline.json) for the in-memory contract.
-Rates, percentiles and cumulative bytes per login are means of the two
-batch values. Heap peak is the largest measured phase peak. Each RSS
-pair gives the process peak and the reading after drain, rounded to MiB.
+[Samples and environment](baseline.json) cover all 24 combinations.
+These rows use in-memory storage. Each value averages two batches except
+peak heap, which shows the highest live heap across server threads during
+login. The [core results](../README.md#repeat-the-measurements) give the
+revision, lockfile and commands.
 
-| Host | Login p95 / p99 µs | Logins/s | ACS/s | Logout starts/s | B/login | Heap peak / drained MiB | RSS peak / drained MiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Axum | 2406 / 2562 | 4182 | 8128 | 4265 | 783313 | 1.61 / 0.41 | 14.81 / 14.81 |
-| Actix Web | 2260 / 2384 | 4191 | 9422 | 4374 | 774528 | 1.85 / 0.73 | 15.59 / 15.59 |
-| Rocket | 5076 / 5536 | 2251 | 8240 | 4380 | 804080 | 1.68 / 0.55 | 15.88 / 15.88 |
-| Warp | 2212 / 2338 | 4390 | 9690 | 4244 | 782882 | 1.52 / 0.40 | 14.78 / 14.78 |
+| Host | KiB/login | Peak KiB | p95 µs | Allocations/login | Logins/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Axum | 582.3 | 1,039.8 | 2,157 | 1,705 | 4,290 |
+| Actix Web | 574.0 | 1,144.8 | 2,018 | 1,694 | 5,074 |
+| Rocket | 603.6 | 1,161.2 | 2,063 | 1,762 | 4,832 |
+| Warp | 582.1 | 956.3 | 2,170 | 1,700 | 4,288 |
 
-Rocket ranged from 1,989 to 2,513 logins/s. In this baseline, login signed on
-the async worker and logout used a blocking task. Before connection reuse,
-Redis opened six connections per completed flow across all adapters. The
-Redis comparison includes serialization, transport and storage. It cannot
-isolate connection cost.
+All four adapters reused Redis connections after warmup. No measured
+batch opened another application connection at either concurrency.
