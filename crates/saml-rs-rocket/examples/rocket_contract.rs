@@ -304,21 +304,21 @@ fn idp_config(base: &str) -> ResultOf<saml_rs::IdpConfig> {
 }
 
 #[get("/sso")]
-fn redirect(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+fn redirect(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     request.decide(|login| decide(login, jar))
 }
 
 #[post("/post", data = "<request>")]
-fn post_request(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+fn post_request(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     request.decide(|login| decide(login, jar))
 }
 
 #[post("/simple-sign", data = "<request>")]
-fn simple_request(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+fn simple_request(request: IdpRequest, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     request.decide(|login| decide(login, jar))
 }
 
-fn decide(login: IdpLogin<'_>, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
+fn decide(login: IdpLogin, jar: &CookieJar<'_>) -> Result<Delivery, Status> {
     if jar.get("decision").map(Cookie::value) != Some("allow") {
         return login.respond(SsoOutcome::request_denied());
     }

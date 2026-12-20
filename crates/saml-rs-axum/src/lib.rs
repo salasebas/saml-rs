@@ -36,6 +36,7 @@ pub use config::SamlBuilder;
 pub use diagnostics::{Deployment, Diagnostic, DiagnosticField, DiagnosticKind};
 pub use error::Error;
 pub use event::Event;
+pub use http::BrowserDelivery;
 pub use idp::{Idp, IdpLogin};
 pub use login::{Login, VerifiedLogin};
 pub use logout::{LocalLogout, VerifiedLogout};

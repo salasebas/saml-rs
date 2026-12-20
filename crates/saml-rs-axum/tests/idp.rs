@@ -57,8 +57,12 @@ fn service_provider(signing: AuthnRequestSigningPolicy, acs: &str) -> TestResult
 }
 
 fn idp_config() -> IdentityProviderBuilder {
+    idp_at(SSO)
+}
+
+fn idp_at(target: &str) -> IdentityProviderBuilder {
     IdentityProvider::builder(IDP)
-        .sso_redirect(SSO)
+        .sso_redirect(target)
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!(
                 "../../../examples/axum-sp/keys/keycloak-realm-cert.pem"
@@ -588,5 +592,40 @@ async fn unpublished_assertion_consumer_skips_the_handler_and_uses_trusted_metad
     let started = sp.identity_provider(&descriptor).login().post()?;
     let request = post("/federation/sso", started.outbound.post_form()?.fields())?;
     response_form(app.oneshot(request).await?, ACS).await?;
+    Ok(())
+}
+
+#[test]
+fn custom_delivery_checks_redirects_even_in_loopback_mode() -> TestResult {
+    use saml_rs_axum::BrowserDelivery;
+    let sp = service_provider(AuthnRequestSigningPolicy::Sign, ACS)?;
+    for target in ["http://localhost:3101/sso", "http://remote.example/sso"] {
+        let idp = idp_at(target).build()?;
+        let descriptor = IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP)?,
+            idp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let outbound = sp
+            .identity_provider(&descriptor)
+            .login()
+            .redirect()?
+            .outbound;
+        assert!(matches!(
+            BrowserDelivery::default().outbound(&outbound),
+            Err(Error::Configuration(_))
+        ));
+        let response = BrowserDelivery::AllowLoopbackHttp.outbound(&outbound);
+        if target == "http://localhost:3101/sso" {
+            let response = response?;
+            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+            assert_eq!(
+                response.headers()[header::LOCATION],
+                outbound.redirect_url()?
+            );
+        } else {
+            assert!(matches!(response, Err(Error::Configuration(_))));
+        }
+    }
     Ok(())
 }

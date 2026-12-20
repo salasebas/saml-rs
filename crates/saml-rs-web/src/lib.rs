@@ -6,7 +6,7 @@ mod tenants;
 pub use tenants::{TenantRegistry, TenantResolver, TrustedIdp, Unavailable};
 mod login;
 pub use login::{
-    idp_login, issue, login_form, sso_endpoints, LoginAction, LoginInput, LoginMessage,
+    idp_login, login_form, sso_endpoints, IdpLogin, LoginAction, LoginInput, LoginMessage,
     LoginOptions,
 };
 use saml_rs::PostForm;

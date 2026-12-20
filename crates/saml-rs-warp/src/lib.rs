@@ -112,8 +112,8 @@ fn local_http(url: &Url) -> bool {
 /// One identity provider and its trusted SP. Share one `Arc<Idp>` across filters.
 pub struct Idp {
     artifacts: IdpArtifacts,
-    idp: IdentityProvider,
-    sp: SpDescriptor,
+    idp: Arc<IdentityProvider>,
+    sp: Arc<SpDescriptor>,
     replay: Replay,
     endpoints: Vec<Endpoint>,
     simple_responses: bool,
@@ -142,8 +142,8 @@ impl Idp {
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
             artifacts: IdpArtifacts::default(),
-            idp,
-            sp,
+            idp: Arc::new(idp),
+            sp: Arc::new(sp),
             replay: replay(),
             endpoints: Vec::new(),
             simple_responses: false,
@@ -329,16 +329,15 @@ impl Idp {
         recipient: Option<EndpointUrl>,
         decide: impl FnOnce(Arc<Received<AuthnRequest>>) -> Fut,
     ) -> Result<Response> {
-        let app = self.clone();
         let action = spawn_blocking(move || {
             saml_rs_web::idp_login(
-                &app.idp,
-                &app.sp,
+                self.idp.clone(),
+                self.sp.clone(),
                 input,
                 recipient,
-                app.replay.cache().as_mut(),
-                app.simple_responses,
-                &app.artifacts,
+                self.replay.cache().as_mut(),
+                self.simple_responses,
+                &self.artifacts,
             )
         })
         .await
@@ -350,30 +349,16 @@ impl Idp {
                 StatusCode::FORBIDDEN
             }
         })?;
-        let (received, binding) = match action {
+        let login = match action {
             LoginAction::Answer(response) => return outbound(&response, false),
-            LoginAction::Ask {
-                request,
-                binding,
-                location,
-            } => {
-                post_target(location.as_str()).ok_or(StatusCode::FORBIDDEN)?;
-                (Arc::<Received<AuthnRequest>>::from(request), binding)
-            }
+            LoginAction::Ask(login) => login,
         };
-        let outcome = decide(received.clone()).await;
-        let response = spawn_blocking(move || {
-            saml_rs_web::issue(
-                self.idp
-                    .service_provider(&self.sp)
-                    .respond_login(&received, outcome),
-                binding,
-                &self.artifacts,
-            )
-        })
-        .await
-        .map_err(internal)?
-        .map_err(internal)?;
+        post_target(login.location().as_str()).ok_or(StatusCode::FORBIDDEN)?;
+        let outcome = decide(Arc::clone(login.request())).await;
+        let response = spawn_blocking(move || login.respond(outcome))
+            .await
+            .map_err(internal)?
+            .map_err(internal)?;
         outbound(&response, false)
     }
 }
