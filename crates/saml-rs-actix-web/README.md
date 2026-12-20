@@ -60,6 +60,11 @@ SimpleSign in both directions. The peer must advertise the chosen binding.
 Use an HTTPS peer for all outbound forms, even when you run the example on
 loopback. HTTP on loopback is available for Redirect requests.
 
+To resume a [private operation](../saml-rs-web/README.md#private-login-context),
+use `Sp::login_with_context(state, req, options, id).await`.
+Check `login.context_id()` against the verified account before continuing.
+Upgrade all callback replicas before enabling IDs.
+
 Use `Sp::login_with` with `StartSso::redirect()`, `StartSso::post()`, or
 `StartSso::simple_sign()`. Set authentication options on `StartSso`.
 The adapter replaces any supplied RelayState with its own token.

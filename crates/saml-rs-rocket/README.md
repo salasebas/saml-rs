@@ -65,6 +65,11 @@ handler takes a required `VerifiedLogin` data guard. Authorize the verified
 subject before setting your own session cookie and returning
 `login.redirect()`. The example links only Alice's NameID at its trusted IdP.
 
+To resume a [private operation](../saml-rs-web/README.md#private-login-context),
+use `sp.login_with_context(jar, path, options, id).await`.
+Check `login.context_id()` against the verified account before continuing.
+Upgrade all callback replicas before enabling IDs.
+
 Use `sp.login_async(jar, path, options).await` in your own route to choose the request binding and
 authentication options. The example's `/saml/login/post` asks for fresh
 authentication with `StartSso::post().force_authn(ForceAuthn::Required)`.

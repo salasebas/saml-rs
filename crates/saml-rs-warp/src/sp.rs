@@ -1,3 +1,4 @@
+mod start_login;
 use super::{
     form::{form, Input, Login},
     LoginOptions, SpArtifacts,
@@ -10,12 +11,13 @@ use super::{
 use super::{query, reply, Result};
 use saml_rs::{
     constants::Binding, Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding,
-    LogoutSubject, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, ServiceProvider, SsoSession,
+    LogoutSubject, PendingAuthnRequest, PendingLogoutRequest, PendingLogoutRequestSnapshot,
+    ServiceProvider, SsoSession,
 };
 use saml_rs::{SamlError, SsoResponse, StartSso};
 use saml_rs_web::{
-    Attempts, Event, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Outcome, Stage,
+    Attempts, Event, LoginAttempt, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Outcome,
+    Stage,
 };
 use std::{convert::Infallible, future::Future, sync::Arc};
 use tokio::task::spawn_blocking;
@@ -29,11 +31,17 @@ use warp::{
 
 /// A verified SAML session and its server-side return target.
 pub struct VerifiedLogin {
+    context_id: Option<String>,
     session: SsoSession,
     target: Url,
 }
 
 impl VerifiedLogin {
+    /// Private ID supplied at login. Check that the verified account still owns the operation.
+    pub fn context_id(&self) -> Option<&str> {
+        self.context_id.as_deref()
+    }
+
     /// Check local account access against this session before granting access.
     pub fn session(&self) -> &SsoSession {
         &self.session
@@ -451,66 +459,6 @@ impl Sp {
             .boxed()
     }
 
-    /// Start Redirect login with an optional local return_to path.
-    pub fn login(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
-        self.login_with(StartSso::redirect())
-    }
-
-    /// Start a login with the host's authentication and binding options.
-    /// A fresh correlation token replaces any supplied RelayState.
-    pub fn login_with(self: &Arc<Self>, options: StartSso) -> BoxedFilter<(Response,)> {
-        let state = self.clone();
-        warp::path!("login")
-            .and(warp::get())
-            .and(query())
-            .then(move |raw| {
-                let state = state.clone();
-                let options = options.clone();
-                async move {
-                    let result = state.start(raw, options).await;
-                    reply(state.complete(Stage::Login, result, Outcome::Started))
-                }
-            })
-            .boxed()
-    }
-
-    async fn start(self: &Arc<Self>, raw: String, options: StartSso) -> Exchange<Response> {
-        let mut paths = form_urlencoded::parse(raw.as_bytes())
-            .filter(|(name, _)| name == "return_to")
-            .map(|(_, v)| v);
-        let path = paths.next().unwrap_or("/".into());
-        if paths.next().is_some() || path.contains('\u{fffd}') || path.len() > 4096 {
-            return Err(invalid(()).into());
-        }
-        saml_rs_web::local_return(&self.base, &path).map_err(invalid)?;
-        let permit = self.permit()?;
-        let key = relay()?;
-        let app = self.clone();
-        let nonce = key.clone();
-        let started = spawn_blocking(move || {
-            let _permit = permit;
-            app.artifacts.start(
-                app.options,
-                app.base.as_str(),
-                &app.sp,
-                &app.idp.current(),
-                options,
-                nonce,
-            )
-        })
-        .await
-        .map_err(internal)?
-        .map_err(Failure::start)?;
-        save(
-            self.sp.now(),
-            &self.logins,
-            key,
-            (started.pending.into_snapshot(), path.into_owned()),
-            outbound(&started.outbound, local_http(&self.base))?,
-        )
-        .await
-    }
-
     /// Consume a correlated POST once and pass the verified session to the host.
     ///
     /// Mount at the configured prefix. Failures return replies and never reject into other routes.
@@ -636,7 +584,7 @@ impl Sp {
     ) -> Exchange<(VerifiedLogin, header::HeaderValue)> {
         let (req, input) = input?;
         let permit = state.permit()?;
-        let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) = take(
+        let (LoginAttempt(snapshot, path, context_id), clear) = take(
             state.sp.now(),
             &state.logins,
             &req,
@@ -677,7 +625,14 @@ impl Sp {
                 Failure::validation(err)
             }
         })?;
-        Ok((VerifiedLogin { session, target }, clear))
+        Ok((
+            VerifiedLogin {
+                session,
+                target,
+                context_id,
+            },
+            clear,
+        ))
     }
 
     /// Receive IdP-initiated POSTs at `/unsolicited` under a separate account policy.

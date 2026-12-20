@@ -246,7 +246,7 @@ to the core. The host decides trust, account access, and session lifetime.
 | Responsibility | Axum | Actix Web | Rocket | Warp |
 | --- | --- | --- | --- | --- |
 | Browser correlation | [Attempt](../saml-rs-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-rs-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rs-rocket/src/sp.rs) reads CookieJar. Local storage checks relay and age before removal. Configured stores look up relay and secret together. | [Pending](../saml-rs-warp/src/pending.rs) checks all cookie headers for duplicates and matches relay and secret together. |
-| Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. | [Login](../saml-rs-warp/src/sp.rs) rejects duplicates, U+FFFD and paths over 4,096 bytes. |
+| Return path | [HTTP helpers](../saml-rs-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-rs-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rs-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. | [Login](../saml-rs-warp/src/sp/start_login.rs) rejects duplicates, U+FFFD and paths over 4,096 bytes. |
 | POST delivery | [outbound](../saml-rs-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-rs-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rs-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. | [Outbound](../saml-rs-warp/src/lib.rs) requires HTTPS for POST and appends binding headers. |
 | ACS failure | [The ACS](../saml-rs-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-rs-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-rs-actix-web/src/sp.rs) maps peer refusals to 403, unavailable pending, replay or outstanding logout stores to 503, and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rs-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. | [Filters](../saml-rs-warp/src/sp.rs) return failures inside the matched route. Only the host response gets the clearing cookie. |
 
@@ -409,9 +409,9 @@ send findings to the operator log. Keep them out of browser responses.
 | Adapter | Startup example | Test evidence |
 | --- | --- | --- |
 | Axum | [Saml](../saml-rs-axum/examples/session.rs) | [Clock boundaries and mixed stores](../saml-rs-axum/tests/login/diagnostics.rs) |
-| Actix Web | [Sp before route registration](../saml-rs-actix-web/src/sp.rs#L118) | [Actix Web diagnostics](../saml-rs-actix-web/tests/diagnostics.rs) |
-| Rocket | [Sp before mount](../saml-rs-rocket/src/sp.rs#L156) | [Rocket diagnostics](../saml-rs-rocket/tests/diagnostics.rs) |
-| Warp | [Sp before building filters](../saml-rs-warp/src/sp.rs#L206) | [Warp diagnostics](../saml-rs-warp/tests/diagnostics.rs) |
+| Actix Web | [Sp before route registration](../saml-rs-actix-web/src/sp.rs#L136) | [Actix Web diagnostics](../saml-rs-actix-web/tests/diagnostics.rs) |
+| Rocket | [Sp before mount](../saml-rs-rocket/src/sp.rs#L169) | [Rocket diagnostics](../saml-rs-rocket/tests/diagnostics.rs) |
+| Warp | [Sp before building filters](../saml-rs-warp/src/sp.rs#L226) | [Warp diagnostics](../saml-rs-warp/tests/diagnostics.rs) |
 
 The [shared tests](tests_support/diagnostics.rs)
 run through each adapter's public API. They cover healthy and expired
@@ -431,13 +431,51 @@ Check custom stores marked `Unknown` yourself. Even for Redis the host must
 verify connectivity, namespace, live entries and session sharing. A local
 check cannot observe other processes or prove a live rotation.
 
+## Private login context
+
+When two tabs start different operations, give each login its own opaque ID.
+Choose it on the server. Keep the operation and its owner in application
+storage. The adapter stores the ID with the pending request and local path.
+RelayState remains a random token. Never put the ID in the URL or cookie.
+
+| SP | Start one attempt | Runnable example |
+| --- | --- | --- |
+| Axum | `saml.login().context_id(id)` | [Approve an invoice](../saml-rs-axum/tests/login/continuation.rs) |
+| Actix Web | `Sp::login_with_context(state, req, options, id).await` | [Resume an order](../saml-rs-actix-web/tests/stores.rs) |
+| Rocket | `sp.login_with_context(jar, "/account", options, id).await` | [Check the owner in a route](../saml-rs-rocket/examples/rocket_contract/context.rs) |
+| Warp | `sp.login_with_context(options, context_filter)` | [Select an operation per request](../saml-rs-warp/tests/login.rs) |
+
+Pass the usual `StartSso` options and a `String` of 1 to 1024 UTF-8 bytes.
+Rocket's async method works with local and shared stores. In Warp, mount
+the filter instead of the default login route. Extract one `String` from
+trusted application state for each request. Reject unknown operations.
+
+After a verified, correlated response, look up `login.context_id()` in the
+current tenant and verify that the authenticated account still owns the
+operation before committing it. Existing calls return `None`. Reject a
+missing ID when the operation requires one. Keep unsolicited login separate.
+
+Run these examples with the local test IdP. Each starts two operations
+and completes them in reverse order. They also exercise swapped cookies,
+the wrong tenant, expiry, failed verification, replay and ownership denial.
+
+```sh
+cargo test -p saml-rs-actix-web --test stores
+cargo test -p saml-rs-rocket --example rocket_contract context::
+cargo test -p saml-rs-warp --test login private_operations
+```
+
+### Upgrade replicas
+
+Actix Web, Rocket and Warp read existing JSON pairs `[snapshot, path]`
+and keep writing pairs for logins without an ID. Upgrade all callback
+replicas before enabling `login_with_context`. It writes
+`[snapshot, path, id]`. An old reader consumes that record before it
+fails to decode it. To roll back, stop starting logins with IDs and wait
+for those requests to finish or expire before restoring old readers.
+
 ## Remaining differences from Axum
 
-- [Axum](../saml-rs-axum/src/login.rs) stores a private operation ID per login.
-  The other adapters store a local return path with the pending request.
-  Keep private state in the host session and recheck ownership after verified
-  login. A return path or RelayState cannot authorize an operation. Per-login
-  IDs need a trusted input on each start and a compatible pending record.
 - The tenant examples exercise in-process rotation. The browser suite
   does not prove rotation across live replicas with Redis and PostgreSQL.
   Still test an attempt across a key change, stale and expired metadata,

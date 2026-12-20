@@ -1,4 +1,5 @@
 mod completion;
+mod start_login;
 
 use crate::{
     endpoint, invalid, metadata, Delivery, Event, LoginOptions, LogoutHooks, Outcome, Query,
@@ -22,7 +23,7 @@ use saml_rs::{
     PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot, RelayState,
     SamlError, ServiceProvider, SsoResponseBinding, SsoSession, StartSso,
 };
-use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
+use saml_rs_web::{Attempts, LoginAttempt, LogoutAttempt, LogoutMessage};
 use saml_rs_web::{LoginInput, Observer};
 use std::sync::Arc;
 use url::form_urlencoded;
@@ -44,7 +45,7 @@ struct Connection {
     options: LoginOptions,
     artifacts: SpArtifacts,
     slo: EndpointUrl,
-    logins: Pending<(PendingAuthnRequestSnapshot, String)>,
+    logins: Pending<LoginAttempt<PendingAuthnRequestSnapshot>>,
     logouts: Pending<LogoutAttempt<PendingLogoutRequestSnapshot>>,
     observer: Observer,
     hooks: LogoutHooks,
@@ -381,100 +382,6 @@ impl Sp {
         } else {
             routes![sp_metadata, login, slo_post]
         }
-    }
-
-    /// Start login with the default local store and a local return path.
-    /// The adapter replaces any supplied RelayState with a fresh correlation token.
-    ///
-    /// # Errors
-    /// Fails for unsafe targets, disabled bindings or unavailable pending storage.
-    pub fn login(&self, jar: &CookieJar<'_>, path: &str, options: StartSso) -> Result<Delivery> {
-        let result = self.0.acquire().map_err(Failure::from).and_then(|_permit| {
-            let (delivery, relay, snapshot) = self.start_login(path, options)?;
-            self.0
-                .logins
-                .save_local(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))?;
-            Ok((delivery, Outcome::Started))
-        });
-        self.complete(Stage::Login, result)
-    }
-
-    /// Start login with local or application-supplied storage.
-    ///
-    /// On Tokio, up to six login preparations run on blocking threads across
-    /// all tenants. The connection cap rejects excess requests with 503.
-    /// Admitted requests wait asynchronously for a worker. Request artifacts
-    /// stay inline because issuance writes to the artifact store. Outside
-    /// Tokio, preparation runs inline for all bindings.
-    ///
-    /// The adapter replaces any supplied RelayState with a fresh correlation token.
-    ///
-    /// # Errors
-    /// Fails for unsafe targets, disabled bindings or unavailable pending storage.
-    pub async fn login_async(
-        &self,
-        jar: &CookieJar<'_>,
-        path: &str,
-        options: StartSso,
-    ) -> Result<Delivery> {
-        let result = async {
-            static SIGNING: Semaphore = Semaphore::const_new(6);
-
-            let slot = self.0.acquire()?;
-            let (_slot, prepared) =
-                if let (None, Ok(runtime)) = (options.artifact_delivery(), Handle::try_current()) {
-                    return_to(&endpoint(&self.0.base)?, path)?;
-                    let permit = SIGNING
-                        .acquire()
-                        .await
-                        .map_err(|_| Status::InternalServerError)?;
-                    let sp = self.clone();
-                    runtime
-                        .spawn_blocking(move || {
-                            let _permit = permit;
-                            (slot, sp.prepare_login(options))
-                        })
-                        .await
-                        .map_err(|_| Status::InternalServerError)?
-                } else {
-                    (slot, self.start_login(path, options))
-                };
-            let (delivery, relay, snapshot) = prepared?;
-            self.0
-                .logins
-                .save(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))
-                .await?;
-            Ok((delivery, Outcome::Started))
-        }
-        .await;
-        self.complete(Stage::Login, result)
-    }
-
-    fn start_login(
-        &self,
-        path: &str,
-        options: StartSso,
-    ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
-        return_to(&endpoint(&self.0.base)?, path)?;
-        self.prepare_login(options)
-    }
-
-    fn prepare_login(
-        &self,
-        options: StartSso,
-    ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
-        let c = &self.0;
-        let relay = RelayState::try_new(token()?)?;
-        let started = c.artifacts.start(
-            c.options,
-            &c.base,
-            &c.sp,
-            &c.idp.current(),
-            options,
-            relay.clone(),
-        )?;
-        let delivery = Delivery::new(&started.outbound)?;
-        Ok((delivery, relay, started.pending.into_snapshot()))
     }
 
     /// Start logout with the default local store after revoking the session.
@@ -855,11 +762,17 @@ impl Sp {
 /// A correlated, verified SSO response. The host still authorizes the subject.
 /// Reserve HEAD on the artifact path so Rocket cannot retry it as GET.
 pub struct VerifiedLogin {
+    context_id: Option<String>,
     session: SsoSession,
     redirect: Redirect,
 }
 
 impl VerifiedLogin {
+    /// Private ID supplied at login. Check that the verified account still owns the operation.
+    pub fn context_id(&self) -> Option<&str> {
+        self.context_id.as_deref()
+    }
+
     /// The validated identity and session details.
     pub fn session(&self) -> &SsoSession {
         &self.session
@@ -900,7 +813,8 @@ impl VerifiedLogin {
         };
         let permit = c.acquire()?;
         let relay = input.relay()?;
-        let (snapshot, path) = c.logins.take(c.sp.now(), req.cookies(), relay).await?;
+        let LoginAttempt(snapshot, path, context_id) =
+            c.logins.take(c.sp.now(), req.cookies(), relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
         if pending.acs().binding() != binding
             || pending.acs().location().as_str() != format!("{}/{leaf}", c.base)
@@ -923,7 +837,11 @@ impl VerifiedLogin {
                     .validation(&c.sp, cache.as_mut(), pending.acs().location().clone()),
                 &outstanding,
             )?;
-            Ok(Self { session, redirect })
+            Ok(Self {
+                session,
+                redirect,
+                context_id,
+            })
         })
         .await
         .map_err(|_| Status::InternalServerError)?
