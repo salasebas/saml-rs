@@ -27,6 +27,10 @@ export const pages = {
 		description:
 			'Which optional fields shared by every SAML request and response the typed messages write and read: `Consent`, `StatusDetail`, status code depth, and `Extensions`.',
 	},
+	'ecp.md': {
+		title: 'Enhanced Client/Proxy SSO',
+		description: 'How the service provider and identity provider exchange login messages through an enhanced client over PAOS and SOAP.',
+	},
 	'identifiers.md': {
 		title: 'SAML-defined identifiers',
 		description:
@@ -103,6 +107,7 @@ const repositoryFiles = [
 	'interop/attribute_query.py',
 	'interop/spid/issuer.md',
 	'interop/spring/selection.md',
+	'src/api/paos/protocol.rs',
 	'src/crypto/enc/encrypt.rs',
 	'src/tests/attribute_value_content.rs',
 	'tests/attribute_query.rs',
@@ -110,6 +115,8 @@ const repositoryFiles = [
 	'tests/fixtures/PROVENANCE.md',
 	'tests/fixtures/interop/itfoxtec-4.23.1/sp.xml',
 	'tests/metadata_x509data_keys.rs',
+	'tests/paos_metadata.rs',
+	'tests/paos_sso.rs',
 ];
 
 export const pagesOutsideRecords = {

@@ -144,32 +144,14 @@ impl Engine {
                     .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?,
             )
         };
-        validate_name_id_format(name_id_format)?;
-        let id = generate_id();
-        let issue_instant = issue_instant_at(now)?;
-        let request = AuthnRequestXml {
-            id: &id,
-            issue_instant: &issue_instant,
-            destination: &destination,
-            force_authn: options.force_authn,
-            protocol_binding: (!uses_acs_index).then_some(response_binding.urn()),
-            assertion_consumer_service_url: acs_url,
-            assertion_consumer_service_index: options.assertion_consumer_service_index,
-            attribute_consuming_service_index: preferences.attribute_consuming_service_index,
-            is_passive: preferences.is_passive,
-            provider_name: preferences.provider_name,
-            requested_authn_context: preferences.requested_authn_context,
-            scoping: preferences.scoping,
-            extensions: preferences.extensions,
-            issuer: self.entity_id(),
-            spid_issuer: preferences.spid_issuer,
-            required_subject: preferences.required_subject,
-            omit_name_id_policy: preferences.omit_name_id_policy,
-            name_id_format,
-            sp_name_qualifier: preferences.sp_name_qualifier,
-            allow_create: self.setting.allow_create,
-        };
-        let xml = render_default_authn_request_xml(Prefixes::of(&self.setting)?, &request);
+        let (id, xml) = self.login_request_xml(
+            now,
+            &destination,
+            (!uses_acs_index).then_some(response_binding.urn()),
+            acs_url,
+            options,
+            preferences,
+        )?;
         let relay_state = options.relay_state.map(str::to_owned);
 
         if signs {
@@ -199,6 +181,45 @@ impl Engine {
             signature: None,
             sig_alg: None,
         })
+    }
+
+    pub(crate) fn login_request_xml(
+        &self,
+        now: SystemTime,
+        destination: &str,
+        protocol_binding: Option<&str>,
+        acs_url: Option<&str>,
+        options: &LoginRequestOptions<'_>,
+        preferences: &AuthnRequestPreferences<'_>,
+    ) -> Result<(String, String), SamlError> {
+        let name_id_format = self.setting.default_name_id_format();
+        validate_name_id_format(name_id_format)?;
+        let id = generate_id();
+        let issue_instant = issue_instant_at(now)?;
+        let request = AuthnRequestXml {
+            id: &id,
+            issue_instant: &issue_instant,
+            destination,
+            force_authn: options.force_authn,
+            protocol_binding,
+            assertion_consumer_service_url: acs_url,
+            assertion_consumer_service_index: options.assertion_consumer_service_index,
+            attribute_consuming_service_index: preferences.attribute_consuming_service_index,
+            is_passive: preferences.is_passive,
+            provider_name: preferences.provider_name,
+            requested_authn_context: preferences.requested_authn_context,
+            scoping: preferences.scoping,
+            extensions: preferences.extensions,
+            issuer: self.entity_id(),
+            spid_issuer: preferences.spid_issuer,
+            required_subject: preferences.required_subject,
+            omit_name_id_policy: preferences.omit_name_id_policy,
+            name_id_format,
+            sp_name_qualifier: preferences.sp_name_qualifier,
+            allow_create: self.setting.allow_create,
+        };
+        let xml = render_default_authn_request_xml(Prefixes::of(&self.setting)?, &request);
+        Ok((id, xml))
     }
 
     #[cfg(crypto)]

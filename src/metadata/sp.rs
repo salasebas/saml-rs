@@ -15,7 +15,7 @@ pub(crate) struct AcsMetadataEndpoint {
     pub(crate) role: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum DefaultMarking {
     Default,
     Unmarked,
@@ -197,11 +197,11 @@ impl SpMetadata {
 
     pub(crate) fn attribute_consuming_service(
         &self,
-        acs: &AcsMetadataEndpoint,
+        role: usize,
         index: Option<u16>,
     ) -> Result<super::AttributeConsumingServiceSelection, SamlError> {
         super::attribute_services_read::select(
-            &self.roles[acs.role].attribute_services,
+            &self.roles[role].attribute_services,
             self.inner.metadata_xml(),
             index,
         )
@@ -240,10 +240,9 @@ impl SpMetadata {
         binding: Binding,
     ) -> Option<AcsMetadataEndpoint> {
         self.roles.iter().enumerate().find_map(|(role, services)| {
-            let endpoints = role_endpoints(role, &services.endpoints)
+            role_endpoints(role, &services.endpoints)
                 .filter(|endpoint| endpoint.binding == binding)
-                .collect();
-            select_indexed_default(endpoints)
+                .min_by_key(|endpoint| endpoint.is_default)
         })
     }
 
@@ -251,6 +250,12 @@ impl SpMetadata {
         &self,
         index: u16,
     ) -> Result<Option<AcsMetadataEndpoint>, SamlError> {
+        Ok(self
+            .indexed_acs(index)?
+            .and_then(|(role, endpoint)| acs_metadata_endpoint(role, endpoint)))
+    }
+
+    fn indexed_acs(&self, index: u16) -> Result<Option<(usize, &IndexedService)>, SamlError> {
         let mut found = None;
         for (role, services) in self.roles.iter().enumerate() {
             let Some(endpoint) = role_endpoint_at_index(&services.endpoints, index) else {
@@ -263,7 +268,29 @@ impl SpMetadata {
             }
             found = Some((role, endpoint));
         }
-        Ok(found.and_then(|(role, endpoint)| acs_metadata_endpoint(role, endpoint)))
+        Ok(found)
+    }
+
+    pub(crate) fn paos_acs_by_index(&self, index: u16) -> Result<Option<(usize, &str)>, SamlError> {
+        Ok(self
+            .indexed_acs(index)?
+            .filter(|(_, endpoint)| endpoint.binding.as_deref() == Some(super::PAOS_BINDING))
+            .and_then(|(role, endpoint)| Some((role, endpoint.location.as_deref()?))))
+    }
+
+    pub(crate) fn paos_acs(&self, location: Option<&str>) -> Option<(usize, &str)> {
+        self.roles.iter().enumerate().find_map(|(role, services)| {
+            let mut endpoints = services
+                .endpoints
+                .iter()
+                .filter(|endpoint| endpoint.binding.as_deref() == Some(super::PAOS_BINDING));
+            let selected = match location {
+                Some(url) => endpoints.find(|endpoint| endpoint.location.as_deref() == Some(url)),
+                None => endpoints
+                    .min_by_key(|endpoint| DefaultMarking::from_attribute(endpoint.is_default)),
+            }?;
+            Some((role, selected.location.as_deref()?))
+        })
     }
 
     pub(crate) fn assertion_consumer_service_locations(&self, binding: Binding) -> Vec<String> {
@@ -323,26 +350,37 @@ fn endpoint_index(value: &IndexedService) -> Option<u16> {
     value.index.as_deref().and_then(xs_unsigned_short)
 }
 
-fn select_indexed_default(endpoints: Vec<AcsMetadataEndpoint>) -> Option<AcsMetadataEndpoint> {
-    if let Some(index) = endpoints
-        .iter()
-        .position(|endpoint| endpoint.is_default == DefaultMarking::Default)
-    {
-        return endpoints.into_iter().nth(index);
-    }
-    if let Some(index) = endpoints
-        .iter()
-        .position(|endpoint| endpoint.is_default != DefaultMarking::NotDefault)
-    {
-        return endpoints.into_iter().nth(index);
-    }
-    endpoints.into_iter().next()
-}
-
 #[cfg(test)]
 mod tests {
     use super::SpMetadata;
     use crate::constants::Binding;
+
+    #[test]
+    fn paos_selection_keeps_the_publishing_role_and_excludes_browser_indexes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let metadata = SpMetadata::from_xml(
+            r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.org">
+                <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.org/post" index="0"/>
+                </SPSSODescriptor>
+                <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.org/first" index="1"/>
+                    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:PAOS" Location="https://sp.example.org/default" index="2" isDefault="true"/>
+                </SPSSODescriptor>
+            </EntityDescriptor>"#,
+        )?;
+        let first = "https://sp.example.org/first";
+        assert_eq!(
+            metadata.paos_acs(None),
+            Some((1, "https://sp.example.org/default"))
+        );
+        assert_eq!(metadata.paos_acs(Some(first)), Some((1, first)));
+        assert_eq!(metadata.paos_acs_by_index(1)?, Some((1, first)));
+        assert_eq!(metadata.paos_acs_by_index(0)?, None);
+        assert_eq!(metadata.paos_acs(Some("https://sp.example.org/post")), None);
+        assert_eq!(metadata.assertion_consumer_service_by_index(1)?, None);
+        Ok(())
+    }
 
     fn sp_with_acs(endpoints: &str) -> Result<SpMetadata, crate::error::SamlError> {
         let xml = format!(

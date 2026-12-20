@@ -9,7 +9,7 @@ use crate::flow::{
     HttpRequest, MessageWithoutAssertion, Peer, ReceivedMessage, ResponseSignatureRequirement,
     SignatureCheck, SignedMessageDestination,
 };
-use crate::metadata::{generate_idp_metadata, AcsMetadataEndpoint, IdpMetadata, IdpMetadataInput};
+use crate::metadata::{generate_idp_metadata, IdpMetadata, IdpMetadataInput};
 use crate::model::{
     validate_issued_name_id, validate_name_id_format, Attributes, AuthnContextStrengths, ClockSkew,
     IssuedAuthnContext, NameIdPolicy, RequestedAuthnContext, RequestedSubject, SessionIndex,
@@ -42,7 +42,7 @@ pub(crate) struct LoginResponseOverrides<'a> {
     pub(crate) encrypt_identifier: bool,
     #[cfg(crypto)]
     pub(crate) encrypt_assertion: bool,
-    pub(crate) acs: Option<&'a AcsMetadataEndpoint>,
+    pub(crate) acs: Option<(usize, &'a str)>,
     pub(crate) name_id_format: Option<&'a str>,
     pub(crate) name_id_qualifiers: OutboundNameIdQualifiers<'a>,
     pub(crate) issuance_lifetime: Option<time::Duration>,
@@ -332,18 +332,19 @@ impl Engine {
         if matches!(binding, Binding::Artifact | Binding::Soap) {
             return Err(SamlError::UnsupportedBinding { binding });
         }
-        let acs = match overrides.acs {
-            Some(acs) => acs.clone(),
+        let (role, location) = match overrides.acs {
+            Some((role, location)) => (role, location.to_owned()),
             None => sp
                 .metadata
                 .assertion_consumer_service_endpoint(binding)
+                .map(|acs| (acs.role, acs.location))
                 .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?,
         };
         let rendered = self.render_login_response(
             sp,
             options.in_response_to,
             user,
-            &acs.location,
+            &location,
             LoginResponseRendering {
                 name_id_format: overrides.name_id_format,
                 name_id_qualifiers: overrides.name_id_qualifiers,
@@ -371,17 +372,17 @@ impl Engine {
         let signed = if error_response {
             self.finalize_error_response(binding, rendered.xml, overrides.transforms(sp))?
         } else {
-            self.finalize_login_response(sp, &acs, binding, rendered.xml, &overrides)?
+            self.finalize_login_response(sp, role, binding, rendered.xml, &overrides)?
         };
         let relay = options.relay_state.map(str::to_string);
         let (context, signature, sig_alg) =
-            self.bind_response(binding, &signed, &acs.location, relay.as_deref())?;
+            self.bind_response(binding, &signed, &location, relay.as_deref())?;
         Ok(IssuedLoginResponse {
             context: BindingContext {
                 id: rendered.id,
                 context,
                 relay_state: relay,
-                entity_endpoint: acs.location,
+                entity_endpoint: location,
                 binding,
                 request_type: "SAMLResponse",
                 signature,
@@ -472,7 +473,7 @@ impl Engine {
     pub(crate) fn finalize_login_response(
         &self,
         sp: &sp::Engine,
-        acs: &AcsMetadataEndpoint,
+        role: usize,
         binding: Binding,
         mut xml: String,
         overrides: &LoginResponseOverrides<'_>,
@@ -493,9 +494,7 @@ impl Engine {
         let transforms = overrides.transforms(sp);
 
         let recipient = EncryptionRecipient::from_setting(
-            sp.metadata
-                .as_metadata()
-                .role_encryption_descriptors(acs.role),
+            sp.metadata.as_metadata().role_encryption_descriptors(role),
             &self.setting,
         );
         let mut element_encryption = self.setting.assertion_element_encryption;
@@ -547,7 +546,7 @@ impl Engine {
     pub(crate) fn finalize_login_response(
         &self,
         _sp: &sp::Engine,
-        _acs: &AcsMetadataEndpoint,
+        _role: usize,
         _binding: Binding,
         _xml: String,
         overrides: &LoginResponseOverrides<'_>,

@@ -15,3 +15,8 @@ Separate files containing no MPL code can keep their own license. See
 
 [Send an entity NameID without qualifiers](entity-name-id.md) for logout and
 name identifier management.
+
+## Enhanced Client/Proxy login
+
+If you kept an ECP endpoint on 0.8, [move it to the PAOS operations](paos.md).
+Browser login requires no change.

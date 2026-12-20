@@ -14,7 +14,7 @@ Library policies also state the reason.
 If you select a peer with `sp.identity_provider(&idp)` or
 `idp.service_provider(&sp)`, the same rules apply.
 
-For login requests and responses, pass an existing `Inbound` to
+For browser login requests and responses, pass an existing `Inbound` to
 `.inbound(input, cache)` or use the method for the binding. Both roles
 accept `recipient_endpoint` and `clock_skew` before validation.
 
@@ -24,6 +24,10 @@ accept `recipient_endpoint` and `clock_skew` before validation.
 - The IdP receives a request with `receive_login(max_age)` and answers with
   `respond_login` or `respond_login_refusal`. It starts an unsolicited login
   with `initiate_login`. See [request replay](metadata-and-replay.md#receive-operations-protocol-message-ids).
+- For [Enhanced Client/Proxy SSO](ecp.md), the SP calls `start_paos_login`
+  and `finish_paos_login`. The IdP calls `receive_paos_login` and
+  `respond_paos_login` or `respond_paos_login_refusal`. Both roles receive
+  SOAP envelopes directly.
 - For HTTP-Artifact, the SP selects `soap` or `signed_soap` on `resolve_artifact`.
   The IdP answers with `answer_artifact_resolve`. The SP checks the login
   response after resolution.
@@ -65,6 +69,7 @@ The SP accepts only unsolicited HTTP-POST on this path.
 | [SSO acceptance](web-browser-sso-acceptance.md) | `IdentityProvider::receive_sso` and `receive_sso_with_resolver`. `ServiceProvider::finish_sso`, `finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and `accept_unsolicited_sso_with_outstanding_logout` with `Inbound::post` or `Inbound::simple_sign`, and `accept_unsolicited_sso_with_resolver` with `Inbound::post` |
 | [HTTP-Artifact request](web-browser-sso-artifact.md#request-artifacts) | `ServiceProvider::start_sso_artifact` and `answer_artifact_resolve`. `IdentityProvider::resolve_request_artifact` and `RequestArtifactResolution::finish` |
 | [HTTP-Artifact response](web-browser-sso-artifact.md) | `IdentityProvider::respond_sso_artifact`, `respond_sso_refusal_artifact`, and `initiate_sso_artifact`. `ServiceProvider::finish_sso`, `finish_sso_with_outstanding_logout`, `accept_unsolicited_sso`, and `accept_unsolicited_sso_with_outstanding_logout` with `Inbound::artifact` |
+| [Enhanced Client/Proxy SSO](ecp.md) | `IdentityProviderPeer::start_paos_login`, `finish_paos_login`, and `finish_paos_login_with_outstanding_logouts` over PAOS. `ServiceProviderPeer::receive_paos_login`, `respond_paos_login`, and `respond_paos_login_refusal` over SOAP |
 | [Attribute query](attribute-query.md) | `AttributeAuthority::from_signed_metadata`, `AttributeAuthority::from_metadata_xml`, `AttributeAuthority::query` and `AttributeQuery::finish` over SOAP |
 | [Assertion retrieval by URI](assertion-uri.md) | `Outbound::issued_assertion`, `AssertionId::from_uri_query`, `IdentityProvider::resolve_assertion`, `IdentityProviderPeer::start_assertion_retrieval` and `AssertionRetrieval::finish` |
 | [Artifact resolution over SOAP](artifact-resolution.md) | `IdentityProvider::issue_artifact` and `answer_artifact_resolve`. `ServiceProvider::resolve_artifact`, `resolve_artifact_with_signed_request`, and `ArtifactResolution::finish` |

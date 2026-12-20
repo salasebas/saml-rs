@@ -118,6 +118,11 @@ mod logout_async;
 mod name_id_management;
 mod name_id_mapping;
 mod options;
+mod paos;
+pub use paos::{
+    check_paos_client_headers, PaosHttpResponse, PaosRequest, PendingPaosSso,
+    PendingPaosSsoSnapshot, RefusedPaosRequest, StartPaosSso, StartedPaosSso,
+};
 mod peer;
 mod peer_name_id;
 #[cfg(crypto)]

@@ -12,10 +12,14 @@ Mandatory rules apply whenever their conditions hold. The builders enable
 recommendations by default. The [conformance records](../reference/conformance.md)
 list the options for each flow and identify library policies.
 
-The SP signs an `AuthnRequest` when the IdP sets `WantAuthnRequestsSigned`
+For browser login, the SP signs an `AuthnRequest` when the IdP sets `WantAuthnRequestsSigned`
 in metadata and the SP has the right key. Without the key, the default
 `AuthnRequestSigningPolicy::SignWhenIdpWants` sends an unsigned request.
 The IdP can refuse it.
+
+PAOS signs by default even with the browser policy `DoNotSign`. The SP
+needs a signing key unless you call `allow_unsigned_authn_request()` and
+neither provider requires signing in metadata.
 
 Both roles use `XmlSignatureProfile::ExcludeWeakAlgorithms`. It rejects
 MD5 and RIPEMD-160 signatures and digests, and RSA keys shorter than 2048

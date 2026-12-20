@@ -31,10 +31,11 @@ The optional `serde` feature implements `Serialize` and `Deserialize` for these 
 | Snapshot | Returned by |
 | --- | --- |
 | `PendingAuthnRequestSnapshot` | `PendingAuthnRequest::snapshot` |
+| `PendingPaosSsoSnapshot` | `PendingPaosSso::snapshot` |
 | `PendingLogoutRequestSnapshot` | `PendingLogoutRequest::snapshot` |
 | `PendingManageNameIdRequestSnapshot` | `PendingManageNameIdRequest::snapshot` |
 
-For login and logout, use `into_snapshot()` to move the owned values into storage. Use `snapshot()` when you still need the pending request.
+For browser login and logout, use `into_snapshot()` to move the owned values into storage. Use `snapshot()` when you still need the pending request.
 
 ```sh
 cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main --features serde
@@ -84,10 +85,10 @@ This JSON represents a `PendingAuthnRequestSnapshot`.
 | --- | --- | --- | --- |
 | `request_id` | String | All | Required |
 | `relay_state` | String, or `null` when the request carried no RelayState. `""` is an empty RelayState | All | Optional, absent reads as `None` |
-| `idp_entity_id` | String | AuthnRequest | Required |
+| `idp_entity_id` | String | AuthnRequest, PaosSso | Required |
 | `peer_entity_id` | String | LogoutRequest, ManageNameIDRequest | Required |
 | `acs_binding` | Binding short name | AuthnRequest | Required |
-| `acs_url` | String | AuthnRequest | Required |
+| `acs_url` | String | AuthnRequest, PaosSso | Required |
 | `acs_index` | Integer or `null` | AuthnRequest | Optional, absent reads as `None` |
 | `acs_is_default` | Boolean | AuthnRequest | Optional, absent reads as `false` |
 | `required_subject` | `null` or an object with `value`, `format`, `name_qualifier`, `sp_name_qualifier`, and `sp_provided_id` | AuthnRequest | Optional, absent means any account |
@@ -104,9 +105,9 @@ Use a format with named fields for storage across upgrades. Adding a field can b
 
 ### Keep the stored snapshot unchanged
 
-The finish operation trusts the snapshot. It checks the request ID, peer entity ID, and RelayState against the response. For SSO, it also checks the assertion consumer service binding, required subject, and required authentication context. If you omit the receiving URL, it uses the stored service location.
+The finish operation trusts the snapshot. It checks the request ID, peer entity ID, and RelayState against the response. For browser SSO, it also checks the assertion consumer service binding, required subject, and required authentication context. If you omit the receiving URL, it uses the stored service location.
 
-Keep the snapshot in the browser session's server-side storage. If the browser carries the snapshot, authenticate it and bind it to the session that started the request. Snapshots contain no key material.
+Keep the snapshot in the client's server-side session. If the client carries the snapshot, authenticate it and bind it to the session that started the request. Snapshots contain no key material.
 
 Use a separate storage key for each snapshot type. The format has no type tag, so a LogoutRequest snapshot can deserialize as a ManageNameIDRequest snapshot.
 

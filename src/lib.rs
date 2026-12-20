@@ -114,6 +114,10 @@ mod api;
 mod artifact;
 mod assertion_acceptance;
 mod attribute_query;
+pub use api::{
+    check_paos_client_headers, PaosHttpResponse, PaosRequest, PendingPaosSso,
+    PendingPaosSsoSnapshot, RefusedPaosRequest, StartPaosSso, StartedPaosSso,
+};
 pub use api::{AttributeAuthorityPeer, BoundAttributeQuery};
 pub use attribute_query::{AttributeQuery, AttributeQueryOutcome};
 pub use attribute_query::{MultiAttributeQuery, MultiAttributeQueryOutcome};

@@ -319,7 +319,7 @@ impl AuthnRequest {
         self.acs_url.as_ref()
     }
 
-    /// Requested response `ProtocolBinding`, when present.
+    /// Requested browser response binding. Returns `None` for PAOS requests.
     pub fn protocol_binding(&self) -> Option<SsoResponseBinding> {
         self.protocol_binding
     }
@@ -428,8 +428,44 @@ impl AuthnRequest {
     }
 
     pub(crate) fn read(root: &SamlElement, xml: &str) -> Result<ReadAuthnRequest, SamlError> {
+        Self::read_content(
+            root,
+            xml,
+            RequestedEndpoint::read(root, optional_response_binding(root)),
+        )
+    }
+
+    pub(crate) fn read_paos(root: &SamlElement, xml: &str) -> Result<ReadAuthnRequest, SamlError> {
+        let binding = root.attr("ProtocolBinding");
+        let mut read = Self::read_content(root, xml, RequestedEndpoint::read(root, Ok(None)))?;
+        let fault = if root.attr("AssertionConsumerServiceIndex").is_some()
+            && (root.attr("AssertionConsumerServiceURL").is_some() || binding.is_some())
+        {
+            Some(ContentFault::Malformed(SamlError::ProtocolProfile(
+                "AssertionConsumerServiceIndex excludes AssertionConsumerServiceURL and ProtocolBinding".into(),
+            )))
+        } else {
+            binding
+                .filter(|value| collapse_whitespace(value) != crate::metadata::PAOS_BINDING)
+                .map(|value| {
+                    ContentFault::UnsupportedProtocolBinding(SamlError::Invalid(format!(
+                        "unsupported PAOS AuthnRequest ProtocolBinding {value}"
+                    )))
+                })
+        };
+        if let Some(fault) = fault {
+            read.refusal = Some(Refusal::Content(fault));
+        }
+        Ok(read)
+    }
+
+    fn read_content(
+        root: &SamlElement,
+        xml: &str,
+        endpoint: Result<RequestedEndpoint, ContentFault>,
+    ) -> Result<ReadAuthnRequest, SamlError> {
         let addressed = Self::without_content(root)?;
-        let (endpoint, mut fault) = match RequestedEndpoint::read(root) {
+        let (endpoint, mut fault) = match endpoint {
             Ok(endpoint) => (endpoint, None),
             Err(endpoint_fault) => (RequestedEndpoint::default(), Some(endpoint_fault)),
         };
@@ -487,11 +523,13 @@ struct RequestedEndpoint {
 }
 
 impl RequestedEndpoint {
-    fn read(root: &SamlElement) -> Result<Self, ContentFault> {
+    fn read(
+        root: &SamlElement,
+        binding: Result<Option<SsoResponseBinding>, SamlError>,
+    ) -> Result<Self, ContentFault> {
         let acs_url = optional_endpoint(root.attr("AssertionConsumerServiceURL"))
             .map_err(ContentFault::Malformed)?;
-        let protocol_binding =
-            optional_response_binding(root).map_err(ContentFault::UnsupportedProtocolBinding)?;
+        let protocol_binding = binding.map_err(ContentFault::UnsupportedProtocolBinding)?;
         let acs_index = optional_index(
             root.attr("AssertionConsumerServiceIndex"),
             "request.assertionConsumerServiceIndex",

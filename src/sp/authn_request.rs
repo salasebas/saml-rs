@@ -24,7 +24,7 @@ pub(crate) struct AuthnRequestPreferences<'a> {
 }
 
 impl AuthnRequestPreferences<'_> {
-    pub(super) fn validate(&self, name_id_format: Option<&str>) -> Result<(), SamlError> {
+    pub(crate) fn validate(&self, name_id_format: Option<&str>) -> Result<(), SamlError> {
         if let Some(scope) = self.scoping {
             scope.validate()?;
         }

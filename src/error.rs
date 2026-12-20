@@ -724,6 +724,13 @@ pub enum SamlError {
         /// Data for a correlated SAML error response.
         refusal: Box<RefusedAuthnRequest>,
     },
+    /// A refused ECP request that the IdP can answer with a SAML error.
+    #[error("PAOS authentication request refused: {}", .refusal.reason())]
+    #[non_exhaustive]
+    PaosRequestRefused {
+        /// Correlation data for the error response.
+        refusal: Box<crate::RefusedPaosRequest>,
+    },
     /// Signature verification failed for a semantic SAML validation reason.
     #[error("signature verification failed: {reason}")]
     #[non_exhaustive]

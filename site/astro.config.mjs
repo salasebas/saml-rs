@@ -38,8 +38,9 @@ export default defineConfig({
 	outDir: isNext ? './dist/next' : './dist',
 	redirects: {
 		'/guides/raw-compatibility': docsPath(base, '/guides/upgrade/'),
-		'/reference/conformance/enhanced-client-proxy':
-			docsPath(base, '/reference/conformance/idp-sp-operational-modes/#exchanges-not-implemented'),
+		'/reference/conformance/enhanced-client-proxy': isNext
+			? docsPath(base, '/reference/conformance/ecp/')
+			: docsPath(base, '/reference/conformance/idp-sp-operational-modes/#exchanges-not-implemented'),
 		'/reference/conformance/xml-signature-processing':
 			docsPath(base, '/reference/conformance/xml-security-algorithms/#reference-and-coverage-processing'),
 		'/reference/conformance/extended-and-authority-modes':
