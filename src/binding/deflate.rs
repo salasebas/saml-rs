@@ -5,12 +5,32 @@ use std::io::{Read, Write};
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
+use zlib_rs::DeflateConfig;
 
 use crate::error::{ResourceLimit, SamlError};
 
 pub(crate) const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn deflate_raw_encode(input: &[u8]) -> Result<Vec<u8>, SamlError> {
+    const SMALL_MESSAGE_BYTES: usize = 2048;
+    if input.len() <= SMALL_MESSAGE_BYTES {
+        let config = DeflateConfig {
+            window_bits: -12,
+            mem_level: 5,
+            ..DeflateConfig::default()
+        };
+        let mut output = vec![0; zlib_rs::compress_bound(input.len())];
+        let (compressed, status) = zlib_rs::compress_slice(&mut output, input, config);
+        if !status.is_ok() {
+            return Err(deflate_error(std::io::Error::other(format!(
+                "raw DEFLATE failed with {status:?}"
+            ))));
+        }
+        let len = compressed.len();
+        output.truncate(len);
+        return Ok(output);
+    }
+
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(input).map_err(deflate_error)?;
     encoder.finish().map_err(deflate_error)

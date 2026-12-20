@@ -78,7 +78,7 @@ fn moderately_deep_nesting_does_not_overflow() {
 #[test]
 fn deflate_roundtrips_for_arbitrary_bytes() -> Result<(), Box<dyn std::error::Error>> {
     let mut seed = 0xdead_beef_u64;
-    for len in [0usize, 1, 7, 64, 1000, 4096] {
+    for len in [0usize, 1, 7, 64, 1000, 2048, 2049, 4096] {
         let data: Vec<u8> = (0..len).map(|_| lcg(&mut seed)).collect();
         let restored =
             deflate_raw_decode(&deflate_raw_encode(&data)?, MAX_DEFLATE_RAW_DECODE_BYTES)?;

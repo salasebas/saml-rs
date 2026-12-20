@@ -1931,6 +1931,8 @@ dependencies = [
  "uppsala",
  "url",
  "uuid",
+ "x509-cert",
+ "zlib-rs",
 ]
 
 [[package]]
