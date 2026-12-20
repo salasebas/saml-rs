@@ -87,7 +87,7 @@ its peer.
 | PBKDF2 key derivation | XML Encryption 1.1 §5.4.2 | Not supported | Not supported |
 | `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | XML Encryption 1.0 §3.5.1, E43 | Supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` inside the encrypted element | XML Encryption 1.0 §3.5.2, E43 | Not supported | Supported |
-| `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
+| `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | [Partial](#keys-shared-within-an-assertion) |
 | A `ds:RetrievalMethod` after the first one whose reference resolves | XML Encryption 1.0 §3.5.2, E43 | — | Not supported |
 | `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName` | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
 | `EncryptedKey` beside `EncryptedData` without a `ds:RetrievalMethod` | E43 | Not supported | Not supported |
@@ -425,6 +425,7 @@ tries its configured decryption keys in order, and with each one the embedded
 | Decrypt with an `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.1 | Always |
 | With several embedded `EncryptedKey` elements, use the first one the entity can decrypt | Recommended | E43 | Always |
 | Resolve a `ds:RetrievalMethod` of type `EncryptedKey` whose same-document reference names an `EncryptedKey` inside the encrypted element, such as a sibling of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Always |
+| Resolve a [reference to another encrypted element’s key](#keys-shared-within-an-assertion) within one authenticated assertion | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | SP login |
 
 #### Decrypted content
 
@@ -598,7 +599,7 @@ Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
 | Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | A `CipherReference` can name ciphertext outside the assertion signature (XMLDSig 1.1 §8.1.1), so a relaying party could replace it under a verified signature. No SAML text or E43 example uses it, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it. | XML Encryption 1.0 §3.3.1 | Always |
 | Decrypt an encrypted element without its comments and processing instructions | The decrypter writes the plaintext into the element's canonical text, where a processing instruction is written unescaped, so one after `EncryptedData` could complete a plaintext that is not one element and give a peer that cannot read it a readable identifier. | E93, XML Encryption 1.1 §6.1.1 | Always |
 | Allow CBC by default, subject to the [integrity rule for unauthenticated `AuthnRequest` messages](web-browser-sso-acceptance.md#identity-provider-requested-subject-1). With `Reject`, refuse `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, and `tripledes-cbc` before key decryption | Conformance §4.2 requires CBC decryption, but a trusted peer can use responses to modified CBC ciphertext as a decryption oracle, even for AES-GCM ciphertext under the same key. | E93, XML Encryption 1.1 §6.1.1, §6.1.3 | `XmlEncryptionPolicy::cbc_decryption`, `CbcDecryptionPolicy::Reject` |
-| Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
+| Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Count each additional copy of a shared key and its encrypted descendants again. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 
 A signature authenticates the signer but does not establish who encrypted
 the ciphertext. OpenSAML 5.3.0, which the Shibboleth IdP uses, decrypts CBC
@@ -640,14 +641,28 @@ protects, so the recipient can associate them without an explicit
 reference. OpenSAML Java 5.3.0 does the same for inline keys in
 `Encrypter.java` (lines 449 to 459).
 
+### Keys shared within an assertion
+
+After signature verification, the SP can decrypt an `EncryptedID` or
+`EncryptedAttribute` whose `ds:KeyInfo` contains a single
+`ds:RetrievalMethod` without transforms. The type must be
+`http://www.w3.org/2001/04/xmlenc#EncryptedKey`. The URI must name a
+unique `xenc:EncryptedKey` by `#Id`. The key can sit beside or inside
+the `EncryptedData` of another such element in the same assertion.
+The SP checks the referenced ID across the document, including
+`Id`, `ID`, `id`, and `AssertionID` in any namespace.
+
+The SP copies the key into the temporary wrapper it passes to
+[Bergshamra](https://docs.rs/bergshamra-enc/0.12.3/src/bergshamra_enc/decrypt.rs.html#201-220).
+The usual algorithm, ciphertext and work limits apply to the copy.
+The [two-attribute fixture](../../tests/fixtures/shared-encrypted-key.xml)
+uses AES-256-GCM and RSA-OAEP with SHA-256 and MGF1-SHA256.
+xmlsec1 1.3.13 decrypted both attributes independently.
+
 ### Not implemented in the decrypter
 
-Both roles pass one encrypted wrapper to Bergshamra. Its
-[ID lookup](https://docs.rs/bergshamra-enc/0.12.3/src/bergshamra_enc/decrypt.rs.html#201-220)
-can reach a sibling key inside that wrapper. Extending lookup to the
-whole response could take a key from outside a signed assertion.
-Revisit the scope if a peer sends such a reference and the receiver
-can establish signature coverage for both the data and the key.
+An assertion signature can leave the rest of the response unsigned.
+The SP keeps the same assertion boundary even when the response is signed.
 
 OpenSAML Java 5.3.0 illustrates the distinction. Its SAML
 `Encrypter.java` (lines 153 and 478 to 575) defaults to peer keys.
@@ -656,8 +671,8 @@ It links one key by `RetrievalMethod` and several by `CarriedKeyName`.
 For several recipients, a peer that needs named keys or a later
 reference would need support in Bergshamra.
 
-- A `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the
-  message. The decrypter receives only the encrypted element. Mandatory,
+- A `ds:RetrievalMethod` that names an `EncryptedKey` outside the
+  [supported locations](#keys-shared-within-an-assertion). Mandatory,
   XML Encryption 1.0 §3.5, E43.
 - A `ds:RetrievalMethod` after the first one whose reference resolves.
   Bergshamra returns that key's decryption result even on failure.

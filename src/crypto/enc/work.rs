@@ -11,7 +11,7 @@ pub(super) fn document_work(
     add_revealed_work(0, element_count(document, document.root()), keys, maximum)
 }
 
-fn element_count(document: &XmlDocument<'_>, root: NodeId) -> usize {
+pub(super) fn element_count(document: &XmlDocument<'_>, root: NodeId) -> usize {
     const NAMED_ELEMENTS: u8 = 2;
     let count = |namespace, name| {
         document.count_descendants_matching(root, NAMED_ELEMENTS, Some(namespace), name)

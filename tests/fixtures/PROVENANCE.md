@@ -650,3 +650,24 @@ xmlsec1 --verify --lax-key-search --id-attr:ID LogoutRequest \
   --pubkey-cert-pem tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer \
   tests/fixtures/interop/xmlsec1-logout-rsa-sha1.xml
 ```
+
+## Shared XML Encryption key
+
+`shared-encrypted-key.xml` is a synthetic SAML attribute statement.
+xmlsec1 1.3.13 encrypted two UTF-8 attributes with AES-256-GCM using
+the same random 32-byte key and separate nonces. OpenSSL 4.1.1
+`pkeyutl -encrypt` wrapped the key with the public key from
+`key/sp/cert.unencrypted.pkcs8.cer`, RSA-OAEP, SHA-256 and MGF1-SHA256.
+The statement places the wrapped key beside the first ciphertext.
+Both `RetrievalMethod` elements refer to it.
+
+From the repository root, check each reference independently. The
+attributes contain `mail-value` and `role-value`, respectively.
+
+```sh
+for n in 1 2; do
+  xmlsec1 decrypt --privkey-pem:sp tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem \
+    --id-attr:Id EncryptedKey --node-xpath "(//*[local-name()='EncryptedData'])[$n]" \
+    tests/fixtures/shared-encrypted-key.xml
+done
+```

@@ -581,7 +581,8 @@ pub struct XmlEncryptionPolicy {
     ///
     /// Each XML Encryption `EncryptedData`, `EncryptedKey`, and `DerivedKey`
     /// costs one unit per configured local decryption key, including rollover
-    /// keys. Revealed encrypted content shares the allowance. Unused
+    /// keys. Each extra copy of a referenced key and its encrypted descendants
+    /// counts again. Revealed encrypted content shares the allowance. Unused
     /// candidates count even when an earlier key succeeds. Zero refuses all
     /// encrypted input. Exceeding the allowance returns
     /// [`SamlError::LimitExceeded`](crate::SamlError::LimitExceeded) with

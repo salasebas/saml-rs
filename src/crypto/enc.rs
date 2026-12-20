@@ -15,15 +15,18 @@ use crate::error::{crypto_err, SamlError};
 use bergshamra::c14n::{canonicalize_doc_to, C14nMode};
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeSet};
 
+#[cfg(all(test, not(feature = "crypto-fips")))]
+pub(crate) use decrypt::decrypt_assertion_with_limits;
+pub(crate) use decrypt::AssertionDecryptionOptions;
 pub(crate) use decrypt::{
     carries_encrypted_assertion_elements, decrypt_assertion_elements,
     decrypt_assertions_with_limits, decrypt_authn_request_encrypted_id,
     decrypt_logout_request_encrypted_id, decrypt_root_child, LogoutRequestEncryptedId,
 };
-#[cfg(all(test, not(feature = "crypto-fips")))]
-pub(crate) use decrypt::{decrypt_assertion_with_limits, AssertionDecryptionOptions};
 #[cfg(test)]
 pub(crate) use encrypt::encrypt_assertion;
+#[cfg(all(test, any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc")))]
+pub(crate) use encrypt::KeyTransport;
 pub(crate) use encrypt::{
     encrypt_assertion_elements, encrypt_assertion_with_key_transport,
     encrypt_logout_request_name_id, encrypt_root_children, EncryptionRecipient,

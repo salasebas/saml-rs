@@ -154,3 +154,67 @@ fn other_inbound_encrypted_elements_preflight_the_document(
     }
     Ok(())
 }
+
+#[test]
+fn shared_key_requires_an_unambiguous_xml_encryption_id() -> Result<(), Box<dyn std::error::Error>>
+{
+    let statement = include_str!("../../../tests/fixtures/shared-encrypted-key.xml");
+    let key = read_private_key(KEY, None)?;
+    for ambiguous in [
+        statement.replacen(
+            "<saml:AttributeStatement ",
+            r#"<saml:AttributeStatement ds:id="shared" "#,
+            1,
+        ),
+        statement.replace("Id=\"shared\"", "ds:Id=\"shared\""),
+    ] {
+        let xml = format!(
+            r#"<Assertion xmlns="{}">{ambiguous}</Assertion>"#,
+            namespace::ASSERTION
+        );
+        let result = decrypt_assertion_elements(
+            &xml,
+            std::slice::from_ref(&key),
+            AssertionDecryptionOptions::default(),
+            XmlLimits::default(),
+            AssertionElementEncryption::default(),
+        );
+        assert!(
+            matches!(result, Err(SamlError::Crypto { .. })),
+            "{result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_key_cannot_cross_assertions() -> Result<(), Box<dyn std::error::Error>> {
+    let statement = include_str!("../../../tests/fixtures/shared-encrypted-key.xml");
+    let doc = roxmltree::Document::parse(statement)?;
+    let mut wrappers = doc
+        .root_element()
+        .children()
+        .filter(roxmltree::Node::is_element);
+    let first = wrappers.next().ok_or("missing first attribute")?.range();
+    let second = wrappers.next().ok_or("missing second attribute")?.range();
+    let mut left = statement.to_owned();
+    left.replace_range(second, "");
+    let mut right = statement.to_owned();
+    right.replace_range(first, "");
+    let xml = format!(
+        r#"<Response xmlns="{}"><Assertion>{left}</Assertion><Assertion>{right}</Assertion></Response>"#,
+        namespace::ASSERTION
+    );
+    let result = decrypt_assertion_elements(
+        &xml,
+        &[read_private_key(KEY, None)?],
+        AssertionDecryptionOptions::default(),
+        XmlLimits::default(),
+        AssertionElementEncryption::default(),
+    );
+    assert!(
+        matches!(result, Err(SamlError::Crypto { .. })),
+        "{result:?}"
+    );
+    Ok(())
+}

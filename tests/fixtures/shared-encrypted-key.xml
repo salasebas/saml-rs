@@ -1,0 +1,28 @@
+<saml:AttributeStatement xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+<saml:EncryptedAttribute xmlns:k="http://www.w3.org/2001/04/xmlenc#">
+<x:EncryptedData xmlns:x="http://www.w3.org/2001/04/xmlenc#" Type="http://www.w3.org/2001/04/xmlenc#Element"><x:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><RetrievalMethod URI="#shared" Type="http://www.w3.org/2001/04/xmlenc#EncryptedKey"/></KeyInfo><x:CipherData><x:CipherValue>jCQYt6boz9kRfYc/yBH3B0jzoE5aZ4KbUHBgTWJvCI6UypkXhlw68iaYqhfIgPw2
+9/Pw3q8aBZoDnx3mpl3ZtBNPOBi6dm3vjpfxRfRPVeiQhMLNCS1D1ytmduQEMj+H
+EmuAK9wcLDqleCFvU6eJMJ/FkrS+fcq12Y+NdQ+XqMr7FItqpPR9oz8iXqyfquGp
+N6qtL2CxYEdFqI7angWLDeLkkLpF67nvYHgvh26VftKQ</x:CipherValue></x:CipherData></x:EncryptedData>
+<k:EncryptedKey Id="shared">
+<k:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#rsa-oaep">
+<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+<MGF xmlns="http://www.w3.org/2009/xmlenc11#" Algorithm="http://www.w3.org/2009/xmlenc11#mgf1sha256"/>
+</k:EncryptionMethod><ds:KeyInfo><ds:KeyName>sp</ds:KeyName></ds:KeyInfo>
+<k:CipherData><k:CipherValue>
+nIjAZEhViH/ttott0jwUS4JgVei0iw9rT65UDGWRZgYFdmjknGB6ociA3tGoBNSY
+FEp3PJnMSVdhZI35RvrgsTMwYyodb6ESAyLVS81v3vLvSaKue2lJN6zxShV9prxw
+j1CpgceNDNzyZrvb+rLJSVGWsSmrmjzqeubkqpGdyLdFSbUwvcGbIffEsOKWcXqI
+9dz6VwMVquyL4kVEjvta6m2bw91j68Jxkzj9y8gFXXAiIVp1/ZfNiLL5BqKXOn+G
+xOKjMGGm34r2kLED1nSwrjfEnKVxXUozXcEcqJNJe+tfmhfvI2V9bo9IkEwUm4us
+5KLbivE6xUasQyA1b2lt2Wo=
+</k:CipherValue></k:CipherData>
+</k:EncryptedKey>
+</saml:EncryptedAttribute>
+<saml:EncryptedAttribute xmlns:k="http://www.w3.org/2001/04/xmlenc#">
+<x:EncryptedData xmlns:x="http://www.w3.org/2001/04/xmlenc#" Type="http://www.w3.org/2001/04/xmlenc#Element"><x:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><RetrievalMethod URI="#shared" Type="http://www.w3.org/2001/04/xmlenc#EncryptedKey"/></KeyInfo><x:CipherData><x:CipherValue>JcnAaS+8ygubQS7GBMs6xsm4r6F5ocA/G9WuwCENMFERFcdKDgaPH3HQUQ5406s2
+nFAbdymQw9or4lSeVj18yrn/pwJyjy43QiWadc42JiaWb1HPvFvh++5G86U9OTZE
+uNg3X+wDTHc8MMOaobIO/SO5u7ixR8P/RxEBVdEP+tSFKjxrlmmWqg2KYUGCFpRR
++ggv/DERt2vStqdN8v+eN1hJvuNh1KKdDQY9rmD4J9yy</x:CipherValue></x:CipherData></x:EncryptedData>
+</saml:EncryptedAttribute>
+</saml:AttributeStatement>

@@ -192,6 +192,7 @@ pub(super) fn prepare_after_detached_signature(
     )?;
     Ok(PreparedMessage {
         root: Some(response.root),
+        decryption_work: response.work,
         encrypted_elements: None,
         saml_content: response.xml,
         assertion,
@@ -286,6 +287,7 @@ fn prepare_decrypted_then_verified(
     meet_assertion_signature_requirement(assertion_signature, &verified)?;
     Ok(PreparedMessage {
         root: Some(response.root),
+        decryption_work: response.work,
         encrypted_elements: None,
         saml_content: response.xml,
         verified_xml_signatures: xml_signature_evidence(verified.signatures()),
@@ -319,6 +321,7 @@ fn prepare_verified_then_decrypted(
     )?;
     Ok(PreparedMessage {
         root: Some(response.root),
+        decryption_work: response.work,
         encrypted_elements: None,
         assertion,
         saml_content: response.xml,
@@ -341,6 +344,7 @@ fn prepare_verified(
         ParserType::SamlResponse => Ok(PreparedMessage {
             root: Some(root),
             encrypted_elements,
+            decryption_work: 0,
             saml_content: xml,
             authentication: response_authentication(&verified),
             assertion: Some(verified.into_content_range()),
@@ -360,6 +364,7 @@ fn prepare_verified(
             Ok(PreparedMessage {
                 root,
                 encrypted_elements: None,
+                decryption_work: 0,
                 saml_content,
                 assertion: None,
                 authentication: MessageAuthentication::Authenticated,
