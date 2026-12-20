@@ -1,6 +1,0 @@
-{
-  "private": true,
-  "scripts": {
-    "build": "mkdir -p dist && cp _redirects 404.html dist/"
-  }
-}
