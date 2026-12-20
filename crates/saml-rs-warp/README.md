@@ -103,9 +103,18 @@ federated logout. The filter clears the cookie even if the start fails.
 If you already revoke the session in your own route, call
 `sp.logout(subject).await` and clear your cookie there.
 
-Only verified full success calls `LogoutSessions::completed` and redirects
-to the stored path. Without a path, federated logout returns `Signed out`.
-Partial logout returns 403. Keep the local session revoked in every case.
+After the IdP confirms full logout, Warp calls `LogoutSessions::completed`.
+By default it redirects to the stored path or returns `Signed out` if the
+request had no path. To choose the response, call `sp.on_logout_complete`
+before you wrap the SP in `Arc`. The callback receives the validated local
+URL or `None`. Warp appends the clearing cookie to your response.
+Partial logout returns 403 and a peer refusal returns 400. Neither calls
+the completion hooks. Keep the local session revoked in every case.
+
+To show your own error page, use `Filter::map` on the matched routes.
+Match on `response.status()` and replace the body in place to keep the
+status and cookies. A Warp rejection can let another `or` branch handle
+the request. See `error_page` in the [contract example](examples/warp_contract.rs).
 
 ## Choose login bindings
 

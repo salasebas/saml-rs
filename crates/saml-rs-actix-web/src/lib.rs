@@ -2,6 +2,7 @@
 
 mod artifact;
 mod event;
+pub use event::LogoutError;
 use saml_rs_web::LoginInput as Input;
 mod pending;
 mod sp;

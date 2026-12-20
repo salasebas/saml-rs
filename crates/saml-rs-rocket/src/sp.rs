@@ -1,8 +1,11 @@
+mod completion;
+
 use crate::{
     endpoint, invalid, metadata, replay, Delivery, Event, LoginOptions, LogoutHooks, Outcome,
     Query, Replay, Result, Stage, StoreError,
 };
 use crate::{AuthenticatedSoapPeer, SoapRequest, SoapResponse, SpArtifacts};
+use completion::{Completion, SloReply};
 use rocket::{
     data::{self, Data, FromData},
     get,
@@ -45,6 +48,7 @@ struct Connection {
     logouts: Pending<LogoutAttempt<PendingLogoutRequestSnapshot>>,
     observer: Observer,
     hooks: LogoutHooks,
+    completion: Option<Completion>,
     replay: Replay,
 }
 
@@ -319,6 +323,7 @@ impl Sp {
             logouts: Pending::Local(Arc::default()),
             observer: Observer::default(),
             hooks: LogoutHooks::default(),
+            completion: None,
             sp: Arc::new(sp),
             idp: saml_rs_web::TrustedIdp::new(idp),
             connection: None,
@@ -693,7 +698,7 @@ async fn slo_response(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
     query: Result<Query<'_>>,
-) -> Result<LogoutReply> {
+) -> Result<SloReply> {
     let state = state.0;
     let message = query
         .and_then(|query| redirect_message(state, query))
@@ -711,7 +716,7 @@ async fn slo(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
     query: Result<Query<'_>>,
-) -> Result<LogoutReply> {
+) -> Result<SloReply> {
     let state = state.0;
     state
         .receive_logout(jar, query.and_then(|query| redirect_message(state, query)))
@@ -766,7 +771,7 @@ async fn slo_post(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
     form: LogoutForm,
-) -> Result<LogoutReply> {
+) -> Result<SloReply> {
     let state = state.0;
     state.receive_logout(jar, Ok(form.0)).await
 }
@@ -776,7 +781,7 @@ impl Sp {
         &self,
         jar: &CookieJar<'_>,
         message: Result<LogoutMessage>,
-    ) -> Result<LogoutReply> {
+    ) -> Result<SloReply> {
         self.complete(Stage::Slo, self.process_logout(jar, message).await)
     }
 
@@ -784,7 +789,7 @@ impl Sp {
         &self,
         jar: &CookieJar<'_>,
         message: Result<LogoutMessage>,
-    ) -> Step<(LogoutReply, Outcome)> {
+    ) -> Step<(SloReply, Outcome)> {
         let c = self.0.clone();
         let task = match message? {
             LogoutMessage::Request(input) => rocket::tokio::task::spawn_blocking(move || {
@@ -797,7 +802,10 @@ impl Sp {
                     input,
                     &c.hooks,
                 )?;
-                Ok((LogoutReply::Send(Delivery::new(&response)?), outcome))
+                Ok((
+                    SloReply::Left(LogoutReply::Send(Delivery::new(&response)?)),
+                    outcome,
+                ))
             }),
             LogoutMessage::Response(input) => {
                 let attempt = c
@@ -805,10 +813,10 @@ impl Sp {
                     .take(c.sp.now(), jar, input.unverified_relay_state()?)
                     .await?;
                 let pending = PendingLogoutRequest::from_snapshot(attempt.snapshot)?;
-                let reply = match attempt.path {
-                    Some(path) => LogoutReply::Return(return_to(&endpoint(&c.base)?, &path)?),
-                    None => LogoutReply::Complete("Signed out"),
-                };
+                let target = attempt
+                    .path
+                    .map(|path| return_to(&endpoint(&c.base)?, &path))
+                    .transpose()?;
                 rocket::tokio::task::spawn_blocking(move || {
                     if saml_rs_web::finish_logout(
                         &c.sp,
@@ -819,12 +827,18 @@ impl Sp {
                         input,
                     )? {
                         return Ok((
-                            LogoutReply::Failed(Custom(Status::Forbidden, "Partial logout")),
+                            SloReply::Left(LogoutReply::Failed(Custom(
+                                Status::Forbidden,
+                                "Partial logout",
+                            ))),
                             Outcome::PartialLogout,
                         ));
                     }
                     c.hooks.completed();
-                    Ok((reply, Outcome::Verified))
+                    Ok((
+                        completion::success(&c.completion, target),
+                        Outcome::Verified,
+                    ))
                 })
             }
         };

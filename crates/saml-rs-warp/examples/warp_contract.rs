@@ -148,7 +148,24 @@ fn routes(
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         },
     );
-    Ok(saml.or(count).or(account).or(local).or(logout))
+    Ok(saml
+        .or(logout)
+        .unify()
+        .map(error_page)
+        .or(count)
+        .or(account)
+        .or(local))
+}
+
+fn error_page(mut response: Response) -> Response {
+    let message = match response.status() {
+        StatusCode::BAD_REQUEST => "Invalid sign-in or logout request.",
+        StatusCode::FORBIDDEN => "Sign-in or logout was denied.",
+        StatusCode::SERVICE_UNAVAILABLE => "Please try again later.",
+        _ => return response,
+    };
+    *response.body_mut() = message.into();
+    response
 }
 
 fn sign_in(login: VerifiedLogin, sessions: &Sessions) -> Result<Response, StatusCode> {

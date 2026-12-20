@@ -114,8 +114,21 @@ parameter before the handler runs. Call `start.revoke(...).await` to revoke
 the account, remove its cookie, and return the stored logout subject.
 Return `None` for local logout only. Return the `LogoutReply` directly so
 Rocket sends the cookie removal even if the federated request fails.
-Full success redirects to the stored path or displays "Signed out" when
-you omit the path. Partial logout returns 403.
+By default, full success redirects to the stored path or displays "Signed out"
+when you omit the path.
+
+Use `Sp::on_logout_complete` to return your own Rocket `Responder`.
+After a verified SP-initiated logout succeeds, the adapter calls
+`LogoutSessions::completed` and then passes your callback the validated
+`Option<Redirect>`. The [logout tests](examples/rocket_contract/logout.rs)
+use `rocket::Either` to follow the redirect or show an HTML page without a
+return path. Local logout, partial logout, refusal and replay skip both callbacks.
+
+Register a [Rocket catcher](examples/rocket_contract.rs) on the SAML mount
+to handle errors by HTTP status. A verified peer refusal invokes the 403
+catcher. Rocket discards the pending cookie deletion, but the server has
+consumed the request. Partial logout returns an explicit 403 response that
+bypasses the catcher and deletes the correlation cookie.
 
 If your application already handles CSRF and revocation, pass the revoked
 subject to `sp.logout_async(jar, &subject).await`. The synchronous

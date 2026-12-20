@@ -104,7 +104,15 @@ blocking workers.
 
 For SP-initiated logout, `/logout?return_to=/goodbye` saves the local path
 until a verified success. Without a path, the browser sees "Signed out".
-Only full success calls `completed`. Partial logout returns HTTP 403.
+Only full success calls `LogoutSessions::completed`. To choose the final
+response, call `sp.on_logout_complete(|_| HttpResponse::Ok().body("Goodbye"))`
+before sharing the SP. The callback receives the validated local URL or
+`None`. Actix appends the clearing cookie to the response.
+
+Partial logout returns 403. A peer refusal returns 400. After the adapter
+consumes an attempt, use `error.as_error::<LogoutError>()` to inspect its
+`outcome()`. Replace the body of `error.error_response()` to keep the
+status and cookie deletion. See the [signed logout test](tests/stores.rs).
 If your app already validates the request and revokes the session, call
 `Sp::logout` with the saved subject.
 

@@ -62,6 +62,7 @@ pub struct Sp {
     logouts: Attempts,
     replay: Replay,
     hooks: LogoutHooks,
+    logout_page: Box<dyn Fn(Option<Url>) -> Response + Send + Sync>,
     observer: Observer,
 }
 
@@ -272,6 +273,7 @@ impl Sp {
             connection: None,
             replay: replay(),
             hooks: LogoutHooks::default(),
+            logout_page: Box::new(signed_out),
             observer: Observer::default(),
         })
     }
@@ -635,6 +637,20 @@ impl Sp {
         self
     }
 
+    /// Render the response after verified, complete SP-initiated logout.
+    ///
+    /// The callback receives the validated local return URL, or `None` if the
+    /// caller supplied no path. By default Warp redirects to that URL or
+    /// returns `Signed out`. The adapter appends the attempt clearing cookie.
+    #[must_use]
+    pub fn on_logout_complete(
+        mut self,
+        render: impl Fn(Option<Url>) -> Response + Send + Sync + 'static,
+    ) -> Self {
+        self.logout_page = Box::new(render);
+        self
+    }
+
     /// Mount a same-origin POST at `/logout`. Resolve and revoke the session
     /// from the headers on a blocking worker. Return its subject to start
     /// federated logout, or `None` for local logout. The adapter appends the
@@ -693,9 +709,13 @@ impl Sp {
                                 (state.start_logout(subject, target).await, Outcome::Started)
                             }
                             None => (
-                                state
-                                    .signed_out(Some(target.as_deref().unwrap_or("/")))
-                                    .map_err(Failure::from),
+                                saml_rs_web::local_return(
+                                    &state.base,
+                                    target.as_deref().unwrap_or("/"),
+                                )
+                                .map_err(invalid)
+                                .map(|url| signed_out(Some(url)))
+                                .map_err(Failure::from),
                                 Outcome::LocalLogout,
                             ),
                         };
@@ -848,31 +868,33 @@ impl Sp {
                     outcome: Outcome::PartialLogout,
                 });
             }
-            let response = self.signed_out(pending.path.as_deref())?;
+            let target = pending
+                .path
+                .as_deref()
+                .map(|path| saml_rs_web::local_return(&self.base, path))
+                .transpose()
+                .map_err(invalid)?;
             self.hooks.completed();
-            Ok(response)
+            Ok((self.logout_page)(target))
         })
         .await
         .map_err(internal)?;
-        let (response, outcome) = match result {
+        let (mut response, outcome) = match result {
             Ok(response) => (response, Outcome::Verified),
             Err(error) => (error.status.into_response(), error.outcome),
         };
-        Ok((
-            warp::reply::with_header(response, header::SET_COOKIE, clear).into_response(),
-            outcome,
-        ))
+        response.headers_mut().append(header::SET_COOKIE, clear);
+        Ok((response, outcome))
     }
+}
 
-    fn signed_out(&self, target: Option<&str>) -> Result<Response> {
-        let Some(path) = target else {
-            return Ok("Signed out".into_response());
-        };
-        let url = saml_rs_web::local_return(&self.base, path).map_err(invalid)?;
-        Ok(
+fn signed_out(target: Option<Url>) -> Response {
+    match target {
+        Some(url) => {
             warp::reply::with_header(StatusCode::SEE_OTHER, header::LOCATION, url.as_str())
-                .into_response(),
-        )
+                .into_response()
+        }
+        None => "Signed out".into_response(),
     }
 }
 
