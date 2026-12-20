@@ -35,55 +35,35 @@ resident process pages, including memory the allocator keeps after release.
 
 ## Repeat the measurements
 
-We ran the suites sequentially on a shared Apple M5 Pro with 48 GiB RAM,
-arm64 macOS 26.7.3 and Rust 1.99.1 on 2026-12-19. Public default cases
-use serde, RustCrypto, Bergshamra 0.12.3, Gamlastan 0.12.0 and the system
-allocator. IDs and signatures vary between processes.
+We measured Rust at `c2072ad91` on 2026-12-20 on a shared Apple M5 Pro
+with 48 GiB RAM, arm64 macOS 26.7.3, Rust 1.99.1 and Python 3.14.10.
+The default build uses serde, RustCrypto, Bergshamra 0.12.3 from crates.io,
+Gamlastan 0.12.0 and the system allocator.
 
-### Default Rust cases
+The HTTP lockfile in that revision still lists five local web crates at
+`0.0.0`. Use the corrected lockfile here or run
+`cargo tree --offline --manifest-path benchmarks/http/Cargo.toml` with
+the dependencies cached before measuring that revision.
 
-The Rust benchmark below selects the 22 rows measured with production code
-at `381dc0e59`. Run from `benchmarks/` with Python 3.12 or later.
-
-```sh
-d=$(mktemp -d)
-cases='^(finish(-prepared)?|login)/(rsa|groups-500|encrypted-[^/]+)/'
-cargo bench --locked --features allocations -- --test > "$d/all.log"
-rg "^heap,${cases#^}" "$d/all.log" > "$d/heap.log"
-for i in 1 2 3; do
-    CRITERION_HOME="$d/default/$i" cargo bench --locked -- --noplot \
-        --warm-up-time 0.05 --measurement-time 0.2 --sample-size 12 \
-        --nresamples 1000 "$cases"
-done
-python3 summary.py "$d"
-```
-
-### Full suite
-
-The other 705 rows, RSS and build data come from `8ee222041`. To repeat
-that run, use `3b0b88ac9`. It adds support for both Gamlastan controls
-to the summary generator without changing the workloads.
-
-Run from the repository root with Python 3.12+, Go 1.25+, Maven and JDK 17+.
-Set `JAVA_HOME` and put Maven and Java on `PATH`. We used Go 1.27.4,
-Crewjam 0.6.3, Maven 3.9.11, OpenJDK 27.0.1 and OpenSAML 5.3.0.
+Run from the repository root. Finish each command before starting the next.
 
 ```sh
-python3 benchmarks/run.py --quick --rounds 3 --variants --crewjam --opensaml
+export CARGO_BUILD_JOBS=3 RAYON_NUM_THREADS=1
+python3 benchmarks/run.py --quick --rounds 1 --variants
 (
     cd benchmarks
-    for i in 1 2 3; do
-        SAML_BENCH_RSS=all cargo bench --locked --bench sso > "target/rss$i.csv"
-    done
+    SAML_BENCH_RSS=all cargo bench --locked --bench sso > target/rss-final.csv
 )
-for i in 1 2 3; do
-    dir=$(mktemp -d)
-    RUSTC_WRAPPER= CARGO_TARGET_DIR="$dir" /usr/bin/time -l \
-        cargo build --locked --release -p axum-sp
-    stat -f %z "$dir/release/axum-sp"
-done
+python3 benchmarks/http/run.py
 ```
 
-The runner writes the summary under `benchmarks/target/`. Match each
-Criterion pass against its `check-*.log` and the default cases against
-the heap logs. For mimalloc, include only IDs that end in `/saml-rs`.
+The runner writes results under `benchmarks/target/` and HTTP samples to
+`target/http.json`. Each public Rust case has one Criterion pass with
+50 ms warmup, a 200 ms target and 12 samples. Its minimum and maximum
+equal the pass median. Private cases use seven timed batches.
+Small timing differences on this host do not
+establish a speedup or regression. IDs and signatures vary between runs.
+
+Crewjam, OpenSAML and clean builds retain the 2026-12-19 results from
+`8ee222041`. See the [original commands](https://github.com/salasebas/saml-rs/blob/c2072ad91/benchmarks/README.md#full-suite)
+for those workloads.
