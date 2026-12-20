@@ -151,7 +151,7 @@ pub(crate) async fn acs(
         crate::Account::Unlinked,
         &app.stores.sessions,
         &sso,
-        now,
+        app.now(),
         app.max_session_lifetime,
         redirect(OPERATION, return_url.as_str())?,
     )?;
@@ -189,8 +189,7 @@ pub(crate) fn issue_session(
     let session_lifetime = deadline
         .duration_since(now)
         .map_err(|_| refused(OPERATION, request_id, "SessionNotOnOrAfter has passed"))?;
-    #[cfg(feature = "adapter")]
-    if matches!(account, crate::Account::Linked(_)) && session_lifetime.as_secs() == 0 {
+    if session_lifetime.as_secs() == 0 {
         return Err(Failure::Refused);
     }
 

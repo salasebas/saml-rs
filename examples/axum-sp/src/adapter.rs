@@ -34,7 +34,7 @@ struct App {
 ///
 /// # Errors
 ///
-/// Returns a configuration error if the keys, metadata or public URLs are invalid.
+/// Returns a configuration error if the keys, metadata, session lifetime or public URLs are invalid.
 pub fn router(
     config: Config,
     clock: Clock,
@@ -64,6 +64,9 @@ fn build_router(
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     accounts: Option<(crate::Tenant, crate::accounts::Accounts)>,
 ) -> Result<Router, Error> {
+    config
+        .validate_session_lifetime(clock())
+        .map_err(Error::Configuration)?;
     let acs = saml_rs::AcsEndpoint::post(crate::sp_url(&config.public_base_url, paths::ACS)?)?;
     let sp =
         crate::sp_builder(&config.public_base_url, config.sp_signing_credential, acs)?.build()?;
