@@ -197,30 +197,34 @@ impl Pending<AuthnRequest> {
     /// With the `serde` feature, the snapshot serializes to JSON for your session
     /// store.
     pub fn snapshot(&self) -> PendingAuthnRequestSnapshot {
-        let acs = &self.details.acs;
-        let (required_authn_context_class_refs, required_authn_context_decl_refs) =
-            match self.details.required_authn_context.as_deref() {
-                Some(references @ [first, ..]) => {
-                    let uris = references
-                        .iter()
-                        .map(|reference| reference.uri().to_string())
-                        .collect();
-                    match first.kind() {
-                        AuthnContextReferenceKind::Class => (uris, Vec::new()),
-                        AuthnContextReferenceKind::Declaration => (Vec::new(), uris),
-                    }
-                }
-                Some([]) | None => (Vec::new(), Vec::new()),
-            };
+        self.clone().into_snapshot()
+    }
+
+    /// Consume the pending request and move its owned values into the same
+    /// stored format as [`Self::snapshot`].
+    pub fn into_snapshot(self) -> PendingAuthnRequestSnapshot {
+        let acs = self.details.acs;
+        let (required_authn_context_class_refs, required_authn_context_decl_refs) = {
+            let references = self.details.required_authn_context.unwrap_or_default();
+            let kind = references.first().map(AuthnContextReference::kind);
+            let uris = references
+                .into_iter()
+                .map(AuthnContextReference::into_uri)
+                .collect();
+            match kind {
+                Some(AuthnContextReferenceKind::Declaration) => (Vec::new(), uris),
+                Some(AuthnContextReferenceKind::Class) | None => (uris, Vec::new()),
+            }
+        };
         PendingAuthnRequestSnapshot {
-            request_id: self.request_id.as_str().to_string(),
-            relay_state: self.stored_relay_state(),
-            idp_entity_id: self.peer_entity_id.as_str().to_string(),
+            request_id: self.request_id.into_string(),
+            relay_state: self.relay_state.map(RelayState::into_string),
+            idp_entity_id: self.peer_entity_id.into_string(),
             acs_binding: Binding::from(acs.binding()).short_name().to_string(),
-            acs_url: acs.location().as_str().to_string(),
             acs_index: acs.index(),
             acs_is_default: acs.is_default(),
-            required_subject: self.details.required_subject.clone(),
+            acs_url: acs.into_location().into_string(),
+            required_subject: self.details.required_subject,
             required_authn_context_class_refs,
             required_authn_context_decl_refs,
         }
@@ -334,18 +338,20 @@ impl Pending<LogoutRequest> {
     /// With the `serde` feature, the snapshot serializes to JSON for your session
     /// store.
     pub fn snapshot(&self) -> PendingLogoutRequestSnapshot {
+        self.clone().into_snapshot()
+    }
+
+    /// Consume the pending request and move its owned values into the same
+    /// stored format as [`Self::snapshot`].
+    pub fn into_snapshot(self) -> PendingLogoutRequestSnapshot {
         PendingLogoutRequestSnapshot {
-            request_id: self.request_id.as_str().to_string(),
-            relay_state: self.stored_relay_state(),
-            peer_entity_id: self.peer_entity_id.as_str().to_string(),
+            request_id: self.request_id.into_string(),
+            relay_state: self.relay_state.map(RelayState::into_string),
+            peer_entity_id: self.peer_entity_id.into_string(),
             request_binding: Binding::from(self.details.request_binding)
                 .short_name()
                 .to_string(),
-            not_on_or_after: self
-                .details
-                .not_on_or_after
-                .as_ref()
-                .map(|instant| instant.as_str().to_string()),
+            not_on_or_after: self.details.not_on_or_after.map(SamlInstant::into_string),
         }
     }
 

@@ -115,6 +115,10 @@ pub struct AcsEndpoint {
 }
 
 impl AcsEndpoint {
+    pub(crate) fn into_location(self) -> EndpointUrl {
+        self.url
+    }
+
     /// Create an ACS endpoint from an already validated URL.
     pub fn new(binding: SsoResponseBinding, url: EndpointUrl) -> Self {
         Self {

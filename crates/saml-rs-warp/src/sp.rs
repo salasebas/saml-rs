@@ -337,7 +337,7 @@ impl Sp {
             self.sp.now(),
             &self.logins,
             key,
-            (started.pending.snapshot(), path.into_owned()),
+            (started.pending.into_snapshot(), path.into_owned()),
             outbound(&started.outbound, local_http(&self.base))?,
         )
         .await
@@ -684,7 +684,7 @@ impl Sp {
             &self.logouts,
             key,
             LogoutAttempt {
-                snapshot: started.pending.snapshot(),
+                snapshot: started.pending.into_snapshot(),
                 path: target,
             },
             outbound(&started.outbound, local_http(&self.base))?,

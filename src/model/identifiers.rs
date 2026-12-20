@@ -74,12 +74,20 @@ non_empty_text!(
 );
 
 impl SamlInstant {
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+
     pub(crate) fn parse_utc(value: &str) -> Option<Self> {
         parse_saml_utc_date_time(value).map(|normalized| Self(normalized.to_owned()))
     }
 }
 
 impl MessageId {
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+
     /// The `ID` of a received request that a response can name in
     /// `InResponseTo`, whose type is `xs:NCName`. `element` names the request
     /// in the error.

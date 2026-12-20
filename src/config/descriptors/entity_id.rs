@@ -10,6 +10,10 @@ const MAX_ENTITY_ID_CHARACTERS: usize = 1024;
 pub struct EntityId(String);
 
 impl EntityId {
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+
     /// Wrap an entity ID.
     ///
     /// Any value with a non-whitespace character is accepted, so this also
