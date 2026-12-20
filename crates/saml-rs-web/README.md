@@ -301,9 +301,9 @@ below also check event counts.
 | --- | --- | --- | --- | --- |
 | Register | [SamlBuilder::on_event](../saml-rs-axum/src/config.rs) | [Sp::on_event](../saml-rs-actix-web/src/sp.rs) | [Sp::on_event](../saml-rs-rocket/src/sp.rs) | [Sp::on_event](../saml-rs-warp/src/sp.rs) |
 | Login options and custom mounts | [Login::send_with_options](../saml-rs-axum/src/login.rs) | `Sp::login_with` in a scope | `Sp::login_async` under a mount | `Sp::login_with` under a path filter |
-| SP metadata and ACS | `Saml::routes`, `acs_for`, `unsolicited_acs` | `Sp::metadata` and individual ACS handlers | `Sp::routes` and login guards | `Sp::metadata` and individual ACS filters |
+| SP metadata and ACS | `Saml::routes`, `acs_for`, `unsolicited_acs` | `Sp::routes` or `Sp::metadata` and individual ACS handlers | `Sp::routes` and login guards | `Sp::routes` or `Sp::metadata` and individual ACS filters |
 | IdP login and refusal | [Idp::routes](../saml-rs-axum/src/idp.rs), `IdpLogin::deny` | `Idp::sso` and form handlers | `IdpRequest::decide` | `Idp::sso` |
-| Logout | [Saml::logout_routes](../saml-rs-axum/src/logout.rs) | `Sp::local_logout`, `slo`, `slo_form` | `LocalLogout::revoke`, `Sp::routes_with_logout` | `Sp::local_logout`, `slo` |
+| Logout | [Saml::logout_routes](../saml-rs-axum/src/logout.rs) | `Sp::local_logout` plus `Sp::routes_with_logout` or `slo` / `slo_form` | `LocalLogout::revoke`, `Sp::routes_with_logout` | `Sp::local_logout` plus `Sp::routes_with_logout` or `slo` |
 | Event tests | [Login](../saml-rs-axum/tests/login.rs), [logout](../saml-rs-axum/tests/logout.rs) | [Login](../saml-rs-actix-web/tests/browser.rs), [logout](../saml-rs-actix-web/tests/stores.rs) | [Login](../saml-rs-rocket/examples/rocket_contract/tests.rs), [logout](../saml-rs-rocket/examples/rocket_contract/logout.rs) | [Contract](../saml-rs-warp/examples/warp_contract/tests.rs) |
 | Runnable usage | [Counter](../saml-rs-axum/README.md#count-verified-logins) | [Actix Web](../saml-rs-actix-web/examples/actix_contract.rs) | [Rocket](../saml-rs-rocket/examples/rocket_contract.rs) | [Warp](../saml-rs-warp/examples/warp_contract.rs) |
 
