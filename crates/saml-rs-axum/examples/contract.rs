@@ -28,7 +28,7 @@ type ResultOf<T> = Result<T, Box<dyn std::error::Error>>;
 const ALICE: &str = "alice@example.com";
 
 #[tokio::main]
-async fn main() -> ResultOf<()> {
+pub(crate) async fn main() -> ResultOf<()> {
     let mut xml = String::new();
     io::stdin().read_to_string(&mut xml)?;
     let (port, app) = match std::env::args().nth(1).as_deref() {
@@ -64,8 +64,18 @@ fn service_provider(xml: &str) -> ResultOf<Router> {
                 StatusCode::FORBIDDEN.into_response()
             }
             _ => error.status().into_response(),
-        })
-        .in_memory()?;
+        });
+    #[cfg(feature = "redis")]
+    let saml = match std::env::var("SAML_REDIS_URL") {
+        Ok(url) => {
+            let store = saml_rs_axum::RedisStore::new(&url, "axum-sp", 4096)?;
+            saml.stores(store.clone(), store)?
+        }
+        Err(std::env::VarError::NotPresent) => saml.in_memory()?,
+        Err(error) => return Err(error.into()),
+    };
+    #[cfg(not(feature = "redis"))]
+    let saml = saml.in_memory()?;
     Ok(saml
         .routes(sign_in)
         .merge(saml.logout_routes(

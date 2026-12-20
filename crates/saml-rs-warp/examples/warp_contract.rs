@@ -22,7 +22,7 @@ mod sessions;
 use sessions::Sessions;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "redis"))]
     if std::env::var_os("SAML_REDIS_URL").is_some() {
         return Err("SAML_REDIS_URL requires the redis feature".into());
