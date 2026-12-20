@@ -49,9 +49,12 @@ let session = exchange(
 15 minutes unless the SP sets `ForceAuthn`. A new login needs interaction.
 If the SP sets `IsPassive`, the IdP returns `NoPassive` when it would need
 to prompt, even with both flags set. If interaction is unavailable for
-another reason, it returns `AuthnFailed`. The only simulated method is
-`PasswordProtectedTransport`. It meets an exact, minimum, or maximum request
-that lists it. A stronger or unknown method yields `NoAuthnContext`.
+another reason, it returns `AuthnFailed`. The example ranks password authentication below MFA.
+It uses the same `AuthnContextStrengths` for session selection and issuance.
+A password session cannot satisfy `Better` than a password. The example
+simulates a fresh MFA login when interaction is allowed. For `Maximum`, it
+chooses the strongest available method within the bound. A request above
+MFA yields `NoAuthnContext`.
 
 [The release policy](src/policies/release.rs) starts with the authenticated
 SP's grants. It filters by name, format, and value for the selected service.

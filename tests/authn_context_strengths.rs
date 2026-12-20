@@ -12,10 +12,11 @@ use common::signing_credentials;
 use std::time::SystemTime;
 
 use saml_rs::{
-    AcsEndpoint, AuthnContextComparison, AuthnContextReference, AuthnContextStrengths, EntityId,
-    IdentityProvider, IdpConfig, IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, NameIdFormat,
-    ReplayPolicy, RequestedAuthnContext, RespondSso, SamlError, SamlValidationContext,
-    ServiceProvider, SpConfig, SpDescriptor, SsoAssertion, SsoEndpoint, StartSso,
+    AcsEndpoint, AuthnContextCandidate, AuthnContextComparison, AuthnContextReference,
+    AuthnContextStrengths, EntityId, IdentityProvider, IdpConfig, IdpDescriptor, Inbound,
+    MetadataTrustPolicy, NameId, NameIdFormat, ReplayPolicy, RequestedAuthnContext, RespondSso,
+    SamlError, SamlValidationContext, ServiceProvider, SpConfig, SpDescriptor, SsoAssertion,
+    SsoEndpoint, StartSso,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -72,13 +73,11 @@ fn parties(strengths: AuthnContextStrengths) -> Result<Parties, SamlError> {
     })
 }
 
-/// Answer a request for `requested` under `comparison` with an assertion
-/// whose context is `achieved`, and return what `respond_sso` returned.
 fn respond(
     parties: &Parties,
     comparison: AuthnContextComparison,
     requested: &[AuthnContextReference],
-    achieved: &AuthnContextReference,
+    assertion: SsoAssertion,
 ) -> Result<Result<(), SamlError>, Box<dyn std::error::Error>> {
     let started = parties.sp.start_sso(
         &parties.idp_descriptor,
@@ -97,8 +96,7 @@ fn respond(
         .respond_sso(
             &parties.sp_descriptor,
             &received,
-            SsoAssertion::new(NameId::new("alice"), SystemTime::now())
-                .authn_context(achieved.clone()),
+            assertion,
             RespondSso::post(),
         )
         .map(|_| ()))
@@ -130,13 +128,18 @@ fn respond_sso_checks_minimum_better_and_maximum_against_the_configured_strength
 ) -> Result<(), Box<dyn std::error::Error>> {
     use AuthnContextComparison::{Better, Exact, Maximum, Minimum};
     let class = AuthnContextReference::class;
-    let parties = parties(AuthnContextStrengths::try_new([
+    let strengths = AuthnContextStrengths::try_new([
         (class(LOW)?, 1),
         (class(SUBSTANTIAL)?, 2),
         (class(LOCAL_SUBSTANTIAL)?, 2),
         (class(HIGH)?, 3),
         (AuthnContextReference::declaration(HIGH)?, 3),
-    ])?)?;
+    ])?;
+    let parties = parties(strengths)?;
+    let strengths = parties
+        .idp
+        .authn_context_strengths()
+        .ok_or("missing configured strengths")?;
     let substantial = vec![class(SUBSTANTIAL)?];
     let rows = [
         (Minimum, substantial.clone(), class(HIGH)?, true),
@@ -173,11 +176,63 @@ fn respond_sso_checks_minimum_better_and_maximum_against_the_configured_strength
         ),
         (Maximum, substantial.clone(), class(HIGH)?, false),
         (Maximum, vec![class(UNRANKED)?], class(UNRANKED)?, true),
+        (Exact, substantial.clone(), class(SUBSTANTIAL)?, true),
         (Exact, substantial, class(HIGH)?, false),
     ];
     for (comparison, requested, achieved, met) in rows {
-        let result = respond(&parties, comparison, &requested, &achieved)?;
+        let request = RequestedAuthnContext::try_new(comparison, requested.clone())?;
+        assert_eq!(
+            strengths.satisfies(&request, &achieved),
+            met,
+            "{request:?} with {achieved:?}"
+        );
+        let assertion = SsoAssertion::new(NameId::new("alice"), SystemTime::now())
+            .authn_context(achieved.clone());
+        let result = respond(&parties, comparison, &requested, assertion)?;
         assert_outcome(result, comparison, &requested, &achieved, met);
+    }
+    Ok(())
+}
+
+#[test]
+fn paired_context_uses_the_requested_kind() -> Result<(), Box<dyn std::error::Error>> {
+    let class = AuthnContextReference::class(LOW)?;
+    let declaration = AuthnContextReference::declaration(HIGH)?;
+    let strengths = AuthnContextStrengths::try_new([
+        (class.clone(), 1),
+        (declaration.clone(), 3),
+        (AuthnContextReference::class(SUBSTANTIAL)?, 2),
+        (AuthnContextReference::declaration(SUBSTANTIAL)?, 2),
+    ])?;
+    let parties = parties(strengths)?;
+    let strengths = parties
+        .idp
+        .authn_context_strengths()
+        .ok_or("missing configured strengths")?;
+    let candidate = AuthnContextCandidate::with_declaration(&class, &declaration)?;
+    assert!(matches!(
+        AuthnContextCandidate::with_declaration(&declaration, &declaration),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(
+        AuthnContextCandidate::with_declaration(&class, &class),
+        Err(SamlError::Invalid(_))
+    ));
+    let comparison = AuthnContextComparison::Minimum;
+    for (reference, achieved, met) in [
+        (AuthnContextReference::class(SUBSTANTIAL)?, &class, false),
+        (
+            AuthnContextReference::declaration(SUBSTANTIAL)?,
+            &declaration,
+            true,
+        ),
+    ] {
+        let request = RequestedAuthnContext::try_new(comparison, [reference])?;
+        assert_eq!(strengths.satisfies(&request, candidate), met, "{request:?}");
+        let assertion = SsoAssertion::new(NameId::new("alice"), SystemTime::now())
+            .authn_context_with_declaration(class.uri(), declaration.uri())?;
+        let result = respond(&parties, comparison, request.references(), assertion)?;
+        assert_outcome(result, comparison, request.references(), achieved, met);
     }
     Ok(())
 }
@@ -189,7 +244,9 @@ fn respond_sso_with_strengths_without_levels_accepts_only_a_requested_context(
     let requested = [AuthnContextReference::class(SUBSTANTIAL)?];
     let achieved = AuthnContextReference::class(HIGH)?;
     let comparison = AuthnContextComparison::Minimum;
-    let result = respond(&parties, comparison, &requested, &achieved)?;
+    let assertion =
+        SsoAssertion::new(NameId::new("alice"), SystemTime::now()).authn_context(achieved.clone());
+    let result = respond(&parties, comparison, &requested, assertion)?;
     assert_outcome(result, comparison, &requested, &achieved, false);
     Ok(())
 }

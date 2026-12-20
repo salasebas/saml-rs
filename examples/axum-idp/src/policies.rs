@@ -12,6 +12,7 @@ use saml_rs::{
 use std::time::{Duration, SystemTime};
 
 const PASSWORD: &str = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport";
+const MFA: &str = "https://idp.example.org/classes/mfa";
 const IDP: &str = "https://idp.example.org";
 const LIBRARY: &str = "https://library.example.org";
 const REPORTS: &str = "https://reports.example.org";
@@ -78,17 +79,26 @@ fn exchange(
         builder = builder.attribute_consuming_service(service);
     }
     let sp = builder.build()?.with_clock(now);
-    let context = AuthnContextReference::class(PASSWORD)?;
+    let password = AuthnContextReference::class(PASSWORD)?;
+    let mfa = AuthnContextReference::class(MFA)?;
+    let strengths = AuthnContextStrengths::try_new([(password.clone(), 1), (mfa.clone(), 2)])?;
     let idp = IdentityProvider::new(
         IdentityProvider::builder(IDP)
             .sso_post("https://idp.example.org/sso")
             .credentials(super::idp_credentials())
             .validation(IdpValidationPolicy::default().require_signed_authn_requests())
             .into_config_builder()?
-            .authn_context_strengths(AuthnContextStrengths::try_new([(context.clone(), 1)])?)
+            .authn_context_strengths(strengths)
             .build()?,
     )
     .with_clock(now);
+    let methods = session::Methods {
+        password,
+        mfa,
+        strengths: idp
+            .authn_context_strengths()
+            .ok_or_else(|| SamlError::Invalid("missing authentication context strengths".into()))?,
+    };
     let client = SpDescriptor::from_metadata_xml(
         EntityId::try_new(peer)?,
         sp.metadata_xml(),
@@ -106,7 +116,7 @@ fn exchange(
     let request = app
         .receive_login(super::MAX_AGE)
         .post(started.outbound.post_form()?.fields().to_vec(), &mut replay)?;
-    let outcome = decide(app, &request, context, age, interactive)?;
+    let outcome = decide(app, &request, &methods, age, interactive)?;
     let response = app.respond_login(&request, outcome).post()?;
     provider
         .finish_login(&started.pending)
@@ -146,7 +156,7 @@ pub(super) fn run() -> Result<(), Error> {
 fn decide(
     app: ServiceProviderPeer<'_>,
     request: &Received<AuthnRequest>,
-    context: AuthnContextReference,
+    methods: &session::Methods<'_>,
     age: Option<Duration>,
     interactive: bool,
 ) -> Result<SsoOutcome, SamlError> {
@@ -158,9 +168,9 @@ fn decide(
     let Some(attributes) = release::for_alice(peer, selected) else {
         return Ok(SsoOutcome::request_denied());
     };
-    let instant = match session::authenticate(request.message(), &context, now(), age, interactive)
+    let (context, instant) = match methods.authenticate(request.message(), now(), age, interactive)
     {
-        Ok(instant) => instant,
+        Ok(login) => login,
         Err(reason) => {
             return Ok(SsoOutcome::Failure(
                 Status::responder().with_subordinate(reason),
@@ -168,7 +178,7 @@ fn decide(
         }
     };
     Ok(SsoAssertion::new(alice_id(peer)?, instant)
-        .authn_context(context)
+        .authn_context(context.clone())
         .attributes(attributes)
         .into())
 }
@@ -188,6 +198,57 @@ mod tests {
 
     const FRESH: Option<Duration> = Some(Duration::from_secs(60));
     const STALE: Option<Duration> = Some(Duration::from_secs(900));
+
+    #[test]
+    fn interactive_login_respects_the_first_supported_preference() -> Result<(), Error> {
+        use saml_rs::{AuthnContextComparison, RequestedAuthnContext};
+        for (first, second) in [(MFA, PASSWORD), (PASSWORD, MFA)] {
+            let requested = RequestedAuthnContext::try_new(
+                AuthnContextComparison::Exact,
+                [
+                    AuthnContextReference::class(first)?,
+                    AuthnContextReference::class(second)?,
+                ],
+            )?;
+            let session = exchange(
+                LIBRARY,
+                None,
+                |login| login.requested_authn_context(requested),
+                None,
+                true,
+            )?;
+            let [statement] = session.authn_statements() else {
+                return Err("expected one authentication statement".into());
+            };
+            assert_eq!(statement.authn_context_class_uri(), Some(first));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stronger_login_meets_better_and_maximum() -> Result<(), Error> {
+        use saml_rs::{AuthnContextComparison, RequestedAuthnContext};
+        for (comparison, class) in [
+            (AuthnContextComparison::Better, PASSWORD),
+            (AuthnContextComparison::Maximum, MFA),
+        ] {
+            let requested =
+                RequestedAuthnContext::try_new(comparison, [AuthnContextReference::class(class)?])?;
+            let session = exchange(
+                LIBRARY,
+                None,
+                |login| login.requested_authn_context(requested),
+                FRESH,
+                true,
+            )?;
+            let [statement] = session.authn_statements() else {
+                return Err("expected one authentication statement".into());
+            };
+            assert_eq!(statement.authn_context_class_uri(), Some(MFA));
+            assert_eq!(statement.authn_instant().as_str(), "2040-01-01T00:00:00Z");
+        }
+        Ok(())
+    }
 
     fn refused(result: Result<SsoSession, SamlError>, code: SubordinateStatusCode) {
         assert_eq!(
@@ -315,9 +376,25 @@ mod tests {
             assert_eq!(statement.authn_instant().as_str(), instant);
             assert_eq!(statement.authn_context_class_uri(), Some(PASSWORD));
         }
+        let maximum = RequestedAuthnContext::try_new(
+            AuthnContextComparison::Maximum,
+            [AuthnContextReference::class(MFA)?],
+        )?;
+        let passive = exchange(
+            LIBRARY,
+            None,
+            |login| login.passive().requested_authn_context(maximum),
+            FRESH,
+            true,
+        )?;
+        let [statement] = passive.authn_statements() else {
+            return Err("expected one authentication statement".into());
+        };
+        assert_eq!(statement.authn_context_class_uri(), Some(PASSWORD));
+        assert_eq!(statement.authn_instant().as_str(), "2039-12-31T23:59:00Z");
         let better = RequestedAuthnContext::try_new(
             AuthnContextComparison::Better,
-            [AuthnContextReference::class(PASSWORD)?],
+            [AuthnContextReference::class(MFA)?],
         )?;
         refused(
             exchange(
