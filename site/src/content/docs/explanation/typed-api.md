@@ -74,10 +74,35 @@ when you replace the descriptor.
 For other exchanges, `with_peer_signing` on a configuration applies the
 selection to the entire provider. Dedicate that provider to one peer and role.
 
-Use `credentials.signing_certificate()` to inspect the certificate configured
-for message signing with a PEM key or an external signer. During rotation,
-`additional_signing_certificates()` lists the other published certificates.
-These can be present even when the signing key is absent.
+## Load signing credentials and plan rotation
+
+Wrap each PEM value where you read it. The types keep the certificate and
+key in the right positions at the call to `Credentials::signing`. The key
+wrapper takes ownership of the file contents. With a crypto provider, the
+configuration builder checks that the key matches the certificate.
+
+```rust
+use saml_rs::{CertificatePem, Credentials, PrivateKeyPem};
+use std::{fs, io, path::Path};
+
+fn load_signing(dir: &Path) -> io::Result<Credentials> {
+    let cert = CertificatePem::new(fs::read_to_string(dir.join("cert.pem"))?);
+    let key = PrivateKeyPem::new(fs::read_to_string(dir.join("key.pem"))?);
+    Ok(Credentials::signing(cert, key))
+}
+```
+
+For an encrypted key with `crypto-rustcrypto`, use
+`X509Credential::with_passphrase` and
+`Credentials::with_signing_credential`.
+
+During rotation, `credentials.signing_certificates().map(CertificatePem::not_after)`
+yields one expiration per certificate in metadata order, including duplicates.
+An unknown expiration yields `None`.
+
+Use `credentials.signing_certificate()` to identify the active PEM or external
+signer's certificate. It comes first when present. Without a signer, the
+iterator still yields all entries in `additional_signing_certificates()`.
 
 ## Import signed metadata
 

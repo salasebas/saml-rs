@@ -118,9 +118,7 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
 
 fn signing_certificates(credentials: &Credentials) -> Vec<String> {
     credentials
-        .signing_certificate()
-        .into_iter()
-        .chain(credentials.additional_signing_certificates())
+        .signing_certificates()
         .map(|certificate| certificate.as_str().to_string())
         .collect()
 }

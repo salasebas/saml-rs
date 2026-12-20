@@ -508,8 +508,20 @@ fn config_builders_reject_a_credential_that_cannot_be_used(
         X509Credential::new(CertificatePem::new(certificate), PrivateKeyPem::new(key))
     };
     let signing = |credential| Credentials::default().with_signing_credential(credential);
+    let reversed = Credentials::signing(CertificatePem::new(KEY), PrivateKeyPem::new(CERT));
+    assert_eq!(
+        reversed
+            .signing_certificates()
+            .map(CertificatePem::not_after)
+            .collect::<Vec<_>>(),
+        [None]
+    );
     let with_bag_attributes = format!("Bag Attributes\n    localKeyID: 01 00 00 00\n{CERT}");
     let cases = [
+        (
+            reversed,
+            "signing credential: the private key PEM holds only a public key",
+        ),
         (
             signing(pair(OTHER_CERT, KEY)),
             "signing credential: the private key does not match the certificate",
@@ -697,15 +709,52 @@ fn xml_encryption_policy_defaults_to_plaintext_assertions() {
 }
 
 #[test]
-fn signing_certificate_tracks_the_message_key_across_rollover() {
-    use saml_rs::CertificatePem;
+fn signing_certificate_tracks_the_message_key_across_rollover(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{constants::CertUse, metadata::SpMetadata, CertificatePem, ServiceProvider};
 
-    let next = CertificatePem::new(include_str!("fixtures/key/idp/cert.cer"));
-    let current = CertificatePem::new(include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer"));
+    const NEXT: &str = include_str!("fixtures/key/idp/cert.cer");
+    const CURRENT: &str = include_str!("fixtures/key/sp/cert.unencrypted.pkcs8.cer");
+    let check =
+        |credentials: Credentials, expected: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+            assert!(credentials
+                .signing_certificates()
+                .cloned()
+                .eq(expected.iter().map(|&pem| CertificatePem::new(pem))));
+            let config = SpConfig::builder(
+                EntityId::try_new("https://sp.example.com/metadata")?,
+                AcsEndpoint::post("https://sp.example.com/acs")?,
+            )
+            .validation(sp_validation_without_crypto())
+            .credentials(credentials)
+            .build()?;
+            let sp = ServiceProvider::new(config);
+            let metadata = SpMetadata::from_xml(sp.metadata_xml())?;
+            let bodies: Vec<String> = expected
+                .iter()
+                .map(|pem| {
+                    pem.lines()
+                        .filter(|line| !line.starts_with("-----"))
+                        .collect()
+                })
+                .collect();
+            assert_eq!(
+                metadata.as_metadata().x509_certificates(CertUse::Signing),
+                bodies
+            );
+            Ok(())
+        };
+    let next = CertificatePem::new(NEXT);
+    let current = CertificatePem::new(CURRENT);
+    check(Credentials::default(), &[])?;
     let published = Credentials::default().with_additional_signing_certificate(next.clone());
     assert_eq!(published.signing_certificate(), None);
-    let local = signing_credentials().with_additional_signing_certificate(next.clone());
+    check(published, &[NEXT])?;
+    let local = signing_credentials()
+        .with_additional_signing_certificate(next.clone())
+        .with_additional_signing_certificate(current.clone());
     assert_eq!(local.signing_certificate(), Some(&current));
+    check(local, &[CURRENT, NEXT, CURRENT])?;
     #[cfg(crypto)]
     {
         let external = signing_credentials()
@@ -714,7 +763,9 @@ fn signing_certificate_tracks_the_message_key_across_rollover() {
         assert_eq!(external.signing_certificate(), Some(&next));
         assert_eq!(external.additional_signing_certificates(), [current]);
         assert!(external.signing_credential().is_none());
+        check(external, &[NEXT, CURRENT])?;
     }
+    Ok(())
 }
 
 #[test]

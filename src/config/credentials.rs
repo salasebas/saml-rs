@@ -384,6 +384,16 @@ impl Credentials {
         }
     }
 
+    /// The signing certificates in metadata order, including duplicates.
+    ///
+    /// The [active certificate](Self::signing_certificate), if present, comes
+    /// first. Additional certificates follow even when there is no signer.
+    pub fn signing_certificates(&self) -> impl Iterator<Item = &CertificatePem> {
+        self.signing_certificate()
+            .into_iter()
+            .chain(self.additional_signing_certificates())
+    }
+
     /// The additional signing certificates, in publication order.
     pub fn additional_signing_certificates(&self) -> &[CertificatePem] {
         &self.additional_signing_certificates
