@@ -2,8 +2,7 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AttributeNameFormat, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider,
-        MetadataTrustPolicy, NameId, PrivateKeyPem, RespondSso, ServiceProvider, SpDescriptor,
-        SsoAssertion,
+        MetadataTrustPolicy, NameId, PrivateKeyPem, ServiceProvider, SpDescriptor, SsoAssertion,
     };
     use std::time::SystemTime;
 
@@ -32,7 +31,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             AttributeNameFormat::Basic.text("role", ["auditor"]),
             AttributeNameFormat::Unspecified.text("role", ["viewer"]),
         ]));
-    let response = idp.initiate_sso(&descriptor, assertion, RespondSso::post())?;
+    let response = idp
+        .service_provider(&descriptor)
+        .initiate_login(assertion)
+        .post()?;
     let encoded = response
         .post_form()?
         .value("SAMLResponse")

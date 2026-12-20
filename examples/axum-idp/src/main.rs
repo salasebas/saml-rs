@@ -14,9 +14,9 @@ use axum::{
     Form, Router,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EndpointUrl, EntityId,
-    IdentityProvider, InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat,
-    PrivateKeyPem, Received, SpDescriptor, SsoAssertion, SsoOutcome,
+    Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId, IdentityProvider,
+    InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received,
+    SpDescriptor, SsoAssertion, SsoOutcome,
 };
 use saml_rs_axum::BrowserDelivery;
 
@@ -28,7 +28,6 @@ const MIGRATION_SP: &str = "http://127.0.0.1:35100/metadata";
 struct Demo {
     migration: bool,
     idp: IdentityProvider,
-    login_url: EndpointUrl,
     sp: SpDescriptor,
     replay: InMemoryReplayCache,
     pending: Option<Pending>,
@@ -66,9 +65,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &xml,
         MetadataTrustPolicy::Unverified,
     )?;
-    let login_url = EndpointUrl::try_new(format!("http://127.0.0.1:{port}/sso"))?;
     let idp = IdentityProvider::builder(idp_id)
-        .sso_redirect(login_url.as_str())
+        .sso_redirect(format!("http://127.0.0.1:{port}/sso"))
         .credentials(idp_credentials())
         .build()?;
     let metadata = idp.metadata_xml().to_owned();
@@ -81,7 +79,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/decision", post(decide))
         .with_state(Arc::new(Mutex::new(Demo {
             idp,
-            login_url,
             sp,
             migration,
             replay: InMemoryReplayCache::new(),
@@ -101,7 +98,6 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let Demo {
         migration,
         idp,
-        login_url,
         sp,
         replay,
         pending,
@@ -109,7 +105,6 @@ async fn login(State(app): State<App>, RawQuery(query): RawQuery) -> Page {
     let request = idp
         .service_provider(sp)
         .receive_login(MAX_AGE)
-        .recipient_endpoint(login_url.clone())
         .redirect(query.ok_or(StatusCode::BAD_REQUEST)?, replay)
         .map_err(|err| {
             eprintln!("{err}");
@@ -257,9 +252,8 @@ fn idp_credentials() -> Credentials {
 async fn decision_requires_the_original_browser_and_expires(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{IdpDescriptor, ServiceProvider};
-    let login_url = EndpointUrl::try_new("http://127.0.0.1:35101/sso")?;
     let idp = IdentityProvider::builder(MIGRATION_IDP)
-        .sso_redirect(login_url.as_str())
+        .sso_redirect("http://127.0.0.1:35101/sso")
         .credentials(idp_credentials())
         .build()?;
     let sp = ServiceProvider::builder(MIGRATION_SP)
@@ -273,7 +267,6 @@ async fn decision_requires_the_original_browser_and_expires(
     let app = Arc::new(Mutex::new(Demo {
         migration: true,
         idp,
-        login_url,
         sp: SpDescriptor::from_metadata_xml(
             EntityId::try_new(MIGRATION_SP)?,
             sp.metadata_xml(),

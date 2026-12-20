@@ -64,8 +64,9 @@ fn build_router(
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     accounts: Option<(crate::Tenant, crate::accounts::Accounts)>,
 ) -> Result<Router, Error> {
-    let (builder, acs) = crate::sp_builder(&config.public_base_url, config.sp_signing_credential)?;
-    let sp = builder.acs_post(acs.as_str()).build_config()?;
+    let acs = saml_rs::AcsEndpoint::post(crate::sp_url(&config.public_base_url, paths::ACS)?)?;
+    let sp =
+        crate::sp_builder(&config.public_base_url, config.sp_signing_credential, acs)?.build()?;
     let idp = crate::idp_descriptor(config.idp_entity_id, &config.idp_metadata_xml)?;
     let mount = config
         .public_base_url
