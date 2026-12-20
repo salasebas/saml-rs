@@ -19,6 +19,7 @@ mod authentication;
 mod fault;
 mod query;
 pub(crate) use authentication::SoapAuthentication;
+pub(crate) use fault::read_fault_code;
 pub use fault::ReceivedSoapFaultCode;
 
 pub(crate) const SOAP_NAMESPACE: &str = "http://schemas.xmlsoap.org/soap/envelope/";
@@ -555,6 +556,18 @@ pub(crate) fn read_soap_status_response(
 ) -> Result<(SoapBody, SamlElement), SamlError> {
     let body = read_soap_body(envelope, limits)?;
     crate::schema::validate(envelope, schema_validator)?;
+    let response =
+        parse_status_response(&body, limits, expected_body, wrong_body_error, request_id)?;
+    Ok((body, response))
+}
+
+pub(crate) fn parse_status_response(
+    body: &SoapBody,
+    limits: XmlLimits,
+    expected_body: &str,
+    wrong_body_error: &str,
+    request_id: &str,
+) -> Result<SamlElement, SamlError> {
     if body.local_name != expected_body || body.namespace != namespace::PROTOCOL {
         return Err(SamlError::ProtocolProfile(wrong_body_error.into()));
     }
@@ -577,7 +590,7 @@ pub(crate) fn read_soap_status_response(
             in_response_to,
         ));
     }
-    Ok((body, response))
+    Ok(response)
 }
 
 fn envelope(element_xml: &str) -> String {

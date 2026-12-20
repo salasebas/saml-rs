@@ -209,10 +209,20 @@ fn applies_the_requesters_signature_profile() -> Result<(), Box<dyn std::error::
             .attribute_authority(&aa)
             .query(NameId::new("alice"), "urn:mail")?;
         let xml = reply(query.request())?;
+        let typed = sp
+            .attribute_authority(&aa)
+            .query(NameId::new("alice"), "urn:mail")?;
+        let typed_reply = reply(typed.request())?;
+        let outcome = typed.finish_with_fault(typed_reply.envelope(), channel);
         let result = query.finish(xml.envelope(), channel);
         if strict {
+            assert!(matches!(outcome, Err(SamlError::AlgorithmUnsupported)));
             assert!(matches!(result, Err(SamlError::AlgorithmUnsupported)));
         } else {
+            assert!(matches!(
+                outcome?,
+                saml_rs::AttributeQueryOutcome::Response(None)
+            ));
             assert!(result?.is_none());
         }
     }

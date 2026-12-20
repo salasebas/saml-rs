@@ -3,9 +3,9 @@
 mod policies_without_crypto;
 
 use saml_rs::{
-    AttributeAuthority, AttributeQuery, EntityId, MetadataTrustPolicy, NameId, ResourceLimit,
-    SamlError, ServiceProvider, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SoapResponse,
-    TimeWindowField, XmlLimits,
+    AttributeAuthority, AttributeQuery, AttributeQueryOutcome, EntityId, MetadataTrustPolicy,
+    NameId, ResourceLimit, SamlError, ServiceProvider, SoapChannel, SoapFault, SoapFaultCode,
+    SoapRequest, SoapResponse, TimeWindowField, XmlLimits,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
@@ -155,6 +155,84 @@ fn soap_fault_is_not_a_query_response() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn distinguishes_received_faults_from_invalid_replies() -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::ReceivedSoapFaultCode;
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let fault = SoapFault::new(SoapFaultCode::Server);
+    let xml = fault.envelope();
+    assert!(matches!(
+        query()?.finish_with_fault(xml, SoapChannel::unattested(), NOW),
+        Err(SamlError::SoapChannelProtection)
+    ));
+    assert!(matches!(
+        query()?.finish_with_fault(xml, channel, NOW)?,
+        AttributeQueryOutcome::Fault(ReceivedSoapFaultCode::Standard(SoapFaultCode::Server))
+    ));
+    let vendor = xml
+        .replace("<soap:Envelope ", r#"<soap:Envelope xmlns:v="urn:vendor" "#)
+        .replace("soap:Server", "v:Busy");
+    assert!(matches!(
+        query()?.finish_with_fault(&vendor, channel, NOW)?,
+        AttributeQueryOutcome::Fault(ReceivedSoapFaultCode::Extension { namespace, local_name, .. })
+            if namespace == "urn:vendor" && local_name == "Busy"
+    ));
+    let malformed = xml.replace("soap:Server", "unknown:Busy");
+    assert!(matches!(
+        query()?.finish_with_fault(&malformed, channel, NOW),
+        Err(SamlError::Xml { .. })
+    ));
+    assert!(matches!(
+        query()?.finish(&malformed, channel, NOW),
+        Err(SamlError::ProtocolProfile(_))
+    ));
+    let mixed = xml.replace(
+        "</soap:Body>",
+        r#"<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol"/></soap:Body>"#,
+    );
+    assert!(matches!(
+        query()?.finish_with_fault(&mixed, channel, NOW),
+        Err(SamlError::SoapEnvelope {
+            fault: SoapFaultCode::Client,
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn typed_completion_checks_the_response_before_returning_attributes(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let channel = SoapChannel::mutually_authenticated_confidential();
+    let original = query()?;
+    let reply = SoapResponse::try_new(&response(original.request())?)?;
+    assert!(matches!(
+        query()?.finish_with_fault(reply.envelope(), channel, NOW),
+        Err(SamlError::InResponseToMismatch { .. })
+    ));
+    let AttributeQueryOutcome::Response(Some(mail)) =
+        original.finish_with_fault(reply.envelope(), channel, NOW)?
+    else {
+        return Err("expected mail".into());
+    };
+    assert_eq!(mail.text_values()?, ["a@example.org", "b@example.org"]);
+    let empty = query()?;
+    let reply = empty_response(empty.request())?;
+    assert!(matches!(
+        empty.finish_with_fault(reply.envelope(), channel, NOW)?,
+        AttributeQueryOutcome::Response(None)
+    ));
+    let denied = query()?;
+    let reply = SoapResponse::try_new(
+        &response(denied.request())?.replace("status:Success", "status:Responder"),
+    )?;
+    assert!(matches!(
+        denied.finish_with_fault(reply.envelope(), channel, NOW),
+        Err(SamlError::StatusNotSuccess { .. })
+    ));
+    Ok(())
+}
+
+#[test]
 fn query_requires_a_protocol_status() -> Result<(), Box<dyn std::error::Error>> {
     let query = query()?;
     let xml = response(query.request())?.replace("p:Status", "Status");
@@ -297,6 +375,19 @@ fn authority_metadata_can_expire_while_the_query_is_in_flight(
         "entityID=",
         r#"validUntil="1970-01-01T00:00:01Z" entityID="#,
     ))?;
+    let fault_sp = sp(NOW + Duration::from_secs(1))?;
+    let pending = fault_sp.attribute_authority(&aa).query(subject(), MAIL)?;
+    let fault = SoapFault::new(SoapFaultCode::Server);
+    assert!(matches!(
+        pending.finish_with_fault(
+            fault.envelope(),
+            SoapChannel::mutually_authenticated_confidential()
+        ),
+        Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::MetadataValidUntil,
+            ..
+        })
+    ));
     let sp = sp(NOW + Duration::from_secs(1))?;
     let peer = sp.attribute_authority(&aa);
     let query = peer.query(subject(), MAIL)?;

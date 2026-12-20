@@ -25,23 +25,22 @@ impl<'a> AttributeAuthorityPeer<'a> {
     /// Returns the errors of [`AttributeAuthority::query`], including expired
     /// metadata, invalid identifiers, or an out-of-range clock.
     pub fn query(self, subject: NameId, name: &str) -> Result<BoundAttributeQuery<'a>, SamlError> {
-        let query =
+        let mut query =
             self.authority
                 .query(self.requester.clone(), subject, name, self.clock.now())?;
+        query.profile = self.profile;
         Ok(BoundAttributeQuery {
             query,
             clock: self.clock,
-            profile: self.profile,
         })
     }
 }
 
 /// A single outstanding attribute query bound to the service provider's clock.
 #[derive(Debug)]
-#[must_use = "send the SOAP request and call finish with the response"]
+#[must_use = "send the SOAP request and call finish or finish_with_fault with the reply"]
 pub struct BoundAttributeQuery<'a> {
     query: AttributeQuery,
-    profile: crate::XmlSignatureProfile,
     clock: &'a ProviderClock,
 }
 
@@ -55,6 +54,7 @@ impl BoundAttributeQuery<'_> {
     ///
     /// Authenticate the configured authority before you attest the actual channel.
     /// Returns `None` for success without an assertion.
+    /// Use [`Self::finish_with_fault`] if you need the SOAP fault code.
     ///
     /// # Errors
     ///
@@ -66,9 +66,46 @@ impl BoundAttributeQuery<'_> {
         envelope: &str,
         channel: SoapChannel,
     ) -> Result<Option<Attribute>, SamlError> {
+        let now = self.received_at()?;
+        self.query.finish(envelope, channel, now)
+    }
+
+    /// Complete the query with the SP clock and signature profile.
+    /// See [`AttributeQuery::finish_with_fault`] for how to handle a SOAP fault.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use saml_rs::{Attribute, AttributeQueryOutcome, BoundAttributeQuery, ReceivedSoapFaultCode, SoapChannel};
+    /// # fn receive(query: BoundAttributeQuery<'_>, xml: &str, channel: SoapChannel, status: u16,
+    /// #     record_fault: impl FnOnce(ReceivedSoapFaultCode)) -> Result<Option<Attribute>, Box<dyn std::error::Error>> {
+    /// match (status, query.finish_with_fault(xml, channel)?) {
+    ///     (200, AttributeQueryOutcome::Response(attribute)) => Ok(attribute),
+    ///     (500, AttributeQueryOutcome::Fault(code)) => {
+    ///         record_fault(code);
+    ///         Err("attribute authority reported a SOAP fault".into())
+    ///     }
+    ///     _ => Err("unexpected HTTP status for SOAP reply".into()),
+    /// }
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] for an out-of-range clock or the errors of
+    /// [`AttributeQuery::finish_with_fault`].
+    pub fn finish_with_fault(
+        self,
+        envelope: &str,
+        channel: SoapChannel,
+    ) -> Result<crate::AttributeQueryOutcome, SamlError> {
+        let now = self.received_at()?;
+        self.query.finish_with_fault(envelope, channel, now)
+    }
+
+    fn received_at(&self) -> Result<std::time::SystemTime, SamlError> {
         let now = self.clock.now();
         crate::entity::issue_time(now)?;
-        self.query
-            .finish_with_profile(envelope, channel, now, self.profile)
+        Ok(now)
     }
 }
