@@ -22,12 +22,15 @@ use private credentials, and protect logout against cross-site requests.
 2. Put the SP in `web::Data` **before** you call `HttpServer::new`.
    Clone the handle into each app alongside your session store, as in the
    [Actix state guide](https://actix.rs/docs/application/).
-3. Under the mount path, register GET handlers for `/metadata`, `/login`,
-   and `/slo` with `Sp::metadata`, `Sp::login`, and `Sp::slo`.
-   Pass the POST form at `/acs` to `Sp::acs`. Keep repeated fields in order.
+3. Build `let routes = Sp::routes_with_logout(sp, acs)?;` before starting
+   the server. Register `App::new().service(routes())` in each worker.
+   The scope uses the public path and carries the shared SP. It serves
+   metadata, Redirect login, POST ACS and the configured GET or POST at
+   `/slo`. In your `acs` handler, pass the ordered form fields to `Sp::acs`.
    Check the verified issuer and subject against your account policy.
    Create a session only on approval. Add your cookies to `login.redirect()`.
-4. Pass same-origin POST requests at `/logout` to `Sp::local_logout`.
+4. Append `routes().route("/logout", web::post().to(logout))` inside
+   `service`. Pass same-origin POST requests at `/logout` to `Sp::local_logout`.
    Revoke the session in the callback. Return its saved subject for
    federated logout or `None` for local logout. Append a clearing cookie
    to the returned response even if the adapter failed to start logout.
@@ -37,6 +40,13 @@ use private credentials, and protect logout against cross-site requests.
    Authenticate the user and return a success assertion or a failure status.
 
 ## Enable additional browser bindings
+
+Use `Sp::routes(sp, acs)?` for metadata, Redirect login and POST ACS alone.
+The SP still advertises `/slo` in metadata. Use `routes_with_logout` if
+your peer sends logout messages there. Mount each group once at the app
+root. Use nonempty path segments with ASCII letters, digits or
+`-._~`. Register SimpleSign, unsolicited login and Artifact separately
+when enabled. Keep individual handlers for custom paths and tenants.
 
 Run `cargo test -p saml-rs-actix-web --test browser` to exchange signed forms
 between both roles. To expose the extra routes in the loopback example,

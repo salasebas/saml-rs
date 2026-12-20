@@ -295,3 +295,63 @@ async fn a_live_attempt_cannot_turn_an_unsolicited_response_into_a_reply() -> Te
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn grouped_routes_match_manual_registration() -> TestResult {
+    use saml_rs::LogoutBinding::{Post, Redirect, SimpleSign};
+    let deny = |_: saml_rs_warp::VerifiedLogin| async { StatusCode::FORBIDDEN.into_response() };
+    let nested = warp::path("outer").and(service(LoginOptions::default())?.routes(deny)?);
+    assert_eq!(
+        request()
+            .path("/outer/org/auth/login")
+            .reply(&nested)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    for binding in [None, Some(Redirect), Some(Post), Some(SimpleSign)] {
+        let options = binding.map_or_else(LoginOptions::default, |b| {
+            LoginOptions::default().with_logout_binding(b)
+        });
+        let sp = service(options)?;
+        let login = sp
+            .metadata()
+            .or(sp.login())
+            .unify()
+            .or(sp.acs(deny))
+            .unify();
+        let (manual, grouped) = if binding.is_some() {
+            (
+                login.or(sp.slo()).unify().boxed(),
+                sp.routes_with_logout(deny)?,
+            )
+        } else {
+            (login.boxed(), sp.routes(deny)?)
+        };
+        let manual = warp::path!("org" / "auth" / ..).and(manual);
+        for path in [
+            "/org/auth/metadata",
+            "/org/auth/login",
+            "/org/auth/acs",
+            "/org/auth/acs/",
+            "/org/auth/slo",
+            "/org/auth/logout",
+            "/org/auth/unsolicited",
+            "/org/auth/simple-sign",
+            "/org/auth/artifact",
+            "/other/login",
+            "/other/metadata",
+        ] {
+            for method in ["GET", "HEAD", "POST"] {
+                let send = || request().method(method).path(path);
+                assert_eq!(
+                    send().reply(&grouped).await.status(),
+                    send().reply(&manual).await.status(),
+                    "{method} {path} {binding:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

@@ -64,6 +64,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grouped_routes_require_literal_segments() -> Result<(), url::ParseError> {
+        for path in ["/org//auth", "/org/%2Fauth", "/{tenant}", "/saml*"] {
+            let base = Url::parse(&format!("https://app.example{path}"))?;
+            assert!(
+                matches!(route_prefix(&base), Err(saml_rs::SamlError::Invalid(_))),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn local_paths_stay_unambiguous_after_normalization() -> Result<(), Box<dyn std::error::Error>>
     {
         let base = Url::parse("https://app.example/saml/acs")?;
@@ -126,3 +138,24 @@ pub use artifact::{
 
 mod issuance;
 pub use issuance::issue_artifact;
+
+/// Return a literal mount path for grouped SP routes.
+///
+/// # Errors
+/// Rejects empty segments, escapes and framework pattern syntax.
+pub fn route_prefix(base: &Url) -> Result<&str, saml_rs::SamlError> {
+    let path = base.path();
+    if !path.starts_with('/')
+        || path.split('/').skip(1).any(|segment| {
+            segment.is_empty()
+                || !segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+        })
+    {
+        return Err(saml_rs::SamlError::Invalid(
+            "expected a literal SP route prefix".into(),
+        ));
+    }
+    Ok(path)
+}

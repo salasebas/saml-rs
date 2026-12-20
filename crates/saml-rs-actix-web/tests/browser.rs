@@ -626,3 +626,88 @@ async fn signed_logout_forms_need_the_cookie_and_an_unambiguous_response() -> Te
     }
     Ok(())
 }
+
+#[actix_web::test]
+async fn grouped_routes_match_manual_registration() -> TestResult {
+    use actix_web::{test, App};
+    use saml_rs::LogoutBinding::{Post, Redirect, SimpleSign};
+    async fn acs(
+        sp: web::Data<Sp>,
+        req: actix_web::HttpRequest,
+        fields: web::Form<Fields>,
+    ) -> actix_web::Result<HttpResponse> {
+        Sp::acs(sp, &req, fields, async |_| {
+            Ok(HttpResponse::Forbidden().finish())
+        })
+        .await
+    }
+    let (sp, _, _events) = providers(LoginOptions::default()).await?;
+    let nested = test::init_service(
+        App::new().service(web::scope("/outer").service(Sp::routes(sp, acs)?())),
+    )
+    .await;
+    let request = TestRequest::get().uri("/outer/custom/login").to_request();
+    assert_eq!(
+        test::call_service(&nested, request).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    for binding in [None, Some(Redirect), Some(Post), Some(SimpleSign)] {
+        let options = binding.map_or_else(LoginOptions::default, |b| {
+            LoginOptions::default().with_logout_binding(b)
+        });
+        let (sp, _, _events) = providers(options).await?;
+        let mut manual = web::scope("/custom")
+            .app_data(sp.clone())
+            .route("/metadata", web::get().to(Sp::metadata))
+            .route("/login", web::get().to(Sp::login))
+            .route("/acs", web::post().to(acs));
+        if let Some(b) = binding {
+            manual = manual.route(
+                "/slo",
+                if b == Redirect {
+                    web::get().to(Sp::slo)
+                } else {
+                    web::post().to(Sp::slo_form)
+                },
+            );
+        }
+        let grouped = if binding.is_some() {
+            Sp::routes_with_logout(sp, acs)?()
+        } else {
+            Sp::routes(sp, acs)?()
+        };
+        let manual = test::init_service(App::new().service(manual)).await;
+        let grouped = test::init_service(App::new().service(grouped)).await;
+        for path in [
+            "/custom/metadata",
+            "/custom/login",
+            "/custom/acs",
+            "/custom/slo",
+            "/custom/logout",
+            "/custom/unsolicited",
+            "/custom/simple-sign",
+            "/custom/artifact",
+            "/other/login",
+            "/other/metadata",
+        ] {
+            for method in ["GET", "HEAD", "POST"] {
+                let verb = method.parse::<actix_web::http::Method>()?;
+                let request = || {
+                    TestRequest::default()
+                        .uri(path)
+                        .method(verb.clone())
+                        .to_request()
+                };
+                let expected = test::call_service(&manual, request()).await;
+                let actual = test::call_service(&grouped, request()).await;
+                assert_eq!(
+                    actual.status(),
+                    expected.status(),
+                    "{method} {path} {binding:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

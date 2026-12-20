@@ -191,6 +191,66 @@ impl Sp {
         })
     }
 
+    /// Build a scope per worker with metadata, Redirect login and POST ACS.
+    /// Mount at the app root. The host handler must call [Self::acs].
+    /// Metadata still advertises SLO. Register it separately or use [Self::routes_with_logout].
+    ///
+    /// # Errors
+    /// Rejects a prefix with empty segments or characters outside the URL unreserved set.
+    pub fn routes<H, Args>(
+        state: web::Data<Self>,
+        acs: H,
+    ) -> Result<impl Fn() -> actix_web::Scope + Clone>
+    where
+        H: actix_web::Handler<Args>,
+        Args: actix_web::FromRequest + 'static,
+        H::Output: actix_web::Responder + 'static,
+    {
+        let path = saml_rs_web::route_prefix(&state.base)
+            .map_err(ErrorBadRequest)?
+            .to_owned();
+        Ok(move || {
+            let prefix = path.clone();
+            web::scope(&path)
+                .guard(actix_web::guard::fn_guard(move |ctx| {
+                    ctx.head()
+                        .uri
+                        .path()
+                        .rsplit_once('/')
+                        .is_some_and(|(parent, _)| parent == prefix)
+                }))
+                .app_data(state.clone())
+                .route("/metadata", web::get().to(Self::metadata))
+                .route("/login", web::get().to(Self::login))
+                .route("/acs", web::post().to(acs.clone()))
+        })
+    }
+
+    /// Add the configured peer logout method to [Self::routes]. Register local logout separately.
+    ///
+    /// # Errors
+    /// Returns the prefix error from [Self::routes].
+    pub fn routes_with_logout<H, Args>(
+        state: web::Data<Self>,
+        acs: H,
+    ) -> Result<impl Fn() -> actix_web::Scope + Clone>
+    where
+        H: actix_web::Handler<Args>,
+        Args: actix_web::FromRequest + 'static,
+        H::Output: actix_web::Responder + 'static,
+    {
+        let binding = state.options.logout_binding();
+        let routes = Self::routes(state, acs)?;
+        Ok(move || {
+            let slo = if binding == LogoutBinding::Redirect {
+                web::get().to(Self::slo)
+            } else {
+                web::post().to(Self::slo_form)
+            };
+            routes().route("/slo", slo)
+        })
+    }
+
     /// Publish SP metadata.
     pub async fn metadata(state: web::Data<Self>) -> HttpResponse {
         metadata(state.sp.metadata_xml())
