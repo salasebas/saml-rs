@@ -5,8 +5,7 @@ Record template.
 2. Replace every <...>, and delete these comments.
 3. Delete a section that has no content. Keep "Support" unless no
    specification defines the record's features.
-4. Add the record to docs/conformance/README.md and to
-   site/versions/next/conformance.mjs.
+4. Add the record to docs/conformance/README.md.
 
 docs/standards-conformance.md defines each level and each status and how to
 word rows and notes. identity-provider-discovery.md is a record in this layout.

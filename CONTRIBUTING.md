@@ -93,10 +93,8 @@ cargo test -p markdown-doctests --features serde
 ```
 
 The command tests which files the build script selects and compiles each
-`rust` block in `README.md`, the site docs under `site/src/content/docs/`, and
-the newest directory under `docs/migrations/`. It skips past upgrade guides
-under `guides/upgrade/` and the generated `reference/conformance.md` index and
-`reference/conformance/` pages.
+`rust` block in `README.md`, the guides under `docs/guides/`, and
+the newest directory under `docs/migrations/`.
 
 Each block must compile, or be marked `rust,ignore`. GitHub shows the lines
 that rustdoc hides, so a block in `README.md` or `docs/` has no line that

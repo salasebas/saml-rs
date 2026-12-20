@@ -3,7 +3,7 @@
 //! Start with [`ServiceProvider::builder`] or [`IdentityProvider::builder`].
 //! Call `validation` on either builder to customize the [SP](SpValidationPolicy::default)
 //! or [IdP](IdpValidationPolicy::default) validation defaults. See the
-//! [integration guides](https://samlrs.pages.dev) for complete flows.
+//! [integration guides](https://github.com/salasebas/saml-rs/tree/main/docs/guides) for complete flows.
 //! The documented modules and crate-root re-exports form the supported API.
 //!
 //! # SP-initiated SSO
@@ -64,7 +64,7 @@
 //! - To translate a persistent identifier for another SP, use
 //!   [`IdentityProviderPeer::start_name_id_mapping`] and [`ServiceProviderPeer::answer_name_id_mapping`].
 //!
-//! See [profile coverage](https://samlrs.pages.dev/next/reference/coverage/) for
+//! See [profile coverage](https://github.com/salasebas/saml-rs/blob/main/docs/conformance/idp-sp-operational-modes.md#feature-matrix) for
 //! supported bindings and exclusions. The crate does not claim conformance
 //! to the IdP or SP operational mode.
 //!

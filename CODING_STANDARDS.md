@@ -122,7 +122,7 @@ field there is a breaking change.
 A pending snapshot struct is a stored format. With the `serde` feature, a
 deployment keeps the JSON in its session store across an upgrade and a
 rollback.
-[Serialize pending snapshots with `serde`](site/src/content/docs/reference/features.md#serialize-pending-snapshots-with-serde)
+[Serialize pending snapshots with `serde`](docs/guides/features.md#serialize-pending-snapshots-with-serde)
 states the rules that callers rely on.
 
 - A new field is optional. Leave it out of `new`, give it

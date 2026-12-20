@@ -90,7 +90,6 @@ documentation:
       - any-glob-to-any-file:
           - "**/*.md"
           - "docs/**"
-          - "site/**"
 
 release:
   - changed-files:
@@ -106,8 +105,6 @@ dependencies:
           - "Cargo.lock"
           - "**/Cargo.toml"
           - ".github/dependabot.yml"
-          - "site/package.json"
-          - "site/pnpm-lock.yaml"
 
 ci:
   - changed-files:

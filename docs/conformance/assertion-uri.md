@@ -11,7 +11,7 @@ Normative text is [Bindings §3.7](https://docs.oasis-open.org/security/saml/v2.
 and [Core §3.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/)
 E24 requires HTTP URI support when claiming this binding. E29 makes it optional for an IdP. E31 clarifies
-that an ID query cannot contain wildcards. See the [application example](../../site/src/content/docs/reference/coverage.md#assertion-retrieval-by-uri).
+that an ID query cannot contain wildcards. See the [application example](../guides/coverage.md#assertion-retrieval-by-uri).
 
 The statuses hold on builds with a crypto provider. Without one the IdP
 cannot issue a signed assertion and the SP requester is unavailable.

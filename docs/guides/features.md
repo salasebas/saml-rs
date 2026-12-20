@@ -1,0 +1,99 @@
+# Cargo features
+
+Check the [Cargo manifest](../../Cargo.toml)
+under `[features]` for the feature list and which capabilities the default RustCrypto build enables.
+Selecting multiple providers fails at compile time. Legacy algorithms, post-quantum algorithms, and PKCS#11 require a provider. See [Crypto provider](crypto-provider.md) for setup and [AWS-LC and FIPS](crypto-provider.md#aws-lc-and-fips) for algorithm limits.
+
+With `default-features = false` and no provider, the crate can still build messages, parse metadata, and extract fields. Signing, verification, and encryption return `SamlError::Unsupported`.
+
+With `crypto-fips`, `KeyEncryptionAlgorithm::default()` uses XML Encryption 1.1 RSA-OAEP with SHA-256 for both the digest and MGF1. Encryption with `KeyEncryptionAlgorithm::RsaOaepMgf1p` fails.
+
+## Serialize pending snapshots with `serde`
+
+The optional `serde` feature also covers `NameId` and `NameIdFormat`. It implements `Serialize` and `Deserialize` for these snapshots and their nested types.
+
+| Snapshot | Returned by |
+| --- | --- |
+| `PendingAuthnRequestSnapshot` | `PendingAuthnRequest::snapshot` |
+| `PendingPaosSsoSnapshot` | `PendingPaosSso::snapshot` |
+| `PendingLogoutRequestSnapshot` | `PendingLogoutRequest::snapshot` |
+| `PendingManageNameIdRequestSnapshot` | `PendingManageNameIdRequest::snapshot` |
+
+For browser login and logout, use `into_snapshot()` to move the owned values into storage. Use `snapshot()` when you still need the pending request.
+
+```sh
+cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main --features serde
+```
+
+For JSON storage, add `serde_json` to your application. Store the string
+in the server-side session and restore it when the response arrives.
+Omit the `#[cfg]` attributes unless your application also defines a
+`serde` feature.
+
+```rust
+#[cfg(feature = "serde")]
+fn save(pending: saml_rs::PendingAuthnRequest) -> serde_json::Result<String> {
+	serde_json::to_string(&pending.into_snapshot())
+}
+
+#[cfg(feature = "serde")]
+fn restore(stored: &str) -> Result<saml_rs::PendingAuthnRequest, Box<dyn std::error::Error>> {
+	let snapshot = serde_json::from_str(stored)?;
+	Ok(saml_rs::PendingAuthnRequest::from_snapshot(snapshot)?)
+}
+```
+
+Deserialization checks the data structure. `from_snapshot` validates the values.
+
+### Stored format
+
+This JSON represents a `PendingAuthnRequestSnapshot`.
+
+```json
+{
+  "request_id": "_request123",
+  "relay_state": "return-to-cart",
+  "idp_entity_id": "https://idp.example.com/metadata",
+  "acs_binding": "post",
+  "acs_url": "https://sp.example.com/acs",
+  "acs_index": null,
+  "acs_is_default": false,
+  "required_subject": null,
+  "required_authn_context_class_refs": [],
+  "required_authn_context_decl_refs": []
+}
+```
+
+| Field | JSON value | Snapshots | On read |
+| --- | --- | --- | --- |
+| `request_id` | String | All | Required |
+| `relay_state` | String, or `null` when the request carried no RelayState. `""` is an empty RelayState | All | Optional, absent reads as `None` |
+| `idp_entity_id` | String | AuthnRequest, PaosSso | Required |
+| `peer_entity_id` | String | LogoutRequest, ManageNameIDRequest | Required |
+| `acs_binding` | Binding short name | AuthnRequest | Required |
+| `acs_url` | String | AuthnRequest, PaosSso | Required |
+| `acs_index` | Integer or `null` | AuthnRequest | Optional, absent reads as `None` |
+| `acs_is_default` | Boolean | AuthnRequest | Optional, absent reads as `false` |
+| `required_subject` | `null` or an object with `value`, `format`, `name_qualifier`, `sp_name_qualifier`, and `sp_provided_id` | AuthnRequest | Optional, absent means any account |
+| `required_authn_context_class_refs` | Array of strings | AuthnRequest | Optional, absent reads as `[]` |
+| `required_authn_context_decl_refs` | Array of strings | AuthnRequest | Optional, absent reads as `[]` |
+| `request_binding` | Binding short name | LogoutRequest | Required |
+| `not_on_or_after` | String or `null` | LogoutRequest | Optional, absent reads as `None` |
+
+JSON and other formats with named fields use stable Rust field names. Serialization writes every field. Deserialization ignores unknown fields. New fields are optional and default to the previous behavior when absent.
+
+`snapshot` writes the short name from `Binding::short_name` (`post`, `redirect`, `simpleSign`, `artifact`, or `soap`). `from_snapshot` also accepts a binding URN.
+
+Use a format with named fields for storage across upgrades. Adding a field can break positional formats such as bincode and postcard.
+
+### Keep the stored snapshot unchanged
+
+The finish operation trusts the snapshot. It checks the request ID, peer entity ID, and RelayState against the response. For browser SSO, it also checks the assertion consumer service binding, required subject, and required authentication context. If you omit the receiving URL, it uses the stored service location.
+
+Keep the snapshot in the client's server-side session. If the client carries the snapshot, authenticate it and bind it to the session that started the request. Snapshots contain no key material.
+
+Use a separate storage key for each snapshot type. The format has no type tag, so a LogoutRequest snapshot can deserialize as a ManageNameIDRequest snapshot.
+
+Older instances can ignore `required_subject` and accept a different account. They can also ignore `required_authn_context_class_refs` and `required_authn_context_decl_refs` and skip the required authentication context check.
+
+Upgrade every instance that finishes login before enabling `StartSso::require_subject` or `StartSso::require_exact_authn_context`. Drain or invalidate those pending logins before rolling back.

@@ -56,7 +56,7 @@ Replay storage cannot detect a new forgery with fresh IDs.
    resuming traffic. Review sessions issued during the exposure and revoke
    affected sessions.
 
-For [external signing](../site/src/content/docs/guides/crypto-provider.md),
+For [external signing](../docs/guides/crypto-provider.md),
 configure `Credentials::rsa_sha256_signer` with the certificate and a callback.
 The application controls access to the private key operation.
 The [signer](../src/crypto/sign.rs) checks the returned signature against the
