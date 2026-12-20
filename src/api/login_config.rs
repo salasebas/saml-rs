@@ -286,7 +286,8 @@ impl IdentityProvider {
     /// Start an identity provider with the defaults of [`IdpConfig::builder`].
     ///
     /// Add at least one login endpoint with [`IdentityProviderBuilder::sso_post`],
-    /// [`IdentityProviderBuilder::sso_redirect`] or [`IdentityProviderBuilder::sso_endpoint`].
+    /// [`IdentityProviderBuilder::sso_redirect`], [`IdentityProviderBuilder::sso_simple_sign`],
+    /// or [`IdentityProviderBuilder::sso_endpoint`].
     /// If multiple URLs share a binding, use [`crate::ReceiveLogin::recipient_endpoint`]
     /// to specify the URL that received the request.
     /// Without [signing credentials](IdentityProviderBuilder::credentials),
@@ -324,7 +325,20 @@ impl IdentityProviderBuilder {
         self
     }
 
-    /// Append a login endpoint in call order with [`Self::sso_post`] and [`Self::sso_redirect`].
+    /// Append a URL that receives login requests over HTTP-POST-SimpleSign.
+    ///
+    /// [`Self::into_config_builder`], [`Self::build_config`], and [`Self::build`]
+    /// validate the URL. Registration does not enable SimpleSign responses in web adapters.
+    pub fn sso_simple_sign(mut self, url: impl Into<String>) -> Self {
+        self.sso.push(EndpointInput::Url((
+            SsoRequestBinding::SimpleSign,
+            url.into(),
+        )));
+        self
+    }
+
+    /// Append a typed login endpoint in call order with [`Self::sso_post`],
+    /// [`Self::sso_redirect`], and [`Self::sso_simple_sign`].
     pub fn sso_endpoint(mut self, endpoint: SsoEndpoint) -> Self {
         self.sso.push(EndpointInput::Typed(endpoint));
         self

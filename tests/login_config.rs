@@ -337,27 +337,35 @@ fn idp_keeps_typed_and_short_login_endpoints_in_call_order(
     let resolution =
         ArtifactResolutionService::new(4, EndpointUrl::try_new("https://idp.example.com/resolve")?);
     let manage = ManageNameIdService::soap(EndpointUrl::try_new("https://idp.example.com/manage")?);
-    let config = IdentityProvider::builder(IDP)
+    let simple = "https://idp.example.com/second-simple";
+    let builder = IdentityProvider::builder(IDP)
         .sso_endpoint(first.clone())
         .sso_post(post)
+        .sso_simple_sign(simple)
         .sso_endpoint(last.clone())
         .validation(validation.clone())
         .xml(xml)
         .artifact_resolution_service(resolution.clone())
-        .manage_name_id_service(manage.clone())
-        .build_config()?;
+        .manage_name_id_service(manage.clone());
+    let config = builder.clone().build_config()?;
     let typed = IdpConfig::builder(EntityId::try_new(IDP)?, first)
-        .sso_endpoints([SsoEndpoint::post(post)?, last])
+        .sso_endpoints([
+            SsoEndpoint::post(post)?,
+            SsoEndpoint::simple_sign(simple)?,
+            last,
+        ])
         .validation(validation)
         .xml(xml)
         .artifact_resolution_service(resolution)
         .manage_name_id_service(manage)
         .build()?;
     assert_eq!(config.xml(), typed.xml());
+    let expected = IdentityProvider::new(typed);
     assert_eq!(
         IdentityProvider::new(config).metadata_xml(),
-        IdentityProvider::new(typed).metadata_xml()
+        expected.metadata_xml()
     );
+    assert_eq!(builder.build()?.metadata_xml(), expected.metadata_xml());
     Ok(())
 }
 
@@ -373,6 +381,14 @@ fn typed_endpoints_do_not_hide_invalid_urls() -> Result<(), Box<dyn std::error::
         .sso_endpoint(SsoEndpoint::post("https://idp.example.com/login")?)
         .sso_redirect("ftp://example.com")
         .build();
+    let simple = IdentityProvider::builder(IDP)
+        .sso_post("https://idp.example.com/login")
+        .sso_simple_sign("ftp://example.com");
+    assert!(matches!(
+        simple.clone().build_config(),
+        Err(SamlError::Invalid(_))
+    ));
+    assert!(matches!(simple.build(), Err(SamlError::Invalid(_))));
     assert!(matches!(sp, Err(SamlError::Invalid(message)) if message.contains("HTTP(S)")));
     assert!(matches!(idp, Err(SamlError::Invalid(message)) if message.contains("HTTP(S)")));
     Ok(())
@@ -398,5 +414,33 @@ fn build_config_rejects_duplicate_endpoint_indexes() -> Result<(), Box<dyn std::
         .build_config();
     assert!(matches!(idp,
         Err(SamlError::Invalid(message)) if message == "duplicate ArtifactResolutionService index 4"));
+    Ok(())
+}
+
+#[cfg(crypto)]
+#[test]
+fn requiring_signed_requests_preserves_the_xml_profile_in_either_order(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use saml_rs::{AuthnRequestValidationPolicy, IdpValidationPolicy, XmlSignatureProfile};
+
+    let mut custom = IdpValidationPolicy::default();
+    custom.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
+    let mut strict = IdpValidationPolicy::default().require_signed_authn_requests();
+    strict.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
+
+    for policy in [custom.require_signed_authn_requests(), strict] {
+        let config = IdentityProvider::builder(IDP)
+            .sso_post("https://idp.example.com/login")
+            .validation(policy)
+            .build_config()?;
+        assert_eq!(
+            config.validation().xml_signatures,
+            XmlSignatureProfile::StrictRsaSha2
+        );
+        assert_eq!(
+            config.validation().authn_request_signatures,
+            AuthnRequestValidationPolicy::RequireSigned
+        );
+    }
     Ok(())
 }

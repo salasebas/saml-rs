@@ -10,6 +10,10 @@ builder. On a provider builder, call `build()` for a provider or
 ## Start with the role defaults
 
 Use `IdpValidationPolicy::default()` for the identity provider (IdP).
+By default, the IdP accepts unsigned login requests unless SP metadata requires signatures.
+To require signatures for every SP, pass `.validation(IdpValidationPolicy::default().require_signed_authn_requests())` to the IdP builder.
+If you already have a custom policy, use `.validation(policy.require_signed_authn_requests())` to keep its XML signature profile.
+
 For the service provider (SP), start with the policy below.
 
 ```rust

@@ -377,6 +377,17 @@ pub struct IdpValidationPolicy {
     pub xml_signatures: XmlSignatureProfile,
 }
 
+impl IdpValidationPolicy {
+    /// Require signed `AuthnRequest` messages and advertise `WantAuthnRequestsSigned`
+    /// in IdP metadata. Preserve the configured XML signature profile.
+    /// Building an IdP with this policy requires a crypto provider.
+    #[must_use]
+    pub fn require_signed_authn_requests(mut self) -> Self {
+        self.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
+        self
+    }
+}
+
 impl Default for IdpValidationPolicy {
     /// Validation preset for claimed Web Browser SSO and Single Logout features.
     ///

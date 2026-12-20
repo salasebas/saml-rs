@@ -6,10 +6,10 @@ use actix_web::{
     web, App, HttpRequest, HttpResponse, HttpServer, Result,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, LogoutSubject,
-    MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
-    SsoOutcome, SsoResponseBinding, StartSso, Status, SubordinateStatusCode,
+    Attribute, Attributes, CertificatePem, Credentials, EntityId, ForceAuthn, IdentityProvider,
+    IdpDescriptor, IdpValidationPolicy, LogoutSubject, MetadataTrustPolicy, NameId, PrivateKeyPem,
+    SpDescriptor, SsoAssertion, SsoOutcome, SsoResponseBinding, StartSso, Status,
+    SubordinateStatusCode,
 };
 use saml_rs_actix_web::{Idp, LoginOptions, LogoutHooks, Sp, VerifiedLogin};
 use std::{
@@ -114,8 +114,6 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &xml,
                 MetadataTrustPolicy::Unverified,
             )?;
-            let mut policy = IdpValidationPolicy::default();
-            policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
             let idp = IdentityProvider::builder(format!("{base}/metadata"))
                 .sso_redirect(format!("{base}/sso"))
                 .credentials(Credentials::signing(
@@ -124,10 +122,10 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
                     )),
                 ))
-                .validation(policy);
+                .validation(IdpValidationPolicy::default().require_signed_authn_requests());
             let idp = if extra {
                 idp.sso_post(format!("{base}/post"))
-                    .sso_endpoint(SsoEndpoint::simple_sign(format!("{base}/simple"))?)
+                    .sso_simple_sign(format!("{base}/simple"))
             } else {
                 idp
             };

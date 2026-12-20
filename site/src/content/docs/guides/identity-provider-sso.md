@@ -121,9 +121,12 @@ let request = app.receive_login(max_age)
 
 ### HTTP-POST-SimpleSign
 
-Add `.sso_endpoint(SsoEndpoint::simple_sign(url)?)` to the IdP builder before you call `.build()?`.
+Add `.sso_simple_sign(url)` to the IdP builder. The builder validates the URL when you call `build()`, `build_config()`, or `into_config_builder()`.
+If you already have a validated `SsoEndpoint`, pass it to `.sso_endpoint(endpoint)`. Both calls preserve registration order.
+Use distinct paths for POST and SimpleSign in web adapters.
 Receive the form with `app.receive_login(max_age).simple_sign(fields, cache)?`.
 
+To send SimpleSign responses through a web adapter, call `Idp::allow_simple_sign_responses()` separately.
 To reply with `app.respond_login(&request, assertion).simple_sign()?`, check that the SP advertises `AcsEndpoint::simple_sign`.
 
 ### HTTP-Artifact

@@ -8,10 +8,9 @@ use rocket::{
     routes, Build, Request, Rocket, State,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    ForceAuthn, IdentityProvider, IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, NameId,
-    PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding,
-    StartSso,
+    Attribute, Attributes, CertificatePem, Credentials, EntityId, ForceAuthn, IdentityProvider,
+    IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor,
+    SsoAssertion, SsoOutcome, SsoResponseBinding, StartSso,
 };
 use saml_rs_rocket::{
     Delivery, Idp, IdpLogin, IdpRequest, LocalLogout, LoginOptions, LogoutHooks, LogoutReply, Sp,
@@ -289,19 +288,17 @@ fn idp_state(xml: &str, base: &str, issuer: EntityId) -> ResultOf<Idp> {
 }
 
 fn idp_config(base: &str) -> ResultOf<saml_rs::IdpConfig> {
-    let mut policy = IdpValidationPolicy::default();
-    policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let config = IdentityProvider::builder(format!("{base}/metadata"))
         .sso_redirect(format!("{base}/sso"))
         .sso_post(format!("{base}/post"))
-        .sso_endpoint(SsoEndpoint::simple_sign(format!("{base}/simple-sign"))?)
+        .sso_simple_sign(format!("{base}/simple-sign"))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(
                 "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
             )),
         ))
-        .validation(policy)
+        .validation(IdpValidationPolicy::default().require_signed_authn_requests())
         .build_config()?;
     Ok(config)
 }
