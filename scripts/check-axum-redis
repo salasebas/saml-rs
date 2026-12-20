@@ -35,6 +35,7 @@ export SAML_RS_REDIS_LIMITED_URL="$SAML_RS_REDIS_URL?user=axum_pending&pass=test
 
 cargo test --locked -p saml-rs-web --features redis,saml-rs/crypto-bergshamra --lib redis_store -- --include-ignored
 cargo test --locked -p saml-rs-axum --features redis --test redis -- --include-ignored
+cargo test --locked -p saml-rs-axum --features redis --example contract sp_startup
 cargo test --locked -p saml-rs-axum --features redis --test login another_replica_finishes -- --ignored
 cargo test --locked -p saml-rs-actix-web --features redis --test stores -- --include-ignored
 cargo test --locked -p saml-rs-rocket --features redis --example rocket_contract -- --include-ignored
