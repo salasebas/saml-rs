@@ -131,6 +131,38 @@ To run any of the four browser checks with this router, set
 SAML_RS_AXUM_ADAPTER=1 examples/axum-sp/check-keycloak
 ```
 
+### Require a prelinked account
+
+Run the [ACS tests](tests/flow/accounts.rs) with a signing IdP in the same process.
+
+```sh
+cargo test -p axum-sp --features adapter --test flow accounts::
+```
+
+To try the server, configure an IdP that issues a persistent NameID without
+qualifiers. Replace `opaque` with the identifier provisioned for account 42
+at that IdP and SP. Leave `SPID_LEVEL` unset.
+
+```sh
+PRELINKED_NAME_ID=opaque cargo run -p axum-sp --features adapter
+```
+
+The [application](src/main.rs) fixes the tenant and issuer at startup.
+For qualified identifiers, store the complete `NameId` on the link.
+[Accounts::resolve](src/accounts.rs) requires one active link with the same
+tenant, verified issuer and strongly matching persistent NameID. Mail is
+display data. The protected page shows the local ID separately from the
+SAML subject used for logout.
+
+A verified ACS event means the protocol checks passed. Count a local sign-in
+only after session insertion succeeds. The [callback](src/adapter.rs) awaits
+the account store before locking logout records. Under the lock it checks
+matching revocations and session expiry, then inserts the session before
+returning the host cookie. A matching logout during lookup blocks sign-in
+while its record is active. The logout handler derives that record with
+`logout.outstanding_logout()?` and includes configured clock skew with
+`app.saml.outstanding_logout_expires_at(&record)?`.
+
 ## Mount SAML routes in an existing app
 
 [Merge `saml_routes()`](src/lib.rs) before calling `with_state` so both routers

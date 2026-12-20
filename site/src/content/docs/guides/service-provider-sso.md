@@ -540,6 +540,8 @@ See [Validation](validation-preset.md).
 
 `finish_sso` records embedded XML signature evidence on `verified_xml_signatures()`. `binding_signature_algorithm_uri()` is only the `SigAlg` of an HTTP-POST-SimpleSign signature, which travels next to the message instead of inside the XML.
 
+The [Axum account example](https://github.com/salasebas/saml-rs/tree/main/examples/axum-sp#require-a-prelinked-account) resolves a verified login against prelinked accounts before issuing a session. It checks the tenant and issuer separately from `NameId::strongly_matches` and keeps the local account ID separate from the logout subject.
+
 ## Check account links before you replace Shibboleth SP
 
 For each issuer and SP, test two returning users with similar identifiers.

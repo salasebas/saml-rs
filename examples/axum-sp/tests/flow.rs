@@ -925,3 +925,7 @@ mod spid;
 #[cfg(feature = "shared")]
 #[path = "flow/shared.rs"]
 mod shared;
+
+#[cfg(feature = "adapter")]
+#[path = "flow/accounts.rs"]
+mod accounts;

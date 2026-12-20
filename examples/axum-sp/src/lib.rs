@@ -5,7 +5,11 @@
 //! requests and sessions stay in server memory; cookies carry only random IDs.
 
 #[cfg(feature = "adapter")]
+pub mod accounts;
+#[cfg(feature = "adapter")]
 mod adapter;
+#[cfg(feature = "adapter")]
+pub use adapter::prelinked_router;
 #[cfg(feature = "adapter")]
 pub use adapter::router as adapter_router;
 mod cookie;
@@ -139,7 +143,7 @@ fn shared_routes() -> Router<Arc<AppState>> {
 
 #[derive(Clone)]
 struct Session {
-    account: Option<Account>,
+    account: Account,
     logout_subject: LogoutSubject,
     mail: Vec<String>,
 }
@@ -226,8 +230,14 @@ impl AppState {
 pub struct Tenant(pub &'static str);
 
 #[derive(Clone)]
-struct Account {
-    tenant: Tenant,
-    issuer: EntityId,
-    subject: String,
+enum Account {
+    Unlinked,
+    #[cfg(feature = "adapter")]
+    Demo {
+        tenant: Tenant,
+        issuer: EntityId,
+        subject: String,
+    },
+    #[cfg(feature = "adapter")]
+    Linked(u64),
 }
