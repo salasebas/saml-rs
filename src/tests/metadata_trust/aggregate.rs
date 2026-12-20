@@ -107,6 +107,45 @@ fn signed_federation_import_selects_named_idp_and_sp() -> Result<(), Box<dyn std
     Ok(())
 }
 
+#[test]
+fn chooser_skips_only_expired_members() -> Result<(), Box<dyn std::error::Error>> {
+    let aggregate = unverified_aggregate(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">
+        <EntitiesDescriptor validUntil="2030-01-01T00:00:00Z">
+            <EntityDescriptor entityID="inherited">
+                <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+            </EntityDescriptor>
+        </EntitiesDescriptor>
+        <EntityDescriptor entityID="dated" validUntil="2030-01-01T00:00:00Z">
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+        </EntityDescriptor>
+        <EntityDescriptor entityID="undated">
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+        </EntityDescriptor>
+    </EntitiesDescriptor>"#,
+    )?;
+    let id = |item: Result<saml_rs::IdpDescriptor, SamlError>| {
+        item.map(|idp| idp.entity_id().as_str().to_owned())
+    };
+    let all = aggregate
+        .idp_descriptors()
+        .map(id)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(all, ["inherited", "dated", "undated"]);
+    let choices = |now| {
+        aggregate
+            .unexpired_idp_descriptors(now)
+            .map(id)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let expiry = UNIX_EPOCH + Duration::from_secs(IDP_GROUP_EXPIRY);
+    let tick = Duration::from_nanos(100);
+    assert_eq!(choices(expiry - tick)?, all);
+    assert_eq!(choices(expiry)?, ["undated"]);
+    assert_eq!(choices(expiry + tick)?, ["undated"]);
+    Ok(())
+}
+
 const MAX_VALIDITY: Duration = Duration::from_secs(28 * 86_400);
 const ROOT_VALID_UNTIL: &str = r#" validUntil="2031-01-01T00:00:00Z""#;
 
@@ -286,6 +325,10 @@ fn federation_checks_signed_members_without_losing_unsigned_peers(
     ));
     assert_eq!(filtered.excluded_entity_ids(), [IDP]);
     assert!(filtered.idp_descriptors().next().is_none());
+    assert!(filtered
+        .unexpired_idp_descriptors(UNIX_EPOCH)
+        .next()
+        .is_none());
     filtered.sp_descriptor(&sp_id)?;
 
     let unnamed = sign_root_metadata(&group.replace(&format!(r#" entityID="{IDP}""#), ""))?;

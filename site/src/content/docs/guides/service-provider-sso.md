@@ -649,6 +649,16 @@ Issue the response with [Identity provider](identity-provider-sso.md). End the s
 
 ## Choose an identity provider
 
+For a local chooser, iterate over `peers.unexpired_idp_descriptors(now)`.
+Apply your tenant's allowlist to each result before displaying it.
+The iterator includes IdPs without a deadline. If your federation requires
+a root deadline, use `let peers = peers.require_root_valid_until(now, max_validity)?;`
+at import. Use `peers.idp_descriptors()` to inspect expired entries too.
+
+Verify remote metadata at import and refresh MDQ records separately.
+The list reflects the time you supplied. Check the selection against your
+policy at login. The SP checks metadata expiry again when it starts login.
+
 The [discovery example](https://github.com/salasebas/saml-rs/blob/main/examples/discovery.rs)
 pins two providers in a local XML file. It uses `MetadataTrustPolicy::Unverified`
 because the file ships with the application. Verify remote metadata before use.
