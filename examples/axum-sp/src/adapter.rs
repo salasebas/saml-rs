@@ -21,6 +21,7 @@ use crate::{
 };
 
 struct App {
+    accounts: Option<(crate::Tenant, crate::accounts::Accounts)>,
     saml: Saml,
     base: url::Url,
     clock: Clock,
@@ -38,6 +39,30 @@ pub fn router(
     config: Config,
     clock: Clock,
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+) -> Result<Router, Error> {
+    build_router(config, clock, replay_cache, None)
+}
+
+/// Require an active prelinked account before issuing a session for this tenant.
+///
+/// # Errors
+///
+/// Returns the same configuration errors as [`router`].
+pub fn prelinked_router(
+    config: Config,
+    clock: Clock,
+    replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    tenant: crate::Tenant,
+    accounts: crate::accounts::Accounts,
+) -> Result<Router, Error> {
+    build_router(config, clock, replay_cache, Some((tenant, accounts)))
+}
+
+fn build_router(
+    config: Config,
+    clock: Clock,
+    replay_cache: Arc<Mutex<InMemoryReplayCache>>,
+    accounts: Option<(crate::Tenant, crate::accounts::Accounts)>,
 ) -> Result<Router, Error> {
     let (builder, acs) = crate::sp_builder(&config.public_base_url, config.sp_signing_credential)?;
     let sp = builder.acs_post(acs.as_str()).build_config()?;
@@ -67,6 +92,7 @@ pub fn router(
     }
     let saml = builder.stores(MemoryStore::new(4096), replay_cache)?;
     let state = Arc::new(App {
+        accounts,
         saml: saml.clone(),
         base: config.public_base_url,
         clock,
@@ -113,25 +139,38 @@ async fn signed_in(
     State(app): State<Arc<App>>,
     login: VerifiedLogin,
 ) -> Result<Response, handlers::Failure> {
-    let now = (app.clock)();
     let session = login.session();
+    if session.issuer() != app.saml.identity_provider().entity_id() {
+        return Err(handlers::Failure::Refused);
+    }
     let subject = session.logout_subject().ok_or(handlers::Failure::Refused)?;
+    let account = match &app.accounts {
+        Some((tenant, accounts)) => {
+            crate::Account::Linked(accounts.resolve(*tenant, session).await?)
+        }
+        None => tenant.map_or(crate::Account::Unlinked, |axum::Extension(tenant)| {
+            crate::Account::Demo {
+                tenant,
+                issuer: session.issuer().clone(),
+                subject: subject.name_id().value().to_owned(),
+            }
+        }),
+    };
     let active = app
         .logouts
-        .lock(now)
+        .lock((app.clock)())
         .map_err(|_| handlers::Failure::Internal)?;
-    if session.issuer() != app.saml.identity_provider().entity_id()
-        || active.iter().any(|record| {
-            record
-                .verified
-                .request()
-                .matches_sp_session(session.issuer(), &subject)
-        })
-    {
+    let now = (app.clock)();
+    if active.iter().any(|record| {
+        record
+            .verified
+            .request()
+            .matches_sp_session(session.issuer(), &subject)
+    }) {
         return Err(handlers::Failure::Refused);
     }
     handlers::issue_session(
-        tenant.map(|axum::Extension(tenant)| tenant),
+        account,
         &app.sessions,
         session,
         now,

@@ -37,6 +37,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let replay_cache = Arc::new(Mutex::new(InMemoryReplayCache::new()));
     let clock: axum_sp::Clock = Arc::new(SystemTime::now);
+    if env::var_os("PRELINKED_NAME_ID").is_some()
+        && (!cfg!(feature = "adapter") || env::var_os("SPID_LEVEL").is_some())
+    {
+        return Err("PRELINKED_NAME_ID requires the adapter without SPID_LEVEL".into());
+    }
     let app = match env::var("SPID_LEVEL") {
         Ok(level) => {
             let router = match setting("SPID_ACS", "generic")?.as_str() {
@@ -45,6 +50,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 _ => return Err("SPID_ACS must be generic or strict".into()),
             };
             router(config, clock, replay_cache, &level, &key)?
+        }
+        #[cfg(feature = "adapter")]
+        Err(VarError::NotPresent) if env::var_os("PRELINKED_NAME_ID").is_some() => {
+            use axum_sp::{
+                accounts::{Accounts, LinkedAccount},
+                Tenant,
+            };
+            let tenant = Tenant("alpha");
+            let accounts = Accounts::in_memory([LinkedAccount {
+                id: 42,
+                tenant,
+                issuer: saml_rs::EntityId::try_new(config.idp_entity_id.clone())?,
+                name_id: saml_rs::NameId::persistent(env::var("PRELINKED_NAME_ID")?)?,
+                active: true,
+            }]);
+            axum_sp::prelinked_router(config, clock, replay_cache, tenant, accounts)?
         }
         Err(VarError::NotPresent) => router(config, clock, replay_cache)?,
         Err(error) => return Err(error.into()),

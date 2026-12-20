@@ -148,7 +148,7 @@ pub(crate) async fn acs(
             .map_err(|error| refused(OPERATION, request_id, error))?;
     }
     let mut response = issue_session(
-        None,
+        crate::Account::Unlinked,
         &app.stores.sessions,
         &sso,
         now,
@@ -167,7 +167,7 @@ pub(crate) async fn acs(
 }
 
 pub(crate) fn issue_session(
-    tenant: Option<crate::Tenant>,
+    account: crate::Account,
     sessions: &Store<Session>,
     sso: &SsoSession,
     now: SystemTime,
@@ -189,6 +189,10 @@ pub(crate) fn issue_session(
     let session_lifetime = deadline
         .duration_since(now)
         .map_err(|_| refused(OPERATION, request_id, "SessionNotOnOrAfter has passed"))?;
+    #[cfg(feature = "adapter")]
+    if matches!(account, crate::Account::Linked(_)) && session_lifetime.as_secs() == 0 {
+        return Err(Failure::Refused);
+    }
 
     let mail = sso
         .attributes()
@@ -200,11 +204,7 @@ pub(crate) fn issue_session(
         .filter_map(|value| value.as_str().map(str::to_owned))
         .collect();
     let session = Session {
-        account: tenant.map(|tenant| crate::Account {
-            tenant,
-            issuer: sso.issuer().clone(),
-            subject: logout_subject.name_id().value().to_owned(),
-        }),
+        account,
         logout_subject,
         mail,
     };
@@ -244,14 +244,22 @@ pub(crate) fn account(
          <p>Signed in as <strong>{}</strong>.</p>\n{}{}\
          <form method=\"post\" action=\"{}\"><button>Sign out</button></form>\n",
         escape_html(logout_subject.name_id().value()),
-        account
-            .map(|account| format!(
+        match account {
+            crate::Account::Unlinked => String::new(),
+            #[cfg(feature = "adapter")]
+            crate::Account::Demo {
+                tenant,
+                issuer,
+                subject,
+            } => format!(
                 "<p>Account: {} / {} / {}</p>\n",
-                escape_html(account.tenant.0),
-                escape_html(account.issuer.as_str()),
-                escape_html(&account.subject)
-            ))
-            .unwrap_or_default(),
+                escape_html(tenant.0),
+                escape_html(issuer.as_str()),
+                escape_html(&subject)
+            ),
+            #[cfg(feature = "adapter")]
+            crate::Account::Linked(id) => format!("<p>Local account: {id}</p>\n"),
+        },
         mail.iter()
             .map(|address| format!("<p>Mail: {}</p>\n", escape_html(address)))
             .collect::<String>(),

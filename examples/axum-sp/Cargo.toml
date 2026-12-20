@@ -13,7 +13,7 @@ crypto-bergshamra = ["dep:bergshamra", "saml-rs/crypto-bergshamra", "saml-rs-axu
 crypto-rustcrypto = ["dep:bergshamra", "saml-rs/crypto-rustcrypto", "saml-rs-axum?/crypto-rustcrypto"]
 crypto-aws-lc = ["dep:bergshamra", "saml-rs/crypto-aws-lc", "saml-rs-axum?/crypto-aws-lc"]
 crypto-fips = ["dep:bergshamra", "saml-rs/crypto-fips", "saml-rs-axum?/crypto-fips"]
-adapter = ["dep:saml-rs-axum"]
+adapter = ["dep:saml-rs-axum", "tokio/sync"]
 shared = ["adapter", "saml-rs-axum/redis", "dep:tokio-postgres"]
 
 [dependencies]
