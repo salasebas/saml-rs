@@ -19,7 +19,7 @@
 //! [`SamlValidationContext::with_replay_retention`] when timestamps give no expiry.
 //!
 //! ```no_run
-//! use saml_rs::{EndpointUrl, FormField, IdpDescriptor, ServiceProvider};
+//! use saml_rs::{AcsEndpoint, EndpointUrl, FormField, IdpDescriptor, ServiceProvider, SsoResponseBinding};
 //! # fn run(
 //! #     idp_metadata_xml: &str,
 //! #     trusted_metadata_signers: &[saml_rs::CertificatePem],
@@ -28,7 +28,7 @@
 //! # ) -> Result<(), saml_rs::SamlError> {
 //! let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
 //! let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-//!     .acs_post(acs.as_str())
+//!     .acs_endpoint(AcsEndpoint::new(SsoResponseBinding::Post, acs.clone()))
 //!     .build()?;
 //! let idp = IdpDescriptor::from_signed_metadata(
 //!     "https://idp.example.com/metadata", idp_metadata_xml, trusted_metadata_signers,

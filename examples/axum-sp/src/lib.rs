@@ -33,9 +33,9 @@ use axum::{
     Router,
 };
 use saml_rs::{
-    AuthnRequestSigningPolicy, Credentials, EndpointUrl, EntityId, IdpDescriptor,
+    AcsEndpoint, AuthnRequestSigningPolicy, Credentials, EndpointUrl, EntityId, IdpDescriptor,
     InMemoryReplayCache, LogoutSubject, MetadataTrustPolicy, PendingLogoutRequest, SamlError,
-    ServiceProvider, ServiceProviderBuilder, SpValidationPolicy, X509Credential,
+    ServiceProvider, SloEndpoint, SpConfig, SpConfigBuilder, SpValidationPolicy, X509Credential,
 };
 use url::Url;
 
@@ -114,9 +114,7 @@ pub fn router_with_stores(
     replay_cache: Arc<Mutex<InMemoryReplayCache>>,
     stores: Arc<Stores>,
 ) -> Result<Router, SamlError> {
-    let state = AppState::new(config, clock, replay_cache, stores, |builder, acs| {
-        builder.acs_post(acs.as_str()).build()
-    })?;
+    let state = AppState::new(config, clock, replay_cache, stores, sp_builder)?;
     let app = Router::new().route("/", get(handlers::home));
     Ok(app.merge(saml_routes()).with_state(Arc::new(state)))
 }
@@ -167,23 +165,25 @@ pub struct Stores {
     sessions: Store<Session>,
 }
 
+fn sp_url(base: &Url, path: &str) -> Result<String, SamlError> {
+    base.join(path)
+        .map(String::from)
+        .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
+}
+
 fn sp_builder(
     base: &Url,
     credential: X509Credential,
-) -> Result<(ServiceProviderBuilder, EndpointUrl), SamlError> {
-    let url = |path: &str| -> Result<String, SamlError> {
-        base.join(path)
-            .map(String::from)
-            .map_err(|error| SamlError::Invalid(format!("public base URL: {error}")))
-    };
+    acs: AcsEndpoint,
+) -> Result<SpConfigBuilder, SamlError> {
     let mut validation = SpValidationPolicy::default();
     validation.authn_request_signing = AuthnRequestSigningPolicy::Sign;
-    let acs = EndpointUrl::try_new(url(paths::ACS)?)?;
-    let builder = ServiceProvider::builder(url(paths::METADATA)?)
-        .slo_redirect(url(paths::SLO)?)
-        .credentials(Credentials::default().with_signing_credential(credential))
-        .validation(validation);
-    Ok((builder, acs))
+    Ok(
+        SpConfig::builder(EntityId::try_new(sp_url(base, paths::METADATA)?)?, acs)
+            .slo_endpoint(SloEndpoint::redirect(sp_url(base, paths::SLO)?)?)
+            .credentials(Credentials::default().with_signing_credential(credential))
+            .validation(validation),
+    )
 }
 
 fn idp_descriptor(entity_id: String, xml: &str) -> Result<IdpDescriptor, SamlError> {
@@ -200,10 +200,16 @@ impl AppState {
         clock: Clock,
         replay_cache: Arc<Mutex<InMemoryReplayCache>>,
         stores: Arc<Stores>,
-        build: impl FnOnce(ServiceProviderBuilder, &EndpointUrl) -> Result<ServiceProvider, SamlError>,
+        build: impl FnOnce(&Url, X509Credential, AcsEndpoint) -> Result<SpConfigBuilder, SamlError>,
     ) -> Result<Self, SamlError> {
-        let (builder, acs) = sp_builder(&config.public_base_url, config.sp_signing_credential)?;
-        let sp = build(builder, &acs)?.with_clock({
+        let endpoint = AcsEndpoint::post(sp_url(&config.public_base_url, paths::ACS)?)?;
+        let acs = endpoint.location().clone();
+        let builder = build(
+            &config.public_base_url,
+            config.sp_signing_credential,
+            endpoint,
+        )?;
+        let sp = ServiceProvider::new(builder.build()?).with_clock({
             let clock = Arc::clone(&clock);
             move || clock()
         });

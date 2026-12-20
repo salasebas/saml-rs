@@ -3,10 +3,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use saml_rs::{
         AcsEndpoint, ArtifactDelivery, ArtifactRelease, ArtifactResolutionService, CertificatePem,
-        Credentials, EndpointUrl, EntityId, IdentityProvider, IdpConfig, IssuedArtifacts,
+        Credentials, EndpointUrl, EntityId, IdentityProvider, IssuedArtifacts,
         MessageConfidentiality, MessageIntegrity, MetadataTrustPolicy, NameId, PartyAuthentication,
         PrivateKeyPem, RelayState, ServiceProvider, SoapChannel, SpConfig, SpDescriptor,
-        SsoAssertion, SsoEndpoint,
+        SsoAssertion,
     };
     use std::{
         io,
@@ -14,11 +14,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let endpoint = EndpointUrl::try_new("http://127.0.0.1:8080/resolve")?;
-    let idp = IdentityProvider::new(
-        IdpConfig::builder(
-            EntityId::try_new("https://idp.example.org")?,
-            SsoEndpoint::redirect("https://idp.example.org/sso")?,
-        )
+    let idp = IdentityProvider::builder("https://idp.example.org")
+        .sso_redirect("https://idp.example.org/sso")
         .artifact_resolution_service(ArtifactResolutionService::new(0, endpoint.clone()))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../tests/fixtures/key/idp/cert.cer")),
@@ -26,8 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
             )),
         ))
-        .build()?,
-    );
+        .build()?;
     let entity = EntityId::try_new("https://sp.example.org")?;
     let sp = ServiceProvider::new(
         SpConfig::builder(

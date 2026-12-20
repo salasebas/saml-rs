@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex};
 use axum::{http::header, routing::get, Router};
 use saml_rs::{
     metadata::{AttributeConsumingService, RequestedAttribute},
-    AcsEndpoint, Attribute, AuthnContextComparison, AuthnContextReference, ContactPerson,
-    ContactType, EndpointUrl, InMemoryReplayCache, LocalizedValue, NameIdFormat, Organization,
-    RequestedAuthnContext, SamlError, ServiceProvider, ServiceProviderBuilder,
+    Attribute, AuthnContextComparison, AuthnContextReference, ContactPerson, ContactType,
+    InMemoryReplayCache, LocalizedValue, NameIdFormat, Organization, RequestedAuthnContext,
+    SamlError, SpConfigBuilder,
 };
 
 use crate::{handlers, paths, shared_routes, AppState, Clock, Config};
@@ -77,7 +77,9 @@ fn build_router(
         clock,
         replay_cache,
         Arc::default(),
-        |builder, acs| {
+        |base, credential, acs| {
+            let builder =
+                crate::sp_builder(base, credential, acs.with_index(POST_ACS).with_default())?;
             let builder = if strict {
                 let mut policy = saml_rs::SpValidationPolicy::default();
                 policy.authn_request_signing = saml_rs::AuthnRequestSigningPolicy::Sign;
@@ -87,7 +89,7 @@ fn build_router(
             } else {
                 builder
             };
-            provider(builder, acs)
+            Ok(spid_metadata(builder))
         },
     )?;
     let metadata = public_metadata(state.sp.metadata_xml(), key)?;
@@ -127,10 +129,7 @@ fn build_router(
         .with_state(Arc::new(state)))
 }
 
-fn provider(
-    builder: ServiceProviderBuilder,
-    acs: &EndpointUrl,
-) -> Result<ServiceProvider, SamlError> {
+fn spid_metadata(builder: SpConfigBuilder) -> SpConfigBuilder {
     let name = "Comune di Esempio";
     let mut organization = Organization::default();
     organization.names.push(LocalizedValue::new("it", name));
@@ -142,23 +141,15 @@ fn provider(
         .push(LocalizedValue::new("it", "https://localhost/"));
     let mut contact = ContactPerson::new(ContactType::Other);
     contact.company = Some(name.into());
-    let config = builder
+    builder
         .organization(organization)
         .contact(contact)
-        .acs_endpoint(
-            AcsEndpoint::post(acs.as_str())?
-                .with_index(POST_ACS)
-                .with_default(),
-        )
         .attribute_consuming_service(AttributeConsumingService::new(
             EMAIL_SERVICE,
             LocalizedValue::new("it", "Posta elettronica"),
             RequestedAttribute::new(Attribute::new("email", [])),
         ))
-        .into_config_builder()?
         .name_id_format(NameIdFormat::Transient)
-        .build()?;
-    Ok(ServiceProvider::new(config))
 }
 
 #[cfg(not(any(

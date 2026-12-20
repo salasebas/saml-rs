@@ -4,10 +4,11 @@ mod session;
 use saml_rs::{
     metadata::{AttributeConsumingService, RequestedAttribute},
     Attribute, AttributeNameFormat, AuthnContextReference, AuthnContextStrengths, AuthnRequest,
-    CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor, IdpValidationPolicy,
-    InMemoryReplayCache, LocalizedValue, Login, MessageAuthentication, MetadataTrustPolicy, NameId,
-    PrivateKeyPem, Received, SamlError, ServiceProvider, ServiceProviderPeer, SpDescriptor,
-    SsoAssertion, SsoOutcome, SsoResponseBinding, SsoSession, Status,
+    CertificatePem, Credentials, EntityId, IdentityProvider, IdpConfig, IdpDescriptor,
+    IdpValidationPolicy, InMemoryReplayCache, LocalizedValue, Login, MessageAuthentication,
+    MetadataTrustPolicy, NameId, PrivateKeyPem, Received, SamlError, ServiceProvider,
+    ServiceProviderPeer, SpDescriptor, SsoAssertion, SsoEndpoint, SsoOutcome, SsoResponseBinding,
+    SsoSession, Status,
 };
 use std::time::{Duration, SystemTime};
 
@@ -83,13 +84,14 @@ fn exchange(
     let mfa = AuthnContextReference::class(MFA)?;
     let strengths = AuthnContextStrengths::try_new([(password.clone(), 1), (mfa.clone(), 2)])?;
     let idp = IdentityProvider::new(
-        IdentityProvider::builder(IDP)
-            .sso_post("https://idp.example.org/sso")
-            .credentials(super::idp_credentials())
-            .validation(IdpValidationPolicy::default().require_signed_authn_requests())
-            .into_config_builder()?
-            .authn_context_strengths(strengths)
-            .build()?,
+        IdpConfig::builder(
+            EntityId::try_new(IDP)?,
+            SsoEndpoint::post("https://idp.example.org/sso")?,
+        )
+        .credentials(super::idp_credentials())
+        .validation(IdpValidationPolicy::default().require_signed_authn_requests())
+        .authn_context_strengths(strengths)
+        .build()?,
     )
     .with_clock(now);
     let methods = session::Methods {

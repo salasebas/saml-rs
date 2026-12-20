@@ -1,7 +1,7 @@
 use saml_rs::{
-    AcsEndpoint, CertificatePem, Credentials, EntityId, IdpDescriptor, Inbound,
-    MetadataTrustPolicy, PrivateKeyPem, ReplayPolicy, RespondSlo, SamlValidationContext,
-    ServiceProvider, SloEndpoint, SoapChannel, SpConfig, Status,
+    CertificatePem, Credentials, EntityId, IdpDescriptor, Inbound, MetadataTrustPolicy,
+    PrivateKeyPem, ReplayPolicy, RespondSlo, SamlValidationContext, ServiceProvider, SloEndpoint,
+    SoapChannel, Status,
 };
 use std::{fs::read_to_string, io, time::SystemTime};
 
@@ -10,17 +10,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         CertificatePem::new(read_to_string("keys/sp-cert.pem")?),
         PrivateKeyPem::new(read_to_string("keys/sp-key.pem")?),
     );
-    let sp = ServiceProvider::new(
-        SpConfig::builder(
-            EntityId::try_new("http://localhost:3000/saml/metadata")?,
-            AcsEndpoint::post("http://localhost:3000/saml/acs")?,
-        )
+    let sp = ServiceProvider::builder("http://localhost:3000/saml/metadata")
+        .acs_post("http://localhost:3000/saml/acs")
         .slo_endpoint(SloEndpoint::soap(
             std::env::args().nth(1).ok_or("missing SOAP URL")?,
         )?)
         .credentials(credentials)
-        .build()?,
-    );
+        .build()?;
     let idp = IdpDescriptor::from_metadata_xml(
         EntityId::try_new("http://127.0.0.1:8080/realms/saml-rs")?,
         &read_to_string("keycloak/idp-metadata.xml")?,

@@ -1,10 +1,10 @@
 #[cfg(crypto)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
-        AttributeNameFormat, Attributes, CertificatePem, Credentials, EndpointUrl, EntityId,
-        IdentityProvider, IdpDescriptor, MetadataTrustPolicy, NameId, PrivateKeyPem, RelayState,
-        ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
+        AcsEndpoint, EndpointUrl, IdpDescriptor, RelayState, ServiceProvider, SsoResponseBinding,
     };
+    use saml_rs::{CertificatePem, Credentials, EntityId, MetadataTrustPolicy, PrivateKeyPem};
+    use saml_rs::{IdentityProvider, SpDescriptor, SsoOutcome};
     use std::time::{Duration, SystemTime};
 
     let deny = match std::env::args().nth(1).as_deref() {
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-        .acs_post(acs.as_str())
+        .acs_endpoint(AcsEndpoint::new(SsoResponseBinding::Post, acs.clone()))
         .credentials(credentials())
         .build()?;
     let idp = IdentityProvider::builder("https://idp.example.com/metadata")
@@ -65,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.respond_login(&request, SsoOutcome::request_denied())
             .post()?
     } else {
+        use saml_rs::{Attributes, NameId, SsoAssertion};
         let basic = AttributeNameFormat::Basic;
         let assertion = SsoAssertion::new(
             NameId::email_address("alice@example.com"),
@@ -84,6 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let session = match result {
         Ok(session) => session,
         Err(error) => {
+            use saml_rs::Status;
             let denied = Status::responder().with_request_denied();
             if error.status() == Some(&denied) {
                 println!("SP  <- login denied    = RequestDenied");
@@ -92,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(error.into());
         }
     };
+    use saml_rs::AttributeNameFormat;
     let fields = session.attributes().in_format(&AttributeNameFormat::Basic);
     let mail = fields.require_text("mail")?;
     if mail.is_empty() {

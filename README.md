@@ -16,17 +16,126 @@ you need and the product you use.
 
 ## Get started
 
+- **Existing web app.** On `main`, mount the unpublished
+  [Axum](crates/saml-rs-axum/README.md), [Actix Web](crates/saml-rs-actix-web/README.md),
+  [Rocket](crates/saml-rs-rocket/README.md) or [Warp](crates/saml-rs-warp/README.md) adapter.
+  Compare the same local Kellnr login [with Axum](interop/kellnr/adapter.rs)
+  and [with the core crate](interop/kellnr/direct.rs). Loopback HTTP keeps the
+  trial on one machine. In-memory stores lose state on restart and cannot
+  coordinate replicas. Use HTTPS and shared storage across instances.
+- **Direct core use.** Choose this path if you handle HTTP and storage yourself.
+  [Accept a login as an SP](https://samlrs.pages.dev/guides/service-provider-sso/)
+  or [issue a login as an IdP](https://samlrs.pages.dev/guides/identity-provider-sso/)
+  with the published crate.
+
 With Rust 1.89 or newer, install the published crate in your project.
 
 ```sh
 cargo add saml-rs
 ```
 
-Import the crate as `saml_rs`. Choose the stable guide for your role,
-[service provider](https://samlrs.pages.dev/guides/service-provider-sso/) or
-[identity provider](https://samlrs.pages.dev/guides/identity-provider-sso/).
-For an existing integration, see the [published API](https://docs.rs/saml-rs/latest/saml_rs/)
+Import the crate as `saml_rs`. See the [published API](https://docs.rs/saml-rs/latest/saml_rs/)
 and [migration guides](docs/migrations/README.md).
+
+## Accept a login on main
+
+[Install from main](https://samlrs.pages.dev/next/start/install/) for the
+examples below. Pin the IdP's metadata signing certificate independently.
+Configure the public assertion consumer service (ACS) URL once at startup.
+
+```rust
+use saml_rs::{AcsEndpoint, CertificatePem, Credentials, EndpointUrl, IdpDescriptor,
+              SamlError, ServiceProvider, SsoResponseBinding};
+
+fn setup(keys: Credentials, xml: &str, pins: &[CertificatePem])
+    -> Result<(ServiceProvider, IdpDescriptor, EndpointUrl), SamlError>
+{
+    let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
+    let sp = ServiceProvider::builder("https://sp.example.com/metadata")
+        .acs_endpoint(AcsEndpoint::new(SsoResponseBinding::Post, acs.clone()))
+        .credentials(keys)
+        .build()?;
+    let idp = IdpDescriptor::from_signed_metadata("https://idp.example.com/metadata", xml, pins)?;
+    Ok((sp, idp, acs))
+}
+```
+
+In both handlers, select the same trusted IdP with `sp.identity_provider(&idp)`.
+
+```rust
+use saml_rs::{
+    AuthnRequest, EndpointUrl, IdentityProviderPeer, Inbound, PendingAuthnRequest,
+    RelayState, ReplayCache, SamlError, SsoResponse, SsoSession, Started,
+};
+
+fn login(
+    idp: IdentityProviderPeer<'_>,
+    state: RelayState,
+) -> Result<Started<AuthnRequest>, SamlError> {
+    idp.login().relay_state(state).post()
+}
+
+fn finish(
+    idp: IdentityProviderPeer<'_>,
+    pending: PendingAuthnRequest,
+    acs: EndpointUrl,
+    input: Inbound<SsoResponse>,
+    cache: &mut dyn ReplayCache,
+) -> Result<SsoSession, SamlError> {
+    idp.finish_login(&pending).recipient_endpoint(acs).inbound(input, cache)
+}
+```
+
+1. Generate a random `RelayState` for each login. Save `started.pending` under
+   that key in the browser's server-side session.
+2. Return `started.outbound.post_form()?.to_html_document()` as HTML with
+   `started.outbound.headers()`.
+3. At the POST ACS, build `Inbound::post_pairs(pairs)`
+   with every field, including duplicates. Use `input.unverified_relay_state()?`
+   only to take the live request for this browser. Stop if the lookup fails.
+4. Pass the same input and the route's configured public URL to `finish`.
+   Use a replay cache shared by all handlers that can accept the response.
+5. On success, [match the issuer and full stable NameID to a linked account](https://samlrs.pages.dev/next/guides/service-provider-sso/#identify-the-account)
+   before creating a local session. Reject unknown accounts. Then
+   [map the verified attributes](https://samlrs.pages.dev/next/guides/service-provider-sso/#map-attribute-names-to-your-fields)
+   for immediate use. If `session.is_one_time_use()` is true, do not retain
+   the assertion or its contents. Otherwise, save `session.issuer()` with
+   `session.logout_subject()` for logout.
+
+For the example IdP's Basic attributes, read `mail` with `require_text` and
+all optional roles with `text_values`. If you use first-match lookups, see
+[how to choose an attribute match](docs/migrations/0.9.x-to-0.10.0/attribute-lookups.md).
+
+## Issue a login on main
+
+[Configure the IdP and verify the SP's metadata](https://samlrs.pages.dev/next/guides/identity-provider-sso/#calls).
+Pass `idp.service_provider(&sp)` to the handler. Your application checks the
+request's authentication and login requirements, authenticates the user and
+decides which attributes to release. Return `None` to deny an accepted request.
+
+```rust
+use saml_rs::{AuthnRequest, FormField, Outbound, Received, ReplayCache, SamlError,
+              ServiceProviderPeer, SsoAssertion, SsoOutcome, SsoResponse};
+use std::time::Duration;
+
+fn answer(
+    app: ServiceProviderPeer<'_>,
+    url: saml_rs::EndpointUrl,
+    fields: Vec<FormField>,
+    cache: &mut dyn ReplayCache,
+    authenticate: impl FnOnce(&Received<AuthnRequest>) -> Result<Option<SsoAssertion>, SamlError>,
+) -> Result<Outbound<SsoResponse>, SamlError> {
+    let request = app.receive_login(Duration::from_secs(300))
+        .recipient_endpoint(url)
+        .post(fields, cache)?;
+    match authenticate(&request)? {
+        Some(assertion) => app.respond_login(&request, assertion).post(),
+        None => app.respond_login(&request, SsoOutcome::request_denied()).post(),
+    }
+}
+```
+
+Return `response.post_form()?.to_html_document()` as HTML with `response.headers()`.
 
 ## Try a login on main
 
@@ -46,51 +155,6 @@ with a stored subject.
 cargo run -p saml-rs --example sso -- --deny
 cargo run -p saml-rs --example slo
 ```
-
-To use the unreleased API in your project, [install from `main`](https://samlrs.pages.dev/next/start/install/).
-The SP handlers below redirect the browser to the IdP and accept a POST
-response. In both handlers, select the same trusted IdP with
-`sp.identity_provider(&idp)`.
-
-```rust
-use saml_rs::{
-    AuthnRequest, EndpointUrl, IdentityProviderPeer, Inbound, PendingAuthnRequest,
-    RelayState, ReplayCache, SamlError, SsoResponse, SsoSession, Started,
-};
-
-fn login(
-    idp: IdentityProviderPeer<'_>,
-    state: RelayState,
-) -> Result<Started<AuthnRequest>, SamlError> {
-    idp.login().relay_state(state).redirect()
-}
-
-fn finish(
-    idp: IdentityProviderPeer<'_>,
-    pending: PendingAuthnRequest,
-    acs: EndpointUrl,
-    input: Inbound<SsoResponse>,
-    cache: &mut dyn ReplayCache,
-) -> Result<SsoSession, SamlError> {
-    idp.finish_login(&pending).recipient_endpoint(acs).inbound(input, cache)
-}
-```
-
-1. Generate a random `RelayState` for each login. Save `started.pending` under
-   that key in the browser's server-side session.
-2. Redirect the browser to `started.outbound.redirect_url()?` with `started.outbound.headers()`.
-3. At the POST assertion consumer service (ACS), build `Inbound::post_pairs(pairs)`
-   with every field, including duplicates. Use `input.unverified_relay_state()?`
-   only to take the live request for this browser. Stop if the lookup fails.
-4. Pass the same input and the route's configured public URL to `finish`.
-   On success, [map the verified attributes](https://samlrs.pages.dev/next/guides/service-provider-sso/#map-attribute-names-to-your-fields)
-   for immediate use. If `session.is_one_time_use()` is true, do not retain
-   the assertion or its contents. Otherwise, save `session.issuer()` with
-   `session.logout_subject()` for logout.
-
-For the example IdP's Basic attributes, read `mail` with `require_text` and
-all optional roles with `text_values`. If you use first-match lookups, see
-[how to choose an attribute match](docs/migrations/0.9.x-to-0.10.0/attribute-lookups.md).
 
 | To build on `main` | Start here |
 | --- | --- |

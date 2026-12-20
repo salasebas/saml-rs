@@ -15,21 +15,22 @@ Before you issue the assertion, [check the request and authenticate the user](#d
 # use std::time::{Duration, SystemTime};
 # use saml_rs::{
 #     AttributeNameFormat, Attributes, CertificatePem, Credentials,
-#     EndpointUrl, FormField, IdentityProvider, NameId,
+#     AuthnRequest, EndpointUrl, FormField, IdentityProvider, NameId, Received, SsoOutcome, SsoEndpoint, SsoRequestBinding,
 #     ReplayCache, SamlError, SpDescriptor, SsoAssertion,
 # };
+# struct User { email: String, mail: String, roles: Vec<String>, authenticated_at: SystemTime }
+# fn authenticate_and_authorize(request: &Received<AuthnRequest>) -> Result<Option<User>, SamlError> { unimplemented!() }
 # fn answer(
 #     credentials: Credentials,
 #     sp_metadata_xml: &str,
 #     metadata_signing_cert: CertificatePem,
 #     request_fields: Vec<FormField>,
 #     mut replay_cache: impl ReplayCache,
-#     authenticated_at: SystemTime,
 # ) -> Result<(), SamlError> {
 let login_url = EndpointUrl::try_new("https://idp.example.com/sso")?;
 let idp = IdentityProvider::builder("https://idp.example.com/metadata")
     .credentials(credentials)
-    .sso_post(login_url.as_str())
+    .sso_endpoint(SsoEndpoint::new(SsoRequestBinding::Post, login_url.clone()))
     .build()?;
 
 let sp = SpDescriptor::from_signed_metadata(
@@ -44,16 +45,27 @@ let request = app.receive_login(max_age)
 	.recipient_endpoint(login_url)
 	.post(request_fields, &mut replay_cache)?;
 
-let name_id = NameId::email_address("alice@example.com");
-let basic = AttributeNameFormat::Basic;
-let assertion = SsoAssertion::new(name_id, authenticated_at)
-	.attributes(Attributes::new([
-		basic.text("mail", ["alice.work@example.com"]),
-		basic.text("role", ["reader", "editor"]),
-	]));
-let response = app.respond_login(&request, assertion).post()?;
+let response = match authenticate_and_authorize(&request)? {
+	Some(user) => {
+		let basic = AttributeNameFormat::Basic;
+		let mut attributes = vec![basic.text("mail", [user.mail])];
+		if !user.roles.is_empty() {
+			attributes.push(basic.text("role", user.roles));
+		}
+		let name_id = NameId::email_address(user.email);
+		let assertion = SsoAssertion::new(name_id, user.authenticated_at)
+			.attributes(Attributes::new(attributes));
+		app.respond_login(&request, assertion).post()?
+	}
+	None => app.respond_login(&request, SsoOutcome::request_denied()).post()?,
+};
 # Ok(()) }
 ```
+
+Implement `authenticate_and_authorize` in your application. Return `None` to
+deny an accepted request. Keep the explicit public recipient in production,
+especially when several routes accept the same binding. The local Axum IdP
+can omit it because it registers a single Redirect URL.
 
 The [paired SP](service-provider-sso.md#calls) requires one nonempty `mail` value.
 Omit `role` if you have no roles to release.

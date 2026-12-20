@@ -24,11 +24,11 @@ response, and [replay cache](#replay) in your application.
 
 ```rust
 # use saml_rs::{
-#     AttributeNameFormat, CertificatePem, Credentials, EndpointUrl, IdpDescriptor, Inbound,
+#     AcsEndpoint, AttributeNameFormat, CertificatePem, Credentials, EndpointUrl, IdpDescriptor, Inbound, SsoResponseBinding,
 #     PendingAuthnRequest, PendingAuthnRequestSnapshot, RelayState, ReplayCache, ServiceProvider,
 # };
 # fn store_with_session(state: &RelayState, snapshot: PendingAuthnRequestSnapshot) {}
-# fn send_to_browser<Message>(outbound: saml_rs::Outbound<Message>) {}
+# fn send_to_browser(html: String, headers: &[saml_rs::HttpHeader]) -> Result<(), saml_rs::SamlError> { unimplemented!() }
 # fn take_live_for_browser(key: &RelayState) -> Option<PendingAuthnRequestSnapshot> { unimplemented!() }
 # fn sign_in(
 #     credentials: Credentials,
@@ -40,7 +40,7 @@ response, and [replay cache](#replay) in your application.
 # ) -> Result<(), Box<dyn std::error::Error>> {
 let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
 let sp = ServiceProvider::builder("https://sp.example.com/metadata")
-	.acs_post(acs.as_str())
+	.acs_endpoint(AcsEndpoint::new(SsoResponseBinding::Post, acs.clone()))
 	.credentials(credentials)
 	.build()?;
 
@@ -53,7 +53,8 @@ let idp = IdpDescriptor::from_signed_metadata(
 let provider = sp.identity_provider(&idp);
 let started = provider.login().relay_state(state.clone()).post()?;
 store_with_session(&state, started.pending.into_snapshot());
-send_to_browser(started.outbound);
+let html = started.outbound.post_form()?.to_html_document();
+send_to_browser(html, started.outbound.headers())?;
 
 let input = Inbound::post_pairs(pairs);
 let key = input.unverified_relay_state()?.ok_or("missing RelayState")?;
@@ -73,6 +74,14 @@ let display_id = session.name_id_value();
 let indexes = session.session_indexes();
 # Ok(()) }
 ```
+
+Send the form as HTML with all outbound headers. For one login use
+`provider.login()`. For reusable options, pass a `StartSso` to `sp.start_sso(&idp, options)?`.
+
+If you only have a URL string, use `.acs_post(url)`. A second `.acs_post`
+replaces that URL. Each `.acs_endpoint` appends an endpoint. Keep the
+registration order and mark an explicit default with `.with_default()`
+when the first eligible ACS should not be the default.
 
 Implement `take_live_for_browser` as an atomic removal after you check the
 browser cookie. The [Axum example](https://github.com/salasebas/saml-rs/blob/main/examples/axum-sp/src/handlers.rs)
