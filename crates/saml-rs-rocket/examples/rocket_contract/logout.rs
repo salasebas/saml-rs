@@ -277,10 +277,14 @@ async fn invalid_starts_preserve_access_but_peer_failure_keeps_the_account_revok
 {
     let client = Client::tracked(sp_host(sp()?, 14980)).await?;
     let login = client.get("/saml/login").dispatch().await;
-    let url = Url::parse(login.headers().get_one("Location").ok_or("missing login")?)?;
-    let response = submit(&client, "/saml/acs", &signed_response(&client, &url).await?)
-        .dispatch()
-        .await;
+    let location = login.headers().get_one("Location").ok_or("missing login")?;
+    let response = submit(
+        &client,
+        "/saml/acs",
+        &signed_response(&client, location).await?,
+    )
+    .dispatch()
+    .await;
     let account = response.cookies().get("account").ok_or("missing account")?;
     assert_eq!(
         client.post("/saml/logout").dispatch().await.status(),

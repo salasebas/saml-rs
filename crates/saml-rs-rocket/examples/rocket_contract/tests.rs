@@ -1,5 +1,7 @@
 #[path = "logout.rs"]
 mod logout_tests;
+#[path = "test_idp.rs"]
+mod test_idp;
 use super::*;
 use rocket::{
     data::{Limits, ToByteUnit},
@@ -59,15 +61,15 @@ async fn sp_metadata(client: &Client) -> ResultOf<String> {
         .ok_or_else(|| "missing metadata".into())
 }
 
-async fn signed_response(client: &Client, location: &Url) -> ResultOf<String> {
+async fn signed_response(client: &Client, location: &str) -> ResultOf<String> {
     let mut idp = TestIdp::new(
         ISSUER,
         SSO,
         EntityId::try_new(SP_ID)?,
         &sp_metadata(client).await?,
     )?;
-    let form = idp.respond(
-        location.query().ok_or("no request")?,
+    let form = idp.respond_to_redirect(
+        location,
         SsoAssertion::new(NameId::email_address(ALICE), SystemTime::now()),
     )?;
     Ok(body(form.fields()))
@@ -90,14 +92,14 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
     assert_eq!(invalid.status(), Status::BadRequest);
     assert!(invalid.cookies().iter().next().is_none());
     let start = client.get("/saml/login").dispatch().await;
-    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let location = start.headers().get_one("Location").ok_or("no redirect")?;
     let correlation = start.cookies().iter().next().ok_or("missing cookie")?;
     assert!(correlation.name().starts_with("__Host-saml_"));
     assert_eq!(correlation.path(), Some("/"));
     assert_eq!(correlation.secure(), Some(true));
     assert_eq!(correlation.http_only(), Some(true));
     assert_eq!(correlation.same_site(), Some(SameSite::None));
-    let mut body = signed_response(&client, &location).await?;
+    let mut body = signed_response(&client, location).await?;
     let other = "0".repeat(64);
     let relay = correlation
         .name()
@@ -227,9 +229,9 @@ async fn competing_callbacks(replica: impl Fn() -> ResultOf<Sp>) -> ResultOf<()>
         .get("/saml/login?return_to=/account")
         .dispatch()
         .await;
-    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let location = start.headers().get_one("Location").ok_or("no redirect")?;
     let correlation = start.cookies().iter().next().ok_or("missing cookie")?;
-    let body = signed_response(&origin, &location).await?;
+    let body = signed_response(&origin, location).await?;
 
     let full = left.get("/saml/login").dispatch().await;
     assert_eq!(full.status(), Status::ServiceUnavailable);
@@ -290,11 +292,11 @@ async fn a_full_replay_cache_prevents_session_creation() -> ResultOf<()> {
     let (state, events) = observed(sp()?.with_stores(MemoryStore::new(1), replay));
     let client = Client::tracked(sp_host(state, 14980)).await?;
     let start = client.get("/saml/login").dispatch().await;
-    let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
+    let location = start.headers().get_one("Location").ok_or("no redirect")?;
     let response = client
         .post("/saml/acs")
         .header(ContentType::Form)
-        .body(signed_response(&client, &location).await?)
+        .body(signed_response(&client, location).await?)
         .dispatch()
         .await;
     assert_eq!(response.status(), Status::ServiceUnavailable);
@@ -860,7 +862,13 @@ async fn idp_preserves_a_redirect_endpoint_query() -> ResultOf<()> {
             .mount("/federation", routes![redirect]),
     )
     .await?;
-    let started = sp.identity_provider(&peer).login().redirect()?;
+    let relay = "from SP +/=%26";
+    let started = sp
+        .identity_provider(&peer)
+        .login()
+        .relay_state(RelayState::try_new(relay)?)
+        .redirect()?;
+    test_idp::check_redirect(&sp, started.outbound.redirect_url()?, relay)?;
     let url = Url::parse(started.outbound.redirect_url()?)?;
     let response = client
         .get(url[url::Position::BeforePath..].to_owned())

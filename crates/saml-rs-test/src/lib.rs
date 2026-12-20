@@ -15,6 +15,7 @@ const KEY: &str = include_str!("../../../examples/axum-sp/keys/keycloak-realm-ke
 /// A local identity provider with its own request replay cache.
 pub struct TestIdp {
     idp: IdentityProvider,
+    sso_url: String,
     sp: SpDescriptor,
     requests: InMemoryReplayCache,
 }
@@ -44,12 +45,63 @@ impl TestIdp {
             .build()?;
         Ok(Self {
             idp,
+            sso_url: sso_url.to_owned(),
             sp,
             requests: InMemoryReplayCache::new(),
         })
     }
 
-    /// Answer the raw query from the login redirect with a signed POST form.
+    /// Answer the complete login `Location` header with a signed POST form.
+    ///
+    /// The endpoint and its fixed query parameters must match the configured
+    /// URL byte for byte. Pass the header unchanged to preserve the signature.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a different target, userinfo, or a fragment before recording
+    /// the request. Request verification and signing can also fail as in
+    /// [`Self::respond`].
+    pub fn respond_to_redirect(
+        &mut self,
+        location: &str,
+        outcome: impl Into<SsoOutcome>,
+    ) -> Result<PostForm, SamlError> {
+        let mismatch = || SamlError::Invalid("unexpected login redirect target".into());
+        let (target, query) = location.split_once('?').ok_or_else(mismatch)?;
+        let (endpoint, fixed) = self.sso_url.split_once('?').unwrap_or((&self.sso_url, ""));
+        let (_, authority_and_path) = target.split_once("://").ok_or_else(mismatch)?;
+        let authority = authority_and_path.split('/').next().ok_or_else(mismatch)?;
+        if target != endpoint
+            || authority.is_empty()
+            || authority.contains(['@', '\\'])
+            || authority.chars().any(char::is_control)
+            || location.contains('#')
+        {
+            return Err(mismatch());
+        }
+        let parameters = if fixed.is_empty() {
+            query
+        } else {
+            query
+                .strip_prefix(fixed)
+                .and_then(|rest| rest.strip_prefix('&'))
+                .ok_or_else(mismatch)?
+        };
+        for parameter in parameters.split('&') {
+            let (name, _) = parameter.split_once('=').ok_or_else(mismatch)?;
+            if !matches!(
+                name,
+                "SAMLRequest" | "RelayState" | "SigAlg" | "Signature" | "SAMLEncoding"
+            ) {
+                return Err(mismatch());
+            }
+        }
+        self.respond(query, outcome)
+    }
+
+    /// Answer a raw query without checking the redirect target.
+    ///
+    /// Use [`Self::respond_to_redirect`] for application tests.
     ///
     /// Pass a [synthetic assertion](saml_rs::SsoAssertion) or
     /// [deny login](SsoOutcome::request_denied). To test replay, submit the
