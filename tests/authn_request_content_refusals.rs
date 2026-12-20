@@ -205,6 +205,10 @@ fn an_unusable_protocol_binding_is_answered_at_the_default_acs_with_unsupported_
             "{binding}",
         );
         assert!(refusal.content_error().is_some(), "{binding}");
+        assert!(std::ptr::eq(
+            refusal.error().ok_or("missing refusal cause")?,
+            refusal.content_error().ok_or("missing content error")?
+        ));
 
         let status = answered_status(&peers, &started, &refusal, SP_ACS)?;
         assert_eq!(

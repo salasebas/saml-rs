@@ -142,7 +142,7 @@ impl RefusedAuthnRequest {
         let (reason, status, content_error) = match refusal {
             Refusal::Unsigned => (
                 AuthnRequestRefusalReason::Unsigned,
-                Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+                Status::requester().with_request_denied(),
                 None,
             ),
             Refusal::Version(mismatch) => (
@@ -167,7 +167,7 @@ impl RefusedAuthnRequest {
             ),
             Refusal::OutsideAgeWindow => (
                 AuthnRequestRefusalReason::OutsideAgeWindow,
-                Status::requester().with_subordinate(SubordinateStatusCode::request_denied()),
+                Status::requester().with_request_denied(),
                 None,
             ),
         };
@@ -185,13 +185,20 @@ impl RefusedAuthnRequest {
         self.reason
     }
 
+    /// Borrow the local cause, if any. Use [`Self::reason`] to classify the refusal.
+    ///
+    /// Keep this diagnostic out of browser responses and operational events.
+    pub fn error(&self) -> Option<&SamlError> {
+        self.content_error.as_deref()
+    }
+
     /// Why the request content was refused, for
     /// [`AuthnRequestRefusalReason::MalformedRequest`] and
     /// [`AuthnRequestRefusalReason::UnsupportedProtocolBinding`].
     ///
     /// The error stays local: the response carries only the SAML status.
     pub fn content_error(&self) -> Option<&SamlError> {
-        self.content_error.as_deref()
+        self.error()
     }
 }
 

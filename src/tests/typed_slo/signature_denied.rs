@@ -42,6 +42,10 @@ fn a_failed_signature_over_an_attested_channel_is_answered_with_request_denied(
         })
     ));
     assert!(refusal.content_error().is_none());
+    assert!(std::ptr::eq(
+        refusal.error().ok_or("missing refusal cause")?,
+        refusal.signature_error().ok_or("missing signature error")?
+    ));
 
     let response = idp.respond_slo_refusal(&sp_descriptor, &refusal, RespondSlo::soap())?;
     let answer = soap_body_xml(response.soap_response()?.envelope())?;

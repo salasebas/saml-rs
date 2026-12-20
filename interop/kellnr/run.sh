@@ -5,7 +5,7 @@ trial=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 echo "Temporary checkout: $work"
 mkdir "$work/saml"
-git -C "$trial/../.." archive 210b643c978ed0a74c45c0f30f063116bad9125e | tar -x -C "$work/saml"
+git -C "$trial/../.." archive HEAD | tar -x -C "$work/saml"
 cd "$work"
 gh repo clone kellnr/kellnr app -- --revision=a0540a99e352492136d7e4ff3d3e541c91c149d3 --depth=1
 cd app

@@ -634,6 +634,14 @@ fn an_identifier_encrypted_for_another_key_is_answered_with_unknown_principal() 
         NameIdManagementRefusal::UndecryptableIdentifier
     );
     assert!(refused.response().redirect_url()?.starts_with(IDP_MANAGE));
+    assert!(std::ptr::eq(
+        refused.error().ok_or("missing refusal cause")?,
+        refused
+            .decryption_error()
+            .ok_or("missing decryption error")?
+    ));
+    assert!(refused.content_error().is_none());
+    assert!(refused.signature_error().is_none());
     assert!(
         matches!(refused.decryption_error(), Some(SamlError::Crypto { .. })),
         "{:?}",
@@ -705,6 +713,7 @@ fn a_replayed_or_stale_request_is_rejected_before_its_identifier_is_decrypted() 
                 NameIdManagementRefusal::RequestAgeOutsideWindow
             );
             assert!(refused.decryption_error().is_none());
+            assert!(refused.error().is_none());
             Ok(())
         }
         other => Err(format!("expected a request age refusal, got {other:?}").into()),

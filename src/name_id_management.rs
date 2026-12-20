@@ -200,7 +200,7 @@ impl Refusal {
                 Status::requester().with_subordinate(SubordinateStatusCode::unknown_principal())
             }
             Self::Denied(_) | Self::RequestAgeOutsideWindow => {
-                Status::requester().with_subordinate(SubordinateStatusCode::request_denied())
+                Status::requester().with_request_denied()
             }
             Self::Unverifiable(_) | Self::Undecryptable(Undecryptable::Unavailable(_)) => {
                 Status::responder()
@@ -217,32 +217,27 @@ impl Refusal {
 pub struct RefusedNameIdManagement<Response = SoapResponse> {
     response: Response,
     reason: NameIdManagementRefusal,
-    decryption_error: Option<Arc<SamlError>>,
-    content_error: Option<Arc<SamlError>>,
-    signature_error: Option<Arc<SamlError>>,
+    error: Option<Arc<SamlError>>,
 }
 
 impl<Response> RefusedNameIdManagement<Response> {
     pub(crate) fn new(response: Response, refusal: Refusal) -> Self {
         let reason = refusal.reason();
-        let (decryption_error, content_error, signature_error) = match refusal {
+        let error = match refusal {
             Refusal::Undecryptable(
                 Undecryptable::Identifier(error)
                 | Undecryptable::NewIdentifier(error)
                 | Undecryptable::Unavailable(error),
-            ) => (Some(Arc::new(error)), None, None),
-            Refusal::Malformed(error) => (None, Some(Arc::new(error)), None),
-            Refusal::Denied(error) | Refusal::Unverifiable(error) => {
-                (None, None, Some(Arc::new(error)))
-            }
-            Refusal::VersionMismatch(_) | Refusal::RequestAgeOutsideWindow => (None, None, None),
+            )
+            | Refusal::Malformed(error)
+            | Refusal::Denied(error)
+            | Refusal::Unverifiable(error) => Some(Arc::new(error)),
+            Refusal::VersionMismatch(_) | Refusal::RequestAgeOutsideWindow => None,
         };
         Self {
             response,
             reason,
-            decryption_error,
-            content_error,
-            signature_error,
+            error,
         }
     }
 
@@ -256,6 +251,13 @@ impl<Response> RefusedNameIdManagement<Response> {
         self.reason
     }
 
+    /// Borrow the local cause, if any. Use [`Self::reason`] to classify the refusal.
+    ///
+    /// Keep this diagnostic out of browser responses and operational events.
+    pub fn error(&self) -> Option<&SamlError> {
+        self.error.as_deref()
+    }
+
     /// Why an `EncryptedID` or `NewEncryptedID` did not decrypt, for
     /// [`NameIdManagementRefusal::UndecryptableIdentifier`],
     /// [`NameIdManagementRefusal::UndecryptableNewIdentifier`], and
@@ -265,7 +267,16 @@ impl<Response> RefusedNameIdManagement<Response> {
     /// missing decryption key, or a build without a crypto provider, is
     /// reported here.
     pub fn decryption_error(&self) -> Option<&SamlError> {
-        self.decryption_error.as_deref()
+        match self.reason {
+            NameIdManagementRefusal::UndecryptableIdentifier
+            | NameIdManagementRefusal::UndecryptableNewIdentifier
+            | NameIdManagementRefusal::DecryptionUnavailable => self.error(),
+            NameIdManagementRefusal::VersionMismatch
+            | NameIdManagementRefusal::RequestAgeOutsideWindow
+            | NameIdManagementRefusal::MalformedRequest
+            | NameIdManagementRefusal::RequestDenied
+            | NameIdManagementRefusal::VerificationUnavailable => None,
+        }
     }
 
     /// Why the request content was refused, for
@@ -273,7 +284,16 @@ impl<Response> RefusedNameIdManagement<Response> {
     ///
     /// The error stays local: the response carries only the SAML status.
     pub fn content_error(&self) -> Option<&SamlError> {
-        self.content_error.as_deref()
+        match self.reason {
+            NameIdManagementRefusal::MalformedRequest => self.error(),
+            NameIdManagementRefusal::VersionMismatch
+            | NameIdManagementRefusal::RequestAgeOutsideWindow
+            | NameIdManagementRefusal::UndecryptableIdentifier
+            | NameIdManagementRefusal::UndecryptableNewIdentifier
+            | NameIdManagementRefusal::DecryptionUnavailable
+            | NameIdManagementRefusal::RequestDenied
+            | NameIdManagementRefusal::VerificationUnavailable => None,
+        }
     }
 
     /// Why the request signature did not verify, for
@@ -282,7 +302,16 @@ impl<Response> RefusedNameIdManagement<Response> {
     ///
     /// The error stays local: the response carries only the SAML status.
     pub fn signature_error(&self) -> Option<&SamlError> {
-        self.signature_error.as_deref()
+        match self.reason {
+            NameIdManagementRefusal::RequestDenied
+            | NameIdManagementRefusal::VerificationUnavailable => self.error(),
+            NameIdManagementRefusal::VersionMismatch
+            | NameIdManagementRefusal::RequestAgeOutsideWindow
+            | NameIdManagementRefusal::UndecryptableIdentifier
+            | NameIdManagementRefusal::UndecryptableNewIdentifier
+            | NameIdManagementRefusal::DecryptionUnavailable
+            | NameIdManagementRefusal::MalformedRequest => None,
+        }
     }
 }
 

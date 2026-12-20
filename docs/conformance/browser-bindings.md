@@ -295,7 +295,7 @@ sends the HTTP response.
 | Send `PostForm::to_html_document` as `text/html; charset=utf-8`, or render `Outbound::post_form` in an XHTML document that meets the [`PostForm::to_html_document` rules](#form-page-rules) | Mandatory | Bindings §3.5.3, §3.5.4, §3.6.3.3, CS-01 §2.3, §2.4 |
 | Send `Outbound::headers` with the redirect or the form | Recommended | Bindings §3.4.5.1, §3.5.5.1, §3.6.5.1, CS-01 §2.7.1 |
 | Report no failure in SAML processing with an HTTP error status. Return a SAML response through the browser, or an application page | Mandatory | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
-| When the application refuses a message exchange with a status it passes, give that status `SubordinateStatusCode::request_denied` with `Status::with_subordinate` | Recommended | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
+| When the application refuses a message exchange with a status it passes, set the subordinate code with `Status::with_request_denied` | Recommended | Bindings §3.4.6, §3.5.6, §3.6.6, CS-01 §2.8 |
 | Return a response to a request eventually | Recommended | Bindings §3.4.5, §3.5.5, CS-01 §2.7 |
 | When a `RelayState`, or a URL derived from it, is used in a redirect or in response content, permit only safe URL schemes | Mandatory | Bindings §3.1.1, §3.4.5.2, §3.5.5.2, §3.6.5.2, E90 |
 | In Web Browser SSO, limit URLs derived from `RelayState` to the `https` and `http` schemes at both providers | Recommended | Profiles §4.1.6 Use of Relay State, E90 |

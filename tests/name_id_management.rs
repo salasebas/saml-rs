@@ -1164,6 +1164,12 @@ fn assert_refused_as_malformed(received: NameIdManagementReceipt, content: &str)
         "{content}: {:?}",
         refused.content_error()
     );
+    assert!(std::ptr::eq(
+        refused.error().ok_or("missing refusal cause")?,
+        refused.content_error().ok_or("missing content error")?
+    ));
+    assert!(refused.signature_error().is_none());
+    assert!(refused.decryption_error().is_none());
     let xml = body(refused.response().envelope())?;
     assert_eq!(
         attribute(&xml, "InResponseTo"),
