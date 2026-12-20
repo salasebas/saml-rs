@@ -237,6 +237,15 @@ impl SpArtifacts {
         base: &str,
         credentials: Credentials,
     ) -> Result<ServiceProvider> {
+        self.checked_provider(self.config(options, base, credentials)?)
+    }
+
+    pub(crate) fn config(
+        &self,
+        options: LoginOptions,
+        base: &str,
+        credentials: Credentials,
+    ) -> Result<saml_rs::SpConfig> {
         let mut builder = options.builder(base, credentials)?;
         if self.responses() {
             let endpoint = AcsEndpoint::artifact(format!("{base}/artifact"))?;
@@ -250,7 +259,10 @@ impl SpArtifacts {
             }
             config = config.artifact_resolution_service(requests.service.clone());
         }
-        let config = config.build()?;
+        config.build()
+    }
+
+    pub(crate) fn checked_provider(&self, config: saml_rs::SpConfig) -> Result<ServiceProvider> {
         if self.responses()
             && !config
                 .credentials()

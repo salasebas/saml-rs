@@ -31,10 +31,12 @@ type Result<T> = std::result::Result<T, Status>;
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
 use saml_rs_web::Replay;
-pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
+pub use saml_rs_web::{MemoryStore, PendingStore, SpSetup, StoreError};
+
+const REPLAY_LIMIT: usize = 10000;
 
 fn replay() -> Replay {
-    Replay::memory(10000)
+    Replay::memory(REPLAY_LIMIT)
 }
 
 fn invalid(error: SamlError) -> Status {

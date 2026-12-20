@@ -63,3 +63,7 @@ test = true
 [[example]]
 name = "warp_artifacts"
 test = true
+
+[[example]]
+name = "warp_setup"
+test = true

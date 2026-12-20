@@ -1,15 +1,15 @@
 mod completion;
 
 use crate::{
-    endpoint, invalid, metadata, replay, Delivery, Event, LoginOptions, LogoutHooks, Outcome,
-    Query, Replay, Result, Stage, StoreError,
+    endpoint, invalid, metadata, Delivery, Event, LoginOptions, LogoutHooks, Outcome, Query,
+    Replay, Result, Stage, StoreError,
 };
 use crate::{AuthenticatedSoapPeer, SoapRequest, SoapResponse, SpArtifacts};
 use completion::{Completion, SloReply};
 use rocket::{
     data::{self, Data, FromData},
     get,
-    http::{uri::Reference, ContentType, Cookie, CookieJar, Method, SameSite, Status},
+    http::{uri::Reference, ContentType, CookieJar, Method, Status},
     post,
     request::{self, FromRequest},
     response::{status::Custom, Redirect, Responder},
@@ -24,11 +24,7 @@ use saml_rs::{
 };
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
 use saml_rs_web::{LoginInput, Observer};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::{Instant, SystemTime},
-};
+use std::sync::Arc;
 use url::form_urlencoded;
 
 /// One SP and trusted IdP with configurable pending requests and replay claims.
@@ -38,6 +34,8 @@ pub struct Sp(Arc<Connection>);
 #[derive(Clone)]
 struct Connection {
     sp: Arc<ServiceProvider>,
+    signed: Option<String>,
+    custom_entity: Option<String>,
     idp: saml_rs_web::TrustedIdp,
     connection: Option<String>,
     base: String,
@@ -75,103 +73,8 @@ fn token() -> Result<String> {
     saml_rs_web::token().map_err(|_| Status::InternalServerError)
 }
 
-fn cookie(relay: &RelayState, secret: String) -> Cookie<'static> {
-    Cookie::build((format!("__Host-saml_{}", relay.as_str()), secret))
-        .path("/")
-        .http_only(true)
-        .secure(true)
-        .same_site(SameSite::None)
-        .max_age(rocket::time::Duration::seconds(300))
-        .build()
-}
-
-type LocalEntries<T> = HashMap<String, (Instant, RelayState, T)>;
-
-#[derive(Clone)]
-enum Pending<T> {
-    Local(Arc<Mutex<LocalEntries<T>>>),
-    Shared(Attempts),
-}
-
-impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
-    fn set_connection(&mut self, id: &str) {
-        match self {
-            Self::Local(entries) => *entries = Arc::default(),
-            Self::Shared(store) => store.set_connection(id),
-        }
-    }
-
-    fn save_local(&self, jar: &CookieJar<'_>, relay: RelayState, value: T) -> Step<()> {
-        let Self::Local(entries) = self else {
-            return Err(STORAGE);
-        };
-        let secret = token()?;
-        let mut map = entries.lock().map_err(|_| STORAGE)?;
-        map.retain(|_, (start, _, _)| start.elapsed() < crate::LIFETIME);
-        if map.len() >= 1024 || map.contains_key(&secret) {
-            return Err(STORAGE);
-        }
-        map.insert(secret.clone(), (Instant::now(), relay.clone(), value));
-        jar.add(cookie(&relay, secret));
-        Ok(())
-    }
-
-    async fn save(
-        &self,
-        now: SystemTime,
-        jar: &CookieJar<'_>,
-        relay: RelayState,
-        value: T,
-    ) -> Step<()> {
-        let Self::Shared(store) = self else {
-            return self.save_local(jar, relay, value);
-        };
-        let secret = token()?;
-        store
-            .save(now, relay.as_str(), &secret, &value)
-            .await
-            .map_err(|_| STORAGE)?;
-        jar.add(cookie(&relay, secret));
-        Ok(())
-    }
-
-    async fn take(
-        &self,
-        now: SystemTime,
-        jar: &CookieJar<'_>,
-        relay: Option<RelayState>,
-    ) -> Step<T> {
-        let relay = relay
-            .filter(|r| r.as_str().len() == 64 && r.as_str().bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
-        let removal = cookie(&relay, String::new());
-        let secret = jar
-            .get(removal.name())
-            .ok_or(Failure(Status::Forbidden, Outcome::CorrelationFailed))?
-            .value();
-        let value = match self {
-            Self::Local(entries) => {
-                let mut map = entries.lock().map_err(|_| STORAGE)?;
-                let (start, expected, _) = map
-                    .get(secret)
-                    .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
-                if expected != &relay || start.elapsed() >= crate::LIFETIME {
-                    return Err(Failure(Status::Forbidden, Outcome::CorrelationFailed));
-                }
-                map.remove(secret)
-                    .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?
-                    .2
-            }
-            Self::Shared(store) => store
-                .take(now, relay.as_str(), secret)
-                .await
-                .map_err(|_| STORAGE)?
-                .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?,
-        };
-        jar.remove(removal);
-        Ok(value)
-    }
-}
+mod pending;
+use pending::Pending;
 
 fn return_to(base: &url::Url, path: &str) -> Result<Redirect> {
     let target = saml_rs_web::local_return(base, path).map_err(|_| Status::BadRequest)?;
@@ -255,20 +158,26 @@ impl Sp {
         let state = Arc::make_mut(&mut self.0);
         let idp = state.idp.current();
         let peer = idp.entity_id().as_str();
-        state.logins = Pending::Shared(Attempts::new(
-            env!("CARGO_PKG_NAME"),
-            &state.base,
-            peer,
-            "acs",
-            pending.clone(),
-        ));
-        state.logouts = Pending::Shared(Attempts::new(
-            env!("CARGO_PKG_NAME"),
-            state.slo.as_str(),
-            peer,
-            "slo",
-            pending,
-        ));
+        state.logins = Pending::Shared(
+            Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                &state.base,
+                peer,
+                "acs",
+                pending.clone(),
+            )
+            .for_entity(state.custom_entity.as_deref()),
+        );
+        state.logouts = Pending::Shared(
+            Attempts::new(
+                env!("CARGO_PKG_NAME"),
+                state.slo.as_str(),
+                peer,
+                "slo",
+                pending,
+            )
+            .for_entity(state.custom_entity.as_deref()),
+        );
         if let Some(id) = &state.connection {
             state.logins.set_connection(id);
             state.logouts.set_connection(id);
@@ -313,14 +222,42 @@ impl Sp {
         options: LoginOptions,
         artifacts: SpArtifacts,
     ) -> std::result::Result<Self, SamlError> {
+        Self::from_config(
+            base,
+            idp,
+            crate::SpSetup::new(credentials)
+                .login_options(options)
+                .artifacts(artifacts),
+        )
+    }
+
+    /// Mount an existing [saml_rs::SpConfig] or customize it with [crate::SpSetup].
+    /// Register POST at /acs and Redirect logout at /slo by default.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, conflicting callbacks and metadata signing failures.
+    pub fn from_config(
+        base: &str,
+        idp: IdpDescriptor,
+        setup: impl Into<crate::SpSetup>,
+    ) -> std::result::Result<Self, SamlError> {
         if base.ends_with('/') || !endpoint(base).is_ok_and(|url| url.query().is_none()) {
             return Err(SamlError::Invalid("invalid SP mount URL".into()));
         }
         let slo = EndpointUrl::try_new(format!("{base}/slo"))?;
-        let sp = artifacts.provider(options, base, credentials)?;
+        let saml_rs_web::MountedSp {
+            sp,
+            options,
+            artifacts,
+            signed,
+            replay,
+            custom_entity,
+            injected_clock,
+            ..
+        } = saml_rs_web::MountedSp::new(base, setup.into(), crate::REPLAY_LIMIT)?;
         Ok(Self(Arc::new(Connection {
-            logins: Pending::Local(Arc::default()),
-            logouts: Pending::Local(Arc::default()),
+            logins: Pending::local(injected_clock),
+            logouts: Pending::local(injected_clock),
             observer: Observer::default(),
             hooks: LogoutHooks::default(),
             completion: None,
@@ -331,7 +268,9 @@ impl Sp {
             options,
             artifacts,
             slo,
-            replay: replay(),
+            replay,
+            signed,
+            custom_entity,
         })))
     }
 
@@ -396,9 +335,12 @@ impl Sp {
         let result = self
             .start_login(path, options)
             .and_then(|(delivery, relay, snapshot)| {
-                self.0
-                    .logins
-                    .save_local(jar, relay, (snapshot, path.to_owned()))?;
+                self.0.logins.save_local(
+                    self.0.sp.now(),
+                    jar,
+                    relay,
+                    (snapshot, path.to_owned()),
+                )?;
                 Ok((delivery, Outcome::Started))
             });
         self.complete(Stage::Login, result)
@@ -488,6 +430,7 @@ impl Sp {
             .start_logout(subject)
             .and_then(|(delivery, relay, snapshot)| {
                 self.0.logouts.save_local(
+                    self.0.sp.now(),
                     jar,
                     relay,
                     LogoutAttempt {
@@ -561,7 +504,13 @@ impl Sp {
 #[get("/metadata")]
 fn sp_metadata<'r>(state: crate::Tenant<'r, Sp>) -> (ContentType, &'r str) {
     let state = state.0;
-    metadata(state.0.sp.metadata_xml())
+    metadata(
+        state
+            .0
+            .signed
+            .as_deref()
+            .unwrap_or_else(|| state.0.sp.metadata_xml()),
+    )
 }
 
 #[get("/login")]

@@ -7,7 +7,7 @@ use saml_rs::{
     ServiceProvider, SpDescriptor, SsoAssertion, Status,
 };
 use saml_rs_web::{
-    LoginOptions, LogoutHooks, LogoutSessions, MemoryStore, StoreError, TenantRegistry,
+    LoginOptions, LogoutHooks, LogoutSessions, MemoryStore, SpSetup, StoreError, TenantRegistry,
     TenantResolver, Unavailable, VerifiedLogout,
 };
 use std::{
@@ -162,8 +162,7 @@ pub(super) async fn run(
                 super::provider(
                     &format!("https://sp.example.org/{mount}"),
                     trusted(&old)?,
-                    credentials.clone(),
-                    options,
+                    SpSetup::new(credentials.clone()).login_options(options),
                 )?
                 .with_connection(id)?
                 .with_logout_hooks(LogoutHooks::new(logouts.clone()))
@@ -197,9 +196,58 @@ pub(super) async fn run(
     assert_eq!(post(1, "/beta/acs", &first.cookie, &body).await?, 400);
     registries[1].insert("/alpha", replacement[1].clone())?;
     assert_eq!(post(1, acs, &first.cookie, &body).await?, 400);
+    let registered = ServiceProvider::builder("urn:example:other")
+        .acs_post(format!("{base}/acs"))
+        .acs_endpoint(saml_rs::AcsEndpoint::post(format!("{base}/unsolicited"))?)
+        .slo_redirect(format!("{base}/slo"))
+        .credentials(credentials.clone())
+        .build_config()?;
+    let other_entity = super::provider(
+        base,
+        trusted(&old)?,
+        SpSetup::from(registered).login_options(options),
+    )?
+    .with_connection("first")?
+    .with_stores(
+        pending.clone(),
+        Arc::new(Mutex::new(InMemoryReplayCache::new())),
+    );
+    registries[1].insert("/alpha", Arc::new(other_entity))?;
+    assert_eq!(post(1, acs, &first.cookie, &body).await?, 400);
     registries[1].insert("/alpha", alpha[1].clone())?;
     assert!(alpha[1].replace_identity_provider(1, trusted(&overlap)?)?);
     assert_eq!(post(1, acs, &first.cookie, &body).await?, 303);
+    let now = SystemTime::now();
+    let elapsed = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seconds = elapsed.clone();
+    let (events, received) = std::sync::mpsc::channel();
+    let timed = super::provider(
+        base,
+        trusted(&old)?,
+        SpSetup::new(credentials.clone())
+            .login_options(options)
+            .clock(move || {
+                now + Duration::from_secs(seconds.load(std::sync::atomic::Ordering::Relaxed))
+            }),
+    )?
+    .on_event(move |event| {
+        if event.stage == saml_rs_web::Stage::Acs {
+            let _ = events.send(event.outcome);
+        }
+    });
+    registries[0].insert("/alpha", Arc::new(timed))?;
+    let attempt = start(0, "/alpha/login").await?;
+    let signed = response(&old, &peer, &attempt)?;
+    elapsed.store(300, std::sync::atomic::Ordering::Relaxed);
+    assert!(matches!(
+        post(0, acs, &attempt.cookie, &signed).await?,
+        400 | 403
+    ));
+    assert_eq!(
+        received.try_recv()?,
+        saml_rs_web::Outcome::CorrelationFailed
+    );
+    registries[0].insert("/alpha", alpha[0].clone())?;
     let during = start(0, "/alpha/login").await?;
     let signed = response(&new, &peer, &during)?;
     assert_eq!(post(1, acs, &during.cookie, &signed).await?, 303);

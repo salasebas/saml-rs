@@ -2,16 +2,11 @@
 #[path = "../../saml-rs-web/examples/tenants/flow.rs"]
 mod flow;
 use rocket::tokio::task::yield_now;
-use saml_rs::{Credentials, IdpDescriptor};
+use saml_rs::IdpDescriptor;
 use saml_rs_rocket::{Sp, TenantRegistry};
 
-fn provider(
-    base: &str,
-    idp: IdpDescriptor,
-    keys: Credentials,
-    options: saml_rs_web::LoginOptions,
-) -> flow::Result<Sp> {
-    Ok(Sp::with_login_options(base, idp, keys, options)?)
+fn provider(base: &str, idp: IdpDescriptor, setup: saml_rs_web::SpSetup) -> flow::Result<Sp> {
+    Ok(Sp::from_config(base, idp, setup)?)
 }
 
 use rocket::tokio::join;

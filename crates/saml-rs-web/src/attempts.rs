@@ -58,6 +58,17 @@ impl Attempts {
         }
     }
 
+    /// Separate registered entities that share a mount. Preserve derived keys.
+    #[must_use]
+    pub fn for_entity(mut self, entity: Option<&str>) -> Self {
+        if let Some(entity) = entity {
+            self.scope.update(b"registered SP");
+            self.scope.update((entity.len() as u64).to_be_bytes());
+            self.scope.update(entity.as_bytes());
+        }
+        self
+    }
+
     /// Replace local storage before mounting the adapter.
     pub fn use_store(&mut self, store: Arc<dyn PendingStore>) {
         self.store = store;
@@ -131,6 +142,7 @@ mod tests {
         let now = SystemTime::UNIX_EPOCH;
         original.save(now, "relay", "secret", &1).await?;
         for other in [
+            attempts("warp", "/a", "idp", "acs").for_entity(Some("urn:registered")),
             attempts("actix", "/a", "idp", "acs"),
             attempts("warp", "/b", "idp", "acs"),
             attempts("warp", "/a", "other", "acs"),

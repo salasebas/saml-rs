@@ -5,7 +5,7 @@ use super::{
 use super::{
     internal, invalid, local_http, metadata, outbound,
     pending::{relay, save, take},
-    replay, Replay,
+    Replay,
 };
 use super::{query, reply, Result};
 use saml_rs::{
@@ -56,6 +56,7 @@ pub struct Sp {
     base: Url,
     options: LoginOptions,
     sp: ServiceProvider,
+    signed: Option<String>,
     idp: saml_rs_web::TrustedIdp,
     connection: Option<String>,
     logins: Attempts,
@@ -240,6 +241,25 @@ impl Sp {
         options: LoginOptions,
         artifacts: SpArtifacts,
     ) -> std::result::Result<Self, SamlError> {
+        Self::from_config(
+            base,
+            idp,
+            crate::SpSetup::new(credentials)
+                .login_options(options)
+                .artifacts(artifacts),
+        )
+    }
+
+    /// Mount an existing [saml_rs::SpConfig] or customize it with [crate::SpSetup].
+    /// Register POST at /acs and Redirect logout at /slo by default.
+    ///
+    /// # Errors
+    /// Rejects invalid mounts, conflicting callbacks and metadata signing failures.
+    pub fn from_config(
+        base: Url,
+        idp: IdpDescriptor,
+        setup: impl Into<crate::SpSetup>,
+    ) -> std::result::Result<Self, SamlError> {
         if !(base.scheme() == "https" || local_http(&base))
             || base.path().ends_with('/')
             || base.query().is_some()
@@ -249,7 +269,15 @@ impl Sp {
         {
             return Err(saml_rs::SamlError::Invalid("Invalid SP base URL".into()));
         }
-        let sp = artifacts.provider(options, base.as_str(), credentials)?;
+        let saml_rs_web::MountedSp {
+            sp,
+            options,
+            artifacts,
+            signed,
+            replay,
+            custom_entity,
+            ..
+        } = saml_rs_web::MountedSp::new(base.as_str(), setup.into(), crate::REPLAY_LIMIT)?;
         Ok(Self {
             options,
             artifacts,
@@ -259,19 +287,22 @@ impl Sp {
                 idp.entity_id().as_str(),
                 "acs",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
-            ),
+            )
+            .for_entity(custom_entity.as_deref()),
             logouts: Attempts::new(
                 env!("CARGO_PKG_NAME"),
                 base.as_str(),
                 idp.entity_id().as_str(),
                 "slo",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
-            ),
+            )
+            .for_entity(custom_entity.as_deref()),
             base,
             sp,
             idp: saml_rs_web::TrustedIdp::new(idp),
             connection: None,
-            replay: replay(),
+            replay,
+            signed,
             hooks: LogoutHooks::default(),
             logout_page: Box::new(signed_out),
             observer: Observer::default(),
@@ -352,7 +383,14 @@ impl Sp {
         let state = self.clone();
         warp::path!("metadata")
             .and(warp::get())
-            .map(move || metadata(state.sp.metadata_xml()))
+            .map(move || {
+                metadata(
+                    state
+                        .signed
+                        .as_deref()
+                        .unwrap_or_else(|| state.sp.metadata_xml()),
+                )
+            })
             .boxed()
     }
 
