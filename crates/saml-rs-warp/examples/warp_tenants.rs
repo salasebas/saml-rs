@@ -17,18 +17,59 @@ use warp::{
     Filter, Reply,
 };
 
-async fn example() -> flow::Result {
+#[cfg(all(test, feature = "redis"))]
+const EXPIRED_LOGIN: u16 = 500;
+
+#[cfg(all(test, feature = "redis"))]
+use tokio::spawn;
+
+async fn example(sessions: [flow::Sessions; 2]) -> flow::Result {
     let registries = [TenantRegistry::default(), TenantRegistry::default()];
-    let apps = registries.each_ref().map(|registry| {
+    let apps = [0, 1].map(|i| {
+        let registry = &registries[i];
+        let sessions = sessions[i].clone();
         let resolve = Arc::new(flow::resolver(registry));
         TenantResolver::new(move |path| {
             let resolve = resolve.clone();
+            let sessions = sessions.clone();
             async move {
                 let Some(sp) = resolve.resolve(&path).await? else {
                     return Ok(None);
                 };
                 let login = sp.login();
-                let acs = sp.acs(|login| async move { login.redirect() });
+                let tenant = sp.connection().to_owned();
+                let db = sessions.clone();
+                let acs = sp.acs(move |login| {
+                    let tenant = tenant.clone();
+                    let db = db.clone();
+                    async move {
+                        match db.issue(&tenant, login.session()).await {
+                            Ok(Some(id)) => warp::reply::with_header(
+                                login.redirect(),
+                                "set-cookie",
+                                format!("host={id}"),
+                            )
+                            .into_response(),
+                            Ok(None) => login.redirect(),
+                            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                        }
+                    }
+                });
+                let tenant = sp.connection().to_owned();
+                let sign_out = warp::path!("sign-out")
+                    .and(warp::post())
+                    .and(warp::cookie("host"))
+                    .then(move |id: String| {
+                        let tenant = tenant.clone();
+                        let sessions = sessions.clone();
+                        async move {
+                            match sessions.logout(&tenant, &id).await {
+                                Ok(()) => StatusCode::NO_CONTENT,
+                                Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+                            }
+                            .into_response()
+                        }
+                    });
                 let unsolicited = sp
                     .unsolicited_acs(|_| async { StatusCode::OK.into_response() })
                     .map_err(|_| saml_rs_warp::Unavailable)?;
@@ -50,6 +91,8 @@ async fn example() -> flow::Result {
                             .unify()
                             .or(unsolicited)
                             .unify()
+                            .or(sign_out)
+                            .unify()
                             .or(logout)
                             .unify()
                             .or(slo)
@@ -61,8 +104,8 @@ async fn example() -> flow::Result {
             }
         })
     });
-    flow::run(&registries, async |i, path, cookie, body| {
-        let req = if body.is_empty() && !path.ends_with("/logout") {
+    flow::run(&sessions, &registries, async |i, path, cookie, body| {
+        let req = if body.is_empty() && !path.ends_with("/logout") && !path.ends_with("/sign-out") {
             Request::get(path)
         } else {
             Request::post(path)
@@ -85,11 +128,13 @@ async fn example() -> flow::Result {
         Ok(flow::Reply {
             status: reply.status().as_u16(),
             location: header("location"),
-            cookie: header("set-cookie")
-                .split(';')
-                .next()
-                .unwrap_or_default()
-                .to_owned(),
+            cookie: flow::cookie(
+                reply
+                    .headers()
+                    .get_all("set-cookie")
+                    .iter()
+                    .filter_map(|h| h.to_str().ok()),
+            ),
         })
     })
     .await
@@ -97,7 +142,7 @@ async fn example() -> flow::Result {
 
 #[tokio::main]
 async fn main() -> flow::Result {
-    example().await
+    example(Default::default()).await
 }
 
 #[cfg(all(
@@ -111,5 +156,16 @@ async fn main() -> flow::Result {
 ))]
 #[tokio::test]
 async fn live_tenants() -> flow::Result {
-    example().await
+    example(Default::default()).await
+}
+
+#[cfg(all(test, feature = "redis"))]
+#[tokio::test]
+#[ignore = "run scripts/check-web-replicas"]
+async fn shared_replicas() -> flow::Result {
+    example([
+        flow::Sessions::connect().await?,
+        flow::Sessions::connect().await?,
+    ])
+    .await
 }

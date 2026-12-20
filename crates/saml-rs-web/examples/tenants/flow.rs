@@ -27,6 +27,14 @@ pub(super) struct Reply {
     pub cookie: String,
 }
 
+pub(super) fn cookie<'a>(headers: impl Iterator<Item = &'a str>) -> String {
+    headers
+        .filter_map(|value| value.split(';').next())
+        .max_by_key(|value| value.starts_with("host="))
+        .unwrap_or_default()
+        .to_owned()
+}
+
 pub(super) fn resolver(registry: &TenantRegistry<Sp>) -> TenantResolver<Sp> {
     let routes = Arc::new(registry.resolver());
     TenantResolver::new(move |path| {
@@ -80,6 +88,28 @@ fn trusted(idp: &IdentityProvider) -> Result<IdpDescriptor> {
     )?)
 }
 
+fn expiring_descriptor(idp: &IdentityProvider, until: SystemTime) -> Result<IdpDescriptor> {
+    let deadline = time::OffsetDateTime::from(until);
+    let valid_until = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        deadline.year(),
+        u8::from(deadline.month()),
+        deadline.day(),
+        deadline.hour(),
+        deadline.minute(),
+        deadline.second()
+    );
+    Ok(IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(ISSUER)?,
+        &idp.metadata_xml().replacen(
+            "entityID=",
+            &format!("validUntil=\"{valid_until}\" entityID="),
+            1,
+        ),
+        MetadataTrustPolicy::Unverified,
+    )?)
+}
+
 pub(super) fn subject() -> Result<LogoutSubject> {
     Ok(LogoutSubject::new(NameId::email_address(USER))
         .with_session_index(saml_rs::SessionIndex::try_new("session")?))
@@ -116,7 +146,54 @@ fn response(idp: &IdentityProvider, sp: &SpDescriptor, start: &Reply) -> Result<
     ))
 }
 
+#[cfg(all(test, feature = "redis"))]
+#[path = "shared.rs"]
+mod shared;
+
+#[derive(Clone, Default)]
+pub(super) struct Sessions(Option<Arc<tokio_postgres::Client>>);
+
+impl Sessions {
+    #[cfg(all(test, feature = "redis"))]
+    pub(super) async fn connect() -> Result<Self> {
+        let (db, connection) = tokio_postgres::connect(
+            &std::env::var("SAML_RS_TEST_DATABASE")?,
+            tokio_postgres::NoTls,
+        )
+        .await?;
+        super::spawn(connection);
+        Ok(Self(Some(Arc::new(db))))
+    }
+
+    pub(super) async fn issue(
+        &self,
+        tenant: &str,
+        session: &saml_rs::SsoSession,
+    ) -> Result<Option<String>> {
+        let Some(db) = &self.0 else { return Ok(None) };
+        let id = saml_rs_web::token().map_err(|_| "session token generation failed")?;
+        let subject = session.name_id_value().ok_or("missing subject")?;
+        db.execute(
+            "INSERT INTO sessions VALUES ($1, $2, $3, $4, now() + interval '5 minutes')",
+            &[&tenant, &id, &session.issuer().as_str(), &subject],
+        )
+        .await?;
+        Ok(Some(id))
+    }
+
+    pub(super) async fn logout(&self, tenant: &str, id: &str) -> Result {
+        let db = self.0.as_ref().ok_or("missing database")?;
+        db.execute(
+            "DELETE FROM sessions WHERE tenant = $1 AND id = $2",
+            &[&tenant, &id],
+        )
+        .await?;
+        Ok(())
+    }
+}
+
 pub(super) async fn run(
+    _sessions: &[Sessions; 2],
     registries: &[TenantRegistry<Sp>; 2],
     send: impl AsyncFn(usize, &str, &str, &str) -> Result<Reply>,
 ) -> Result {
@@ -154,6 +231,18 @@ pub(super) async fn run(
         )?)
     };
     let peer = register(base, options.provider(base, credentials.clone())?)?;
+    #[cfg(all(test, feature = "redis"))]
+    if _sessions[0].0.is_some() {
+        return shared::run(
+            registries,
+            send,
+            _sessions,
+            credentials,
+            [old, overlap, new],
+            peer,
+        )
+        .await;
+    }
     let pair = |mount: &str, id: &str| -> Result<_> {
         let replay = Arc::new(Mutex::new(InMemoryReplayCache::new()));
         let logouts = Logouts::default();
@@ -231,25 +320,7 @@ pub(super) async fn run(
             Ok(Vec::new())
         }
     }
-    let deadline = time::OffsetDateTime::from(now + Duration::from_secs(60));
-    let valid_until = format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        deadline.year(),
-        u8::from(deadline.month()),
-        deadline.day(),
-        deadline.hour(),
-        deadline.minute(),
-        deadline.second()
-    );
-    let expiring = IdpDescriptor::from_metadata_xml(
-        EntityId::try_new(ISSUER)?,
-        &old.metadata_xml().replacen(
-            "entityID=",
-            &format!("validUntil=\"{valid_until}\" entityID="),
-            1,
-        ),
-        MetadataTrustPolicy::Unverified,
-    )?;
+    let expiring = expiring_descriptor(&old, now + Duration::from_secs(60))?;
     let (events, received) = std::sync::mpsc::channel();
     let timed = super::provider(
         base,

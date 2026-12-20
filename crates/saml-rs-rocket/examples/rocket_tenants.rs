@@ -18,8 +18,34 @@ use rocket::{
 use saml_rs_rocket::{Delivery, Tenant, UnsolicitedLogin, VerifiedLogin};
 
 #[post("/acs", data = "<login>")]
-fn acs(login: VerifiedLogin) -> rocket::response::Redirect {
-    login.redirect()
+async fn acs(
+    sp: Tenant<'_, Sp>,
+    sessions: &rocket::State<flow::Sessions>,
+    jar: &CookieJar<'_>,
+    login: VerifiedLogin,
+) -> Result<rocket::response::Redirect, Status> {
+    if let Some(id) = sessions
+        .issue(sp.0.connection(), login.session())
+        .await
+        .map_err(|_| Status::InternalServerError)?
+    {
+        jar.add(rocket::http::Cookie::new("host", id));
+    }
+    Ok(login.redirect())
+}
+
+#[post("/sign-out")]
+async fn sign_out(
+    sp: Tenant<'_, Sp>,
+    sessions: &rocket::State<flow::Sessions>,
+    jar: &CookieJar<'_>,
+) -> Result<Status, Status> {
+    let id = jar.get("host").ok_or(Status::Forbidden)?;
+    sessions
+        .logout(sp.0.connection(), id.value())
+        .await
+        .map_err(|_| Status::InternalServerError)?;
+    Ok(Status::NoContent)
 }
 
 #[post("/unsolicited", data = "<login>")]
@@ -37,45 +63,56 @@ async fn logout(sp: Tenant<'_, Sp>, jar: &CookieJar<'_>) -> Result<Delivery, Sta
     .await
 }
 
-async fn example() -> flow::Result {
+#[cfg(all(test, feature = "redis"))]
+const EXPIRED_LOGIN: u16 = 400;
+
+#[cfg(all(test, feature = "redis"))]
+use rocket::tokio::spawn;
+
+async fn example(sessions: [flow::Sessions; 2]) -> flow::Result {
     let registries = [TenantRegistry::default(), TenantRegistry::default()];
-    let app = |registry| {
-        let mut app = rocket::build().manage(flow::resolver(registry));
+    let app = |registry, sessions: &flow::Sessions| {
+        let mut app = rocket::build()
+            .manage(sessions.clone())
+            .manage(flow::resolver(registry));
         for mount in ["/alpha", "/beta", "/offline"] {
             app = app
                 .mount(mount, Sp::tenant_routes())
-                .mount(mount, routes![acs, unsolicited, logout]);
+                .mount(mount, routes![acs, sign_out, unsolicited, logout]);
         }
         Client::untracked(app)
     };
-    let apps = [app(&registries[0]).await?, app(&registries[1]).await?];
-    flow::run(&registries, async |i, path, cookie, body| {
+    let apps = [
+        app(&registries[0], &sessions[0]).await?,
+        app(&registries[1], &sessions[1]).await?,
+    ];
+    flow::run(&sessions, &registries, async |i, path, cookie, body| {
         let client = &apps[i];
-        let mut req = if body.is_empty() && !path.ends_with("/logout") {
-            client.get(path)
-        } else {
-            client.post(path).header(ContentType::Form).body(body)
-        };
+        let mut req =
+            if body.is_empty() && !path.ends_with("/logout") && !path.ends_with("/sign-out") {
+                client.get(path)
+            } else {
+                client.post(path).header(ContentType::Form).body(body)
+            };
         if let Some((name, value)) = cookie.split_once('=') {
             req = req.cookie((name.to_owned(), value.to_owned()));
         }
         let reply = req.dispatch().await;
-        let header = |name: &str| reply.headers().get_one(name).unwrap_or_default().to_owned();
         Ok(flow::Reply {
             status: reply.status().code,
-            location: header("Location"),
-            cookie: header("Set-Cookie")
-                .split(';')
-                .next()
+            location: reply
+                .headers()
+                .get_one("Location")
                 .unwrap_or_default()
                 .to_owned(),
+            cookie: flow::cookie(reply.headers().get("Set-Cookie")),
         })
     })
     .await
 }
 
 fn main() -> flow::Result {
-    rocket::tokio::runtime::Runtime::new()?.block_on(example())
+    rocket::tokio::runtime::Runtime::new()?.block_on(example(Default::default()))
 }
 
 #[cfg(all(
@@ -89,5 +126,16 @@ fn main() -> flow::Result {
 ))]
 #[rocket::async_test]
 async fn live_tenants() -> flow::Result {
-    example().await
+    example(Default::default()).await
+}
+
+#[cfg(all(test, feature = "redis"))]
+#[rocket::async_test]
+#[ignore = "run scripts/check-web-replicas"]
+async fn shared_replicas() -> flow::Result {
+    example([
+        flow::Sessions::connect().await?,
+        flow::Sessions::connect().await?,
+    ])
+    .await
 }

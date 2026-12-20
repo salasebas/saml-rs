@@ -3600,6 +3600,7 @@ dependencies = [
  "saml-rs-web",
  "serde",
  "time",
+ "tokio-postgres",
  "url",
 ]
 
@@ -3645,6 +3646,7 @@ dependencies = [
  "saml-rs-web",
  "serde",
  "time",
+ "tokio-postgres",
  "url",
 ]
 
@@ -3671,6 +3673,7 @@ dependencies = [
  "serde",
  "time",
  "tokio",
+ "tokio-postgres",
  "tower-service",
  "url",
  "warp",

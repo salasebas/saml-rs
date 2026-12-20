@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+examples/axum-sp/check-shared
+
+export COMPOSE_FILE="$PWD/examples/axum-sp/compose.shared.yaml"
+export COMPOSE_PROJECT_NAME="web-replicas-$$"
+trap 'docker compose down -v' EXIT
+docker compose up -d --wait
+export SAML_RS_REDIS_URL="redis://$(docker compose port redis 6379)/"
+postgres=$(docker compose port postgres 5432)
+for adapter in actix-web rocket warp; do
+    name=${adapter%-web}
+    docker compose exec -T postgres createdb -U postgres "$name"
+    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres "$name" < examples/axum-sp/shared.sql
+    export SAML_RS_TEST_DATABASE="postgres://postgres:local-test@$postgres/$name"
+    cargo test --locked -p "saml-rs-$adapter" --features redis --example "${name}_tenants" -- --ignored --exact shared_replicas
+done
