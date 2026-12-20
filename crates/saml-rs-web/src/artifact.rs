@@ -172,6 +172,7 @@ fn protected() -> SoapChannel {
 
 type Transport<T> = Arc<dyn Fn(&SoapRequest) -> Result<T> + Send + Sync>;
 struct Requests {
+    scope: crate::StoreScope,
     service: ArtifactResolutionService,
     store: Mutex<IssuedRequestArtifacts>,
 }
@@ -215,6 +216,10 @@ impl Callbacks {
 }
 
 impl SpArtifacts {
+    pub(crate) fn request_store_scope(&self) -> Option<crate::StoreScope> {
+        self.requests.as_ref().map(|r| r.scope)
+    }
+
     /// Publish the SP's HTTPS /resolve endpoint and retain requests in this process.
     pub fn issue_requests(self, index: u16, endpoint: EndpointUrl, lifetime: Duration) -> Self {
         self.with_request_store(
@@ -233,6 +238,7 @@ impl SpArtifacts {
     ) -> Self {
         self.requests = Some(Arc::new(Requests {
             service: ArtifactResolutionService::new(index, endpoint),
+            scope: crate::StoreScope::from(&store),
             store: Mutex::new(store),
         }));
         self

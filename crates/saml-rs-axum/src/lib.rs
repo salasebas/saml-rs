@@ -14,7 +14,6 @@
 
 mod artifact;
 mod config;
-mod diagnostics;
 mod error;
 mod event;
 mod http;
@@ -33,7 +32,6 @@ mod readme {}
 
 pub use artifact::ArtifactResolver;
 pub use config::SamlBuilder;
-pub use diagnostics::{Deployment, Diagnostic, DiagnosticField, DiagnosticKind};
 pub use error::Error;
 pub use event::Event;
 pub use http::BrowserDelivery;
@@ -43,6 +41,7 @@ pub use logout::{LocalLogout, VerifiedLogout};
 pub use request_artifact::AuthenticatedSoapPeer;
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
+pub use saml_rs_web::{Deployment, Diagnostic, DiagnosticField, DiagnosticKind};
 pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
 pub use saml_rs_web::{Outcome, Stage};
 pub use tenants::{tenant_routes, TenantRegistry};
@@ -81,7 +80,7 @@ struct Snapshot {
 }
 
 struct Inner {
-    diagnostics: diagnostics::Inputs,
+    diagnostics: saml_rs_web::SpDiagnostics,
     sp: ServiceProvider,
     initial_idp: Arc<IdpDescriptor>,
     trusted: tokio::sync::watch::Sender<Snapshot>,
@@ -149,6 +148,29 @@ impl Saml {
     /// Snapshot of the trusted peer, shared across all mounted routes.
     pub fn current_identity_provider(&self) -> Arc<IdpDescriptor> {
         self.0.idp()
+    }
+
+    /// Inspect a built connection locally using one reading of its configured clock.
+    ///
+    /// Include deadlines at either edge of the warning window and any already due.
+    /// Supply the original IdP metadata retrieval time to check cache durations.
+    /// Without it, refresh timing is unknown. A known expiry still applies.
+    /// Certificate dates help plan rotation and do not determine SAML trust.
+    /// No network, storage or validation policy changes occur.
+    #[must_use]
+    pub fn diagnostics(
+        &self,
+        deployment: Deployment,
+        warning_window: Duration,
+        retrieved_at: Option<SystemTime>,
+    ) -> Vec<Diagnostic> {
+        self.0.diagnostics.check(
+            &self.0.idp(),
+            self.0.sp.now(),
+            deployment,
+            warning_window,
+            retrieved_at,
+        )
     }
 
     /// Atomically replace the metadata for this connection and all its clones.

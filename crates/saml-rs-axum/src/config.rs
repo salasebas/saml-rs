@@ -303,13 +303,14 @@ impl SamlBuilder {
             http::check_login_binding(self.request_binding)?;
         }
         let config = self.sp_config(&base)?;
-        let diagnostics = crate::diagnostics::Inputs::new(
+        let mut diagnostics = saml_rs_web::SpDiagnostics::new(
             config.credentials(),
             self.publisher.as_ref(),
-            &pending,
-            &replay,
-            self.requests.as_ref().map(|(_, store)| store),
+            self.requests
+                .as_ref()
+                .map(|(_, store)| saml_rs_web::StoreScope::from(store)),
         );
+        diagnostics.set_stores(&pending, &replay);
         let requests = self
             .requests
             .map(|(delivery, store)| {

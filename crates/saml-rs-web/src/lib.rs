@@ -1,6 +1,10 @@
 //! Browser rules shared by the unpublished web adapters.
 mod execution;
 pub use execution::{Execution, Permit};
+mod diagnostics;
+pub use diagnostics::{
+    Deployment, Diagnostic, DiagnosticField, DiagnosticKind, SpDiagnostics, StoreScope,
+};
 mod setup;
 pub use setup::{MountedSp, SpSetup};
 

@@ -400,6 +400,37 @@ The [three tenant examples](examples/tenants/flow.rs) compare strict and
 tolerant validation of the same signed response. They also check a logout
 response claim just before expiry and at its deadline.
 
+## SP startup diagnostics
+
+Call `diagnostics` after configuring the stores and before mounting each SP.
+All four adapters use the [same checks](src/diagnostics.rs). The examples
+send findings to the operator log. Keep them out of browser responses.
+
+| Adapter | Startup example | Test evidence |
+| --- | --- | --- |
+| Axum | [Saml](../saml-rs-axum/examples/session.rs) | [Clock boundaries and mixed stores](../saml-rs-axum/tests/login/diagnostics.rs) |
+| Actix Web | [Sp before route registration](../saml-rs-actix-web/src/sp.rs#L118) | [Actix Web diagnostics](../saml-rs-actix-web/tests/diagnostics.rs) |
+| Rocket | [Sp before mount](../saml-rs-rocket/src/sp.rs#L156) | [Rocket diagnostics](../saml-rs-rocket/tests/diagnostics.rs) |
+| Warp | [Sp before building filters](../saml-rs-warp/src/sp.rs#L206) | [Warp diagnostics](../saml-rs-warp/tests/diagnostics.rs) |
+
+The [shared tests](tests_support/diagnostics.rs)
+run through each adapter's public API. They cover healthy and expired
+settings, overlapping certificates, metadata replacement and replica storage.
+Run `cargo test -p saml-rs-rocket --test diagnostics --features redis` or
+substitute `saml-rs-actix-web` or `saml-rs-warp`.
+
+Supply the retrieval time of the active trusted IdP metadata. Pass `None`
+if you lack it. Refresh timing then stays unknown, but the effective expiry
+still applies. Certificate dates help schedule rotation. They never grant
+trust or override a failed configuration or metadata update.
+
+Choose `SingleProcess` only if one process handles the entire exchange.
+With `Replicated`, replace local stores with shared pending and replay
+stores such as Redis. For request artifacts use `SpArtifacts::with_request_store`.
+Check custom stores marked `Unknown` yourself. Even for Redis the host must
+verify connectivity, namespace, live entries and session sharing. A local
+check cannot observe other processes or prove a live rotation.
+
 ## Remaining differences from Axum
 
 - [Axum](../saml-rs-axum/src/login.rs) stores a private operation ID per login.
@@ -407,9 +438,6 @@ response claim just before expiry and at its deadline.
   Keep private state in the host session and recheck ownership after verified
   login. A return path or RelayState cannot authorize an operation. Per-login
   IDs need a trusted input on each start and a compatible pending record.
-- Axum offers [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs)
-  for certificates, metadata deadlines and storage. The other hosts own
-  deployment checks.
 - The tenant examples exercise in-process rotation. The browser suite
   does not prove rotation across live replicas with Redis and PostgreSQL.
   Still test an attempt across a key change, stale and expired metadata,

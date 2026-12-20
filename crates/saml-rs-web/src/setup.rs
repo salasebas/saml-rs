@@ -146,6 +146,11 @@ impl MountedSp {
         };
         let entity = config.entity_id().as_str();
         let custom_entity = (entity != format!("{base}/metadata")).then(|| entity.to_owned());
+        let diagnostics = crate::SpDiagnostics::new(
+            config.credentials(),
+            publisher.as_ref(),
+            artifacts.request_store_scope(),
+        );
         let mut sp = artifacts.checked_provider(config)?;
         options.check_acs(
             base,
@@ -168,6 +173,7 @@ impl MountedSp {
             .transpose()?;
         Ok(MountedSp {
             execution,
+            diagnostics,
             injected_clock,
             sp,
             options,
@@ -184,6 +190,8 @@ impl MountedSp {
 pub struct MountedSp {
     /// Admission and timing for this connection.
     pub execution: Execution,
+    /// Certificate and storage inputs for startup checks.
+    pub diagnostics: crate::SpDiagnostics,
     /// Whether local expiry should follow the host clock.
     pub injected_clock: bool,
     /// Configured provider.
