@@ -186,12 +186,8 @@ pub(crate) fn issue_session(
     let deadline = session_deadline(now, max_lifetime, sso.session_not_on_or_after())
         .map_err(|error| refused(OPERATION, request_id, error))?;
 
-    let session_lifetime = deadline
-        .duration_since(now)
-        .map_err(|_| refused(OPERATION, request_id, "SessionNotOnOrAfter has passed"))?;
-    if session_lifetime.as_secs() == 0 {
-        return Err(Failure::Refused);
-    }
+    let session_lifetime = session_cookie_lifetime(now, deadline)
+        .map_err(|error| refused(OPERATION, request_id, error))?;
 
     let mail = sso
         .attributes()
@@ -460,6 +456,19 @@ pub(crate) fn session_deadline(
         .checked_add(max_session_lifetime)
         .ok_or("the maximum session lifetime overflows the clock")?;
     Ok(session_not_on_or_after.map_or(lifetime_end, |idp_end| lifetime_end.min(idp_end)))
+}
+
+pub(crate) fn session_cookie_lifetime(
+    now: SystemTime,
+    deadline: SystemTime,
+) -> Result<Duration, &'static str> {
+    let lifetime = deadline
+        .duration_since(now)
+        .map_err(|_| "SessionNotOnOrAfter has passed")?;
+    if lifetime.as_secs() == 0 {
+        return Err("less than one second remains for the session cookie");
+    }
+    Ok(lifetime)
 }
 
 pub(crate) fn query_value(query: &str, name: &str) -> Option<String> {
