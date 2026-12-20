@@ -166,8 +166,8 @@ The test checks rejection of an untrusted server, a wrong password,
 and a missing client certificate.
 
 The host owns TLS, credential verification, and account selection.
-This test covers ECP on one host. It leaves other SOAP profiles and
-the URI binding untested. TLS 1.3 does not establish support for the
+A [separate provider test](../../interop/README.md#provider-soap-and-uri)
+covers other SOAP exchanges and the URI binding. TLS 1.3 does not establish support for the
 transport versions or minimum suites in Conformance §§3.5 and 5, E50.
 
 ## Not supported

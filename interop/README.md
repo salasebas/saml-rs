@@ -55,7 +55,8 @@ no files to the crate.
 | [crewjam/saml v0.6.3 SP and IdP](crewjam/README.md) | Verify signed SimpleSign requests and responses with each peer as sender. | Go 1.25 or later |
 | [Persistent NameID handoff](#persistent-nameid-handoff) | Map a shop account over mutual TLS and resolve a shipment at the carrier with xmlsec1. | Python 3.14, OpenSSL, xmllint, xmlsec1 and local schemas |
 | [PySAML2 7.5.5 attribute authority](../docs/conformance/attribute-query.md#verify-a-signed-reply) | Send fresh SOAP queries over mutual TLS and verify signed releases, empty success and an error. | uv with Python 3.12, OpenSSL, curl and xmlsec1 |
-| [requests-ecp 0.3.2](paos.py) | Run `uv run interop/paos.py`. The client negotiates PAOS over loopback HTTP, forwards both signed messages and returns RelayState. The check verifies the HTTP routes and content types. Expect `Authenticated alice@example.com`. The host simulates user authentication and uses no TLS. | uv and Cargo |
+| [requests-ecp 0.3.2](paos.py) | Run `uv run interop/paos.py`. The client negotiates PAOS over loopback HTTP, forwards both signed messages and returns RelayState. The check verifies the HTTP routes and content types. Expect `Authenticated alice@example.com`. The HTTP host simulates login. Add `--tls` for separate Basic and mutual TLS logins. | uv and Cargo, plus OpenSSL 3 for TLS |
+| [Provider SOAP and URI](#provider-soap-and-uri) | Exercise both providers through the public API on a local TLS 1.3 host. | Cargo, Python 3.14 and OpenSSL 3 or later |
 | [saml-rs SP with ITfoxtec 4.23.1](itfoxtec/README.md) | Sign both responses for fresh request IDs and compare login with and without a SOAP header. | Docker |
 | [SimpleSAMLphp 2.5.6 SP](simplesamlphp/README.md) | Resolve a Rust artifact over SOAP, verify both response signatures independently, and recover RelayState. | Docker |
 | [Spring Security 7.2.0 SP](spring/README.md) | Authenticate the encrypted assertion, read the attributes and complete signed Redirect logout with the Rust IdP. | Docker |
@@ -73,6 +74,47 @@ checks the URLs in the signed response and the account behind the session.
 Keep their setup with those
 examples. Cargo already omits the nested packages. The Keycloak copies
 let the extracted crate run without either example.
+
+## Provider SOAP and URI
+
+Run from the repository root with `python3` and `openssl` on PATH.
+
+```sh
+cargo test --locked --test paos_sso provider_tls -- --ignored --nocapture
+```
+
+Expect a pass for both `basic` and `mtls`. The [Rust test](../tests/paos_sso/provider_tls.rs)
+passes the endpoint, headers and body to the [Python host](provider_tls.py).
+The host connects to loopback without DNS lookup. It verifies the certificate
+against the DNS name in the endpoint and sends the request over TLS 1.3.
+The server passes authenticated requests to Rust and sends its replies back
+over the same connection. Browser delivery stays in memory.
+
+| Exchange | Result checked after transport |
+| --- | --- |
+| Request artifact at the SP, response artifact at the IdP | The IdP authenticates the original request ID. The SP finishes login as Alice. |
+| SOAP logout initiated by each provider | The recipient checks the session and each initiator finishes with correlated Success. |
+| SOAP NameID management at the IdP | The IdP accepts a PySAML2 7.5.5 alias change. The test SP checks Success and correlation, then answers an IdP termination with a synthetic response that the IdP validates. |
+| URI GET at the IdP | The SP requires an individually signed POST assertion. The IdP resolves the assertion ID query for that SP and the SP verifies the original assertion bytes. |
+
+Each route requires the other provider's credentials. The client sends Basic
+on its first request or presents a pinned client certificate in a separate run.
+Every route rejects a trusted server with the wrong DNS name and an untrusted
+server with the right name. Missing or wrong Basic credentials return 401.
+Missing or wrong client certificates return 403, even when the certificate
+belongs to another trusted peer. These probes must fail before SAML dispatch.
+The Basic run substitutes `SOAPAction: ""` when the header is present.
+The mutual TLS run keeps the original value. Bindings §3.2.3 requires the
+responder to ignore the value. The client checks the response media type
+and cache controls.
+
+The host maps credentials to local descriptors and supplies the authenticated
+IdP identity for URI retrieval. For SOAP it attests mutual authentication,
+integrity and confidentiality through `SoapChannel`. The crate relies on that
+attestation. Only the test SP implements the management counterpart here.
+The test uses static local metadata and ephemeral certificates. It does not
+verify production trust provisioning, metadata refresh, identifier changes in
+an account store, session invalidation or [historical transport requirements](../docs/conformance/idp-sp-operational-modes.md#application-duties).
 
 ## Persistent NameID handoff
 
