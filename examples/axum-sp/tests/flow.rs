@@ -245,13 +245,16 @@ impl Harness {
         Ok(form_pairs(response.post_form()?.fields()))
     }
 
-    /// A full login. Returns the session cookie.
-    async fn sign_in(&self, assertion: SsoAssertion) -> TestResult<String> {
+    async fn login_response(&self, assertion: SsoAssertion) -> TestResult<Response<Body>> {
         let login = self.start_login(None).await?;
         let fields = self.respond(&login, assertion)?;
-        let response = self
-            .post(paths::ACS, &fields, Some(&login.pending_cookie))
-            .await?;
+        self.post(paths::ACS, &fields, Some(&login.pending_cookie))
+            .await
+    }
+
+    /// A full login. Returns the session cookie.
+    async fn sign_in(&self, assertion: SsoAssertion) -> TestResult<String> {
+        let response = self.login_response(assertion).await?;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         Ok(set_cookie(&response, "sp_session").ok_or("no session cookie")?)
     }
@@ -929,3 +932,6 @@ mod shared;
 #[cfg(feature = "adapter")]
 #[path = "flow/accounts.rs"]
 mod accounts;
+
+#[path = "flow/session_lifetime.rs"]
+mod session_lifetime;

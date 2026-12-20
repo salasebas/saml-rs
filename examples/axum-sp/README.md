@@ -292,6 +292,12 @@ Environment variables override the defaults, which match the committed realm.
 | `SP_PRIVATE_KEY_FILE` | `keys/sp-key.pem` |
 | `SESSION_MAX_LIFETIME_SECONDS` | `28800` |
 
+Set `SESSION_MAX_LIFETIME_SECONDS` to a positive integer.
+The demo refuses to start if the deadline exceeds the system clock range.
+At sign-in, the earlier of this limit and the IdP's `SessionNotOnOrAfter` applies.
+If less than one second remains, the demo refuses sign-in without creating a
+session or setting a session cookie. Cookie `Max-Age` uses whole seconds.
+
 The service provider reads the IdP metadata file as trusted, without a
 signature. Load it only from a file you control. Logout goes to the IdP's
 first `https` `SingleLogoutService`, or to the local Keycloak's `http` one when

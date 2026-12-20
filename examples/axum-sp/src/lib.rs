@@ -62,8 +62,19 @@ pub struct Config {
     /// The key that signs `AuthnRequest` and `LogoutRequest`, and the
     /// certificate SP metadata publishes for it.
     pub sp_signing_credential: X509Credential,
-    /// The longest a session lasts, whatever `SessionNotOnOrAfter` says.
+    /// The session limit must be at least one second and fit on the clock.
+    /// An earlier `SessionNotOnOrAfter` takes precedence.
     pub max_session_lifetime: Duration,
+}
+
+impl Config {
+    fn validate_session_lifetime(&self, now: SystemTime) -> Result<(), &'static str> {
+        if self.max_session_lifetime.as_secs() == 0 {
+            return Err("the maximum session lifetime must be at least one second (SESSION_MAX_LIFETIME_SECONDS)");
+        }
+        handlers::session_deadline(now, self.max_session_lifetime, None)?;
+        Ok(())
+    }
 }
 
 /// The SP's own URLs below [`Config::public_base_url`].
@@ -92,7 +103,7 @@ pub const PENDING_LIFETIME: Duration = Duration::from_secs(10 * 60);
 ///
 /// # Errors
 ///
-/// Returns [`SamlError`] when a URL, key, or the identity provider metadata
+/// Returns [`SamlError`] when a URL, key, session lifetime, or the identity provider metadata
 /// is invalid.
 pub fn router(
     config: Config,
@@ -202,6 +213,9 @@ impl AppState {
         stores: Arc<Stores>,
         build: impl FnOnce(&Url, X509Credential, AcsEndpoint) -> Result<SpConfigBuilder, SamlError>,
     ) -> Result<Self, SamlError> {
+        config
+            .validate_session_lifetime(clock())
+            .map_err(|message| SamlError::Invalid(message.into()))?;
         let endpoint = AcsEndpoint::post(sp_url(&config.public_base_url, paths::ACS)?)?;
         let acs = endpoint.location().clone();
         let builder = build(
