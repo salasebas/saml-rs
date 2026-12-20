@@ -34,6 +34,8 @@ The optional `serde` feature implements `Serialize` and `Deserialize` for these 
 | `PendingLogoutRequestSnapshot` | `PendingLogoutRequest::snapshot` |
 | `PendingManageNameIdRequestSnapshot` | `PendingManageNameIdRequest::snapshot` |
 
+For login and logout, use `into_snapshot()` to move the owned values into storage. Use `snapshot()` when you still need the pending request.
+
 ```sh
 cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main --features serde
 ```
@@ -50,7 +52,7 @@ cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main -
 #     key: &str,
 #     started: saml_rs::Started<saml_rs::AuthnRequest>,
 # ) -> Result<(), Box<dyn std::error::Error>> {
-store.set(key, serde_json::to_string(&started.pending.snapshot())?)?;
+store.set(key, serde_json::to_string(&started.pending.into_snapshot())?)?;
 
 let stored = store.get(key)?;
 let pending = PendingAuthnRequest::from_snapshot(serde_json::from_str(&stored)?)?;

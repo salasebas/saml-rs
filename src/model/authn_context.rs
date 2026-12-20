@@ -50,6 +50,10 @@ pub struct AuthnContextReference {
 }
 
 impl AuthnContextReference {
+    pub(crate) fn into_uri(self) -> String {
+        self.uri
+    }
+
     /// An `<AuthnContextClassRef>`.
     ///
     /// # Errors

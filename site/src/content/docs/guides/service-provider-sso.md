@@ -52,7 +52,7 @@ let idp = IdpDescriptor::from_signed_metadata(
 
 let provider = sp.identity_provider(&idp);
 let started = provider.login().relay_state(state.clone()).post()?;
-store_with_session(&state, started.pending.snapshot());
+store_with_session(&state, started.pending.into_snapshot());
 send_to_browser(started.outbound);
 
 let input = Inbound::post_pairs(pairs);

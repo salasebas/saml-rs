@@ -54,7 +54,7 @@ to `SpConfigBuilder::slo_endpoint`. For HTTP-Redirect, use `ServiceProvider::bui
 # ) -> Result<(), Box<dyn std::error::Error>> {
 let provider = sp.identity_provider(&idp);
 let logout = provider.logout(&session).post()?;
-store_with_session(logout.pending.snapshot());
+store_with_session(logout.pending.into_snapshot());
 
 let pending = PendingLogoutRequest::from_snapshot(load_snapshot())?;
 let completed = provider.finish_logout(&pending, validation).post(response_fields)?;
@@ -137,7 +137,7 @@ let outbound = if support == Some(true) {
     provider.async_logout(&subject).require_https().redirect()?
 } else {
     let logout = provider.logout_subject(&subject).require_https().redirect()?;
-    store_with_session(logout.pending.snapshot());
+    store_with_session(logout.pending.into_snapshot());
     logout.outbound
 };
 let url = outbound.redirect_url()?;

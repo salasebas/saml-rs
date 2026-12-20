@@ -54,6 +54,10 @@ pub const MAX_RECEIVED_RELAY_STATE_BYTES: usize = 4096;
 pub struct RelayState(String);
 
 impl RelayState {
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+
     /// Wrap a RelayState value this side sends.
     ///
     /// An empty value sends the `RelayState` parameter with no value. Many

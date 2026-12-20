@@ -13,6 +13,10 @@ impl std::str::FromStr for EndpointUrl {
 }
 
 impl EndpointUrl {
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+
     /// Validate and wrap an absolute HTTP(S) URL.
     ///
     /// # Errors

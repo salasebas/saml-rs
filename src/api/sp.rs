@@ -644,10 +644,9 @@ impl ServiceProvider {
         idp: &IdpDescriptor,
         pending: &PendingAuthnRequest,
         input: Inbound<SsoResponse>,
-        mut validation: SamlValidationContext<'_>,
+        validation: SamlValidationContext<'_>,
     ) -> Result<SsoSession, SamlError> {
-        let session = self.parsed_sso_session(idp, pending, input, &validation)?;
-        self.finish_validated_session(session, &mut validation, &[], Some(pending))
+        self.finish_sso_with_outstanding_logout(idp, pending, input, validation, &[])
     }
 
     /// Finish SP-initiated SSO and apply all outstanding logouts.
@@ -750,10 +749,9 @@ impl ServiceProvider {
         &self,
         idp: &IdpDescriptor,
         input: Inbound<SsoResponse>,
-        mut validation: SamlValidationContext<'_>,
+        validation: SamlValidationContext<'_>,
     ) -> Result<SsoSession, SamlError> {
-        let session = self.parsed_unsolicited_session(idp, input, &validation)?;
-        self.finish_validated_session(session, &mut validation, &[], None)
+        self.accept_unsolicited_sso_with_outstanding_logout(idp, input, validation, &[])
     }
 
     /// Accept an IdP-initiated HTTP-POST response from a configured identity provider.

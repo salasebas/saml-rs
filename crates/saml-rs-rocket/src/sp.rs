@@ -469,7 +469,7 @@ impl Sp {
             relay.clone(),
         )?;
         let delivery = Delivery::new(&started.outbound)?;
-        Ok((delivery, relay, started.pending.snapshot()))
+        Ok((delivery, relay, started.pending.into_snapshot()))
     }
 
     /// Start logout with the default local store after revoking the session.
@@ -547,7 +547,7 @@ impl Sp {
             c.options.logout_binding(),
         )?;
         let delivery = Delivery::new(&started.outbound)?;
-        Ok((delivery, relay, started.pending.snapshot()))
+        Ok((delivery, relay, started.pending.into_snapshot()))
     }
 }
 

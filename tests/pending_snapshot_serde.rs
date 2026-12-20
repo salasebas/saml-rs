@@ -3,9 +3,9 @@
 use std::error::Error;
 
 use saml_rs::{
-    AuthnContextReference, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, PendingManageNameIdRequest, PendingManageNameIdRequestSnapshot,
-    SamlError,
+    AuthnContextReference, NameId, PendingAuthnRequest, PendingAuthnRequestSnapshot,
+    PendingLogoutRequest, PendingLogoutRequestSnapshot, PendingManageNameIdRequest,
+    PendingManageNameIdRequestSnapshot, SamlError,
 };
 use serde_json::Value;
 
@@ -203,14 +203,23 @@ fn pending_snapshot_serde_authn_request_reads_old_snapshot_without_authn_context
 fn pending_snapshot_serde_authn_request_round_trips_required_authn_contexts(
 ) -> Result<(), Box<dyn Error>> {
     let mut class_snapshot = documented_authn_request_snapshot();
+    class_snapshot.required_subject = Some(
+        NameId::persistent("alice")?
+            .with_name_qualifier("https://idp.example.com/metadata")
+            .with_sp_name_qualifier("https://sp.example.com/metadata")
+            .with_sp_provided_id("local-alice"),
+    );
     class_snapshot.required_authn_context_class_refs = vec![
         "https://refeds.org/profile/mfa".to_string(),
         "urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken".to_string(),
     ];
-    let class_pending = PendingAuthnRequest::from_snapshot(class_snapshot)?;
+    let class_pending = PendingAuthnRequest::from_snapshot(class_snapshot.clone())?;
     let class_json = serde_json::to_string(&class_pending.snapshot())?;
     let restored_class = PendingAuthnRequest::from_snapshot(serde_json::from_str(&class_json)?)?;
     assert_eq!(restored_class, class_pending);
+    let stored = class_pending.into_snapshot();
+    assert_eq!(stored, class_snapshot);
+    assert_eq!(serde_json::to_string(&stored)?, class_json);
     assert_eq!(
         restored_class.required_authn_context(),
         Some(
@@ -226,10 +235,13 @@ fn pending_snapshot_serde_authn_request_round_trips_required_authn_contexts(
     let mut decl_snapshot = documented_authn_request_snapshot();
     decl_snapshot.required_authn_context_decl_refs =
         vec!["https://idp.example.com/context/mfa".to_string()];
-    let decl_pending = PendingAuthnRequest::from_snapshot(decl_snapshot)?;
+    let decl_pending = PendingAuthnRequest::from_snapshot(decl_snapshot.clone())?;
     let decl_json = serde_json::to_string(&decl_pending.snapshot())?;
     let restored_decl = PendingAuthnRequest::from_snapshot(serde_json::from_str(&decl_json)?)?;
     assert_eq!(restored_decl, decl_pending);
+    let stored = decl_pending.into_snapshot();
+    assert_eq!(stored, decl_snapshot);
+    assert_eq!(serde_json::to_string(&stored)?, decl_json);
     assert_eq!(
         restored_decl.required_authn_context(),
         Some(
@@ -293,7 +305,7 @@ fn pending_snapshot_serde_logout_request_round_trips() -> Result<(), Box<dyn Err
     );
     snapshot.relay_state = Some(String::new());
     snapshot.not_on_or_after = Some("2026-07-04T12:05:00Z".to_string());
-    let pending = PendingLogoutRequest::from_snapshot(snapshot)?;
+    let pending = PendingLogoutRequest::from_snapshot(snapshot.clone())?;
 
     let json = serde_json::to_string(&pending.snapshot())?;
 
@@ -301,6 +313,9 @@ fn pending_snapshot_serde_logout_request_round_trips() -> Result<(), Box<dyn Err
         PendingLogoutRequest::from_snapshot(serde_json::from_str(&json)?)?,
         pending
     );
+    let stored = pending.into_snapshot();
+    assert_eq!(stored, snapshot);
+    assert_eq!(serde_json::to_string(&stored)?, json);
     Ok(())
 }
 

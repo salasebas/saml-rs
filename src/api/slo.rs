@@ -77,7 +77,7 @@ impl ServiceProvider {
     /// # ) -> Result<(), saml_rs::SamlError> {
     /// let started = sp.start_slo(idp, &subject, StartSlo::post())?;
     /// let form = started.outbound.post_form()?;
-    /// let snapshot = started.pending.snapshot();
+    /// let snapshot = started.pending.into_snapshot();
     /// # let _ = (form, snapshot);
     /// # Ok(()) }
     /// ```
@@ -453,7 +453,7 @@ impl IdentityProvider {
     /// # ) -> Result<(), saml_rs::SamlError> {
     /// let started = idp.start_slo(sp, &subject, StartSlo::post())?;
     /// let form = started.outbound.post_form()?;
-    /// let snapshot = started.pending.snapshot();
+    /// let snapshot = started.pending.into_snapshot();
     /// # let _ = (form, snapshot);
     /// # Ok(()) }
     /// ```
