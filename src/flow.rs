@@ -259,6 +259,7 @@ struct PreparedMessage {
     saml_content: String,
     assertion: Option<std::ops::Range<usize>>,
     encrypted_elements: Option<bool>,
+    decryption_work: usize,
     authentication: MessageAuthentication,
     verified_xml_signatures: Vec<VerifiedXmlSignatureEvidence>,
 }
@@ -285,6 +286,7 @@ impl PreparedMessage {
             saml_content: xml,
             assertion,
             encrypted_elements: None,
+            decryption_work: 0,
             authentication: MessageAuthentication::Unauthenticated,
             verified_xml_signatures: Vec::new(),
         }
@@ -682,6 +684,7 @@ fn decrypt_assertion_elements(
             &prepared.saml_content,
             prepared.response_root()?,
             prepared.assertion_xml(),
+            prepared.decryption_work,
             opts,
         )?;
     Ok(PreparedMessage {

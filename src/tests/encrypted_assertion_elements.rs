@@ -5,6 +5,8 @@
 //! FIPS rejects the SHA-1 RSA-OAEP key transport these tests use.
 #![cfg(any(feature = "crypto-rustcrypto", feature = "crypto-aws-lc"))]
 
+mod shared_key;
+
 use super::post_validation::post_validation;
 use saml_rs::tests::engine::IdpMessages;
 use std::time::SystemTime;

@@ -1,3 +1,5 @@
+mod reference;
+
 use std::ops::Range;
 
 use super::{
@@ -40,6 +42,7 @@ pub(crate) struct AssertionDecryptionOptions {
     pub allow_rsa15_key_transport_decryption: bool,
     pub allow_cbc_decryption: bool,
     pub max_decryption_work: usize,
+    pub accounted_work: usize,
 }
 
 impl Default for AssertionDecryptionOptions {
@@ -48,6 +51,7 @@ impl Default for AssertionDecryptionOptions {
             allow_rsa15_key_transport_decryption: false,
             allow_cbc_decryption: true,
             max_decryption_work: crate::constants::DEFAULT_MAX_DECRYPTION_WORK,
+            accounted_work: 0,
         }
     }
 }
@@ -58,6 +62,7 @@ impl From<&EntitySetting> for AssertionDecryptionOptions {
             allow_rsa15_key_transport_decryption: setting.allow_rsa15_key_transport_decryption,
             allow_cbc_decryption: setting.allow_cbc_decryption,
             max_decryption_work: setting.max_decryption_work,
+            accounted_work: 0,
         }
     }
 }
@@ -68,6 +73,7 @@ impl From<&FlowOptions<'_>> for AssertionDecryptionOptions {
             allow_rsa15_key_transport_decryption: options.allow_rsa15_key_transport_decryption,
             allow_cbc_decryption: options.allow_cbc_decryption,
             max_decryption_work: options.max_decryption_work,
+            accounted_work: 0,
         }
     }
 }
@@ -150,18 +156,19 @@ pub(crate) fn decrypt_assertion_with_limits(
     limits: XmlLimits,
 ) -> Result<(String, String), SamlError> {
     dom::parse_document(xml, limits)?;
-    let (response, assertions) = decrypt_assertions_with_limits(
+    let response = decrypt_assertions_with_limits(
         SignatureSource::new(xml),
         std::slice::from_ref(enc_key),
         options,
         limits,
     )?;
-    let assertion = assertions
+    let assertion = response
+        .plaintext_ranges
         .into_iter()
         .next()
         .ok_or(SamlError::AssertionMissing)?;
-    let assertion = response[assertion].to_string();
-    Ok((response, assertion))
+    let assertion = response.xml[assertion].to_string();
+    Ok((response.xml, assertion))
 }
 
 /// The response has already passed DOM validation with `limits`.
@@ -170,10 +177,10 @@ pub(crate) fn decrypt_assertions_with_limits(
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
-) -> Result<(String, Vec<Range<usize>>), SamlError> {
+) -> Result<DecryptedDocument, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
     let doc = source.document()?;
-    let decrypted = decrypt_in_document(doc, limits, enc_keys.len(), options, |document| {
+    decrypt_in_document(doc, limits, enc_keys.len(), options, |document, _| {
         let encrypted = root_children(document, namespace::ASSERTION, "EncryptedAssertion")?;
         if encrypted.is_empty() {
             return Err(if super::assertions(document)?.is_empty() {
@@ -194,13 +201,13 @@ pub(crate) fn decrypt_assertions_with_limits(
                     enc_keys,
                     options,
                     limits,
+                    None,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(replacements))
     })?
-    .ok_or(SamlError::AssertionMissing)?;
-    Ok((decrypted.xml, decrypted.plaintext_ranges))
+    .ok_or(SamlError::AssertionMissing)
 }
 
 pub(crate) fn decrypt_root_child(
@@ -210,11 +217,12 @@ pub(crate) fn decrypt_root_child(
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
 ) -> Result<String, SamlError> {
-    decrypt_selected(xml, limits, enc_keys.len(), options, |document| {
+    decrypt_selected(xml, limits, enc_keys.len(), options, |document, _| {
         let [element] = root_children(document, kind.namespace, kind.encrypted)?[..] else {
             return Ok(None);
         };
-        let replacement = decrypted_element(document, element, kind, enc_keys, options, limits)?;
+        let replacement =
+            decrypted_element(document, element, kind, enc_keys, options, limits, None)?;
         Ok(Some(vec![replacement]))
     })?
     .map(|decrypted| decrypted.xml)
@@ -230,7 +238,7 @@ pub(crate) fn decrypt_authn_request_encrypted_id(
     limits: XmlLimits,
     authentication: MessageAuthentication,
 ) -> Result<Option<String>, SamlError> {
-    let decrypted = decrypt_selected(xml, limits, keys.len(), options, |document| {
+    let decrypted = decrypt_selected(xml, limits, keys.len(), options, |document, _| {
         let [subject] = root_children(document, namespace::ASSERTION, "Subject")?[..] else {
             return Ok(None);
         };
@@ -260,6 +268,7 @@ pub(crate) fn decrypt_authn_request_encrypted_id(
             &enc_keys,
             options,
             limits,
+            None,
         )
         else {
             return Ok(None);
@@ -292,7 +301,7 @@ pub(crate) fn decrypt_assertion_elements(
     limits: XmlLimits,
     required: AssertionElementEncryption,
 ) -> Result<String, SamlError> {
-    let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document| {
+    let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document, work| {
         for kind in selected_kinds(required) {
             if !assertion_elements(document, kind.parent, kind.plaintext)?.is_empty() {
                 return Err(SamlError::EncryptionRequired {
@@ -300,13 +309,28 @@ pub(crate) fn decrypt_assertion_elements(
                 });
             }
         }
-        let mut replacements = Vec::new();
+        let mut wrappers = Vec::new();
         for kind in [ENCRYPTED_ID, ENCRYPTED_ATTRIBUTE] {
-            for element in assertion_elements(document, kind.parent, kind.encrypted)? {
-                replacements.push(decrypted_element(
-                    document, element, kind, enc_keys, options, limits,
-                )?);
+            wrappers.extend(
+                assertion_elements(document, kind.parent, kind.encrypted)?
+                    .into_iter()
+                    .map(|node| (node, kind)),
+            );
+        }
+        let mut replacements = Vec::new();
+        for &(element, kind) in &wrappers {
+            let shared = reference::shared_key(document, element, &wrappers);
+            if let Some(key) = shared {
+                *work = work::add_revealed_work(
+                    (*work).max(options.accounted_work),
+                    work::element_count(document, key),
+                    enc_keys.len(),
+                    options.max_decryption_work,
+                )?;
             }
+            replacements.push(decrypted_element(
+                document, element, kind, enc_keys, options, limits, shared,
+            )?);
         }
         Ok((!replacements.is_empty()).then_some(replacements))
     })?;
@@ -336,7 +360,7 @@ pub(crate) fn decrypt_logout_request_encrypted_id(
     limits: XmlLimits,
 ) -> Result<LogoutRequestEncryptedId, SamlError> {
     let mut malformed = None;
-    let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document| {
+    let decrypted = decrypt_selected(xml, limits, enc_keys.len(), options, |document, _| {
         match logout_request_encrypted_id(document, enc_keys, options, limits)? {
             EncryptedIdContent::Decrypted(element) => Ok(Some(vec![element])),
             EncryptedIdContent::Unread => Ok(None),
@@ -418,9 +442,10 @@ struct DecryptedElement {
     revealed_elements: usize,
 }
 
-struct DecryptedDocument {
-    xml: String,
-    plaintext_ranges: Vec<Range<usize>>,
+pub(crate) struct DecryptedDocument {
+    pub work: usize,
+    pub xml: String,
+    pub plaintext_ranges: Vec<Range<usize>>,
 }
 
 fn decrypt_selected(
@@ -428,7 +453,10 @@ fn decrypt_selected(
     limits: XmlLimits,
     keys: usize,
     options: AssertionDecryptionOptions,
-    decrypt: impl FnOnce(&XmlDocument<'_>) -> Result<Option<Vec<DecryptedElement>>, SamlError>,
+    decrypt: impl FnOnce(
+        &XmlDocument<'_>,
+        &mut usize,
+    ) -> Result<Option<Vec<DecryptedElement>>, SamlError>,
 ) -> Result<Option<DecryptedDocument>, SamlError> {
     crate::crypto::provider::ensure_crypto_provider_initialized()?;
     dom::parse_document(xml, limits)?;
@@ -440,10 +468,13 @@ fn decrypt_in_document(
     limits: XmlLimits,
     keys: usize,
     options: AssertionDecryptionOptions,
-    decrypt: impl FnOnce(&XmlDocument<'_>) -> Result<Option<Vec<DecryptedElement>>, SamlError>,
+    decrypt: impl FnOnce(
+        &XmlDocument<'_>,
+        &mut usize,
+    ) -> Result<Option<Vec<DecryptedElement>>, SamlError>,
 ) -> Result<Option<DecryptedDocument>, SamlError> {
     let mut work = work::document_work(document, keys, options.max_decryption_work)?;
-    let Some(replacements) = decrypt(document)? else {
+    let Some(replacements) = decrypt(document, &mut work)? else {
         return Ok(None);
     };
     for replacement in &replacements {
@@ -461,6 +492,7 @@ fn decrypt_in_document(
     let decrypted = splice(document.input_text(), &replacements);
     limits.check_input_bytes(decrypted.xml.len())?;
     Ok(Some(DecryptedDocument {
+        work,
         xml: decrypted.xml,
         plaintext_ranges: decrypted.replacement_ranges,
     }))
@@ -475,10 +507,23 @@ fn decrypted_element(
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
     limits: XmlLimits,
+    shared: Option<NodeId>,
 ) -> Result<DecryptedElement, SamlError> {
-    let peer_keys = require_encrypted_element_children(document, element, kind)?;
-    let mut decrypted =
-        decrypt_with_keys(&encrypted_wrapper(document, element)?, enc_keys, options)?;
+    let mut peer_keys = require_encrypted_element_children(document, element, kind)?;
+    let mut wrapper = encrypted_wrapper(document, element)?;
+    if let Some(key) = shared {
+        let key_xml = encrypted_wrapper(document, key)?;
+        let key_xml = with_namespace_declarations(&key_xml, [("", "")])?;
+        let root = dom::parse_shallow_document(&wrapper, limits)?;
+        let end = root
+            .children
+            .first()
+            .ok_or_else(|| encrypted_element_children_error(kind))?
+            .end;
+        wrapper.insert_str(end, &key_xml);
+        peer_keys += 1;
+    }
+    let mut decrypted = decrypt_with_keys(&wrapper, enc_keys, options)?;
     let span = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
     let range = node_range(document, element)?;
     let bindings = changed_bindings(document, element)?;

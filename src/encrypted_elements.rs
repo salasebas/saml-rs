@@ -24,6 +24,7 @@ pub(crate) fn decrypt_verified_assertion_elements(
     saml_content: &str,
     original_root: &QualifiedElement,
     assertion: Option<&str>,
+    accounted_work: usize,
     opts: &FlowOptions<'_>,
 ) -> Result<(String, QualifiedElement, Option<std::ops::Range<usize>>), SamlError> {
     use crate::constants::ParserType;
@@ -34,7 +35,10 @@ pub(crate) fn decrypt_verified_assertion_elements(
     let content = decrypt_assertion_elements(
         saml_content,
         &keys,
-        opts.into(),
+        crate::crypto::enc::AssertionDecryptionOptions {
+            accounted_work,
+            ..opts.into()
+        },
         opts.xml_limits,
         opts.assertion_elements,
     )?;
@@ -81,6 +85,7 @@ pub(crate) fn decrypt_verified_assertion_elements(
     _saml_content: &str,
     _root: &QualifiedElement,
     _assertion: Option<&str>,
+    _accounted_work: usize,
     _opts: &FlowOptions<'_>,
 ) -> Result<(String, QualifiedElement, Option<std::ops::Range<usize>>), SamlError> {
     Err(SamlError::Unsupported(
@@ -101,6 +106,7 @@ pub(crate) fn should_decrypt_assertions(
 
 #[cfg(crypto)]
 pub(crate) struct DecryptedResponse {
+    pub work: usize,
     pub xml: String,
     pub root: QualifiedElement,
     pub assertions: Vec<std::ops::Range<usize>>,
@@ -114,17 +120,18 @@ pub(crate) fn decrypt_assertions(
 ) -> Result<DecryptedResponse, SamlError> {
     use crate::crypto::{enc::decrypt_assertions_with_limits, keys::load_decryption_keys};
 
-    let (content, assertions) = decrypt_assertions_with_limits(
+    let decrypted = decrypt_assertions_with_limits(
         source,
         &load_decryption_keys(opts.decryption_keys)?,
         opts.into(),
         opts.xml_limits,
     )?;
-    let root = crate::schema::document(&content, opts.xml_limits, opts.schema_validator)?;
+    let root = crate::schema::document(&decrypted.xml, opts.xml_limits, opts.schema_validator)?;
     crate::xml::validate_protocol_profile(&root, parser_type)?;
     Ok(DecryptedResponse {
-        xml: content,
+        xml: decrypted.xml,
+        work: decrypted.work,
         root,
-        assertions,
+        assertions: decrypted.plaintext_ranges,
     })
 }
