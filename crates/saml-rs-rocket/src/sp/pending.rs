@@ -20,18 +20,18 @@ impl Start {
         }
     }
 
-    fn expired(&self, now: SystemTime) -> bool {
-        self.age(now).is_some_and(|age| age >= crate::LIFETIME)
+    fn expired(&self, now: SystemTime, lifetime: Duration) -> bool {
+        self.age(now).is_some_and(|age| age >= lifetime)
     }
 }
 
-fn cookie(relay: &RelayState, secret: String) -> Cookie<'static> {
+fn cookie(relay: &RelayState, secret: String, lifetime: Duration) -> Cookie<'static> {
     Cookie::build((format!("__Host-saml_{}", relay.as_str()), secret))
         .path("/")
         .http_only(true)
         .secure(true)
         .same_site(SameSite::None)
-        .max_age(rocket::time::Duration::seconds(300))
+        .max_age(rocket::time::Duration::seconds(lifetime.as_secs() as i64))
         .build()
 }
 
@@ -39,18 +39,18 @@ type LocalEntries<T> = HashMap<String, (Start, RelayState, T)>;
 
 #[derive(Clone)]
 pub(super) enum Pending<T> {
-    Local(Arc<Mutex<LocalEntries<T>>>, bool),
+    Local(Arc<Mutex<LocalEntries<T>>>, bool, Duration),
     Shared(Attempts),
 }
 
 impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
-    pub(super) fn local(injected: bool) -> Self {
-        Self::Local(Arc::default(), injected)
+    pub(super) fn local(injected: bool, lifetime: Duration) -> Self {
+        Self::Local(Arc::default(), injected, lifetime)
     }
 
     pub(super) fn set_connection(&mut self, id: &str) {
         match self {
-            Self::Local(entries, _) => *entries = Arc::default(),
+            Self::Local(entries, ..) => *entries = Arc::default(),
             Self::Shared(store) => store.set_connection(id),
         }
     }
@@ -62,12 +62,12 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         relay: RelayState,
         value: T,
     ) -> Step<()> {
-        let Self::Local(entries, injected) = self else {
+        let Self::Local(entries, injected, lifetime) = self else {
             return Err(STORAGE);
         };
         let secret = token()?;
         let mut map = entries.lock().map_err(|_| STORAGE)?;
-        map.retain(|_, (start, _, _)| !start.expired(now));
+        map.retain(|_, (start, _, _)| !start.expired(now, *lifetime));
         if map.len() >= 1024 || map.contains_key(&secret) {
             return Err(STORAGE);
         }
@@ -83,7 +83,7 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
                 value,
             ),
         );
-        jar.add(cookie(&relay, secret));
+        jar.add(cookie(&relay, secret, *lifetime));
         Ok(())
     }
 
@@ -102,7 +102,7 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
             .save(now, relay.as_str(), &secret, &value)
             .await
             .map_err(|_| STORAGE)?;
-        jar.add(cookie(&relay, secret));
+        jar.add(cookie(&relay, secret, store.lifetime()));
         Ok(())
     }
 
@@ -115,18 +115,18 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         let relay = relay
             .filter(|r| r.as_str().len() == 64 && r.as_str().bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
-        let removal = cookie(&relay, String::new());
+        let removal = cookie(&relay, String::new(), Duration::ZERO);
         let secret = jar
             .get(removal.name())
             .ok_or(Failure(Status::Forbidden, Outcome::CorrelationFailed))?
             .value();
         let value = match self {
-            Self::Local(entries, _) => {
+            Self::Local(entries, _, lifetime) => {
                 let mut map = entries.lock().map_err(|_| STORAGE)?;
                 let (start, expected, _) = map
                     .get(secret)
                     .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
-                if expected != &relay || start.age(now).is_none_or(|age| age >= crate::LIFETIME) {
+                if expected != &relay || start.age(now).is_none_or(|age| age >= *lifetime) {
                     return Err(Failure(Status::Forbidden, Outcome::CorrelationFailed));
                 }
                 map.remove(secret)
@@ -151,7 +151,7 @@ mod tests {
     #[rocket::async_test]
     async fn delayed_save_keeps_both_attempts() -> Result<(), Box<dyn std::error::Error>> {
         let client = rocket::local::asynchronous::Client::untracked(rocket::build()).await?;
-        let store = Pending::local(true);
+        let store = Pending::local(true, Duration::from_secs(300));
         let jar = client.cookies();
         let earlier = SystemTime::UNIX_EPOCH;
         let later = earlier + Duration::from_secs(1);

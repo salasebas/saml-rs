@@ -1,4 +1,4 @@
-use crate::LoginOptions;
+use crate::{execution::RETENTION, LoginOptions};
 use saml_rs::{
     AcsEndpoint, AnsweredArtifact, ArtifactDelivery, ArtifactResolutionService, ArtifactStore,
     AuthnRequest, Credentials, DeliveredArtifact, EndpointUrl, EntityId, FormField, HttpHeader,
@@ -14,8 +14,8 @@ use std::{
 };
 use url::Url;
 
-const LIMIT: usize = 1 << 20;
-const RETENTION: Duration = Duration::from_secs(3600);
+/// Maximum size of an artifact query or SOAP envelope, in bytes.
+pub const ARTIFACT_LIMIT: usize = 1 << 20;
 type Result<T> = std::result::Result<T, SamlError>;
 
 fn invalid() -> SamlError {
@@ -43,7 +43,7 @@ fn check_names<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
 
 /// Read a bounded GET query, rejecting mixed bindings before correlation.
 pub fn artifact_query(query: &str) -> Result<DeliveredArtifact> {
-    if query.len() > LIMIT || query.split('&').count() > 32 {
+    if query.len() > ARTIFACT_LIMIT || query.split('&').count() > 32 {
         return Err(invalid());
     }
     let raw = query.strip_prefix('?').unwrap_or(query);
@@ -91,7 +91,7 @@ pub struct SoapReply {
 
 impl SoapReply {
     fn envelope(&self) -> Result<&str> {
-        if self.body.len() > LIMIT {
+        if self.body.len() > ARTIFACT_LIMIT {
             return Err(invalid());
         }
         match self.status {
@@ -120,7 +120,7 @@ pub(crate) fn https(endpoint: &EndpointUrl) -> Result<Url> {
 
 fn check_request(request: &SoapRequest) -> Result<()> {
     https(request.endpoint())?;
-    if request.envelope().len() > LIMIT {
+    if request.envelope().len() > ARTIFACT_LIMIT {
         return Err(invalid());
     }
     Ok(())
@@ -132,13 +132,13 @@ fn answer(
     body: &[u8],
     run: impl FnOnce(&str) -> Result<AnsweredArtifact>,
 ) -> Result<SoapReply> {
-    if https(endpoint)?.path() != path || body.len() > LIMIT {
+    if https(endpoint)?.path() != path || body.len() > ARTIFACT_LIMIT {
         return Err(invalid());
     }
     let code = match std::str::from_utf8(body) {
         Err(_) => SoapFaultCode::Client,
         Ok(xml) => match run(xml) {
-            Ok(answer) if answer.response().envelope().len() <= LIMIT => {
+            Ok(answer) if answer.response().envelope().len() <= ARTIFACT_LIMIT => {
                 let response = answer.response();
                 return Ok(SoapReply {
                     status: 200,
@@ -186,6 +186,7 @@ impl Requests {
 /// Opt in independently to issuing request artifacts and resolving response artifacts.
 #[derive(Clone, Default)]
 pub struct SpArtifacts {
+    pub(crate) retention: Option<Duration>,
     requests: Option<Arc<Requests>>,
     resolver: Option<Transport<SoapReply>>,
 }
@@ -375,7 +376,7 @@ impl SpArtifacts {
         let send = self.resolver.as_ref().ok_or_else(invalid)?;
         let resolution = sp
             .identity_provider(idp)
-            .resolve_artifact(delivered.artifact(), RETENTION)
+            .resolve_artifact(delivered.artifact(), self.retention.unwrap_or(RETENTION))
             .signed_soap(protected(), cache)?;
         check_request(resolution.request())?;
         let reply = send(resolution.request())?;

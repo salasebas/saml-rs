@@ -29,9 +29,10 @@ pub(super) async fn save<T: serde::Serialize>(
 ) -> Result<HttpResponse, Failure> {
     let secret = token()?;
     let name = relay.as_str();
-    response
-        .headers_mut()
-        .append(header::SET_COOKIE, cookie(name, &secret, 300)?);
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        cookie(name, &secret, store.lifetime().as_secs())?,
+    );
     store
         .save(now, name, &secret, &pending)
         .await

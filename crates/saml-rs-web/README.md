@@ -187,7 +187,7 @@ The [example transport](examples/artifacts/flow.rs) runs in memory with test
 keys and simulated peer identities. It stores artifacts for one minute in
 the successful flows. For replicas, use `SpArtifacts::with_request_store`
 and a shared response store with atomic redemption. Configure artifact
-lifetimes shorter than the one-hour replay retention.
+lifetimes shorter than the replay retention, which defaults to one hour.
 
 ## Browser logout coverage
 
@@ -252,8 +252,8 @@ to the core. The host decides trust, account access, and session lifetime.
 
 All four adapters consume a matching attempt before SAML verification. A failed
 verification requires a new start even when a cookie remains. Pending state
-does not replace the core's replay cache. The one-hour fallback for logout
-responses is configurable on the Axum SP and fixed in the other three.
+does not replace the core's replay cache. All four SPs default to one hour of replay
+protection for logout responses. Set `replay_retention` to change it.
 
 ## Observe SP routes
 
@@ -360,6 +360,46 @@ artifact resolution endpoints to match the selected routes. Use
 in those sets to avoid advertising callbacks outside the mount. ACS indexes
 can vary. The selected POST consumer must be `{base}/acs`.
 
+## Bound SP work and request reads
+
+On Actix Web, Rocket and Warp, pass these settings to `Sp::from_config`.
+Both `SpSetup::new(credentials)` and `SpSetup::from(config)` accept them.
+
+```rust,ignore
+let setup = SpSetup::from(config)
+    .concurrency(4)
+    .clock_skew(ClockSkew::strict())
+    .pending_lifetime(Duration::from_secs(120))
+    .replay_retention(Duration::from_secs(900));
+```
+
+Clones share a connection's slots. A busy SP returns 503 before it takes
+a pending attempt. Local logout still revokes the host session first.
+A blocking job keeps its slot if the handler disconnects. Rocket retains
+its six global login preparation slots and inline artifact issuance.
+
+| SP | Default jobs per connection | Body limits and read deadlines | Tests |
+| --- | --- | --- | --- |
+| Axum | 8 | `body_limit` defaults to 2 MiB. Reads time out after 15 seconds. | [Limits and cancellation](../saml-rs-axum/tests/login/limits.rs) |
+| Actix Web | No cap | Set `FormConfig` for forms. Use `PayloadConfig` and a timeout in middleware before extraction. | [Admission and expiry](../saml-rs-actix-web/tests/stores.rs), [middleware](../saml-rs-actix-web/tests/browser.rs) |
+| Rocket | No cap | Set `limits.saml` or `limits.forms`, and `limits.saml-soap`. Manage `BodyReadTimeout` for data guards. | [Admission and expiry](../saml-rs-rocket/examples/rocket_contract/limits.rs), [forms](../saml-rs-rocket/examples/rocket_contract/tests.rs), [SOAP and timeout](../saml-rs-rocket/src/body.rs) |
+| Warp | No cap | `with_body_limits(BodyLimits::new(bytes, Some(timeout))?)` bounds streamed forms and SOAP on either role. Default 1 MiB. | [Admission, expiry and reads](../saml-rs-warp/tests/login.rs) |
+
+The three adapters leave read deadlines off by default. Set a proxy
+deadline for reads before routing, including Rocket's initial form peek.
+The shared [artifact exchange](src/artifact.rs) caps SOAP at 1 MiB even
+if a host allows larger forms. The adapters reject POST queries and
+encoded form bodies and check at most 32 fields. Rocket and Warp also
+reject repeated content types.
+
+The default clock tolerance is five minutes. The pending lifetime sets
+cookie and store expiry in whole seconds. It cannot extend a signed
+deadline or the five-minute age limit for undated logout requests.
+Keep fallback replay claims longer than the peer accepts artifacts.
+The [three tenant examples](examples/tenants/flow.rs) compare strict and
+tolerant validation of the same signed response. They also check a logout
+response claim just before expiry and at its deadline.
+
 ## Remaining differences from Axum
 
 - [Axum](../saml-rs-axum/src/login.rs) stores a private operation ID per login.
@@ -370,12 +410,6 @@ can vary. The selected POST consumer must be `{base}/acs`.
 - Axum offers [deployment diagnostics](../saml-rs-axum/src/diagnostics.rs)
   for certificates, metadata deadlines and storage. The other hosts own
   deployment checks.
-- Axum exposes concurrency, skew, pending lifetime, replay retention and
-  body limits. It also limits body read time. Actix Web relies on its form
-  extractor for body limits. Rocket uses the `saml` or `forms` limit.
-  [Warp](../saml-rs-warp/src/form.rs) caps forms at 1 MiB. All three
-  reject POST queries and encoded form bodies and check at most 32 fields.
-  Rocket and Warp also reject repeated content types.
 - The tenant examples exercise in-process rotation. The browser suite
   does not prove rotation across live replicas with Redis and PostgreSQL.
   Still test an attempt across a key change, stale and expired metadata,

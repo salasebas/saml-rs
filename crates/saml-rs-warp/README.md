@@ -75,9 +75,9 @@ local logout.
 Reserve the callback paths before any catch-all route. The ACS and SLO
 filters return HTTP replies for failures on matched paths. Warp's
 [`or` and `recover`](https://docs.rs/warp/0.4.4/warp/trait.Filter.html)
-can still handle unrelated routes. The ACS reads at most 1 MiB of form
-data into memory and accepts up to 32 fields. It rejects repeated binding
-fields, encoded bodies and ambiguous content types.
+can still handle unrelated routes. By default, the ACS reads at most
+1 MiB of form data into memory and accepts up to 32 fields. It rejects repeated
+binding fields, encoded bodies and ambiguous content types.
 
 ## Configure logout
 
@@ -168,14 +168,32 @@ For response artifacts, mount `sp.artifact_acs(sign_in)?` under the SP
 prefix and request `.response_binding(SsoResponseBinding::Artifact)`.
 Publish and mount `idp.resolve()` at `/resolve` under the IdP prefix.
 Serve this endpoint over HTTPS. The IdP checks the SP signature.
-Both SOAP filters accept POST with `text/xml` up to 1 MiB.
+Both SOAP filters accept POST with `text/xml`.
+
+## Set request and connection limits
+
+Warp reads up to 1 MiB per form or SOAP request by default, with no read
+deadline. Pass `BodyLimits::new(bytes, Some(duration))?` to
+`Sp::with_body_limits` or `Idp::with_body_limits` before mounting the filters.
+SOAP keeps a 1 MiB ceiling even with a higher form limit.
+Enable Tokio's time driver for deadlines. Warp returns 413 when the body
+exceeds the byte limit and 408 when reading the whole body takes too long.
+
+Pass `SpSetup` to `Sp::from_config` to set limits per connection.
+`concurrency` bounds simultaneous blocking SAML jobs. By default the host
+controls concurrency. When all slots are busy, Warp returns 503 before
+consuming a pending attempt. Local logout still revokes the session first.
+
+`pending_lifetime` sets the lifetime of login and logout attempts and their
+cookies in whole seconds. `clock_skew` sets the validation tolerance, which
+defaults to five minutes. `replay_retention` sets the fallback for messages
+without an expiry.
 
 ## Differences from Axum
 
 Warp uses filters and host callbacks. A refused login returns 403 instead
 of Axum's default protocol error page with status 200. The host owns local
-logout and the decision to start federated logout. Warp lacks Axum's events and
-configurable concurrency and read limits.
+logout and the decision to start federated logout.
 
 By default, each SP holds 4,096 pending logins and 4,096 pending
 logouts for five minutes. Each role has 16,384 replay entries. Logout

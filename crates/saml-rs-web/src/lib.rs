@@ -1,4 +1,6 @@
 //! Browser rules shared by the unpublished web adapters.
+mod execution;
+pub use execution::{Execution, Permit};
 mod setup;
 pub use setup::{MountedSp, SpSetup};
 
@@ -136,6 +138,7 @@ pub use logout::{
 mod artifact;
 pub use artifact::{
     artifact_form, artifact_query, AuthenticatedSoapPeer, IdpArtifacts, SoapReply, SpArtifacts,
+    ARTIFACT_LIMIT,
 };
 
 mod issuance;

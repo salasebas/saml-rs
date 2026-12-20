@@ -11,7 +11,7 @@ pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 pub(super) const BASE: &str = "https://app.example/org/auth";
 pub(super) const ISSUER: &str = "https://issuer.example/company";
 
-fn credentials() -> Credentials {
+pub(super) fn credentials() -> Credentials {
     Credentials::signing(
         CertificatePem::new(include_str!(
             "../../../../examples/axum-sp/keys/sp-cert.pem"
@@ -36,18 +36,19 @@ pub(super) fn provider() -> TestResult<saml_rs::IdpConfig> {
 }
 
 pub(super) fn service(options: LoginOptions) -> TestResult<Arc<Sp>> {
+    Ok(Arc::new(configured(
+        saml_rs_warp::SpSetup::new(credentials()).login_options(options),
+    )?))
+}
+
+pub(super) fn configured(setup: saml_rs_warp::SpSetup) -> TestResult<Sp> {
     let idp = IdentityProvider::new(provider()?);
     let peer = IdpDescriptor::from_metadata_xml(
         EntityId::try_new(format!("{ISSUER}/metadata"))?,
         idp.metadata_xml(),
         MetadataTrustPolicy::Unverified,
     )?;
-    Ok(Arc::new(Sp::with_login_options(
-        BASE.parse()?,
-        peer,
-        credentials(),
-        options,
-    )?))
+    Ok(Sp::from_config(BASE.parse()?, peer, setup)?)
 }
 
 pub(super) fn trusted(xml: &str) -> TestResult<SpDescriptor> {

@@ -33,6 +33,7 @@ pub struct Sp(Arc<Connection>);
 
 #[derive(Clone)]
 struct Connection {
+    execution: saml_rs_web::Execution,
     sp: Arc<ServiceProvider>,
     signed: Option<String>,
     custom_entity: Option<String>,
@@ -48,6 +49,14 @@ struct Connection {
     hooks: LogoutHooks,
     completion: Option<Completion>,
     replay: Replay,
+}
+
+impl Connection {
+    fn acquire(&self) -> Result<saml_rs_web::Permit> {
+        self.execution
+            .try_acquire()
+            .ok_or(Status::ServiceUnavailable)
+    }
 }
 
 struct Failure(Status, Outcome);
@@ -121,6 +130,7 @@ impl Sp {
         }
         let state = Arc::make_mut(&mut self.0);
         state.idp = state.idp.fork();
+        state.execution = state.execution.fork();
         state.logins.set_connection(&id);
         state.logouts.set_connection(&id);
         state.connection = Some(id);
@@ -166,6 +176,7 @@ impl Sp {
                 "acs",
                 pending.clone(),
             )
+            .with_lifetime(state.execution.pending_lifetime())
             .for_entity(state.custom_entity.as_deref()),
         );
         state.logouts = Pending::Shared(
@@ -176,6 +187,7 @@ impl Sp {
                 "slo",
                 pending,
             )
+            .with_lifetime(state.execution.pending_lifetime())
             .for_entity(state.custom_entity.as_deref()),
         );
         if let Some(id) = &state.connection {
@@ -253,11 +265,13 @@ impl Sp {
             replay,
             custom_entity,
             injected_clock,
+            execution,
             ..
         } = saml_rs_web::MountedSp::new(base, setup.into(), crate::REPLAY_LIMIT)?;
         Ok(Self(Arc::new(Connection {
-            logins: Pending::local(injected_clock),
-            logouts: Pending::local(injected_clock),
+            logins: Pending::local(injected_clock, execution.pending_lifetime()),
+            logouts: Pending::local(injected_clock, execution.pending_lifetime()),
+            execution,
             observer: Observer::default(),
             hooks: LogoutHooks::default(),
             completion: None,
@@ -284,7 +298,9 @@ impl Sp {
         request: SoapRequest,
     ) -> Result<SoapResponse> {
         let c = self.0.clone();
+        let permit = c.acquire()?;
         rocket::tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             c.artifacts
                 .answer(&c.sp, &c.idp.current(), &request.path, &peer, &request.body)
                 .map(SoapResponse)
@@ -332,24 +348,21 @@ impl Sp {
     /// # Errors
     /// Fails for unsafe targets, disabled bindings or unavailable pending storage.
     pub fn login(&self, jar: &CookieJar<'_>, path: &str, options: StartSso) -> Result<Delivery> {
-        let result = self
-            .start_login(path, options)
-            .and_then(|(delivery, relay, snapshot)| {
-                self.0.logins.save_local(
-                    self.0.sp.now(),
-                    jar,
-                    relay,
-                    (snapshot, path.to_owned()),
-                )?;
-                Ok((delivery, Outcome::Started))
-            });
+        let result = self.0.acquire().map_err(Failure::from).and_then(|_permit| {
+            let (delivery, relay, snapshot) = self.start_login(path, options)?;
+            self.0
+                .logins
+                .save_local(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))?;
+            Ok((delivery, Outcome::Started))
+        });
         self.complete(Stage::Login, result)
     }
 
     /// Start login with local or application-supplied storage.
     ///
     /// On Tokio, up to six login preparations run on blocking threads across
-    /// all tenants. Further requests wait asynchronously. Request artifacts
+    /// all tenants. The connection cap rejects excess requests with 503.
+    /// Admitted requests wait asynchronously for a worker. Request artifacts
     /// stay inline because issuance writes to the artifact store. Outside
     /// Tokio, preparation runs inline for all bindings.
     ///
@@ -366,7 +379,8 @@ impl Sp {
         let result = async {
             static SIGNING: Semaphore = Semaphore::const_new(6);
 
-            let (delivery, relay, snapshot) =
+            let slot = self.0.acquire()?;
+            let (_slot, prepared) =
                 if let (None, Ok(runtime)) = (options.artifact_delivery(), Handle::try_current()) {
                     return_to(&endpoint(&self.0.base)?, path)?;
                     let permit = SIGNING
@@ -377,13 +391,14 @@ impl Sp {
                     runtime
                         .spawn_blocking(move || {
                             let _permit = permit;
-                            sp.prepare_login(options)
+                            (slot, sp.prepare_login(options))
                         })
                         .await
-                        .map_err(|_| Status::InternalServerError)??
+                        .map_err(|_| Status::InternalServerError)?
                 } else {
-                    self.start_login(path, options)?
+                    (slot, self.start_login(path, options))
                 };
+            let (delivery, relay, snapshot) = prepared?;
             self.0
                 .logins
                 .save(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))
@@ -426,20 +441,19 @@ impl Sp {
     /// # Errors
     /// Fails if the request cannot be issued or stored.
     pub fn logout(&self, jar: &CookieJar<'_>, subject: &LogoutSubject) -> Result<Delivery> {
-        let result = self
-            .start_logout(subject)
-            .and_then(|(delivery, relay, snapshot)| {
-                self.0.logouts.save_local(
-                    self.0.sp.now(),
-                    jar,
-                    relay,
-                    LogoutAttempt {
-                        snapshot,
-                        path: None,
-                    },
-                )?;
-                Ok((delivery, Outcome::Started))
-            });
+        let result = self.0.acquire().map_err(Failure::from).and_then(|_permit| {
+            let (delivery, relay, snapshot) = self.start_logout(subject)?;
+            self.0.logouts.save_local(
+                self.0.sp.now(),
+                jar,
+                relay,
+                LogoutAttempt {
+                    snapshot,
+                    path: None,
+                },
+            )?;
+            Ok((delivery, Outcome::Started))
+        });
         self.complete(Stage::Logout, result)
     }
 
@@ -463,10 +477,12 @@ impl Sp {
     ) -> Result<Delivery> {
         let result = async {
             let sp = self.clone();
-            let (delivery, relay, snapshot) =
-                rocket::tokio::task::spawn_blocking(move || sp.start_logout(&subject))
+            let slot = self.0.acquire()?;
+            let (_slot, prepared) =
+                rocket::tokio::task::spawn_blocking(move || (slot, sp.start_logout(&subject)))
                     .await
-                    .map_err(|_| Status::InternalServerError)??;
+                    .map_err(|_| Status::InternalServerError)?;
+            let (delivery, relay, snapshot) = prepared?;
             self.0
                 .logouts
                 .save(
@@ -740,16 +756,16 @@ impl Sp {
         message: Result<LogoutMessage>,
     ) -> Step<(SloReply, Outcome)> {
         let c = self.0.clone();
+        let permit = c.acquire()?;
         let task = match message? {
             LogoutMessage::Request(input) => rocket::tokio::task::spawn_blocking(move || {
-                let (response, outcome) = saml_rs_web::answer_logout_with_outcome(
-                    &c.sp,
-                    &c.idp.current(),
-                    &mut *c.replay.cache(),
-                    c.slo.clone(),
+                let _permit = permit;
+                let (response, outcome) = c.hooks.answer(
+                    c.sp.identity_provider(&c.idp.current()),
+                    c.execution
+                        .validation(&c.sp, &mut *c.replay.cache(), c.slo.clone()),
                     c.options.logout_binding(),
                     input,
-                    &c.hooks,
                 )?;
                 Ok((
                     SloReply::Left(LogoutReply::Send(Delivery::new(&response)?)),
@@ -767,7 +783,8 @@ impl Sp {
                     .map(|path| return_to(&endpoint(&c.base)?, &path))
                     .transpose()?;
                 rocket::tokio::task::spawn_blocking(move || {
-                    if saml_rs_web::finish_logout(
+                    let _permit = permit;
+                    if c.execution.finish_logout(
                         &c.sp,
                         &c.idp.current(),
                         &mut *c.replay.cache(),
@@ -840,6 +857,7 @@ impl VerifiedLogin {
                 crate::form(req, data.ok_or(Status::MethodNotAllowed)?, binding.into()).await?;
             LoginInput::Message(input)
         };
+        let permit = c.acquire()?;
         let relay = input.relay()?;
         let (snapshot, path) = c.logins.take(c.sp.now(), req.cookies(), relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
@@ -850,16 +868,20 @@ impl VerifiedLogin {
         }
         let redirect = return_to(&endpoint(&c.base)?, &path)?;
         rocket::tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let c = &state.0;
             let mut cache = c.replay.cache();
             let idp = c.idp.current();
             let input = input.inbound(&c.sp, &idp, &c.artifacts, cache.as_mut())?;
-            let session =
-                c.sp.identity_provider(&idp)
-                    .finish_login(&pending)
-                    .recipient_endpoint(pending.acs().location().clone())
-                    .outstanding_logouts(&c.hooks.outstanding()?)
-                    .inbound(input, &mut *cache)?;
+            let outstanding = c.hooks.outstanding()?;
+            let session = c.sp.finish_sso_with_outstanding_logout(
+                &idp,
+                &pending,
+                input,
+                c.execution
+                    .validation(&c.sp, cache.as_mut(), pending.acs().location().clone()),
+                &outstanding,
+            )?;
             Ok(Self { session, redirect })
         })
         .await
@@ -911,16 +933,21 @@ impl UnsolicitedLogin {
         }
         let acs = EndpointUrl::try_new(url)?;
         let input = crate::form(req, data, saml_rs::constants::Binding::Post).await?;
+        let permit = state.0.acquire()?;
         rocket::tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let c = &state.0;
             let mut cache = c.replay.cache();
-            c.sp.identity_provider(&c.idp.current())
-                .accept_unsolicited_login()
-                .recipient_endpoint(acs)
-                .outstanding_logouts(&c.hooks.outstanding()?)
-                .inbound(input, &mut *cache)
-                .map(Self)
-                .map_err(Failure::from)
+            let idp = c.idp.current();
+            let outstanding = c.hooks.outstanding()?;
+            c.sp.accept_unsolicited_sso_with_outstanding_logout(
+                &idp,
+                input,
+                c.execution.validation(&c.sp, cache.as_mut(), acs),
+                &outstanding,
+            )
+            .map(Self)
+            .map_err(Failure::from)
         })
         .await
         .map_err(|_| Status::InternalServerError)?

@@ -47,13 +47,14 @@ impl<'r> FromData<'r> for SoapRequest {
         {
             return data::Outcome::Error((Status::UnsupportedMediaType, ()));
         }
-        match data.open(1.mebibytes()).into_bytes().await {
-            Ok(bytes) if bytes.is_complete() => data::Outcome::Success(Self {
+        let cap = (saml_rs_web::ARTIFACT_LIMIT as u64).bytes();
+        let limit = req.limits().get("saml-soap").unwrap_or(cap).min(cap);
+        match crate::body::read(req, data, limit).await {
+            Ok(bytes) => data::Outcome::Success(Self {
                 path: req.uri().path().as_str().to_owned(),
-                body: bytes.into_inner(),
+                body: bytes,
             }),
-            Ok(_) => data::Outcome::Error((Status::PayloadTooLarge, ())),
-            Err(_) => data::Outcome::Error((Status::BadRequest, ())),
+            Err(status) => data::Outcome::Error((status, ())),
         }
     }
 }

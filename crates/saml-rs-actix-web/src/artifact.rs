@@ -27,11 +27,7 @@ pub(super) async fn read(req: &HttpRequest, payload: web::Payload) -> Result<Del
     }
 }
 
-pub(super) async fn answer(
-    req: HttpRequest,
-    payload: web::Payload,
-    respond: impl FnOnce(&str, &[u8]) -> std::result::Result<SoapReply, SamlError> + Send + 'static,
-) -> Result<HttpResponse> {
+pub(super) async fn soap_body(req: &HttpRequest, payload: web::Payload) -> Result<web::Bytes> {
     if req.method() != Method::POST
         || req.uri().query().is_some()
         || req.headers().contains_key(header::CONTENT_ENCODING)
@@ -40,10 +36,17 @@ pub(super) async fn answer(
     {
         return Err(invalid(()));
     }
-    let body = payload
-        .to_bytes_limited(1 << 20)
+    payload
+        .to_bytes_limited(saml_rs_web::ARTIFACT_LIMIT)
         .await
-        .map_err(|_| ErrorPayloadTooLarge("SOAP request too large"))??;
+        .map_err(|_| ErrorPayloadTooLarge("SOAP request too large"))?
+}
+
+pub(super) async fn answer(
+    req: HttpRequest,
+    body: web::Bytes,
+    respond: impl FnOnce(&str, &[u8]) -> std::result::Result<SoapReply, SamlError> + Send + 'static,
+) -> Result<HttpResponse> {
     let path = req.path().to_owned();
     let reply = web::block(move || respond(&path, &body))
         .await

@@ -4,7 +4,7 @@ use saml_rs::{
     LogoutSubject, Outbound, OutstandingLogout, PendingLogoutRequest, Received, RelayState,
     ReplayCache, SamlError, ServiceProvider, Started, Status, SubordinateStatusCode,
 };
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use url::{form_urlencoded, Url};
 
 /// An authenticated request for the connection that owns the hooks.
@@ -199,36 +199,12 @@ pub fn answer_logout_with_outcome(
     input: Inbound<LogoutRequest>,
     hooks: &LogoutHooks,
 ) -> Result<(Outbound<LogoutResponse>, Outcome), SamlError> {
-    let sessions = hooks
-        .0
-        .as_ref()
-        .ok_or_else(|| invalid("peer logout disabled"))?;
-    let validation = sp
-        .validation_with_cache(cache)
-        .with_replay_retention(Duration::from_secs(3600))
-        .with_recipient_endpoint(endpoint)
-        .with_logout_request_fallback_max_age(Duration::from_secs(300));
-    let peer = sp.identity_provider(idp);
-    let send = |reply: saml_rs::RespondLogout<'_>| match binding {
-        LogoutBinding::Redirect => reply.redirect(),
-        LogoutBinding::Post => reply.post(),
-        LogoutBinding::SimpleSign => reply.simple_sign(),
-        _ => Err(invalid("expected browser logout binding")),
-    };
-    match peer.receive_logout(validation).inbound(input) {
-        Ok(request) => {
-            let (status, outcome) = match sessions.revoke(VerifiedLogout(&request)) {
-                Ok(()) => (Status::success(), Outcome::Verified),
-                Err(_) => (Status::responder(), Outcome::StorageFailed),
-            };
-            Ok((send(peer.respond_logout(&request, &status))?, outcome))
-        }
-        Err(SamlError::LogoutRequestRefused { refusal, .. }) => Ok((
-            send(peer.respond_logout_refusal(&refusal))?,
-            Outcome::RequestRefused,
-        )),
-        Err(error) => Err(error),
-    }
+    hooks.answer(
+        sp.identity_provider(idp),
+        crate::Execution::default().validation(sp, cache, endpoint),
+        binding,
+        input,
+    )
 }
 
 /// Return true for a verified partial logout under either top-level status.
@@ -243,22 +219,79 @@ pub fn finish_logout(
     pending: &PendingLogoutRequest,
     input: Inbound<LogoutResponse>,
 ) -> Result<bool, SamlError> {
-    let validation = sp
-        .validation_with_cache(cache)
-        .with_replay_retention(Duration::from_secs(3600))
-        .with_recipient_endpoint(endpoint);
-    let result = sp
-        .identity_provider(idp)
-        .finish_logout(pending, validation)
-        .inbound(input);
-    let subordinate = match &result {
-        Ok(completed) => completed.response().status().subordinate(),
-        Err(error) => error.status().and_then(Status::subordinate),
-    };
-    if subordinate == Some(&SubordinateStatusCode::partial_logout()) {
-        return Ok(true);
+    crate::Execution::default().finish_logout(sp, idp, cache, endpoint, pending, input)
+}
+
+impl LogoutHooks {
+    /// Return the signed reply and the result of handling the request.
+    /// A refusal or failed revocation can still produce a deliverable reply.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`answer_logout`].
+    pub fn answer(
+        &self,
+        peer: saml_rs::IdentityProviderPeer<'_>,
+        validation: saml_rs::SamlValidationContext<'_>,
+        binding: LogoutBinding,
+        input: Inbound<LogoutRequest>,
+    ) -> Result<(Outbound<LogoutResponse>, Outcome), SamlError> {
+        let sessions = self
+            .0
+            .as_ref()
+            .ok_or_else(|| invalid("peer logout disabled"))?;
+        let validation =
+            validation.with_logout_request_fallback_max_age(std::time::Duration::from_secs(300));
+        let send = |reply: saml_rs::RespondLogout<'_>| match binding {
+            LogoutBinding::Redirect => reply.redirect(),
+            LogoutBinding::Post => reply.post(),
+            LogoutBinding::SimpleSign => reply.simple_sign(),
+            _ => Err(invalid("expected browser logout binding")),
+        };
+        match peer.receive_logout(validation).inbound(input) {
+            Ok(request) => {
+                let (status, outcome) = match sessions.revoke(VerifiedLogout(&request)) {
+                    Ok(()) => (Status::success(), Outcome::Verified),
+                    Err(_) => (Status::responder(), Outcome::StorageFailed),
+                };
+                Ok((send(peer.respond_logout(&request, &status))?, outcome))
+            }
+            Err(SamlError::LogoutRequestRefused { refusal, .. }) => Ok((
+                send(peer.respond_logout_refusal(&refusal))?,
+                Outcome::RequestRefused,
+            )),
+            Err(error) => Err(error),
+        }
     }
-    result.map(|_| false)
+}
+
+impl crate::Execution {
+    /// Return true for a verified partial logout under either top-level status.
+    ///
+    /// # Errors
+    /// Returns validation errors and other unsuccessful statuses.
+    pub fn finish_logout(
+        &self,
+        sp: &ServiceProvider,
+        idp: &IdpDescriptor,
+        cache: &mut dyn ReplayCache,
+        endpoint: EndpointUrl,
+        pending: &PendingLogoutRequest,
+        input: Inbound<LogoutResponse>,
+    ) -> Result<bool, SamlError> {
+        let validation = self.validation(sp, cache, endpoint);
+        let result = sp
+            .identity_provider(idp)
+            .finish_logout(pending, validation)
+            .inbound(input);
+        let subordinate = match &result {
+            Ok(completed) => completed.response().status().subordinate(),
+            Err(error) => error.status().and_then(Status::subordinate),
+        };
+        if subordinate == Some(&SubordinateStatusCode::partial_logout()) {
+            return Ok(true);
+        }
+        result.map(|_| false)
+    }
 }
 
 /// A stored logout snapshot with an optional local destination.

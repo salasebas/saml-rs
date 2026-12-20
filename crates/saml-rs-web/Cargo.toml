@@ -8,13 +8,13 @@ publish = false
 description = "Internal browser helpers for the saml-rs web adapters"
 
 [features]
-redis = ["dep:redis", "dep:tokio"]
+redis = ["dep:redis", "tokio/rt", "tokio/time"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [dependencies]
-tokio = { version = "1.49", features = ["rt", "sync", "time"], optional = true }
+tokio = { version = "1.49", features = ["sync"] }
 async-trait = "0.1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

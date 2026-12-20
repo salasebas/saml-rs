@@ -5,6 +5,7 @@ mod pending;
 mod soap;
 mod sp;
 
+pub use form::BodyLimits;
 use form::{Input, Login};
 use saml_rs_web::LoginAction;
 
@@ -113,6 +114,7 @@ fn local_http(url: &Url) -> bool {
 
 /// One identity provider and its trusted SP. Share one `Arc<Idp>` across filters.
 pub struct Idp {
+    limits: BodyLimits,
     artifacts: IdpArtifacts,
     idp: Arc<IdentityProvider>,
     sp: Arc<SpDescriptor>,
@@ -130,6 +132,13 @@ struct Endpoint {
 type Request = Input<AuthnRequest>;
 
 impl Idp {
+    /// Set the limits for form and SOAP request bodies.
+    #[must_use]
+    pub fn with_body_limits(mut self, limits: crate::BodyLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
     /// Use a replay cache whose clones share atomic claims across all replicas.
     #[must_use]
     pub fn with_replay_cache(
@@ -143,6 +152,7 @@ impl Idp {
     /// Configure a Redirect SSO endpoint with POST responses.
     pub fn new(idp: IdentityProvider, sp: SpDescriptor) -> Self {
         Self {
+            limits: BodyLimits::default(),
             artifacts: IdpArtifacts::default(),
             idp: Arc::new(idp),
             sp: Arc::new(sp),
@@ -246,7 +256,9 @@ impl Idp {
     /// Mount the SOAP endpoint for signed resolution requests at `/resolve` over HTTPS.
     pub fn resolve(self: &Arc<Self>) -> BoxedFilter<(Response,)> {
         let state = self.clone();
-        soap::filter(move |path, _, body| state.artifacts.answer(&state.idp, &state.sp, path, body))
+        soap::filter(self.limits, None, move |path, _, body| {
+            state.artifacts.answer(&state.idp, &state.sp, path, body)
+        })
     }
 
     /// Validate a login request under the configured policy before the host decides.
@@ -262,13 +274,13 @@ impl Idp {
             let recipient = endpoint.map(|e| e.recipient.clone());
             let input: BoxedFilter<(Request,)> = match endpoint {
                 Some(e) if e.binding == SsoRequestBinding::Artifact => {
-                    form::artifact(e.path.clone())
+                    form::artifact(e.path.clone(), self.limits)
                         .or(warp::any().map(|| Err(StatusCode::METHOD_NOT_ALLOWED)))
                         .unify()
                         .boxed()
                 }
                 Some(e) if e.binding != SsoRequestBinding::Redirect => {
-                    form::form(e.path.clone(), e.binding.into())
+                    form::form(e.path.clone(), e.binding.into(), self.limits)
                         .map(|input: Result<_>| {
                             input.map(|(headers, message)| (headers, Login::Message(message)))
                         })

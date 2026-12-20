@@ -9,6 +9,8 @@ use warp::{
 };
 
 pub(super) fn filter(
+    limits: crate::BodyLimits,
+    execution: Option<saml_rs_web::Execution>,
     answer: impl Fn(&str, Option<&AuthenticatedSoapPeer>, &[u8]) -> Result<SoapReply, SamlError>
         + Send
         + Sync
@@ -28,15 +30,22 @@ pub(super) fn filter(
                   peer: Option<AuthenticatedSoapPeer>,
                   stream| {
                 let answer = answer.clone();
+                let execution = execution.clone();
                 async move {
                     if !raw.is_empty() {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    let body = form::read(&headers, stream, "text/xml").await?;
-                    let soap = spawn_blocking(move || answer(path.as_str(), peer.as_ref(), &body))
-                        .await
-                        .map_err(internal)?
-                        .map_err(|_| StatusCode::FORBIDDEN)?;
+                    let body = form::read(limits.soap(), &headers, stream, "text/xml").await?;
+                    let permit = execution
+                        .map(|e| e.try_acquire().ok_or(StatusCode::SERVICE_UNAVAILABLE))
+                        .transpose()?;
+                    let soap = spawn_blocking(move || {
+                        let _permit = permit;
+                        answer(path.as_str(), peer.as_ref(), &body)
+                    })
+                    .await
+                    .map_err(internal)?
+                    .map_err(|_| StatusCode::FORBIDDEN)?;
                     let mut response = warp::http::Response::builder().status(soap.status);
                     for header in soap.headers {
                         response = response.header(header.name(), header.value());

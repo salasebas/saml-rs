@@ -15,7 +15,9 @@ use saml_rs::{
     LogoutSubject, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
     PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SsoSession, StartSso,
 };
-use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage, Observer};
+use saml_rs_web::{
+    Attempts, Execution, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Permit,
+};
 use url::{form_urlencoded, Url};
 
 /// A verified SAML session and its server-side return target.
@@ -50,12 +52,19 @@ pub struct Sp {
     logins: Attempts,
     logouts: Attempts,
     replay: Replay,
+    execution: Execution,
     hooks: LogoutHooks,
     logout_page: Box<dyn Fn(Option<Url>) -> HttpResponse + Send + Sync>,
     observer: Observer,
 }
 
 impl Sp {
+    fn acquire(&self) -> Result<Permit> {
+        self.execution
+            .try_acquire()
+            .ok_or_else(|| actix_web::error::ErrorServiceUnavailable("SAML connection busy"))
+    }
+
     /// Observe each completed SP login and logout route synchronously.
     /// ACS verification precedes the host handler. Keep the callback short and panic-free.
     #[must_use]
@@ -83,6 +92,7 @@ impl Sp {
             return Err(SamlError::Invalid("empty connection ID".into()));
         }
         let state = &mut self;
+        state.execution = state.execution.fork();
         state.logins.set_connection(&id);
         state.logouts.set_connection(&id);
         state.connection = Some(id);
@@ -188,6 +198,7 @@ impl Sp {
             artifacts,
             signed,
             replay,
+            execution,
             custom_entity,
             ..
         } = saml_rs_web::MountedSp::new(base.as_str(), setup.into(), crate::REPLAY_LIMIT)
@@ -202,7 +213,8 @@ impl Sp {
                 "acs",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
             )
-            .for_entity(custom_entity.as_deref()),
+            .for_entity(custom_entity.as_deref())
+            .with_lifetime(execution.pending_lifetime()),
             logouts: Attempts::new(
                 env!("CARGO_PKG_NAME"),
                 base.as_str(),
@@ -210,11 +222,13 @@ impl Sp {
                 "slo",
                 std::sync::Arc::new(crate::MemoryStore::new(4096)),
             )
-            .for_entity(custom_entity.as_deref()),
+            .for_entity(custom_entity.as_deref())
+            .with_lifetime(execution.pending_lifetime()),
             base,
             sp,
             idp: saml_rs_web::TrustedIdp::new(idp),
             connection: None,
+            execution,
             replay,
             signed,
             hooks: LogoutHooks::default(),
@@ -338,10 +352,12 @@ impl Sp {
             return Err(invalid(()).into());
         }
         saml_rs_web::local_return(&state.base, &path).map_err(invalid)?;
+        let permit = state.acquire()?;
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();
         let started = web::block(move || {
+            let _permit = permit;
             app.artifacts.start(
                 app.options,
                 app.base.as_str(),
@@ -421,17 +437,20 @@ impl Sp {
                 return Err(invalid(()).into());
             }
             let input = form(req, fields, Binding::Post)?;
+            let permit = state.acquire()?;
             let session = web::block(move || {
-                state
-                    .sp
-                    .identity_provider(&state.idp.current())
-                    .accept_unsolicited_login()
-                    .outstanding_logouts(&state.hooks.outstanding()?)
-                    .recipient_endpoint(EndpointUrl::try_new(format!(
-                        "{}/unsolicited",
-                        state.base
-                    ))?)
-                    .inbound(input, state.replay.cache().as_mut())
+                let _permit = permit;
+                let idp = state.idp.current();
+                let outstanding = state.hooks.outstanding()?;
+                let endpoint = EndpointUrl::try_new(format!("{}/unsolicited", state.base))?;
+                state.sp.accept_unsolicited_sso_with_outstanding_logout(
+                    &idp,
+                    input,
+                    state
+                        .execution
+                        .validation(&state.sp, state.replay.cache().as_mut(), endpoint),
+                    &outstanding,
+                )
             })
             .await
             .map_err(internal)?
@@ -475,7 +494,10 @@ impl Sp {
         let peer = peer
             .ok_or_else(|| ErrorForbidden("Missing SOAP peer"))?
             .into_inner();
-        artifact::answer(req, payload, move |path, body| {
+        let body = artifact::soap_body(&req, payload).await?;
+        let permit = state.acquire()?;
+        artifact::answer(req, body, move |path, body| {
+            let _permit = permit;
             state
                 .artifacts
                 .answer(&state.sp, &state.idp.current(), path, &peer, body)
@@ -514,6 +536,7 @@ impl Sp {
         }
         let relay = input.relay().map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
+        let permit = state.acquire()?;
         let ((snapshot, path), clear): ((PendingAuthnRequestSnapshot, String), _) =
             take(state.sp.now(), &state.logins, req, relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
@@ -522,16 +545,20 @@ impl Sp {
             return Err(Failure::correlation(invalid(())));
         }
         let session = web::block(move || {
+            let _permit = permit;
             let idp = state.idp.current();
             let mut cache = state.replay.cache();
             let input = input.inbound(&state.sp, &idp, &state.artifacts, cache.as_mut())?;
-            state
-                .sp
-                .identity_provider(&idp)
-                .finish_login(&pending)
-                .outstanding_logouts(&state.hooks.outstanding()?)
-                .recipient_endpoint(endpoint)
-                .inbound(input, cache.as_mut())
+            let outstanding = state.hooks.outstanding()?;
+            state.sp.finish_sso_with_outstanding_logout(
+                &idp,
+                &pending,
+                input,
+                state
+                    .execution
+                    .validation(&state.sp, cache.as_mut(), endpoint),
+                &outstanding,
+            )
         })
         .await
         .map_err(internal)?
@@ -628,10 +655,12 @@ impl Sp {
         subject: LogoutSubject,
         path: Option<String>,
     ) -> Result<(HttpResponse, Outcome), Failure> {
+        let permit = state.acquire()?;
         let key = relay()?;
         let app = state.clone();
         let nonce = key.clone();
         let started = web::block(move || {
+            let _permit = permit;
             saml_rs_web::start_logout(
                 &app.sp,
                 &app.idp.current(),
@@ -716,18 +745,21 @@ impl Sp {
             return Err(invalid(()).into());
         }
         let endpoint = EndpointUrl::try_new(format!("{}/slo", state.base)).map_err(internal)?;
+        let permit = state.acquire()?;
         let input = match message {
             LogoutMessage::Request(input) => {
                 let loopback = local_http(&state.base);
                 let (reply, outcome) = web::block(move || {
-                    saml_rs_web::answer_logout_with_outcome(
-                        &state.sp,
-                        &state.idp.current(),
-                        state.replay.cache().as_mut(),
-                        endpoint,
+                    let _permit = permit;
+                    state.hooks.answer(
+                        state.sp.identity_provider(&state.idp.current()),
+                        state.execution.validation(
+                            &state.sp,
+                            state.replay.cache().as_mut(),
+                            endpoint,
+                        ),
                         state.options.logout_binding(),
                         input,
-                        &state.hooks,
                     )
                 })
                 .await
@@ -755,7 +787,8 @@ impl Sp {
                 .map_err(invalid)?;
             let worker = state.clone();
             let partial = web::block(move || {
-                let partial = saml_rs_web::finish_logout(
+                let _permit = permit;
+                let partial = worker.execution.finish_logout(
                     &worker.sp,
                     &worker.idp.current(),
                     worker.replay.cache().as_mut(),

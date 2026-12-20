@@ -1,3 +1,4 @@
+use crate::{execution::Limits, Execution};
 use crate::{LoginOptions, Replay, SpArtifacts};
 use saml_rs::{
     InMemoryReplayCache, SamlError, ServiceProvider, SpConfig, StartSso, X509Credential,
@@ -5,7 +6,7 @@ use saml_rs::{
 use std::{
     panic::RefUnwindSafe,
     sync::{Arc, Mutex},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 enum Source {
@@ -18,6 +19,7 @@ type Clock = Arc<dyn Fn() -> SystemTime + RefUnwindSafe + Send + Sync>;
 /// Browser settings for a derived or registered SP.
 /// Use `SpSetup::from(config)` to keep the entity ID, keys and policies in [SpConfig].
 pub struct SpSetup {
+    limits: Limits,
     source: Source,
     options: LoginOptions,
     artifacts: SpArtifacts,
@@ -29,6 +31,7 @@ impl From<SpConfig> for SpSetup {
     fn from(config: SpConfig) -> Self {
         Self {
             source: Source::Registered(Box::new(config)),
+            limits: Limits::default(),
             options: LoginOptions::default(),
             artifacts: SpArtifacts::default(),
             publisher: None,
@@ -38,10 +41,42 @@ impl From<SpConfig> for SpSetup {
 }
 
 impl SpSetup {
+    /// Set the maximum number of concurrent SAML jobs per connection.
+    /// By default the host controls concurrency.
+    #[must_use]
+    pub fn concurrency(mut self, limit: usize) -> Self {
+        self.limits.concurrency = Some(limit);
+        self
+    }
+
+    /// Set the time allowed for a browser to return, in positive whole seconds.
+    /// The default is five minutes.
+    #[must_use]
+    pub fn pending_lifetime(mut self, lifetime: Duration) -> Self {
+        self.limits.pending = lifetime;
+        self
+    }
+
+    /// Set the retention period for artifact and logout response claims. Default one hour.
+    /// Choose a duration longer than the IdP's artifact lifetime.
+    #[must_use]
+    pub fn replay_retention(mut self, retention: Duration) -> Self {
+        self.limits.retention = retention;
+        self
+    }
+
+    /// Set the tolerance for received SAML timestamps. Default five minutes.
+    #[must_use]
+    pub fn clock_skew(mut self, skew: saml_rs::ClockSkew) -> Self {
+        self.limits.skew = skew;
+        self
+    }
+
     /// Derive the entity ID and callbacks from the mount.
     pub fn new(credentials: saml_rs::Credentials) -> Self {
         Self {
             source: Source::Derived(credentials),
+            limits: Limits::default(),
             options: LoginOptions::default(),
             artifacts: SpArtifacts::default(),
             publisher: None,
@@ -89,12 +124,14 @@ impl MountedSp {
     /// Rejects conflicting callbacks, invalid artifact settings and signing failures.
     pub fn new(base: &str, setup: SpSetup, limit: usize) -> Result<Self, SamlError> {
         let SpSetup {
+            limits,
             source,
             options,
-            artifacts,
+            mut artifacts,
             publisher,
             clock,
         } = setup;
+        artifacts.retention = Some(limits.retention);
         let injected_clock = clock.is_some();
         let config = match source {
             Source::Derived(keys) => artifacts.config(options, base, keys)?,
@@ -124,11 +161,13 @@ impl MountedSp {
         } else {
             Replay::memory(limit)
         };
+        let execution = Execution::new(limits, sp.now())?;
         let signed = publisher
             .as_ref()
             .map(|key| sp.signed_metadata_xml(key))
             .transpose()?;
         Ok(MountedSp {
+            execution,
             injected_clock,
             sp,
             options,
@@ -143,6 +182,8 @@ impl MountedSp {
 /// Validated settings for the framework's HTTP state.
 #[non_exhaustive]
 pub struct MountedSp {
+    /// Admission and timing for this connection.
+    pub execution: Execution,
     /// Whether local expiry should follow the host clock.
     pub injected_clock: bool,
     /// Configured provider.
@@ -170,6 +211,47 @@ mod tests {
     use std::time::Duration;
 
     const BASE: &str = "https://sp.example.org/auth";
+
+    #[test]
+    fn execution_limits_are_validated_before_mounting() -> Result<(), SamlError> {
+        let config = builder()
+            .acs_post(format!("{BASE}/acs"))
+            .slo_redirect(format!("{BASE}/slo"))
+            .build_config()?;
+        let setup = || SpSetup::from(config.clone());
+        for invalid in [
+            setup().concurrency(0),
+            setup().concurrency(usize::MAX),
+            setup().pending_lifetime(Duration::ZERO),
+            setup().pending_lifetime(Duration::from_millis(1500)),
+            setup().pending_lifetime(Duration::MAX),
+            setup().replay_retention(Duration::ZERO),
+            setup().replay_retention(Duration::MAX),
+        ] {
+            assert!(matches!(
+                MountedSp::new(BASE, invalid, 1),
+                Err(SamlError::Invalid(_))
+            ));
+        }
+        let execution = MountedSp::new(
+            BASE,
+            setup()
+                .concurrency(1)
+                .clock_skew(saml_rs::ClockSkew::strict())
+                .pending_lifetime(Duration::from_secs(20))
+                .replay_retention(Duration::from_secs(60)),
+            1,
+        )?
+        .execution;
+        let permit = execution
+            .try_acquire()
+            .ok_or_else(|| SamlError::Invalid("first job refused".into()))?;
+        assert!(execution.clone().try_acquire().is_none());
+        assert!(execution.fork().try_acquire().is_some());
+        drop(permit);
+        assert!(execution.try_acquire().is_some());
+        Ok(())
+    }
 
     fn builder() -> saml_rs::ServiceProviderBuilder {
         ServiceProvider::builder("urn:test:registered")

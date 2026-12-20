@@ -59,7 +59,7 @@ let app = rocket::build()
 ```
 
 `GET /saml/login?return_to=/account` redirects to the IdP. The adapter stores
-the local target and pending request for five minutes. The browser gets an
+the local target and pending request for five minutes by default. The browser gets an
 independent Secure, HttpOnly, SameSite=None cookie per attempt. The POST
 handler takes a required `VerifiedLogin` data guard. Authorize the verified
 subject before setting your own session cookie and returning
@@ -93,6 +93,28 @@ Set `limits.saml` in Rocket to override the `forms` limit. The POST guard accept
 only `SAMLResponse` and `RelayState`. SimpleSign also accepts `SigAlg`,
 `Signature`, and `KeyInfo`. Rocket discards cookie changes when it
 runs an error catcher. A consumed request stays consumed on the server.
+
+## Bound requests and SP work
+
+Set `limits.saml-soap` to lower the 1 MiB SOAP body limit independently of
+`limits.saml`. To return 408 when a form or SOAP data guard stalls, register
+`saml_rs_rocket::BodyReadTimeout::new(Duration::from_secs(10))?` with
+`rocket::build().manage(...)`. The adapter sets no deadline by default.
+Rocket can read the start of a form before routing. Set a proxy deadline
+to cover that time too.
+
+Pass `SpSetup` to `Sp::from_config` to tune each connection.
+
+- `concurrency(n)` rejects excess work with 503 before consuming a pending
+  request. Clones share slots. By default there is no per-connection cap.
+  Rocket still schedules up to six login preparations across tenants on
+  blocking threads. Request artifact issuance stays inline.
+- `pending_lifetime(duration)` sets the login and logout cookie and store
+  lifetime in whole seconds. It does not extend SAML validity.
+- `clock_skew(skew)` sets the tolerance for browser callbacks. The default
+  is five minutes.
+- `replay_retention(duration)` sets fallback replay retention. The default
+  is one hour.
 
 ## Mount single logout
 

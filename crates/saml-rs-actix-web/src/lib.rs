@@ -313,7 +313,8 @@ impl Idp {
         req: HttpRequest,
         payload: web::Payload,
     ) -> Result<HttpResponse> {
-        artifact::answer(req, payload, move |path, body| {
+        let body = artifact::soap_body(&req, payload).await?;
+        artifact::answer(req, body, move |path, body| {
             state.artifacts.answer(&state.idp, &state.sp, path, body)
         })
         .await

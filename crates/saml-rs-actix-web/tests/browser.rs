@@ -631,16 +631,6 @@ async fn signed_logout_forms_need_the_cookie_and_an_unambiguous_response() -> Te
 async fn grouped_routes_match_manual_registration() -> TestResult {
     use actix_web::{test, App};
     use saml_rs::LogoutBinding::{Post, Redirect, SimpleSign};
-    async fn acs(
-        sp: web::Data<Sp>,
-        req: actix_web::HttpRequest,
-        fields: web::Form<Fields>,
-    ) -> actix_web::Result<HttpResponse> {
-        Sp::acs(sp, &req, fields, async |_| {
-            Ok(HttpResponse::Forbidden().finish())
-        })
-        .await
-    }
     let (sp, _, _events) = providers(LoginOptions::default()).await?;
     let options = LoginOptions::default()
         .with_logout_binding(SimpleSign)
@@ -735,5 +725,85 @@ async fn grouped_routes_match_manual_registration() -> TestResult {
             }
         }
     }
+    Ok(())
+}
+
+async fn acs(
+    sp: web::Data<Sp>,
+    req: actix_web::HttpRequest,
+    fields: web::Form<Fields>,
+) -> actix_web::Result<HttpResponse> {
+    Sp::acs(sp, &req, fields, async |_| {
+        Ok(HttpResponse::Forbidden().finish())
+    })
+    .await
+}
+
+#[actix_web::test]
+async fn host_bounds_form_and_soap_bodies_before_handlers() -> TestResult {
+    use actix_web::{
+        body::MessageBody,
+        dev::{Payload, ServiceRequest, ServiceResponse},
+        middleware::{from_fn, Next},
+        rt::time::timeout,
+        test, App,
+    };
+    use std::time::Duration;
+
+    async fn read_body(
+        mut req: ServiceRequest,
+        next: Next<impl MessageBody + 'static>,
+    ) -> actix_web::Result<ServiceResponse> {
+        match timeout(Duration::from_millis(50), req.extract::<web::Bytes>()).await {
+            Ok(Ok(body)) => {
+                req.set_payload(body.into());
+                Ok(next.call(req).await?.map_into_boxed_body())
+            }
+            Ok(Err(err)) => Ok(req.error_response(err)),
+            Err(_) => Ok(req.into_response(HttpResponse::RequestTimeout().finish())),
+        }
+    }
+
+    let (sp, idp, events) = providers(LoginOptions::default()).await?;
+    let app = test::init_service(
+        App::new()
+            .app_data(web::FormConfig::default().limit(8))
+            .app_data(web::PayloadConfig::new(32))
+            .wrap(from_fn(read_body))
+            .app_data(web::Data::new(idp))
+            .route("/resolve", web::post().to(Idp::resolve))
+            .service(Sp::routes(sp, acs)?()),
+    )
+    .await;
+    let request = || {
+        TestRequest::post()
+            .uri("/custom/acs")
+            .insert_header((header::CONTENT_TYPE, "application/x-www-form-urlencoded"))
+    };
+    let large = request().set_payload("SAMLResponse=x").to_request();
+    assert_eq!(
+        test::call_service(&app, large).await.status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let mut stalled = request().to_request();
+    *stalled.payload() = Payload::Stream {
+        payload: Box::pin(futures_util::stream::pending()),
+    };
+    assert_eq!(
+        timeout(Duration::from_secs(2), test::call_service(&app, stalled))
+            .await?
+            .status(),
+        StatusCode::REQUEST_TIMEOUT
+    );
+    let soap = TestRequest::post()
+        .uri("/resolve")
+        .insert_header((header::CONTENT_TYPE, "text/xml"))
+        .set_payload(vec![0u8; 33])
+        .to_request();
+    assert_eq!(
+        test::call_service(&app, soap).await.status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    assert_eq!(events.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
     Ok(())
 }

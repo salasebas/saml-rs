@@ -122,11 +122,29 @@ By default, each SP keeps up to 4,096 pending logins and 4,096 pending logouts f
 minutes. A callback needs both RelayState and a browser secret. It consumes
 the matching entry once, even if verification then fails. Start again after
 a failure. Each role has a replay cache with a limit of 16,384 entries.
-Logout responses without expiry use an hour of replay protection.
+By default, logout responses without expiry use an hour of replay protection.
+
+Pass `SpSetup` to `Sp::from_config` to set `pending_lifetime` for both
+attempts and cookies, `clock_skew` for browser login and logout checks,
+and `replay_retention` for replay claims without a protocol expiry.
+Set `concurrency` to limit simultaneous SP jobs across workers that share
+the same `web::Data<Sp>`. The adapter applies no limit by default.
+When all slots are busy, the SP returns 503 before consuming the attempt.
+Local logout still revokes the host session before starting SAML logout.
 
 Workers share these stores within one process. Restarting loses the state.
 Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
+
+## Limit request bodies
+
+Set `web::FormConfig::default().limit(bytes)` in Actix app data for
+browser forms. SOAP handlers cap the body at 1 MiB. To lower that cap
+or set a body read deadline, use [Actix middleware](tests/browser.rs)
+as in `host_bounds_form_and_soap_bodies_before_handlers`. It reads
+`web::Bytes` under `rt::time::timeout` with a `web::PayloadConfig` limit,
+then restores the payload for the handler. This deadline ends before
+verification starts.
 
 ## Exchange artifacts
 
