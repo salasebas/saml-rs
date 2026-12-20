@@ -39,6 +39,22 @@ pub async fn router(
     tenant: Tenant,
     credential: X509Credential,
 ) -> Result<Router, Box<dyn std::error::Error>> {
+    let (routes, _) = live_router(db, redis, tenant, credential, SystemTime::now).await?;
+    Ok(routes)
+}
+
+/// Return the mounted connection so the host can replace trusted IdP metadata.
+///
+/// # Errors
+///
+/// Fails under the same conditions as [`router`].
+pub async fn live_router(
+    db: Client,
+    redis: &str,
+    tenant: Tenant,
+    credential: X509Credential,
+    clock: impl Fn() -> SystemTime + std::panic::RefUnwindSafe + Send + Sync + 'static,
+) -> Result<(Router, Saml), Box<dyn std::error::Error>> {
     let row = db
         .query_one(
             "SELECT base_url, issuer, metadata FROM tenants WHERE tenant = $1",
@@ -57,6 +73,7 @@ pub async fn router(
     let store = RedisStore::new(redis, tenant.0, 4096)?;
     let saml = Saml::from_config(base.join("/saml")?, sp, idp)
         .connection(tenant.0)
+        .clock(clock)
         .stores(store.clone(), store)?;
     let state = Arc::new(App {
         db,
@@ -64,7 +81,8 @@ pub async fn router(
         origin: base.origin().ascii_serialization(),
         saml: saml.clone(),
     });
-    Ok(Router::new()
+    let connection = saml.clone();
+    let routes = Router::new()
         .route(paths::METADATA, get(|| async move { saml.metadata() }))
         .route(
             paths::LOGIN,
@@ -74,7 +92,8 @@ pub async fn router(
         .route(paths::ACS, state.saml.acs(signed_in))
         .route("/", get(account))
         .route(paths::LOGOUT, post(logout))
-        .with_state(state))
+        .with_state(state);
+    Ok((routes, connection))
 }
 
 async fn signed_in(State(app): State<Arc<App>>, login: VerifiedLogin) -> Result<Response, Error> {
