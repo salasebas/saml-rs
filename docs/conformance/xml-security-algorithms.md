@@ -88,7 +88,7 @@ its peer.
 | `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | XML Encryption 1.0 §3.5.1, E43 | Supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` inside the encrypted element | XML Encryption 1.0 §3.5.2, E43 | Not supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | [Partial](#keys-in-authenticated-content) |
-| A `ds:RetrievalMethod` after the first one whose reference resolves | XML Encryption 1.0 §3.5.2, E43 | — | Not supported |
+| Trying another key after a `ds:RetrievalMethod` resolves | XML Encryption 1.0 §3.5.2, E43 | — | Not supported |
 | `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName` | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
 | `EncryptedKey` beside `EncryptedData` without a `ds:RetrievalMethod` | E43 | Not supported | Not supported |
 | `CipherReference` in place of `CipherValue` | XML Encryption 1.0 §3.3.1 | Not supported | Not supported |
@@ -643,10 +643,11 @@ reference. OpenSAML Java 5.3.0 does the same for inline keys in
 
 ### Keys in authenticated content
 
-For a key outside the encrypted element, the provider accepts a single
-`ds:RetrievalMethod` in `ds:KeyInfo` without transforms. Its type must be
-`http://www.w3.org/2001/04/xmlenc#EncryptedKey`. Its URI must name a
-unique `xenc:EncryptedKey` by `#Id`. The uniqueness check covers
+For a key outside the encrypted element, `ds:KeyInfo` must contain only
+`ds:RetrievalMethod` elements without transforms. Each must have type
+`http://www.w3.org/2001/04/xmlenc#EncryptedKey` and name the same
+unique `xenc:EncryptedKey` by `#Id`. Repeated references cost one key
+copy per encrypted element. The uniqueness check covers
 `Id`, `ID`, `id`, and `AssertionID` in any namespace across the document.
 
 - A signed assertion can supply a key for its own subject or attributes.
@@ -679,10 +680,14 @@ reference would need support in Bergshamra.
 - A `ds:RetrievalMethod` that names an `EncryptedKey` outside the
   [supported locations](#keys-in-authenticated-content). Mandatory,
   XML Encryption 1.0 §3.5, E43.
-- A `ds:RetrievalMethod` after the first one whose reference resolves.
-  Bergshamra returns that key's decryption result even on failure.
-  XML Encryption 1.0 §3.5.2 permits several references to the same
-  content key. E43 recommends the first key the recipient understands.
+- Trying another key after a reference resolves inside the encrypted
+  element. Bergshamra skips missing targets but returns the first
+  resolved key's decryption result even on failure.
+  [XML Encryption 1.0 §3.5.2](https://www.w3.org/TR/2002/REC-xmlenc-core-20021210/#sec-ds-RetrievalMethod)
+  permits several references and requires the targets to carry the same
+  key value. They can wrap it for different recipients. E43 lines 798 to
+  810 treat `Recipient` as a hint and allow rejection when several match.
+  The provider does not use that hint to choose between external keys.
 - A `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName`, the
   E43 form for several recipients. Recommended, XML Encryption 1.0 §3.5,
   E43.
