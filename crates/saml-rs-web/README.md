@@ -191,7 +191,12 @@ lifetimes shorter than the one-hour replay retention.
 
 ## Browser logout coverage
 
-Each SP publishes one binding at `/slo`. Redirect is the default. To use POST
+For login only, pass `LoginOptions::default().without_single_logout_service()`
+to `Sp::with_login_options`. This omits `SingleLogoutService` even if you set
+a browser binding before or after that call. Keep the service enabled for manual
+logout routes. The SP checks its own metadata when it receives logout messages.
+
+By default, each SP publishes one binding at `/slo`. Redirect is the default. To use POST
 or SimpleSign, pass `LoginOptions::default().with_logout_binding(binding)`
 to `Sp::with_login_options`. The IdP must publish the same binding.
 

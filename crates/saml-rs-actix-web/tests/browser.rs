@@ -642,6 +642,32 @@ async fn grouped_routes_match_manual_registration() -> TestResult {
         .await
     }
     let (sp, _, _events) = providers(LoginOptions::default()).await?;
+    let options = LoginOptions::default()
+        .with_logout_binding(SimpleSign)
+        .without_single_logout_service();
+    let (login_only, _, _events) = providers(options).await?;
+    let Err(error) = Sp::routes_with_logout(login_only.clone(), acs) else {
+        return Err("mounted logout without SingleLogoutService".into());
+    };
+    assert_eq!(
+        error.as_response_error().status_code(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(error.to_string(), "SingleLogoutService is disabled");
+    let app = test::init_service(App::new().service(Sp::routes(login_only, acs)?())).await;
+    let metadata = test::call_and_read_body(
+        &app,
+        TestRequest::get().uri("/custom/metadata").to_request(),
+    )
+    .await;
+    let xml = std::str::from_utf8(&metadata)?;
+    assert!(!xml.contains("SingleLogoutService"));
+    assert!(xml.contains("https://sp.example/custom/acs"));
+    for request in [TestRequest::get(), TestRequest::post()] {
+        let response = test::call_service(&app, request.uri("/custom/slo").to_request()).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
     let nested = test::init_service(
         App::new().service(web::scope("/outer").service(Sp::routes(sp, acs)?())),
     )

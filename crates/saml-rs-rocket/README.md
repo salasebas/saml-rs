@@ -96,6 +96,11 @@ runs an error catcher. A consumed request stays consumed on the server.
 
 ## Mount single logout
 
+For login only, pass `LoginOptions::default().without_single_logout_service()`
+to `Sp::with_login_options`. Then `sp.routes_with_logout()` mounts only metadata
+and login. Mount your ACS separately. The static `Sp::routes()` always includes
+a Redirect logout response route.
+
 Use `sp.routes_with_logout()` instead of `Sp::routes()` to accept IdP requests
 or form responses. Redirect uses GET and reserves HEAD at `/slo`. Form
 bindings use POST. The original `Sp::routes()` accepts only Redirect responses.

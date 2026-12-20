@@ -277,7 +277,8 @@ impl Sp {
     }
 
     /// Mount metadata, Redirect login and POST ACS at the configured public path.
-    /// Metadata still advertises SLO. Register it separately or use [Self::routes_with_logout].
+    /// For login only, use [LoginOptions::without_single_logout_service]. Otherwise,
+    /// register logout separately or use [Self::routes_with_logout].
     ///
     /// # Errors
     /// Rejects a prefix with empty segments or characters outside the URL unreserved set.
@@ -308,7 +309,7 @@ impl Sp {
     /// Add the configured peer logout method to [Self::routes]. Register local logout separately.
     ///
     /// # Errors
-    /// Returns the prefix error from [Self::routes].
+    /// Rejects an omitted logout service or an invalid [Self::routes] prefix.
     pub fn routes_with_logout<F, Fut>(
         self: &Arc<Self>,
         sign_in: F,
@@ -317,6 +318,9 @@ impl Sp {
         F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Response> + Send + 'static,
     {
+        if !self.options.publishes_single_logout_service() {
+            return Err(SamlError::MissingMetadata("SingleLogoutService".into()));
+        }
         self.mount(self.login_routes(sign_in).or(self.slo()).unify().boxed())
     }
 

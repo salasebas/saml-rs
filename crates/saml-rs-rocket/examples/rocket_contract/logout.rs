@@ -368,3 +368,21 @@ async fn redirect_routes_preserve_existing_host_post_and_head_handlers() -> Resu
     );
     Ok(())
 }
+
+#[rocket::async_test]
+async fn login_only_group_omits_peer_logout() -> ResultOf<()> {
+    let sp = Sp::with_login_options(
+        "http://localhost:14980/saml",
+        trusted_idp()?,
+        sp_credentials(),
+        LoginOptions::default().without_single_logout_service(),
+    )?;
+    let client = Client::tracked(sp_host(sp, 14980)).await?;
+    let xml = sp_metadata(&client).await?;
+    assert!(!xml.contains("SingleLogoutService"));
+    assert!(xml.contains("http://localhost:14980/saml/acs"));
+    for request in [client.get("/saml/slo"), client.post("/saml/slo")] {
+        assert_eq!(request.dispatch().await.status(), Status::NotFound);
+    }
+    Ok(())
+}

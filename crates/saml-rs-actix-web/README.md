@@ -42,9 +42,13 @@ use private credentials, and protect logout against cross-site requests.
 ## Enable additional browser bindings
 
 Use `Sp::routes(sp, acs)?` for metadata, Redirect login and POST ACS alone.
-The SP still advertises `/slo` in metadata. Use `routes_with_logout` if
-your peer sends logout messages there. Mount each group once at the app
-root. Use nonempty path segments with ASCII letters, digits or
+For login only, pass `LoginOptions::default().without_single_logout_service()`
+to `Sp::with_login_options`. This omits `/slo` from metadata and makes
+`routes_with_logout` return an error. If you register `Sp::slo` or `Sp::slo_form`
+separately, keep the default advertisement.
+
+Mount each group once at the app root. Use nonempty path segments with
+ASCII letters, digits or
 `-._~`. Register SimpleSign, unsolicited login and Artifact separately
 when enabled. Keep individual handlers for custom paths and tenants.
 
