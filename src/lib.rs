@@ -207,6 +207,7 @@ pub use metadata::{
     RoleDescription, SubjectIdRequirement, UiInfo,
 };
 pub use model::AttributesInFormat;
+pub use model::AuthnContextCandidate;
 pub use model::{
     AssertionId, Attribute, AttributeNameFormat, AttributeScopePolicy, AttributeValue, Attributes,
     AudienceRestriction, AuthnContext, AuthnContextComparison, AuthnContextReference,

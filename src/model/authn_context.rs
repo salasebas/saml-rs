@@ -117,6 +117,60 @@ impl AuthnContextReference {
     }
 }
 
+/// The class, declaration, or pair an IdP could issue after authentication.
+///
+/// Pass a single [`AuthnContextReference`] by reference to
+/// [`AuthnContextStrengths::satisfies`]. For a pair, use [`Self::with_declaration`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthnContextCandidate<'a> {
+    reference: &'a AuthnContextReference,
+    declaration: Option<&'a AuthnContextReference>,
+}
+
+impl<'a> From<&'a AuthnContextReference> for AuthnContextCandidate<'a> {
+    fn from(reference: &'a AuthnContextReference) -> Self {
+        Self {
+            reference,
+            declaration: None,
+        }
+    }
+}
+
+impl<'a> AuthnContextCandidate<'a> {
+    /// Pair a class with the declaration it describes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SamlError::Invalid`] if either reference has the wrong kind.
+    pub fn with_declaration(
+        class: &'a AuthnContextReference,
+        declaration: &'a AuthnContextReference,
+    ) -> Result<Self, SamlError> {
+        if class.kind() != AuthnContextReferenceKind::Class
+            || declaration.kind() != AuthnContextReferenceKind::Declaration
+        {
+            return Err(SamlError::Invalid(
+                "expected an authentication context class followed by a declaration".into(),
+            ));
+        }
+        Ok(Self {
+            reference: class,
+            declaration: Some(declaration),
+        })
+    }
+
+    fn for_request(self, requested: &RequestedAuthnContext) -> &'a AuthnContextReference {
+        self.declaration
+            .filter(|decl| {
+                requested
+                    .references
+                    .first()
+                    .is_some_and(|r| r.kind() == decl.kind())
+            })
+            .unwrap_or(self.reference)
+    }
+}
+
 /// `Comparison` on a `<RequestedAuthnContext>`.
 ///
 /// An omitted attribute is [`Self::Exact`].
@@ -238,18 +292,13 @@ impl RequestedAuthnContext {
         self.references
     }
 
-    pub(crate) fn ensure_met_by(
+    fn matches(
         &self,
-        context: &IssuedAuthnContext,
+        achieved: &AuthnContextReference,
         strengths: Option<&AuthnContextStrengths>,
-    ) -> Result<(), SamlError> {
-        let achieved = context
-            .declaration
-            .as_ref()
-            .filter(|decl| self.references.iter().any(|r| r.kind() == decl.kind()))
-            .unwrap_or(&context.reference);
+    ) -> bool {
         let is_requested = self.references.contains(achieved);
-        let met = match (self.comparison, strengths) {
+        match (self.comparison, strengths) {
             (AuthnContextComparison::Exact, _) => is_requested,
             (_, None) => true,
             (AuthnContextComparison::Minimum, Some(strengths)) => {
@@ -261,8 +310,20 @@ impl RequestedAuthnContext {
             (AuthnContextComparison::Better, Some(strengths)) => {
                 strengths.compares(achieved, &self.references, u32::gt)
             }
+        }
+    }
+
+    pub(crate) fn ensure_met_by(
+        &self,
+        context: &IssuedAuthnContext,
+        strengths: Option<&AuthnContextStrengths>,
+    ) -> Result<(), SamlError> {
+        let candidate = AuthnContextCandidate {
+            reference: &context.reference,
+            declaration: context.declaration.as_ref(),
         };
-        if met {
+        let achieved = candidate.for_request(self);
+        if self.matches(achieved, strengths) {
             return Ok(());
         }
         Err(SamlError::Invalid(format!(
@@ -342,6 +403,19 @@ impl AuthnContextStrengths {
             }
         }
         Ok(Self { levels: strengths })
+    }
+
+    /// Check a possible authentication method before reusing a session or prompting.
+    ///
+    /// Use the strengths configured on the IdP. For a class with a declaration,
+    /// this checks the kind the SP requested. For `maximum`, choose the strongest
+    /// available method that passes. The issuer still checks the actual assertion.
+    pub fn satisfies<'a>(
+        &self,
+        requested: &RequestedAuthnContext,
+        candidate: impl Into<AuthnContextCandidate<'a>>,
+    ) -> bool {
+        requested.matches(candidate.into().for_request(requested), Some(self))
     }
 
     fn compares(

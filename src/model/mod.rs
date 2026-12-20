@@ -47,8 +47,8 @@ pub use authn::{
 };
 pub(crate) use authn_context::IssuedAuthnContext;
 pub use authn_context::{
-    AuthnContextComparison, AuthnContextReference, AuthnContextReferenceKind,
-    AuthnContextStrengths, RequestedAuthnContext,
+    AuthnContextCandidate, AuthnContextComparison, AuthnContextReference,
+    AuthnContextReferenceKind, AuthnContextStrengths, RequestedAuthnContext,
 };
 pub use authn_details::{AuthnContext, SubjectLocality};
 pub use authn_statement::AuthnStatement;

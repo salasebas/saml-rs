@@ -119,6 +119,14 @@ impl IdentityProvider {
         self.clock.now()
     }
 
+    /// Borrow the ranking used by [`Self::respond_sso`] to check authentication contexts.
+    ///
+    /// Use [`crate::AuthnContextStrengths::satisfies`] before choosing a method.
+    /// `None` means the application must handle non-exact comparisons itself.
+    pub fn authn_context_strengths(&self) -> Option<&crate::AuthnContextStrengths> {
+        self.config.authn_context_strengths()
+    }
+
     /// Local IdP metadata XML.
     pub fn metadata_xml(&self) -> &str {
         self.engine().metadata_xml()
@@ -884,7 +892,7 @@ impl IdentityProvider {
             session_not_on_or_after,
             bearer_address,
             requested_authn_context: request.and_then(AuthnRequest::requested_authn_context),
-            authn_context_strengths: self.config.authn_context_strengths.as_ref(),
+            authn_context_strengths: self.authn_context_strengths(),
             requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
             requested_subject: request.and_then(AuthnRequest::requested_subject),
             transformation_algorithms: None,

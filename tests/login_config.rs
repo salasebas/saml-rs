@@ -242,8 +242,10 @@ fn provider_defaults_match_the_typed_builders() -> Result<(), Box<dyn std::error
     assert_eq!(idp.validation(), typed.validation());
     assert_eq!(idp.xml(), typed.xml());
     assert_eq!(idp.issuance_lifetime(), typed.issuance_lifetime());
+    let idp = IdentityProvider::new(idp);
+    assert!(idp.authn_context_strengths().is_none());
     assert_eq!(
-        IdentityProvider::new(idp).metadata_xml(),
+        idp.metadata_xml(),
         IdentityProvider::new(typed).metadata_xml()
     );
     Ok(())

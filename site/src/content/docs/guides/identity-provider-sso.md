@@ -243,7 +243,9 @@ Check `request.message()` before you show a login page or reuse a session.
 - If `requested_authn_context()` specifies contexts, consider them in preference order. A reused session must satisfy the same comparison.
 
 - With `AuthnContextComparison::Exact`, pass one of the requested references to `SsoAssertion::authn_context`. `respond_sso` rejects a success response with any other context.
-- With `Minimum`, `Better`, or `Maximum`, compare by your own order of strength. With `Maximum`, choose the strongest context that does not exceed a requested one. Without an order of strength, only a requested context meets `Minimum` or `Maximum`, and no context meets `Better`. To have `respond_sso` reject a context that does not meet these comparisons, give your order to `IdpConfigBuilder::authn_context_strengths`.
+- For `Minimum`, `Better`, or `Maximum`, rank your methods with `AuthnContextStrengths`. Set the ranking with `IdpConfigBuilder::authn_context_strengths` so `respond_sso` checks the issued context. Borrow it from `idp.authn_context_strengths()` when choosing a method. Without this setting, the application alone enforces these three comparisons.
+
+Before you reuse a session, call `strengths.satisfies(requested, &context)` with its `AuthnContextReference`. If the method has both a class and a declaration, pass `AuthnContextCandidate::with_declaration(&class, &declaration)?` as the second argument. The check uses the kind the SP requested. For `Maximum`, choose the strongest available method that passes. A match alone does not authorize session reuse.
 
 Return `Ok(SsoOutcome::Success(assertion))` on success. If the SP requires passive login and you cannot authenticate without interaction, return `NoPassive`.
 
