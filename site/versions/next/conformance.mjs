@@ -10,7 +10,7 @@ export const pages = {
 	},
 	'attribute-query.md': {
 		title: 'Attribute query',
-		description: 'Request one attribute from an authority over SOAP after login.',
+		description: 'Request named attributes from an authority over SOAP after login.',
 	},
 	'assertion-uri.md': {
 		title: 'Assertion retrieval by URI',

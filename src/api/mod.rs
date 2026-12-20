@@ -134,7 +134,7 @@ use crate::error::SamlError;
 #[cfg(crypto)]
 pub use assertion_uri::AssertionRetrieval;
 pub use assertion_uri::IssuedAssertion;
-pub use attribute_query::{AttributeAuthorityPeer, BoundAttributeQuery};
+pub use attribute_query::{AttributeAuthorityPeer, BoundAttributeQuery, BoundMultiAttributeQuery};
 pub use idp::IdentityProvider;
 pub use login::{FinishLogin, IdentityProviderPeer, Login};
 pub use login_artifact::ResolveArtifact;

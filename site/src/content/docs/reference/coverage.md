@@ -22,7 +22,7 @@ The application handles HTTP transport for each exchange.
 - **Single Logout.** Both roles can initiate logout and answer requests.
 - **NameID management.** Only `IdentityProvider` can initiate or answer SOAP requests.
 - **[NameID mapping](conformance/name-id-mapping.md).** The SP calls `start_name_id_mapping` on the selected IdP and forwards the encrypted result of `finish` to the target SP. The IdP selects the authenticated requester with `idp.service_provider(&requester)` and calls `answer_name_id_mapping` with the target SP.
-- **[Attribute query](conformance/attribute-query.md).** The SP requests one attribute with `sp.attribute_authority(&aa).query(subject, name)?`. Pass the response and the actual channel protection to `query.finish(xml, channel)?`. Use `query.finish_with_fault(xml, channel)?` when you need the SOAP fault code.
+- **[Attribute query](conformance/attribute-query.md).** Select `sp.attribute_authority(&aa)` and call `query(subject, name)?` for one attribute or `query_many(subject, &names)?` for several in one SOAP request. Pass the response and the actual channel protection to `query.finish(xml, channel)?`. Use `query.finish_with_fault(xml, channel)?` when you need the SOAP fault code.
 
 ## Assertion retrieval by URI
 

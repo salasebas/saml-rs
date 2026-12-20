@@ -1,7 +1,7 @@
 use super::clock::ProviderClock;
 use crate::{
-    Attribute, AttributeAuthority, AttributeQuery, EntityId, NameId, SamlError, SoapChannel,
-    SoapRequest,
+    Attribute, AttributeAuthority, AttributeQuery, Attributes, EntityId, MultiAttributeQuery,
+    MultiAttributeQueryOutcome, NameId, SamlError, SoapChannel, SoapRequest,
 };
 
 /// A service provider paired with one attribute authority.
@@ -28,8 +28,27 @@ impl<'a> AttributeAuthorityPeer<'a> {
         let mut query =
             self.authority
                 .query(self.requester.clone(), subject, name, self.clock.now())?;
-        query.profile = self.profile;
+        query.inner.profile = self.profile;
         Ok(BoundAttributeQuery {
+            query,
+            clock: self.clock,
+        })
+    }
+    /// Request several attributes in one SOAP exchange using the SP clock and signature profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`AttributeAuthority::query_many`].
+    pub fn query_many(
+        self,
+        subject: NameId,
+        names: &[&str],
+    ) -> Result<BoundMultiAttributeQuery<'a>, SamlError> {
+        let mut query =
+            self.authority
+                .query_many(self.requester.clone(), subject, names, self.clock.now())?;
+        query.profile = self.profile;
+        Ok(BoundMultiAttributeQuery {
             query,
             clock: self.clock,
         })
@@ -66,7 +85,7 @@ impl BoundAttributeQuery<'_> {
         envelope: &str,
         channel: SoapChannel,
     ) -> Result<Option<Attribute>, SamlError> {
-        let now = self.received_at()?;
+        let now = received_at(self.clock)?;
         self.query.finish(envelope, channel, now)
     }
 
@@ -99,13 +118,53 @@ impl BoundAttributeQuery<'_> {
         envelope: &str,
         channel: SoapChannel,
     ) -> Result<crate::AttributeQueryOutcome, SamlError> {
-        let now = self.received_at()?;
+        let now = received_at(self.clock)?;
         self.query.finish_with_fault(envelope, channel, now)
     }
+}
 
-    fn received_at(&self) -> Result<std::time::SystemTime, SamlError> {
-        let now = self.clock.now();
-        crate::entity::issue_time(now)?;
-        Ok(now)
+/// A query for explicitly named attributes bound to the SP clock.
+#[derive(Debug)]
+#[must_use = "send the SOAP request and complete the exchange"]
+pub struct BoundMultiAttributeQuery<'a> {
+    query: MultiAttributeQuery,
+    clock: &'a ProviderClock,
+}
+
+impl BoundMultiAttributeQuery<'_> {
+    /// POST this request directly to the selected endpoint without redirects.
+    pub fn request(&self) -> &SoapRequest {
+        self.query.request()
     }
+
+    /// Read the SP clock again and return released attributes in request order.
+    /// The authority may omit any name. Only assertion-free success yields an empty collection.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid clock or any reply rejected by [`MultiAttributeQuery::finish`].
+    pub fn finish(self, envelope: &str, channel: SoapChannel) -> Result<Attributes, SamlError> {
+        self.query
+            .finish(envelope, channel, received_at(self.clock)?)
+    }
+
+    /// Report SOAP faults separately using the SP clock and signature profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::finish`] except for a well-formed fault.
+    pub fn finish_with_fault(
+        self,
+        envelope: &str,
+        channel: SoapChannel,
+    ) -> Result<MultiAttributeQueryOutcome, SamlError> {
+        self.query
+            .finish_with_fault(envelope, channel, received_at(self.clock)?)
+    }
+}
+
+fn received_at(clock: &ProviderClock) -> Result<std::time::SystemTime, SamlError> {
+    let now = clock.now();
+    crate::entity::issue_time(now)?;
+    Ok(now)
 }

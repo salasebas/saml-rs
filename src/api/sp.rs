@@ -207,7 +207,8 @@ impl ServiceProvider {
     /// Select an authority you trust for the subject and attribute you want to query.
     ///
     /// The SP applies its XML signature profile to signed replies.
-    /// Use [`AttributeAuthority::query`] directly to supply your own requester and times.
+    /// Use [`AttributeAuthority::query`] or [`AttributeAuthority::query_many`]
+    /// to supply your own requester and times.
     ///
     /// # Examples
     ///
