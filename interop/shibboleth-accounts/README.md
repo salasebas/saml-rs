@@ -47,5 +47,5 @@ The control keeps A's subject value and SP qualifier but names a different
 creator in `NameQualifier`. The default [attribute policy](https://codeberg.org/Shibboleth/cpp-sp/src/tag/3.5.0/configs/attribute-policy.xml#L62-L65)
 filters out the identifier because the creator differs from the issuer.
 Apache still serves the protected page. If this happens, stop the migration
-and [agree on an account mapping](../../site/src/content/docs/guides/identity-provider-sso.md#keep-persistent-identifiers-when-you-replace-shibboleth-idp)
+and [agree on an account mapping](../../docs/guides/identity-provider-sso.md#keep-persistent-identifiers-when-you-replace-shibboleth-idp)
 with the SP before switching traffic.

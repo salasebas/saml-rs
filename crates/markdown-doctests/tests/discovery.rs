@@ -5,22 +5,21 @@ use std::{fs, process};
 mod discovery;
 
 #[test]
-fn keeps_current_docs_when_conformance_pages_exist() -> Result<(), Box<dyn std::error::Error>> {
-    let docs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("site-docs-{}", process::id()));
-    fs::create_dir(&docs)?;
-    fs::create_dir_all(docs.join("guides/upgrade"))?;
-    fs::create_dir_all(docs.join("reference/conformance"))?;
-    let upgrade = docs.join("guides/upgrade.md");
-    let guide = docs.join("reference/conformance-guide.mdx");
-    fs::write(&upgrade, "")?;
-    fs::write(&guide, "")?;
-    fs::write(docs.join("guides/upgrade/past.md"), "")?;
-    fs::write(docs.join("reference/conformance.md"), "")?;
-    fs::write(docs.join("reference/conformance/example.md"), "")?;
+fn compiles_current_guides_and_only_the_newest_migration() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("docs-{}", process::id()));
+    let readme = root.join("README.md");
+    let guide = root.join("docs/guides/login.md");
+    let old = root.join("docs/migrations/1.8.x-to-1.9.0/login.md");
+    let latest = root.join("docs/migrations/1.9.x-to-1.10.0/login.md");
+    let record = root.join("docs/conformance/login.md");
+    for file in [&readme, &guide, &old, &latest, &record] {
+        fs::create_dir_all(file.parent().ok_or("missing fixture directory")?)?;
+        fs::write(file, "")?;
+    }
 
-    let mut files = discovery::site_docs(&docs)?;
-    fs::remove_dir_all(&docs)?;
-    files.sort();
-    assert_eq!(files, [upgrade, guide]);
+    let files = discovery::markdown_files(&root)?;
+    fs::remove_dir_all(&root)?;
+    assert_eq!(files, [readme, guide, latest]);
     Ok(())
 }

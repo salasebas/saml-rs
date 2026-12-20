@@ -9,7 +9,7 @@ service provider (SP) or issue them as an identity provider (IdP). It supports
 browser single sign-on (SSO), Single Logout, and metadata exchange. Your
 application handles HTTP, authentication, sessions, and storage.
 
-Check [SAML coverage](https://samlrs.pages.dev/next/reference/coverage/)
+Check [SAML coverage](docs/conformance/idp-sp-operational-modes.md#feature-matrix)
 for supported flows and bindings on `main`. If one is missing,
 [open an issue](https://github.com/salasebas/saml-rs/issues) with the flow
 you need and the product you use.
@@ -24,9 +24,7 @@ you need and the product you use.
   trial on one machine. In-memory stores lose state on restart and cannot
   coordinate replicas. Use HTTPS and shared storage across instances.
 - **Direct core use.** Choose this path if you handle HTTP and storage yourself.
-  [Accept a login as an SP](https://samlrs.pages.dev/guides/service-provider-sso/)
-  or [issue a login as an IdP](https://samlrs.pages.dev/guides/identity-provider-sso/)
-  with the published crate.
+  See the [published API](https://docs.rs/saml-rs/latest/saml_rs/) for the version on crates.io.
 
 With Rust 1.89 or newer, install the published crate in your project.
 
@@ -34,13 +32,24 @@ With Rust 1.89 or newer, install the published crate in your project.
 cargo add saml-rs
 ```
 
-Import the crate as `saml_rs`. See the [published API](https://docs.rs/saml-rs/latest/saml_rs/)
-and [migration guides](docs/migrations/README.md).
+Import the crate as `saml_rs`. For an older release, choose the version on
+[docs.rs](https://docs.rs/crate/saml-rs) or browse the corresponding
+[archived guides and examples](docs/archive.md).
+See the [migration guides](docs/migrations/README.md) before upgrading.
+
+## Install from main
+
+The [integration guides](docs/guides/README.md) and examples below use `main`.
+
+```sh
+cargo add saml-rs --git https://github.com/salasebas/saml-rs.git --branch main
+```
+
+For the API in a checkout, run `cargo doc -p saml-rs --open`.
 
 ## Accept a login on main
 
-[Install from main](https://samlrs.pages.dev/next/start/install/) for the
-examples below. Pin the IdP's metadata signing certificate independently.
+Pin the IdP's metadata signing certificate independently.
 Configure the public assertion consumer service (ACS) URL once at startup.
 
 ```rust
@@ -95,9 +104,9 @@ fn finish(
    only to take the live request for this browser. Stop if the lookup fails.
 4. Pass the same input and the route's configured public URL to `finish`.
    Use a replay cache shared by all handlers that can accept the response.
-5. On success, [match the issuer and full stable NameID to a linked account](https://samlrs.pages.dev/next/guides/service-provider-sso/#identify-the-account)
+5. On success, [match the issuer and full stable NameID to a linked account](docs/guides/service-provider-sso.md#identify-the-account)
    before creating a local session. Reject unknown accounts. Then
-   [map the verified attributes](https://samlrs.pages.dev/next/guides/service-provider-sso/#map-attribute-names-to-your-fields)
+   [map the verified attributes](docs/guides/service-provider-sso.md#map-attribute-names-to-your-fields)
    for immediate use. If `session.is_one_time_use()` is true, do not retain
    the assertion or its contents. Otherwise, save `session.issuer()` with
    `session.logout_subject()` for logout.
@@ -108,7 +117,7 @@ all optional roles with `text_values`. If you use first-match lookups, see
 
 ## Issue a login on main
 
-[Configure the IdP and verify the SP's metadata](https://samlrs.pages.dev/next/guides/identity-provider-sso/#calls).
+[Configure the IdP and verify the SP's metadata](docs/guides/identity-provider-sso.md#calls).
 Pass `idp.service_provider(&sp)` to the handler. Your application checks the
 request's authentication and login requirements, authenticates the user and
 decides which attributes to release. Return `None` to deny an accepted request.
@@ -141,7 +150,7 @@ Return `response.post_form()?.to_html_document()` as HTML with `response.headers
 
 From the root of a `main` checkout, run [both sides of a login](examples/sso.rs)
 in one process. Use the latest stable Rust or follow the
-[Rust 1.89 instructions](https://samlrs.pages.dev/next/tutorial/run-the-sso-example/#run-on-rust-189).
+[Rust 1.89 instructions](docs/guides/README.md#run-on-rust-189).
 
 ```sh
 cargo run -p saml-rs --example sso
@@ -163,19 +172,19 @@ client. Publishing a PAOS endpoint leaves browser login defaults unchanged.
 
 | To build on `main` | Start here |
 | --- | --- |
-| A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |
+| A service provider | [SP guide](docs/guides/service-provider-sso.md) · [Axum and Keycloak example](examples/axum-sp/README.md) |
 | An Axum app | [Try the adapter](crates/saml-rs-axum/README.md) or [mount the standalone routes](examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app) |
 | An Actix Web app | [Mount the adapter](crates/saml-rs-actix-web/README.md) |
 | A Rocket app | [Mount the Rocket adapter](crates/saml-rs-rocket/README.md) |
 | A Warp app | [Compose SAML filters with protected routes](crates/saml-rs-warp/README.md) |
-| An identity provider | [IdP guide](https://samlrs.pages.dev/next/guides/identity-provider-sso/) · [Axum and ruby-saml example](examples/axum-idp/README.md) · [Laravel attribute check](https://github.com/salasebas/saml-rs/tree/main/interop/laravel) |
-| Single Logout | [Logout guide](https://samlrs.pages.dev/next/guides/single-logout/) · [Example](examples/slo.rs) |
+| An identity provider | [IdP guide](docs/guides/identity-provider-sso.md) · [Axum and ruby-saml example](examples/axum-idp/README.md) · [Laravel attribute check](https://github.com/salasebas/saml-rs/tree/main/interop/laravel) |
+| Single Logout | [Logout guide](docs/guides/single-logout.md) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |
 
 ## Security
 
 saml-rs forbids unsafe Rust and has had no external security audit.
-Before deployment, review the [validation defaults](https://samlrs.pages.dev/next/explanation/validation-presets/)
+Before deployment, review the [validation defaults](docs/guides/validation-presets.md)
 and your peers' metadata.
 
 - Pin the metadata signer's certificate independently of the XML. If the IdP
@@ -207,12 +216,12 @@ and your peers' metadata.
 The default `crypto-bergshamra` feature uses
 [bergshamra](https://crates.io/crates/bergshamra) with RustCrypto and legacy
 algorithms. It requires no libxml2, xmlsec1, or OpenSSL. To use AWS-LC or
-FIPS, disable default features and [select a provider](https://samlrs.pages.dev/next/guides/crypto-provider/).
+FIPS, disable default features and [select a provider](docs/guides/crypto-provider.md).
 Check [algorithm support](docs/conformance/xml-security-algorithms.md) against
 your peers' requirements. Without a provider, signing, verification, and
 encryption return `SamlError::Unsupported`.
 
-Enable [`serde`](https://samlrs.pages.dev/next/reference/features/#serialize-pending-snapshots-with-serde)
+Enable [`serde`](docs/guides/features.md#serialize-pending-snapshots-with-serde)
 to store pending request snapshots in a session store.
 
 ## Versioning

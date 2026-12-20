@@ -18,7 +18,7 @@ On Linux, add `--with-deps` if Chromium needs system packages.
 1. Record the persistent subject NameID for Alice and this SP. Copy its
    exact value to [Axum](../src/main.rs). Preserve the format and both
    qualifiers. This fixture sets them explicitly. Follow the
-   [identifier migration guide](../../../site/src/content/docs/guides/identity-provider-sso.md#keep-persistent-identifiers-when-you-replace-shibboleth-idp)
+   [identifier migration guide](../../../docs/guides/identity-provider-sso.md#keep-persistent-identifiers-when-you-replace-shibboleth-idp)
    for other mappings.
 2. Keep the issuer and NameQualifier at `http://127.0.0.1:35101/metadata`.
    Keep the SP entity ID and SPNameQualifier at `http://127.0.0.1:35100/metadata`.

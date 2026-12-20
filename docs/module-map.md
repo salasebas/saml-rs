@@ -62,6 +62,6 @@ callback failures inside the matching filters. The [host](../crates/saml-rs-warp
 authorizes verified logins and revokes account sessions.
 
 The unpublished `crates/markdown-doctests` crate builds doctests from the README,
-the site docs except past upgrade guides and generated conformance pages,
+the integration guides under `docs/guides/`,
 and the newest migration guide.
 See [how to compile the examples](../CONTRIBUTING.md#how-to-keep-the-rust-code-blocks-compiling).

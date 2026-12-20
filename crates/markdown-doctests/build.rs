@@ -13,22 +13,11 @@ use std::{env, fs};
 
 mod discovery;
 
-const README: &str = "README.md";
-const SITE_DOCS: &str = "site/src/content/docs";
-const MIGRATION_GUIDES: &str = "docs/migrations";
-
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()?;
-    let mut files = discovery::site_docs(&root.join(SITE_DOCS))?;
-    files.push(root.join(README));
-    discovery::collect_markdown(
-        &newest_migration_guide(&root.join(MIGRATION_GUIDES))?,
-        &[],
-        &mut files,
-    )?;
-    files.sort();
+    let files = discovery::markdown_files(&root)?;
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     let mut modules = String::new();
@@ -41,37 +30,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(out_dir.join("markdown.rs"), modules)?;
 
     println!("cargo::rerun-if-changed=build.rs");
-    for watched in [README, SITE_DOCS, MIGRATION_GUIDES] {
+    for watched in discovery::INPUTS {
         println!("cargo::rerun-if-changed={}", root.join(watched).display());
     }
     Ok(())
-}
-
-fn newest_migration_guide(guides: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    let mut newest: Option<((u64, u64), PathBuf)> = None;
-    for entry in fs::read_dir(guides)? {
-        let path = entry?.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let target = target_version(&path).ok_or_else(|| {
-            format!(
-                "{} is not named <from>.x-to-<major>.<minor>.0",
-                path.display()
-            )
-        })?;
-        if newest.as_ref().is_none_or(|(version, _)| target > *version) {
-            newest = Some((target, path));
-        }
-    }
-    let (_, path) = newest.ok_or_else(|| format!("{} has no guide", guides.display()))?;
-    Ok(path)
-}
-
-fn target_version(guide: &Path) -> Option<(u64, u64)> {
-    let (_, target) = guide.file_name()?.to_str()?.split_once(".x-to-")?;
-    let (major, minor) = target.strip_suffix(".0")?.split_once('.')?;
-    Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
 fn module_name(relative: &Path) -> String {

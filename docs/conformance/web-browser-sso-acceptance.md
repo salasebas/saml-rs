@@ -13,7 +13,7 @@ over HTTP-POST or HTTP-POST-SimpleSign. The same bindings apply to
 
 `accept_unsolicited_sso_with_resolver` accepts only HTTP-POST. The service
 provider rules apply to each operation on the bindings it accepts.
-See [validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
+See [validation defaults](../guides/validation-presets.md)
 for the settings in `SpValidationPolicy` and `IdpValidationPolicy`.
 
 Normative text is Core 2.0, Profiles 2.0 §4.1, and Bindings 2.0 as corrected

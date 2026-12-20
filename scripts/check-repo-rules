@@ -108,20 +108,18 @@ if [[ $major == 0 ]]; then
   # The version on its own: not part of a longer dotted number such as an OID
   # arc, and not the end of the migration directory name `<current>.x-to-<next>.0`.
   next_version="(^|[^-0-9.])v?$next(\\.[0-9]+)?(\$|[^0-9.]|\\.(\$|[^0-9]))"
-  # The migration guides and the site's list of them name the two releases of
-  # each upgrade, as CONTRIBUTING.md prescribes for a guide's title.
   check 'A future release version in prose. AGENTS.md: "Name no future release version in prose."' \
     "$({
-      git grep -n -I -E "$next_version" -- '*.md' '*.mdx' ':!CHANGELOG.md' \
-        ':!docs/migrations' ':!site/src/content/docs/guides/upgrade.md' ':!site/versions' || true
+      git grep -n -I -E "$next_version" -- '*.md' ':!CHANGELOG.md' \
+        ':!docs/migrations' || true
       git grep -n -I -E '^[[:space:]]*//' -- '*.rs' | grep -E "$next_version" || true
     })"
 fi
 
 issue_link='github\.com/salasebas/saml-rs/(issues|pull)/[0-9]+|(^|[^&#/[:alnum:]])#[0-9]+($|[^-;_[:alnum:]])'
 check 'An issue or pull request number or link. AGENTS.md: "Put no issue or pull request number or link in repository content."' \
-  "$(git grep -n -I -E "$issue_link" -- '*.md' '*.mdx' '*.rs' \
-    ':!CHANGELOG.md' ':!docs/agents' ':!site/versions' || true)"
+  "$(git grep -n -I -E "$issue_link" -- '*.md' '*.rs' \
+    ':!CHANGELOG.md' ':!docs/agents' || true)"
 
 check 'deny_unknown_fields on a stored format. CODING_STANDARDS.md: "Do not add deny_unknown_fields."' \
   "$(git grep -n -F 'deny_unknown_fields' -- '*.rs' || true)"
@@ -149,6 +147,23 @@ if [[ -n $base ]]; then
     failed=1
   fi
 fi
+
+for record in docs/conformance/*.md; do
+  [[ $record == docs/conformance/TEMPLATE.md ]] && continue
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line == Code:* ]] || continue
+    paths=${line#Code:},
+    while [[ -n $paths ]]; do
+      entry=${paths%%,*}
+      paths=${paths#*,}
+      if [[ ! $entry =~ ^[[:space:]]*\`(src/[a-zA-Z0-9_./-]+)\`[[:space:]]*$ ||
+            $entry == *../* || ! -f ${BASH_REMATCH[1]} ]]; then
+        printf '%s: invalid Code path %s\n' "$record" "$entry" >&2
+        failed=1
+      fi
+    done
+  done < "$record"
+done
 
 link='\]\(([^)]+)\)'
 for page in SECURITY.md docs/security-controls.md; do

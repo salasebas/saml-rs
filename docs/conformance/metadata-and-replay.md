@@ -14,7 +14,7 @@ use `from_metadata_xml` or, for an aggregate, `MetadataAggregate::from_xml`.
 
 Set `ReplayPolicy::RequireCache` in
 `SamlValidationContext` to reject repeated message, assertion, and artifact
-keys. The [role validation defaults](https://samlrs.pages.dev/explanation/validation-presets/)
+keys. The [role validation defaults](../guides/validation-presets.md)
 set neither policy.
 
 Normative text is [SAML Metadata 2.0](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf)
