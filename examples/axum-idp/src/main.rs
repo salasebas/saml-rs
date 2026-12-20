@@ -218,10 +218,9 @@ fn migrated_account(choice: &str) -> SsoOutcome {
 }
 
 fn idp_credentials() -> Credentials {
-    Credentials::signing(
-        CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer")),
-        PrivateKeyPem::new(include_str!(
-            "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
-        )),
-    )
+    let cert = CertificatePem::new(include_str!("../../../tests/fixtures/key/idp/cert.cer"));
+    let key = PrivateKeyPem::new(include_str!(
+        "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
+    ));
+    Credentials::signing(cert, key)
 }

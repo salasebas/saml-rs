@@ -14,10 +14,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(_) => return Err("usage: sso [--deny]".into()),
     };
     let acs = EndpointUrl::try_new("https://sp.example.com/acs")?;
-    let privkey = include_str!("../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
-    let cert = include_str!("../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
-    let credentials =
-        || Credentials::signing(CertificatePem::new(cert), PrivateKeyPem::new(privkey));
+    let credentials = || {
+        let cert = CertificatePem::new(include_str!(
+            "../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer"
+        ));
+        let key = PrivateKeyPem::new(include_str!(
+            "../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem"
+        ));
+        Credentials::signing(cert, key)
+    };
     let mut replay_cache = saml_rs::InMemoryReplayCache::new();
     let sp = ServiceProvider::builder("https://sp.example.com/metadata")
         .acs_post(acs.as_str())
