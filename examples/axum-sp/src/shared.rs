@@ -106,7 +106,8 @@ async fn signed_in(State(app): State<Arc<App>>, login: VerifiedLogin) -> Result<
         session.session_not_on_or_after(),
     )
     .map_err(|_| Error::Forbidden)?;
-    let lifetime = deadline.duration_since(now).map_err(|_| Error::Forbidden)?;
+    let lifetime =
+        handlers::session_cookie_lifetime(now, deadline).map_err(|_| Error::Forbidden)?;
     let id = handlers::random_token("finish_sso").map_err(|_| Error::Unavailable)?;
     let cookie = cookie::SESSION
         .set(&id, lifetime)

@@ -116,6 +116,25 @@ async fn two_instances() -> TestResult {
     let (a, _) = instance(&first, "alpha").await?;
     let (b, _) = instance(&second, "alpha").await?;
     let (beta, _) = instance(&second, "beta").await?;
+    let short = a.start_login(None).await?;
+    let deadline = SystemTime::now() + Duration::from_millis(500);
+    let fields = a.respond(&short, alice(a.start).session_not_on_or_after(deadline))?;
+    let refused = b
+        .post(paths::ACS, &fields, Some(&short.pending_cookie))
+        .await?;
+    let rows: i64 = db
+        .query_one("SELECT count(*) FROM sessions", &[])
+        .await?
+        .try_get(0)?;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(!refused.headers().contains_key(header::LOCATION));
+    assert!(!refused
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .any(|value| value.as_bytes().starts_with(b"sp_session=")));
+    assert_eq!(rows, 0);
+
     let login = a.start_login(None).await?;
     let fields = a.respond(&login, alice(a.start))?;
     let browser = Some(login.pending_cookie.as_str());
