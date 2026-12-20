@@ -13,15 +13,15 @@ use the fixture key. Keep the application's normal signature, correlation,
 and account checks enabled.
 
 Read the SP metadata directly from the test app. Start login and save the
-pending cookie. Pass the raw query from the redirect URL without the leading
-`?`. Use the entity IDs and Redirect endpoint configured in the app.
+pending cookie. Pass the complete `Location` header to `respond_to_redirect`.
+Use the entity IDs and Redirect endpoint configured in the app.
 
 ```rust
 use saml_rs::{Attribute, Attributes, EntityId, NameId, PostForm, SamlError, SsoAssertion};
 use saml_rs_test::TestIdp;
 use std::time::SystemTime;
 
-fn login(metadata: &str, query: &str) -> Result<PostForm, SamlError> {
+fn login(metadata: &str, location: &str) -> Result<PostForm, SamlError> {
 	let mut idp = TestIdp::new(
 		"https://idp.test/metadata",
 		"https://idp.test/sso",
@@ -30,9 +30,13 @@ fn login(metadata: &str, query: &str) -> Result<PostForm, SamlError> {
 	)?;
 	let assertion = SsoAssertion::new(NameId::persistent("b527e1347f2a4c349f17d9b189a541b8")?, SystemTime::now())
 		.attributes(Attributes::new([Attribute::text("mail", ["alice@example.test"])]));
-	idp.respond(query, assertion)
+	idp.respond_to_redirect(location, assertion)
 }
 ```
+
+The helper checks the exact endpoint and fixed query parameters before it
+records the request. For tests of the raw query alone, use `idp.respond(query, assertion)`
+without the leading `?`. That call skips the redirect target check.
 
 Send all `form.fields()` as a URL-encoded POST to `form.action()` with the
 pending cookie. Check access to a protected route with the session cookie.

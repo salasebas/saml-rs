@@ -9,7 +9,7 @@ use saml_rs::{Attribute, Attributes, PostForm, SsoAssertion, SsoOutcome};
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
 use tower::ServiceExt as _;
 use tower_sessions::cookie::Cookie;
-use url::{form_urlencoded, Url};
+use url::form_urlencoded;
 
 use super::*;
 
@@ -75,16 +75,14 @@ impl Demo {
             .oneshot(request.body(Body::empty())?)
             .await?;
         assert_eq!(start.status(), StatusCode::SEE_OTHER);
-        let location = Url::parse(start.headers()[header::LOCATION].to_str()?)?;
+        let location = start.headers()[header::LOCATION].to_str()?;
         let pending = Cookie::parse(start.headers()[header::SET_COOKIE].to_str()?)?;
         let mut cookies = pending.stripped().to_string();
         if let Some(current) = current {
             cookies.push_str("; ");
             cookies.push_str(current);
         }
-        let form = self
-            .idp
-            .respond(location.query().ok_or("missing request")?, outcome)?;
+        let form = self.idp.respond_to_redirect(location, outcome)?;
         Ok((form, cookies))
     }
 

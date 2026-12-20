@@ -88,6 +88,16 @@ and the pending ACS. For zero skew, call `.clock_skew(ClockSkew::strict())`
 before you pass the response. To set the [receiving URL](#receive-post-and-simplesign-forms),
 call `.recipient_endpoint(public_acs)`.
 
+### Test the login redirect
+
+In application tests, pass the complete `Location` header to
+[`TestIdp`](https://github.com/salasebas/saml-rs/blob/main/crates/saml-rs-test/README.md)
+with `idp.respond_to_redirect(location, outcome)?`. The helper checks the
+configured endpoint and its fixed query parameters before it verifies the
+request. Submit the returned form with the pending cookie and check access
+to a protected route. Use `idp.respond(query, outcome)?` only to test a raw
+query without checking the destination.
+
 ### Restore the pending request
 
 The SP trusts the snapshot to identify the request. If the browser carries the

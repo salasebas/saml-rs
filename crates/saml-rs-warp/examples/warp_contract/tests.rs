@@ -93,7 +93,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
             .path("/login?return_to=/account")
             .reply(&starter)
             .await;
-        let location = Url::parse(start.headers()[header::LOCATION].to_str()?)?;
+        let location = start.headers()[header::LOCATION].to_str()?;
         let cookie = start.headers()[header::SET_COOKIE]
             .to_str()?
             .split_once(';')
@@ -107,7 +107,7 @@ async fn check_replicas(replica: impl Fn() -> TestResult<Sp>) -> TestResult {
                 SystemTime::now(),
             ))
         };
-        let form = idp.respond(location.query().ok_or("missing query")?, outcome)?;
+        let form = idp.respond_to_redirect(location, outcome)?;
         let mut body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(form.fields().iter().rev().map(|f| (f.name(), f.value())))
             .finish();
