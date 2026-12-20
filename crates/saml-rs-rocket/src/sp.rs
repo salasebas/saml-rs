@@ -15,10 +15,9 @@ use rocket::{
     Request, Route,
 };
 use saml_rs::{
-    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
-    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, RelayState, SamlError, ServiceProvider, SsoResponseBinding,
-    SsoSession, StartSso,
+    Credentials, EndpointUrl, IdpDescriptor, LogoutBinding, LogoutSubject, PendingAuthnRequest,
+    PendingAuthnRequestSnapshot, PendingLogoutRequest, PendingLogoutRequestSnapshot, RelayState,
+    SamlError, ServiceProvider, SsoResponseBinding, SsoSession, StartSso,
 };
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
 use saml_rs_web::{LoginInput, Observer};
@@ -871,18 +870,8 @@ impl VerifiedLogin {
             let delivered = crate::artifact::read(req, data).await?;
             LoginInput::Artifact(delivered)
         } else {
-            let fields = crate::form(
-                req,
-                data.ok_or(Status::MethodNotAllowed)?,
-                "SAMLResponse",
-                binding.into(),
-            )
-            .await?;
-            let input = if binding == SsoResponseBinding::SimpleSign {
-                Inbound::simple_sign(fields)
-            } else {
-                Inbound::post(fields)
-            };
+            let input =
+                crate::form(req, data.ok_or(Status::MethodNotAllowed)?, binding.into()).await?;
             LoginInput::Message(input)
         };
         let relay = input.relay()?;
@@ -955,9 +944,7 @@ impl UnsolicitedLogin {
             return Err(Status::BadRequest.into());
         }
         let acs = EndpointUrl::try_new(url)?;
-        let input = Inbound::post(
-            crate::form(req, data, "SAMLResponse", saml_rs::constants::Binding::Post).await?,
-        );
+        let input = crate::form(req, data, saml_rs::constants::Binding::Post).await?;
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();

@@ -88,32 +88,23 @@ fn local_http(url: &Url) -> bool {
     url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
-fn form<M: saml_rs::PostMessage>(
+fn form<M: saml_rs_web::LoginMessage>(
     req: &HttpRequest,
     fields: web::Form<Vec<(String, String)>>,
-    simple: bool,
-    expected: &str,
+    binding: saml_rs::constants::Binding,
 ) -> Result<Inbound<M>> {
-    let fields = fields.into_inner();
     if req.method() != Method::POST
         || req.uri().query().is_some()
         || req.headers().contains_key(header::CONTENT_ENCODING)
     {
         return Err(invalid(()));
     }
-    saml_rs_web::check_form(
-        simple,
-        expected,
-        fields
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str())),
-    )
-    .map_err(invalid)?;
-    Ok(if simple {
-        Inbound::simple_sign_pairs(fields)
-    } else {
-        Inbound::post_pairs(fields)
-    })
+    let fields = fields
+        .into_inner()
+        .into_iter()
+        .map(|(name, value)| saml_rs::FormField::new(name, value))
+        .collect();
+    saml_rs_web::login_form(binding, fields).map_err(invalid)
 }
 
 /// One identity provider and its trusted SP. Share this through Actix application data.
@@ -282,12 +273,7 @@ impl Idp {
                     )
             })
             .ok_or_else(|| invalid(()))?;
-        let input = form(
-            req,
-            fields,
-            endpoint.binding() == SsoRequestBinding::SimpleSign,
-            "SAMLRequest",
-        )?;
+        let input = form(req, fields, endpoint.binding().into())?;
         let endpoint = endpoint.clone();
         Self::respond(state, Some(endpoint), Input::Message(input), decide).await
     }

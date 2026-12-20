@@ -113,7 +113,16 @@ async fn browser_posts_to_the_selected_binding_once() -> TestResult {
                     .status(),
                 400
             );
-            let finish = || post(&format!("/org/auth/{leaf}"), &answer);
+            let path = format!("/org/auth/{leaf}");
+            assert_eq!(
+                post(&path, &format!("{answer}&RelayState=other"))
+                    .header("cookie", cookie)
+                    .reply(&app)
+                    .await
+                    .status(),
+                400
+            );
+            let finish = || post(&path, &answer);
             assert_eq!(finish().reply(&app).await.status(), 403);
             let complete = || finish().header("cookie", cookie);
             let result = complete().reply(&app).await;

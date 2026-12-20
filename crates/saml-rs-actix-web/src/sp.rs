@@ -11,8 +11,8 @@ use actix_web::{
     web, HttpRequest, HttpResponse, HttpResponseBuilder, Result,
 };
 use saml_rs::{
-    Credentials, EndpointUrl, FormField, IdpDescriptor, LogoutBinding, LogoutSubject,
-    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
+    constants::Binding, Credentials, EndpointUrl, FormField, IdpDescriptor, LogoutBinding,
+    LogoutSubject, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
     PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SsoSession, StartSso,
 };
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutHooks, LogoutMessage, Observer};
@@ -276,7 +276,7 @@ impl Sp {
         Self::finish(
             state,
             req,
-            form(req, fields, false, "SAMLResponse").map(Input::Message),
+            form(req, fields, Binding::Post).map(Input::Message),
             "acs",
             sign_in,
         )
@@ -294,7 +294,7 @@ impl Sp {
         sign_in: impl AsyncFnOnce(VerifiedLogin) -> Result<HttpResponse>,
     ) -> Result<HttpResponse> {
         let input = if state.options.simple_sign() {
-            form(req, fields, true, "SAMLResponse").map(Input::Message)
+            form(req, fields, Binding::SimpleSign).map(Input::Message)
         } else {
             Err(invalid(()))
         };
@@ -319,7 +319,7 @@ impl Sp {
             {
                 return Err(invalid(()).into());
             }
-            let input = form(req, fields, false, "SAMLResponse")?;
+            let input = form(req, fields, Binding::Post)?;
             let session = web::block(move || {
                 state
                     .sp
