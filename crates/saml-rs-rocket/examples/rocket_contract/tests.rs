@@ -201,9 +201,27 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
     Ok(())
 }
 
+#[test]
+fn local_login_can_complete_outside_tokio() -> ResultOf<()> {
+    use rocket::futures::FutureExt;
+
+    let (sp, events) = observed(sp()?);
+    let client = rocket::local::blocking::Client::untracked(sp_host(sp.clone(), 14980))?;
+    let request = client.get("/");
+    let login = sp.login_async(request.inner().cookies(), "/", StartSso::redirect());
+    assert!(login.now_or_never().ok_or("login stalled")?.is_ok());
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [(Stage::Login, Outcome::Started)]
+    );
+    Ok(())
+}
+
 async fn competing_callbacks(replica: impl Fn() -> ResultOf<Sp>) -> ResultOf<()> {
-    let origin = Client::untracked(sp_host(replica()?, 14980)).await?;
-    let left = Client::untracked(sp_host(replica()?, 14980)).await?;
+    let (origin, starts) = observed(replica()?);
+    let (left, refusals) = observed(replica()?);
+    let origin = Client::untracked(sp_host(origin, 14980)).await?;
+    let left = Client::untracked(sp_host(left, 14980)).await?;
     let right = Client::untracked(sp_host(replica()?, 14980)).await?;
     let start = origin
         .get("/saml/login?return_to=/account")
@@ -216,6 +234,15 @@ async fn competing_callbacks(replica: impl Fn() -> ResultOf<Sp>) -> ResultOf<()>
     let full = left.get("/saml/login").dispatch().await;
     assert_eq!(full.status(), Status::ServiceUnavailable);
     assert!(full.cookies().iter().next().is_none());
+    assert!(full.headers().get_one("Location").is_none());
+    assert_eq!(
+        starts.try_iter().collect::<Vec<_>>(),
+        [(Stage::Login, Outcome::Started)]
+    );
+    assert_eq!(
+        refusals.try_iter().collect::<Vec<_>>(),
+        [(Stage::Login, Outcome::StorageFailed)]
+    );
 
     let [a, b] = [&left, &right].map(|client| {
         client
