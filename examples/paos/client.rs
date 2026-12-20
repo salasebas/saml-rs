@@ -10,16 +10,18 @@ pub(super) enum Client {
     External,
 }
 
-pub(super) fn negotiate() -> Result<Option<u16>, Box<dyn Error>> {
+pub(super) fn negotiate() -> Result<Option<String>, Box<dyn Error>> {
     match std::env::args().nth(1).as_deref() {
         None => Ok(None),
         Some("--stdio") => {
             println!("ready");
             let mut line = String::new();
             std::io::stdin().read_line(&mut line)?;
-            let (port, accept, paos): (u16, String, String) = serde_json::from_str(&line)?;
+            let (port, tls, accept, paos): (u16, bool, String, String) =
+                serde_json::from_str(&line)?;
             check_paos_client_headers(&accept, &paos)?;
-            Ok(Some(port))
+            let scheme = if tls { "https" } else { "http" };
+            Ok(Some(format!("{scheme}://127.0.0.1:{port}")))
         }
         Some(_) => Err("usage: paos [--stdio]".into()),
     }

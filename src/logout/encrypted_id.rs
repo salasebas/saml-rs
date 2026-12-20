@@ -85,7 +85,10 @@ fn decrypt(
     let saml_content = match decrypt_logout_request_encrypted_id(
         &flow.saml_content,
         &keys,
-        setting.into(),
+        crate::crypto::enc::AssertionDecryptionOptions {
+            authentication: crate::flow::MessageAuthentication::Authenticated,
+            ..setting.into()
+        },
         setting.xml_limits,
     )? {
         LogoutRequestEncryptedId::Decrypted(saml_content) => saml_content,

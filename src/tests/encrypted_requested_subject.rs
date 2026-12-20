@@ -8,6 +8,7 @@
 
 use std::time::SystemTime;
 
+use super::typed_sso::{with_extension_key, with_peer_encrypted_key};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use bergshamra::{encrypt, EncContext, KeysManager};
@@ -17,11 +18,11 @@ use saml_rs::crypto::{
 };
 use saml_rs::OutboundDelivery;
 use saml_rs::{
-    AcsEndpoint, AuthnRequest, CertificatePem, Credentials, EntityId, FormField, IdentityProvider,
-    IdpConfig, IdpDescriptor, IdpValidationPolicy, Inbound, MetadataTrustPolicy, NameId,
-    NameIdFormat, PrivateKeyPem, Received, ReplayPolicy, RequestedSubject,
-    RequestedSubjectIdentifier, SamlError, SamlValidationContext, ServiceProvider, SpConfig,
-    SpDescriptor, SpValidationPolicy, SsoEndpoint, StartSso, X509Credential, XmlPolicy,
+    AcsEndpoint, CertificatePem, Credentials, EntityId, FormField, IdentityProvider, IdpConfig,
+    IdpDescriptor, IdpValidationPolicy, Inbound, MetadataTrustPolicy, NameId, NameIdFormat,
+    PrivateKeyPem, ReplayPolicy, RequestedSubject, RequestedSubjectIdentifier, SamlError,
+    SamlValidationContext, ServiceProvider, SpConfig, SpDescriptor, SpValidationPolicy,
+    SsoEndpoint, StartSso, X509Credential, XmlPolicy,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -109,7 +110,7 @@ fn encrypted_id_for(
     )
 }
 
-fn encrypted_name_id(
+pub(super) fn encrypted_name_id(
     encryption_cert: &str,
     data_alg: &str,
     name_id: &str,
@@ -137,22 +138,18 @@ fn received_by(
     subject: &str,
     signing: Signing,
 ) -> Result<RequestedSubjectIdentifier, Box<dyn std::error::Error>> {
-    let received = receive_subject(idp, subject, signing)??;
-    Ok(received
-        .message()
-        .requested_subject()
-        .map(RequestedSubject::identifier)
-        .cloned()
-        .ok_or("missing requested Subject")?)
+    receive_request(
+        idp,
+        &format!("<saml:Subject>{subject}</saml:Subject>"),
+        signing,
+    )
 }
 
-/// What `receive_sso` returns for a request from the service provider whose
-/// requested `Subject` holds `subject`. The outer error is a setup failure.
-fn receive_subject(
-    idp: &saml_rs::IdentityProvider,
-    subject: &str,
+fn receive_request(
+    idp: &IdentityProvider,
+    request_children: &str,
     signing: Signing,
-) -> Result<Result<Received<AuthnRequest>, SamlError>, Box<dyn std::error::Error>> {
+) -> Result<RequestedSubjectIdentifier, Box<dyn std::error::Error>> {
     let sp = sp()?;
     let sp_descriptor = SpDescriptor::from_metadata_xml(
         EntityId::try_new(SP_ENTITY_ID)?,
@@ -174,11 +171,7 @@ fn receive_subject(
     let position = xml
         .find("<samlp:NameIDPolicy")
         .ok_or("missing NameIDPolicy")?;
-    let xml = format!(
-        "{}<saml:Subject>{subject}</saml:Subject>{}",
-        &xml[..position],
-        &xml[position..]
-    );
+    let xml = format!("{}{request_children}{}", &xml[..position], &xml[position..]);
     let xml = match signing {
         Signing::Signed => sign_saml_xml(
             &xml,
@@ -191,20 +184,57 @@ fn receive_subject(
         )?,
         Signing::Unsigned => xml,
     };
-    Ok(idp.receive_sso(
+    let received = idp.receive_sso(
         &sp_descriptor,
         Inbound::post(vec![FormField::new(
             "SAMLRequest",
             STANDARD.encode(xml.as_bytes()),
         )]),
         SamlValidationContext::new(SystemTime::now(), ReplayPolicy::NoCache),
-    ))
+    )?;
+    Ok(received
+        .message()
+        .requested_subject()
+        .map(RequestedSubject::identifier)
+        .cloned()
+        .ok_or("missing requested Subject")?)
 }
 
 fn alice() -> RequestedSubjectIdentifier {
     RequestedSubjectIdentifier::NameId(
         NameId::new("alice@example.com").with_format(NameIdFormat::EmailAddress),
     )
+}
+
+#[test]
+fn cbc_with_a_sibling_key_requires_a_verified_request() -> Result<(), Box<dyn std::error::Error>> {
+    let subject = with_peer_encrypted_key(&encrypted_id(AES256_CBC)?)?;
+    assert_eq!(received_identifier(&subject, Signing::Signed)?, alice());
+    assert_eq!(
+        received_identifier(&subject, Signing::Unsigned)?,
+        RequestedSubjectIdentifier::EncryptedId
+    );
+    Ok(())
+}
+
+#[test]
+fn gcm_subject_retrieves_a_key_from_extensions_only_under_a_verified_request(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (key, subject) = with_extension_key(&encrypted_id(AES128_GCM)?)?;
+    let children =
+        format!("<samlp:Extensions>{key}</samlp:Extensions><saml:Subject>{subject}</saml:Subject>");
+    let idp = idp()?;
+    for (signing, expected) in [
+        (Signing::Unsigned, RequestedSubjectIdentifier::EncryptedId),
+        (Signing::Signed, alice()),
+    ] {
+        assert_eq!(
+            receive_request(&idp, &children, signing)?,
+            expected,
+            "{signing:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

@@ -83,7 +83,16 @@ fn decrypt(xml: &str, child: EncryptedChild, setting: &EntitySetting) -> Result<
         EncryptedChild::EncryptedId => MANAGED_NAME_ID,
         EncryptedChild::NewEncryptedId => NEW_ID,
     };
-    decrypt_root_child(xml, kind, &keys, setting.into(), setting.xml_limits)
+    decrypt_root_child(
+        xml,
+        kind,
+        &keys,
+        crate::crypto::enc::AssertionDecryptionOptions {
+            authentication: crate::flow::MessageAuthentication::Authenticated,
+            ..setting.into()
+        },
+        setting.xml_limits,
+    )
 }
 
 #[cfg(not(crypto))]

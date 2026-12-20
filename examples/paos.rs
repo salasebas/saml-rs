@@ -1,5 +1,5 @@
 //! Run with `cargo run --example paos` or use requests-ecp via `uv run interop/paos.py`.
-//! Both runs use local metadata, test keys and a simulated user login.
+//! Add `--tls` to the Python command to authenticate a local test user over HTTPS.
 
 #[cfg(crypto)]
 #[path = "paos/client.rs"]
@@ -17,12 +17,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let sp_id = EntityId::try_new("https://sp.example.com/metadata")?;
     let idp_id = EntityId::try_new("https://idp.example.com/metadata")?;
-    let port = client::negotiate()?;
-    let (soap, consumer) = match port {
-        Some(port) => (
-            format!("http://127.0.0.1:{port}/soap"),
-            format!("http://127.0.0.1:{port}/paos"),
-        ),
+    let origin = client::negotiate()?;
+    let (soap, consumer) = match &origin {
+        Some(origin) => (format!("{origin}/soap"), format!("{origin}/paos")),
         None => (
             "https://idp.example.com/soap".into(),
             "https://sp.example.com/paos".into(),
@@ -71,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = provider.start_paos_login(
         StartPaosSso::new(soap.clone()).relay_state(RelayState::try_new("demo&state")?),
     )?;
-    let (client, forwarded) = client::begin(&started.http_response, port.is_some())?;
+    let (client, forwarded) = client::begin(&started.http_response, origin.is_some())?;
 
     let mut idp_cache = InMemoryReplayCache::new();
     let request = app.receive_paos_login(

@@ -14,6 +14,19 @@ fn finish(
     budget: usize,
     encrypted: bool,
 ) -> Result<Result<super::SsoSession, crate::SamlError>, Box<dyn std::error::Error>> {
+    finish_with(statement, budget, encrypted, |signed| {
+        let xml = signed.replacen("<samlp:Status>", &format!("{extension}<samlp:Status>"), 1);
+        assert!(xml.contains(extension));
+        Ok(xml)
+    })
+}
+
+fn finish_with(
+    statement: &str,
+    budget: usize,
+    encrypted: bool,
+    edit: impl FnOnce(String) -> Result<String, Box<dyn std::error::Error>>,
+) -> Result<Result<super::SsoSession, crate::SamlError>, Box<dyn std::error::Error>> {
     let sp = sp(crate::XmlEncryptionPolicy {
         max_decryption_work: budget,
         ..Default::default()
@@ -46,16 +59,8 @@ fn finish(
         "</saml:Assertion>",
         &format!("{statement}</saml:Assertion>"),
     );
-    let signed = sign_saml_xml(
-        &unsigned,
-        false,
-        &read_private_key(super::PRIVKEY, None)?,
-        super::CERT,
-        RSA_SHA256,
-        &[],
-        None,
-    )?;
-    let signed = signed.replacen("<samlp:Status>", &format!("{extension}<samlp:Status>"), 1);
+    let signed = sign_assertion(&unsigned)?;
+
     let signed = if encrypted {
         use crate::crypto::enc::{
             encrypt_assertion_with_key_transport, EncryptionRecipient, KeyTransport,
@@ -77,9 +82,7 @@ fn finish(
     } else {
         signed
     };
-    if !extension.is_empty() {
-        assert!(signed.contains(extension));
-    }
+    let signed = edit(signed)?;
     Ok(sp.finish_sso(
         &idp_descriptor,
         &started.pending,
@@ -203,5 +206,135 @@ fn shared_key_counts_against_the_outer_assertion_budget() -> Result<(), Box<dyn 
         ),
         "{result:?}"
     );
+    Ok(())
+}
+
+fn sign_assertion(xml: &str) -> Result<String, crate::SamlError> {
+    sign_saml_xml(
+        xml,
+        false,
+        &read_private_key(super::PRIVKEY, None)?,
+        super::CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )
+}
+
+fn sign_response(xml: &str) -> Result<String, crate::SamlError> {
+    sign_saml_xml(
+        xml,
+        true,
+        &read_private_key(super::PRIVKEY, None)?,
+        super::CERT,
+        RSA_SHA256,
+        &[],
+        None,
+    )
+}
+
+#[test]
+fn shared_key_in_extensions_requires_response_coverage() -> Result<(), Box<dyn std::error::Error>> {
+    let doc = roxmltree::Document::parse(STATEMENT)?;
+    let range = doc
+        .descendants()
+        .find(|n| n.has_tag_name("EncryptedKey"))
+        .ok_or("missing key")?
+        .range();
+    let mut statement = STATEMENT.to_owned();
+    let key = statement.drain(range).collect::<String>();
+    let extension = format!(
+        r#"<samlp:Extensions xmlns:k="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">{key}</samlp:Extensions>"#
+    );
+    assert!(matches!(
+        finish(&statement, &extension, 5, false)?,
+        Err(crate::SamlError::Crypto { .. })
+    ));
+    let excluded = finish_with(&statement, 5, false, |xml| {
+        let signed = sign_response(&xml)?;
+        let edited = signed.replacen("</ds:KeyInfo>", &format!("{extension}</ds:KeyInfo>"), 1);
+        assert_ne!(signed, edited);
+        Ok(edited)
+    })?;
+    assert!(
+        matches!(excluded, Err(crate::SamlError::Crypto { .. })),
+        "{excluded:?}"
+    );
+    let session = finish_with(&statement, 5, false, |xml| {
+        Ok(sign_response(&xml.replacen(
+            "<samlp:Status>",
+            &format!("{extension}<samlp:Status>"),
+            1,
+        ))?)
+    })??;
+    assert_eq!(
+        session.attributes(),
+        &Attributes::new([
+            Attribute::text("mail", ["mail-value"]),
+            Attribute::text("role", ["role-value"])
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn encrypted_assertion_retrieves_key_from_signed_response() -> Result<(), Box<dyn std::error::Error>>
+{
+    let move_key = |xml: String| -> Result<String, Box<dyn std::error::Error>> {
+        let (key, xml) = crate::tests::typed_sso::with_extension_key(&xml)?;
+        Ok(xml.replacen(
+            "<samlp:Status>",
+            &format!("<samlp:Extensions>{key}</samlp:Extensions><samlp:Status>"),
+            1,
+        ))
+    };
+    let unsigned = finish_with("", 3, true, move_key)?;
+    assert!(
+        matches!(unsigned, Err(crate::SamlError::Crypto { .. })),
+        "{unsigned:?}"
+    );
+    let session = finish_with("", 3, true, |xml| Ok(sign_response(&move_key(xml)?)?))??;
+    assert_eq!(
+        session.name_id().ok_or("missing NameID")?.value(),
+        alice().value()
+    );
+    Ok(())
+}
+
+#[test]
+fn encrypted_subject_retrieves_key_in_signed_advice() -> Result<(), Box<dyn std::error::Error>> {
+    let session = finish_with("", 3, false, |mut xml| {
+        let doc = roxmltree::Document::parse(&xml)?;
+        let name = doc
+            .descendants()
+            .find(|n| n.has_tag_name("NameID"))
+            .ok_or("missing NameID")?
+            .range();
+        let signature = doc
+            .descendants()
+            .find(|n| n.has_tag_name("Signature"))
+            .ok_or("missing signature")?
+            .range();
+        let plaintext = xml[name.clone()].replacen(
+            "<saml:NameID",
+            r#"<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion""#,
+            1,
+        );
+        let encrypted = crate::tests::encrypted_requested_subject::encrypted_name_id(
+            super::CERT,
+            crate::constants::data_encryption_algorithm::AES_256_GCM,
+            &plaintext,
+        )?;
+        let (key, subject) = crate::tests::typed_sso::with_extension_key(&encrypted)?;
+        xml.replace_range(name, &subject);
+        xml.replace_range(signature, "");
+        let xml = xml.replacen(
+            "</saml:Conditions>",
+            &format!("</saml:Conditions><saml:Advice>{key}</saml:Advice>"),
+            1,
+        );
+        Ok(sign_assertion(&xml)?)
+    })??;
+    assert_eq!(session.name_id(), Some(&alice()));
     Ok(())
 }

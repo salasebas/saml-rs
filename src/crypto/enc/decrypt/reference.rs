@@ -64,26 +64,21 @@ fn unique_key(doc: &XmlDocument<'_>, id: &str) -> Option<NodeId> {
 pub(super) fn shared_key(
     doc: &XmlDocument<'_>,
     wrapper: NodeId,
-    wrappers: &[(NodeId, super::EncryptedElementKind)],
+    coverage: NodeId,
 ) -> Option<NodeId> {
-    let id = referenced_id(doc, wrapper)?;
-    let key = unique_key(doc, id)?;
-    let parent = doc.parent(key)?;
-    let owner = if doc
-        .element(parent)?
-        .matches_name_ns(namespace::DSIG, "KeyInfo")
-    {
-        let data = doc.parent(parent)?;
-        if !doc.element(data)?.matches_name_ns(ENC, "EncryptedData") {
+    let key = unique_key(doc, referenced_id(doc, wrapper)?)?;
+    let mut ancestor = doc.parent(key)?;
+    loop {
+        if ancestor == wrapper
+            || doc
+                .element(ancestor)?
+                .matches_name_ns(namespace::DSIG, "Signature")
+        {
             return None;
         }
-        doc.parent(data)?
-    } else {
-        parent
-    };
-    let assertion = doc.parent(doc.parent(wrapper)?)?;
-    (owner != wrapper
-        && wrappers.iter().any(|&(node, _)| node == owner)
-        && doc.parent(doc.parent(owner)?)? == assertion)
-        .then_some(key)
+        if ancestor == coverage {
+            return Some(key);
+        }
+        ancestor = doc.parent(ancestor)?;
+    }
 }

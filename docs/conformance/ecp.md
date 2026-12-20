@@ -155,6 +155,21 @@ Code: `src/api/paos/mod.rs`, `src/api/paos/acs.rs`, `src/api/paos/protocol.rs`, 
 | Protect the relay value independently of transport. Sanitize derived URLs, restrict schemes to HTTP or HTTPS, and encode output. | Recommended | Profiles §4.2.4.3, §4.2.5, E90 |
 | Publish the PAOS ACS and SOAP single sign-on service in metadata. | Recommended | Bindings §3.3.5.2, §3.2.3.4, Profiles §4.2.6, E20 |
 
+## Local transport test
+
+Run `uv run interop/paos.py --tls` with OpenSSL 3 or later.
+One loopback host runs both providers. The requests-ecp 0.3.2 client
+checks the server certificate on all three TLS 1.3 requests.
+The host authenticates its one user at the IdP SOAP endpoint with
+preemptive HTTP Basic in one login and a client certificate in another.
+The test checks rejection of an untrusted server, a wrong password,
+and a missing client certificate.
+
+The host owns TLS, credential verification, and account selection.
+This test covers ECP on one host. It leaves other SOAP profiles and
+the URI binding untested. TLS 1.3 does not establish support for the
+transport versions or minimum suites in Conformance §§3.5 and 5, E50.
+
 ## Not supported
 
 - The client role is separate under Conformance Table 2. The client must accept

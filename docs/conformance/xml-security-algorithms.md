@@ -87,7 +87,7 @@ its peer.
 | PBKDF2 key derivation | XML Encryption 1.1 §5.4.2 | Not supported | Not supported |
 | `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | XML Encryption 1.0 §3.5.1, E43 | Supported | Supported |
 | `ds:RetrievalMethod` that names an `EncryptedKey` inside the encrypted element | XML Encryption 1.0 §3.5.2, E43 | Not supported | Supported |
-| `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | [Partial](#keys-shared-within-an-assertion) |
+| `ds:RetrievalMethod` that names an `EncryptedKey` elsewhere in the message | XML Encryption 1.0 §3.5, E43 | Not supported | [Partial](#keys-in-authenticated-content) |
 | A `ds:RetrievalMethod` after the first one whose reference resolves | XML Encryption 1.0 §3.5.2, E43 | — | Not supported |
 | `ds:KeyName` that names an `EncryptedKey` by its `CarriedKeyName` | XML Encryption 1.0 §3.5, E43 | Not supported | Not supported |
 | `EncryptedKey` beside `EncryptedData` without a `ds:RetrievalMethod` | E43 | Not supported | Not supported |
@@ -425,7 +425,7 @@ tries its configured decryption keys in order, and with each one the embedded
 | Decrypt with an `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.1 | Always |
 | With several embedded `EncryptedKey` elements, use the first one the entity can decrypt | Recommended | E43 | Always |
 | Resolve a `ds:RetrievalMethod` of type `EncryptedKey` whose same-document reference names an `EncryptedKey` inside the encrypted element, such as a sibling of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Always |
-| Resolve a [reference to another encrypted element’s key](#keys-shared-within-an-assertion) within one authenticated assertion | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | SP login |
+| Resolve a [key outside the encrypted element](#keys-in-authenticated-content) within authenticated content | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Login, logout, and name identifier management |
 
 #### Decrypted content
 
@@ -641,18 +641,26 @@ protects, so the recipient can associate them without an explicit
 reference. OpenSAML Java 5.3.0 does the same for inline keys in
 `Encrypter.java` (lines 449 to 459).
 
-### Keys shared within an assertion
+### Keys in authenticated content
 
-After signature verification, the SP can decrypt an `EncryptedID` or
-`EncryptedAttribute` whose `ds:KeyInfo` contains a single
-`ds:RetrievalMethod` without transforms. The type must be
-`http://www.w3.org/2001/04/xmlenc#EncryptedKey`. The URI must name a
-unique `xenc:EncryptedKey` by `#Id`. The key can sit beside or inside
-the `EncryptedData` of another such element in the same assertion.
-The SP checks the referenced ID across the document, including
-`Id`, `ID`, `id`, and `AssertionID` in any namespace.
+For a key outside the encrypted element, the provider accepts a single
+`ds:RetrievalMethod` in `ds:KeyInfo` without transforms. Its type must be
+`http://www.w3.org/2001/04/xmlenc#EncryptedKey`. Its URI must name a
+unique `xenc:EncryptedKey` by `#Id`. The uniqueness check covers
+`Id`, `ID`, `id`, and `AssertionID` in any namespace across the document.
 
-The SP copies the key into the temporary wrapper it passes to
+- A signed assertion can supply a key for its own subject or attributes.
+  An assertion signature alone cannot authorize a key in response extensions.
+- An authenticated response can supply keys for encrypted assertions,
+  subjects, and attributes. The SP needs that coverage before it decrypts
+  an assertion to use a key outside the assertion wrapper.
+- An authenticated login, logout, or name identifier management request
+  can supply keys for its encrypted identifiers. The IdP still leaves a
+  CBC subject unread in an unauthenticated login request.
+
+Lookup skips keys inside `ds:Signature`. The enveloped-signature transform
+excludes the signature itself. The provider copies the selected key into
+the temporary wrapper it passes to
 [Bergshamra](https://docs.rs/bergshamra-enc/0.12.3/src/bergshamra_enc/decrypt.rs.html#201-220).
 The usual algorithm, ciphertext and work limits apply to the copy.
 The [two-attribute fixture](../../tests/fixtures/shared-encrypted-key.xml)
@@ -660,9 +668,6 @@ uses AES-256-GCM and RSA-OAEP with SHA-256 and MGF1-SHA256.
 xmlsec1 1.3.13 decrypted both attributes independently.
 
 ### Not implemented in the decrypter
-
-An assertion signature can leave the rest of the response unsigned.
-The SP keeps the same assertion boundary even when the response is signed.
 
 OpenSAML Java 5.3.0 illustrates the distinction. Its SAML
 `Encrypter.java` (lines 153 and 478 to 575) defaults to peer keys.
@@ -672,7 +677,7 @@ For several recipients, a peer that needs named keys or a later
 reference would need support in Bergshamra.
 
 - A `ds:RetrievalMethod` that names an `EncryptedKey` outside the
-  [supported locations](#keys-shared-within-an-assertion). Mandatory,
+  [supported locations](#keys-in-authenticated-content). Mandatory,
   XML Encryption 1.0 §3.5, E43.
 - A `ds:RetrievalMethod` after the first one whose reference resolves.
   Bergshamra returns that key's decryption result even on failure.

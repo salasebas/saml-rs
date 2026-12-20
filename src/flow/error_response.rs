@@ -90,5 +90,6 @@ fn verify_present_signature(
         &signature_only,
         AssertionSignatureRequirement::Compatible,
         ResponseSignatureRequirement::Optional,
+        MessageAuthentication::Unauthenticated,
     )
 }

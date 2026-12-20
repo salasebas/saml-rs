@@ -1,6 +1,8 @@
 #![cfg(crypto)]
 
 mod common;
+#[path = "paos_sso/provider_modes.rs"]
+mod provider_modes;
 #[path = "paos_sso/schema_validation.rs"]
 mod schema_validation;
 #[path = "paos_sso/validation.rs"]
