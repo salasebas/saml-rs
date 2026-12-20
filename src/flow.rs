@@ -389,6 +389,15 @@ impl ReceivedMessage {
         })
     }
 
+    pub(crate) fn soap(xml: String) -> Self {
+        Self {
+            request: HttpRequest::default(),
+            binding: Binding::Soap,
+            xml,
+            parsed: None,
+        }
+    }
+
     pub(crate) fn resolved_request(xml: String) -> Self {
         Self {
             request: HttpRequest::default(),

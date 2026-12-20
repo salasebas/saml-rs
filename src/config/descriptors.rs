@@ -70,6 +70,7 @@ pub struct SpMetadataConfig {
     pub(super) request_initiator: Option<EndpointUrl>,
     pub(super) attribute_consuming_services: Vec<crate::metadata::AttributeConsumingService>,
     pub(super) acs_endpoints: Vec<AcsEndpoint>,
+    pub(super) paos_acs: Vec<(EndpointUrl, u16)>,
     pub(super) artifact_resolution_services: Vec<ArtifactResolutionService>,
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
     pub(super) lifetime: Option<MetadataLifetime>,
@@ -100,6 +101,7 @@ impl SpMetadataConfig {
             name_id_formats: Vec::new(),
             slo_endpoints: Vec::new(),
             acs_endpoints: vec![acs],
+            paos_acs: Vec::new(),
             discovery_service: None,
             request_initiator: None,
             attribute_consuming_services: Vec::new(),
@@ -138,7 +140,7 @@ impl SpMetadataConfig {
         &self.attribute_consuming_services
     }
 
-    /// `AssertionConsumerService` endpoints, never empty.
+    /// Browser `AssertionConsumerService` endpoints, never empty. See also [`Self::paos_acs`].
     pub fn acs_endpoints(&self) -> &[AcsEndpoint] {
         &self.acs_endpoints
     }
@@ -202,6 +204,7 @@ impl SpMetadataConfig {
 pub struct IdpMetadataConfig {
     pub(super) name_id_formats: Vec<NameIdFormat>,
     pub(super) sso_endpoints: Vec<SsoEndpoint>,
+    pub(super) soap_sso: Vec<EndpointUrl>,
     pub(super) slo_endpoints: Vec<SloEndpoint>,
     pub(super) artifact_resolution_services: Vec<ArtifactResolutionService>,
     pub(super) manage_name_id_services: Vec<ManageNameIdService>,
@@ -228,6 +231,7 @@ impl IdpMetadataConfig {
         Self {
             name_id_formats: Vec::new(),
             sso_endpoints: vec![sso],
+            soap_sso: Vec::new(),
             slo_endpoints: Vec::new(),
             artifact_resolution_services: Vec::new(),
             manage_name_id_services: Vec::new(),
@@ -255,7 +259,7 @@ impl IdpMetadataConfig {
         &self.name_id_formats
     }
 
-    /// `SingleSignOnService` endpoints, never empty.
+    /// Browser `SingleSignOnService` endpoints, never empty. See also [`Self::soap_sso`].
     pub fn sso_endpoints(&self) -> &[SsoEndpoint] {
         &self.sso_endpoints
     }

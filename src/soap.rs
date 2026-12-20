@@ -1,5 +1,4 @@
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::{Namespace, NamespaceResolver, ResolveResult};
+use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 
 use crate::config::{HmacSecret, XmlSignatureProfile};
@@ -9,7 +8,7 @@ pub(crate) use crate::crypto::verify::verify_soap_body_signature;
 use crate::error::{xml_err, SamlError};
 use crate::http_header::{HttpHeader, CACHE_CONTROL, PRAGMA};
 use crate::model::EndpointUrl;
-use crate::xml::dom::{self, push_normalized_namespaces, reader_err, Node};
+use crate::xml::dom;
 use crate::xml::fragment::standalone_element;
 use crate::xml::protocol_element::{parse_saml_with_limits, SamlElement};
 use crate::xml::write::XmlWriter;
@@ -404,6 +403,7 @@ impl SoapBodyElement {
 }
 
 pub(crate) struct SoapBody {
+    pub(crate) has_inherited_xml_attributes: bool,
     pub(crate) local_name: String,
     pub(crate) namespace: String,
     pub(crate) xml: String,
@@ -505,45 +505,117 @@ fn crypto_provider_required() -> SamlError {
 /// Read the single XML element of a SOAP 1.1 body.
 ///
 /// A locally addressed header entry with SOAP `mustUnderstand` set is refused.
+pub(crate) fn read_soap_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, SamlError> {
+    read_with_headers(envelope, limits, |_| Ok(false))
+}
+
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every error other than a SOAP envelope error becomes a Client fault"
 )]
-pub(crate) fn read_soap_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, SamlError> {
-    read_envelope_body(envelope, limits).map_err(|error| match error {
+pub(crate) fn read_with_headers(
+    envelope: &str,
+    limits: XmlLimits,
+    process: impl FnMut(&SamlElement) -> Result<bool, SamlError>,
+) -> Result<SoapBody, SamlError> {
+    read_envelope_body(envelope, limits, process).map_err(|error| match error {
         SamlError::SoapEnvelope { .. } => error,
         error => SamlError::soap_envelope(SoapFaultCode::Client, error),
     })
 }
 
-fn read_envelope_body(envelope: &str, limits: XmlLimits) -> Result<SoapBody, SamlError> {
-    let document = dom::parse_document(envelope, limits)?;
-    let scan = scan_envelope(envelope, limits)?;
-    let child_namespace = scan
-        .child
+fn read_envelope_body(
+    envelope: &str,
+    limits: XmlLimits,
+    mut process: impl FnMut(&SamlElement) -> Result<bool, SamlError>,
+) -> Result<SoapBody, SamlError> {
+    let root = dom::parse_qualified_document(envelope, limits)?;
+    if root.local_name != "Envelope" {
+        return Err(SamlError::xml("SOAP message root must be Envelope"));
+    }
+    if root.namespace.as_ref() != SOAP_NAMESPACE {
+        return Err(SamlError::soap_envelope(
+            SoapFaultCode::VersionMismatch,
+            SamlError::xml("SOAP message must use the SOAP 1.1 envelope namespace"),
+        ));
+    }
+    let mut body = None;
+    let mut misplaced = false;
+    for (index, element) in root.children.iter().enumerate() {
+        match (element.namespace.as_ref(), element.local_name.as_str()) {
+            (SOAP_NAMESPACE, "Header") => {
+                misplaced |= index != 0;
+                for entry in &element.children {
+                    process_header(entry, &mut process)?;
+                }
+            }
+            (SOAP_NAMESPACE, "Body") if body.is_some() => misplaced = true,
+            (SOAP_NAMESPACE, "Body") => {
+                if element.children.len() > 1 {
+                    return Err(SamlError::ProtocolProfile(
+                        "SOAP body must contain exactly one SAML protocol element".into(),
+                    ));
+                }
+                body = Some(element);
+            }
+            (SOAP_NAMESPACE, _) => {
+                return Err(SamlError::xml(
+                    "SOAP envelope contains a SOAP 1.1 element other than Header or Body",
+                ))
+            }
+            ("", _) if body.is_some() => {
+                return Err(SamlError::xml(
+                    "an element after the SOAP Body must be namespace-qualified",
+                ))
+            }
+            _ if body.is_some() => {}
+            _ => {
+                return Err(SamlError::xml(
+                    "SOAP Header and Body must use the SOAP 1.1 namespace",
+                ))
+            }
+        }
+    }
+    let (body, child) = body
+        .and_then(|body| body.children.first().map(|child| (body, child)))
         .ok_or_else(|| SamlError::xml("SOAP body must contain one SAML protocol element"))?;
-    let body = scan
-        .body_index
-        .filter(|_| !scan.misplaced_header_or_body)
-        .and_then(|index| document.root.children.get(index))
-        .filter(|body| body.local_name == "Body")
-        .ok_or_else(|| {
-            SamlError::ProtocolProfile(
-                "SOAP envelope must contain an optional Header followed by one Body".into(),
-            )
-        })?;
-    let child = single_element_child(body)?;
-    if child.local_name != child_namespace.local_name {
-        return Err(SamlError::xml(
-            "SOAP body element does not match its namespace declaration",
+    if misplaced {
+        return Err(SamlError::ProtocolProfile(
+            "SOAP envelope must contain an optional Header followed by one Body".into(),
         ));
     }
     Ok(SoapBody {
+        has_inherited_xml_attributes: root
+            .attrs
+            .iter()
+            .chain(body.attrs.iter())
+            .any(|(ns, _, _)| ns.as_deref() == Some("http://www.w3.org/XML/1998/namespace")),
         local_name: child.local_name.to_string(),
-        namespace: child_namespace.namespace,
+        namespace: child.namespace.to_string(),
         xml: standalone_element(envelope, child.start, child.end)?,
         message_start: child.start,
     })
+}
+
+fn process_header(
+    entry: &SamlElement,
+    process: &mut impl FnMut(&SamlElement) -> Result<bool, SamlError>,
+) -> Result<(), SamlError> {
+    let actor = entry
+        .attr_ns(SOAP_NAMESPACE, "actor")
+        .unwrap_or_default()
+        .trim_matches([' ', '\t', '\r', '\n']);
+    if !matches!(actor, "" | SOAP_ACTOR_NEXT) {
+        return Ok(());
+    }
+    if !process(entry)? && xs_boolean(entry.attr_ns(SOAP_NAMESPACE, "mustUnderstand")) == Some(true)
+    {
+        return Err(SamlError::soap_envelope(
+            SoapFaultCode::MustUnderstand,
+            SamlError::xml("SOAP header requires processing this responder does not provide"),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn read_soap_status_response(
@@ -632,226 +704,6 @@ pub(crate) fn reject_processing_instructions(element_xml: &str) -> Result<(), Sa
             | Event::DocType(_)
             | Event::GeneralRef(_) => {}
         }
-    }
-}
-
-struct NamedNamespace {
-    local_name: String,
-    namespace: String,
-}
-
-fn single_element_child(body: &Node) -> Result<&Node, SamlError> {
-    let mut children = body.children.iter();
-    let child = children
-        .next()
-        .ok_or_else(|| SamlError::xml("SOAP body must contain one SAML protocol element"))?;
-    if children.next().is_some() {
-        return Err(SamlError::ProtocolProfile(
-            "SOAP body must contain exactly one SAML protocol element".into(),
-        ));
-    }
-    Ok(child)
-}
-
-fn scan_envelope(xml: &str, limits: XmlLimits) -> Result<SoapScan, SamlError> {
-    let mut reader = Reader::from_str(xml);
-    let mut resolver = NamespaceResolver::default();
-    resolver.set_max_namespace_bindings(limits.max_attributes_per_element);
-    let mut buf = Vec::new();
-    let mut depth = 0usize;
-    let mut scan = SoapScan::default();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(element)) => {
-                depth += 1;
-                push_normalized_namespaces(&mut resolver, &element)?;
-                observe_start(&resolver, &element, depth, &mut scan, false)?;
-            }
-            Ok(Event::Empty(element)) => {
-                push_normalized_namespaces(&mut resolver, &element)?;
-                observe_start(&resolver, &element, depth + 1, &mut scan, true)?;
-                resolver.pop();
-            }
-            Ok(Event::End(_)) => {
-                resolver.pop();
-                if scan.in_header && depth == scan.header_depth {
-                    scan.in_header = false;
-                }
-                if scan.in_body && depth == scan.body_depth {
-                    scan.in_body = false;
-                }
-                depth = depth.saturating_sub(1);
-            }
-            Ok(Event::DocType(_)) => {
-                return Err(SamlError::xml("DOCTYPE is not allowed"));
-            }
-            Ok(Event::Eof) => break,
-            Ok(_) => {}
-            Err(err) => return Err(reader_err(err)),
-        }
-        buf.clear();
-    }
-
-    if !scan.saw_envelope {
-        return Err(SamlError::xml(
-            "SOAP message must use the SOAP 1.1 envelope namespace",
-        ));
-    }
-    Ok(scan)
-}
-
-#[derive(Default)]
-struct SoapScan {
-    saw_envelope: bool,
-    in_header: bool,
-    header_depth: usize,
-    in_body: bool,
-    body_depth: usize,
-    body_children: usize,
-    child: Option<NamedNamespace>,
-    envelope_children: usize,
-    body_index: Option<usize>,
-    misplaced_header_or_body: bool,
-}
-
-fn observe_start(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-    depth: usize,
-    scan: &mut SoapScan,
-    empty: bool,
-) -> Result<(), SamlError> {
-    if depth == 1 {
-        let (local_name, namespace) = expanded_name(resolver, element);
-        if local_name != "Envelope" {
-            return Err(SamlError::xml("SOAP message root must be Envelope"));
-        }
-        if namespace.as_deref() != Some(SOAP_NAMESPACE) {
-            return Err(SamlError::soap_envelope(
-                SoapFaultCode::VersionMismatch,
-                SamlError::xml("SOAP message must use the SOAP 1.1 envelope namespace"),
-            ));
-        }
-        scan.saw_envelope = true;
-        return Ok(());
-    }
-
-    if depth == 2 && scan.saw_envelope {
-        let (local_name, namespace) = expanded_name(resolver, element);
-        let index = scan.envelope_children;
-        scan.envelope_children += 1;
-        let after_body = scan.body_index.is_some();
-        match (namespace.as_deref(), local_name.as_str()) {
-            (Some(SOAP_NAMESPACE), "Header") => {
-                scan.in_header = !empty;
-                scan.header_depth = depth;
-                scan.misplaced_header_or_body |= index != 0;
-            }
-            (Some(SOAP_NAMESPACE), "Body") if after_body => {
-                scan.misplaced_header_or_body = true;
-            }
-            (Some(SOAP_NAMESPACE), "Body") => {
-                scan.in_body = !empty;
-                scan.body_depth = depth;
-                scan.body_index = Some(index);
-            }
-            (Some(SOAP_NAMESPACE), _) => {
-                return Err(SamlError::xml(
-                    "SOAP envelope contains a SOAP 1.1 element other than Header or Body",
-                ));
-            }
-            (Some(_), _) if after_body => {}
-            (None, _) if after_body => {
-                return Err(SamlError::xml(
-                    "an element after the SOAP Body must be namespace-qualified",
-                ));
-            }
-            (Some(_) | None, _) => {
-                return Err(SamlError::xml(
-                    "SOAP Header and Body must use the SOAP 1.1 namespace",
-                ));
-            }
-        }
-        return Ok(());
-    }
-
-    if scan.in_header
-        && depth == scan.header_depth + 1
-        && requires_local_processing(resolver, element)?
-    {
-        return Err(SamlError::soap_envelope(
-            SoapFaultCode::MustUnderstand,
-            SamlError::xml("SOAP header requires processing this responder does not provide"),
-        ));
-    }
-
-    if scan.in_body && depth == scan.body_depth + 1 {
-        scan.body_children += 1;
-        if scan.body_children > 1 {
-            return Err(SamlError::ProtocolProfile(
-                "SOAP body must contain exactly one SAML protocol element".into(),
-            ));
-        }
-        let (local_name, namespace) = expanded_name(resolver, element);
-        scan.child = Some(NamedNamespace {
-            local_name,
-            namespace: namespace.unwrap_or_default(),
-        });
-    }
-    Ok(())
-}
-
-fn expanded_name(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-) -> (String, Option<String>) {
-    let (namespace, local_name) = resolver.resolve_element(element.name());
-    (
-        local_name.as_ref().to_owned(),
-        bound_namespace(&namespace).map(str::to_owned),
-    )
-}
-
-fn requires_local_processing(
-    resolver: &NamespaceResolver,
-    element: &BytesStart<'_>,
-) -> Result<bool, SamlError> {
-    let mut must_understand = false;
-    for attribute in element.attributes() {
-        let attribute = attribute.map_err(xml_err)?;
-        let (namespace, local_name) = resolver.resolve_attribute(attribute.key);
-        if !matches!(local_name.as_ref(), "actor" | "mustUnderstand") {
-            continue;
-        }
-        if bound_namespace(&namespace) != Some(SOAP_NAMESPACE) {
-            continue;
-        }
-        let value = attribute
-            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-            .map_err(xml_err)?;
-        match local_name.as_ref() {
-            "actor"
-                if !matches!(
-                    value.trim_matches([' ', '\t', '\r', '\n']),
-                    "" | SOAP_ACTOR_NEXT
-                ) =>
-            {
-                return Ok(false);
-            }
-            "mustUnderstand" if xs_boolean(Some(&value)) == Some(true) => {
-                must_understand = true;
-            }
-            _ => {}
-        }
-    }
-    Ok(must_understand)
-}
-
-fn bound_namespace<'xml>(result: &ResolveResult<'xml>) -> Option<&'xml str> {
-    match result {
-        ResolveResult::Bound(Namespace(uri)) => Some(*uri),
-        ResolveResult::Unbound | ResolveResult::Unknown(_) => None,
     }
 }
 

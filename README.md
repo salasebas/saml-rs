@@ -156,6 +156,11 @@ cargo run -p saml-rs --example sso -- --deny
 cargo run -p saml-rs --example slo
 ```
 
+For Enhanced Client/Proxy (ECP) login, run the [PAOS example](examples/paos.rs)
+with `cargo run -p saml-rs --example paos`. The crate implements the
+[SP and IdP operations](docs/conformance/ecp.md). Supply your own enhanced
+client. Publishing a PAOS endpoint leaves browser login defaults unchanged.
+
 | To build on `main` | Start here |
 | --- | --- |
 | A service provider | [SP guide](https://samlrs.pages.dev/next/guides/service-provider-sso/) · [Axum and Keycloak example](examples/axum-sp/README.md) |

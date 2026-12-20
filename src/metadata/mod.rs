@@ -25,6 +25,8 @@ mod ui;
 mod validity;
 mod write;
 
+pub(crate) const PAOS_BINDING: &str = "urn:oasis:names:tc:SAML:2.0:bindings:PAOS";
+
 pub use algorithms::{AlgorithmPreferences, AlgorithmSupport, SigningMethod};
 pub use attribute_services::{AttributeConsumingService, RequestedAttribute};
 pub use attribute_services_read::AttributeConsumingServiceSelection;

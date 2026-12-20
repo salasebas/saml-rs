@@ -96,7 +96,9 @@ test('conformance pages and retired routes stay in their version', async () => {
 			['guides/raw-compatibility', 'guides/upgrade', ''],
 			['reference/conformance/xml-signature-processing', 'reference/conformance/xml-security-algorithms', 'reference-and-coverage-processing'],
 			['reference/conformance/extended-and-authority-modes', 'reference/conformance/idp-sp-operational-modes', 'extended-idp-and-sp'],
-			['reference/conformance/enhanced-client-proxy', 'reference/conformance/idp-sp-operational-modes', 'exchanges-not-implemented'],
+			prefix
+				? ['reference/conformance/enhanced-client-proxy', 'reference/conformance/ecp', '']
+				: ['reference/conformance/enhanced-client-proxy', 'reference/conformance/idp-sp-operational-modes', 'exchanges-not-implemented'],
 		]) {
 			const target = `${prefix}${route}/`;
 			const redirect = await page(`${prefix}${old}/`);

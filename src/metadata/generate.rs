@@ -110,8 +110,10 @@ pub struct SpMetadataInput {
     pub request_initiator: Option<crate::EndpointUrl>,
     /// Services requesting attributes, in publication order. Empty writes none.
     pub attribute_consuming_services: Vec<super::AttributeConsumingService>,
-    /// `AssertionConsumerService` endpoints (required by SAML).
+    /// Supply at least one assertion consumer here or in [`Self::paos_acs`].
     pub assertion_consumer_services: Vec<Endpoint>,
+    /// PAOS assertion consumer URLs and indexes, published after browser endpoints.
+    pub paos_acs: Vec<(crate::EndpointUrl, u16)>,
     /// `ManageNameIDService` endpoints.
     pub manage_name_id_services: Vec<Endpoint>,
     /// Lifetime of this entity. `None` inherits the group lifetime or defaults to one day at the root.
@@ -427,9 +429,14 @@ fn write_management_services(
     Ok(())
 }
 
-fn assertion_consumer_service_indexes(endpoints: &[Endpoint]) -> Result<Vec<u16>, SamlError> {
+fn assertion_consumer_service_indexes(cfg: &SpMetadataInput) -> Result<Vec<u16>, SamlError> {
+    let endpoints = &cfg.assertion_consumer_services;
     let mut explicit = HashSet::new();
-    for index in endpoints.iter().filter_map(|endpoint| endpoint.index) {
+    for index in endpoints
+        .iter()
+        .filter_map(|endpoint| endpoint.index)
+        .chain(cfg.paos_acs.iter().map(|(_, index)| *index))
+    {
         if !explicit.insert(index) {
             return Err(SamlError::Invalid(format!(
                 "duplicate AssertionConsumerService index {index}"
@@ -447,8 +454,8 @@ fn assertion_consumer_service_indexes(endpoints: &[Endpoint]) -> Result<Vec<u16>
             })
         })
         .collect();
-    let used: HashSet<u16> = positional.iter().flatten().copied().collect();
-    let mut unused = (0..=u16::MAX).filter(|index| !used.contains(index));
+    explicit.extend(positional.iter().flatten().copied());
+    let mut unused = (0..=u16::MAX).filter(|index| !explicit.contains(index));
     let mut indexes = Vec::with_capacity(positional.len());
     for index in positional {
         let index = match index {
@@ -464,10 +471,10 @@ fn assertion_consumer_service_indexes(endpoints: &[Endpoint]) -> Result<Vec<u16>
 
 fn write_assertion_consumer_service(
     w: &mut MetadataWriter,
-    endpoints: &[Endpoint],
+    cfg: &SpMetadataInput,
 ) -> Result<(), SamlError> {
-    let indexes = assertion_consumer_service_indexes(endpoints)?;
-    for (endpoint, index) in endpoints.iter().zip(indexes) {
+    let indexes = assertion_consumer_service_indexes(cfg)?;
+    for (endpoint, index) in cfg.assertion_consumer_services.iter().zip(indexes) {
         let index = index.to_string();
         let mut attrs = vec![("index", index.as_str())];
         if endpoint.is_default {
@@ -479,6 +486,19 @@ fn write_assertion_consumer_service(
             endpoint_location("AssertionConsumerService", &endpoint.location)?,
         ));
         w.empty("AssertionConsumerService", &attrs);
+    }
+    for (url, index) in &cfg.paos_acs {
+        w.empty(
+            "AssertionConsumerService",
+            &[
+                ("index", &index.to_string()),
+                ("Binding", super::PAOS_BINDING),
+                (
+                    "Location",
+                    endpoint_location("AssertionConsumerService", url.as_str())?,
+                ),
+            ],
+        );
     }
     Ok(())
 }
@@ -541,7 +561,7 @@ pub(super) fn bool_str(value: bool) -> &'static str {
 /// reference of at most 1024 characters, when a `<NameIDFormat>` or an
 /// endpoint `Location` it writes is not an absolute URI reference, when two
 /// `ArtifactResolutionService` endpoints share an index, when two
-/// `AssertionConsumerService` endpoints set the same [`Endpoint::index`], or
+/// `AssertionConsumerService` endpoints specify the same index across any bindings, or
 /// when there are more of them than `unsignedShort` indexes. Also returns [`SamlError::Invalid`] for an
 /// incomplete organization, an invalid XML Schema language tag, a contact with
 /// no detail, a non-`mailto:` email URI, a non-absolute organization or error
@@ -571,7 +591,7 @@ fn write_sp_descriptor(
     cfg: &SpMetadataInput,
     lifetime: Option<MetadataLifetime>,
 ) -> Result<(), SamlError> {
-    if cfg.assertion_consumer_services.is_empty() {
+    if cfg.assertion_consumer_services.is_empty() && cfg.paos_acs.is_empty() {
         return Err(SamlError::MissingMetadata(
             "AssertionConsumerService".to_string(),
         ));
@@ -651,7 +671,7 @@ fn write_sp_role(w: &mut MetadataWriter, cfg: &SpMetadataInput) -> Result<(), Sa
     write_logout_services(w, &cfg.single_logout_services)?;
     write_management_services(w, &cfg.manage_name_id_services)?;
     write_name_id_formats(w, &cfg.name_id_formats)?;
-    write_assertion_consumer_service(w, &cfg.assertion_consumer_services)?;
+    write_assertion_consumer_service(w, cfg)?;
     super::attribute_services::write_services(w, &cfg.attribute_consuming_services)?;
     w.end("SPSSODescriptor");
     Ok(())

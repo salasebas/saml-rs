@@ -1,13 +1,14 @@
+mod request;
+
 use crate::artifact::{self, ArtifactStore};
 use crate::browser::{ArtifactDelivery, Inbound, Outbound, SsoRequestBinding, SsoResponseBinding};
 use crate::config::{IdpConfig, SpDescriptor};
 use crate::constants::Binding;
 use crate::discovery::{self, CommonDomainCookie, RememberIdentityProvider};
-use crate::flow::{MessageAuthentication, Peer};
+use crate::flow::Peer;
 use crate::idp::{self, LoginResponseOptions, LoginResponseOverrides};
 use crate::model::{
-    later_request_version, AuthnRequest, EndpointUrl, ReadAuthnRequest, Received, Refusal,
-    RefusedAuthnRequest, RelayState, RequestAge, RequestVersionMismatch, SamlValidationContext,
+    AuthnRequest, EndpointUrl, Received, RefusedAuthnRequest, RelayState, SamlValidationContext,
     SsoResponse,
 };
 use std::panic::{RefUnwindSafe, UnwindSafe};
@@ -15,12 +16,12 @@ use std::time::SystemTime;
 
 use super::clock::ProviderClock;
 use super::peer::{ensure_entity_id, sp_engine_at};
-use super::requested_subject::decrypt_requested_subject;
 use super::response_acs::{
     resolve_response_acs, sso_assertion_location, ResponseContent, SsoAssertionLocation,
 };
 use super::sso_outcome::OutcomeParts;
 use super::{RespondSso, SamlError, SsoOutcome};
+pub(super) use request::LoginRoute;
 
 pub(super) enum ResponseTransport<'a> {
     Browser,
@@ -305,103 +306,6 @@ impl IdentityProvider {
         Ok((sp, received))
     }
 
-    pub(super) fn validate_sso_request(
-        &self,
-        sp: &SpDescriptor,
-        peer_sp: Peer<'_>,
-        decoded: crate::flow::ReceivedMessage,
-        binding: SsoRequestBinding,
-        relay_state: Option<RelayState>,
-        validation: SamlValidationContext<'_>,
-    ) -> Result<Received<AuthnRequest>, SamlError> {
-        let received = self.engine().parse_login_request_at(
-            peer_sp,
-            decoded,
-            validation.now(),
-            validation.clock_skew(),
-        )?;
-        let authentication = received.authentication();
-        let unsigned_refusal = authentication == MessageAuthentication::Unauthenticated
-            && (sp.metadata().authn_requests_signed()
-                || self.engine().metadata.want_authn_requests_signed());
-        let authentication = if binding == SsoRequestBinding::Artifact {
-            MessageAuthentication::Authenticated
-        } else {
-            authentication
-        };
-        let mut root = received.root.ok_or(SamlError::SignedReferenceMismatch)?;
-        let mut xml = received.flow_result.saml_content;
-        let later_version = later_request_version(&root)?;
-        let ReadAuthnRequest {
-            request: authn,
-            refusal: content_refusal,
-        } = match later_version {
-            Some(_) => ReadAuthnRequest {
-                request: AuthnRequest::without_content(&root)?,
-                refusal: None,
-            },
-            None => {
-                if !unsigned_refusal {
-                    decrypt_requested_subject(
-                        &mut xml,
-                        &mut root,
-                        &self.engine().setting,
-                        authentication,
-                    )?;
-                }
-                AuthnRequest::read(&root, &xml)?
-            }
-        };
-        if authn.destination().is_some() || authentication == MessageAuthentication::Authenticated {
-            let mut locations = self
-                .engine()
-                .metadata
-                .single_sign_on_locations(Binding::from(binding))
-                .peekable();
-            if locations.peek().is_none() {
-                return Err(SamlError::MissingMetadata("SingleSignOnService".into()));
-            }
-            let expected = validation.resolve_recipient_endpoint(locations)?;
-            let actual = authn.destination().map(EndpointUrl::as_str);
-            let required = binding != SsoRequestBinding::Artifact;
-            if actual.map_or(required, |url| url != expected) {
-                return Err(SamlError::destination_mismatch(expected, actual));
-            }
-        }
-        let mut validation = validation;
-        let refusal = match (unsigned_refusal, later_version) {
-            (true, Some(RequestVersionMismatch::NewerMajor)) => {
-                return Err(SamlError::ProtocolProfile(
-                    "AuthnRequest declares a later SAML major version and is not signed as required"
-                        .into(),
-                ));
-            }
-            (true, Some(RequestVersionMismatch::SameMajor) | None) => Some(Refusal::Unsigned),
-            (false, Some(mismatch)) => Some(Refusal::Version(mismatch)),
-            (false, None) => match content_refusal {
-                Some(refusal) => Some(refusal),
-                None => match validation.authn_request_issue_instant_age(authn.issue_instant())? {
-                    RequestAge::WithinWindow => None,
-                    RequestAge::OutsideWindow => Some(Refusal::OutsideAgeWindow),
-                },
-            },
-        };
-        if let Some(refusal) = refusal {
-            return Err(SamlError::AuthnRequestRefused {
-                refusal: Box::new(RefusedAuthnRequest::new(authn, relay_state, refusal)),
-            });
-        }
-        if authentication == MessageAuthentication::Authenticated {
-            validation.check_and_store_authn_request(&authn)?;
-        }
-        Ok(Received::new(
-            authn,
-            binding.into(),
-            relay_state,
-            authentication,
-        ))
-    }
-
     /// Where a success response to `request` would go with `binding`.
     ///
     /// Call it after [`Self::receive_sso`] and before you authenticate the
@@ -512,7 +416,7 @@ impl IdentityProvider {
         let acs =
             resolve_response_acs(metadata, Some(request), binding, ResponseContent::Assertion)?;
         EndpointUrl::try_new(acs.location.as_str())?;
-        metadata.attribute_consuming_service(&acs, request.attribute_consuming_service_index())
+        metadata.attribute_consuming_service(acs.role, request.attribute_consuming_service_index())
     }
 
     /// Respond to a received SP AuthnRequest.
@@ -839,18 +743,7 @@ impl IdentityProvider {
             SsoResponseTo::Unsolicited(outcome) => (None, None, outcome),
         };
         let content = ResponseContent::from(&outcome);
-        let OutcomeParts {
-            user,
-            name_id_format,
-            name_id_qualifiers,
-            status,
-            typed_attributes,
-            allow_null_attribute_values,
-            authn_context,
-            authn_instant,
-            session_not_on_or_after,
-            bearer_address,
-        } = outcome.take_parts()?;
+        let parts = outcome.take_parts()?;
         if let Some(request) = request {
             ensure_entity_id(request.issuer(), sp.entity_id())?;
         }
@@ -874,29 +767,14 @@ impl IdentityProvider {
         let acs = resolve_response_acs(&peer_sp.metadata, request, binding, content)?;
         idp_setting.check_login_signing_role(acs.role)?;
         let in_response_to = request.map(|request| request.id().as_str());
-        let overrides = LoginResponseOverrides {
-            #[cfg(crypto)]
-            encrypt_identifier: options.encrypt_identifier,
-            #[cfg(crypto)]
-            encrypt_assertion: options.encrypt_assertion,
-            acs: Some(&acs),
-            name_id_format,
-            name_id_qualifiers,
-            issuance_lifetime: Some(self.issuance_lifetime()),
-            status,
-            status_message: options.status_message.as_deref(),
-            typed_attributes,
-            allow_null_attribute_values,
-            authn_context,
-            authn_instant,
-            session_not_on_or_after,
-            bearer_address,
-            requested_authn_context: request.and_then(AuthnRequest::requested_authn_context),
-            authn_context_strengths: self.authn_context_strengths(),
-            requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
-            requested_subject: request.and_then(AuthnRequest::requested_subject),
-            transformation_algorithms: None,
-        };
+        let (user, mut overrides) =
+            self.login_response_parts(parts, request, acs.role, &acs.location);
+        overrides.status_message = options.status_message.as_deref();
+        #[cfg(crypto)]
+        {
+            overrides.encrypt_identifier = options.encrypt_identifier;
+            overrides.encrypt_assertion = options.encrypt_assertion;
+        }
         match options.delivery {
             ResponseTransport::Browser => {
                 let issued = self.engine().create_login_response_with_overrides(
@@ -994,5 +872,54 @@ impl IdentityProvider {
         options: RememberIdentityProvider<'_>,
     ) -> Result<CommonDomainCookie, SamlError> {
         discovery::common_domain_cookie(&self.engine().entity_id(), options)
+    }
+}
+
+impl IdentityProvider {
+    pub(super) fn login_response_parts<'a>(
+        &'a self,
+        parts: OutcomeParts<'a>,
+        request: Option<&'a AuthnRequest>,
+        role: usize,
+        location: &'a str,
+    ) -> (crate::entity::User, LoginResponseOverrides<'a>) {
+        let OutcomeParts {
+            user,
+            name_id_format,
+            name_id_qualifiers,
+            status,
+            typed_attributes,
+            allow_null_attribute_values,
+            authn_context,
+            authn_instant,
+            session_not_on_or_after,
+            bearer_address,
+        } = parts;
+
+        let overrides = LoginResponseOverrides {
+            #[cfg(crypto)]
+            encrypt_identifier: false,
+            #[cfg(crypto)]
+            encrypt_assertion: false,
+            acs: Some((role, location)),
+            name_id_format,
+            name_id_qualifiers,
+            issuance_lifetime: Some(self.issuance_lifetime()),
+            status,
+            status_message: None,
+            typed_attributes,
+            allow_null_attribute_values,
+            authn_context,
+            authn_instant,
+            session_not_on_or_after,
+            bearer_address,
+            requested_authn_context: request.and_then(AuthnRequest::requested_authn_context),
+            authn_context_strengths: self.authn_context_strengths(),
+            requested_name_id_policy: request.and_then(AuthnRequest::name_id_policy),
+            requested_subject: request.and_then(AuthnRequest::requested_subject),
+            transformation_algorithms: None,
+        };
+
+        (user, overrides)
     }
 }

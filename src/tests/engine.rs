@@ -217,7 +217,7 @@ impl IdpMessages for idp::Engine {
         let (id, xml) = render(LOGIN_RESPONSE_TEMPLATE)?;
         let signed = self.finalize_login_response(
             sp,
-            &acs,
+            acs.role,
             binding,
             xml,
             &LoginResponseOverrides::default(),

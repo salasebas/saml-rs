@@ -9,6 +9,7 @@ mod encryption;
 mod entity_setting;
 mod metadata_signature_shape;
 mod metadata_trust;
+mod paos;
 mod policies;
 mod provider;
 

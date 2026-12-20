@@ -14,6 +14,29 @@ A service provider (SP) requests sign-in. An identity provider (IdP) issues the 
 | [Single Logout](../guides/single-logout.md) | Either role | HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign, SOAP |
 | [Change or terminate a NameID](../guides/name-id-management.md) | Either role | HTTP-Redirect. The IdP also supports SOAP |
 
+## Enhanced Client/Proxy login
+
+The SP and IdP exchange messages through an enhanced client.
+Publish a PAOS assertion consumer service with `paos_acs(url, index)`
+and the IdP's SOAP login endpoint with `soap_sso(url)`.
+Browser login keeps its existing defaults.
+
+1. At the SP, pass the client's `Accept` and `PAOS` headers to
+   `check_paos_client_headers`. If the check succeeds, call
+   `start_paos_login` on the selected IdP. Save `pending` for that client
+   and return `http_response`.
+2. At the IdP, call `receive_paos_login` on the selected SP with the
+   forwarded envelope and your configured SOAP endpoint. For
+   `SamlError::PaosRequestRefused`, call `respond_paos_login_refusal`.
+   For an accepted request, authenticate the user and pass the outcome
+   to `respond_paos_login`.
+3. When the client posts the response to the PAOS consumer, call
+   `finish_paos_login` with the saved request. Create a session only on success.
+
+Your application supplies transport, peer trust, and replay storage.
+See the [provider rules and limits](conformance/ecp.md) and the
+[PAOS example](https://github.com/salasebas/saml-rs/blob/main/examples/paos.rs).
+
 ## Supported SOAP exchanges
 
 The application handles HTTP transport for each exchange.
@@ -105,7 +128,7 @@ The IdP creates the [discovery cookie](conformance/identity-provider-discovery.m
 - NameID management over SOAP at the SP, or over HTTP-POST or HTTP-Artifact at either role.
 - Authentication and authorization decision queries, and the attribute authority role.
 - Requests by assertion ID over SOAP.
-- Enhanced Client/Proxy SSO and its PAOS binding.
+- The enhanced client role in Enhanced Client/Proxy SSO.
 
 The crate does not claim full [IdP or SP conformance](conformance/idp-sp-operational-modes.md#exchanges-not-implemented). See [security checks](security.md) and [algorithms by build](conformance/xml-security-algorithms.md) for validation and cryptography limits.
 

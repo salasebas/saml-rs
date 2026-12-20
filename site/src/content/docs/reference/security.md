@@ -3,7 +3,8 @@ title: "Security"
 description: "Replay storage, message checks, signature trust, decryption policies, and resource limits."
 ---
 
-For HTTP-POST SSO, your application must provide replay storage.
+For HTTP-POST and [PAOS login](conformance/ecp.md), supply a replay cache.
+Share it across replicas of the same provider.
 
 ## Message checks
 

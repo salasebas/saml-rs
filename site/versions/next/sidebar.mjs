@@ -61,6 +61,7 @@ export const sidebar = [
 						label: 'SSO generation',
 						slug: 'reference/conformance/web-browser-sso-generation',
 					},
+					{ label: 'Enhanced Client/Proxy SSO', slug: 'reference/conformance/ecp' },
 					{ label: 'Logout', slug: 'reference/conformance/single-logout' },
 					{
 						label: 'Browser bindings',

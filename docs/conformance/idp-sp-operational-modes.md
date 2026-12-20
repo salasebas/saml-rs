@@ -1,13 +1,15 @@
 # IdP and SP operational modes
 
-The crate claims no SAML operational mode. The matrix compares
+The crate claims no SAML operational mode on any build or under any
+runtime policy. This is an implementation assessment. It makes no claim
+of third-party certification. The matrix compares
 `IdentityProvider` and `ServiceProvider` with the requirements for IdP,
 IdP Lite, SP, and SP Lite. [What blocks each mode](#what-blocks-each-mode)
 lists the gaps.
 
 Normative text is
 [Conformance Requirements](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf)
-§§3 to 5, as corrected by
+§§2 to 5, as corrected by
 [Approved Errata 05](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/).
 E11 relabels the four name identifier management rows of Table 2. E25 adds
 the Metadata Structures and Metadata Interoperation rows to Tables 2 and 4,
@@ -16,9 +18,15 @@ SAML URI Binding rows to Table 2. E42 sets to N/A the cells of an authority
 for another authority's query, and E50 makes the §4 and §5 algorithms a
 minimal set.
 
+Conformance §2 catalogs possible implementations. Section 3.1 defines
+each mode as a role a software component can play. Section 3.2 gives
+the requirements for that role. The specification gives no exemption
+for a build flag or runtime policy. This assessment therefore counts
+only capabilities available together in one configuration.
+
 To claim a mode, an implementation must support every feature marked
 `MUST` and omit every feature marked `MUST NOT` in that column
-(Conformance §1, §3.1). Sections 3.3 to 5 add requirements for the relevant
+(Conformance §1, §3.2). Sections 3.3 to 5 add requirements for the relevant
 modes. The Record column links to the rules behind each status.
 [Standards conformance](https://github.com/salasebas/saml-rs/blob/main/docs/standards-conformance.md#operational-mode-cells)
 explains how to combine those rules.
@@ -36,10 +44,10 @@ Table 4 gives those of the SAML authorities and the requester.
 
 | Mode | Table | Role in saml-rs | Required features not fully supported |
 | --- | --- | --- | --- |
-| IdP | 2 | `IdentityProvider` | [1 of 14](#idp), and the [algorithms](#all-four-modes) on some builds |
-| IdP Lite | 2 | `IdentityProvider` | [1 of 8](#idp-lite), and the algorithms on some builds. 4 `MUST NOT` features to leave off |
-| SP | 2 | `ServiceProvider` | [1 of 11](#sp), and the algorithms on some builds |
-| SP Lite | 2 | `ServiceProvider` | [1 of 7](#sp-lite), and the algorithms on some builds. 2 `MUST NOT` features to leave off |
+| IdP | 2 | `IdentityProvider` | [0 of 14](#idp) required cells. [Algorithm and policy limits](#all-four-modes) apply |
+| IdP Lite | 2 | `IdentityProvider` | [0 of 8](#idp-lite) required cells. IdP limits and 4 `MUST NOT` features apply |
+| SP | 2 | `ServiceProvider` | [0 of 11](#sp) required cells. [Algorithm and policy limits](#all-four-modes) apply |
+| SP Lite | 2 | `ServiceProvider` | [0 of 7](#sp-lite) required cells. SP limits and 4 `MUST NOT` features apply |
 | IdP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of IdP |
 | SP Extended | 3 | [Name identifier mapping](name-id-mapping.md) | [2 of 2](#extended-idp-and-sp) in Table 3, with each gap of SP |
 | ECP | 2 | Not implemented | [1 of 1](#exchanges-not-implemented): Enhanced Client/Proxy SSO |
@@ -61,7 +69,7 @@ The omitted ECP column requires only Enhanced Client/Proxy SSO.
 | Web SSO, `<Response>`, HTTP POST | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
 | Web SSO, `<Response>`, HTTP artifact | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [HTTP-Artifact response](web-browser-sso-artifact.md#support), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-delivery-and-signatures) |
 | Artifact Resolution, SOAP | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Artifact resolution](artifact-resolution.md#artifact-exchange) |
-| Enhanced Client/Proxy SSO, PAOS | `MUST` | `MUST` | `MUST` | `MUST` | Not supported | Not supported | [Exchanges not implemented](#exchanges-not-implemented) |
+| Enhanced Client/Proxy SSO, PAOS | `MUST` | `MUST` | `MUST` | `MUST` | Supported | Supported | [Enhanced Client/Proxy SSO](ecp.md) |
 | Name Identifier Management (IdP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
 | Name Identifier Management (IdP-Initiated), SOAP | `MUST` | `MUST NOT` | `OPTIONAL` | `MUST NOT` | Supported | Not supported | [Name identifier management](name-id-management.md#messages-and-bindings) |
 | Name Identifier Management (SP-Initiated), HTTP Redirect | `MUST` | `MUST NOT` | `MUST` | `MUST NOT` | Supported | Supported | [Name identifier management](name-id-management.md#requests) |
@@ -83,50 +91,79 @@ variant. The flow records also cover the `AuthnRequest` over HTTP-POST and
 HTTP-POST-SimpleSign, the `Response` over HTTP-POST-SimpleSign, and Single
 Logout over HTTP-POST and HTTP-POST-SimpleSign.
 
-Modes that implement Metadata Structures (§3.6) must make their metadata
-available to peers that may depend on it. When cached metadata expires or
-becomes invalid, they must use fresh peer metadata if available and if
+This assessment covers the mandatory exchanges only. It excludes optional
+SOAP logout in Lite, SP cookie discovery, SP SOAP management, and IdP
+assertion retrieval by identifier. The [URI responder](assertion-uri.md)
+implements only part of that last option.
+
+This assessment elects neither Metadata Structures nor Metadata
+Interoperation for any mode. Modes that elect Metadata Structures
+(§3.6) must make their metadata available to peers that may depend on it.
+When cached metadata expires or becomes invalid, they must use fresh
+peer metadata if available and if
 policy, the operation, and the exchange permit it. Both roles have
 `Partial` support. The crate generates and imports metadata. The application
 serves its own document and fetches updates from peers.
 
 ## What blocks each mode
 
-The lists cover missing `MUST` features and implemented `MUST NOT` features.
-[All four modes](#all-four-modes) covers shared algorithm requirements.
+Both providers implement the required Table 2 exchanges. The shared
+[key lookup limit](#requirements-outside-the-matrix) prevents a claim
+even on a build with the full algorithm set. No configuration has
+evidence for all the [host duties](#application-duties).
+
+In [Enhanced Client/Proxy SSO](ecp.md) the SP exchanges PAOS messages
+with the client. The client forwards the request over the modified SOAP
+binding and receives the IdP's SOAP response. The separate ECP column
+applies to the client. The interoperability check with `requests-ecp`
+0.3.2 completed this XML exchange over pipes. It exercised neither HTTP
+negotiation nor TLS. The [IdP refusal limits](ecp.md#request-refusals)
+also apply.
 
 ### IdP
 
-- Enhanced Client/Proxy SSO, PAOS: Not supported. The crate implements no
-  end of the ECP profile and no PAOS binding.
+- The IdP must accept the client's SOAP request and return the response
+  over SOAP. The host authenticates the user and operates the endpoint.
+- Under §3.4 the IdP must handle encrypted identifiers where it must
+  handle plaintext identifiers. The [integrity policy](web-browser-sso-acceptance.md#identity-provider-requested-subject-1)
+  leaves a CBC-encrypted identifier unread in an unauthenticated
+  `AuthnRequest`. No runtime setting removes this restriction.
 
 ### IdP Lite
 
-- Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
+- The [IdP](#idp) limits on ECP and encrypted identifiers also apply.
 - The four name identifier management features are `MUST NOT`, and the
   identity provider supports all four. Configure no `ManageNameIDService`
   with `IdpConfigBuilder::manage_name_id_service`. Without one, the identity
   provider neither sends nor accepts the protocol, as the
   [library policies](name-id-management.md#library-policies) of name
   identifier management record.
+- `an_identity_provider_without_the_service_neither_sends_nor_accepts`
+  covers SOAP. It does not establish both Redirect directions and
+  metadata omission in the same configuration.
 
 ### SP
 
-- Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
+The SP must offer PAOS and accept the response at its configured
+PAOS assertion consumer service. The browser endpoint alone does
+not enable this exchange.
 
 ### SP Lite
 
-- Enhanced Client/Proxy SSO, PAOS: Not supported, as for IdP.
-- Name Identifier Management (IdP-Initiated), HTTP Redirect, and Name
-  Identifier Management (SP-Initiated), HTTP Redirect, are `MUST NOT`, and the
-  service provider supports both. Configure no `ManageNameIDService` with
-  `SpConfigBuilder::manage_name_id_redirect_service`. The service provider
-  implements neither SOAP feature.
+- The [SP](#sp) requirement for PAOS also applies.
+- All four name identifier management features are `MUST NOT`. The SP
+  supports both HTTP-Redirect exchanges and neither SOAP exchange.
+  Leave `ManageNameIDService` unset, including the variant with a
+  separate response location.
+- `a_provider_without_its_own_endpoint_neither_sends_nor_accepts`
+  checks SP initiation and receipt over Redirect. The same test does
+  not check the published metadata.
 
 ### All four modes
 
-These algorithm [requirements](#requirements-outside-the-matrix) are `MUST`
-for each of the four modes and are not supported in full at either role:
+The [algorithm requirements](#requirements-outside-the-matrix) apply to
+each role. A provider build can lack required algorithms even when the
+message and binding have full support.
 
 - SHA-1 digest, HMAC-SHA1, and RSAwithSHA1, §4.1: `crypto-fips` lacks all
   three, and `crypto-aws-lc` verifies RSAwithSHA1 but does not sign with it.
@@ -136,13 +173,26 @@ for each of the four modes and are not supported in full at either role:
 - Triple DES, RSA-v1.5, and RSA-OAEP, §4.2: RustCrypto without
   `crypto-legacy-algorithms` lacks Triple DES and RSA-v1.5, `crypto-aws-lc`
   lacks Triple DES and needs `crypto-legacy-algorithms` for RSA-v1.5, and
-  `crypto-fips` lacks all three.
+  `crypto-fips` lacks Triple DES, RSA-v1.5, and RSA-OAEP-MGF1P with SHA-1.
 
-On RustCrypto with `crypto-legacy-algorithms`, as in the default build,
-every algorithm requirement holds. RSA-v1.5 decryption also needs
-`Rsa15KeyTransportPolicy::AllowDecryption`, and `CbcDecryptionPolicy::Reject`
-gives up the Triple DES and AES CBC decryption that Conformance §4.2
-requires.
+Only `crypto-rustcrypto` with `crypto-legacy-algorithms` implements the
+full algorithm set. The default `crypto-bergshamra` build enables both,
+`crypto-post-quantum`, and `crypto-pkcs11`. The assessed lockfile selects
+`bergshamra` 0.12.3, `kryptering` 0.8.3, and `uppsala` 0.12.3. The
+[algorithm tests](../../tests/conformance_algorithms.rs) exercise
+signature verification and encryption separately from transport.
+
+| Runtime policy on that build | Effect on the minimum set |
+| --- | --- |
+| Default policies | `Rsa15KeyTransportPolicy::Reject` prevents RSA-v1.5 decryption. |
+| `XmlSignatureProfile::StrictRsaSha2` | Rejects both mandatory SHA-1 Redirect methods and SHA-1 XML signatures. |
+| `CbcDecryptionPolicy::Reject` | Rejects mandatory Triple DES and AES CBC decryption. |
+| `XmlSignatureProfile::ExcludeWeakAlgorithms` or `AllowWeakAlgorithms`, with `Rsa15KeyTransportPolicy::AllowDecryption` and `CbcDecryptionPolicy::AllowDecryption` | Permits the required methods. The IdP integrity restriction still applies. |
+
+The [encryption policies](xml-security-algorithms.md#library-policies)
+explain the risks of legacy decryption. No test establishes every required
+exchange and [transport obligation](#application-duties) together under
+the configuration in the last row.
 
 <a id="saml-defined-identifiers"></a>
 <a id="encrypted-elements"></a>
@@ -162,7 +212,9 @@ algorithms beyond the §4 set.
 | `EncryptedAssertion` in a `Response`, and `EncryptedID` and `EncryptedAttribute` in its assertions | `MUST` | Conformance §3.4 | Supported | Supported | [SSO generation](web-browser-sso-generation.md#response), [SSO acceptance](web-browser-sso-acceptance.md#service-provider-assertions-and-statements) |
 | `EncryptedID` in the requested `Subject` of an `AuthnRequest` | `MUST` | Conformance §3.4 | Supported | — | [SSO acceptance](web-browser-sso-acceptance.md#identity-provider-authnrequest), [CBC integrity restriction for unauthenticated requests](web-browser-sso-acceptance.md#identity-provider-requested-subject-1) |
 | `EncryptedID` in a `LogoutRequest` | `MUST` | Conformance §3.4 | Supported | Supported | [Logout requests](single-logout.md#logout-requests) |
-| `EncryptedID` and `NewEncryptedID` in a `ManageNameIDRequest` | `MUST` | Conformance §3.4 | Supported | Supported | [Requests](name-id-management.md#requests) |
+| `EncryptedID` in a `ManageNameIDRequest` for full IdP and SP | `MUST` | Conformance §3.4 | Supported | Supported | [Requests](name-id-management.md#requests) |
+| `NewEncryptedID` in a `ManageNameIDRequest` | `OPTIONAL` | Core §3.6.3, E12, E55 | Supported | Supported | [Requests](name-id-management.md#requests) |
+| Resolve a same-document `ds:RetrievalMethod` for an `EncryptedKey` | `MUST` | XML Encryption 1.0 §3.5, E43 | Partial | Partial | [Key lookup limit](xml-security-algorithms.md#not-implemented-in-the-decrypter) |
 | SHA-1 digest, HMAC-SHA1, and RSAwithSHA1 | `MUST` | Conformance §4.1 | Partial | Partial | [Signature algorithms by build](xml-security-algorithms.md#signature-algorithms-by-build) |
 | Canonical XML 1.0 without comments, and the enveloped-signature transform | `MUST` | Conformance §4.1 | Supported | Supported | [XML Signature](xml-security-algorithms.md#xml-signature) |
 | DSAwithSHA1 | `RECOMMENDED` | Conformance §4.1 | Partial | Partial | [Signature algorithms by build](xml-security-algorithms.md#signature-algorithms-by-build) |
@@ -170,8 +222,24 @@ algorithms beyond the §4 set.
 | AES-128 and AES-256 | `MUST` | Conformance §4.2 | Supported | Supported | [XML Encryption](xml-security-algorithms.md#xml-encryption) |
 | Triple DES, RSA-v1.5, and RSA-OAEP | `MUST` | Conformance §4.2 | Partial | Partial | [Encryption algorithms by provider](xml-security-algorithms.md#encryption-algorithms-by-provider) |
 
+Both roles resolve keys only inside the encrypted element. A reference
+to a key elsewhere in the same message fails on every build. A wider
+lookup would need to establish signature coverage for both the data
+and the key. The limit affects these receivers.
+
+- The SP decrypts `EncryptedAssertion`, `EncryptedID`, and
+  `EncryptedAttribute` in login responses.
+- The IdP decrypts `EncryptedID` in the requested subject.
+- Both decrypt `EncryptedID` in logout requests and, outside Lite,
+  in management requests. The same limit applies to the optional
+  `NewEncryptedID`.
+
 The crate handles every Core §8.2 and §8.3 identifier natively, and
 `AttributeNameFormat::Custom` and `NameIdFormat::Custom` carry any other URI.
+The [host](identifiers.md#application-duties) must prevent reassignment
+of persistent identifiers and protect them in logs and disclosures.
+The IdP must generate transient identifiers under Core §1.3.4.
+
 Conformance §3.4 requires the encrypted form only where a mode must process
 or generate the plaintext form. The SP can request a
 [plaintext `NameID`](web-browser-sso-generation.md#name-identifier-policy)
@@ -190,10 +258,28 @@ returns only a plaintext assertion.
 
 ## Application duties
 
-The crate builds and reads messages and opens no connection. The
-deployment's HTTP client and server carry each SOAP exchange and pass
-`SoapChannel` the protection they established, as
-[artifact resolution](artifact-resolution.md#application-duties) describes.
+The crate builds and reads messages and opens no connection. The host
+implements HTTP authentication, certificate validation, and cipher
+negotiation. A `SoapChannel` records protection the host attests.
+It cannot establish which authentication method or cipher the host used.
+
+- [Artifact resolution](artifact-resolution.md#application-duties)
+  requires confidentiality for Web SSO. Without mutual authentication
+  and integrity on the channel, the parties must sign their messages.
+- [SOAP logout](single-logout.md) and [IdP SOAP management](name-id-management.md)
+  also require signatures unless the channel supplies mutual authentication
+  and integrity.
+- [ECP](ecp.md#application-duties) leaves transport and client authentication
+  to the host. Its SOAP operations take no `SoapChannel`.
+- The [attribute requester](attribute-query.md) accepts only
+  `SoapChannel::mutually_authenticated_confidential()`. This restriction
+  applies to the optional requester exchange outside the provider modes.
+
+The tests `web_sso_without_confidentiality_withholds_the_message` and
+`distinguishes_received_faults_from_invalid_replies` check refusals
+when the host attests insufficient protection. They do not demonstrate
+the historical §3.5 and §5 models below. Keep obsolete protocols and
+cipher suites disabled.
 
 | Duty | Level | Section |
 | --- | --- | --- |
@@ -208,9 +294,8 @@ deployment's HTTP client and server carry each SOAP exchange and pass
 Each item is an exchange that the crate implements at neither role, unless
 the item names one role.
 
-- Enhanced Client/Proxy SSO over PAOS, at the identity provider, the service
-  provider, and the enhanced client. `MUST` in every column of Table 2.
-  [ECP was removed](https://github.com/salasebas/saml-rs/blob/main/docs/migrations/0.8.x-to-0.9.0/compile-errors.md#remove-ecp-and-paos).
+- The enhanced client role in [Enhanced Client/Proxy SSO](ecp.md).
+  The ECP column requires the client to mediate the PAOS and SOAP exchange.
 - Single Logout over HTTP-Artifact. Optional, Profiles §4.4.3.1, §4.4.3.4,
   and no mode of Table 2 requires it.
 - Name identifier management over HTTP-POST and HTTP-Artifact. Optional,

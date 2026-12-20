@@ -41,6 +41,12 @@ Use `ServiceProvider::builder` with `acs_post` for an HTTP-POST assertion
 consumer. Use `IdentityProvider::builder` with `sso_post` or `sso_redirect`
 for login endpoints. Both accept credentials and a `slo_redirect` URL.
 
+For [Enhanced Client/Proxy login](../reference/coverage.md#enhanced-clientproxy-login),
+call `.into_config_builder()?` on each builder. Append the SP's PAOS
+consumer with `paos_acs` and the IdP's SOAP endpoint with `soap_sso`.
+The PAOS operations take SOAP envelopes directly. Browser binding
+iterators omit these endpoints.
+
 For other bindings, pass a typed endpoint to `acs_endpoint`, `sso_endpoint`
 or `slo_endpoint`. Each call appends an endpoint. Repeating `acs_post` or
 `slo_redirect` replaces only the URL set by the previous call to that method.

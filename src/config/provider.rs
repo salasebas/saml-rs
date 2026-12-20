@@ -47,6 +47,7 @@ fn sp_metadata_input(config: &SpConfigBuilder) -> SpMetadataInput {
             .map(|ds| ds.location().to_owned()),
         request_initiator: metadata.request_initiator().cloned(),
         attribute_consuming_services: metadata.attribute_consuming_services().to_vec(),
+        paos_acs: metadata.paos_acs().to_vec(),
         assertion_consumer_services: metadata
             .acs_endpoints()
             .iter()
@@ -85,6 +86,9 @@ fn idp_metadata_input(config: &IdpConfigBuilder) -> IdpMetadataInput {
             .sso_endpoints()
             .iter()
             .map(SsoEndpoint::to_raw)
+            .chain(metadata.soap_sso().iter().map(|url| {
+                crate::metadata::Endpoint::new(crate::constants::Binding::Soap, url.as_str())
+            }))
             .collect(),
         single_logout_services: metadata
             .slo_endpoints()

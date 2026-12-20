@@ -171,7 +171,9 @@ pub enum XmlSignatureProfile {
     AllowWeakAlgorithms,
 }
 
-/// Whether an SP signs outgoing AuthnRequests.
+/// Whether an SP signs Web Browser SSO AuthnRequests.
+///
+/// PAOS has its own signing rules. See [`crate::StartPaosSso`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AuthnRequestSigningPolicy {
@@ -195,7 +197,7 @@ pub enum AuthnRequestSigningPolicy {
     /// `AuthnRequestsSigned="false"`.
     #[default]
     SignWhenIdpWants,
-    /// Send unsigned AuthnRequests, whatever `WantAuthnRequestsSigned` says in
+    /// Send unsigned browser AuthnRequests, whatever `WantAuthnRequestsSigned` says in
     /// the identity provider's metadata.
     ///
     /// An identity provider that sets the flag can refuse the unsigned
@@ -310,7 +312,7 @@ pub struct SpValidationPolicy {
     pub response_signatures: ResponseSignaturePolicy,
     /// Signature algorithm and reference requirements.
     pub xml_signatures: XmlSignatureProfile,
-    /// Outbound AuthnRequest signing behavior.
+    /// Web Browser SSO request signing and the SP's `AuthnRequestsSigned` flag.
     pub authn_request_signing: AuthnRequestSigningPolicy,
     /// Audience validation behavior.
     pub audience: AudienceValidationPolicy,
