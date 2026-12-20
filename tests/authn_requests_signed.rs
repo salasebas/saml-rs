@@ -337,9 +337,7 @@ fn the_default_policy_signs_only_for_an_idp_whose_metadata_sets_the_flag(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp(SpValidationPolicy::default().authn_request_signing)?;
     assert!(sp.metadata_xml().contains(" AuthnRequestsSigned=\"false\""));
-    let mut strict_policy = IdpValidationPolicy::default();
-    strict_policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
-    let strict = idp(strict_policy)?;
+    let strict = idp(IdpValidationPolicy::default().require_signed_authn_requests())?;
     let permissive = idp(IdpValidationPolicy::default())?;
 
     let (sp_descriptor, strict_descriptor) = descriptors(&sp, &strict)?;
@@ -417,9 +415,7 @@ fn do_not_sign_or_a_missing_signing_key_sends_an_unsigned_request_to_an_idp_that
         .templates(tag_prefixes::templates("p", "a"))
         .build()?,
     );
-    let mut strict_policy = IdpValidationPolicy::default();
-    strict_policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
-    let strict = idp(strict_policy)?;
+    let strict = idp(IdpValidationPolicy::default().require_signed_authn_requests())?;
     assert!(strict
         .metadata_xml()
         .contains(" WantAuthnRequestsSigned=\"true\""));

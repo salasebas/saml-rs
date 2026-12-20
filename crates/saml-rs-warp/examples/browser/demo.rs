@@ -1,6 +1,6 @@
 use saml_rs::{
     CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor, MetadataTrustPolicy,
-    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, SsoEndpoint,
+    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion,
 };
 use saml_rs_warp::{LoginOptions, Sp};
 use std::{sync::Arc, time::SystemTime};
@@ -21,13 +21,11 @@ fn credentials() -> Credentials {
 }
 
 pub(super) fn provider() -> TestResult<saml_rs::IdpConfig> {
-    let mut policy = saml_rs::IdpValidationPolicy::default();
-    policy.authn_request_signatures = saml_rs::AuthnRequestValidationPolicy::RequireSigned;
     Ok(IdentityProvider::builder(format!("{ISSUER}/metadata"))
-        .validation(policy)
+        .validation(saml_rs::IdpValidationPolicy::default().require_signed_authn_requests())
         .sso_redirect(format!("{ISSUER}/sso"))
         .sso_post(format!("{ISSUER}/post"))
-        .sso_endpoint(SsoEndpoint::simple_sign(format!("{ISSUER}/simple"))?)
+        .sso_simple_sign(format!("{ISSUER}/simple"))
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../../tests/fixtures/key/idp/cert.cer")),
             PrivateKeyPem::new(include_str!(

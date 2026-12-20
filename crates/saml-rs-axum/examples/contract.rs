@@ -15,10 +15,9 @@ use axum::{
     Router,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpDescriptor, IdpValidationPolicy, InMemoryReplayCache, LogoutBinding,
-    LogoutSubject, MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, Status,
-    SubordinateStatusCode,
+    Attribute, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
+    IdpValidationPolicy, InMemoryReplayCache, LogoutBinding, LogoutSubject, MetadataTrustPolicy,
+    NameId, PrivateKeyPem, SpDescriptor, SsoAssertion, Status, SubordinateStatusCode,
 };
 use saml_rs_axum::{Error, Idp, IdpLogin, LocalLogout, Saml, VerifiedLogin, VerifiedLogout};
 use tower_sessions::cookie::Cookie;
@@ -186,8 +185,6 @@ fn identity_provider(xml: &str) -> ResultOf<Router> {
         xml,
         MetadataTrustPolicy::Unverified,
     )?;
-    let mut policy = IdpValidationPolicy::default();
-    policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let config = IdentityProvider::builder("https://127.0.0.1:13101/metadata")
         .sso_redirect("https://127.0.0.1:13101/sso")
         .credentials(Credentials::signing(
@@ -196,7 +193,7 @@ fn identity_provider(xml: &str) -> ResultOf<Router> {
                 "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
             )),
         ))
-        .validation(policy)
+        .validation(IdpValidationPolicy::default().require_signed_authn_requests())
         .build_config()?;
     let replay = Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(64)));
     let idp = Idp::new("https://127.0.0.1:13101", config, sp, replay)?;

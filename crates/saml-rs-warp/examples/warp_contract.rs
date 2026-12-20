@@ -1,8 +1,8 @@
 //! Loopback browser contract. All credentials and account decisions are public test data.
 use saml_rs::{
-    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpDescriptor, IdpValidationPolicy, MetadataTrustPolicy, NameId,
-    PrivateKeyPem, SpDescriptor, SsoAssertion, SsoOutcome,
+    Attribute, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider, IdpDescriptor,
+    IdpValidationPolicy, MetadataTrustPolicy, NameId, PrivateKeyPem, SpDescriptor, SsoAssertion,
+    SsoOutcome,
 };
 use saml_rs_warp::{Idp, LogoutHooks, Sp, StoreError, VerifiedLogin};
 use std::sync::Arc;
@@ -85,12 +85,10 @@ pub(crate) async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn identity_provider(base: &str) -> Result<IdentityProvider, saml_rs::SamlError> {
-    let mut policy = IdpValidationPolicy::default();
-    policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     IdentityProvider::builder(format!("{base}/metadata"))
         .sso_redirect(format!("{base}/sso"))
         .credentials(idp_credentials())
-        .validation(policy)
+        .validation(IdpValidationPolicy::default().require_signed_authn_requests())
         .build()
 }
 

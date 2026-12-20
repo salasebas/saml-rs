@@ -15,9 +15,9 @@ use axum::{
     response::Response,
 };
 use saml_rs::{
-    Attribute, Attributes, AuthnRequestValidationPolicy, CertificatePem, Credentials, EntityId,
-    IdentityProvider, IdpValidationPolicy, InMemoryReplayCache, MetadataTrustPolicy, NameId,
-    PrivateKeyPem, SpDescriptor, SsoAssertion,
+    Attribute, Attributes, CertificatePem, Credentials, EntityId, IdentityProvider,
+    IdpValidationPolicy, InMemoryReplayCache, MetadataTrustPolicy, NameId, PrivateKeyPem,
+    SpDescriptor, SsoAssertion,
 };
 use saml_rs_axum::{Idp, IdpLogin};
 
@@ -33,8 +33,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         &xml,
         MetadataTrustPolicy::Unverified,
     )?;
-    let mut policy = IdpValidationPolicy::default();
-    policy.authn_request_signatures = AuthnRequestValidationPolicy::RequireSigned;
     let config = IdentityProvider::builder(format!("{idp_url}/metadata"))
         .sso_redirect(format!("{idp_url}/sso"))
         .credentials(Credentials::signing(
@@ -43,7 +41,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 "../../../tests/fixtures/key/idp/provider_matrix_privkey.pkcs8.pem"
             )),
         ))
-        .validation(policy)
+        .validation(IdpValidationPolicy::default().require_signed_authn_requests())
         .build_config()?;
     let replay = Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(64)));
     let idp = Idp::new(&idp_url, config, sp, replay)?;
