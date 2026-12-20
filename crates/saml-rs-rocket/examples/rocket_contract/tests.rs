@@ -11,8 +11,9 @@ use saml_rs::{
     metadata::{self, Endpoint, IdpMetadataInput},
     FormField, InMemoryReplayCache, RelayState, ServiceProvider,
 };
-use saml_rs_rocket::MemoryStore;
+use saml_rs_rocket::{Event, MemoryStore, Outcome, Stage};
 use saml_rs_test::{TestIdp, IDP_CERTIFICATE};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use url::{form_urlencoded, Url};
 
@@ -23,6 +24,16 @@ const SP_ID: &str = "http://localhost:14980/saml/metadata";
 #[post("/acs", rank = 20)]
 fn fallback() -> &'static str {
     "granted"
+}
+
+fn observed(sp: Sp) -> (Sp, Receiver<(Stage, Outcome)>) {
+    let (send, events) = mpsc::channel();
+    (
+        sp.on_event(move |event: Event| {
+            let _ = send.send((event.stage, event.outcome));
+        }),
+        events,
+    )
 }
 
 fn sp() -> ResultOf<Sp> {
@@ -64,7 +75,8 @@ async fn signed_response(client: &Client, location: &Url) -> ResultOf<String> {
 
 #[rocket::async_test]
 async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
-    let app = sp_host(sp()?, 14980)
+    let (state, events) = observed(sp()?);
+    let app = sp_host(state, 14980)
         .mount("/saml", routes![fallback])
         .configure(rocket::Config {
             limits: Limits::default().limit("saml", 16.kibibytes()),
@@ -174,6 +186,18 @@ async fn only_a_complete_verified_callback_reaches_the_host() -> ResultOf<()> {
         client.get("/account").dispatch().await.status(),
         Status::Unauthorized
     );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Failed),
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::CorrelationFailed),
+            (Stage::Acs, Outcome::Failed),
+            (Stage::Acs, Outcome::CorrelationFailed),
+            (Stage::Acs, Outcome::Failed),
+            (Stage::Acs, Outcome::Verified),
+        ]
+    );
     Ok(())
 }
 
@@ -236,7 +260,7 @@ async fn replicas_share_one_pending_slot_and_redeem_it_once() -> ResultOf<()> {
 #[rocket::async_test]
 async fn a_full_replay_cache_prevents_session_creation() -> ResultOf<()> {
     let replay = Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(0)));
-    let state = sp()?.with_stores(MemoryStore::new(1), replay);
+    let (state, events) = observed(sp()?.with_stores(MemoryStore::new(1), replay));
     let client = Client::tracked(sp_host(state, 14980)).await?;
     let start = client.get("/saml/login").dispatch().await;
     let location = Url::parse(start.headers().get_one("Location").ok_or("no redirect")?)?;
@@ -257,6 +281,13 @@ async fn a_full_replay_cache_prevents_session_creation() -> ResultOf<()> {
             .await
             .as_deref(),
         Some("0")
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::StorageFailed)
+        ]
     );
     Ok(())
 }
@@ -377,6 +408,10 @@ fn require_fresh_login(request: IdpRequest<'_>, jar: &CookieJar<'_>) -> Result<D
 
 async fn app(options: LoginOptions) -> ResultOf<Client> {
     let sp = Sp::with_login_options(SP, trusted_idp()?, sp_credentials(), options)?;
+    tenant_client(sp).await
+}
+
+async fn tenant_client(sp: Sp) -> ResultOf<Client> {
     Ok(Client::tracked(
         rocket::build()
             .manage(sp)
@@ -694,7 +729,13 @@ async fn idp_refuses_unsigned_requests_before_policy_and_rejects_disabled_respon
 
 #[rocket::async_test]
 async fn simple_sign_denial_consumes_the_attempt_without_creating_a_session() -> ResultOf<()> {
-    let client = app(LoginOptions::default().allow_simple_sign()).await?;
+    let (state, events) = observed(Sp::with_login_options(
+        SP,
+        trusted_idp()?,
+        sp_credentials(),
+        LoginOptions::default().allow_simple_sign(),
+    )?);
+    let client = tenant_client(state).await?;
     let idp = Idp::new(idp_config(IDP)?, descriptor(&metadata_xml(&client).await?)?)?
         .allow_simple_sign_responses();
     let authority = Client::tracked(
@@ -728,6 +769,14 @@ async fn simple_sign_denial_consumes_the_attempt_without_creating_a_session() ->
             .await
             .as_deref(),
         Some("0")
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Login, Outcome::Started),
+            (Stage::Acs, Outcome::PeerRefused),
+            (Stage::Acs, Outcome::CorrelationFailed),
+        ]
     );
     Ok(())
 }
@@ -806,7 +855,19 @@ async fn another_replica_rejects_an_unsolicited_response_already_accepted() -> R
     let pending = MemoryStore::new(2);
     let response =
         unsolicited_response(&format!("{SP}/unsolicited"), RelayState::try_new("first")?)?;
-    for expected in [Status::SeeOther, Status::BadRequest] {
+    for (expected, outcomes) in [
+        (
+            Status::SeeOther,
+            vec![
+                (Stage::Acs, Outcome::Verified),
+                (Stage::Login, Outcome::Started),
+            ],
+        ),
+        (
+            Status::BadRequest,
+            vec![(Stage::Acs, Outcome::ReplayRejected)],
+        ),
+    ] {
         let sp = Sp::with_login_options(
             SP,
             trusted_idp()?,
@@ -814,6 +875,7 @@ async fn another_replica_rejects_an_unsolicited_response_already_accepted() -> R
             LoginOptions::default().allow_unsolicited_login(),
         )?
         .with_stores(pending.clone(), replay.clone());
+        let (sp, events) = observed(sp);
         let client = Client::untracked(
             rocket::build()
                 .manage(sp)
@@ -827,6 +889,7 @@ async fn another_replica_rejects_an_unsolicited_response_already_accepted() -> R
                 .status(),
             expected
         );
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), outcomes);
     }
     Ok(())
 }

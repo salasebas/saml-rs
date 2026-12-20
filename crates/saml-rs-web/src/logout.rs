@@ -1,4 +1,4 @@
-use crate::{local_return, StoreError};
+use crate::{local_return, Outcome, StoreError};
 use saml_rs::{
     EndpointUrl, FormField, IdpDescriptor, Inbound, LogoutBinding, LogoutRequest, LogoutResponse,
     LogoutSubject, Outbound, OutstandingLogout, PendingLogoutRequest, Received, RelayState,
@@ -191,6 +191,24 @@ pub fn answer_logout(
     input: Inbound<LogoutRequest>,
     hooks: &LogoutHooks,
 ) -> Result<Outbound<LogoutResponse>, SamlError> {
+    answer_logout_with_outcome(sp, idp, cache, endpoint, binding, input, hooks)
+        .map(|(reply, _)| reply)
+}
+
+/// Return the signed reply and the result of handling the request.
+/// A refusal or failed revocation can still produce a deliverable reply.
+///
+/// # Errors
+/// Returns the same errors as [`answer_logout`].
+pub fn answer_logout_with_outcome(
+    sp: &ServiceProvider,
+    idp: &IdpDescriptor,
+    cache: &mut dyn ReplayCache,
+    endpoint: EndpointUrl,
+    binding: LogoutBinding,
+    input: Inbound<LogoutRequest>,
+    hooks: &LogoutHooks,
+) -> Result<(Outbound<LogoutResponse>, Outcome), SamlError> {
     let sessions = hooks
         .0
         .as_ref()
@@ -209,15 +227,16 @@ pub fn answer_logout(
     };
     match peer.receive_logout(validation).inbound(input) {
         Ok(request) => {
-            let status = match sessions.revoke(VerifiedLogout(&request)) {
-                Ok(()) => Status::success(),
-                Err(_) => Status::responder(),
+            let (status, outcome) = match sessions.revoke(VerifiedLogout(&request)) {
+                Ok(()) => (Status::success(), Outcome::Verified),
+                Err(_) => (Status::responder(), Outcome::StorageFailed),
             };
-            send(peer.respond_logout(&request, &status))
+            Ok((send(peer.respond_logout(&request, &status))?, outcome))
         }
-        Err(SamlError::LogoutRequestRefused { refusal, .. }) => {
-            send(peer.respond_logout_refusal(&refusal))
-        }
+        Err(SamlError::LogoutRequestRefused { refusal, .. }) => Ok((
+            send(peer.respond_logout_refusal(&refusal))?,
+            Outcome::RequestRefused,
+        )),
         Err(error) => Err(error),
     }
 }

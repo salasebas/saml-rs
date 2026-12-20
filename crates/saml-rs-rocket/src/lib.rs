@@ -20,8 +20,8 @@ mod sp;
 pub use idp::{Idp, IdpLogin, IdpRequest};
 mod tenants;
 pub use saml_rs_web::{
-    LoginOptions, LogoutHooks, LogoutSessions, TenantRegistry, TenantResolver, Unavailable,
-    VerifiedLogout,
+    Event, LoginOptions, LogoutHooks, LogoutSessions, Outcome, Stage, TenantRegistry,
+    TenantResolver, Unavailable, VerifiedLogout,
 };
 pub use sp::{LocalLogout, LogoutReply, Sp, UnsolicitedLogin, VerifiedLogin};
 pub use tenants::Tenant;
@@ -79,11 +79,11 @@ struct Query<'r> {
 
 #[rocket::async_trait]
 impl<'r> FromRequest<'r> for Query<'r> {
-    type Error = ();
-    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, ()> {
+    type Error = Status;
+    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, Status> {
         let query = req.uri().query().map_or("", |q| q.as_str());
         if query.len() > 8192 || query.split('&').count() > 32 {
-            return request::Outcome::Error((Status::PayloadTooLarge, ()));
+            return request::Outcome::Error((Status::PayloadTooLarge, Status::PayloadTooLarge));
         }
         request::Outcome::Success(Self {
             raw: query,

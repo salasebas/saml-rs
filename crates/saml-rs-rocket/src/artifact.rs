@@ -24,7 +24,7 @@ pub(super) async fn read(req: &Request<'_>, data: Option<Data<'_>>) -> Result<De
             saml_rs_web::artifact_query(query.raw).map_err(invalid)
         }
         request::Outcome::Success(_) => Err(Status::BadRequest),
-        request::Outcome::Error((status, ())) | request::Outcome::Forward(status) => Err(status),
+        request::Outcome::Error((status, _)) | request::Outcome::Forward(status) => Err(status),
     }
 }
 

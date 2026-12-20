@@ -63,7 +63,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if extra {
                 options = options.allow_simple_sign().allow_unsolicited_login();
             }
-            let sp = Sp::with_login_options(base.parse()?, idp, credentials, options)?;
+            let sp = Sp::with_login_options(base.parse()?, idp, credentials, options)?
+                .on_event(|event| eprintln!("SAML {:?} {:?}", event.stage, event.outcome));
             #[cfg(feature = "redis")]
             let sp = match redis_store(&format!("actix-sp-{offset}"))? {
                 Some(store) => sp.with_stores(store.clone(), store),

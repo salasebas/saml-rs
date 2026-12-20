@@ -83,7 +83,9 @@ fn redis_store(namespace: &str) -> ResultOf<Option<saml_rs_rocket::RedisStore>> 
 }
 
 fn service_provider(xml: &str, offset: u16, options: LoginOptions) -> ResultOf<Rocket<Build>> {
-    let sp = sp_state(xml, offset, options)?;
+    let sp = sp_state(xml, offset, options)?.on_event(|event| {
+        eprintln!("SAML {:?} {:?}", event.stage, event.outcome);
+    });
     #[cfg(feature = "redis")]
     let sp = match redis_store(&format!("rocket-sp-{offset}"))? {
         Some(store) => sp.with_stores(store.clone(), store),

@@ -1,5 +1,6 @@
 use axum::response::Response;
-use saml_rs::{SamlError, SubjectConfirmationReason};
+use saml_rs::SamlError;
+use saml_rs_web::{Outcome, Stage};
 
 use crate::{Error, Inner};
 
@@ -15,66 +16,14 @@ pub struct Event {
     pub request_id: Option<String>,
 }
 
-/// The SP endpoint that produced an event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Stage {
-    /// The built-in login start route.
-    Login,
-    /// Any assertion consumer.
-    Acs,
-    /// The local logout route.
-    Logout,
-    /// The single logout endpoint for requests and responses.
-    Slo,
-}
-
-/// The result known to the adapter at this step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Outcome {
-    /// The browser can send the request to the IdP.
-    Started,
-    /// The adapter verified the exchange. The host decides whether to grant a session.
-    Verified,
-    /// The local logout handler requested no federated logout.
-    LocalLogout,
-    /// The peer returned a non-success SAML status.
-    PeerRefused,
-    /// The peer reported an incomplete logout.
-    PartialLogout,
-    /// The adapter refused an incoming logout request.
-    RequestRefused,
-    /// Browser state or request correlation failed.
-    CorrelationFailed,
-    /// The replay cache identified a duplicate.
-    ReplayRejected,
-    /// A pending, artifact or replay store reported a failure.
-    StorageFailed,
-    /// Another error prevented completion.
-    Failed,
-}
-
-impl Outcome {
-    pub(crate) fn failure(error: &Error) -> Self {
-        match error {
-            Error::MissingAttempt => Self::CorrelationFailed,
-            Error::PartialLogout => Self::PartialLogout,
-            Error::Storage(_) => Self::StorageFailed,
-            Error::Saml(cause) => match cause.as_ref() {
-                SamlError::ReplayDetected { .. } => Self::ReplayRejected,
-                SamlError::StatusNotSuccess { .. } => Self::PeerRefused,
-                SamlError::ReplayCacheUnavailable { .. }
-                | SamlError::ArtifactStoreUnavailable { .. } => Self::StorageFailed,
-                SamlError::RelayStateMismatch { .. }
-                | SamlError::InResponseToMismatch { .. }
-                | SamlError::SubjectConfirmationInvalid {
-                    reason: SubjectConfirmationReason::InResponseToMismatch,
-                    ..
-                } => Self::CorrelationFailed,
-                _ => Self::Failed,
-            },
-            _ => Self::Failed,
+impl Error {
+    pub(crate) fn outcome(&self) -> Outcome {
+        match self {
+            Self::MissingAttempt => Outcome::CorrelationFailed,
+            Self::PartialLogout => Outcome::PartialLogout,
+            Self::Storage(_) => Outcome::StorageFailed,
+            Self::Saml(cause) => Outcome::failure(cause),
+            _ => Outcome::Failed,
         }
     }
 }
@@ -96,7 +45,7 @@ impl Failure {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self {
-            outcome: Outcome::failure(&error),
+            outcome: error.outcome(),
             error,
         }
     }

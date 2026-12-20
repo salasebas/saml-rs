@@ -35,7 +35,7 @@ pub use artifact::ArtifactResolver;
 pub use config::SamlBuilder;
 pub use diagnostics::{Deployment, Diagnostic, DiagnosticField, DiagnosticKind};
 pub use error::Error;
-pub use event::{Event, Outcome, Stage};
+pub use event::Event;
 pub use idp::{Idp, IdpLogin};
 pub use login::{Login, VerifiedLogin};
 pub use logout::{LocalLogout, VerifiedLogout};
@@ -43,6 +43,7 @@ pub use request_artifact::AuthenticatedSoapPeer;
 #[cfg(feature = "redis")]
 pub use saml_rs_web::RedisStore;
 pub use saml_rs_web::{MemoryStore, PendingStore, StoreError};
+pub use saml_rs_web::{Outcome, Stage};
 pub use tenants::{tenant_routes, TenantRegistry};
 
 use std::{

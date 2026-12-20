@@ -1,6 +1,7 @@
 //! Browser SSO and Single Logout for Actix Web.
 
 mod artifact;
+mod event;
 use saml_rs_web::LoginInput as Input;
 mod pending;
 mod sp;
@@ -20,8 +21,8 @@ use url::Url;
 use saml_rs_web::LoginAction;
 mod tenants;
 pub use saml_rs_web::{
-    AuthenticatedSoapPeer, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, SoapReply,
-    SpArtifacts, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
+    AuthenticatedSoapPeer, Event, IdpArtifacts, LoginOptions, LogoutHooks, LogoutSessions, Outcome,
+    SoapReply, SpArtifacts, Stage, TenantRegistry, TenantResolver, Unavailable, VerifiedLogout,
 };
 pub use sp::{Sp, VerifiedLogin};
 pub use tenants::Tenant;

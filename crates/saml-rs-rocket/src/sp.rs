@@ -1,6 +1,6 @@
 use crate::{
-    endpoint, invalid, metadata, replay, Delivery, LoginOptions, LogoutHooks, Query, Replay,
-    Result, StoreError,
+    endpoint, invalid, metadata, replay, Delivery, Event, LoginOptions, LogoutHooks, Outcome,
+    Query, Replay, Result, Stage, StoreError,
 };
 use crate::{AuthenticatedSoapPeer, SoapRequest, SoapResponse, SpArtifacts};
 use rocket::{
@@ -18,8 +18,8 @@ use saml_rs::{
     PendingLogoutRequestSnapshot, RelayState, SamlError, ServiceProvider, SsoResponseBinding,
     SsoSession, StartSso,
 };
-use saml_rs_web::LoginInput;
 use saml_rs_web::{Attempts, LogoutAttempt, LogoutMessage};
+use saml_rs_web::{LoginInput, Observer};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -42,9 +42,29 @@ struct Connection {
     slo: EndpointUrl,
     logins: Pending<(PendingAuthnRequestSnapshot, String)>,
     logouts: Pending<LogoutAttempt<PendingLogoutRequestSnapshot>>,
+    observer: Observer,
     hooks: LogoutHooks,
     replay: Replay,
 }
+
+struct Failure(Status, Outcome);
+
+type Step<T> = std::result::Result<T, Failure>;
+
+impl From<Status> for Failure {
+    fn from(status: Status) -> Self {
+        Self(status, Outcome::Failed)
+    }
+}
+
+impl From<SamlError> for Failure {
+    fn from(error: SamlError) -> Self {
+        let outcome = Outcome::failure(&error);
+        Self(invalid(error), outcome)
+    }
+}
+
+const STORAGE: Failure = Failure(Status::ServiceUnavailable, Outcome::StorageFailed);
 
 fn token() -> Result<String> {
     saml_rs_web::token().map_err(|_| Status::InternalServerError)
@@ -76,15 +96,15 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         }
     }
 
-    fn save_local(&self, jar: &CookieJar<'_>, relay: RelayState, value: T) -> Result<()> {
+    fn save_local(&self, jar: &CookieJar<'_>, relay: RelayState, value: T) -> Step<()> {
         let Self::Local(entries) = self else {
-            return Err(Status::ServiceUnavailable);
+            return Err(STORAGE);
         };
         let secret = token()?;
-        let mut map = entries.lock().map_err(|_| Status::ServiceUnavailable)?;
+        let mut map = entries.lock().map_err(|_| STORAGE)?;
         map.retain(|_, (start, _, _)| start.elapsed() < crate::LIFETIME);
         if map.len() >= 1024 || map.contains_key(&secret) {
-            return Err(Status::ServiceUnavailable);
+            return Err(STORAGE);
         }
         map.insert(secret.clone(), (Instant::now(), relay.clone(), value));
         jar.add(cookie(&relay, secret));
@@ -97,7 +117,7 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         jar: &CookieJar<'_>,
         relay: RelayState,
         value: T,
-    ) -> Result<()> {
+    ) -> Step<()> {
         let Self::Shared(store) = self else {
             return self.save_local(jar, relay, value);
         };
@@ -105,7 +125,7 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         store
             .save(now, relay.as_str(), &secret, &value)
             .await
-            .map_err(|_| Status::ServiceUnavailable)?;
+            .map_err(|_| STORAGE)?;
         jar.add(cookie(&relay, secret));
         Ok(())
     }
@@ -115,26 +135,33 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
         now: SystemTime,
         jar: &CookieJar<'_>,
         relay: Option<RelayState>,
-    ) -> Result<T> {
+    ) -> Step<T> {
         let relay = relay
             .filter(|r| r.as_str().len() == 64 && r.as_str().bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or(Status::BadRequest)?;
+            .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
         let removal = cookie(&relay, String::new());
-        let secret = jar.get(removal.name()).ok_or(Status::Forbidden)?.value();
+        let secret = jar
+            .get(removal.name())
+            .ok_or(Failure(Status::Forbidden, Outcome::CorrelationFailed))?
+            .value();
         let value = match self {
             Self::Local(entries) => {
-                let mut map = entries.lock().map_err(|_| Status::ServiceUnavailable)?;
-                let (start, expected, _) = map.get(secret).ok_or(Status::BadRequest)?;
+                let mut map = entries.lock().map_err(|_| STORAGE)?;
+                let (start, expected, _) = map
+                    .get(secret)
+                    .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
                 if expected != &relay || start.elapsed() >= crate::LIFETIME {
-                    return Err(Status::Forbidden);
+                    return Err(Failure(Status::Forbidden, Outcome::CorrelationFailed));
                 }
-                map.remove(secret).ok_or(Status::BadRequest)?.2
+                map.remove(secret)
+                    .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?
+                    .2
             }
             Self::Shared(store) => store
                 .take(now, relay.as_str(), secret)
                 .await
-                .map_err(|_| Status::ServiceUnavailable)?
-                .ok_or(Status::BadRequest)?,
+                .map_err(|_| STORAGE)?
+                .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?,
         };
         jar.remove(removal);
         Ok(value)
@@ -149,6 +176,23 @@ fn return_to(base: &url::Url, path: &str) -> Result<Redirect> {
 }
 
 impl Sp {
+    /// Observe one result per SP browser operation. The callback runs inline.
+    /// Keep it nonblocking. A verified login still requires host authorization.
+    #[must_use]
+    pub fn on_event(mut self, observe: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Arc::make_mut(&mut self.0).observer = Observer::new(observe);
+        self
+    }
+
+    fn complete<T>(&self, stage: Stage, result: Step<(T, Outcome)>) -> Result<T> {
+        let (result, outcome) = match result {
+            Ok((value, outcome)) => (Ok(value), outcome),
+            Err(Failure(status, outcome)) => (Err(status), outcome),
+        };
+        self.0.observer.emit(stage, outcome);
+        result
+    }
+
     /// Stable session and pending-state namespace. Defaults to the mount URL.
     pub fn connection(&self) -> &str {
         self.0.connection.as_deref().unwrap_or(&self.0.base)
@@ -272,6 +316,7 @@ impl Sp {
         Ok(Self(Arc::new(Connection {
             logins: Pending::Local(Arc::default()),
             logouts: Pending::Local(Arc::default()),
+            observer: Observer::default(),
             hooks: LogoutHooks::default(),
             sp: Arc::new(sp),
             idp: saml_rs_web::TrustedIdp::new(idp),
@@ -339,11 +384,15 @@ impl Sp {
     /// # Errors
     /// Fails for unsafe targets, disabled bindings or unavailable pending storage.
     pub fn login(&self, jar: &CookieJar<'_>, path: &str, options: StartSso) -> Result<Delivery> {
-        let (delivery, relay, snapshot) = self.start_login(path, options)?;
-        self.0
-            .logins
-            .save_local(jar, relay, (snapshot, path.to_owned()))?;
-        Ok(delivery)
+        let result = self
+            .start_login(path, options)
+            .and_then(|(delivery, relay, snapshot)| {
+                self.0
+                    .logins
+                    .save_local(jar, relay, (snapshot, path.to_owned()))?;
+                Ok((delivery, Outcome::Started))
+            });
+        self.complete(Stage::Login, result)
     }
 
     /// Start login with local or application-supplied storage.
@@ -357,33 +406,34 @@ impl Sp {
         path: &str,
         options: StartSso,
     ) -> Result<Delivery> {
-        let (delivery, relay, snapshot) = self.start_login(path, options)?;
-        self.0
-            .logins
-            .save(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))
-            .await?;
-        Ok(delivery)
+        let result = async {
+            let (delivery, relay, snapshot) = self.start_login(path, options)?;
+            self.0
+                .logins
+                .save(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))
+                .await?;
+            Ok((delivery, Outcome::Started))
+        }
+        .await;
+        self.complete(Stage::Login, result)
     }
 
     fn start_login(
         &self,
         path: &str,
         options: StartSso,
-    ) -> Result<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
+    ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
         let c = &self.0;
         return_to(&endpoint(&c.base)?, path)?;
-        let relay = RelayState::try_new(token()?).map_err(invalid)?;
-        let started = c
-            .artifacts
-            .start(
-                c.options,
-                &c.base,
-                &c.sp,
-                &c.idp.current(),
-                options,
-                relay.clone(),
-            )
-            .map_err(invalid)?;
+        let relay = RelayState::try_new(token()?)?;
+        let started = c.artifacts.start(
+            c.options,
+            &c.base,
+            &c.sp,
+            &c.idp.current(),
+            options,
+            relay.clone(),
+        )?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.snapshot()))
     }
@@ -393,16 +443,20 @@ impl Sp {
     /// # Errors
     /// Fails if the request cannot be issued or stored.
     pub fn logout(&self, jar: &CookieJar<'_>, subject: &LogoutSubject) -> Result<Delivery> {
-        let (delivery, relay, snapshot) = self.start_logout(subject)?;
-        self.0.logouts.save_local(
-            jar,
-            relay,
-            LogoutAttempt {
-                snapshot,
-                path: None,
-            },
-        )?;
-        Ok(delivery)
+        let result = self
+            .start_logout(subject)
+            .and_then(|(delivery, relay, snapshot)| {
+                self.0.logouts.save_local(
+                    jar,
+                    relay,
+                    LogoutAttempt {
+                        snapshot,
+                        path: None,
+                    },
+                )?;
+                Ok((delivery, Outcome::Started))
+            });
+        self.complete(Stage::Logout, result)
     }
 
     /// Start logout with local or application-supplied storage.
@@ -423,38 +477,41 @@ impl Sp {
         subject: LogoutSubject,
         path: Option<String>,
     ) -> Result<Delivery> {
-        let sp = self.clone();
-        let (delivery, relay, snapshot) =
-            rocket::tokio::task::spawn_blocking(move || sp.start_logout(&subject))
-                .await
-                .map_err(|_| Status::InternalServerError)??;
-        self.0
-            .logouts
-            .save(
-                self.0.sp.now(),
-                jar,
-                relay,
-                LogoutAttempt { snapshot, path },
-            )
-            .await?;
-        Ok(delivery)
+        let result = async {
+            let sp = self.clone();
+            let (delivery, relay, snapshot) =
+                rocket::tokio::task::spawn_blocking(move || sp.start_logout(&subject))
+                    .await
+                    .map_err(|_| Status::InternalServerError)??;
+            self.0
+                .logouts
+                .save(
+                    self.0.sp.now(),
+                    jar,
+                    relay,
+                    LogoutAttempt { snapshot, path },
+                )
+                .await?;
+            Ok((delivery, Outcome::Started))
+        }
+        .await;
+        self.complete(Stage::Logout, result)
     }
 
     fn start_logout(
         &self,
         subject: &LogoutSubject,
-    ) -> Result<(Delivery, RelayState, PendingLogoutRequestSnapshot)> {
+    ) -> Step<(Delivery, RelayState, PendingLogoutRequestSnapshot)> {
         let c = &self.0;
         endpoint(c.slo.as_str())?;
-        let relay = RelayState::try_new(token()?).map_err(invalid)?;
+        let relay = RelayState::try_new(token()?)?;
         let started = saml_rs_web::start_logout(
             &c.sp,
             &c.idp.current(),
             subject,
             relay.clone(),
             c.options.logout_binding(),
-        )
-        .map_err(invalid)?;
+        )?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.snapshot()))
     }
@@ -470,18 +527,24 @@ fn sp_metadata<'r>(state: crate::Tenant<'r, Sp>) -> (ContentType, &'r str) {
 async fn login(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
-    query: Query<'_>,
+    query: Result<Query<'_>>,
 ) -> Result<Delivery> {
     let state = state.0;
-    let c = &state.0;
-    if query.path != endpoint(&format!("{}/login", c.base))?.path() {
-        return Err(Status::BadRequest);
-    }
-    let mut paths = form_urlencoded::parse(query.raw.as_bytes()).filter(|(k, _)| k == "return_to");
-    let path = paths.next().map(|(_, v)| v).unwrap_or("/".into());
-    if paths.next().is_some() || path.contains(char::REPLACEMENT_CHARACTER) {
-        return Err(Status::BadRequest);
-    }
+    let path = query
+        .and_then(|query| {
+            let c = &state.0;
+            if query.path != endpoint(&format!("{}/login", c.base))?.path() {
+                return Err(Status::BadRequest);
+            }
+            let mut paths =
+                form_urlencoded::parse(query.raw.as_bytes()).filter(|(k, _)| k == "return_to");
+            let path = paths.next().map(|(_, v)| v).unwrap_or("/".into());
+            if paths.next().is_some() || path.contains(char::REPLACEMENT_CHARACTER) {
+                return Err(Status::BadRequest);
+            }
+            Ok(path)
+        })
+        .inspect_err(|_| state.0.observer.emit(Stage::Login, Outcome::Failed))?;
     state.login_async(jar, &path, StartSso::redirect()).await
 }
 
@@ -526,15 +589,24 @@ impl<'r> LocalLogout<'r> {
         revoke: impl FnOnce() -> std::result::Result<Option<LogoutSubject>, StoreError>,
     ) -> LogoutReply {
         match revoke() {
-            Ok(None) => LogoutReply::Return(self.target),
+            Ok(None) => {
+                self.sp.0.observer.emit(Stage::Logout, Outcome::LocalLogout);
+                LogoutReply::Return(self.target)
+            }
             Ok(Some(subject)) => match self.sp.send_logout(self.jar, subject, self.path).await {
                 Ok(delivery) => LogoutReply::Send(delivery),
                 Err(status) => LogoutReply::Failed(Custom(status, "Federated logout failed")),
             },
-            Err(_) => LogoutReply::Failed(Custom(
-                Status::ServiceUnavailable,
-                "Session store unavailable",
-            )),
+            Err(_) => {
+                self.sp
+                    .0
+                    .observer
+                    .emit(Stage::Logout, Outcome::StorageFailed);
+                LogoutReply::Failed(Custom(
+                    Status::ServiceUnavailable,
+                    "Session store unavailable",
+                ))
+            }
         }
     }
 }
@@ -549,9 +621,14 @@ impl<'r> FromRequest<'r> for LocalLogout<'r> {
         };
         req.guard::<Query<'_>>()
             .await
+            .map_error(|(status, _)| (status, ()))
             .and_then(|query| match Self::read(sp, req, query) {
                 Ok(value) => request::Outcome::Success(value),
                 Err(status) => request::Outcome::Error((status, ())),
+            })
+            .map_error(|error| {
+                sp.0.observer.emit(Stage::Logout, Outcome::Failed);
+                error
             })
     }
 }
@@ -579,13 +656,17 @@ fn slo_head() -> Status {
 async fn slo_response(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
-    query: Query<'_>,
+    query: Result<Query<'_>>,
 ) -> Result<LogoutReply> {
     let state = state.0;
-    let message = redirect_message(state, query)?;
-    if matches!(message, LogoutMessage::Request(_)) {
-        return Err(Status::BadRequest);
-    }
+    let message = query
+        .and_then(|query| redirect_message(state, query))
+        .and_then(|message| {
+            if matches!(message, LogoutMessage::Request(_)) {
+                return Err(Status::BadRequest);
+            }
+            Ok(message)
+        });
     state.receive_logout(jar, message).await
 }
 
@@ -593,11 +674,11 @@ async fn slo_response(
 async fn slo(
     state: crate::Tenant<'_, Sp>,
     jar: &CookieJar<'_>,
-    query: Query<'_>,
+    query: Result<Query<'_>>,
 ) -> Result<LogoutReply> {
     let state = state.0;
     state
-        .receive_logout(jar, redirect_message(state, query)?)
+        .receive_logout(jar, query.and_then(|query| redirect_message(state, query)))
         .await
 }
 
@@ -618,8 +699,11 @@ struct LogoutForm(LogoutMessage);
 impl<'r> FromData<'r> for LogoutForm {
     type Error = ();
     async fn from_data(req: &'r Request<'_>, data: Data<'r>) -> data::Outcome<'r, Self> {
+        let sp = match crate::tenants::resolve::<Sp>(req).await {
+            Ok(sp) => sp,
+            Err(status) => return data::Outcome::Error((status, ())),
+        };
         let result = async {
-            let sp = crate::tenants::resolve::<Sp>(req).await?;
             let binding = sp.0.options.logout_binding();
             if !matches!(binding, LogoutBinding::Post | LogoutBinding::SimpleSign) {
                 return Err(Status::MethodNotAllowed);
@@ -633,7 +717,10 @@ impl<'r> FromData<'r> for LogoutForm {
         .await;
         match result {
             Ok(message) => data::Outcome::Success(Self(message)),
-            Err(status) => data::Outcome::Error((status, ())),
+            Err(status) => {
+                sp.0.observer.emit(Stage::Slo, Outcome::Failed);
+                data::Outcome::Error((status, ()))
+            }
         }
     }
 }
@@ -645,19 +732,27 @@ async fn slo_post(
     form: LogoutForm,
 ) -> Result<LogoutReply> {
     let state = state.0;
-    state.receive_logout(jar, form.0).await
+    state.receive_logout(jar, Ok(form.0)).await
 }
 
 impl Sp {
     async fn receive_logout(
         &self,
         jar: &CookieJar<'_>,
-        message: LogoutMessage,
+        message: Result<LogoutMessage>,
     ) -> Result<LogoutReply> {
+        self.complete(Stage::Slo, self.process_logout(jar, message).await)
+    }
+
+    async fn process_logout(
+        &self,
+        jar: &CookieJar<'_>,
+        message: Result<LogoutMessage>,
+    ) -> Step<(LogoutReply, Outcome)> {
         let c = self.0.clone();
-        let task = match message {
+        let task = match message? {
             LogoutMessage::Request(input) => rocket::tokio::task::spawn_blocking(move || {
-                let response = saml_rs_web::answer_logout(
+                let (response, outcome) = saml_rs_web::answer_logout_with_outcome(
                     &c.sp,
                     &c.idp.current(),
                     &mut *c.replay.cache(),
@@ -665,21 +760,15 @@ impl Sp {
                     c.options.logout_binding(),
                     input,
                     &c.hooks,
-                )
-                .map_err(invalid)?;
-                Delivery::new(&response).map(LogoutReply::Send)
+                )?;
+                Ok((LogoutReply::Send(Delivery::new(&response)?), outcome))
             }),
             LogoutMessage::Response(input) => {
                 let attempt = c
                     .logouts
-                    .take(
-                        c.sp.now(),
-                        jar,
-                        input.unverified_relay_state().map_err(invalid)?,
-                    )
+                    .take(c.sp.now(), jar, input.unverified_relay_state()?)
                     .await?;
-                let pending =
-                    PendingLogoutRequest::from_snapshot(attempt.snapshot).map_err(invalid)?;
+                let pending = PendingLogoutRequest::from_snapshot(attempt.snapshot)?;
                 let reply = match attempt.path {
                     Some(path) => LogoutReply::Return(return_to(&endpoint(&c.base)?, &path)?),
                     None => LogoutReply::Complete("Signed out"),
@@ -692,16 +781,14 @@ impl Sp {
                         c.slo.clone(),
                         &pending,
                         input,
-                    )
-                    .map_err(invalid)?
-                    {
-                        return Ok(LogoutReply::Failed(Custom(
-                            Status::Forbidden,
-                            "Partial logout",
-                        )));
+                    )? {
+                        return Ok((
+                            LogoutReply::Failed(Custom(Status::Forbidden, "Partial logout")),
+                            Outcome::PartialLogout,
+                        ));
                     }
                     c.hooks.completed();
-                    Ok(reply)
+                    Ok((reply, Outcome::Verified))
                 })
             }
         };
@@ -726,7 +813,11 @@ impl VerifiedLogin {
     }
 
     async fn read(req: &Request<'_>, data: Option<Data<'_>>) -> Result<Self> {
-        let state = crate::tenants::resolve::<Sp>(req).await?.clone();
+        let state = crate::tenants::resolve::<Sp>(req).await?;
+        let result = Self::verify(state.clone(), req, data).await;
+        state.complete(Stage::Acs, result.map(|login| (login, Outcome::Verified)))
+    }
+    async fn verify(state: Sp, req: &Request<'_>, data: Option<Data<'_>>) -> Step<Self> {
         let c = &state.0;
         let path = req.uri().path().as_str();
         let (leaf, binding) = if path == endpoint(&format!("{}/acs", c.base))?.path() {
@@ -740,7 +831,7 @@ impl VerifiedLogin {
         {
             ("artifact", SsoResponseBinding::Artifact)
         } else {
-            return Err(Status::BadRequest);
+            return Err(Status::BadRequest.into());
         };
         let input = if binding == SsoResponseBinding::Artifact {
             let delivered = crate::artifact::read(req, data).await?;
@@ -760,29 +851,26 @@ impl VerifiedLogin {
             };
             LoginInput::Message(input)
         };
-        let relay = input.relay().map_err(invalid)?;
+        let relay = input.relay()?;
         let (snapshot, path) = c.logins.take(c.sp.now(), req.cookies(), relay).await?;
-        let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
+        let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
         if pending.acs().binding() != binding
             || pending.acs().location().as_str() != format!("{}/{leaf}", c.base)
         {
-            return Err(Status::Forbidden);
+            return Err(Failure(Status::Forbidden, Outcome::CorrelationFailed));
         }
         let redirect = return_to(&endpoint(&c.base)?, &path)?;
         rocket::tokio::task::spawn_blocking(move || {
             let c = &state.0;
             let mut cache = c.replay.cache();
             let idp = c.idp.current();
-            let input = input
-                .inbound(&c.sp, &idp, &c.artifacts, cache.as_mut())
-                .map_err(invalid)?;
+            let input = input.inbound(&c.sp, &idp, &c.artifacts, cache.as_mut())?;
             let session =
                 c.sp.identity_provider(&idp)
                     .finish_login(&pending)
                     .recipient_endpoint(pending.acs().location().clone())
-                    .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
-                    .inbound(input, &mut *cache)
-                    .map_err(invalid)?;
+                    .outstanding_logouts(&c.hooks.outstanding()?)
+                    .inbound(input, &mut *cache)?;
             Ok(Self { session, redirect })
         })
         .await
@@ -823,12 +911,16 @@ impl UnsolicitedLogin {
     }
 
     async fn read(req: &Request<'_>, data: Data<'_>) -> Result<Self> {
-        let state = crate::tenants::resolve::<Sp>(req).await?.clone();
+        let state = crate::tenants::resolve::<Sp>(req).await?;
+        let result = Self::verify(state.clone(), req, data).await;
+        state.complete(Stage::Acs, result.map(|login| (login, Outcome::Verified)))
+    }
+    async fn verify(state: Sp, req: &Request<'_>, data: Data<'_>) -> Step<Self> {
         let url = format!("{}/unsolicited", state.0.base);
         if !state.0.options.unsolicited() || req.uri().path().as_str() != endpoint(&url)?.path() {
-            return Err(Status::BadRequest);
+            return Err(Status::BadRequest.into());
         }
-        let acs = EndpointUrl::try_new(url).map_err(invalid)?;
+        let acs = EndpointUrl::try_new(url)?;
         let input = Inbound::post(
             crate::form(req, data, "SAMLResponse", saml_rs::constants::Binding::Post).await?,
         );
@@ -838,10 +930,10 @@ impl UnsolicitedLogin {
             c.sp.identity_provider(&c.idp.current())
                 .accept_unsolicited_login()
                 .recipient_endpoint(acs)
-                .outstanding_logouts(&c.hooks.outstanding().map_err(invalid)?)
+                .outstanding_logouts(&c.hooks.outstanding()?)
                 .inbound(input, &mut *cache)
                 .map(Self)
-                .map_err(invalid)
+                .map_err(Failure::from)
         })
         .await
         .map_err(|_| Status::InternalServerError)?

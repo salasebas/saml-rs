@@ -11,6 +11,7 @@ const SLO: &str = "https://idp.example/federation/slo";
 
 struct Federation {
     client: Client,
+    events: Receiver<(Stage, Outcome)>,
     idp: IdentityProvider,
     peer: SpDescriptor,
 }
@@ -27,13 +28,19 @@ impl Federation {
             0,
             LoginOptions::default().with_logout_binding(binding),
         )?;
+        let (state, events) = observed(state);
         let client = Client::tracked(sp_host(state, 14980)).await?;
         let peer = SpDescriptor::from_metadata_xml(
             EntityId::try_new(SP_ID)?,
             &sp_metadata(&client).await?,
             MetadataTrustPolicy::Unverified,
         )?;
-        Ok(Self { client, idp, peer })
+        Ok(Self {
+            client,
+            idp,
+            peer,
+            events,
+        })
     }
 
     async fn pending(&self) -> ResultOf<(String, SessionIndex)> {
@@ -141,6 +148,42 @@ async fn signed_logout_only_revokes_targeted_sessions_and_blocks_matching_late_l
 }
 
 #[rocket::async_test]
+async fn local_logout_reports_one_result_per_attempt() -> ResultOf<()> {
+    #[post("/logout")]
+    async fn revoke(start: LocalLogout<'_>) -> LogoutReply {
+        start.revoke(|| Ok(None)).await
+    }
+    let (state, events) = observed(sp()?);
+    let client = Client::tracked(
+        rocket::build()
+            .manage(state)
+            .mount("/saml", routes![revoke]),
+    )
+    .await?;
+    assert_eq!(
+        client.post("/saml/logout").dispatch().await.status(),
+        Status::Forbidden
+    );
+    assert_eq!(
+        client
+            .post("/saml/logout")
+            .header(Header::new("Origin", ORIGIN))
+            .dispatch()
+            .await
+            .status(),
+        Status::SeeOther
+    );
+    assert_eq!(
+        events.try_iter().collect::<Vec<_>>(),
+        [
+            (Stage::Logout, Outcome::Failed),
+            (Stage::Logout, Outcome::LocalLogout),
+        ]
+    );
+    Ok(())
+}
+
+#[rocket::async_test]
 async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
     for (binding, options, status, expected) in [
         (
@@ -206,6 +249,24 @@ async fn only_full_logout_returns_to_the_local_destination() -> ResultOf<()> {
                 .await
                 .status(),
             Status::BadRequest
+        );
+        assert_eq!(
+            f.events.try_iter().collect::<Vec<_>>(),
+            [
+                (Stage::Login, Outcome::Started),
+                (Stage::Acs, Outcome::Verified),
+                (Stage::Logout, Outcome::Started),
+                (Stage::Slo, Outcome::Failed),
+                (
+                    Stage::Slo,
+                    if expected == Status::SeeOther {
+                        Outcome::Verified
+                    } else {
+                        Outcome::PartialLogout
+                    }
+                ),
+                (Stage::Slo, Outcome::CorrelationFailed),
+            ]
         );
     }
     Ok(())
