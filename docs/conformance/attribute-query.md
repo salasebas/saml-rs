@@ -33,6 +33,27 @@ with one attribute statement and the requested attribute. Encryption,
 multiple assertions, attribute profiles and response extensions remain outside
 this subset.
 
+## Handle a SOAP fault
+
+If you need a fault code, keep the HTTP status and the response body.
+Call `query.finish_with_fault(xml, channel)` once on the same exchange.
+For a standalone query, pass the receipt time as the third argument.
+Both methods check the channel and metadata validity before reading the body.
+
+```rust,ignore
+match (status, query.finish_with_fault(xml, channel)?) {
+    (200, AttributeQueryOutcome::Response(attribute)) => use_optional_attribute(attribute),
+    (500, AttributeQueryOutcome::Fault(code)) => record_transport_failure(code),
+    _ => return Err("unexpected HTTP status for SOAP reply".into()),
+}
+```
+
+The code is a `ReceivedSoapFaultCode`. Keep it internal. Do not retry
+automatically or treat the fault as a verified SAML refusal. Malformed
+replies and unsuccessful SAML statuses still return `Err`. Use `finish`
+when you need only the attribute. It rejects SOAP faults with
+`SamlError::ProtocolProfile`.
+
 ## Verify a signed reply
 
 Use the same API for signed and unsigned replies. The SP applies

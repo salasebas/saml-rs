@@ -115,7 +115,7 @@ mod artifact;
 mod assertion_acceptance;
 mod attribute_query;
 pub use api::{AttributeAuthorityPeer, BoundAttributeQuery};
-pub use attribute_query::AttributeQuery;
+pub use attribute_query::{AttributeQuery, AttributeQueryOutcome};
 pub use metadata::AttributeAuthority;
 mod binding;
 pub mod browser;

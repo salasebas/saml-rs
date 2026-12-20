@@ -47,31 +47,39 @@ impl SoapBodyElement {
     /// Returns [`SamlError::Xml`] for malformed fault fields or an invalid
     /// or unresolved QName. The reader treats `detail` contents as opaque.
     pub fn fault_code(&self) -> Result<Option<ReceivedSoapFaultCode>, SamlError> {
-        if self.namespace() != SOAP_NAMESPACE || self.local_name() != "Fault" {
-            return Ok(None);
-        }
-        let mut limits = XmlLimits::default();
-        let inherited_bindings = limits.max_attributes_per_element;
-        let explicit_xml_binding = 1;
-        limits.max_attributes_per_element += inherited_bindings + explicit_xml_binding;
-        let fault = dom::parse_qualified_document(self.xml(), limits)?;
-        let mut fields = fault.children.iter();
-        let code = fields
-            .next()
-            .filter(|e| e.is("", "faultcode") && e.children.is_empty())
-            .ok_or_else(|| SamlError::xml("expected SOAP faultcode"))?;
-        fields
-            .next()
-            .filter(|e| e.is("", "faultstring") && e.children.is_empty())
-            .ok_or_else(|| SamlError::xml("expected SOAP faultstring"))?;
-        let mut rest = fields.peekable();
-        rest.next_if(|e| e.is("", "faultactor") && e.children.is_empty());
-        rest.next_if(|e| e.is("", "detail"));
-        if rest.next().is_some() || !fault.text.chars().all(is_xml_whitespace_char) {
-            return Err(SamlError::xml("unexpected SOAP Fault content"));
-        }
-        resolve_code(self.xml(), &fault, code).map(Some)
+        read_fault_code(self.namespace(), self.local_name(), self.xml())
     }
+}
+
+pub(crate) fn read_fault_code(
+    namespace: &str,
+    local_name: &str,
+    xml: &str,
+) -> Result<Option<ReceivedSoapFaultCode>, SamlError> {
+    if namespace != SOAP_NAMESPACE || local_name != "Fault" {
+        return Ok(None);
+    }
+    let mut limits = XmlLimits::default();
+    let inherited_bindings = limits.max_attributes_per_element;
+    let explicit_xml_binding = 1;
+    limits.max_attributes_per_element += inherited_bindings + explicit_xml_binding;
+    let fault = dom::parse_qualified_document(xml, limits)?;
+    let mut fields = fault.children.iter();
+    let code = fields
+        .next()
+        .filter(|e| e.is("", "faultcode") && e.children.is_empty())
+        .ok_or_else(|| SamlError::xml("expected SOAP faultcode"))?;
+    fields
+        .next()
+        .filter(|e| e.is("", "faultstring") && e.children.is_empty())
+        .ok_or_else(|| SamlError::xml("expected SOAP faultstring"))?;
+    let mut rest = fields.peekable();
+    rest.next_if(|e| e.is("", "faultactor") && e.children.is_empty());
+    rest.next_if(|e| e.is("", "detail"));
+    if rest.next().is_some() || !fault.text.chars().all(is_xml_whitespace_char) {
+        return Err(SamlError::xml("unexpected SOAP Fault content"));
+    }
+    resolve_code(xml, &fault, code).map(Some)
 }
 
 fn resolve_code(

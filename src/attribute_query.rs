@@ -14,10 +14,24 @@ use crate::{
     SamlError, SoapChannel, SoapRequest, XmlLimits,
 };
 
-/// A single outstanding query. Consume it with [`Self::finish`] on the same SOAP exchange.
+/// The reply to an attribute query on an authenticated SOAP exchange.
+#[derive(Debug)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the reply is either a successful SAML response or a SOAP fault"
+)]
+pub enum AttributeQueryOutcome {
+    /// The requested attribute, or `None` for success without an assertion.
+    Response(Option<Attribute>),
+    /// A SOAP fault code. This is not a verified SAML refusal.
+    Fault(crate::ReceivedSoapFaultCode),
+}
+
+/// A single outstanding query. Call [`Self::finish`] or [`Self::finish_with_fault`] on the same SOAP exchange.
 pub struct AttributeQuery {
     request: SoapRequest,
     pending: PendingQuery,
+    pub(crate) profile: crate::XmlSignatureProfile,
 }
 
 pub(crate) struct PendingQuery {
@@ -87,6 +101,7 @@ impl AttributeAuthority {
         Ok(AttributeQuery {
             request: SoapRequest::attribute_query(&pending, now)?,
             pending,
+            profile: crate::SpValidationPolicy::default().xml_signatures,
         })
     }
 }
@@ -100,6 +115,7 @@ impl AttributeQuery {
     /// Read the requested attribute, or `None` for success without an assertion.
     /// Attest the actual channel only after authenticating the configured authority.
     /// The application handles TLS, timeouts and the HTTP status.
+    /// Use [`Self::finish_with_fault`] to distinguish SOAP faults from malformed replies.
     ///
     /// # Errors
     ///
@@ -115,43 +131,63 @@ impl AttributeQuery {
         channel: SoapChannel,
         now: SystemTime,
     ) -> Result<Option<Attribute>, SamlError> {
-        self.finish_with_profile(
-            envelope,
-            channel,
-            now,
-            crate::SpValidationPolicy::default().xml_signatures,
-        )
+        drop(self.request);
+        let body = self.pending.read_reply(envelope, channel, now)?;
+        self.pending.response(envelope, body, now, self.profile)
     }
 
-    pub(crate) fn finish_with_profile(
+    /// Complete the exchange with the checks of [`Self::finish`] and report SOAP faults separately.
+    ///
+    /// Authenticate the authority before attesting the channel. Keep remote codes
+    /// out of browser responses. A fault does not authorize an automatic retry.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::finish`] except for a well-formed SOAP fault.
+    /// Malformed fault fields return [`SamlError::Xml`].
+    pub fn finish_with_fault(
         self,
         envelope: &str,
         channel: SoapChannel,
         now: SystemTime,
-        profile: crate::XmlSignatureProfile,
-    ) -> Result<Option<Attribute>, SamlError> {
+    ) -> Result<AttributeQueryOutcome, SamlError> {
         drop(self.request);
-        self.pending.finish(envelope, channel, now, profile)
+        let body = self.pending.read_reply(envelope, channel, now)?;
+        if let Some(code) =
+            crate::soap::read_fault_code(&body.namespace, &body.local_name, &body.xml)?
+        {
+            return Ok(AttributeQueryOutcome::Fault(code));
+        }
+        self.pending
+            .response(envelope, body, now, self.profile)
+            .map(AttributeQueryOutcome::Response)
     }
 }
 
 impl PendingQuery {
-    fn finish(
-        self,
+    fn read_reply(
+        &self,
         envelope: &str,
         channel: SoapChannel,
         now: SystemTime,
-        profile: crate::XmlSignatureProfile,
-    ) -> Result<Option<Attribute>, SamlError> {
+    ) -> Result<crate::soap::SoapBody, SamlError> {
         if channel != SoapChannel::mutually_authenticated_confidential() {
             return Err(SamlError::SoapChannelProtection);
         }
         self.authority.validity.ensure_valid_at(now)?;
-        let limits = XmlLimits::default();
-        let (body, response) = crate::soap::read_soap_status_response(
-            envelope,
-            limits,
-            None,
+        crate::soap::read_soap_body(envelope, XmlLimits::default())
+    }
+
+    fn response(
+        self,
+        envelope: &str,
+        body: crate::soap::SoapBody,
+        now: SystemTime,
+        profile: crate::XmlSignatureProfile,
+    ) -> Result<Option<Attribute>, SamlError> {
+        let response = crate::soap::parse_status_response(
+            &body,
+            XmlLimits::default(),
             "Response",
             "expected an AttributeQuery Response",
             &self.id,
@@ -174,7 +210,7 @@ impl PendingQuery {
         if response_id.is_some() || assertion_id.is_some() {
             #[cfg(not(crypto))]
             {
-                let _ = profile;
+                let _ = (envelope, profile);
                 return Err(SamlError::Unsupported(
                     "signature verification requires a crypto provider feature".into(),
                 ));
