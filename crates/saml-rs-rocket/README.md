@@ -1,7 +1,11 @@
 # SAML for Rocket
 
-This unpublished workspace crate uses Rust 1.89 or newer and Rocket 0.5.4.
-Use a path dependency. The core has no Rocket dependency.
+Use Rust 1.89 or newer and Rocket 0.5.4.
+The core has no Rocket dependency.
+
+Before the first release, use `cargo add --path ../saml-rs/crates/saml-rs-rocket`
+from an application next to the checkout. Once the crate appears on crates.io,
+run `cargo add saml-rs-rocket` instead. Use the same release of `saml-rs`.
 
 ## Run both roles
 

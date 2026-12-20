@@ -42,22 +42,22 @@ browser rules the adapters share and which checks stay in each framework.
 All four adapters use the [pending stores](../crates/saml-rs-web/src/store.rs)
 and optional [Redis backend](../crates/saml-rs-web/src/redis_store.rs).
 
-The unpublished [Actix Web adapter](../crates/saml-rs-actix-web/README.md)
+The [Actix Web adapter](../crates/saml-rs-actix-web/README.md)
 shares pending requests and replay caches across workers through `web::Data`.
 Its [host](../crates/saml-rs-actix-web/examples/actix_contract.rs) owns sessions.
 
-The unpublished [Axum adapter](../crates/saml-rs-axum/README.md) keeps
+The [Axum adapter](../crates/saml-rs-axum/README.md) keeps
 browser correlation in `src/pending.rs` and blocking work in `src/runtime.rs`
 under that crate. The application supplies the session and account policy.
 The [Axum SP example](../examples/axum-sp/src/adapter.rs) shows how to commit
 a login and revoke matching sessions under the same lock.
 
-The unpublished [Rocket adapter](../crates/saml-rs-rocket/README.md) checks
+The [Rocket adapter](../crates/saml-rs-rocket/README.md) checks
 the POST body in `src/lib.rs` and browser correlation in `src/sp/pending.rs`.
 The host uses a data guard for verified logins and request or data guards for
 IdP decisions.
 
-The unpublished [Warp adapter](../crates/saml-rs-warp/README.md) handles
+The [Warp adapter](../crates/saml-rs-warp/README.md) handles
 callback failures inside the matching filters. The [host](../crates/saml-rs-warp/examples/warp_contract.rs)
 authorizes verified logins and revokes account sessions.
 

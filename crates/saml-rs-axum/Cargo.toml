@@ -1,10 +1,11 @@
 [package]
 name = "saml-rs-axum"
-version = "0.0.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MPL-2.0"
-publish = false
+repository = "https://github.com/salasebas/saml-rs"
+exclude = ["/examples", "/tests"]
 description = "SAML browser login and logout for Axum applications"
 
 [[example]]
@@ -20,10 +21,10 @@ crypto-fips = ["saml-rs/crypto-fips"]
 redis = ["dep:redis", "saml-rs-web/redis"]
 
 [dependencies]
-saml-rs = { path = "../..", default-features = false, features = ["serde"] }
+saml-rs = { path = "../..", version = "0.9.0", default-features = false, features = ["serde"] }
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["original-uri"] }
-saml-rs-web = { path = "../saml-rs-web" }
+saml-rs-web = { path = "../saml-rs-web", version = "0.9.0" }
 http-body-util = "0.1"
 percent-encoding = "2.3"
 redis = { version = "1.8", default-features = false, features = ["tokio-comp"], optional = true }

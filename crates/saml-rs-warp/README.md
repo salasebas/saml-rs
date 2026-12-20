@@ -1,9 +1,13 @@
 # Mount SAML filters in a Warp application
 
-Use this unpublished workspace crate with Rust 1.89 or newer, Tokio 1 and
+Use Rust 1.89 or newer, Tokio 1 and
 Warp 0.4.3 or later in the 0.4 series. Enable Warp's `server` feature to run
 the host. The [example](examples/warp_contract.rs) uses the same account
 store for login, protected requests and both logout routes.
+
+Before the first release, use `cargo add --path ../saml-rs/crates/saml-rs-warp`
+from an application next to the checkout. Once the crate appears on crates.io,
+run `cargo add saml-rs-warp` instead. Use the same release of `saml-rs`.
 
 ## Run the example
 

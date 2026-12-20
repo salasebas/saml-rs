@@ -1,10 +1,11 @@
 [package]
 name = "saml-rs-actix-web"
-version = "0.0.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MPL-2.0"
-publish = false
+repository = "https://github.com/salasebas/saml-rs"
+exclude = ["/examples", "/tests"]
 description = "SAML browser login and logout for Actix Web applications"
 
 [features]
@@ -17,9 +18,9 @@ crypto-fips = ["saml-rs/crypto-fips"]
 
 [dependencies]
 serde = "1"
-saml-rs = { path = "../..", default-features = false, features = ["serde"] }
+saml-rs = { path = "../..", version = "0.9.0", default-features = false, features = ["serde"] }
 actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
-saml-rs-web = { path = "../saml-rs-web" }
+saml-rs-web = { path = "../saml-rs-web", version = "0.9.0" }
 url = "2.5.9"
 
 [dev-dependencies]
