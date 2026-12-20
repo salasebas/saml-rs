@@ -181,12 +181,7 @@ impl<'r> IdpRequest<'r> {
         let input = if service.binding() == SsoRequestBinding::Artifact {
             LoginInput::Artifact(crate::artifact::read(req, data).await?)
         } else if let Some(data) = data {
-            let fields = crate::form(req, data, "SAMLRequest", service.binding().into()).await?;
-            if service.binding() == SsoRequestBinding::SimpleSign {
-                LoginInput::Message(Inbound::simple_sign(fields))
-            } else {
-                LoginInput::Message(Inbound::post(fields))
-            }
+            LoginInput::Message(crate::form(req, data, service.binding().into()).await?)
         } else {
             let query = match req.guard::<Query>().await {
                 request::Outcome::Success(q) => q,

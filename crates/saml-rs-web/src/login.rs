@@ -337,24 +337,38 @@ pub fn issue(
     }
 }
 
-/// Check the ordered POST fields before reading RelayState or consuming an attempt.
+/// A login message carried by POST or SimpleSign.
+pub trait LoginMessage: saml_rs::PostMessage {
+    /// Form field that carries this message.
+    const FIELD: &'static str;
+}
+
+impl LoginMessage for AuthnRequest {
+    const FIELD: &'static str = "SAMLRequest";
+}
+
+impl LoginMessage for SsoResponse {
+    const FIELD: &'static str = "SAMLResponse";
+}
+
+/// Check the ordered fields before reading RelayState or consuming an attempt.
+/// The returned message is still unauthenticated.
 ///
 /// # Errors
-/// Rejects ambiguous forms, fields for another binding, and more than 32 fields.
-pub fn check_form<'a>(
-    simple_sign: bool,
-    expected: &str,
-    fields: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Result<(), &'static str> {
-    let binding = if simple_sign {
-        Binding::SimpleSign
-    } else {
-        Binding::Post
-    };
-    if message_field(binding, fields)? != expected {
+/// Rejects ambiguous forms, the wrong direction or binding, and more than 32 fields.
+pub fn login_form<M: LoginMessage>(
+    binding: Binding,
+    fields: Vec<saml_rs::FormField>,
+) -> Result<saml_rs::Inbound<M>, &'static str> {
+    let pairs = fields.iter().map(|field| (field.name(), field.value()));
+    if message_field(binding, pairs)? != M::FIELD {
         return Err("unexpected message");
     }
-    Ok(())
+    match binding {
+        Binding::Post => Ok(saml_rs::Inbound::post(fields)),
+        Binding::SimpleSign => Ok(saml_rs::Inbound::simple_sign(fields)),
+        _ => Err("expected POST or SimpleSign"),
+    }
 }
 
 pub(crate) fn message_field<T: std::borrow::Borrow<str> + std::hash::Hash + Eq>(

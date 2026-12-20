@@ -2,8 +2,8 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AttributeNameFormat, Attributes, CertificatePem, Credentials, EndpointUrl, EntityId,
-        IdentityProvider, IdpDescriptor, Inbound, MetadataTrustPolicy, NameId, PrivateKeyPem,
-        RelayState, ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
+        IdentityProvider, IdpDescriptor, MetadataTrustPolicy, NameId, PrivateKeyPem, RelayState,
+        ServiceProvider, SpDescriptor, SsoAssertion, SsoOutcome, Status,
     };
     use std::time::{Duration, SystemTime};
 
@@ -77,11 +77,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.respond_login(&request, assertion).post()?
     };
 
-    let input = Inbound::post(response.post_form()?.fields().to_vec());
     let result = provider
         .finish_login(&started.pending)
         .recipient_endpoint(acs)
-        .inbound(input, &mut replay_cache);
+        .post(response.post_form()?.fields().to_vec(), &mut replay_cache);
     let session = match result {
         Ok(session) => session,
         Err(error) => {

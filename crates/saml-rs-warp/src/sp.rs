@@ -1,5 +1,5 @@
 use super::{
-    form::{form, Binding, Input, Login},
+    form::{form, Input, Login},
     LoginOptions, SpArtifacts,
 };
 use super::{
@@ -9,8 +9,8 @@ use super::{
 };
 use super::{query, reply, Result};
 use saml_rs::{
-    Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
-    PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
+    constants::Binding, Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding,
+    LogoutSubject, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
     PendingLogoutRequestSnapshot, ServiceProvider, SsoSession,
 };
 use saml_rs::{SamlError, SsoResponse, StartSso};
@@ -414,13 +414,11 @@ impl Sp {
         F: Fn(VerifiedLogin) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Response> + Send + 'static,
     {
-        let input = form(
-            format!("{}/{leaf}", self.base.path()),
-            binding,
-            "SAMLResponse",
-        )
-        .map(|input: Result<_>| input.map(|(headers, message)| (headers, Login::Message(message))))
-        .boxed();
+        let input = form(format!("{}/{leaf}", self.base.path()), binding)
+            .map(|input: Result<_>| {
+                input.map(|(headers, message)| (headers, Login::Message(message)))
+            })
+            .boxed();
         self.callback(leaf, input, sign_in)
     }
 
@@ -522,46 +520,42 @@ impl Sp {
             return Err(SamlError::Invalid("unsolicited login is disabled".into()));
         }
         let state = self.clone();
-        let callback = form(
-            format!("{}/unsolicited", self.base.path()),
-            Binding::Post,
-            "SAMLResponse",
-        )
-        .then(move |input: Result<(HeaderMap, Inbound<SsoResponse>)>| {
-            let state = state.clone();
-            let sign_in = sign_in.clone();
-            async move {
-                let observer = state.clone();
-                let result = spawn_blocking(move || {
-                    let (_, input) = input?;
-                    let mut replay = state.replay.cache();
-                    let endpoint = EndpointUrl::try_new(format!("{}/unsolicited", state.base))
-                        .map_err(internal)?;
-                    let validation = state
-                        .sp
-                        .validation_with_cache(replay.as_mut())
-                        .with_recipient_endpoint(endpoint);
-                    state
-                        .sp
-                        .accept_unsolicited_sso_with_outstanding_logout(
-                            &state.idp.current(),
-                            input,
-                            validation,
-                            &state.hooks.outstanding().map_err(Failure::validation)?,
-                        )
-                        .map_err(Failure::validation)
-                })
-                .await
-                .map_err(|err| Failure::from(internal(err)))
-                .and_then(std::convert::identity);
-                match observer.complete(Stage::Acs, result, Outcome::Verified) {
-                    Ok(session) => sign_in(session).await,
-                    Err(status) => status.into_response(),
+        let callback = form(format!("{}/unsolicited", self.base.path()), Binding::Post)
+            .then(move |input: Result<(HeaderMap, Inbound<SsoResponse>)>| {
+                let state = state.clone();
+                let sign_in = sign_in.clone();
+                async move {
+                    let observer = state.clone();
+                    let result = spawn_blocking(move || {
+                        let (_, input) = input?;
+                        let mut replay = state.replay.cache();
+                        let endpoint = EndpointUrl::try_new(format!("{}/unsolicited", state.base))
+                            .map_err(internal)?;
+                        let validation = state
+                            .sp
+                            .validation_with_cache(replay.as_mut())
+                            .with_recipient_endpoint(endpoint);
+                        state
+                            .sp
+                            .accept_unsolicited_sso_with_outstanding_logout(
+                                &state.idp.current(),
+                                input,
+                                validation,
+                                &state.hooks.outstanding().map_err(Failure::validation)?,
+                            )
+                            .map_err(Failure::validation)
+                    })
+                    .await
+                    .map_err(|err| Failure::from(internal(err)))
+                    .and_then(std::convert::identity);
+                    match observer.complete(Stage::Acs, result, Outcome::Verified) {
+                        Ok(session) => sign_in(session).await,
+                        Err(status) => status.into_response(),
+                    }
                 }
-            }
-        })
-        .recover(self.recover(Stage::Acs))
-        .unify();
+            })
+            .recover(self.recover(Stage::Acs))
+            .unify();
         Ok(warp::path!("unsolicited").and(callback).boxed())
     }
 

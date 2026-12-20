@@ -266,12 +266,7 @@ impl Idp {
                         .boxed()
                 }
                 Some(e) if e.binding != SsoRequestBinding::Redirect => {
-                    let binding = if e.binding == SsoRequestBinding::Post {
-                        form::Binding::Post
-                    } else {
-                        form::Binding::SimpleSign
-                    };
-                    form::form(e.path.clone(), binding, "SAMLRequest")
+                    form::form(e.path.clone(), e.binding.into())
                         .map(|input: Result<_>| {
                             input.map(|(headers, message)| (headers, Login::Message(message)))
                         })

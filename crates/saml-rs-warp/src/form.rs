@@ -1,35 +1,19 @@
 use super::{invalid, query, Result};
 use futures_util::{Stream, StreamExt};
-use saml_rs::{FormField, Inbound, PostMessage};
+use saml_rs::{constants::Binding, FormField, Inbound};
 use url::form_urlencoded;
 use warp::{
     http::{header, HeaderMap, StatusCode},
     Buf, Filter,
 };
 
-#[derive(Clone, Copy)]
-pub(super) enum Binding {
-    Post,
-    SimpleSign,
-}
-
-pub(super) fn form<M: PostMessage + Send + 'static>(
+pub(super) fn form<M: saml_rs_web::LoginMessage + Send + 'static>(
     path: String,
     binding: Binding,
-    expected: &'static str,
 ) -> impl Filter<Extract = (Result<(HeaderMap, Inbound<M>)>,), Error = warp::Rejection> + Clone {
     fields(path).map(move |input: Result<(HeaderMap, Vec<FormField>)>| {
         let (headers, fields) = input?;
-        saml_rs_web::check_form(
-            matches!(binding, Binding::SimpleSign),
-            expected,
-            fields.iter().map(|f| (f.name(), f.value())),
-        )
-        .map_err(invalid)?;
-        let input = match binding {
-            Binding::Post => Inbound::post(fields),
-            Binding::SimpleSign => Inbound::simple_sign(fields),
-        };
+        let input = saml_rs_web::login_form(binding, fields).map_err(invalid)?;
         Ok((headers, input))
     })
 }

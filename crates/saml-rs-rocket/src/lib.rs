@@ -144,20 +144,13 @@ impl<'r> Responder<'r, 'static> for Delivery {
     }
 }
 
-async fn form(
+async fn form<M: saml_rs_web::LoginMessage>(
     req: &Request<'_>,
     data: Data<'_>,
-    message: &str,
     binding: saml_rs::constants::Binding,
-) -> Result<Vec<FormField>> {
+) -> Result<saml_rs::Inbound<M>> {
     let fields = form_fields(req, data, binding).await?;
-    saml_rs_web::check_form(
-        binding == saml_rs::constants::Binding::SimpleSign,
-        message,
-        fields.iter().map(|f| (f.name(), f.value())),
-    )
-    .map_err(|_| Status::BadRequest)?;
-    Ok(fields)
+    saml_rs_web::login_form(binding, fields).map_err(|_| Status::BadRequest)
 }
 
 async fn form_bytes(req: &Request<'_>, data: Data<'_>) -> Result<Vec<u8>> {
