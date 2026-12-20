@@ -10,7 +10,9 @@ use rocket::{
     post,
     request::{self, FromRequest},
     response::{status::Custom, Redirect, Responder},
-    routes, Request, Route,
+    routes,
+    tokio::{runtime::Handle, sync::Semaphore},
+    Request, Route,
 };
 use saml_rs::{
     Credentials, EndpointUrl, IdpDescriptor, Inbound, LogoutBinding, LogoutSubject,
@@ -396,6 +398,12 @@ impl Sp {
     }
 
     /// Start login with local or application-supplied storage.
+    ///
+    /// On Tokio, up to six login preparations run on blocking threads across
+    /// all tenants. Further requests wait asynchronously. Request artifacts
+    /// stay inline because issuance writes to the artifact store. Outside
+    /// Tokio, preparation runs inline for all bindings.
+    ///
     /// The adapter replaces any supplied RelayState with a fresh correlation token.
     ///
     /// # Errors
@@ -407,7 +415,26 @@ impl Sp {
         options: StartSso,
     ) -> Result<Delivery> {
         let result = async {
-            let (delivery, relay, snapshot) = self.start_login(path, options)?;
+            static SIGNING: Semaphore = Semaphore::const_new(6);
+
+            let (delivery, relay, snapshot) =
+                if let (None, Ok(runtime)) = (options.artifact_delivery(), Handle::try_current()) {
+                    return_to(&endpoint(&self.0.base)?, path)?;
+                    let permit = SIGNING
+                        .acquire()
+                        .await
+                        .map_err(|_| Status::InternalServerError)?;
+                    let sp = self.clone();
+                    runtime
+                        .spawn_blocking(move || {
+                            let _permit = permit;
+                            sp.prepare_login(options)
+                        })
+                        .await
+                        .map_err(|_| Status::InternalServerError)??
+                } else {
+                    self.start_login(path, options)?
+                };
             self.0
                 .logins
                 .save(self.0.sp.now(), jar, relay, (snapshot, path.to_owned()))
@@ -423,8 +450,15 @@ impl Sp {
         path: &str,
         options: StartSso,
     ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
+        return_to(&endpoint(&self.0.base)?, path)?;
+        self.prepare_login(options)
+    }
+
+    fn prepare_login(
+        &self,
+        options: StartSso,
+    ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
         let c = &self.0;
-        return_to(&endpoint(&c.base)?, path)?;
         let relay = RelayState::try_new(token()?)?;
         let started = c.artifacts.start(
             c.options,

@@ -72,7 +72,8 @@ pair gives the process peak and the reading after drain, rounded to MiB.
 | Rocket | 5076 / 5536 | 2251 | 8240 | 4380 | 804080 | 1.68 / 0.55 | 15.88 / 15.88 |
 | Warp | 2212 / 2338 | 4390 | 9690 | 4244 | 782882 | 1.52 / 0.40 | 14.78 / 14.78 |
 
-Rocket ranged from 1,989 to 2,513 logins/s. Its async login signs on the
-worker while logout uses a blocking task. Before connection reuse, Redis opened six connections
-per completed flow across all adapters. The Redis comparison includes
-serialization, transport and storage. It cannot isolate connection cost.
+Rocket ranged from 1,989 to 2,513 logins/s. In this baseline, login signed on
+the async worker and logout used a blocking task. Before connection reuse,
+Redis opened six connections per completed flow across all adapters. The
+Redis comparison includes serialization, transport and storage. It cannot
+isolate connection cost.
