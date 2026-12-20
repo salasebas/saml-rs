@@ -121,11 +121,30 @@ To inspect the selected role's certificates, call
 `x509_certificates` on its descriptor. Certificates listed by the peer
 do not establish trust in the metadata publisher.
 
-For each role in `idp.roles()`, read `role.ui_info()?` and `role.error_url()`
-together. Check the destination before displaying a support link. Use
-`role.advertised_attributes()?.by_name("role")` to inspect that role's
-declarations. They describe capabilities. Read the user's actual attributes
-from the verified session.
+Use `idp.ui_info()?` for UI information alone. To pair each role's display
+names with its contacts, read both fields from the same role.
+The same loop works with `sp.roles()` on a trusted `SpDescriptor`.
+
+```rust
+# use saml_rs::{IdpDescriptor, SamlError};
+# fn inspect(idp: &IdpDescriptor) -> Result<(), SamlError> {
+let mut directory = Vec::new();
+for role in idp.roles() {
+	let names = role.ui_info()?.display_names;
+	let contacts = role.description()?.contacts;
+	directory.push((names, contacts));
+}
+# Ok(()) }
+```
+
+Use the directory only after the loop succeeds. A later role can contain
+malformed data even if the first role has a usable name. Empty roles keep
+their place in document order.
+
+For an IdP, check the destination of `role.error_url()` before displaying
+a support link. Use `role.advertised_attributes()?.by_name("role")` to
+inspect that role's declarations. They describe capabilities. Read the
+user's actual attributes from the verified session.
 
 ## Inspect published endpoints
 

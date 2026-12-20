@@ -532,8 +532,9 @@ fn is_blank(value: &str) -> bool {
 /// ]);
 ///
 /// let format = saml_rs::AttributeNameFormat::Unspecified;
-/// assert_eq!(attributes.single_text("mail", &format)?, Some("alice@example.com"));
-/// assert_eq!(attributes.text_values("groups", &format)?, Some(vec!["staff", "admins"]));
+/// let fields = attributes.in_format(&format);
+/// assert_eq!(fields.single_text("mail")?, Some("alice@example.com"));
+/// assert_eq!(fields.text_values("groups")?, Some(vec!["staff", "admins"]));
 ///
 /// let mut names = Vec::new();
 /// for attribute in &attributes {

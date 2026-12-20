@@ -121,32 +121,40 @@ If you index requests by `RelayState`, keep the original input for verification.
 ### Let the IdP present the result
 
 With [asynchronous logout](https://docs.oasis-open.org/security/saml/Post2.0/saml-async-slo/v1.0/saml-async-slo-v1.0.html),
-the IdP shows the result to the user. Check `provider.async_logout_support()`
-with the same binding and HTTPS policy you plan to use for the request.
+the IdP shows the result to the user. Choose the binding and HTTPS policy once.
+Borrow the same `StartSlo` to check the request endpoint and then pass it
+to the method that starts logout.
 
-- For `Some(true)`, call `provider.async_logout(&subject)`.
-- For `Some(false)`, use ordinary logout.
-- For `None`, the metadata omits the attribute. Confirm support with the IdP before using asynchronous logout.
+- `Some(true)` means the endpoint advertises asynchronous logout.
+- `Some(false)` means the endpoint explicitly declines it.
+- `None` means the endpoint omits the attribute.
+
+Use ordinary logout unless the endpoint advertises support.
 
 ```rust
-# use saml_rs::{IdentityProviderPeer, LogoutSubject, PendingLogoutRequestSnapshot, SamlError};
+# use saml_rs::{IdpDescriptor, LogoutSubject, PendingLogoutRequestSnapshot, SamlError, ServiceProvider, StartSlo};
 # fn store_with_session(snapshot: PendingLogoutRequestSnapshot) {}
-# fn log_out(provider: IdentityProviderPeer<'_>, subject: LogoutSubject) -> Result<(), SamlError> {
-let support = provider.async_logout_support().require_https().redirect()?;
+# fn log_out(sp: ServiceProvider, idp: IdpDescriptor, subject: LogoutSubject) -> Result<(), SamlError> {
+let options = StartSlo::redirect().require_https();
+let support = sp.async_slo_support(&idp, &options)?;
 let outbound = if support == Some(true) {
-    provider.async_logout(&subject).require_https().redirect()?
+	sp.start_async_slo(&idp, &subject, options)?
 } else {
-    let logout = provider.logout_subject(&subject).require_https().redirect()?;
-    store_with_session(logout.pending.into_snapshot());
-    logout.outbound
+	let logout = sp.start_slo(&idp, &subject, options)?;
+	store_with_session(logout.pending.into_snapshot());
+	logout.outbound
 };
 let url = outbound.redirect_url()?;
 # Ok(()) }
 ```
 
-After you build the request, end the local session and redirect the browser to `url`.
-For `.post()` or `.simple_sign()`, return `outbound.post_form()?.to_html_document()`.
-Only the ordinary branch stores a pending request and calls `finish_logout` on return.
+End the local session before you redirect the browser to `url`. For ordinary
+logout, keep the pending snapshot accessible after sign-out so you can call
+`finish_logout` on return. Asynchronous logout sends no response to the SP.
+
+For `StartSlo::post()` or `StartSlo::simple_sign()`, send
+`outbound.post_form()?.to_html_document()` instead of a redirect.
+Include `outbound.headers()` in either HTTP response.
 
 ### Receive a logout from the IdP
 

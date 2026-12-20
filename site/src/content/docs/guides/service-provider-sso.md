@@ -462,9 +462,21 @@ let groups = match names.groups {
 ```
 
 Reject a login if a required field is missing. Ignore unconfigured names.
-When several fields share a format, select it once with
-`let fields = session.attributes().in_format(&format);`. Each lookup on
-`fields` takes the exact SAML name and rejects duplicate matches.
+The configured names above can use different formats. When the IdP sends
+both fields in the same format, select it once. Here mail is optional.
+
+```rust
+# use saml_rs::{AttributeNameFormat, SamlError, SsoSession};
+# fn read_optional_fields(session: &SsoSession) -> Result<(), SamlError> {
+let fields = session.attributes().in_format(&AttributeNameFormat::Basic);
+let mail = fields.single_text("mail")?;
+let groups = fields.text_values("groups")?;
+# Ok(()) }
+```
+
+Each lookup on `fields` takes the exact SAML name and rejects duplicate
+matches. For required mail, use `fields.require_text("mail")?` and check
+for an empty string as above.
 
 | Field | Method on `fields` | Checks |
 | --- | --- | --- |
