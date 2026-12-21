@@ -154,7 +154,10 @@ jobs:
         with:
           tool: nextest,cargo-hack
       - name: Resolve MSRV-compatible dependencies
-        run: CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update
+        run: |
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update
+          # Tokio 1.55 pulls in parking_lot 0.13, which requires Rust 1.95.
+          cargo update -p tokio --precise 1.54.2
       - run: cargo nextest run -p saml-rs --locked
       - run: cargo test -p saml-rs --doc --locked
       - run: cargo hack check --rust-version --workspace --all-targets --ignore-private --locked

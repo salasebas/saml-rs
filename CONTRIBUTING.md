@@ -32,6 +32,7 @@ The script leaves out three jobs:
 
   ```bash
   CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +1.89 update
+  cargo +1.89 update -p tokio --precise 1.54.2
   cargo +1.89 nextest run -p saml-rs --locked
   cargo +1.89 test -p saml-rs --doc --locked
   cargo +1.89 hack check --rust-version --workspace --all-targets --ignore-private --locked

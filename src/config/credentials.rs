@@ -58,8 +58,12 @@ impl CertificatePem {
             .decode(crate::util::normalize_cert_string(self.as_str()))
             .ok()?;
         let cert = x509_cert::Certificate::from_der(&der).ok()?;
-        std::time::UNIX_EPOCH
-            .checked_add(cert.tbs_certificate.validity.not_after.to_unix_duration())
+        std::time::UNIX_EPOCH.checked_add(
+            cert.tbs_certificate()
+                .validity()
+                .not_after
+                .to_unix_duration(),
+        )
     }
 
     /// Store X.509 certificate text as supplied.
