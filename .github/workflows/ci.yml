@@ -58,7 +58,7 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --no-default-features -- -D warnings
@@ -73,8 +73,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
       - run: cargo check -p saml-rs --no-default-features
@@ -120,8 +120,8 @@ jobs:
         if: matrix.provider == 'fips'
         with:
           go-version: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
       - run: cargo check --workspace --locked --no-default-features --features "$CRYPTO_PROVIDER_FEATURES"
@@ -149,8 +149,8 @@ jobs:
         run: |
           rustc --version
           test "$(rustc --version | cut -d ' ' -f 2)" = "$RUSTUP_TOOLCHAIN"
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest,cargo-hack
       - name: Resolve MSRV-compatible dependencies
@@ -179,8 +179,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-semver-checks
       # cargo-semver-checks runs only the lints that the release type does not
@@ -227,8 +227,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
       - run: cargo nextest run -p ${{ matrix.package }}
@@ -248,8 +248,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
       - run: cargo nextest run -p opensaml
@@ -269,7 +269,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
       - run: cargo test -p markdown-doctests --features serde
 
   coverage:
@@ -304,8 +304,8 @@ jobs:
         if: matrix.flag == 'fips'
         with:
           go-version: stable
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,nextest
       - run: cargo llvm-cov nextest --workspace --locked --no-default-features --features "$COVERAGE_FEATURES" --lcov --output-path lcov.info
