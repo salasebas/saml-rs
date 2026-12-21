@@ -32,7 +32,7 @@ pub fn run(adapter: &str) -> Result {
 #[tokio::main]
 async fn axum_server(idp: IdpDescriptor) -> Result {
     use axum::{Extension, Router};
-    use saml_rs_axum::{Saml, TenantRegistry, VerifiedLogin};
+    use saml_axum::{Saml, TenantRegistry, VerifiedLogin};
     let registry = TenantRegistry::new();
     let mut app = Router::new();
     for path in MOUNTS {
@@ -60,7 +60,7 @@ async fn axum_server(idp: IdpDescriptor) -> Result {
 #[actix_web::main]
 async fn actix_server(idp: IdpDescriptor) -> Result {
     use actix_web::{web, App, HttpServer};
-    use saml_rs_actix_web::{Sp, Tenant, TenantRegistry};
+    use saml_actix_web::{Sp, Tenant, TenantRegistry};
     let registry = TenantRegistry::default();
     for path in MOUNTS {
         registry.insert(
@@ -85,7 +85,7 @@ async fn actix_server(idp: IdpDescriptor) -> Result {
 
 #[tokio::main]
 async fn rocket_server(idp: IdpDescriptor) -> Result {
-    use saml_rs_rocket::{Sp, TenantRegistry};
+    use saml_rocket::{Sp, TenantRegistry};
     let registry = TenantRegistry::default();
     let mut app = rocket::custom(rocket::Config {
         port: ADDRESS.1,
@@ -108,7 +108,7 @@ async fn rocket_server(idp: IdpDescriptor) -> Result {
 async fn warp_server(idp: IdpDescriptor) -> Result {
     use hyper::{server::conn::http1, service::service_fn};
     use hyper_util::rt::TokioIo;
-    use saml_rs_warp::{tenant_routes, Sp, TenantRegistry};
+    use saml_warp::{tenant_routes, Sp, TenantRegistry};
     use warp::Filter;
     let registry = TenantRegistry::default();
     for path in MOUNTS {

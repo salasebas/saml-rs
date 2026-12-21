@@ -32,8 +32,8 @@ the current time, return `SamlError::replay_expired()` without inserting
 or changing the key. This also applies when the key is already live.
 For a duplicate with a future deadline, return `SamlError::ReplayDetected`
 and preserve the original deadline.
-The [Redis tests](../crates/saml-rs-axum/tests/redis.rs) exercise these
-cases against the server's clock. See the [test setup](../crates/saml-rs-axum/README.md#run-the-checks).
+The [Redis tests](../crates/saml-axum/tests/redis.rs) exercise these
+cases against the server's clock. See the [test setup](../crates/saml-axum/README.md#run-the-checks).
 
 A pass covers only the order in which the clients ran. Test recovery and
 failover separately.

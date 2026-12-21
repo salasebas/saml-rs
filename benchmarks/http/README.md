@@ -34,7 +34,7 @@ The frameworks can also use blocking threads.
 Each phase has 16 warmups and two batches of 128 requests. The first
 unexpected status, redirect, cookie, identity, logout result or transport
 error aborts the run. Completed samples have zero errors. The host session
-handlers and [storage defaults](../../crates/saml-rs-web/README.md#storage-coverage)
+handlers and [storage defaults](../../crates/saml-web/README.md#storage-coverage)
 differ. All batches fit below capacity and finish before expiry.
 
 ## Read the samples

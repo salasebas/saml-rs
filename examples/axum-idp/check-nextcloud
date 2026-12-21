@@ -18,7 +18,7 @@ trap 'echo "Nextcloud check failed at line $LINENO" >&2' ERR
 target=$(cargo metadata --locked --no-deps --format-version 1 | jq -er .target_directory)
 adapter=${SAML_RS_AXUM_ADAPTER:-0}
 if [[ $adapter == 1 ]]; then
-    cargo build --locked -p saml-rs-axum --example nextcloud
+    cargo build --locked -p saml-axum --example nextcloud
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
         -addext subjectAltName=IP:127.0.0.1 -keyout "$work/key" -out "$work/cert"
     node examples/e2e/nextcloud-tls.ts "$work/key" "$work/cert" >"$work/urls" &

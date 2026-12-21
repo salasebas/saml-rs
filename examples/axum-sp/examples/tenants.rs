@@ -12,8 +12,8 @@ use axum::{
     Extension, Router,
 };
 use axum_sp::{Config, Tenant};
+use saml_axum::TenantRegistry;
 use saml_rs::{CertificatePem, PrivateKeyPem, X509Credential};
-use saml_rs_axum::TenantRegistry;
 use tokio::net::TcpListener;
 
 fn config(host: &str, name: &str) -> Result<Config, Box<dyn Error>> {

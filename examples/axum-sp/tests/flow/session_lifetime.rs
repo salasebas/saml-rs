@@ -17,7 +17,7 @@ async fn adapter_session_lifetime() -> TestResult {
         Ok(
             axum_sp::adapter_router(config, clock, replay).inspect_err(|error| {
                 assert!(
-                    matches!(error, saml_rs_axum::Error::Configuration(_)),
+                    matches!(error, saml_axum::Error::Configuration(_)),
                     "{error}"
                 );
             })?,

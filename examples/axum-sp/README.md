@@ -70,7 +70,7 @@ Disabling Beta does not sign the user out of Keycloak.
 The [launcher](tenants) generates a signing key for each Keycloak realm and
 pins the matching certificate in local metadata. The [SP](examples/tenants.rs)
 assigns each listener a fixed tenant key and checks its Host. On every
-request, [`TenantRegistry`](../../crates/saml-rs-axum/README.md#resolve-a-tenant-on-each-request)
+request, [`TenantRegistry`](../../crates/saml-axum/README.md#resolve-a-tenant-on-each-request)
 looks up the current router for that key. The routers use the same paths,
 including `/login`, `/saml/acs`,
 `/logout`, and `/saml/slo`. Each owns its attempts, replay cache, and
@@ -107,7 +107,7 @@ Keep the loopback HTTP exception and the bundled SP key local to this trial.
 ## Try the adapter with the same application
 
 Leave `SPID_LEVEL` unset because the SPID router takes precedence.
-Enable `adapter` to use the [Axum crate](../../crates/saml-rs-axum/README.md).
+Enable `adapter` to use the [Axum crate](../../crates/saml-axum/README.md).
 The [alternative router](src/adapter.rs) keeps the application's URLs, keys,
 explicit request signing policy, session store and account page. It calls
 `Saml::from_config` and registers each handler at the existing path.
@@ -399,7 +399,7 @@ let b = axum_sp::shared::router(db_b, redis_url, Tenant("alpha"), key).await?;
   Keep the signing key separate.
 - The adapter stores sensitive, single-use JSON snapshots in Redis for ten
   minutes per tenant. [Atomic replay claims](../../docs/test-replay-cache.md)
-  expire at the library’s deadlines. Configure [durable writes](../../crates/saml-rs-axum/README.md#choose-storage-and-capacity).
+  expire at the library’s deadlines. Configure [durable writes](../../crates/saml-axum/README.md#choose-storage-and-capacity).
 - The app stores the verified issuer and NameID in PostgreSQL. The cookie
   holds a random ID. Sessions expire after eight hours or earlier if the IdP
   requires it. Schedule `DELETE FROM sessions WHERE expires <= now()`.

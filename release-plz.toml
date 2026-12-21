@@ -11,7 +11,7 @@ semver_check = false
 name = "saml-rs"
 version_group = "saml-rs"
 changelog_path = "CHANGELOG.md"
-changelog_include = ["opensaml", "saml-rs-web", "saml-rs-axum", "saml-rs-actix-web", "saml-rs-rocket", "saml-rs-warp"]
+changelog_include = ["opensaml", "saml-web", "saml-axum", "saml-actix-web", "saml-rocket", "saml-warp"]
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
 git_release_enable = true
@@ -27,26 +27,26 @@ git_release_enable = false
 semver_check = false
 
 [[package]]
-name = "saml-rs-web"
+name = "saml-web"
 version_group = "saml-rs"
 changelog_update = false
 
 [[package]]
-name = "saml-rs-axum"
+name = "saml-axum"
 version_group = "saml-rs"
 changelog_update = false
 
 [[package]]
-name = "saml-rs-actix-web"
+name = "saml-actix-web"
 version_group = "saml-rs"
 changelog_update = false
 
 [[package]]
-name = "saml-rs-rocket"
+name = "saml-rocket"
 version_group = "saml-rs"
 changelog_update = false
 
 [[package]]
-name = "saml-rs-warp"
+name = "saml-warp"
 version_group = "saml-rs"
 changelog_update = false

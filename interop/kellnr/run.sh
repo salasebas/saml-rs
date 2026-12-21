@@ -21,7 +21,7 @@ run_flow() (
     local flow=$1
     echo "Testing $flow"
     if [[ $flow == adapter ]]; then
-        cargo add -p kellnr-web-ui --path ../saml/crates/saml-rs-axum
+        cargo add -p kellnr-web-ui --path ../saml/crates/saml-axum
     fi
     cp "$trial/$flow.rs" crates/web-ui/src/sp.rs
     cargo build -p kellnr --no-default-features

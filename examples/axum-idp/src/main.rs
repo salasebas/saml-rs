@@ -13,12 +13,12 @@ use axum::{
     routing::{get, post},
     Form, Router,
 };
+use saml_axum::BrowserDelivery;
 use saml_rs::{
     Attribute, Attributes, AuthnRequest, CertificatePem, Credentials, EntityId, IdentityProvider,
     InMemoryReplayCache, MetadataTrustPolicy, NameId, NameIdFormat, PrivateKeyPem, Received,
     SpDescriptor, SsoAssertion, SsoOutcome,
 };
-use saml_rs_axum::BrowserDelivery;
 
 const MAX_AGE: Duration = Duration::from_secs(300);
 

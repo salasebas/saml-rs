@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const host =
-  process.env.SAML_CONTRACT_HOST ?? "cargo run --locked -p saml-rs-axum --example contract --";
+  process.env.SAML_CONTRACT_HOST ?? "cargo run --locked -p saml-axum --example contract --";
 const rawOffset = process.env.SAML_CONTRACT_OFFSET ?? "0";
 const offset = Number(rawOffset);
 if (!/^\d+$/.test(rawOffset) || offset + 14981 > 65535) {

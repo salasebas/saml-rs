@@ -4,13 +4,13 @@ use axum::{
     response::Response,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+use saml_axum::{AuthenticatedSoapPeer, Saml, VerifiedLogin};
 use saml_rs::{
     AcsEndpoint, ArtifactDelivery, ArtifactResolutionService, AuthnRequestSigningPolicy,
     CertificatePem, Credentials, EndpointUrl, EntityId, IdpDescriptor, IssuedRequestArtifacts,
     MetadataTrustPolicy, PrivateKeyPem, SoapChannel, SpConfig, SpValidationPolicy,
     TopLevelStatusCode, X509Credential,
 };
-use saml_rs_axum::{AuthenticatedSoapPeer, Saml, VerifiedLogin};
 use std::{env, error::Error, fs, io, time::Duration};
 use tower::ServiceExt;
 

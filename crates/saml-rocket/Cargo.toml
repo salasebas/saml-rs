@@ -1,0 +1,64 @@
+[package]
+name = "saml-rocket"
+version = "0.10.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MPL-2.0"
+repository = "https://github.com/salasebas/saml-rs"
+exclude = ["/examples", "/tests"]
+description = "SAML browser login and logout for Rocket applications"
+
+[[example]]
+name = "rocket_contract"
+test = true
+
+[features]
+redis = ["saml-web/redis"]
+default = ["crypto-bergshamra"]
+crypto-bergshamra = ["saml-rs/crypto-bergshamra"]
+crypto-rustcrypto = ["saml-rs/crypto-rustcrypto"]
+crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
+crypto-fips = ["saml-rs/crypto-fips"]
+
+[dependencies]
+serde = "1"
+saml-rs = { path = "../..", version = "0.10.0", default-features = false, features = ["serde"] }
+rocket = { version = "0.5.4", default-features = false }
+saml-web = { path = "../saml-web", version = "0.10.0" }
+url = "2.5.9"
+percent-encoding = "2.3"
+
+[dev-dependencies]
+tokio-postgres = "0.7"
+time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
+roxmltree = "0.21"
+getrandom = "0.4"
+saml-rs-test = { path = "../saml-rs-test" }
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+bare_urls = "deny"
+
+[lints.clippy]
+disallowed_methods = "allow"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+panic = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[[example]]
+name = "rocket_tenants"
+test = true
+
+[[example]]
+name = "rocket_artifacts"
+test = true
+
+[[example]]
+name = "rocket_setup"
+test = true

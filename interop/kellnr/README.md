@@ -24,7 +24,7 @@ bash interop/kellnr/run.sh
 
 [The runner](run.sh) checks out Kellnr once and generates separate signing
 keys for the SP and test IdP. It builds the [direct SP](direct.rs) first.
-Then it adds `saml-rs-axum` by path and builds the [adapter SP](adapter.rs).
+Then it adds `saml-axum` by path and builds the [adapter SP](adapter.rs).
 Each run starts Kellnr on loopback with a fresh SQLite database and browser.
 An admin creates the non-admin account `alice` through the API and logs out.
 The trial skips the frontend build.

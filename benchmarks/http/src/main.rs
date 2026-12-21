@@ -1,15 +1,15 @@
 //! Loopback contract hosts and a separate signing peer.
-#[path = "../../../crates/saml-rs-actix-web/examples/actix_contract.rs"]
+#[path = "../../../crates/saml-actix-web/examples/actix_contract.rs"]
 mod actix_host;
-#[path = "../../../crates/saml-rs-axum/examples/contract.rs"]
+#[path = "../../../crates/saml-axum/examples/contract.rs"]
 mod axum_host;
 #[cfg(feature = "memory")]
 mod memory;
 mod peer;
-#[path = "../../../crates/saml-rs-rocket/examples/rocket_contract.rs"]
+#[path = "../../../crates/saml-rocket/examples/rocket_contract.rs"]
 mod rocket_host;
 mod tenants;
-#[path = "../../../crates/saml-rs-warp/examples/warp_contract.rs"]
+#[path = "../../../crates/saml-warp/examples/warp_contract.rs"]
 mod warp_host;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
