@@ -9,6 +9,13 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.11.0](https://github.com/salasebas/saml-rs/compare/v0.10.0...v0.11.0) - 2026-12-21
+
+### Other
+
+- *(web)* [**breaking**] shorten the five web crate names ([#1971](https://github.com/salasebas/saml-rs/pull/1971))
+- *(deps)* bump x509-cert from 0.2.5 to 0.3.1 in the cargo-xml-crypto group ([#1968](https://github.com/salasebas/saml-rs/pull/1968))
+
 ## [0.10.0](https://github.com/salasebas/saml-rs/compare/v0.9.0...v0.10.0) - 2026-12-20
 
 ### Added

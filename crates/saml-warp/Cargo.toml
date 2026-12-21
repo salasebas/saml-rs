@@ -1,6 +1,6 @@
 [package]
 name = "saml-warp"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MPL-2.0"
@@ -20,12 +20,12 @@ crypto-fips = ["saml-rs/crypto-fips"]
 tower-service = "0.3"
 http-body = "1"
 serde = "1"
-saml-rs = { path = "../..", version = "0.10.0", default-features = false, features = ["serde"] }
+saml-rs = { path = "../..", version = "0.11.0", default-features = false, features = ["serde"] }
 warp = "0.4.3"
 tokio = { version = "1", features = ["rt", "time"] }
 percent-encoding = "2.3"
 futures-util = "0.3"
-saml-web = { path = "../saml-web", version = "0.10.0" }
+saml-web = { path = "../saml-web", version = "0.11.0" }
 url = "2.5.9"
 
 [dev-dependencies]
