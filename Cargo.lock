@@ -403,8 +403,8 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
+ "saml-axum",
  "saml-rs",
- "saml-rs-axum",
  "tokio",
 ]
 
@@ -437,8 +437,8 @@ dependencies = [
  "bergshamra",
  "getrandom 0.4.4",
  "roxmltree",
+ "saml-axum",
  "saml-rs",
- "saml-rs-axum",
  "time",
  "tokio",
  "tokio-postgres",
@@ -3577,6 +3577,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "saml-actix-web"
+version = "0.10.0"
+dependencies = [
+ "actix-web",
+ "futures-util",
+ "getrandom 0.4.4",
+ "roxmltree",
+ "saml-rs",
+ "saml-web",
+ "serde",
+ "time",
+ "tokio-postgres",
+ "url",
+]
+
+[[package]]
+name = "saml-axum"
+version = "0.10.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "axum-login",
+ "base64 0.23.1",
+ "futures-util",
+ "getrandom 0.4.4",
+ "http-body-util",
+ "percent-encoding",
+ "redis",
+ "roxmltree",
+ "saml-rs",
+ "saml-rs-test",
+ "saml-web",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "tokio",
+ "tower",
+ "tower-sessions",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "saml-rocket"
+version = "0.10.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "percent-encoding",
+ "rocket",
+ "roxmltree",
+ "saml-rs",
+ "saml-rs-test",
+ "saml-web",
+ "serde",
+ "time",
+ "tokio-postgres",
+ "url",
+]
+
+[[package]]
 name = "saml-rs"
 version = "0.10.0"
 dependencies = [
@@ -3602,68 +3664,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "saml-rs-actix-web"
-version = "0.10.0"
-dependencies = [
- "actix-web",
- "futures-util",
- "getrandom 0.4.4",
- "roxmltree",
- "saml-rs",
- "saml-rs-web",
- "serde",
- "time",
- "tokio-postgres",
- "url",
-]
-
-[[package]]
-name = "saml-rs-axum"
-version = "0.10.0"
-dependencies = [
- "async-trait",
- "axum",
- "axum-login",
- "base64 0.23.1",
- "futures-util",
- "getrandom 0.4.4",
- "http-body-util",
- "percent-encoding",
- "redis",
- "roxmltree",
- "saml-rs",
- "saml-rs-test",
- "saml-rs-web",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "time",
- "tokio",
- "tower",
- "tower-sessions",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "saml-rs-rocket"
-version = "0.10.0"
-dependencies = [
- "getrandom 0.4.4",
- "percent-encoding",
- "rocket",
- "roxmltree",
- "saml-rs",
- "saml-rs-test",
- "saml-rs-web",
- "serde",
- "time",
- "tokio-postgres",
- "url",
-]
-
-[[package]]
 name = "saml-rs-test"
 version = "0.0.0"
 dependencies = [
@@ -3671,7 +3671,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "saml-rs-warp"
+name = "saml-warp"
 version = "0.10.0"
 dependencies = [
  "futures-util",
@@ -3682,7 +3682,7 @@ dependencies = [
  "roxmltree",
  "saml-rs",
  "saml-rs-test",
- "saml-rs-web",
+ "saml-web",
  "serde",
  "time",
  "tokio",
@@ -3693,7 +3693,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "saml-rs-web"
+name = "saml-web"
 version = "0.10.0"
 dependencies = [
  "async-trait",

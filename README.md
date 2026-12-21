@@ -22,8 +22,8 @@ with the flow you need and the product you use.
 ## Get started
 
 - **Existing web app.** Mount the
-  [Axum](crates/saml-rs-axum/README.md), [Actix Web](crates/saml-rs-actix-web/README.md),
-  [Rocket](crates/saml-rs-rocket/README.md) or [Warp](crates/saml-rs-warp/README.md) adapter.
+  [Axum](crates/saml-axum/README.md), [Actix Web](crates/saml-actix-web/README.md),
+  [Rocket](crates/saml-rocket/README.md) or [Warp](crates/saml-warp/README.md) adapter.
   Compare the same local Kellnr login [with Axum](interop/kellnr/adapter.rs)
   and [with the core crate](interop/kellnr/direct.rs). Loopback HTTP keeps the
   trial on one machine. In-memory stores lose state on restart and cannot
@@ -178,10 +178,10 @@ client. Publishing a PAOS endpoint leaves browser login defaults unchanged.
 | To build on `main` | Start here |
 | --- | --- |
 | A service provider | [SP guide](docs/guides/service-provider-sso.md) · [Axum and Keycloak example](examples/axum-sp/README.md) |
-| An Axum app | [Try the adapter](crates/saml-rs-axum/README.md) or [mount the standalone routes](examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app) |
-| An Actix Web app | [Mount the adapter](crates/saml-rs-actix-web/README.md) |
-| A Rocket app | [Mount the Rocket adapter](crates/saml-rs-rocket/README.md) |
-| A Warp app | [Compose SAML filters with protected routes](crates/saml-rs-warp/README.md) |
+| An Axum app | [Try the adapter](crates/saml-axum/README.md) or [mount the standalone routes](examples/axum-sp/README.md#mount-saml-routes-in-an-existing-app) |
+| An Actix Web app | [Mount the adapter](crates/saml-actix-web/README.md) |
+| A Rocket app | [Mount the Rocket adapter](crates/saml-rocket/README.md) |
+| A Warp app | [Compose SAML filters with protected routes](crates/saml-warp/README.md) |
 | An identity provider | [IdP guide](docs/guides/identity-provider-sso.md) · [Axum and ruby-saml example](examples/axum-idp/README.md) · [Laravel attribute check](https://github.com/salasebas/saml-rs/tree/main/interop/laravel) |
 | Single Logout | [Logout guide](docs/guides/single-logout.md) · [Example](examples/slo.rs) |
 | Other flows and bindings | [Conformance records and known gaps](docs/conformance/README.md) |

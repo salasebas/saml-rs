@@ -8,7 +8,7 @@ use axum::{
 use axum_extra::extract::PrivateCookieJar;
 use kellnr_http::state::{AppState, AppStateData};
 use saml_rs::{IdpDescriptor, SsoRequestBinding};
-use saml_rs_axum::{Error, Saml, VerifiedLogin};
+use saml_axum::{Error, Saml, VerifiedLogin};
 
 pub(super) fn routes(peer: IdpDescriptor) -> (Router<AppStateData>, String) {
     let saml = Saml::builder("http://127.0.0.1:17853/saml", peer)

@@ -39,7 +39,7 @@ pub fn run() -> Result {
     let mut peers = std::collections::HashMap::new();
     for mount in ["saml", "alpha", "beta"] {
         let base = format!("http://localhost:14980/{mount}");
-        let sp = saml_rs_web::LoginOptions::default().provider(&base, keys())?;
+        let sp = saml_web::LoginOptions::default().provider(&base, keys())?;
         peers.insert(
             mount,
             SpDescriptor::from_metadata_xml(

@@ -1,8 +1,8 @@
 use std::process::Command;
 
 use axum_sp::{shared::live_router, Tenant};
+use saml_axum::{RedisStore, Saml, TenantRegistry};
 use saml_rs::SamlError;
-use saml_rs_axum::{RedisStore, Saml, TenantRegistry};
 use tokio_postgres::{Client, NoTls};
 
 use super::*;
@@ -376,7 +376,7 @@ async fn rotate(
     )?;
     assert!(matches!(
         second.replace_identity_provider(3, foreign),
-        Err(saml_rs_axum::Error::Configuration(_))
+        Err(saml_axum::Error::Configuration(_))
     ));
     let last = a.start_login(None).await?;
     let expired = a.start_login(None).await?;

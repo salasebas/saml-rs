@@ -17,8 +17,8 @@ gets a Git tag (`vX.Y.Z`) and a GitHub release. Keep `saml-rs-test`,
    each other before the registry has the new versions.
 
    ```bash
-   cargo package --locked -p saml-rs -p opensaml -p saml-rs-web \
-     -p saml-rs-axum -p saml-rs-actix-web -p saml-rs-rocket -p saml-rs-warp
+   cargo package --locked -p saml-rs -p opensaml -p saml-web \
+     -p saml-axum -p saml-actix-web -p saml-rocket -p saml-warp
    ```
 
    Cargo warns about excluded adapter examples and tests. Run those in the
@@ -33,9 +33,9 @@ gets a Git tag (`vX.Y.Z`) and a GitHub release. Keep `saml-rs-test`,
 Wait for crates.io to index each dependency before publishing its dependents.
 
 1. Publish `saml-rs`.
-2. Publish `opensaml` and `saml-rs-web`. Both depend on `saml-rs`.
-3. Publish `saml-rs-axum`, `saml-rs-actix-web`, `saml-rs-rocket`, and
-   `saml-rs-warp`. Each depends on both `saml-rs` and `saml-rs-web`.
+2. Publish `opensaml` and `saml-web`. Both depend on `saml-rs`.
+3. Publish `saml-axum`, `saml-actix-web`, `saml-rocket`, and
+   `saml-warp`. Each depends on both `saml-rs` and `saml-web`.
 
 ## First publication
 

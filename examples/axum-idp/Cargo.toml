@@ -15,7 +15,7 @@ crypto-aws-lc = ["saml-rs/crypto-aws-lc"]
 crypto-fips = ["saml-rs/crypto-fips"]
 
 [dependencies]
-saml-rs-axum = { path = "../../crates/saml-rs-axum", default-features = false }
+saml-axum = { path = "../../crates/saml-axum", default-features = false }
 saml-rs = { path = "../..", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 getrandom = "0.4"

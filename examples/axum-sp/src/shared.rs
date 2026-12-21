@@ -12,10 +12,10 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use saml_axum::{Error, RedisStore, Saml, VerifiedLogin};
 use saml_rs::{
     AuthnRequestSigningPolicy, Credentials, ServiceProvider, SpValidationPolicy, X509Credential,
 };
-use saml_rs_axum::{Error, RedisStore, Saml, VerifiedLogin};
 use tokio_postgres::Client;
 use url::Url;
 

@@ -2,7 +2,7 @@
 
 Run from the checkout root with Rust, Node 24 or newer, pnpm, uv and
 `xmlsec1` on PATH. The [Playwright suite](adapters.spec.ts) runs the
-[Axum host](../../crates/saml-rs-axum/examples/contract.rs) against
+[Axum host](../../crates/saml-axum/examples/contract.rs) against
 PySAML2 7.5.4 in both roles. The keys and account choices are public.
 Keep every listener on loopback. Chromium accepts the local TLS certificate
 for this suite. Both peers still check SAML signatures.
@@ -17,7 +17,7 @@ pnpm exec playwright test -c adapters.config.ts -g 'local logout'
 
 ## Run Actix Web alongside Axum
 
-Run `pnpm test:actix` from `examples/e2e`. The [Actix host](../../crates/saml-rs-actix-web/examples/actix_contract.rs)
+Run `pnpm test:actix` from `examples/e2e`. The [Actix host](../../crates/saml-actix-web/examples/actix_contract.rs)
 uses the same nine cases. Run `pnpm test:actix -g "other Actix worker"`
 to race one signed callback on two workers distinct from the login worker.
 The test expects one 303, one 400, and one session.
@@ -34,17 +34,17 @@ stops its own servers. Run them in order because Axum and Warp share ports.
 ```sh
 pnpm exec playwright test -c adapters.config.ts
 pnpm test:actix
-SAML_CONTRACT_OFFSET=25000 SAML_CONTRACT_HOST="cargo run --locked -p saml-rs-rocket --example rocket_contract --" pnpm exec playwright test -c adapters.config.ts
-SAML_CONTRACT_HOST="cargo run --locked -p saml-rs-warp --example warp_contract --" pnpm exec playwright test -c adapters.config.ts
+SAML_CONTRACT_OFFSET=25000 SAML_CONTRACT_HOST="cargo run --locked -p saml-rocket --example rocket_contract --" pnpm exec playwright test -c adapters.config.ts
+SAML_CONTRACT_HOST="cargo run --locked -p saml-warp --example warp_contract --" pnpm exec playwright test -c adapters.config.ts
 ```
 
 Expect nine cases per framework and one extra Actix worker race.
-The [Rocket host](../../crates/saml-rs-rocket/README.md),
-[Actix host](../../crates/saml-rs-actix-web/README.md) and
-[Warp host](../../crates/saml-rs-warp/README.md) print SP events.
+The [Rocket host](../../crates/saml-rocket/README.md),
+[Actix host](../../crates/saml-actix-web/README.md) and
+[Warp host](../../crates/saml-warp/README.md) print SP events.
 A successful login reports `Login Started` then `Acs Verified`.
 A denied SAML response reports `Acs PeerRefused`. The host's `/local`
-route bypasses the adapter. See the [event tests](../../crates/saml-rs-web/README.md#observe-sp-routes)
+route bypasses the adapter. See the [event tests](../../crates/saml-web/README.md#observe-sp-routes)
 for local-only logout through the adapter.
 
 ## What passed with all four hosts
@@ -70,8 +70,8 @@ To reproduce the failed control, temporarily replace `.remove(&id)` with
 above. The saved cookie still gets 200 where the test expects 401. Restore
 `.remove(&id)` and repeat. Clearing the browser cookie alone cannot pass.
 
-For in-process checks, run `cargo test --locked -p saml-rs-axum --example session`
-from the root. The [session tests](../../crates/saml-rs-axum/examples/session/tests.rs)
+For in-process checks, run `cargo test --locked -p saml-axum --example session`
+from the root. The [session tests](../../crates/saml-axum/examples/session/tests.rs)
 use `saml_rs_test::TestIdp` to control signed subjects, refusals, replay and
 expiry. They exercise the session example separately from the browser host.
 

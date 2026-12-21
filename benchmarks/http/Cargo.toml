@@ -8,16 +8,16 @@ publish = false
 
 [features]
 default = ["redis"]
-redis = ["saml-rs-axum/redis", "saml-rs-actix-web/redis", "saml-rs-rocket/redis", "saml-rs-warp/redis"]
+redis = ["saml-axum/redis", "saml-actix-web/redis", "saml-rocket/redis", "saml-warp/redis"]
 memory = []
 
 [dependencies]
 saml-rs = { path = "../.." }
-saml-rs-axum = { path = "../../crates/saml-rs-axum" }
-saml-rs-actix-web = { path = "../../crates/saml-rs-actix-web" }
-saml-rs-rocket = { path = "../../crates/saml-rs-rocket" }
-saml-rs-warp = { path = "../../crates/saml-rs-warp" }
-saml-rs-web = { path = "../../crates/saml-rs-web" }
+saml-axum = { path = "../../crates/saml-axum" }
+saml-actix-web = { path = "../../crates/saml-actix-web" }
+saml-rocket = { path = "../../crates/saml-rocket" }
+saml-warp = { path = "../../crates/saml-warp" }
+saml-web = { path = "../../crates/saml-web" }
 actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 rocket = { version = "0.5.4", default-features = false }

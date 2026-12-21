@@ -9,7 +9,7 @@ for tool in redis-server redis-cli; do
   fi
 done
 
-directory=$(mktemp -d /tmp/saml-rs-axum.XXXXXXXX)
+directory=$(mktemp -d /tmp/saml-axum.XXXXXXXX)
 socket="$directory/redis.sock"
 cleanup() {
   kill "$server" 2>/dev/null || true
@@ -33,10 +33,10 @@ redis-cli -e -s "$socket" ACL SETUSER axum_pending on nopass '~*' +@all -set -zr
 export SAML_RS_REDIS_URL="redis+unix://$socket"
 export SAML_RS_REDIS_LIMITED_URL="$SAML_RS_REDIS_URL?user=axum_pending&pass=test"
 
-cargo test --locked -p saml-rs-web --features redis,saml-rs/crypto-bergshamra --lib redis_store -- --include-ignored
-cargo test --locked -p saml-rs-axum --features redis --test redis -- --include-ignored
-cargo test --locked -p saml-rs-axum --features redis --example contract sp_startup
-cargo test --locked -p saml-rs-axum --features redis --test login another_replica_finishes -- --ignored
-cargo test --locked -p saml-rs-actix-web --features redis --test stores -- --include-ignored
-cargo test --locked -p saml-rs-rocket --features redis --example rocket_contract -- --include-ignored
-cargo test --locked -p saml-rs-warp --features redis --example warp_contract -- --include-ignored
+cargo test --locked -p saml-web --features redis,saml-rs/crypto-bergshamra --lib redis_store -- --include-ignored
+cargo test --locked -p saml-axum --features redis --test redis -- --include-ignored
+cargo test --locked -p saml-axum --features redis --example contract sp_startup
+cargo test --locked -p saml-axum --features redis --test login another_replica_finishes -- --ignored
+cargo test --locked -p saml-actix-web --features redis --test stores -- --include-ignored
+cargo test --locked -p saml-rocket --features redis --example rocket_contract -- --include-ignored
+cargo test --locked -p saml-warp --features redis --example warp_contract -- --include-ignored

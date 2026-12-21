@@ -1,4 +1,4 @@
-//! The same application with the protocol routes supplied by `saml-rs-axum`.
+//! The same application with the protocol routes supplied by `saml-axum`.
 
 use std::{
     sync::{Arc, Mutex, MutexGuard},
@@ -12,8 +12,8 @@ use axum::{
     routing::get,
     Router,
 };
+use saml_axum::{Error, LocalLogout, Login, MemoryStore, Saml, VerifiedLogin, VerifiedLogout};
 use saml_rs::{InMemoryReplayCache, LogoutBinding, OutstandingLogout};
-use saml_rs_axum::{Error, LocalLogout, Login, MemoryStore, Saml, VerifiedLogin, VerifiedLogout};
 
 use crate::{
     cookie, handlers, paths, return_url::same_origin_return_url, store::Store, Clock, Config,

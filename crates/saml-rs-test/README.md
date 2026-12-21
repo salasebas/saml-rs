@@ -44,12 +44,12 @@ For replay, resend the same fields and original pending cookie. For a refusal,
 start a fresh login and pass `saml_rs::SsoOutcome::request_denied()` in place
 of the assertion.
 
-The [Axum session tests](../saml-rs-axum/examples/session/tests.rs) reuse one
+The [Axum session tests](../saml-axum/examples/session/tests.rs) reuse one
 IdP per test. Drop the IdP and router to discard the request cache, pending
 logins, and sessions. No server or database needs cleanup.
 
 ```sh
-cargo test --locked -p saml-rs-axum --example session
+cargo test --locked -p saml-axum --example session
 ```
 
 Both peers use the same SAML implementation. Test against an independent IdP
