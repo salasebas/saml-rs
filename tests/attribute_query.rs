@@ -233,7 +233,7 @@ fn generated_query_preserves_xml_limits_and_character_checks(
     ));
     assert!(matches!(
         build(NameId::new("alice\0")),
-        Err(SamlError::Xml { message, .. }) if message.contains("U+0000")
+        Err(SamlError::Invalid(message)) if message.contains("U+0000")
     ));
     Ok(())
 }

@@ -122,9 +122,10 @@ tagging options, validate directory-specific syntax or implement directory
 matching. Generic lookup uses exact names. Rust equality ignores the
 encoding and declared types. No LDAP connection is involved.
 
-As library policy, issuance rejects carriage returns that XML would
-normalize, characters XML cannot represent and nonempty whitespace-only
-strings. The explicit readers require the URI format, an OID URN, the
+XML 1.0 §2.2 excludes characters outside the `Char` production. As library
+policy, issuance also rejects carriage returns that XML would normalize
+and nonempty whitespace-only strings. The explicit readers require the
+URI format, an OID URN, the
 marker on every merged occurrence and the expected expanded type on every
 value. Binary decoding accepts XML whitespace. A failed check stops
 LDAP decoding and leaves generic receipt unchanged.
@@ -262,6 +263,7 @@ format. An attribute value keeps its own `Format` or omits it.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
+| Write only XML characters in the value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, and `NewID` | Mandatory | [XML 1.0 §2.2](https://www.w3.org/TR/xml/#charsets) | Always |
 | Reject a value, `NameQualifier`, `SPNameQualifier`, `SPProvidedID`, or `NewID` with no character other than XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | Always |
 | Generate a transient value under the [generated-ID rules](#generated-message-and-assertion-identifiers) | Mandatory | Core §8.3.8, §1.3.4 | `NameId::generate_transient` |
 | Generate a persistent value with no discernible correspondence to the subject, unique among those the identity provider issues for a service provider or affiliation | Mandatory | Core §8.3.7, E86 | `NameId::generate_persistent` |
@@ -280,6 +282,7 @@ Code: `src/model/subject.rs`, `src/sp/authn_request.rs`
 | --- | --- | --- | --- |
 | Reject a requested persistent identifier longer than 256 characters | Mandatory | Core §8.3.7 | `StartSso::require_subject` |
 | Reject a requested `entity` identifier with qualifiers or a value that is not an absolute URI reference of at most 1024 characters | Mandatory | Core §8.3.6, §1.3.2 | `StartSso::require_subject` |
+| Apply the [issued identifier](#issued-name-identifiers) XML character rule to the requested identifier | Mandatory | XML 1.0 §2.2 | `StartSso::require_subject` |
 | Reject a requested identifier whose value or any qualifier contains only XML whitespace | Mandatory | Core §1.3.1, XML 1.0 §2.3 | `StartSso::require_subject` |
 
 <a id="service-provider-name-id-strings"></a>

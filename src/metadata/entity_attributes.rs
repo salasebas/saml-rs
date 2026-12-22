@@ -7,7 +7,6 @@ use crate::model::{
     attribute_values, Attribute, AttributeNameFormat, AttributeValue, Attributes, StructuredValues,
 };
 use crate::xml::any_uri::collapse_whitespace;
-use crate::xml::is_xml_char;
 use crate::xml::protocol_element::SamlElement;
 
 use super::write::MetadataWriter;
@@ -357,17 +356,7 @@ pub(super) fn write_entity_attributes(
 
 pub(super) fn validate_attribute(attribute: &Attribute) -> Result<(), SamlError> {
     attribute.check_writable(false)?;
-    let text = attribute
-        .text_values()?
-        .into_iter()
-        .chain([attribute.name()])
-        .chain(attribute.friendly_name());
-    if !text.flat_map(str::chars).all(is_xml_char) {
-        return Err(SamlError::Invalid(format!(
-            "metadata attribute `{}` contains a character XML cannot represent",
-            attribute.name()
-        )));
-    }
+    attribute.text_values()?;
     Ok(())
 }
 

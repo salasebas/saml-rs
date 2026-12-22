@@ -40,6 +40,9 @@ impl SsoAssertion {
     /// later than the response `IssueInstant`, both counted in whole seconds,
     /// or before year 1.
     ///
+    /// Issuance returns [`SamlError::Invalid`] if the NameID value, its qualifiers,
+    /// or `SPProvidedID` contain a character forbidden by XML 1.0.
+    ///
     /// The assertion has no `AttributeStatement` until [`Self::attributes`]
     /// sets one.
     pub fn new(name_id: NameId, authn_instant: SystemTime) -> Self {
@@ -74,6 +77,9 @@ impl SsoAssertion {
     /// a `<saml:NameID>` inside its `AttributeValue`, and no value of that
     /// attribute has `xsi:type`. An attribute without values is written without
     /// `AttributeValue`. An empty collection writes no `AttributeStatement`.
+    ///
+    /// Issuance returns [`SamlError::Invalid`] if a `Name`, `FriendlyName`, text
+    /// value, or nested `NameID` contains a character forbidden by XML 1.0.
     ///
     /// The response is rejected when a `Name` or a `FriendlyName` has no
     /// non-whitespace character, when a `NameFormat` is not an absolute URI
