@@ -390,7 +390,12 @@ clears that cookie and preserves the application's `Set-Cookie` headers.
 | Five minutes of clock skew | `clock_skew` |
 | One hour of fallback replay retention | `replay_retention`, longer than the IdP's artifact lifetime |
 | 2 MiB per request body or SOAP response | `body_limit` |
-| Eight simultaneous blocking operations per connection | `concurrency` |
+| Eight concurrent SAML operations per connection | `concurrency` |
+
+When all slots are in use, the SP returns `Error::Busy` (HTTP 503)
+before it takes a pending attempt, claims a request ID, or calls your logout
+handler. You can retry the same request. A slot stays in use during artifact
+resolution and session revocation. Set deadlines on application I/O.
 
 The adapter accepts up to 64 form fields. Rate-limit new attempts at the
 proxy or in Tower to bound abandoned cookies and per-client work. Enforce

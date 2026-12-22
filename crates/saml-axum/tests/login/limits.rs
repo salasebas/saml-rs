@@ -149,10 +149,15 @@ async fn full_pending_and_replay_stores_do_not_bypass_checks_or_issue_a_session(
 
 #[tokio::test]
 async fn cancelling_a_handler_does_not_release_its_busy_worker() -> TestResult {
-    let saml = Saml::builder(MOUNT, descriptor(&identity_provider()?)?)
+    let idp = identity_provider()?;
+    let saml = Saml::builder(MOUNT, descriptor(&idp)?)
         .clock(now)
         .concurrency(1)
         .in_memory()?;
+    let federation = Federation::register(saml.clone(), idp)?;
+    let app = saml.routes(success);
+    let pending = federation.start(&app, LOGIN).await?;
+    let form = federation.answer(&pending)?;
     let (entered, ready) = tokio::sync::oneshot::channel();
     let (release, blocked) = std::sync::mpsc::channel();
     let login = saml.login();
@@ -168,10 +173,13 @@ async fn cancelling_a_handler_does_not_release_its_busy_worker() -> TestResult {
     ready.await?;
     owner.abort();
     assert!(matches!(owner.await, Err(error) if error.is_cancelled()));
-    let app = saml.routes(success);
     let busy = visit(&app, LOGIN).await?;
     assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(!busy.headers().contains_key(header::SET_COOKIE));
+    let callback = || post(&app, ACS, form.fields(), Some(&pending.cookie));
+    let refused = callback().await?;
+    assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!refused.headers().contains_key(header::SET_COOKIE));
     release.send(())?;
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -182,5 +190,6 @@ async fn cancelling_a_handler_does_not_release_its_busy_worker() -> TestResult {
         }
     })
     .await??;
+    assert_eq!(callback().await?.status(), StatusCode::SEE_OTHER);
     Ok(())
 }

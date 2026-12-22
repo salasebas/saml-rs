@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use saml_rs::ReplayCache;
 use saml_web::Replay;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::Error;
 
@@ -30,11 +30,33 @@ impl Runtime {
         &self,
         task: impl FnOnce(&mut dyn ReplayCache) -> Result<T, Error> + Send + 'static,
     ) -> Result<T, Error> {
+        self.acquire()?.run(task).await
+    }
+
+    pub(crate) fn acquire(&self) -> Result<Exchange, Error> {
         let permit = self
             .permits
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
+        Ok(Exchange {
+            permit: Arc::new(permit),
+            cache: self.cache.clone(),
+        })
+    }
+}
+
+pub(crate) struct Exchange {
+    permit: Arc<OwnedSemaphorePermit>,
+    cache: Replay,
+}
+
+impl Exchange {
+    pub(crate) async fn run<T: Send + 'static>(
+        &mut self,
+        task: impl FnOnce(&mut dyn ReplayCache) -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let permit = Arc::clone(&self.permit);
         let replay = self.cache.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;

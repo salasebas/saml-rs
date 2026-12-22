@@ -187,7 +187,8 @@ impl SamlBuilder {
         self
     }
 
-    /// Limit simultaneous blocking operations on this connection. Default eight.
+    /// Limit concurrent SAML operations on this connection. Default eight.
+    /// An operation keeps its slot across blocking jobs and the callbacks between them.
     pub fn concurrency(mut self, limit: usize) -> Self {
         self.concurrency = limit;
         self

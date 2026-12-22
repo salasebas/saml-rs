@@ -83,6 +83,7 @@ fn parties(
     let endpoint = Arc::new(OnceLock::<Router>::new());
     let transport = Arc::clone(&endpoint);
     let saml = Saml::builder(SP_BASE, descriptor)
+        .concurrency(1)
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
             PrivateKeyPem::new(include_str!("../../../examples/axum-sp/keys/sp-key.pem")),

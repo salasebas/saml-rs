@@ -12,7 +12,7 @@ use saml_rs::{
     SoapBodyElement, SoapChannel, SoapFault, SoapFaultCode, SoapRequest, SsoResponse,
 };
 
-use crate::{http, Error, Idp, Saml};
+use crate::{http, runtime::Exchange, Error, Idp, Saml};
 
 pub(crate) const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -66,14 +66,14 @@ fn channel() -> SoapChannel {
 
 pub(crate) async fn resolve(
     saml: &Saml,
+    work: &mut Exchange,
     idp: Arc<saml_rs::IdpDescriptor>,
     delivered: DeliveredArtifact,
 ) -> Result<Inbound<SsoResponse>, Error> {
     let s = &saml.0;
     let resolver = s.artifact.as_deref().ok_or(Error::Forbidden)?;
     let app = saml.clone();
-    let (resolution, delivered) = s
-        .runtime
+    let (resolution, delivered) = work
         .run(move |cache| {
             let s = &app.0;
             let resolution =
@@ -89,16 +89,15 @@ pub(crate) async fn resolve(
     )
     .await
     .map_err(|_| Error::Unavailable)??;
-    s.runtime
-        .run(move |_| {
-            let xml = std::str::from_utf8(&bytes).map_err(|_| Error::Unavailable)?;
-            if status == StatusCode::INTERNAL_SERVER_ERROR {
-                let code = SoapBodyElement::from_envelope(xml)?.fault_code()?;
-                return Err(code.map_or(Error::Unavailable, Error::SoapFault));
-            }
-            Ok(Inbound::artifact(delivered, resolution.finish(xml)?))
-        })
-        .await
+    work.run(move |_| {
+        let xml = std::str::from_utf8(&bytes).map_err(|_| Error::Unavailable)?;
+        if status == StatusCode::INTERNAL_SERVER_ERROR {
+            let code = SoapBodyElement::from_envelope(xml)?.fault_code()?;
+            return Err(code.map_or(Error::Unavailable, Error::SoapFault));
+        }
+        Ok(Inbound::artifact(delivered, resolution.finish(xml)?))
+    })
+    .await
 }
 
 pub(crate) async fn exchange(
