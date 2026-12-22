@@ -32,7 +32,7 @@ pub enum AttributeConsumingServiceSelection {
 
 pub(super) fn select(
     services: &[SamlElement],
-    xml: &str,
+    xml: &super::read::MetadataXml,
     requested: Option<u16>,
 ) -> Result<AttributeConsumingServiceSelection, SamlError> {
     use AttributeConsumingServiceSelection as Selection;
@@ -100,12 +100,15 @@ fn read_service(
     element: &SamlElement,
     index: u16,
     is_default: Option<bool>,
-    xml: &str,
+    xml: &super::read::MetadataXml,
 ) -> Result<AttributeConsumingService, SamlError> {
     let service_names = localized(element, "ServiceName")?;
     let attributes = children(element, "RequestedAttribute");
-    let mut structured =
-        StructuredValues::read(xml, attributes.clone().flat_map(attribute_values))?;
+    let mut structured = StructuredValues::read(
+        &xml.document,
+        xml.index.as_deref(),
+        attributes.clone().flat_map(attribute_values),
+    )?;
     let requested_attributes = attributes
         .map(|child| {
             Ok(RequestedAttribute {

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::description_read::DescriptionElements;
 use super::endpoints::{IndexedService, Service};
 use super::{Metadata, MetadataDocument, ParsedMetadata, SsoDescriptorRole};
@@ -48,7 +46,7 @@ pub struct IdpMetadata {
 /// One selected SAML 2.0 `IDPSSODescriptor`. Each accessor reads its own data.
 #[derive(Clone)]
 pub struct IdpRole {
-    xml: Arc<str>,
+    xml: super::read::MetadataXml,
     error_url: Option<String>,
     advertised_attributes: Vec<SamlElement>,
     description: DescriptionElements,
@@ -151,7 +149,7 @@ impl IdpMetadata {
             self.roles
                 .iter()
                 .flat_map(|role| &role.advertised_attributes),
-            self.inner.metadata_xml(),
+            &self.inner.xml,
         )
     }
 
@@ -248,7 +246,7 @@ impl IdpMetadata {
         let roles = roles
             .into_iter()
             .map(|role| IdpRole {
-                xml: Arc::clone(&inner.xml),
+                xml: inner.xml.clone(),
                 error_url: role
                     .attr("errorURL")
                     .map(crate::xml::any_uri::collapse_whitespace)

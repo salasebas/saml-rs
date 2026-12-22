@@ -652,3 +652,34 @@ fn metadata_keeps_resolvable_names_aligned_when_filtering_text() -> TestResult {
     assert_eq!(kept.declared_type(2), None);
     Ok(())
 }
+
+#[test]
+fn structured_values_inherit_namespaces_from_their_own_group() -> TestResult {
+    let attribute = extensions(&attribute_xml("role", None, &["<x:Role/>"]));
+    let member = sp_entity(SP, &attribute);
+    let xml = format!(
+        r#"<EntitiesDescriptor {NAMESPACES} xmlns:x="urn:outer">
+            <EntitiesDescriptor xmlns:x="urn:inner">{member}</EntitiesDescriptor>
+            {attribute}
+        </EntitiesDescriptor>"#
+    );
+    let descriptor =
+        MetadataAggregate::from_xml(&xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?
+            .sp_descriptor(&EntityId::try_new(SP)?)?;
+    let attributes = descriptor.entity_attributes()?;
+    let [outer, inner] = attributes.as_slice() else {
+        return Err("expected group and member attributes".into());
+    };
+    for (attribute, binding) in [(outer, "urn:outer"), (inner, "urn:inner")] {
+        let [AttributeValue::Structured(value)] = attribute.values() else {
+            return Err("expected a structured role".into());
+        };
+        assert_eq!(
+            value.xml(),
+            format!(
+                r#"<saml:AttributeValue {NAMESPACES} xmlns:x="{binding}"><x:Role/></saml:AttributeValue>"#
+            )
+        );
+    }
+    Ok(())
+}

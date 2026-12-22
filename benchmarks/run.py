@@ -14,6 +14,7 @@ CARGO = ["cargo", "bench", "--locked"]
 COMPONENTS = [
     "tests::benchmarks::components",
     "tests::benchmarks::aggregate::aggregate_components",
+    "tests::benchmarks::aggregate::aggregate_structured_attributes",
     "--ignored",
     "--exact",
     "--test-threads=1",

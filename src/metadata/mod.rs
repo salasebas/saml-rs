@@ -59,7 +59,6 @@ use key_certificates::KeyCertificates;
 use role::SigningFlags;
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use crate::constants::{Binding, CertUse};
 use crate::error::SamlError;
@@ -117,7 +116,7 @@ fn role_locations<'a>(
 /// Parsed entity metadata (the base shared by SP and IdP).
 #[derive(Debug, Clone)]
 pub struct Metadata {
-    xml: Arc<str>,
+    xml: read::MetadataXml,
     name_id_formats: Vec<crate::NameIdFormat>,
     entity_id: Option<String>,
     key_certificates: KeyCertificates,
@@ -194,7 +193,7 @@ impl Metadata {
 
     /// The original metadata XML.
     pub fn metadata_xml(&self) -> &str {
-        &self.xml
+        &self.xml.document
     }
 
     /// The `entityID`. Role-specific readers apply XML Schema whitespace collapse.

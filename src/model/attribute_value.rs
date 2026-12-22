@@ -7,7 +7,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::is_xml_whitespace_char;
-use crate::xml::fragment::{fragments, Fragment};
+use crate::xml::fragment::{fragments, Fragment, FragmentIndex};
 use crate::xml::protocol_element::SamlElement;
 use crate::xml::xs_boolean;
 
@@ -128,6 +128,7 @@ pub(crate) struct StructuredValues(HashMap<usize, Fragment>);
 impl StructuredValues {
     pub(crate) fn read<'a>(
         xml: &str,
+        index: Option<&FragmentIndex>,
         values: impl IntoIterator<Item = &'a SamlElement>,
     ) -> Result<Self, SamlError> {
         let spans: Vec<_> = values
@@ -135,7 +136,7 @@ impl StructuredValues {
             .filter(|value| !value.children.is_empty() && lone_name_id(value).is_none())
             .map(|value| value.start..value.end)
             .collect();
-        let captured = fragments(xml, &spans)?;
+        let captured = fragments(xml, &spans, index)?;
         Ok(Self(
             spans.iter().map(|span| span.start).zip(captured).collect(),
         ))
