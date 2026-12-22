@@ -439,6 +439,8 @@ dependencies = [
  "roxmltree",
  "saml-axum",
  "saml-rs",
+ "saml-web",
+ "serde",
  "time",
  "tokio",
  "tokio-postgres",
@@ -4714,6 +4716,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+ "serde_derive",
 ]
 
 [[package]]

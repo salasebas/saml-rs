@@ -27,8 +27,9 @@ use crate::{
 
 type App = State<Arc<AppState>>;
 
-pub(crate) struct PendingLogin {
-    pending: PendingAuthnRequest,
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PendingLogin {
+    pending: saml_rs::PendingAuthnRequestSnapshot,
     spid: Option<crate::spid::PendingSpid>,
     return_url: Url,
 }
@@ -45,18 +46,39 @@ pub(crate) async fn login(
     State(app): App,
     RawQuery(query): RawQuery,
     minimum: Option<u8>,
-    send: impl FnOnce(Login<'_>) -> Result<Started<AuthnRequest>, SamlError>,
+    send: impl FnOnce(Login<'_>) -> Result<Started<AuthnRequest>, SamlError> + Send + 'static,
 ) -> Result<Response, Failure> {
     const OPERATION: &str = "start_sso";
     let requested = query
         .as_deref()
         .and_then(|query| query_value(query, "return"));
+    if requested.as_ref().is_some_and(|value| value.len() > 4096) {
+        return Err(bad_request(OPERATION, "return URL exceeds 4096 bytes"));
+    }
     let return_url = same_origin_return_url(&app.public_base_url, requested.as_deref());
     let relay_state = random_token(OPERATION)?;
-    let login = app.sp.identity_provider(&app.idp).login().relay_state(
-        RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?,
-    );
-    let started = send(login).map_err(|error| internal(OPERATION, error))?;
+    let relay =
+        RelayState::try_new(relay_state.as_str()).map_err(|error| internal(OPERATION, error))?;
+    let permit = app
+        .stores
+        .signing
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| busy(OPERATION, "all login signing slots are in use"))?;
+    let signer = Arc::clone(&app);
+    let started = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        send(
+            signer
+                .sp
+                .identity_provider(&signer.idp)
+                .login()
+                .relay_state(relay),
+        )
+    })
+    .await
+    .map_err(|error| internal(OPERATION, error))?
+    .map_err(|error| internal(OPERATION, error))?;
     let spid = minimum
         .map(|level| crate::spid::PendingSpid::from_request(&started, level))
         .transpose()
@@ -87,22 +109,27 @@ pub(crate) async fn login(
         cookie::pending_login(&relay_state).set(&secret, PENDING_LIFETIME),
     )?;
 
-    let now = app.now();
+    app.logins
+        .save(
+            app.now(),
+            &relay_state,
+            &secret,
+            &PendingLogin {
+                pending: started.pending.snapshot(),
+                spid,
+                return_url,
+            },
+        )
+        .await
+        .map_err(|error| match error {
+            saml_web::StoreError::Full => busy(OPERATION, "pending login store is full"),
+            other => internal(OPERATION, other),
+        })?;
     info!(
         operation = OPERATION,
         request_id = started.pending.request_id().as_str(),
         outcome = "sent"
     );
-    app.stores.pending_logins.insert(
-        format!("{relay_state}:{secret}"),
-        PendingLogin {
-            pending: started.pending,
-            spid,
-            return_url,
-        },
-        now + PENDING_LIFETIME,
-        now,
-    )?;
     Ok(response)
 }
 
@@ -128,10 +155,13 @@ pub(crate) async fn acs(
         spid,
         return_url,
     } = app
-        .stores
-        .pending_logins
-        .take_live(&format!("{key}:{secret}"), now)?
+        .logins
+        .take(now, key, secret)
+        .await
+        .map_err(|error| internal(OPERATION, error))?
         .ok_or_else(|| bad_request(OPERATION, "no live pending login has this RelayState"))?;
+    let pending =
+        PendingAuthnRequest::from_snapshot(pending).map_err(|error| internal(OPERATION, error))?;
     let request_id = pending.request_id().as_str();
 
     let mut replay_cache = Arc::clone(&app.replay_cache);
@@ -356,6 +386,7 @@ pub(crate) fn signed_out() -> Response {
 /// A refused request. The handler that refuses it logs why.
 #[derive(Debug)]
 pub(crate) enum Failure {
+    Busy,
     BadRequest,
     Refused,
     Internal,
@@ -364,6 +395,7 @@ pub(crate) enum Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let (status, body) = match self {
+            Self::Busy => (StatusCode::SERVICE_UNAVAILABLE, "Service unavailable.\n"),
             Self::BadRequest => (StatusCode::BAD_REQUEST, "Bad request.\n"),
             Self::Refused => (StatusCode::FORBIDDEN, "Request refused.\n"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal error.\n"),
@@ -393,6 +425,11 @@ fn pending_key<Message>(
             Failure::Refused
         })?
         .ok_or_else(|| bad_request(operation, "the response has no RelayState"))
+}
+
+fn busy(operation: &'static str, reason: &'static str) -> Failure {
+    warn!(operation, outcome = "busy", reason);
+    Failure::Busy
 }
 
 fn bad_request(operation: &'static str, reason: &'static str) -> Failure {
@@ -500,4 +537,113 @@ fn escape_html(text: &str) -> String {
         }
     }
     escaped
+}
+
+#[cfg(all(
+    test,
+    any(
+        feature = "crypto-bergshamra",
+        feature = "crypto-rustcrypto",
+        feature = "crypto-aws-lc",
+        feature = "crypto-fips"
+    )
+))]
+mod tests {
+    use super::*;
+    use saml_rs::{CertificatePem, InMemoryReplayCache, PrivateKeyPem, X509Credential};
+    use std::sync::Mutex;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn app() -> TestResult<Arc<AppState>> {
+        let config = crate::Config {
+            public_base_url: Url::parse("https://sp.example.test/")?,
+            idp_entity_id: "http://127.0.0.1:8080/realms/saml-rs".into(),
+            idp_metadata_xml: include_str!("../keycloak/idp-metadata.xml").into(),
+            sp_signing_credential: X509Credential::new(
+                CertificatePem::new(include_str!("../keys/sp-cert.pem")),
+                PrivateKeyPem::new(include_str!("../keys/sp-key.pem")),
+            ),
+            max_session_lifetime: Duration::from_secs(3600),
+        };
+        let now = SystemTime::now();
+        Ok(Arc::new(AppState::new(
+            config,
+            Arc::new(move || now),
+            Arc::new(Mutex::new(InMemoryReplayCache::new())),
+            Arc::default(),
+            crate::sp_builder,
+        )?))
+    }
+
+    #[tokio::test]
+    async fn login_signs_off_the_executor() -> TestResult {
+        let app = app()?;
+        let executor = std::thread::current().id();
+        let result = login(State(app), RawQuery(None), None, move |login| {
+            assert_ne!(executor, std::thread::current().id());
+            login.redirect()
+        })
+        .await;
+        assert_eq!(result.into_response().status(), StatusCode::SEE_OTHER);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn login_limits_the_decoded_return_value_before_signing() -> TestResult {
+        let app = app()?;
+        let query = format!("return=%2F{}", "a".repeat(4095));
+        let response = login(
+            State(Arc::clone(&app)),
+            RawQuery(Some(query.clone())),
+            None,
+            |login| login.redirect(),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+
+        let _permits = app.stores.signing.clone().try_acquire_many_owned(8)?;
+        let response = login(
+            State(app),
+            RawQuery(Some(format!("{query}b"))),
+            None,
+            |login| login.redirect(),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        assert!(!response.headers().contains_key(header::LOCATION));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn busy_signers_refuse_login_before_signing() -> TestResult {
+        let app = app()?;
+        let _permits = app.stores.signing.clone().try_acquire_many_owned(8)?;
+        let result = login(State(app), RawQuery(None), None, |login| login.redirect()).await;
+        assert!(matches!(result, Err(Failure::Busy)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn full_store_refuses_login_without_a_cookie_or_redirect() -> TestResult {
+        use saml_web::PendingStore;
+        let app = app()?;
+        let now = app.now();
+        for i in 0..4096 {
+            app.stores
+                .pending_logins
+                .insert(&i.to_string(), vec![], now, now + PENDING_LIFETIME)
+                .await?;
+        }
+        let response = login(State(app), RawQuery(None), None, |login| login.redirect())
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        assert!(!response.headers().contains_key(header::LOCATION));
+        Ok(())
+    }
 }

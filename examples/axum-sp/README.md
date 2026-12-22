@@ -320,7 +320,8 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | Assertion audience, time windows, and replay | `finish_login` with the shared cache |
 | The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `saml_pending_<RelayState>` |
 | A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
-| Each pending login and logout finishes once and expires after ten minutes | The in-memory stores in `src/store.rs` |
+| Each pending login and logout finishes once and expires after ten minutes | `saml_web::MemoryStore` for login and `src/store.rs` for logout |
+| The standalone SP limits pending logins to 4,096 and signs up to eight login requests at once | Login returns HTTP 503 without a new cookie or redirect when either limit is reached |
 | One replay cache for every ACS request | `main.rs` builds one `InMemoryReplayCache` and passes it to `router` |
 | Login returns only to this origin | `src/return_url.rs` resolves `return` with `Url::join` |
 | Only a page on this origin can log the user out | The logout handler compares the `Origin` header with `SP_PUBLIC_BASE_URL` |
@@ -331,7 +332,8 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 
 Each login has its own cookie and return URL. Tabs share the last
 `sp_session` the browser accepts. Rate-limit logins to keep abandoned
-cookies from exceeding browser or header limits.
+cookies from exceeding browser or header limits. The standalone SP rejects
+a decoded `return` value over 4,096 bytes with HTTP 400 before signing.
 
 The demo loses state on restart. In one process, pass the same `Arc<Stores>`
 and replay cache to `router_with_stores`. For multiple processes, use one SP

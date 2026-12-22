@@ -13,24 +13,26 @@ crypto-bergshamra = ["dep:bergshamra", "saml-rs/crypto-bergshamra", "saml-axum?/
 crypto-rustcrypto = ["dep:bergshamra", "saml-rs/crypto-rustcrypto", "saml-axum?/crypto-rustcrypto"]
 crypto-aws-lc = ["dep:bergshamra", "saml-rs/crypto-aws-lc", "saml-axum?/crypto-aws-lc"]
 crypto-fips = ["dep:bergshamra", "saml-rs/crypto-fips", "saml-axum?/crypto-fips"]
-adapter = ["dep:saml-axum", "tokio/sync"]
+adapter = ["dep:saml-axum"]
 shared = ["adapter", "saml-axum/redis", "dep:tokio-postgres"]
 
 [dependencies]
 bergshamra = { version = "0.12.3", optional = true, default-features = false }
-saml-rs = { path = "../..", default-features = false }
+saml-rs = { path = "../..", default-features = false, features = ["serde"] }
+saml-web = { path = "../../crates/saml-web" }
+serde = { version = "1", features = ["derive"] }
 saml-axum = { path = "../../crates/saml-axum", default-features = false, optional = true }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "tokio"] }
 getrandom = "0.4"
 roxmltree = "0.21"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
 tokio-postgres = { version = "0.7", optional = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt"] }
-url = "2.5.9"
+url = { version = "2.5.9", features = ["serde"] }
 
 base64 = "0.23"
-time = { version = "0.3", features = ["parsing"] }
+time = { version = "0.3", features = ["parsing", "serde"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

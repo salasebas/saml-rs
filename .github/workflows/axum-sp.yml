@@ -43,7 +43,7 @@ jobs:
       - run: cargo test --locked -p saml-axum -p saml-web --all-targets
       - run: cargo test --locked -p saml-axum --features redis --doc
       - run: RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --locked -p saml-axum --features redis --no-deps
-      - run: cargo test --locked -p axum-sp --features adapter --test flow
+      - run: cargo test --locked -p axum-sp --features adapter --lib --test flow
       - run: scripts/check-axum-redis
       - name: Verify a Nextcloud session with the Axum IdP
         run: examples/axum-idp/check-nextcloud
