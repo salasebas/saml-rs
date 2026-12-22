@@ -402,3 +402,53 @@ fn idp_preserves_uppercase_scopes_in_metadata_and_identifiers(
     ));
     Ok(())
 }
+
+#[test]
+fn simple_sign_rejects_characters_forbidden_in_assertions() -> Result<(), Box<dyn std::error::Error>>
+{
+    use saml_rs::{Attribute, AttributeValue, Attributes};
+
+    let sp = ServiceProvider::new(
+        SpConfig::builder(
+            EntityId::try_new(SP_ENTITY_ID)?,
+            AcsEndpoint::simple_sign(SP_ACS)?,
+        )
+        .build()?,
+    );
+    let idp = idp_with(IdpValidationPolicy::default(), false)?;
+    let (sp_descriptor, _) = descriptors(&sp, &idp)?;
+    let issue = |name_id, attributes| {
+        idp.initiate_sso(
+            &sp_descriptor,
+            SsoAssertion::new(name_id, SystemTime::now()).attributes(attributes),
+            RespondSso::simple_sign(),
+        )
+    };
+    issue(
+        principal(),
+        Attributes::new([Attribute::text("role", ["A&B\t🦀"])]),
+    )?;
+
+    for name_id in [
+        NameId::new("alice\u{1}"),
+        principal().with_name_qualifier("idp\u{fffe}"),
+        principal().with_sp_name_qualifier("sp\0"),
+        principal().with_sp_provided_id("alice\u{b}"),
+    ] {
+        let result = issue(name_id.clone(), Attributes::default());
+        assert!(matches!(result, Err(SamlError::Invalid(_))), "{name_id:?}");
+    }
+    for attribute in [
+        Attribute::text("role\u{1}", ["admin"]),
+        Attribute::text("role", ["admin"]).with_friendly_name("Role\0"),
+        Attribute::text("role", ["admin", "staff\u{fffe}"]),
+        Attribute::new("owner", [AttributeValue::NameId(NameId::new("bob\0"))]),
+    ] {
+        let result = issue(principal(), Attributes::new([attribute.clone()]));
+        assert!(
+            matches!(result, Err(SamlError::Invalid(_))),
+            "{attribute:?}"
+        );
+    }
+    Ok(())
+}

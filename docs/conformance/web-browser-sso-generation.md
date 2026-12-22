@@ -185,7 +185,7 @@ reference.
 
 ### Identity provider: `respond_sso`, `respond_sso_refusal`, `initiate_sso`
 
-Code: `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/sso_outcome.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/authn.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/entity.rs`, `src/metadata/sp.rs`, `src/crypto/sign.rs`
+Code: `src/api/artifact.rs`, `src/api/idp.rs`, `src/api/sso_outcome.rs`, `src/api/response_acs.rs`, `src/idp.rs`, `src/idp/login_response.rs`, `src/model/attributes.rs`, `src/model/subject.rs`, `src/model/authn.rs`, `src/model/status.rs`, `src/xml/name.rs`, `src/entity.rs`, `src/metadata/sp.rs`, `src/crypto/sign.rs`
 
 Where [HTTP-Artifact response](web-browser-sso-artifact.md) states no
 difference, these rows also cover the `Response` that `respond_sso_artifact`,
@@ -238,6 +238,7 @@ therefore shows a local error page for an unsigned or stale `AuthnRequest`.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Write a bearer assertion that has an `AuthnStatement` | Mandatory | Profiles §4.1.4.2, E26 | Always |
+| Write only XML characters in [issued `NameID` values and qualifiers](identifiers.md#issued-name-identifiers), attribute names, friendly names, and text values | Mandatory | [XML 1.0 §2.2](https://www.w3.org/TR/xml/#charsets) | Always |
 | Write `Issuer` on the assertion as the responding identity provider, with `Format` omitted (the profile also permits `entity`) | Mandatory | Profiles §4.1.4.2, E26 | Always |
 | Write an `AudienceRestriction` for the service provider | Mandatory | Profiles §4.1.4.2, E26 | Always |
 | Write `Recipient` and `NotOnOrAfter` on the bearer `SubjectConfirmationData`, and no `NotBefore` | Mandatory | Profiles §4.1.4.2, E26 | Always |

@@ -409,6 +409,16 @@ impl Attribute {
         if self.ldap_type().is_some() {
             self.check_ldap_name()?;
         }
+        let text = [Some(self.name()), self.friendly_name()]
+            .into_iter()
+            .flatten()
+            .chain(self.values.iter().filter_map(AttributeValue::as_str));
+        if !text.flat_map(str::chars).all(crate::xml::is_xml_char) {
+            return Err(SamlError::Invalid(format!(
+                "attribute {:?} contains a character forbidden by XML 1.0",
+                self.name
+            )));
+        }
         if is_blank(&self.name) {
             return Err(SamlError::Invalid(
                 "attribute Name must contain a non-whitespace character".into(),

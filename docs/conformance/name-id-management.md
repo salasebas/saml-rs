@@ -111,8 +111,8 @@ Code: `src/name_id_management/xml.rs`, `src/model/subject.rs`, `src/entity.rs`
 | Write each persistent qualifier also when it equals `Issuer`, which Core §3.6.3 lets the requester omit | Recommended | Core §3.6.3 | Always |
 | Write `NewID` with the new value only, or an empty `Terminate` | Mandatory | E12, E55, `TerminateType` | `NameIdChange` |
 
-The identity provider's whitespace, length, and `entity` checks on its
-`NameID` and `NewID` are in [identifiers](identifiers.md#name-identifier-formats).
+The identity provider's XML character, whitespace, length, and `entity` checks on its
+`NameID` and `NewID` are in [identifiers](identifiers.md#issued-name-identifiers).
 A service provider refuses a blank `NameID` value, qualifier, or `NewID`.
 For `entity`, it enforces the same URI, length and qualifier rules as the
 identity provider. See the [SP identifier rules](identifiers.md#service-provider-name-id-strings).

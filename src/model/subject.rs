@@ -45,6 +45,22 @@ pub(crate) fn validate_issued_name_id(
     value: &str,
     qualifiers: OutboundNameIdQualifiers<'_>,
 ) -> Result<(), SamlError> {
+    if let Some(ch) = [
+        Some(value),
+        qualifiers.name_qualifier,
+        qualifiers.sp_name_qualifier,
+        qualifiers.sp_provided_id,
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(str::chars)
+    .find(|&ch| !crate::xml::is_xml_char(ch))
+    {
+        return Err(SamlError::Invalid(format!(
+            "a NameID cannot contain character U+{:04X} forbidden by XML 1.0",
+            u32::from(ch)
+        )));
+    }
     validate_established_name_id(format_uri, value, qualifiers)?;
     validate_issued_name_id_length(format_uri, value)
 }
@@ -112,6 +128,8 @@ pub(crate) fn validate_established_name_id(
 /// `entity` checks but preserves persistent and transient values longer
 /// than 256 characters where permitted. A message that writes the `NameId`
 /// rejects a format that is not an absolute URI reference.
+/// When issuing an identifier or requesting a subject, the provider also rejects
+/// characters forbidden by XML 1.0 in the value, qualifiers, and `SPProvidedID`.
 ///
 /// # Examples
 ///
@@ -332,21 +350,6 @@ impl NameId {
         if is_name_id_format(format, name_id_format::TRANSIENT) {
             return Err(SamlError::Invalid(
                 "a transient NameID cannot identify a known account".into(),
-            ));
-        }
-        if [
-            Some(self.value()),
-            format,
-            self.name_qualifier(),
-            self.sp_name_qualifier(),
-            self.sp_provided_id(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|text| !text.chars().all(crate::xml::is_xml_char))
-        {
-            return Err(SamlError::Invalid(
-                "a requested NameID must contain only XML characters".into(),
             ));
         }
         validate_issued_name_id(format, self.value(), self.into())

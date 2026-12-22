@@ -75,7 +75,7 @@ impl Attribute {
             .values
             .iter()
             .filter_map(super::AttributeValue::as_str)
-            .any(|text| text.contains('\r') || !text.chars().all(crate::xml::is_xml_char))
+            .any(|text| text.contains('\r'))
         {
             return Err(SamlError::Invalid(format!(
                 "LDAP attribute `{}` contains text XML cannot preserve",
