@@ -158,6 +158,7 @@ struct Session {
 }
 
 struct AppState {
+    logins: saml_web::Attempts,
     sp: ServiceProvider,
     acs: EndpointUrl,
     idp: IdpDescriptor,
@@ -169,11 +170,22 @@ struct AppState {
 }
 
 /// Pending requests and application sessions for one SP.
-#[derive(Default)]
 pub struct Stores {
-    pending_logins: Store<handlers::PendingLogin>,
+    pending_logins: Arc<saml_web::MemoryStore>,
+    signing: Arc<tokio::sync::Semaphore>,
     pending_logouts: Store<PendingLogoutRequest>,
     sessions: Store<Session>,
+}
+
+impl Default for Stores {
+    fn default() -> Self {
+        Self {
+            pending_logins: Arc::new(saml_web::MemoryStore::new(4096)),
+            signing: Arc::new(tokio::sync::Semaphore::new(8)),
+            pending_logouts: Store::default(),
+            sessions: Store::default(),
+        }
+    }
 }
 
 fn sp_url(base: &Url, path: &str) -> Result<String, SamlError> {
@@ -228,7 +240,16 @@ impl AppState {
             move || clock()
         });
         let idp = idp_descriptor(config.idp_entity_id, &config.idp_metadata_xml)?;
+        let logins = saml_web::Attempts::new(
+            env!("CARGO_PKG_NAME"),
+            config.public_base_url.as_str(),
+            idp.entity_id().as_str(),
+            paths::ACS,
+            stores.pending_logins.clone(),
+        )
+        .with_lifetime(PENDING_LIFETIME);
         Ok(Self {
+            logins,
             sp,
             acs,
             idp,

@@ -7,6 +7,7 @@ use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 const ENTITY: &str = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity";
 const SKEW: Duration = Duration::minutes(5);
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct PendingSpid {
     requested: OffsetDateTime,
     minimum: u8,
