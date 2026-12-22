@@ -15,6 +15,7 @@ additions.
 - [How to upgrade from 0.8 to 0.9](0.8.x-to-0.9.0/README.md)
 - [How to upgrade from 0.9 to 0.10](0.9.x-to-0.10.0/README.md)
 - [How to upgrade from 0.10 to 0.11](0.10.x-to-0.11.0/README.md)
+- [How to upgrade from 0.11 to 0.12](0.11.x-to-0.12.0/README.md)
 
 ## Add a topic for a caller-visible change
 

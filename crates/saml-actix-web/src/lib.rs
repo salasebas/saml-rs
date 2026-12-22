@@ -106,12 +106,22 @@ fn form<M: saml_web::LoginMessage>(
     {
         return Err(invalid(()));
     }
-    let fields = fields
+    saml_web::login_form(binding, form_fields(fields)?).map_err(invalid)
+}
+
+fn form_fields(fields: web::Form<Vec<(String, String)>>) -> Result<Vec<saml_rs::FormField>> {
+    fields
         .into_inner()
         .into_iter()
-        .map(|(name, value)| saml_rs::FormField::new(name, value))
-        .collect();
-    saml_web::login_form(binding, fields).map_err(invalid)
+        .map(|(name, value)| {
+            if name.contains(char::REPLACEMENT_CHARACTER)
+                || value.contains(char::REPLACEMENT_CHARACTER)
+            {
+                return Err(invalid(()));
+            }
+            Ok(saml_rs::FormField::new(name, value))
+        })
+        .collect()
 }
 
 /// One identity provider and its trusted SP. Share this through Actix application data.

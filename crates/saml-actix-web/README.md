@@ -143,6 +143,13 @@ Workers share these stores within one process. Restarting loses the state.
 Supply your own session expiry and revocation policy.
 The example keeps sessions until logout or shutdown.
 
+## Form encoding
+
+Send UTF-8 field names and values. Actix replaces invalid UTF-8 with U+FFFD.
+To avoid returning a changed `RelayState`, the adapter rejects POST, SimpleSign
+and artifact forms with HTTP 400 if any name or value contains U+FFFD, even
+when the sender encoded that character intentionally.
+
 ## Limit request bodies
 
 Set `web::FormConfig::default().limit(bytes)` in Actix app data for

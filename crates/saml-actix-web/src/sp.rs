@@ -11,9 +11,9 @@ use actix_web::{
     web, HttpRequest, HttpResponse, HttpResponseBuilder, Result,
 };
 use saml_rs::{
-    constants::Binding, Credentials, EndpointUrl, FormField, IdpDescriptor, LogoutBinding,
-    LogoutSubject, PendingAuthnRequest, PendingLogoutRequest, PendingLogoutRequestSnapshot,
-    SamlError, ServiceProvider, SsoSession, StartSso,
+    constants::Binding, Credentials, EndpointUrl, IdpDescriptor, LogoutBinding, LogoutSubject,
+    PendingAuthnRequest, PendingLogoutRequest, PendingLogoutRequestSnapshot, SamlError,
+    ServiceProvider, SsoSession, StartSso,
 };
 use saml_web::{
     Attempts, Execution, LoginAttempt, LogoutAttempt, LogoutHooks, LogoutMessage, Observer, Permit,
@@ -810,11 +810,7 @@ impl Sp {
             {
                 return Err(invalid(()).into());
             }
-            let fields = fields
-                .into_inner()
-                .into_iter()
-                .map(|(k, v)| FormField::new(k, v))
-                .collect();
+            let fields = super::form_fields(fields)?;
             let message = LogoutMessage::form(binding, fields).map_err(invalid)?;
             Self::receive_logout(state, &req, message).await
         }
