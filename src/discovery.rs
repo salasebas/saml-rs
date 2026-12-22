@@ -149,15 +149,8 @@ pub(crate) fn common_domain_cookie(
     let mut entity_ids = entity_ids_from_existing(options.existing_cookie)?;
     entity_ids.retain(|existing| existing != entity_id);
     entity_ids.push(entity_id.to_string());
-    let mut value = encode_cookie_value(&entity_ids);
-    while CommonDomainCookie::NAME.len() + value.len() > MAX_COOKIE_NAME_AND_VALUE_BYTES
-        && entity_ids.len() > 1
-    {
-        entity_ids.remove(0);
-        value = encode_cookie_value(&entity_ids);
-    }
     Ok(CommonDomainCookie {
-        value,
+        value: encode_cookie_value(&entity_ids),
         domain,
         lifetime,
     })
@@ -285,9 +278,18 @@ fn encode_cookie_value(entity_ids: &[String]) -> String {
         if index > 0 {
             raw.push(' ');
         }
-        raw.push_str(&STANDARD.encode(entity_id.as_bytes()));
+        STANDARD.encode_string(entity_id, &mut raw);
     }
-    crate::binding::encode_percent(&raw)
+    let mut value = crate::binding::encode_percent(&raw);
+    let mut kept = value.as_str();
+    while CommonDomainCookie::NAME.len() + kept.len() > MAX_COOKIE_NAME_AND_VALUE_BYTES {
+        let Some((_, rest)) = kept.split_once("%20") else {
+            break;
+        };
+        kept = rest;
+    }
+    value.drain(..value.len() - kept.len());
+    value
 }
 
 #[derive(Clone, Copy)]
