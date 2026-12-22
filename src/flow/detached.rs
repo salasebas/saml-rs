@@ -70,12 +70,8 @@ fn ensure_simplesign_octet_matches_consumed_fields(
     let direction = parser_type.query_param();
     let relay_state = request.body_get("RelayState")?;
     let expected = crate::binding::build_simplesign_octet(direction, xml, relay_state, sig_alg);
-    // Older saml-rs versions signed an empty RelayState even when the form omitted it.
-    let matches = octet == expected
-        || (relay_state.is_none()
-            && octet == crate::binding::build_simplesign_octet(direction, xml, Some(""), sig_alg));
 
-    if matches {
+    if octet == expected {
         Ok(())
     } else {
         Err(detached_signature_verification())
@@ -192,6 +188,23 @@ mod tests {
     use crate::tests::engine::test_flow_options;
 
     const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
+
+    #[test]
+    fn simplesign_octet_cannot_add_an_absent_relay_state() {
+        let request = HttpRequest::default();
+        assert!(matches!(
+            ensure_simplesign_octet_matches_consumed_fields(
+                ParserType::SamlRequest,
+                &request,
+                "<xml/>",
+                "alg",
+                "SAMLRequest=<xml/>&RelayState=&SigAlg=alg",
+            ),
+            Err(SamlError::SignatureVerification {
+                reason: SignatureVerificationReason::BindingSignature,
+            })
+        ));
+    }
 
     #[test]
     fn detached_verification_preserves_provider_error() -> Result<(), Box<dyn std::error::Error>> {

@@ -142,3 +142,29 @@ fn spid_issuer_is_scoped_to_one_login() -> Result<(), Box<dyn std::error::Error>
     }
     Ok(())
 }
+
+#[test]
+fn simplesign_signature_over_empty_relay_state_requires_the_field(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (sp, idp) = facades()?;
+    let (peer, target) = descriptors(&sp, &idp)?;
+    let started = sp.start_sso(&target, StartSso::simple_sign())?;
+    let xml = authn_request_xml(&started.outbound)?;
+    let octet = format!("SAMLRequest={xml}&RelayState=&SigAlg={RSA_SHA256}");
+    let key = read_private_key(PRIVKEY, None)?;
+    let mut fields = vec![
+        FormField::new("SAMLRequest", STANDARD.encode(xml)),
+        FormField::new("SigAlg", RSA_SHA256),
+        FormField::new("Signature", sign_octet_string(&octet, &key, RSA_SHA256)?),
+    ];
+    assert!(matches!(
+        idp.receive_sso(&peer, Inbound::simple_sign(fields.clone()), validation()),
+        Err(SamlError::SignatureVerification {
+            reason: SignatureVerificationReason::BindingSignature
+        })
+    ));
+    fields.push(FormField::new("RelayState", ""));
+    let received = idp.receive_sso(&peer, Inbound::simple_sign(fields), validation())?;
+    assert_eq!(received.message().id(), started.pending.request_id());
+    Ok(())
+}
