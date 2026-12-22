@@ -425,7 +425,9 @@ impl Saml {
                 Inbound::post(fields)
             })
         };
+        let mut exchange;
         let (request, redirect, context_id) = if matches!(kind, Consumer::Unsolicited) {
+            exchange = s.runtime.acquire()?;
             (None, Redirect::to(&http::return_to(&s.base, None)?), None)
         } else {
             let relay = match &input {
@@ -434,6 +436,7 @@ impl Saml {
             };
             let attempt = Attempt::from_headers(&parts.headers, relay.as_ref())
                 .map_err(Failure::correlation)?;
+            exchange = s.runtime.acquire()?;
             let record: PendingLogin = attempt.take(s, leaf).await?;
             *consumed = Some(attempt);
             let pending = PendingAuthnRequest::from_snapshot(record.request)?;
@@ -451,7 +454,9 @@ impl Saml {
         };
         let idp = s.idp();
         let input = match input {
-            Input::Artifact(delivered) => artifact::resolve(self, idp.clone(), delivered).await?,
+            Input::Artifact(delivered) => {
+                artifact::resolve(self, &mut exchange, idp.clone(), delivered).await?
+            }
             Input::Message(input) => input,
         };
         let logouts = match &s.logouts {
@@ -459,8 +464,7 @@ impl Saml {
             None => Vec::new(),
         };
         let app = self.clone();
-        let session = s
-            .runtime
+        let session = exchange
             .run(move |cache| {
                 let s = &app.0;
                 let validation = s.validation(cache, leaf)?;

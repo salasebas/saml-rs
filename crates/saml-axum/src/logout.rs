@@ -18,6 +18,7 @@ use crate::{
     event::Failure,
     http::{self, MessageKind},
     pending::Attempt,
+    runtime::Exchange,
     Error, Outcome, Saml, Stage,
 };
 
@@ -137,8 +138,10 @@ impl Saml {
     /// Handle a same-origin POST that ends the browser's local session.
     ///
     /// The adapter checks the single `Origin` header and the optional
-    /// `return_to` query parameter before calling `local`. The callback must
-    /// authenticate and revoke the session and return its [`LocalLogout`].
+    /// `return_to` query parameter, then reserves a slot before calling `local`.
+    /// If no slot is available, [`Error::Busy`] leaves the session active.
+    /// The callback must authenticate and revoke the session and return
+    /// its [`LocalLogout`].
     /// Local revocation stands even if the peer fails to complete logout.
     ///
     /// # Errors
@@ -232,11 +235,13 @@ impl Saml {
             return Err(Error::Forbidden);
         }
         let return_to = http::query_return_to(&self.0.base, req.uri().query())?;
+        let exchange = self.0.runtime.acquire()?;
         let revoked = local(req.into_parts().0.headers).await?;
         let mut response = match revoked.subject {
             Some(subject) => self.0.complete(
                 Stage::Logout,
-                self.start_logout(subject, binding, return_to).await,
+                self.start_logout(exchange, subject, binding, return_to)
+                    .await,
                 Outcome::Started,
             ),
             None => {
@@ -252,6 +257,7 @@ impl Saml {
 
     async fn start_logout(
         &self,
+        mut exchange: Exchange,
         subject: LogoutSubject,
         binding: LogoutBinding,
         return_to: String,
@@ -259,9 +265,7 @@ impl Saml {
         let attempt = Attempt::new()?;
         let relay = attempt.relay_state();
         let app = self.clone();
-        let (request, mut response) = self
-            .0
-            .runtime
+        let (request, mut response) = exchange
             .run(move |_| {
                 let s = &app.0;
                 let idp = s.idp();
@@ -312,10 +316,11 @@ impl Saml {
                 let relay = input.unverified_relay_state()?;
                 let attempt = Attempt::from_headers(&headers, relay.as_ref())
                     .map_err(Failure::correlation)?;
+                let exchange = self.0.runtime.acquire()?;
                 let pending = attempt.take(&self.0, "slo").await?;
                 let mut response = self.0.complete(
                     Stage::Slo,
-                    self.finish_logout(input, pending).await,
+                    self.finish_logout(exchange, input, pending).await,
                     Outcome::Verified,
                 );
                 attempt.clear(&mut response);
@@ -326,13 +331,13 @@ impl Saml {
 
     async fn finish_logout(
         &self,
+        mut exchange: Exchange,
         input: Inbound<LogoutResponse>,
         pending: PendingLogout,
     ) -> Result<Response, Error> {
         let redirect = http::stored_return_to(&self.0.base, &pending.return_to)?;
         let app = self.clone();
-        self.0
-            .runtime
+        exchange
             .run(move |cache| {
                 let s = &app.0;
                 let idp = s.idp();
@@ -368,9 +373,8 @@ impl Saml {
         F: Future<Output = Result<(), Error>>,
     {
         let app = self.clone();
-        let received = self
-            .0
-            .runtime
+        let mut exchange = self.0.runtime.acquire()?;
+        let received = exchange
             .run(move |cache| {
                 let s = &app.0;
                 let idp = s.idp();
@@ -404,9 +408,7 @@ impl Saml {
             Err(refusal) => (Err(refusal), Outcome::RequestRefused),
         };
         let app = self.clone();
-        let response = self
-            .0
-            .runtime
+        let response = exchange
             .run(move |_| {
                 let s = &app.0;
                 let idp = s.idp();

@@ -450,6 +450,65 @@ async fn a_logout_blocks_only_the_matching_login_already_in_flight() -> TestResu
 }
 
 #[tokio::test]
+async fn busy_logout_leaves_sessions_attempts_and_request_ids_available_for_retry() -> TestResult {
+    let fed = Federation::configured(LogoutBinding::Redirect, |b| b.concurrency(1))?;
+    let (cookie, reply) = fed.start(Status::success(), RespondSlo::redirect()).await?;
+    let started = fed
+        .idp
+        .start_slo(&fed.sp, &subject("phone")?, StartSlo::redirect())?;
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, blocked) = std::sync::mpsc::channel();
+    let login = fed.saml.login();
+    let worker = tokio::spawn(login.send(move |request| {
+        let _ = entered.send(());
+        let _ = blocked.recv_timeout(Duration::from_secs(10));
+        request.redirect()
+    }));
+    ready.await?;
+    for request in [
+        callback(&reply, Some(&cookie))?,
+        callback(&started.outbound, None)?,
+        Request::post(LOGOUT)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, SESSION)
+            .body(Body::empty())?,
+    ] {
+        let busy = send(&fed.app, request).await?;
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!busy.headers().contains_key(header::SET_COOKIE));
+    }
+    release.send(())?;
+    worker.await??;
+    {
+        let records = fed.sessions.lock().await;
+        assert_eq!(records.local_calls, 1);
+        assert_eq!(records.remote_calls, 0);
+        assert_eq!(records.active, [subject("phone")?]);
+    }
+    let completed = send(&fed.app, callback(&reply, Some(&cookie))?).await?;
+    assert_eq!(completed.status(), StatusCode::SEE_OTHER);
+    let saml = fed.saml.clone();
+    let app = Router::new()
+        .route(
+            SLO,
+            fed.saml.slo(move |state, request| async move {
+                assert!(matches!(saml.login().redirect().await, Err(Error::Busy)));
+                revoke(state, request).await
+            })?,
+        )
+        .with_state(fed.sessions.clone());
+    let response = send(&app, callback(&started.outbound, None)?).await?;
+    fed.idp.finish_slo(
+        &fed.sp,
+        &started.pending,
+        inbound(response, fed.binding).await?,
+        validation(),
+    )?;
+    assert_eq!(fed.sessions.lock().await.remote_calls, 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn disconnecting_during_revocation_does_not_leave_a_live_session() -> TestResult {
     let fed = Federation::new(LogoutBinding::Redirect)?;
     let started = fed

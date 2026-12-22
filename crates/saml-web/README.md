@@ -416,11 +416,13 @@ let setup = SpSetup::from(config)
 ```
 
 Clones share a connection's slots. A busy SP returns 503 before it takes
-a pending attempt. Local logout still revokes the host session first.
+a pending attempt. For local logout, Axum reserves a slot before calling
+the host, so the session stays active if the SP is busy. Actix Web, Rocket
+and Warp take the logout subject after the host revokes the session.
 A blocking job keeps its slot if the handler disconnects. Rocket retains
 its six global login preparation slots and inline artifact issuance.
 
-| SP | Default jobs per connection | Body limits and read deadlines | Tests |
+| SP | Default slots per connection | Body limits and read deadlines | Tests |
 | --- | --- | --- | --- |
 | Axum | 8 | `body_limit` defaults to 2 MiB. Reads time out after 15 seconds. | [Limits and cancellation](../saml-axum/tests/login/limits.rs) |
 | Actix Web | No cap | Set `FormConfig` for forms. Use `PayloadConfig` and a timeout in middleware before extraction. | [Admission and expiry](../saml-actix-web/tests/stores.rs), [middleware](../saml-actix-web/tests/browser.rs) |
