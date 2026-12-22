@@ -273,6 +273,8 @@ Unless a row or cell says otherwise, support covers encryption and decryption.
   RSA-v1.5 only with `crypto-legacy-algorithms`. `crypto-fips` lacks Triple
   DES and RSA-v1.5, and refuses the SHA-1 digest and MGF1 of RSA-OAEP-MGF1P.
   RSA-v1.5 decryption also needs `Rsa15KeyTransportPolicy::AllowDecryption`.
+  On RustCrypto, [key resolution](#key-resolution) can stop at another
+  recipient's embedded RSA-v1.5 key.
   `CbcDecryptionPolicy::Reject` stops Triple DES, AES-128, AES-192, and
   AES-256 CBC decryption.
 
@@ -423,9 +425,14 @@ tries its configured decryption keys in order, and with each one the embedded
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Decrypt with an `EncryptedKey` embedded in the `ds:KeyInfo` of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.1 | Always |
-| With several embedded `EncryptedKey` elements, use the first one the entity can decrypt | Recommended | E43 | Always |
+| With several embedded `EncryptedKey` elements, use the first one the entity can decrypt | Recommended | E43 | Except when an earlier RSA-v1.5 key for another recipient stops the search on RustCrypto |
 | Resolve a `ds:RetrievalMethod` of type `EncryptedKey` whose same-document reference names an `EncryptedKey` inside the encrypted element, such as a sibling of `EncryptedData` | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Always |
 | Resolve a [key outside the encrypted element](#keys-in-authenticated-content) within authenticated content | Mandatory | XML Encryption 1.0 §3.5, §3.5.2, E43 | Login, logout, and name identifier management |
+
+With `Rsa15KeyTransportPolicy::AllowDecryption`, RustCrypto's implicit rejection
+can return synthetic key bytes for another recipient's RSA-v1.5 `EncryptedKey`.
+Bergshamra then tries to decrypt the data with those bytes. If that fails,
+it skips the remaining embedded keys for the current decryption key.
 
 #### Decrypted content
 
