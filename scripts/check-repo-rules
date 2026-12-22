@@ -108,12 +108,23 @@ if [[ $major == 0 ]]; then
   # The version on its own: not part of a longer dotted number such as an OID
   # arc, and not the end of the migration directory name `<current>.x-to-<next>.0`.
   next_version="(^|[^-0-9.])v?$next(\\.[0-9]+)?(\$|[^0-9.]|\\.(\$|[^0-9]))"
-  check 'A future release version in prose. AGENTS.md: "Name no future release version in prose."' \
-    "$({
+  future_versions=$(
+    {
       git grep -n -I -E "$next_version" -- '*.md' ':!CHANGELOG.md' \
         ':!docs/migrations' || true
       git grep -n -I -E '^[[:space:]]*//' -- '*.rs' | grep -E "$next_version" || true
-    })"
+    } | NEXT_VERSION="$next_version" awk '
+      {
+        prose = tolower($0)
+        gsub(/https:\/\/(docs\.rs\/bergshamra[-a-z]*|github\.com\/kushaldas\/bergshamra)\/[^[:space:])>]+/, "", prose)
+        gsub(/`?(bergshamra|gamlastan|uppsala)`? [0-9]+\.[0-9]+\.[0-9]+/, "", prose)
+        if ($0 ~ /^benchmarks\//) gsub(/\| [0-9]+\.[0-9]+ /, "| ", prose)
+        if (prose ~ ENVIRON["NEXT_VERSION"]) print
+      }
+    '
+  )
+  check 'A future release version in prose. AGENTS.md: "Name no future release version in prose."' \
+    "$future_versions"
 fi
 
 issue_link='github\.com/salasebas/saml-rs/(issues|pull)/[0-9]+|(^|[^&#/[:alnum:]])#[0-9]+($|[^-;_[:alnum:]])'
