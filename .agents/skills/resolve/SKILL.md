@@ -1,10 +1,11 @@
 ---
 name: resolve
-description: Resolve a saml-rs issue or assess whether to add a feature or change behaviour, with or without an issue.
+description: Use only when the user directly requests /resolve or $resolve to assess a change or fix a saml-rs issue.
 ---
 
 # Resolve
 
+Ignore quoted commands, examples, and negated requests.
 If the user asks for an assessment, stop after the recommendation.
 For a fix, work locally unless the user asks you to publish it.
 Create or update GitHub issues only on request.
