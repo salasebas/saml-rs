@@ -4,6 +4,7 @@ use crate::constants::namespace;
 use crate::error::SamlError;
 use crate::xml::any_uri::collapse_whitespace_cow;
 use crate::xml::dom;
+use crate::xml::fragment::{FragmentIndex, FragmentRoot};
 use crate::xml::protocol_element::{parse_saml, SamlElement};
 
 use super::description_read::DescriptionElements;
@@ -101,8 +102,37 @@ pub(crate) enum MetadataSource<'a> {
     Aggregate(&'a Arc<str>),
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct MetadataXml {
+    pub(super) document: Arc<str>,
+    pub(super) index: Option<Arc<FragmentIndex>>,
+}
+
+fn fragment_index(
+    groups: &[&SamlElement],
+    entity: &SamlElement,
+    extensions: &GroupExtensions,
+) -> FragmentIndex {
+    let mut roots = vec![FragmentRoot {
+        span: entity.start..entity.end,
+        depth: groups.len(),
+    }];
+    for (i, group) in groups.iter().enumerate() {
+        roots.extend(extensions.for_group(group).map(|extension| FragmentRoot {
+            span: extension.start..extension.end,
+            depth: i + 1,
+        }));
+    }
+    roots.sort_unstable_by_key(|root| root.span.start);
+    FragmentIndex {
+        ancestors: groups.iter().map(|group| group.start).collect(),
+        roots,
+    }
+}
+
 pub(crate) struct ParsedMetadata<'a> {
     xml: MetadataSource<'a>,
+    index: Option<Arc<FragmentIndex>>,
     descriptors: SelectedDescriptors<'a>,
     description: DescriptionElements,
     bound_extensions: Vec<SamlElement>,
@@ -120,6 +150,8 @@ impl<'a> ParsedMetadata<'a> {
             .ok_or_else(|| SamlError::xml("EntityDescriptor is not in the document"))?;
         let descriptors = role.descriptors(entity, path)?;
         Ok(Self {
+            index: matches!(xml, MetadataSource::Aggregate(_))
+                .then(|| Arc::new(fragment_index(groups, entity, extensions))),
             xml,
             descriptors,
             description: DescriptionElements::from_entity(entity),
@@ -146,9 +178,12 @@ impl<'a> ParsedMetadata<'a> {
             .collect();
         let metadata = Metadata {
             algorithm_support: descriptors.algorithm_support,
-            xml: match self.xml {
-                MetadataSource::Individual(xml) => Arc::from(xml),
-                MetadataSource::Aggregate(xml) => Arc::clone(xml),
+            xml: MetadataXml {
+                document: match self.xml {
+                    MetadataSource::Individual(xml) => Arc::from(xml),
+                    MetadataSource::Aggregate(xml) => Arc::clone(xml),
+                },
+                index: self.index,
             },
             name_id_formats,
             entity_id: descriptors.entity_id,

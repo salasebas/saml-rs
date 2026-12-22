@@ -89,3 +89,49 @@ fn aggregate_components() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "release benchmark of structured attributes in aggregate metadata"]
+fn aggregate_structured_attributes() -> Result<(), Box<dyn std::error::Error>> {
+    let mut xml = String::from(
+        r#"<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:x="urn:example">"#,
+    );
+    for i in 0..1000 {
+        xml.push_str(&format!(r#"<EntityDescriptor entityID="https://idp-{i}.example">
+            <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example/login"/>
+                <a:Attribute Name="role"><a:AttributeValue><x:Role>staff</x:Role></a:AttributeValue></a:Attribute>
+            </IDPSSODescriptor>
+        </EntityDescriptor>"#));
+    }
+    xml.push_str("</EntitiesDescriptor>");
+    let aggregate =
+        MetadataAggregate::from_xml(&xml, MetadataTrustPolicy::Unverified, XmlLimits::default())?;
+    for i in [0, 999] {
+        let id = EntityId::try_new(format!("https://idp-{i}.example"))?;
+        let descriptor = aggregate.idp_descriptor(&id)?;
+        let read = || black_box(&descriptor).advertised_attributes();
+        let attributes = read()?;
+        let [crate::AttributeValue::Structured(value)] = attributes[0].values() else {
+            return Err("expected a structured role".into());
+        };
+        assert_eq!(
+            value.xml(),
+            r#"<a:AttributeValue xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:x="urn:example"><x:Role>staff</x:Role></a:AttributeValue>"#
+        );
+        measure(&format!("aggregate/structured-1000/member-{i}"), read)?;
+        measure(
+            &format!("aggregate/structured-1000/lookup-read-{i}"),
+            || {
+                let attributes = aggregate
+                    .idp_descriptor(black_box(&id))?
+                    .advertised_attributes()?;
+                let [crate::AttributeValue::Structured(value)] = attributes[0].values() else {
+                    return Err(crate::SamlError::xml("expected a structured role"));
+                };
+                Ok(black_box(value.xml()).len())
+            },
+        )?;
+    }
+    Ok(())
+}

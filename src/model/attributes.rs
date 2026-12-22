@@ -837,6 +837,7 @@ impl Attributes {
             .collect();
         let mut structured = StructuredValues::read(
             xml,
+            None,
             elements
                 .iter()
                 .filter(|element| element.is(namespace::ASSERTION, "Attribute"))

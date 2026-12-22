@@ -108,12 +108,65 @@ impl fmt::Debug for Fragment {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct FragmentRoot {
+    pub(crate) span: Range<usize>,
+    pub(crate) depth: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct FragmentIndex {
+    pub(crate) ancestors: Vec<usize>,
+    pub(crate) roots: Vec<FragmentRoot>,
+}
+
+impl FragmentIndex {
+    fn contexts(&self, xml: &str, starts: &[usize]) -> Result<Vec<Context>, SamlError> {
+        let mut found = Vec::with_capacity(starts.len());
+        let mut ancestors = Vec::new();
+        while let Some(&start) = starts.get(found.len()) {
+            let index = self.roots.partition_point(|root| root.span.end <= start);
+            let root = self
+                .roots
+                .get(index)
+                .filter(|root| root.span.contains(&start))
+                .ok_or_else(|| SamlError::xml("element is outside the selected subtrees"))?;
+            for &offset in self.ancestors.iter().take(root.depth).skip(ancestors.len()) {
+                let Event::Start(element) = Reader::from_str(&xml[offset..])
+                    .read_event()
+                    .map_err(xml_err)?
+                else {
+                    return Err(SamlError::xml("expected an ancestor start tag"));
+                };
+                ancestors.push(declarations(&element)?);
+            }
+            let count = starts.partition_point(|&offset| offset < root.span.end);
+            scan_contexts(
+                &xml[root.span.clone()],
+                root.span.start,
+                &starts[..count],
+                ancestors[..root.depth].to_vec(),
+                &mut found,
+            )?;
+        }
+        Ok(found)
+    }
+}
+
 /// Capture fragments in the requested order, sharing ancestor declarations.
-pub(crate) fn fragments(xml: &str, spans: &[Range<usize>]) -> Result<Vec<Fragment>, SamlError> {
+pub(crate) fn fragments(
+    xml: &str,
+    spans: &[Range<usize>],
+    index: Option<&FragmentIndex>,
+) -> Result<Vec<Fragment>, SamlError> {
     let mut order: Vec<usize> = (0..spans.len()).collect();
     order.sort_by_key(|&index| spans[index].start);
     let starts: Vec<usize> = order.iter().map(|&index| spans[index].start).collect();
-    let mut ordered: Vec<_> = order.into_iter().zip(contexts(xml, &starts)?).collect();
+    let captured = match index {
+        Some(index) => index.contexts(xml, &starts)?,
+        None => contexts(xml, &starts)?,
+    };
+    let mut ordered: Vec<_> = order.into_iter().zip(captured).collect();
     ordered.sort_unstable_by_key(|(index, _)| *index);
     spans
         .iter()
@@ -218,14 +271,23 @@ fn write_declared_on<'a>(
 }
 
 fn contexts(xml: &str, starts: &[usize]) -> Result<Vec<Context>, SamlError> {
-    let mut reader = Reader::from_str(xml);
-    let bom_len = utf8_bom_len(xml);
-    let mut ancestors: Vec<Declarations> = Vec::new();
     let mut found = Vec::with_capacity(starts.len());
+    scan_contexts(xml, utf8_bom_len(xml), starts, Vec::new(), &mut found)?;
+    Ok(found)
+}
+
+fn scan_contexts(
+    xml: &str,
+    offset: usize,
+    starts: &[usize],
+    mut ancestors: Vec<Declarations>,
+    found: &mut Vec<Context>,
+) -> Result<(), SamlError> {
+    let mut reader = Reader::from_str(xml);
     while let Some(&start) = starts.get(found.len()) {
-        let before = bom_len + reader.buffer_position() as usize;
+        let before = offset + reader.buffer_position() as usize;
         let event = reader.read_event().map_err(xml_err)?;
-        let after = bom_len + reader.buffer_position() as usize;
+        let after = offset + reader.buffer_position() as usize;
         let here = |start: &usize| (before..after).contains(start);
         match event {
             Event::Start(element) => {
@@ -265,7 +327,7 @@ fn contexts(xml: &str, starts: &[usize]) -> Result<Vec<Context>, SamlError> {
             | Event::GeneralRef(_) => {}
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 fn declarations(element: &BytesStart<'_>) -> Result<Declarations, SamlError> {
@@ -422,7 +484,7 @@ mod tests {
         ];
 
         assert_eq!(
-            fragments(xml, &spans)?
+            fragments(xml, &spans, None)?
                 .iter()
                 .map(Fragment::xml)
                 .collect::<Vec<_>>(),
@@ -455,7 +517,7 @@ mod tests {
             .iter()
             .map(|node| node.start..node.end)
             .collect();
-        let batch = fragments(xml, &spans)?;
+        let batch = fragments(xml, &spans, None)?;
         let [first, second, local] = batch.as_slice() else {
             return Err("expected three fragments".into());
         };

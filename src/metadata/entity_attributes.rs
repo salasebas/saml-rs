@@ -279,7 +279,7 @@ impl From<SubjectIdRequirement> for Attribute {
 
 pub(super) fn entity_attributes(
     bound: &[SamlElement],
-    xml: &str,
+    xml: &super::read::MetadataXml,
 ) -> Result<EntityAttributes, SamlError> {
     let elements = bound
         .iter()
@@ -293,9 +293,13 @@ pub(super) fn entity_attributes(
 
 pub(super) fn read_attributes<'a>(
     elements: impl Iterator<Item = &'a SamlElement> + Clone,
-    xml: &str,
+    xml: &super::read::MetadataXml,
 ) -> Result<Vec<Attribute>, SamlError> {
-    let mut structured = StructuredValues::read(xml, elements.clone().flat_map(attribute_values))?;
+    let mut structured = StructuredValues::read(
+        &xml.document,
+        xml.index.as_deref(),
+        elements.clone().flat_map(attribute_values),
+    )?;
     elements
         .map(|element| read_attribute(element, &mut structured))
         .collect()

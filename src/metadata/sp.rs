@@ -202,7 +202,7 @@ impl SpMetadata {
     ) -> Result<super::AttributeConsumingServiceSelection, SamlError> {
         super::attribute_services_read::select(
             &self.roles[role].attribute_services,
-            self.inner.metadata_xml(),
+            &self.inner.xml,
             index,
         )
     }
