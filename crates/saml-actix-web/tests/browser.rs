@@ -157,6 +157,51 @@ async fn form(response: HttpResponse, action: &str) -> TestResult<Fields> {
 }
 
 #[actix_web::test]
+async fn post_rejects_lossy_fields_before_login_and_preserves_utf8() -> TestResult {
+    use actix_web::FromRequest;
+
+    let (sp, idp, _) = providers(LoginOptions::default()).await?;
+    let idp = web::Data::new(idp);
+    let login = Sp::login_with(
+        sp,
+        TestRequest::get().uri("/custom/login").to_http_request(),
+        StartSso::post(),
+    )
+    .await?;
+    let fields = form(login, "https://idp.example/auth/post").await?;
+    let mut encoder = url::form_urlencoded::Serializer::new(String::new());
+    encoder.extend_pairs(fields.iter().filter(|(name, _)| name != "RelayState"));
+    let message = encoder.finish();
+    for extra in [
+        "RelayState=%FF",
+        "RelayState=%EF%BF%BD",
+        "%FF=x",
+        "RelayState=caf%C3%A9",
+    ] {
+        let (req, mut payload) = TestRequest::post()
+            .uri("/auth/post")
+            .insert_header((header::CONTENT_TYPE, "application/x-www-form-urlencoded"))
+            .set_payload(format!("{message}&{extra}"))
+            .to_http_parts();
+        let fields = web::Form::from_request(&req, &mut payload).await?;
+        let mut called = false;
+        let answer = Idp::sso_form(idp.clone(), &req, fields, async |_| {
+            called = true;
+            accept()
+        })
+        .await;
+        if extra == "RelayState=caf%C3%A9" {
+            let response = form(answer?, "https://sp.example/custom/acs").await?;
+            assert!(response.contains(&("RelayState".into(), "café".into())));
+        } else {
+            assert!(!called, "{extra}");
+            assert_eq!(rejection(answer)?, StatusCode::BAD_REQUEST);
+        }
+    }
+    Ok(())
+}
+
+#[actix_web::test]
 async fn browser_bindings_keep_the_account_policy_and_browser_correlation() -> TestResult {
     let (sp, idp, events) = providers(
         LoginOptions::default()

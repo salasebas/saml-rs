@@ -16,11 +16,7 @@ pub(super) async fn read(req: &HttpRequest, payload: web::Payload) -> Result<Del
             let fields =
                 web::Form::<Vec<(String, String)>>::from_request(req, &mut payload.into_inner())
                     .await?;
-            let fields: Vec<_> = fields
-                .into_inner()
-                .into_iter()
-                .map(|(k, v)| saml_rs::FormField::new(k, v))
-                .collect();
+            let fields = super::form_fields(fields)?;
             saml_web::artifact_form(&fields).map_err(invalid)
         }
         _ => Err(invalid(())),
