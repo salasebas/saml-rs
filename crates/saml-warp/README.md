@@ -208,6 +208,9 @@ logouts for five minutes. Each role has 16,384 replay entries. Logout
 responses without an expiry use a one-hour fallback. Restarting loses this
 state. You can persist application sessions separately.
 
+Rate-limit new login attempts at your proxy or in your application.
+Abandoned attempts can fill the pending store and block new logins.
+
 ## Route tenants and rotate keys
 
 Store boxed filters that return `Response` in `TenantRegistry`. Include

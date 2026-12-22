@@ -29,6 +29,9 @@ different cookie and failure contracts below.
 | Rocket | 1,024 per flow for five minutes | 10,000 | [Contract](../saml-rocket/examples/rocket_contract/tests.rs) | [Rocket](../saml-rocket/examples/rocket_contract.rs) |
 | Warp | 4,096 per flow for five minutes | 16,384 | [Contract](../saml-warp/examples/warp_contract/tests.rs) | [Warp](../saml-warp/examples/warp_contract.rs) |
 
+Rate-limit new login attempts at your proxy or in your application.
+Abandoned attempts can fill the pending store and block new logins.
+
 Actix Web, Rocket and Warp use the same default replay limit for the IdP.
 Each SP saves a snapshot before sending a login or logout request. The
 solicited POST, SimpleSign or Redirect logout callback consumes it once.
