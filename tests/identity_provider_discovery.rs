@@ -277,6 +277,22 @@ fn remembered_cookie_value_stays_within_browser_cookie_limits(
 }
 
 #[test]
+fn writer_keeps_the_newest_short_entries_that_fit() -> Result<(), Box<dyn std::error::Error>> {
+    let existing = format!("{}{}", "YTpi+".repeat(1061), vec!["YTpj"; 577].join("+"));
+    let cookie = remember(
+        IDP_ENTITY_ID,
+        "example.org",
+        CommonDomainCookieLifetime::Session,
+        Some(&existing),
+    )?;
+    assert_eq!(
+        cookie.value(),
+        format!("{}{IDP_ENTITY_COOKIE_VALUE}", "YTpj%20".repeat(577))
+    );
+    Ok(())
+}
+
+#[test]
 fn cookie_name_counts_toward_the_4096_byte_limit() -> Result<(), Box<dyn std::error::Error>> {
     fn listed(tail: usize) -> Result<String, Box<dyn std::error::Error>> {
         let entity = format!("https://idp.example.net/{}", "a".repeat(tail));
