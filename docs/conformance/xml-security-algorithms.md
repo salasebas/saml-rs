@@ -58,6 +58,7 @@ its peer.
 | SHA-1 digest | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | HMAC-SHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | Canonical XML 1.0 without comments | Conformance §4.1 | Supported | Supported |
+| Canonical XML 1.1 with or without comments, in `SignedInfo` and as a reference transform | [Canonical XML 1.1 §2.4](https://www.w3.org/TR/xml-c14n11/#DocSubsets) | [Partial](#canonical-xml-11) | [Partial](#canonical-xml-11) |
 | Enveloped-signature transform | Conformance §4.1 | Supported | Supported |
 | RSAwithSHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
 | DSAwithSHA1 | Conformance §4.1 | [Partial](#signature-algorithms-by-build) | [Partial](#signature-algorithms-by-build) |
@@ -143,6 +144,25 @@ without `crypto-legacy-algorithms` is not in that job.
   [reference and coverage processing](#reference-and-coverage-processing)
   says. A `#` and ID reference drops comments in either form, as XMLDSig 1.1
   §4.4.3.3 says.
+
+### Canonical XML 1.1
+
+- **Supported:** the signer can use either form as a reference transform
+  through `TransformAlgorithm::Custom` in `signed_reference_transforms`.
+  `ExcludeWeakAlgorithms` and `AllowWeakAlgorithms` permit both forms in
+  `SignedInfo` and on references. All metadata policies that require a
+  signature permit both forms in `SignedInfo`. Only
+  `RequireSignatureAllowingInclusiveCanonicalization` permits them on
+  metadata references.
+- **Not supported:** the signer always uses exclusive canonicalization for
+  `SignedInfo`. `StrictRsaSha2` requires exclusive canonicalization. The
+  verifier [refuses comments in `SignedInfo`](#reference-and-coverage-processing)
+  when the method keeps comments.
+- **Not supported:** Canonical XML 1.1 forbids inheriting `xml:id` from
+  ancestors outside the canonicalized subset. Bergshamra 0.12.3 copies it
+  from `EntityDescriptor` onto `SignedInfo`, for example, or from SOAP
+  `Body` onto a referenced `LogoutRequest`. The extra attribute changes
+  the bytes the verifier checks, so a conforming signature fails.
 
 ### Other reference transform lists
 
@@ -360,7 +380,7 @@ SOAP name identifier management messages.
 | Allow additional provider-supported algorithms in a pinned metadata signature. `RequireSignatureAllowingWeakAlgorithms` accepts the provider-supported set, and the other policies leave out the weak algorithms and keys | Optional | E50, E81 | `MetadataTrustPolicy` variants. See [weak algorithms and keys](#weak-algorithms-and-keys) |
 | Reject a signature with a `ds:Object` child | Recommended | Core §5.4.5, E91 | Always |
 | Reject a signature whose reference has a transform other than the enveloped-signature transform and a canonicalization transform | Optional | Core §5.4.4 | Always |
-| Accept a transform outside the Core §5.4.4 list only when it excludes no content of the SAML message: inclusive Canonical XML 1.0 or 1.1, with or without comments | Mandatory | Core §5.4.4 | `XmlSignatureProfile::ExcludeWeakAlgorithms`, `AllowWeakAlgorithms` |
+| Accept a reference transform outside the Core §5.4.4 list only when it excludes no content of the SAML message: inclusive Canonical XML 1.0 or [1.1](#canonical-xml-11), with or without comments | Mandatory | Core §5.4.4 | `XmlSignatureProfile::ExcludeWeakAlgorithms`, `AllowWeakAlgorithms` |
 
 #### HMAC truncation
 
