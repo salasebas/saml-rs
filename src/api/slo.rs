@@ -317,7 +317,8 @@ impl ServiceProvider {
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
     /// exchange that sent the request, so its `Destination` is not compared,
     /// whatever URI it holds, and it needs no local SOAP endpoint.
-    /// [`LogoutResponse::destination`] returns only an absolute HTTP(S) URL.
+    /// [`LogoutResponse::destination`] returns only URLs that pass
+    /// [`crate::EndpointUrl::try_new`].
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),

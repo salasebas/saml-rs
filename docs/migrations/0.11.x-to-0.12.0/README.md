@@ -6,3 +6,6 @@ If you use `saml-axum`, [handle overload before session revocation](axum-overloa
 
 If you supply identifiers or attributes for outgoing messages,
 [check their XML characters](xml-characters.md).
+
+If you configure endpoints or read them from metadata,
+[check endpoint URLs for control characters and surrounding whitespace](endpoint-urls.md).

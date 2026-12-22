@@ -403,7 +403,7 @@ impl IdpMetadata {
     /// whitespace collapse, also when that leaves them empty.
     /// [`ServiceProvider::resolve_artifact`](crate::ServiceProvider::resolve_artifact)
     /// refuses an artifact whose index names an endpoint without the SOAP
-    /// binding or an absolute HTTP(S) location.
+    /// binding or a location that passes [`crate::EndpointUrl::try_new`].
     ///
     /// # Errors
     ///

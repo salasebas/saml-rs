@@ -1,6 +1,8 @@
 use crate::error::SamlError;
 
-/// Absolute HTTP(S) endpoint URL used by typed SAML endpoint wrappers.
+/// Absolute HTTP(S) URL without control characters or surrounding whitespace.
+///
+/// The original spelling is preserved for exact endpoint comparisons.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EndpointUrl(String);
 
@@ -21,7 +23,8 @@ impl EndpointUrl {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the URL is not absolute HTTP(S).
+    /// Returns [`SamlError::Invalid`] when the URL is not absolute HTTP(S),
+    /// contains a control character, or starts or ends with whitespace.
     pub fn try_new(value: impl Into<String>) -> Result<Self, SamlError> {
         let value = value.into();
         Self::parse(&value)?;
@@ -30,6 +33,11 @@ impl EndpointUrl {
 
     pub(crate) fn parse(value: &str) -> Result<url::Url, SamlError> {
         const REQUIREMENT: &str = "endpoint URL must be absolute HTTP(S)";
+        if value.trim() != value || value.contains(char::is_control) {
+            return Err(SamlError::Invalid(
+                "endpoint URL must not contain control characters or surrounding whitespace".into(),
+            ));
+        }
         let parsed = url::Url::parse(value)
             .map_err(|err| SamlError::Invalid(format!("{REQUIREMENT}: {err}")))?;
         if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() {

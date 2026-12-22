@@ -537,7 +537,7 @@ fn signed_response_with_namespaces_declared_on_the_envelope_is_finished(
 #[test]
 fn unsigned_start_rejects_a_soap_url_with_an_invalid_xml_character() -> Result<(), SamlError> {
     let (sp, _, _, idp) = parties()?;
-    let endpoint = EndpointUrl::try_new(format!("{IDP_SOAP}\u{1}"))?;
+    let endpoint = EndpointUrl::try_new(format!("{IDP_SOAP}\u{FFFE}"))?;
     assert!(matches!(
         sp.identity_provider(&idp)
             .start_paos_login(StartPaosSso::new(endpoint).allow_unsigned_authn_request()),
