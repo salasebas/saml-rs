@@ -131,6 +131,9 @@ the matching entry once, even if verification then fails. Start again after
 a failure. Each role has a replay cache with a limit of 16,384 entries.
 By default, logout responses without expiry use an hour of replay protection.
 
+Rate-limit new login attempts at your proxy or in your application.
+Abandoned attempts can fill the pending store and block new logins.
+
 Pass `SpSetup` to `Sp::from_config` to set `pending_lifetime` for both
 attempts and cookies, `clock_skew` for browser login and logout checks,
 and `replay_retention` for replay claims without a protocol expiry.

@@ -233,6 +233,9 @@ By default, each SP holds up to
 1,024 pending logins and 1,024 pending logouts. Each role keeps up to 10,000
 replay entries. Restarting the process loses these records. Store account sessions separately.
 
+Rate-limit new login attempts at your proxy or in your application.
+Abandoned attempts can fill the pending store and block new logins.
+
 ## Route tenants and rotate keys
 
 Manage `registry.resolver()` for `Sp` or `Idp` and mount `Sp::tenant_routes()`
