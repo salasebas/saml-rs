@@ -1,5 +1,5 @@
 {
   "skillOverrides": {
-    "resolve": "user-invocable-only"
+    "resolve-saml": "user-invocable-only"
   }
 }

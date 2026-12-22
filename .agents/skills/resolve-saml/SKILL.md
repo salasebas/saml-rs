@@ -1,9 +1,9 @@
 ---
-name: resolve
-description: Resolve a saml-rs issue or assess whether to add a feature or change behaviour, with or without an issue.
+name: resolve-saml
+description: Trigger this when the user requests "resolve-saml" to assess a change or fix an issue.
 ---
 
-# Resolve
+# Resolve SAML
 
 If the user asks for an assessment, stop after the recommendation.
 For a fix, work locally unless the user asks you to publish it.
