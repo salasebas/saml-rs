@@ -49,7 +49,7 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 
 ## Findings and issues
 
-When the user explicitly invokes [Resolve](.agents/skills/resolve/SKILL.md),
+When the user explicitly invokes [Resolve SAML](.agents/skills/resolve-saml/SKILL.md),
 create or update issues only on request, including upstream reports.
 
 Issues live in `salasebas/saml-rs`. Report confirmed pre-existing bugs and
