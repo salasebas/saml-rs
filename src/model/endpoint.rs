@@ -31,13 +31,18 @@ impl EndpointUrl {
         Ok(Self(value))
     }
 
-    pub(crate) fn parse(value: &str) -> Result<url::Url, SamlError> {
-        const REQUIREMENT: &str = "endpoint URL must be absolute HTTP(S)";
+    pub(crate) fn validate_text(value: &str) -> Result<(), SamlError> {
         if value.trim() != value || value.contains(char::is_control) {
             return Err(SamlError::Invalid(
                 "endpoint URL must not contain control characters or surrounding whitespace".into(),
             ));
         }
+        Ok(())
+    }
+
+    pub(crate) fn parse(value: &str) -> Result<url::Url, SamlError> {
+        const REQUIREMENT: &str = "endpoint URL must be absolute HTTP(S)";
+        Self::validate_text(value)?;
         let parsed = url::Url::parse(value)
             .map_err(|err| SamlError::Invalid(format!("{REQUIREMENT}: {err}")))?;
         if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() {
