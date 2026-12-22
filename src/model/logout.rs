@@ -548,8 +548,8 @@ impl LogoutResponse {
         self.in_response_to.as_ref()
     }
 
-    /// `Destination`, when it is an absolute HTTP(S) URL, with its XML Schema
-    /// `anyURI` whitespace collapsed.
+    /// `Destination`, when it passes [`EndpointUrl::try_new`] after XML Schema
+    /// `anyURI` whitespace collapse.
     ///
     /// Returns `None` when the response has no `Destination` and when the
     /// `Destination` holds another URI. Only a SOAP response can hold one,

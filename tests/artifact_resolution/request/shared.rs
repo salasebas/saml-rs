@@ -318,3 +318,23 @@ fn replicas_use_the_issuing_lifetime_and_store_clock() -> Result<(), Box<dyn Err
 
 #[cfg(unix)]
 mod sqlite;
+
+#[test]
+fn invalid_redirect_endpoint_prevents_request_artifact_storage() -> Result<(), SamlError> {
+    let (config, _, _) = replica_config()?;
+    let (idp, _) = make_idp(IDP_ENTITY_ID)?;
+    let descriptor = IdpDescriptor::from_metadata_xml(
+        EntityId::try_new(IDP_ENTITY_ID)?,
+        &idp.metadata_xml().replace("/art\"", "/art&#xA0;\""),
+        MetadataTrustPolicy::Unverified,
+    )?;
+    let store = Store::default();
+    let result = ServiceProvider::new(config).start_sso_artifact(
+        &descriptor,
+        StartSso::artifact(ArtifactDelivery::redirect(7)),
+        &mut store.handle(),
+    );
+    assert!(store.lock()?.is_empty());
+    assert!(matches!(result, Err(SamlError::Invalid(_))));
+    Ok(())
+}

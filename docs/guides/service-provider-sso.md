@@ -284,7 +284,8 @@ hint for operators. Omit URLs, identifiers, credentials, and SAML messages.
 ### The ACS URL is relative
 
 Use the full public URL registered with the IdP. Both `parse` and
-`EndpointUrl::try_new` require an absolute HTTP or HTTPS URL.
+`EndpointUrl::try_new` require an absolute HTTP or HTTPS URL without control
+characters or surrounding whitespace.
 
 For example, `/acs` returns `SamlError::Invalid`. Use `https://sp.example.com/acs`.
 

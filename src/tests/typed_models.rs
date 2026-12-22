@@ -51,7 +51,7 @@ fn typed_models_saml_strings_are_empty_only_with_xml_whitespace(
 #[test]
 fn typed_models_endpoint_url_accepts_absolute_http_urls() -> Result<(), Box<dyn std::error::Error>>
 {
-    let original = "https://SP.example.com:443/acs?return=%2f";
+    let original = "https://SP.example.com:443/acs?return=%2f%0D%0A";
     assert_eq!(original.parse::<EndpointUrl>()?.as_str(), original);
     assert_eq!(
         EndpointUrl::try_new("https://sp.example.com/acs")?.as_str(),
@@ -62,6 +62,23 @@ fn typed_models_endpoint_url_accepts_absolute_http_urls() -> Result<(), Box<dyn 
         "http://localhost:3000/sso"
     );
     Ok(())
+}
+
+#[test]
+fn typed_models_endpoint_url_rejects_controls_and_surrounding_whitespace() {
+    for value in [
+        "https://idp.example.com/sso\r\nX-Injected: 1",
+        "https://idp.example.com/s\tso",
+        "https://idp.example.com/s\0so",
+        "https://idp.example.com/s\u{85}so",
+        " https://idp.example.com/sso",
+        "https://idp.example.com/sso\u{a0}",
+    ] {
+        assert!(
+            matches!(EndpointUrl::try_new(value), Err(SamlError::Invalid(_))),
+            "accepted {value:?}"
+        );
+    }
 }
 
 #[test]

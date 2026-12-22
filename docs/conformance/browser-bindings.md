@@ -222,6 +222,7 @@ Code: `src/binding/redirect.rs`, `src/binding/query.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
+| Reject control characters and surrounding whitespace in the endpoint before adding the query | The redirect preserves the endpoint text. Adding a query can hide trailing whitespace by moving it inside the URL. | Bindings §3.4.4 | Always |
 | Keep endpoint parameters before SAML parameters. Reject an endpoint query if a decoded name is `SAMLRequest`, `SAMLResponse`, `SAMLart`, `RelayState`, `SigAlg`, `Signature`, or `SAMLEncoding` | A reserved name could duplicate a field or confuse an endpoint that handles several bindings. | Bindings §3.4.4 | Always |
 | Write no `SAMLEncoding` parameter, so the receiver reads DEFLATE | Every HTTP-Redirect endpoint must read DEFLATE, which an absent parameter names, so every receiver reads the message. | Bindings §3.4.4 | Always |
 
