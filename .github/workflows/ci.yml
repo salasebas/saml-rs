@@ -147,6 +147,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Link LLD under the name that the compiler driver looks for
+        run: sudo ln -s "$(find /usr/bin -name 'ld.lld-*' | sort -V | tail -n 1)" /usr/local/bin/ld.lld
       - name: Read MSRV from Cargo.toml
         id: msrv
         run: |
