@@ -14,6 +14,9 @@ concurrency:
 permissions:
   contents: read
 
+# Only runs on main save a build cache. Pull requests restore it. If each pull
+# request saved its own, a few open at once would pass the repository's 10 GB
+# limit and evict the caches of the others.
 env:
   CARGO_TERM_COLOR: always
   # Debug information is most of the build output and of the link time, and no
@@ -62,6 +65,8 @@ jobs:
           toolchain: stable
           components: clippy
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --no-default-features -- -D warnings
@@ -77,6 +82,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -113,18 +120,13 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-      - name: Install AWS-LC native build dependencies
-        if: matrix.provider != 'rustcrypto'
-        run: &install-aws-lc-dependencies |
-          ubuntu=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${ubuntu[@]}" update
-          sudo apt-get "${ubuntu[@]}" install --yes build-essential cmake clang libclang-dev perl pkg-config
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.provider == 'fips'
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           # The default key leaves out the matrix, so without this the first
           # leg to finish would store the only cache that all legs restore.
           key: ${{ matrix.provider }}
@@ -163,6 +165,8 @@ jobs:
           rustc --version
           test "$(rustc --version | cut -d ' ' -f 2)" = "$RUSTUP_TOOLCHAIN"
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest,cargo-hack
@@ -193,6 +197,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-semver-checks
@@ -241,6 +247,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -262,6 +270,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -283,6 +293,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p markdown-doctests --features serde
 
   coverage:
@@ -310,15 +322,13 @@ jobs:
         with:
           toolchain: stable
           components: llvm-tools-preview
-      - name: Install AWS-LC native build dependencies
-        if: matrix.flag == 'aws-lc' || matrix.flag == 'fips'
-        run: *install-aws-lc-dependencies
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.flag == 'fips'
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           # The default key leaves out the matrix, so without this the first
           # leg to finish would store the only cache that all legs restore.
           key: ${{ matrix.flag }}
