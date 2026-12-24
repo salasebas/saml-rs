@@ -875,15 +875,14 @@ impl ServiceProvider {
         }
         if let Some(pending) = pending.filter(|_| !matches_outstanding_logout) {
             ensure_required_authn_context(pending.required_authn_context(), session)?;
-            if let Some(expected) = pending.required_subject() {
-                if !session
+            if let Some(expected) = pending.required_subject()
+                && !session
                     .name_id()
                     .is_some_and(|actual| expected.strongly_matches(actual))
-                {
-                    return Err(SamlError::ProtocolProfile(
-                        "the selected assertion must carry the requested subject NameID".into(),
-                    ));
-                }
+            {
+                return Err(SamlError::ProtocolProfile(
+                    "the selected assertion must carry the requested subject NameID".into(),
+                ));
             }
         }
         parsed.check_and_store_replay(validation, self.engine().setting.xml_limits)?;

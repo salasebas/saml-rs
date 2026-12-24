@@ -878,12 +878,11 @@ fn validate_sp_policy(config: &SpConfigBuilder) -> Result<(), SamlError> {
     validate_sp_crypto_support(config)?;
     validate_shared_policy(&config.algorithms, &config.templates)?;
     #[cfg(crypto)]
-    if signs_every_authn_request(config.validation.authn_request_signing) {
-        if let Some(key) =
+    if signs_every_authn_request(config.validation.authn_request_signing)
+        && let Some(key) =
             missing_signing_key(&config.credentials, config.algorithms.signature.as_uri())
-        {
-            return Err(SamlError::MissingKey(key.into()));
-        }
+    {
+        return Err(SamlError::MissingKey(key.into()));
     }
     if config.xml.encryption.selects_any_element()
         && config.credentials.decryption_credentials().is_empty()

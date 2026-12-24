@@ -936,10 +936,10 @@ fn receive_slo_impl(
             })
     })?;
     let flow = parsed.flow_result;
-    if let Some(error) = unresolved_recipient {
-        if flow.extract.get_str(fields::request::DESTINATION).is_some() {
-            return Err(error);
-        }
+    if let Some(error) = unresolved_recipient
+        && flow.extract.get_str(fields::request::DESTINATION).is_some()
+    {
+        return Err(error);
     }
     let recognizes_async = matches!(
         (mode, binding),

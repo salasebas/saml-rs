@@ -150,10 +150,10 @@ fn redirect_signatures(xml: &str) -> Result<RedirectSignatures, SamlError> {
                     ));
                 }
                 depth -= 1;
-                if depth == 1 {
-                    if let Some(start) = open_signature.take() {
-                        spans.push((start, end));
-                    }
+                if depth == 1
+                    && let Some(start) = open_signature.take()
+                {
+                    spans.push((start, end));
                 }
             }
             RedirectTag::Eof => break,

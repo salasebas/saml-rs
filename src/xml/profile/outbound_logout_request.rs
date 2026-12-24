@@ -163,12 +163,12 @@ fn validate_root(
             "LogoutRequest NotOnOrAfter must use the SAML-conformant UTC xs:dateTime form ending in Z",
         ));
     }
-    if let OutboundLogoutExpiration::Required(expected) = expectation.expiration {
-        if expiration != Some(expected) {
-            return Err(profile_error(format!(
+    if let OutboundLogoutExpiration::Required(expected) = expectation.expiration
+        && expiration != Some(expected)
+    {
+        return Err(profile_error(format!(
                 "Session Authority LogoutRequest NotOnOrAfter must equal the generated expiration {expected}",
             )));
-        }
     }
     Ok(())
 }
