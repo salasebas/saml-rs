@@ -16,6 +16,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Debug information is most of the build output and of the link time, and no
+  # job reads it. Panic messages keep their file and line without it.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   fmt:
@@ -121,6 +124,10 @@ jobs:
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          # The default key leaves out the matrix, so without this the first
+          # leg to finish would store the only cache that all legs restore.
+          key: ${{ matrix.provider }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -132,6 +139,10 @@ jobs:
   msrv:
     name: MSRV
     runs-on: ubuntu-latest
+    env:
+      # Rust uses LLD by default on Linux only from 1.90 on.
+      RUSTFLAGS: -Clink-arg=-fuse-ld=lld
+      RUSTDOCFLAGS: -Clink-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -305,6 +316,10 @@ jobs:
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          # The default key leaves out the matrix, so without this the first
+          # leg to finish would store the only cache that all legs restore.
+          key: ${{ matrix.flag }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,nextest
