@@ -52,6 +52,19 @@ Raise the MSRV only when a needed language feature, standard library feature,
 or dependency requires it. Keep it at least six stable releases behind the
 latest. A raise is a breaking change.
 
+### Run one test
+
+Name the target that holds the test. A name or an `-E` filter alone selects
+which tests run, but Cargo still links every file in `tests/` first.
+
+```bash
+cargo nextest run -p saml-rs --lib <test name>
+cargo nextest run -p saml-rs --test <file name without .rs> <test name>
+```
+
+Use `--lib` for a test under `src/`, and `--test` for a test under `tests/`.
+Repeat `--test` to run several files.
+
 ## How to run mutation tests
 
 [cargo-mutants](https://mutants.rs/) changes one expression at a time in the
