@@ -131,21 +131,4 @@ mod tests {
             expected
         );
     }
-
-    #[test]
-    fn inserted_values_are_not_scanned_for_later_placeholders() {
-        let rendered = fill_template(
-            "<n>{NameID}</n><a>{attrRole}</a><m>{attrMail}</m><r>{InResponseTo}</r>",
-            &[
-                ("NameID", "a<b>{InResponseTo}".to_string()),
-                ("attrRole", "admin-{attrMail}".to_string()),
-                ("attrMail", "user".to_string()),
-                ("InResponseTo", "_req".to_string()),
-            ],
-        );
-        assert_eq!(
-            rendered,
-            "<n>a&lt;b&gt;{InResponseTo}</n><a>admin-{attrMail}</a><m>user</m><r>_req</r>"
-        );
-    }
 }

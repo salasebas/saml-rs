@@ -327,6 +327,18 @@ pub(crate) fn format_saml_utc_date_time(t: time::OffsetDateTime) -> String {
     )
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct BindingContext {
+    pub id: String,
+    pub context: String,
+    pub relay_state: Option<String>,
+    pub entity_endpoint: String,
+    pub binding: crate::constants::Binding,
+    pub request_type: &'static str,
+    pub signature: Option<String>,
+    pub sig_alg: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{format_saml_utc_date_time, idp_issuance_window};
@@ -355,16 +367,4 @@ mod tests {
         );
         Ok(())
     }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct BindingContext {
-    pub id: String,
-    pub context: String,
-    pub relay_state: Option<String>,
-    pub entity_endpoint: String,
-    pub binding: crate::constants::Binding,
-    pub request_type: &'static str,
-    pub signature: Option<String>,
-    pub sig_alg: Option<String>,
 }

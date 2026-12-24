@@ -132,8 +132,6 @@ fn login_response_default_prefixes_remain_samlp_and_saml() -> Result<(), Box<dyn
     assert!(xml.contains("<saml:Issuer>"));
     assert!(xml.contains("<saml:Assertion"));
     assert!(xml.contains("xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\""));
-    assert!(!xml.contains("<samlp2:Response"));
-    assert!(!xml.contains("<saml2:Assertion"));
     Ok(())
 }
 

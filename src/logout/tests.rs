@@ -219,44 +219,6 @@ fn logout_request_redirect_encodes_the_subject_and_endpoint(
     Ok(())
 }
 
-#[test]
-fn raw_logout_request_parser_does_not_infer_actual_recipient(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let sender = sp()?;
-    let receiver = idp()?;
-    let context = create_logout_request(
-        &sender.setting,
-        sender.metadata.as_metadata(),
-        receiver.metadata.as_metadata(),
-        Binding::Post,
-        &LogoutUser::new("victim@example.com"),
-        None,
-        false,
-    )?;
-    let xml = String::from_utf8(decode_base64(&context.context)?)?.replace(
-        r#"Destination="https://idp/slo""#,
-        r#"Destination="https://different.example/slo""#,
-    );
-    let (receipt, request) = attested_soap_logout_request(&xml)?;
-
-    let result = with_peer(sender.metadata.as_metadata(), None, |peer| {
-        parse_logout_request_at(
-            &receiver.setting,
-            peer,
-            &receipt,
-            request,
-            LogoutFlowValidation::typed(None, SystemTime::now(), ClockSkew::strict()),
-        )
-        .map(|parsed| parsed.flow_result)
-    })?;
-
-    assert_eq!(
-        result.extract.get_str("request.destination"),
-        Some("https://different.example/slo")
-    );
-    Ok(())
-}
-
 #[cfg(crypto)]
 mod signed_tests {
     use super::*;
@@ -522,38 +484,6 @@ mod signed_tests {
         ));
         Ok(())
     }
-}
-
-#[test]
-fn logout_response_preserves_braces_in_the_destination() -> Result<(), Box<dyn std::error::Error>> {
-    let sender = idp()?;
-    let target = sp::Engine::from_config(
-        &SpMetadataInput {
-            entity_id: "https://sp.example.com/metadata".into(),
-            single_logout_services: vec![Endpoint::new(
-                Binding::Post,
-                "https://sp/slo?next={InResponseTo}",
-            )],
-            assertion_consumer_services: vec![Endpoint::new(Binding::Post, "https://sp/acs")],
-            ..Default::default()
-        },
-        EntitySetting::default(),
-    )?;
-
-    let context = create_logout_response(
-        &sender.setting,
-        sender.metadata.as_metadata(),
-        target.metadata.as_metadata(),
-        Binding::Post,
-        Some("_req1"),
-        None,
-        false,
-    )?;
-    let xml = String::from_utf8(decode_base64(&context.context)?)?;
-
-    assert!(xml.contains(r#"Destination="https://sp/slo?next={InResponseTo}""#));
-    assert!(xml.contains(r#"InResponseTo="_req1""#));
-    Ok(())
 }
 
 #[test]

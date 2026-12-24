@@ -348,6 +348,7 @@ fn build_key_info(cert: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "crypto-rustcrypto")]
     const SP_PRIVKEY: &str =
         include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
     // RustCrypto decrypts this PEM. AWS-LC and FIPS reject it.

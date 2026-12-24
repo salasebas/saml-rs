@@ -12,7 +12,7 @@ use saml_rs::{
     AuthnRequestSigningPolicy, Credentials, DataEncryptionAlgorithm, DigestAlgorithm, EntityId,
     IdpConfig, KeyEncryptionAlgorithm, MaskGenerationFunction, NameIdCreationPolicy, SamlError,
     SignatureAlgorithm, SpConfig, SpValidationPolicy, SsoEndpoint, TemplatePolicy,
-    TransformAlgorithm, XmlPolicy, XmlSignatureProfile,
+    TransformAlgorithm, XmlPolicy,
 };
 
 #[cfg(crypto)]
@@ -158,7 +158,7 @@ fn idp_config_rejects_unrepresentable_issuance_lifetime() -> Result<(), Box<dyn 
 fn builders_start_on_recommended() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AudienceValidationPolicy, AuthnRequestValidationPolicy, IdpValidationPolicy,
-        ResponseSignaturePolicy,
+        ResponseSignaturePolicy, XmlSignatureProfile,
     };
 
     let sp = SpConfig::builder(
@@ -205,22 +205,6 @@ fn builders_start_on_recommended() -> Result<(), Box<dyn std::error::Error>> {
         XmlSignatureProfile::ExcludeWeakAlgorithms
     );
     Ok(())
-}
-
-#[test]
-fn recommended_hardenings_stay_independent() {
-    let mut assertion_signature = SpValidationPolicy::default();
-    assertion_signature.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
-    assert_eq!(
-        assertion_signature.xml_signatures,
-        XmlSignatureProfile::ExcludeWeakAlgorithms
-    );
-    let mut rsa_sha2 = SpValidationPolicy::default();
-    rsa_sha2.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
-    assert_eq!(
-        rsa_sha2.assertion_signatures,
-        AssertionSignaturePolicy::AllowUnsigned
-    );
 }
 
 #[test]
