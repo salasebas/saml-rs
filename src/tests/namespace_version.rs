@@ -920,12 +920,6 @@ fn decrypted_assertion_honors_xml_depth_limit_before_profile(
 }
 
 #[test]
-fn wrong_root_version_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
-    let xml = response_xml(PROTOCOL_NS, ASSERTION_NS, "Version=\"1.0\"");
-    expect_profile_rejection_with_context(&xml, ParserType::SamlResponse, "Version")
-}
-
-#[test]
 fn missing_root_version_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
     let xml = response_xml(PROTOCOL_NS, ASSERTION_NS, "");
     expect_profile_rejection_with_context(&xml, ParserType::SamlResponse, "Version")

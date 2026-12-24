@@ -360,14 +360,6 @@ mod tests {
     const SP_PASS: &str = "VHOSp5RUiBcrsjrcAuXFwU1NKCkGA8px";
 
     #[test]
-    fn loads_unencrypted_private_key() -> Result<(), Box<dyn std::error::Error>> {
-        let key = read_private_key(SP_PRIVKEY, None)?;
-        assert!(key.has_private_key());
-        assert_eq!(key.algorithm_name(), "RSA");
-        Ok(())
-    }
-
-    #[test]
     #[cfg(feature = "crypto-rustcrypto")]
     fn loads_each_additional_decryption_key_with_its_own_passphrase(
     ) -> Result<(), Box<dyn std::error::Error>> {

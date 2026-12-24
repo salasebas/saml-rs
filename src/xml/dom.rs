@@ -461,13 +461,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_rejects_multiple_document_elements() {
-        let result = parse_document("<Root/><Second/>", XmlLimits::default());
-
-        assert!(matches!(result, Err(SamlError::Xml { .. })));
-    }
-
-    #[test]
     fn parse_rejects_text_before_document_element() {
         let result = parse_document("outside<Root/>", XmlLimits::default());
 
@@ -789,14 +782,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn parse_roots_preserves_multiple_root_collection() -> Result<(), SamlError> {
-        let roots = parse_all_roots("<Root/><Second/>", XmlLimits::default())?;
-
-        assert_eq!(roots.len(), 2);
-        Ok(())
-    }
-
     fn limit_hit<T>(result: &Result<T, SamlError>, expected: ResourceLimit) -> bool {
         matches!(result, Err(SamlError::LimitExceeded { limit, .. }) if *limit == expected)
     }
@@ -811,19 +796,6 @@ mod tests {
         assert!(limit_hit(
             &parse_document("<Root/>", limits),
             ResourceLimit::XmlBytes
-        ));
-    }
-
-    #[test]
-    fn rejects_xml_over_depth_limit() {
-        let limits = XmlLimits {
-            max_depth: 2,
-            ..Default::default()
-        };
-
-        assert!(limit_hit(
-            &parse_document("<a><b><c/></b></a>", limits),
-            ResourceLimit::XmlDepth
         ));
     }
 

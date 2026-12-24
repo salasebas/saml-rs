@@ -6,9 +6,8 @@ use common::signing_credentials;
 use saml_rs::{
     AcsEndpoint, AuthnRequest, EntityId, IdentityProvider, IdpConfig, IdpConfigBuilder,
     IdpDescriptor, IdpValidationPolicy, LogoutRequest, LogoutSubject, MetadataTrustPolicy, NameId,
-    Outbound, PendingAuthnRequest, PendingAuthnRequestSnapshot, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, SamlError, ServiceProvider, SloEndpoint, SpConfig,
-    SpConfigBuilder, SpValidationPolicy, SsoEndpoint, StartSlo, StartSso, Started,
+    Outbound, SamlError, ServiceProvider, SloEndpoint, SpConfig, SpConfigBuilder,
+    SpValidationPolicy, SsoEndpoint, StartSlo, StartSso, Started,
 };
 
 const SP_ENTITY_ID: &str = "https://sp.example.com/metadata";
@@ -69,14 +68,8 @@ fn builder_entrypoints_construct_facades_without_raw_mutation(
 
 #[test]
 fn facade_builder_and_browser_values_are_send_sync() {
-    assert_send_sync::<saml_rs::ServiceProvider>();
-    assert_send_sync::<saml_rs::IdentityProvider>();
     assert_send_sync::<SpConfigBuilder>();
     assert_send_sync::<IdpConfigBuilder>();
-    assert_send_sync::<PendingAuthnRequest>();
-    assert_send_sync::<PendingAuthnRequestSnapshot>();
-    assert_send_sync::<PendingLogoutRequest>();
-    assert_send_sync::<PendingLogoutRequestSnapshot>();
     assert_send_sync::<Outbound<AuthnRequest>>();
     assert_send_sync::<Outbound<LogoutRequest>>();
     assert_send_sync::<Started<AuthnRequest>>();

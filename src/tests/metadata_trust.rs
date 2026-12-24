@@ -827,7 +827,6 @@ fn unverified_import_does_not_record_a_metadata_signature_as_verified(
         MetadataTrustPolicy::Unverified,
     )?;
 
-    assert!(!descriptor.signed_metadata_xml().is_some());
     assert_eq!(descriptor.signed_metadata_xml(), None);
     Ok(())
 }

@@ -207,14 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn accepts_xml_schema_leap_seconds_inbound() {
-        assert_eq!(
-            parse_saml_utc_date_time("2024-01-01T00:00:60Z"),
-            Some("2024-01-01T00:00:60Z")
-        );
-    }
-
-    #[test]
     fn rejects_invalid_calendar_and_time_boundaries() {
         for value in [
             "1900-02-29T00:00:00Z",

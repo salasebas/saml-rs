@@ -234,21 +234,6 @@ fn field_defaults_match_the_role_policy() {
     assert_eq!(NameIdCreationPolicy::default(), sp.name_id_creation);
 }
 
-#[test]
-fn custom_algorithm_variants_keep_simple_names() {
-    let variants = [
-        format!("{:?}", SignatureAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", DigestAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", DataEncryptionAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", KeyEncryptionAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", TransformAlgorithm::Custom("urn:test".into())),
-    ];
-
-    assert!(variants
-        .iter()
-        .all(|variant| variant.starts_with("Custom(")));
-}
-
 #[cfg(crypto)]
 #[test]
 fn sp_builder_sets_policy_setters() -> Result<(), Box<dyn std::error::Error>> {

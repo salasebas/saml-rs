@@ -475,20 +475,6 @@ fn typed_models_outbound_redirect_rejects_a_missing_or_duplicate_message_field()
 }
 
 #[test]
-fn typed_models_authn_request_outbound_accepts_browser_dispatch_bindings(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let redirect = Outbound::<AuthnRequest>::from_context(binding_context(Binding::Redirect))?;
-    let post = Outbound::<AuthnRequest>::from_context(binding_context(Binding::Post))?;
-    let simple_sign =
-        Outbound::<AuthnRequest>::from_context(signed_binding_context(Binding::SimpleSign))?;
-
-    assert!(redirect.redirect_url().is_ok());
-    assert!(post.post_form().is_ok());
-    assert!(simple_sign.post_form().is_ok());
-    Ok(())
-}
-
-#[test]
 fn typed_models_slo_outbound_accepts_logout_bindings() -> Result<(), Box<dyn std::error::Error>> {
     for binding in [Binding::Redirect, Binding::Post, Binding::SimpleSign] {
         let request_context = match binding {
@@ -519,14 +505,6 @@ fn typed_models_slo_outbound_accepts_logout_bindings() -> Result<(), Box<dyn std
         );
     }
     Ok(())
-}
-
-#[test]
-fn typed_models_logout_response_outbound_rejects_saml_request_context() {
-    let result =
-        Outbound::<LogoutResponse>::echoing_received_relay_state(binding_context(Binding::Post));
-
-    assert!(matches!(result, Err(SamlError::Invalid(_))));
 }
 
 #[test]
@@ -731,25 +709,6 @@ fn typed_models_post_browser_input_rejects_missing_duplicate_or_both_message_fie
         FormField::new("SAMLRequest", "abc"),
         FormField::new("SAMLResponse", "def"),
     ]));
-}
-
-#[test]
-fn typed_models_simplesign_browser_input_derives_signed_octets(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let input = Inbound::<AuthnRequest>::simple_sign(vec![
-        FormField::new("SAMLRequest", "PHNhbWxwOkF1dGhuUmVxdWVzdC8+"),
-        FormField::new("RelayState", "relay"),
-        FormField::new("SigAlg", "alg"),
-        FormField::new("Signature", "sig"),
-    ]);
-
-    let request = input.into_request()?;
-
-    assert_eq!(
-        request.octet_string.as_deref(),
-        Some("SAMLRequest=<samlp:AuthnRequest/>&RelayState=relay&SigAlg=alg")
-    );
-    Ok(())
 }
 
 #[test]

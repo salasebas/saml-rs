@@ -4,7 +4,6 @@ use crate::constants::{digest_algorithm, namespace, transform_algorithm};
 use crate::crypto::keys::read_private_key;
 use crate::crypto::sign_saml_xml;
 use crate::util::normalize_cert_string;
-use crate::xml::{extract, ExtractorField};
 use bergshamra::sign;
 
 pub(super) fn test_certificates(certificates: &[String]) -> Vec<CertificatePem> {
@@ -825,7 +824,6 @@ fn no_signature_returns_false() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert!(!verified);
     assert!(content.is_none());
-    let _ = extract("<a/>", &[ExtractorField::new("x", &["a"])])?;
     Ok(())
 }
 

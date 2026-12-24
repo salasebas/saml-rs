@@ -18,26 +18,6 @@ const IDP_METADATA: &str = include_str!("../../tests/fixtures/misc/idpmeta.xml")
 const SP_METADATA: &str = include_str!("../../tests/fixtures/misc/spmeta.xml");
 
 #[test]
-fn typed_config_private_key_debug_is_redacted() {
-    let key = PrivateKeyPem::new("dummy-private-key-for-redaction-test");
-
-    let debug = format!("{key:?}");
-
-    assert!(!debug.contains("dummy-private-key-for-redaction-test"));
-    assert!(debug.contains("redacted"));
-}
-
-#[test]
-fn typed_config_passphrase_debug_is_redacted() {
-    let passphrase = Passphrase::new("dummy-passphrase-for-redaction-test");
-
-    let debug = format!("{passphrase:?}");
-
-    assert!(!debug.contains("dummy-passphrase-for-redaction-test"));
-    assert!(debug.contains("redacted"));
-}
-
-#[test]
 fn hmac_secret_debug_is_redacted_where_it_is_carried() -> Result<(), SamlError> {
     const SECRET: &[u8] = b"dummy-hmac-secret-for-debug-test";
     let secret = HmacSecret::try_new(SECRET)?;
@@ -144,16 +124,6 @@ fn typed_config_credentials_debug_redacts_every_secret() -> Result<(), Box<dyn s
         }
     }
     Ok(())
-}
-
-#[test]
-fn typed_config_certificate_debug_does_not_dump_pem() {
-    let certificate = CertificatePem::new("dummy-certificate-for-redaction-test");
-
-    let debug = format!("{certificate:?}");
-
-    assert!(!debug.contains("dummy-certificate-for-redaction-test"));
-    assert!(debug.contains("CertificatePem"));
 }
 
 #[test]

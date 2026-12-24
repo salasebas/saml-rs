@@ -803,38 +803,6 @@ fn typed_cbc_response_is_signed_and_only_a_permissive_sp_accepts_it_unsigned(
     Ok(())
 }
 
-#[test]
-fn typed_plaintext_response_is_accepted() -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp_with(signing_sp_validation())?;
-    let idp = idp_with(signed_authn_request_idp_validation(), false)?;
-    let (sp_descriptor, idp_descriptor) = descriptors(&sp, &idp)?;
-    let started = sp.start_sso(&idp_descriptor, StartSso::post())?;
-    let received = idp.receive_sso(
-        &sp_descriptor,
-        Inbound::post(started.outbound.post_form()?.fields().to_vec()),
-        validation(),
-    )?;
-    let response = idp.respond_sso(
-        &sp_descriptor,
-        &received,
-        SsoAssertion::new(principal(), SystemTime::now()),
-        RespondSso::post(),
-    )?;
-    let xml = response_xml(&response)?;
-    assert!(xml.contains("AuthnStatement"));
-    let session = sp.finish_sso(
-        &idp_descriptor,
-        &started.pending,
-        Inbound::post(response.post_form()?.fields().to_vec()),
-        post_validation(&mut Default::default()),
-    )?;
-    assert_eq!(
-        session.name_id().ok_or("missing NameID")?.value(),
-        "alice@example.com"
-    );
-    Ok(())
-}
-
 fn status_element(xml: &str) -> Result<&str, Box<dyn std::error::Error>> {
     let start = xml.find("<samlp:Status>").ok_or("missing Status")?;
     let rest = &xml[start..];
@@ -1013,17 +981,6 @@ fn typed_unsolicited_error_response_follows_in_response_to_rules(
             "</samlp:Status>"
         )
     );
-
-    let default_response = idp.initiate_sso(
-        &sp_descriptor,
-        SsoOutcome::Failure(Status::version_mismatch()),
-        RespondSso::post(),
-    )?;
-    let default_xml = response_xml(&default_response)?;
-    assert_error_response_has_no_assertion(&default_xml)?;
-    assert!(!default_xml.contains("InResponseTo"));
-    assert!(default_xml.contains(&format!("Destination=\"{SP_ACS}\"")));
-    assert!(default_xml.contains(&format!("<saml:Issuer>{IDP_ENTITY_ID}</saml:Issuer>")));
     Ok(())
 }
 

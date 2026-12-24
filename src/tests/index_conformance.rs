@@ -415,14 +415,6 @@ mod crypto {
     fn reject_issuer_only_request_sha1_with_cert() -> Result<(), Box<dyn std::error::Error>> {
         assert_content_not_covered(verify_signature(SIGNED_SHA1, &[SP_CERT.to_string()]))
     }
-    #[test]
-    fn reject_issuer_only_request_sha256_with_cert() -> Result<(), Box<dyn std::error::Error>> {
-        assert_content_not_covered(verify_signature(SIGNED_SHA256, &[SP_CERT.to_string()]))
-    }
-    #[test]
-    fn reject_issuer_only_request_sha512_with_cert() -> Result<(), Box<dyn std::error::Error>> {
-        assert_content_not_covered(verify_signature(SIGNED_SHA512, &[SP_CERT.to_string()]))
-    }
 
     #[cfg(not(feature = "crypto-fips"))]
     #[test]

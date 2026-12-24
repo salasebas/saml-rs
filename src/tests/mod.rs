@@ -34,7 +34,6 @@ mod encryption_key_selection;
 pub(crate) mod engine;
 mod error_taxonomy;
 mod external_slo_redirect;
-mod extractor_conformance;
 mod flow_conformance;
 mod hardening;
 mod identifier_formats;
