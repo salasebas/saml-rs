@@ -52,6 +52,10 @@ Raise the MSRV only when a needed language feature, standard library feature,
 or dependency requires it. Keep it at least six stable releases behind the
 latest. A raise is a breaking change.
 
+`rust-toolchain.toml` pins the Rust version for local work and for every CI job
+except MSRV. Dependabot opens a pull request for each new release, so new
+Clippy lints fail there and not on unrelated changes.
+
 ### Run one test
 
 Name the target that holds the test. A name or an `-E` filter alone selects

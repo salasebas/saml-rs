@@ -31,10 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: rustfmt
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - run: cargo fmt --all --check
 
   repo-rules:
@@ -60,10 +58,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: clippy
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -78,9 +74,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -116,10 +111,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: clippy
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.provider == 'fips'
         with:
@@ -153,6 +146,10 @@ jobs:
         run: sudo ln -s "$(find /usr/bin -name 'ld.lld-*' | sort -V | tail -n 1)" /usr/local/bin/ld.lld
       - name: Read MSRV from Cargo.toml
         id: msrv
+        env:
+          # Read the manifest without installing the version that
+          # rust-toolchain.toml pins, which this job does not use.
+          RUSTUP_TOOLCHAIN: stable
         run: |
           msrv=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "saml-rs") | .rust_version | split(".") | .[2] //= "0" | join(".")')
           echo "version=$msrv" >> "$GITHUB_OUTPUT"
@@ -193,9 +190,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -243,9 +239,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -266,9 +261,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -289,9 +283,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -318,10 +311,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: llvm-tools-preview
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
+      - run: rustup component add llvm-tools
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.flag == 'fips'
         with:

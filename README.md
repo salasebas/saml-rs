@@ -154,7 +154,8 @@ Return `response.post_form()?.to_html_document()` as HTML with `response.headers
 ## Try a login on main
 
 From the root of a `main` checkout, run [both sides of a login](examples/sso.rs)
-in one process. Use the latest stable Rust or follow the
+in one process. Rustup installs the Rust version that the checkout pins. To
+use an older one, follow the
 [Rust 1.89 instructions](docs/guides/README.md#run-on-rust-189).
 
 ```sh
