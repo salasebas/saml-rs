@@ -167,13 +167,13 @@ impl IdentityProvider {
                 Some(&issuer.text),
             ));
         }
-        if let Some(destination) = request.attr("Destination") {
-            if collapse_whitespace(destination) != endpoint.as_str() {
-                return Err(SamlError::destination_mismatch(
-                    endpoint.as_str(),
-                    Some(destination),
-                ));
-            }
+        if let Some(destination) = request.attr("Destination")
+            && collapse_whitespace(destination) != endpoint.as_str()
+        {
+            return Err(SamlError::destination_mismatch(
+                endpoint.as_str(),
+                Some(destination),
+            ));
         }
         body.verify_signature_if_present(
             envelope,

@@ -453,13 +453,13 @@ impl Attribute {
                 }
             }
         }
-        if let Some(name_format) = self.name_format.as_ref().map(AttributeNameFormat::as_uri) {
-            if !is_absolute_uri_reference(name_format) {
-                return Err(SamlError::Invalid(format!(
+        if let Some(name_format) = self.name_format.as_ref().map(AttributeNameFormat::as_uri)
+            && !is_absolute_uri_reference(name_format)
+        {
+            return Err(SamlError::Invalid(format!(
                     "attribute `{}` NameFormat must be an absolute URI reference with at least one non-whitespace character",
                     self.name
                 )));
-            }
         }
         match self.name_format {
             Some(AttributeNameFormat::Basic) if !is_name(&self.name) => Err(SamlError::Invalid(

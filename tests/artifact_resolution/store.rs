@@ -135,12 +135,12 @@ impl ArtifactStore for SharedExternalStore {
             .rows
             .lock()
             .map_err(|_| store_err("shared store lock poisoned"))?;
-        if let Some(existing) = rows.get(artifact.as_str()).cloned() {
-            if existing.into_entry()?.expires_at() > now {
-                return Err(SamlError::Invalid(
-                    "artifact value is already outstanding".into(),
-                ));
-            }
+        if let Some(existing) = rows.get(artifact.as_str()).cloned()
+            && existing.into_entry()?.expires_at() > now
+        {
+            return Err(SamlError::Invalid(
+                "artifact value is already outstanding".into(),
+            ));
         }
         if entry.expires_at() <= now {
             rows.remove(artifact.as_str());

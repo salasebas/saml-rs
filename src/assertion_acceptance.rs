@@ -26,10 +26,10 @@ pub(crate) fn accept_response_assertions(
     audience: ExpectedAudience<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
-    if opts.message.request_id().is_none() {
-        if let Some(actual) = root.attr("InResponseTo") {
-            return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
-        }
+    if opts.message.request_id().is_none()
+        && let Some(actual) = root.attr("InResponseTo")
+    {
+        return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
     }
     let Some(selected) = consumed_assertion(root) else {
         return Err(SamlError::AssertionMissing);
@@ -378,12 +378,12 @@ fn check_bearer_subject_confirmation(
         ));
     }
 
-    if let Some(expected) = expected_recipient {
-        if data.attr("Recipient").map(collapse_whitespace).as_deref() != Some(expected) {
-            return Ok(SubjectConfirmationCheck::Invalid(
-                SubjectConfirmationReason::RecipientMismatch,
-            ));
-        }
+    if let Some(expected) = expected_recipient
+        && data.attr("Recipient").map(collapse_whitespace).as_deref() != Some(expected)
+    {
+        return Ok(SubjectConfirmationCheck::Invalid(
+            SubjectConfirmationReason::RecipientMismatch,
+        ));
     }
 
     if data

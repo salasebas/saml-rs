@@ -746,21 +746,20 @@ pub(crate) fn validate_received_message(
         _ => crate::schema::document(&xml, opts.xml_limits, opts.schema_validator)?,
     };
     validate_protocol_profile(&root, parser_type)?;
-    if parser_type == ParserType::SamlResponse {
-        if let Err(status) =
+    if parser_type == ParserType::SamlResponse
+        && let Err(status) =
             crate::xml::status::status_from_root(&root).and_then(crate::Status::require_success)
-        {
-            let status_message = error_response::validate_error_response(
-                opts,
-                &request,
-                binding,
-                xml,
-                root,
-                expected_recipient,
-                signed_destination,
-            )?;
-            return Err(status.with_status_message(status_message));
-        }
+    {
+        let status_message = error_response::validate_error_response(
+            opts,
+            &request,
+            binding,
+            xml,
+            root,
+            expected_recipient,
+            signed_destination,
+        )?;
+        return Err(status.with_status_message(status_message));
     }
 
     let verify_signature = match opts.signature_check {

@@ -107,12 +107,12 @@ fn form_decode(encoded: &str) -> Vec<u8> {
         match byte {
             b'+' => decoded.push(b' '),
             b'%' => {
-                if let [high, low, rest @ ..] = tail {
-                    if let Some((high, low)) = hex_value(*high).zip(hex_value(*low)) {
-                        decoded.push((high << 4) | low);
-                        bytes = rest;
-                        continue;
-                    }
+                if let [high, low, rest @ ..] = tail
+                    && let Some((high, low)) = hex_value(*high).zip(hex_value(*low))
+                {
+                    decoded.push((high << 4) | low);
+                    bytes = rest;
+                    continue;
                 }
                 decoded.push(b'%');
             }

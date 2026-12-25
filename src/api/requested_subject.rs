@@ -18,11 +18,11 @@ pub(super) fn decrypt_requested_subject(
     setting: &EntitySetting,
     authentication: MessageAuthentication,
 ) -> Result<(), SamlError> {
-    if let Some(decrypted) = decrypted_content(xml, setting, authentication)? {
-        if let Ok(parsed) = read_decrypted_request(&decrypted, setting) {
-            *xml = decrypted;
-            *root = parsed;
-        }
+    if let Some(decrypted) = decrypted_content(xml, setting, authentication)?
+        && let Ok(parsed) = read_decrypted_request(&decrypted, setting)
+    {
+        *xml = decrypted;
+        *root = parsed;
     }
     Ok(())
 }

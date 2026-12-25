@@ -174,12 +174,12 @@ fn validate_outbound_logout_root(
         }
     }
 
-    if let Some(consent) = attribute_value(&attributes, b"Consent") {
-        if !is_absolute_saml_uri(consent) {
-            return Err(profile_error(
-                "LogoutResponse Consent must be a non-empty absolute URI without whitespace",
-            ));
-        }
+    if let Some(consent) = attribute_value(&attributes, b"Consent")
+        && !is_absolute_saml_uri(consent)
+    {
+        return Err(profile_error(
+            "LogoutResponse Consent must be a non-empty absolute URI without whitespace",
+        ));
     }
 
     let actual_in_response_to = attribute_value(&attributes, b"InResponseTo");
@@ -510,10 +510,10 @@ pub(crate) fn validate_logout_response_outbound(
             Some(&issuer.text),
         ));
     }
-    if let Some(expected) = expectation.destination {
-        if state.destination.is_none() {
-            return Err(SamlError::destination_mismatch(expected, None));
-        }
+    if let Some(expected) = expectation.destination
+        && state.destination.is_none()
+    {
+        return Err(SamlError::destination_mismatch(expected, None));
     }
     if expectation.validation.root_signature_required() && !state.saw_signature {
         return Err(profile_error(

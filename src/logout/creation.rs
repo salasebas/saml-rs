@@ -94,12 +94,12 @@ pub(crate) fn create_logout_request_for_subject_inner(
     }
     let reason = reason.map(collapse_whitespace);
     let reason = reason.as_deref();
-    if let (LogoutRequestValidation::SessionParticipant, Some(reason)) = (validation, reason) {
-        if SESSION_AUTHORITY_REASONS.contains(&reason) {
-            return Err(SamlError::Invalid(format!(
-                "a session participant LogoutRequest cannot use the session authority reason {reason}"
-            )));
-        }
+    if let (LogoutRequestValidation::SessionParticipant, Some(reason)) = (validation, reason)
+        && SESSION_AUTHORITY_REASONS.contains(&reason)
+    {
+        return Err(SamlError::Invalid(format!(
+            "a session participant LogoutRequest cannot use the session authority reason {reason}"
+        )));
     }
     if matches!(validation, LogoutRequestValidation::SessionParticipant)
         && subject.session_indexes.is_empty()
