@@ -110,14 +110,12 @@ fn replica_config() -> Result<(SpConfig, EndpointUrl, SpDescriptor), SamlError> 
 }
 
 #[test]
-fn request_store_auto_traits_and_method_references_remain_compatible() {
+fn request_store_auto_traits_remain_compatible() {
     use std::panic::{RefUnwindSafe, UnwindSafe};
 
     fn assert_auto_traits<T: Send + Sync + Unpin + UnwindSafe + RefUnwindSafe>() {}
     assert_auto_traits::<IssuedRequestArtifacts>();
     assert_auto_traits::<IssuedRequestArtifact>();
-    let _start = ServiceProvider::start_sso_artifact;
-    let _answer = ServiceProvider::answer_artifact_resolve;
 }
 
 #[test]

@@ -14,8 +14,14 @@ concurrency:
 permissions:
   contents: read
 
+# Only runs on main save a build cache. Pull requests restore it. If each pull
+# request saved its own, a few open at once would pass the repository's 10 GB
+# limit and evict the caches of the others.
 env:
   CARGO_TERM_COLOR: always
+  # Debug information is most of the build output and of the link time, and no
+  # job reads it. Panic messages keep their file and line without it.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   fmt:
@@ -25,10 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: rustfmt
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - run: cargo fmt --all --check
 
   repo-rules:
@@ -54,11 +58,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: clippy
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --features serde -- -D warnings
       - run: cargo clippy -p saml-rs --all-targets --no-default-features -- -D warnings
@@ -70,10 +74,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -106,21 +111,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: clippy
-      - name: Install AWS-LC native build dependencies
-        if: matrix.provider != 'rustcrypto'
-        run: &install-aws-lc-dependencies |
-          ubuntu=(-o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${ubuntu[@]}" update
-          sudo apt-get "${ubuntu[@]}" install --yes build-essential cmake clang libclang-dev perl pkg-config
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.provider == 'fips'
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The default key leaves out the matrix, so without this the first
+          # leg to finish would store the only cache that all legs restore.
+          key: ${{ matrix.provider }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -132,12 +134,22 @@ jobs:
   msrv:
     name: MSRV
     runs-on: ubuntu-latest
+    env:
+      # Rust uses LLD by default on Linux only from 1.90 on.
+      RUSTFLAGS: -Clink-arg=-fuse-ld=lld
+      RUSTDOCFLAGS: -Clink-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Link LLD under the name that the compiler driver looks for
+        run: sudo ln -s "$(find /usr/bin -name 'ld.lld-*' | sort -V | tail -n 1)" /usr/local/bin/ld.lld
       - name: Read MSRV from Cargo.toml
         id: msrv
+        env:
+          # Read the manifest without installing the version that
+          # rust-toolchain.toml pins, which this job does not use.
+          RUSTUP_TOOLCHAIN: stable
         run: |
           msrv=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "saml-rs") | .rust_version | split(".") | .[2] //= "0" | join(".")')
           echo "version=$msrv" >> "$GITHUB_OUTPUT"
@@ -150,6 +162,8 @@ jobs:
           rustc --version
           test "$(rustc --version | cut -d ' ' -f 2)" = "$RUSTUP_TOOLCHAIN"
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest,cargo-hack
@@ -176,10 +190,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-semver-checks
@@ -224,10 +239,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -245,10 +261,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: nextest
@@ -266,10 +283,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p markdown-doctests --features serde
 
   coverage:
@@ -293,18 +311,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: llvm-tools-preview
-      - name: Install AWS-LC native build dependencies
-        if: matrix.flag == 'aws-lc' || matrix.flag == 'fips'
-        run: *install-aws-lc-dependencies
+      - name: Install the Rust version that rust-toolchain.toml pins
+        run: rustup toolchain install
+      - run: rustup component add llvm-tools
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.flag == 'fips'
         with:
           go-version: stable
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The default key leaves out the matrix, so without this the first
+          # leg to finish would store the only cache that all legs restore.
+          key: ${{ matrix.flag }}
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,nextest

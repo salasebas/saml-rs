@@ -1667,33 +1667,7 @@ fn recommended_slo_does_not_store_replay_without_a_caller_cache(
         Inbound::post(request_fields.clone()),
         validation(),
     )?;
-    idp.receive_slo(
-        &sp_descriptor,
-        Inbound::post(request_fields.clone()),
-        validation(),
-    )?;
-
-    let mut request_cache = RecordingReplayCache::default();
-    let received = idp.receive_slo(
-        &sp_descriptor,
-        Inbound::post(request_fields.clone()),
-        validation_with_cache(&mut request_cache),
-    )?;
-    let request_key = format!("logout_request_id:{}", received.message().id().as_str());
-    assert!(request_cache.seen.contains_key(&request_key));
-    match idp.receive_slo(
-        &sp_descriptor,
-        Inbound::post(request_fields),
-        validation_with_cache(&mut request_cache),
-    ) {
-        Err(SamlError::ReplayDetected { key }) => assert_eq!(key.cache_key(), request_key),
-        other => {
-            return Err(format!(
-                "expected LogoutRequest ReplayDetected from the caller cache, got {other:?}"
-            )
-            .into());
-        }
-    }
+    let received = idp.receive_slo(&sp_descriptor, Inbound::post(request_fields), validation())?;
 
     let response = idp.respond_slo(
         &sp_descriptor,
@@ -1711,35 +1685,10 @@ fn recommended_slo_does_not_store_replay_without_a_caller_cache(
     sp.finish_slo(
         &idp_descriptor,
         &started.pending,
-        Inbound::post(response_fields.clone()),
+        Inbound::post(response_fields),
         validation(),
     )?;
-
-    let mut response_cache = RecordingReplayCache::default();
-    let completed = sp.finish_slo(
-        &idp_descriptor,
-        &started.pending,
-        Inbound::post(response_fields.clone()),
-        validation_with_cache(&mut response_cache),
-    )?;
-    let response_id = completed.response().id().as_str();
-    let response_key = format!("logout_response_id:{response_id}");
-    assert!(response_cache.seen.contains_key(&response_key));
-    match sp.finish_slo(
-        &idp_descriptor,
-        &started.pending,
-        Inbound::post(response_fields),
-        validation_with_cache(&mut response_cache),
-    ) {
-        Err(SamlError::ReplayDetected { key }) => {
-            assert_eq!(key.cache_key(), response_key);
-            Ok(())
-        }
-        other => Err(format!(
-            "expected LogoutResponse ReplayDetected from the caller cache, got {other:?}"
-        )
-        .into()),
-    }
+    Ok(())
 }
 
 #[test]

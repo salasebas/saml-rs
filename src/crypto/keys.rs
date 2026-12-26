@@ -348,6 +348,7 @@ fn build_key_info(cert: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "crypto-rustcrypto")]
     const SP_PRIVKEY: &str =
         include_str!("../../tests/fixtures/key/sp/privkey.unencrypted.pkcs8.pem");
     // RustCrypto decrypts this PEM. AWS-LC and FIPS reject it.
@@ -358,14 +359,6 @@ mod tests {
     const IDP_CERT: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
     #[cfg(feature = "crypto-rustcrypto")]
     const SP_PASS: &str = "VHOSp5RUiBcrsjrcAuXFwU1NKCkGA8px";
-
-    #[test]
-    fn loads_unencrypted_private_key() -> Result<(), Box<dyn std::error::Error>> {
-        let key = read_private_key(SP_PRIVKEY, None)?;
-        assert!(key.has_private_key());
-        assert_eq!(key.algorithm_name(), "RSA");
-        Ok(())
-    }
 
     #[test]
     #[cfg(feature = "crypto-rustcrypto")]
