@@ -33,8 +33,8 @@ jobs:
           fetch-depth: 2
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest,cargo-mutants@27.1.0
       - name: Write the diff between the base branch and the merge commit
@@ -59,8 +59,8 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest,cargo-mutants@27.1.0
       - name: Test one shard of the mutants in the security paths

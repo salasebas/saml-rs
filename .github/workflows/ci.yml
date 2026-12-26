@@ -60,7 +60,7 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -76,10 +76,10 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest
       - run: cargo check -p saml-rs --no-default-features
@@ -117,13 +117,13 @@ jobs:
         if: matrix.provider == 'fips'
         with:
           go-version: stable
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           # The default key leaves out the matrix, so without this the first
           # leg to finish would store the only cache that all legs restore.
           key: ${{ matrix.provider }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest
       - run: cargo check --workspace --locked --no-default-features --features "$CRYPTO_PROVIDER_FEATURES"
@@ -161,10 +161,10 @@ jobs:
         run: |
           rustc --version
           test "$(rustc --version | cut -d ' ' -f 2)" = "$RUSTUP_TOOLCHAIN"
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest,cargo-hack
       - name: Resolve MSRV-compatible dependencies
@@ -192,10 +192,10 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-semver-checks
       # cargo-semver-checks runs only the lints that the release type does not
@@ -241,10 +241,10 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest
       - run: cargo nextest run -p ${{ matrix.package }}
@@ -263,10 +263,10 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest
       - run: cargo nextest run -p opensaml
@@ -285,7 +285,7 @@ jobs:
           persist-credentials: false
       - name: Install the Rust version that rust-toolchain.toml pins
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test -p markdown-doctests --features serde
@@ -318,13 +318,13 @@ jobs:
         if: matrix.flag == 'fips'
         with:
           go-version: stable
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # zizmor: ignore[ref-version-mismatch]
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # zizmor: ignore[ref-version-mismatch]
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           # The default key leaves out the matrix, so without this the first
           # leg to finish would store the only cache that all legs restore.
           key: ${{ matrix.flag }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov,nextest
       - run: cargo llvm-cov nextest --workspace --locked --no-default-features --features "$COVERAGE_FEATURES" --lcov --output-path lcov.info
