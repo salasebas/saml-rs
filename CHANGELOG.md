@@ -9,6 +9,26 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.12.0](https://github.com/salasebas/saml-rs/compare/v0.11.0...v0.12.0) - 2026-12-26
+
+### Fixed
+
+- *(config)* [**breaking**] reject controls and surrounding whitespace in endpoint URLs ([#1992](https://github.com/salasebas/saml-rs/pull/1992))
+- *(idp)* [**breaking**] reject forbidden XML characters before signing SSO responses ([#1988](https://github.com/salasebas/saml-rs/pull/1988))
+- *(bindings)* remove the unreachable SimpleSign RelayState exception ([#1990](https://github.com/salasebas/saml-rs/pull/1990))
+- *(axum-sp)* bound pending logins and sign off the async executor ([#1993](https://github.com/salasebas/saml-rs/pull/1993))
+- skip unrelated aggregate members when reading structured attributes ([#1994](https://github.com/salasebas/saml-rs/pull/1994))
+- *(axum)* [**breaking**] reject overload before consuming login or logout state ([#1991](https://github.com/salasebas/saml-rs/pull/1991))
+- *(actix-web)* [**breaking**] reject form fields that could change RelayState ([#1984](https://github.com/salasebas/saml-rs/pull/1984))
+- document host rate limits for new login attempts ([#1986](https://github.com/salasebas/saml-rs/pull/1986))
+
+### Other
+
+- remove duplicate tests, defuse expiring fixtures, cut CI build time and pin Rust ([#1998](https://github.com/salasebas/saml-rs/pull/1998))
+- move saml-rs to the 2024 edition so doctests share one binary ([#2001](https://github.com/salasebas/saml-rs/pull/2001))
+- *(test)* cut test CPU time by 60% with optimized big-integer crates ([#2002](https://github.com/salasebas/saml-rs/pull/2002))
+- *(discovery)* evict old cookie entries without re-encoding the list ([#1989](https://github.com/salasebas/saml-rs/pull/1989))
+
 ## [0.11.0](https://github.com/salasebas/saml-rs/compare/v0.10.0...v0.11.0) - 2026-12-21
 
 ### Other
