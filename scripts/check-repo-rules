@@ -117,7 +117,7 @@ if [[ $major == 0 ]]; then
       {
         prose = tolower($0)
         gsub(/https:\/\/(docs\.rs\/bergshamra[-a-z]*|github\.com\/kushaldas\/bergshamra)\/[^[:space:])>]+/, "", prose)
-        gsub(/`?(bergshamra|gamlastan|uppsala)`? [0-9]+\.[0-9]+\.[0-9]+/, "", prose)
+        gsub(/`?(bergshamra|gamlastan|uppsala|uv)`? [0-9]+\.[0-9]+\.[0-9]+/, "", prose)
         if ($0 ~ /^benchmarks\//) gsub(/\| [0-9]+\.[0-9]+ /, "| ", prose)
         if (prose ~ ENVIRON["NEXT_VERSION"]) print
       }
