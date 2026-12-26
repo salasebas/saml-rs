@@ -1004,6 +1004,37 @@ fn encrypted_data_with(
     )?)
 }
 
+#[test]
+fn logout_answers_without_a_name_id_when_namespace_escaping_exceeds_the_byte_limit(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut policy = XmlPolicy::default();
+    policy.limits.max_bytes = 8192;
+    let idp = IdentityProvider::new(
+        IdpConfig::builder(
+            EntityId::try_new(IDP_ENTITY_ID)?,
+            SsoEndpoint::post(IDP_SSO)?,
+        )
+        .slo_endpoints(slo_endpoints("idp.example.com")?)
+        .credentials(credentials())
+        .xml(policy)
+        .build()?,
+    );
+    let parties = parties_with(sp_with(XmlEncryptionPolicy::default())?, idp)?;
+    let sent = start(&parties, Initiator::Sp, StartSlo::soap())?;
+    for value in [PRINCIPAL, " "] {
+        let identifier = encrypted_id(&format!(r#"<saml:NameID>{value}</saml:NameID>"#))?.replace(
+            "<saml:EncryptedID>",
+            &format!(r#"<saml:EncryptedID xmlns:n="urn:{}">"#, "'".repeat(1300)),
+        );
+        let input = soap_request_with_identifier(&sent, &identifier)?;
+        assert_eq!(
+            receive(&parties, Initiator::Sp, input)?.message().name_id(),
+            None
+        );
+    }
+    Ok(())
+}
+
 /// XML Encryption 1.1 §4.5.2 decrypts `EncryptedData` in the context of its
 /// parent, where the `EncryptedID` declares the prefix of the `NameID`.
 #[test]

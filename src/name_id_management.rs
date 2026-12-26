@@ -135,7 +135,8 @@ pub enum NameIdManagementRefusal {
     RequestAgeOutsideWindow,
     /// The request's `EncryptedID` does not decrypt, with this provider's
     /// decryption key, to one `NameID` whose value has a character other
-    /// than XML whitespace. The status is `Requester` with `UnknownPrincipal`.
+    /// than XML whitespace. The status is `Requester`. It includes
+    /// `UnknownPrincipal` only when the request has no `NewEncryptedID`.
     UndecryptableIdentifier,
     /// The request's `NewEncryptedID` does not decrypt, with this provider's
     /// decryption key, to one `NewID` whose value has a character other than
@@ -178,9 +179,9 @@ impl Refusal {
         match self {
             Self::VersionMismatch(_) => NameIdManagementRefusal::VersionMismatch,
             Self::RequestAgeOutsideWindow => NameIdManagementRefusal::RequestAgeOutsideWindow,
-            Self::Undecryptable(Undecryptable::Identifier(_)) => {
-                NameIdManagementRefusal::UndecryptableIdentifier
-            }
+            Self::Undecryptable(
+                Undecryptable::Identifier(_) | Undecryptable::IdentifierInPair(_),
+            ) => NameIdManagementRefusal::UndecryptableIdentifier,
             Self::Undecryptable(Undecryptable::NewIdentifier(_)) => {
                 NameIdManagementRefusal::UndecryptableNewIdentifier
             }
@@ -205,9 +206,10 @@ impl Refusal {
             Self::Unverifiable(_) | Self::Undecryptable(Undecryptable::Unavailable(_)) => {
                 Status::responder()
             }
-            Self::Undecryptable(Undecryptable::NewIdentifier(_)) | Self::Malformed(_) => {
-                Status::requester()
-            }
+            Self::Undecryptable(
+                Undecryptable::IdentifierInPair(_) | Undecryptable::NewIdentifier(_),
+            )
+            | Self::Malformed(_) => Status::requester(),
         }
     }
 }
@@ -226,6 +228,7 @@ impl<Response> RefusedNameIdManagement<Response> {
         let error = match refusal {
             Refusal::Undecryptable(
                 Undecryptable::Identifier(error)
+                | Undecryptable::IdentifierInPair(error)
                 | Undecryptable::NewIdentifier(error)
                 | Undecryptable::Unavailable(error),
             )
@@ -720,6 +723,7 @@ pub(crate) fn identifier_and_change(
 
 pub(crate) enum Undecryptable {
     Identifier(SamlError),
+    IdentifierInPair(SamlError),
     NewIdentifier(SamlError),
     Unavailable(SamlError),
 }
@@ -736,18 +740,19 @@ pub(crate) fn plaintext_content(
         decryption_available().map_err(Undecryptable::Unavailable)?;
     }
     let name_id = match identifier {
-        Identifier::Plain(name_id) => name_id,
-        Identifier::Encrypted => {
-            decrypt_name_id(xml, setting).map_err(Undecryptable::Identifier)?
-        }
+        Identifier::Plain(name_id) => Ok(name_id),
+        Identifier::Encrypted => decrypt_name_id(xml, setting).map_err(|error| match change {
+            Change::Encrypted => Undecryptable::IdentifierInPair(error),
+            Change::Plain(_) => Undecryptable::Identifier(error),
+        }),
     };
     let change = match change {
-        Change::Plain(change) => change,
-        Change::Encrypted => {
-            NameIdChange::NewId(decrypt_new_id(xml, setting).map_err(Undecryptable::NewIdentifier)?)
-        }
+        Change::Plain(change) => Ok(change),
+        Change::Encrypted => decrypt_new_id(xml, setting)
+            .map(NameIdChange::NewId)
+            .map_err(Undecryptable::NewIdentifier),
     };
-    Ok((name_id, change))
+    Ok((name_id?, change?))
 }
 
 fn simple_content(element: &SamlElement) -> Result<&SamlElement, SamlError> {

@@ -560,10 +560,10 @@ fn identity_provider_encrypts_a_soap_request_and_decrypts_one_over_soap() -> Tes
     let soap_xml = SoapBodyElement::from_envelope(started.request().envelope())?
         .xml()
         .to_string();
-    let (encrypted_id, new_encrypted_id) = encrypted_identifier_and_new_value(&soap_xml)?;
+    let (foreign_id, foreign_new) = encrypted_identifier_and_new_value(&soap_xml)?;
     let NameIdManagementReceipt::Request(request) = sp.receive_name_id_management_redirect(
         &idp_peer,
-        idp_request_input(&format!("{encrypted_id}{new_encrypted_id}"))?,
+        idp_request_input(&format!("{foreign_id}{foreign_new}"))?,
         ReceiveNameIdManagement::new(),
         validation(),
     )?
@@ -604,6 +604,39 @@ fn identity_provider_encrypts_a_soap_request_and_decrypts_one_over_soap() -> Tes
         request.message().change(),
         &NameIdChange::NewId("sp-alias".into())
     );
+
+    for (current, new, reason) in [
+        (
+            encrypted_id,
+            foreign_new,
+            NameIdManagementRefusal::UndecryptableNewIdentifier,
+        ),
+        (
+            foreign_id,
+            new_encrypted_id,
+            NameIdManagementRefusal::UndecryptableIdentifier,
+        ),
+        (
+            foreign_id,
+            foreign_new,
+            NameIdManagementRefusal::UndecryptableIdentifier,
+        ),
+    ] {
+        let input = envelope
+            .envelope()
+            .replace(encrypted_id, current)
+            .replace(new_encrypted_id, new);
+        let NameIdManagementReceipt::Refused(refusal) =
+            idp.receive_name_id_management(&sp_peer, &input, authenticated(), validation())?
+        else {
+            return Err("accepted an unreadable identifier".into());
+        };
+        assert_eq!(refusal.reason(), reason);
+        assert!(refusal.decryption_error().is_some());
+        let reply = refusal.response().envelope();
+        assert!(reply.contains(status_code::REQUESTER));
+        assert!(!reply.contains(status_code::UNKNOWN_PRINCIPAL));
+    }
     Ok(())
 }
 

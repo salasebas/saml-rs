@@ -436,8 +436,13 @@ fn logout_request_encrypted_id(
     ) else {
         return Ok(EncryptedIdContent::Unread);
     };
+    let range = node_range(document, encrypted_id)?;
+    let replaced_len = document.input_text().len() - range.len() + plaintext.len();
+    if limits.check_input_bytes(replaced_len).is_err() {
+        return Ok(EncryptedIdContent::Unread);
+    }
     Ok(EncryptedIdContent::Decrypted(DecryptedElement {
-        range: node_range(document, encrypted_id)?,
+        range,
         plaintext,
         revealed_elements: 0,
     }))

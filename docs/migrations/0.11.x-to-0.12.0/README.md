@@ -9,3 +9,5 @@ If you supply identifiers or attributes for outgoing messages,
 
 If you configure endpoints or read them from metadata,
 [check endpoint URLs for control characters and surrounding whitespace](endpoint-urls.md).
+
+If you receive encrypted identifiers, [check refusals and retries](encrypted-identifiers.md).
