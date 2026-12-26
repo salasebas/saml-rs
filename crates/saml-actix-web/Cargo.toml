@@ -1,6 +1,6 @@
 [package]
 name = "saml-actix-web"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MPL-2.0"
@@ -18,9 +18,9 @@ crypto-fips = ["saml-rs/crypto-fips"]
 
 [dependencies]
 serde = "1"
-saml-rs = { path = "../..", version = "0.11.0", default-features = false, features = ["serde"] }
+saml-rs = { path = "../..", version = "0.12.0", default-features = false, features = ["serde"] }
 actix-web = { version = "4.11", default-features = false, features = ["cookies", "macros"] }
-saml-web = { path = "../saml-web", version = "0.11.0" }
+saml-web = { path = "../saml-web", version = "0.12.0" }
 url = "2.5.9"
 
 [dev-dependencies]
