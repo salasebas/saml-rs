@@ -88,7 +88,7 @@ def responses(md: Metadata) -> None:
                 relay = check.authn_request_data["RelayState"]
                 request_id = check.authnreq_attrs["ID"]
                 if (
-                    not session.cookies.get(f"saml_pending_{relay}")
+                    not session.cookies.get(f"__Host-saml_pending_{relay}")
                     or not request_id
                     or request_id in seen
                 ):
@@ -141,7 +141,7 @@ def control(case: str) -> None:
             timeout=5,
         )
         home = browser.get(BASE, allow_redirects=False, timeout=5)
-        observed = (acs.status_code, home.status_code, "sp_session" in browser.cookies)
+        observed = (acs.status_code, home.status_code, "__Host-sp_session" in browser.cookies)
         if case == "1":
             if (
                 observed != (303, 200, True)

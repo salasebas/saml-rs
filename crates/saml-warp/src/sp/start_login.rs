@@ -84,7 +84,10 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(Failure::start)?;
+        .map_err(|err| match err {
+            SamlError::ArtifactStoreUnavailable { .. } => Failure::storage(),
+            err => Failure::start(err),
+        })?;
         save(
             self.sp.now(),
             &self.logins,

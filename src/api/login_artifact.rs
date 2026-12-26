@@ -13,6 +13,10 @@ impl<'a> IdentityProviderPeer<'a> {
     /// A successful call to [`ResolveArtifact::soap`] or [`ResolveArtifact::signed_soap`]
     /// records the artifact in your cache for that duration, starting at the
     /// request's issue instant. It stays there even if the HTTP exchange fails.
+    ///
+    /// The IdP has not confirmed the artifact at that point, so a forged
+    /// `SAMLart` value also takes an entry. Pass a cache that shares no capacity
+    /// with the one that [`Self::finish_login`] uses.
     pub fn resolve_artifact(
         self,
         artifact: &'a Artifact,

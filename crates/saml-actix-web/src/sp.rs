@@ -3,7 +3,8 @@ use super::{
     event::{complete, Failure},
     form, internal, invalid, local_http, metadata, outbound,
     pending::{relay, save, take},
-    AuthenticatedSoapPeer, Event, Input, LoginOptions, Outcome, Replay, SpArtifacts, Stage,
+    storage_unavailable, AuthenticatedSoapPeer, Event, Input, LoginOptions, Outcome, Replay,
+    SpArtifacts, Stage,
 };
 use actix_web::{
     error::{ErrorBadRequest, ErrorForbidden},
@@ -59,6 +60,7 @@ pub struct Sp {
     logins: Attempts,
     logouts: Attempts,
     replay: Replay,
+    artifact_replay: Replay,
     execution: Execution,
     hooks: LogoutHooks,
     logout_page: Box<dyn Fn(Option<Url>) -> HttpResponse + Send + Sync>,
@@ -67,9 +69,7 @@ pub struct Sp {
 
 impl Sp {
     fn acquire(&self) -> Result<Permit> {
-        self.execution
-            .try_acquire()
-            .ok_or_else(|| actix_web::error::ErrorServiceUnavailable("SAML connection busy"))
+        self.execution.try_acquire().ok_or_else(busy)
     }
 
     /// Observe each completed SP login and logout route synchronously.
@@ -163,6 +163,7 @@ impl Sp {
 
     /// Share one pending capacity across login and logout. Replay cache clones
     /// must share atomic claims. Configure every replica before mounting it.
+    /// Received artifacts use [`SpArtifacts::replay_cache`] instead.
     #[must_use]
     pub fn with_stores(
         mut self,
@@ -244,6 +245,7 @@ impl Sp {
             diagnostics,
             signed,
             replay,
+            artifact_replay,
             execution,
             custom_entity,
             ..
@@ -276,6 +278,7 @@ impl Sp {
             connection: None,
             execution,
             replay,
+            artifact_replay,
             diagnostics,
             signed,
             hooks: LogoutHooks::default(),
@@ -445,7 +448,7 @@ impl Sp {
         })
         .await
         .map_err(internal)?
-        .map_err(|err| Failure::saml(err, internal))?;
+        .map_err(|err| Failure::saml(err, login_start_error))?;
         save(
             state.sp.now(),
             &state.logins,
@@ -616,7 +619,7 @@ impl Sp {
         }
         let relay = input.relay().map_err(invalid)?;
         let endpoint = EndpointUrl::try_new(format!("{}/{leaf}", state.base)).map_err(internal)?;
-        let permit = state.acquire()?;
+        let permit = input.admit(&state.execution).ok_or_else(busy)?;
         let (LoginAttempt(snapshot, path, context_id), clear) =
             take(state.sp.now(), &state.logins, req, relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot).map_err(invalid)?;
@@ -628,7 +631,12 @@ impl Sp {
             let _permit = permit;
             let idp = state.idp.current();
             let mut cache = state.replay.cache();
-            let input = input.inbound(&state.sp, &idp, &state.artifacts, cache.as_mut())?;
+            let input = input.inbound(
+                &state.sp,
+                &idp,
+                &state.artifacts,
+                state.artifact_replay.cache().as_mut(),
+            )?;
             let outstanding = state.hooks.outstanding()?;
             state.sp.finish_sso_with_outstanding_logout(
                 &idp,
@@ -908,11 +916,20 @@ fn signed_out(target: Option<Url>) -> HttpResponse {
     }
 }
 
-fn receive_error(err: saml_rs::SamlError) -> actix_web::Error {
+fn busy() -> actix_web::Error {
+    actix_web::error::ErrorServiceUnavailable("SAML connection busy")
+}
+
+fn receive_error(err: SamlError) -> actix_web::Error {
     match err {
-        saml_rs::SamlError::ReplayCacheUnavailable { .. } => {
-            actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
-        }
+        SamlError::ReplayCacheUnavailable { .. } => storage_unavailable(),
         _ => invalid(err),
+    }
+}
+
+fn login_start_error(err: SamlError) -> actix_web::Error {
+    match err {
+        SamlError::ArtifactStoreUnavailable { .. } => storage_unavailable(),
+        _ => internal(err),
     }
 }

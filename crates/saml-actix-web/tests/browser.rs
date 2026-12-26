@@ -18,6 +18,9 @@ use saml_rs::{
 use std::time::SystemTime;
 use url::Url;
 
+#[path = "../../saml-web/tests_support/correlation.rs"]
+mod correlation;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn rejection(response: actix_web::Result<HttpResponse>) -> TestResult<StatusCode> {
@@ -576,6 +579,53 @@ async fn a_valid_pending_cookie_cannot_turn_an_unsolicited_assertion_into_a_repl
     })
     .await;
     assert_eq!(rejection(result)?, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn only_the_exact_cookie_name_finishes_a_login() -> TestResult {
+    let (sp, idp, _) = providers(LoginOptions::default()).await?;
+    let start = Sp::login_with(
+        sp.clone(),
+        TestRequest::get().uri("/custom/login").to_http_request(),
+        StartSso::post(),
+    )
+    .await?;
+    let cookie = start
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok()?.split(';').next())
+        .ok_or("missing cookie")?
+        .to_owned();
+    let answer = Idp::sso_form(
+        web::Data::new(idp),
+        &TestRequest::post().uri("/auth/post").to_http_request(),
+        web::Form(form(start, "https://idp.example/auth/post").await?),
+        async |_| accept(),
+    )
+    .await?;
+    let answer = form(answer, "https://sp.example/custom/acs").await?;
+    let submit = async |headers: Vec<Vec<u8>>| -> TestResult<_> {
+        let mut callback = TestRequest::post().uri("/custom/acs");
+        for value in headers {
+            callback =
+                callback.append_header((header::COOKIE, header::HeaderValue::from_bytes(&value)?));
+        }
+        let fields = web::Form(answer.clone());
+        Ok(Sp::acs(
+            sp.clone(),
+            &callback.to_http_request(),
+            fields,
+            async |login| Ok(login.redirect().finish()),
+        )
+        .await)
+    };
+    for (headers, status) in correlation::refused(&cookie) {
+        let shown = correlation::show(&headers);
+        assert_eq!(rejection(submit(headers).await?)?, status, "{shown}");
+    }
+    let accepted = correlation::accepted(&cookie, correlation::NON_ASCII);
+    assert_eq!(submit(accepted).await??.status(), StatusCode::SEE_OTHER);
     Ok(())
 }
 

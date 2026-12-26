@@ -22,6 +22,7 @@ use crate::constants::namespace;
 use crate::error::{SamlError, TimeWindowField};
 use crate::flow::FlowResult;
 use crate::util::Value;
+use crate::validator::{honoured_deadline, is_too_far_ahead};
 use crate::xml::fields::{login_response, response};
 #[cfg(test)]
 use crate::xml::protocol_element::parse_saml_with_limits;
@@ -458,16 +459,19 @@ impl ParsedSsoSession {
                     assertion_expires,
                 ));
                 for replay in &self.other_assertions {
-                    let bearer_expires = match replay.bearer_not_on_or_after.as_deref() {
-                        Some(instant) => bearer_confirmable_until(
-                            instant,
-                            validation_now,
-                            not_on_or_after_skew_ms,
-                        )?,
-                        None => None,
-                    };
+                    let bearer_expires = replay
+                        .bearer_deadline
+                        .map(|deadline| {
+                            shifted_replay_expiration(
+                                deadline,
+                                validation_now,
+                                not_on_or_after_skew_ms,
+                            )
+                        })
+                        .transpose()?
+                        .filter(|deadline| validation_now < *deadline);
                     let expires_at = match bearer_expires {
-                        Some(instant) => system_time_from_offset_datetime(instant)?,
+                        Some(deadline) => system_time_from_offset_datetime(deadline)?,
                         None => assertion_expires,
                     };
                     assertions.push((
@@ -519,10 +523,14 @@ impl SsoSession {
             .iter()
             .map(|confirmation| dom::parse_fragment_with_limits(confirmation.raw_xml(), limits))
             .collect::<Result<Vec<_>, _>>()?;
-        latest_bearer_not_on_or_after(confirmations.iter().map(|document| &document.root))
-            .as_deref()
-            .map(parse_replay_expiration)
-            .transpose()
+        let not_on_or_after =
+            latest_bearer_not_on_or_after(confirmations.iter().map(|document| &document.root))
+                .as_deref()
+                .map(parse_replay_expiration)
+                .transpose()?;
+        Ok(not_on_or_after.map(|deadline| {
+            honoured_deadline(deadline, Some(self.assertion_issue_instant.as_str()))
+        }))
     }
 }
 
@@ -531,7 +539,8 @@ fn replay_deadline(
     validation_now: OffsetDateTime,
     not_on_or_after_skew_ms: i64,
 ) -> Result<OffsetDateTime, SamlError> {
-    let expires_at = shifted_replay_expiration(raw_expires_at, not_on_or_after_skew_ms)?;
+    let expires_at =
+        shifted_replay_expiration(raw_expires_at, validation_now, not_on_or_after_skew_ms)?;
     if validation_now >= expires_at {
         return Err(SamlError::TimeWindowInvalid {
             field: REPLAY_EXPIRATION_FIELD,
@@ -540,24 +549,14 @@ fn replay_deadline(
     Ok(expires_at)
 }
 
-fn bearer_confirmable_until(
-    latest_not_on_or_after: &str,
-    validation_now: OffsetDateTime,
-    not_on_or_after_skew_ms: i64,
-) -> Result<Option<OffsetDateTime>, SamlError> {
-    let Some(raw_expires_at) = parse_saml_utc_instant(latest_not_on_or_after) else {
-        return Ok(None);
-    };
-    let expires_at = shifted_replay_expiration(raw_expires_at, not_on_or_after_skew_ms)?;
-    Ok((validation_now < expires_at).then_some(expires_at))
-}
-
 fn shifted_replay_expiration(
     raw_expires_at: OffsetDateTime,
+    validation_now: OffsetDateTime,
     not_on_or_after_skew_ms: i64,
 ) -> Result<OffsetDateTime, SamlError> {
-    raw_expires_at
-        .checked_add(Duration::milliseconds(not_on_or_after_skew_ms))
+    Some(raw_expires_at)
+        .filter(|deadline| !is_too_far_ahead(*deadline, validation_now))
+        .and_then(|deadline| deadline.checked_add(Duration::milliseconds(not_on_or_after_skew_ms)))
         .ok_or(SamlError::TimeWindowInvalid {
             field: REPLAY_EXPIRATION_FIELD,
         })

@@ -111,7 +111,7 @@ that you used the IdP issuer rather than its login URL.
    sign-out alone cannot prove SLO.
 3. For a browser mismatch, start another login in a fresh profile.
    At the IdP prompt, clear only the SP site's cookies before signing in.
-   Expect HTTP 400 at the ACS and no `sp_session` cookie. This checks
+   Expect HTTP 400 at the ACS and no `__Host-sp_session` cookie. This checks
    the browser binding before SAML validation. If the same error occurs
    during normal login, check HTTPS and cross-site cookie settings.
 4. To check an ACS mismatch, temporarily replace the only registered

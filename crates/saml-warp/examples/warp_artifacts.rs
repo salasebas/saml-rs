@@ -4,7 +4,7 @@ mod flow;
 
 use flow::Case;
 use saml_rs::{NameId, SsoAssertion, SsoOutcome};
-use saml_warp::{Idp, Sp};
+use saml_warp::{Idp, MemoryStore, Sp};
 use std::{sync::Arc, time::SystemTime};
 use warp::{
     http::{header, Response, StatusCode},
@@ -22,8 +22,10 @@ fn roles(case: Case, post: bool) -> Result<(Arc<Sp>, Arc<Idp>)> {
         f.credentials,
         f.options,
         f.sp_artifacts,
-    )?;
-    let idp = Idp::with_artifacts(flow::IDP.parse()?, f.config, f.sp, f.idp_artifacts)?;
+    )?
+    .with_stores(MemoryStore::new(16), flow::login_replay());
+    let idp = Idp::with_artifacts(flow::IDP.parse()?, f.config, f.sp, f.idp_artifacts)?
+        .with_replay_cache(flow::login_replay());
     Ok((Arc::new(sp), Arc::new(idp)))
 }
 
@@ -137,10 +139,133 @@ async fn main() -> Result {
 ))]
 mod tests {
     use super::*;
+    use saml_rs::{InMemoryReplayCache, SamlError, SsoResponseBinding};
+    use saml_warp::SpSetup;
+    use std::sync::Mutex;
 
     #[test]
     fn artifact_login() -> Result {
         main()
+    }
+
+    #[tokio::test]
+    async fn a_full_artifact_cache_refuses_only_the_artifact() -> Result {
+        let f = flow::setup(Case::Unavailable, false)?;
+        let cache = InMemoryReplayCache::new().with_max_entries(1);
+        let artifacts = f.sp_artifacts.replay_cache(Arc::new(Mutex::new(cache)));
+        let sp = Arc::new(Sp::with_artifacts(
+            flow::SP.parse()?,
+            f.idp,
+            f.credentials,
+            f.options,
+            artifacts,
+        )?);
+        let idp = Arc::new(Idp::with_artifacts(
+            flow::IDP.parse()?,
+            f.config,
+            f.sp,
+            f.idp_artifacts,
+        )?);
+        let app = warp::path("sp").and(
+            sp.login_with(flow::start(false))
+                .or(sp.artifact_acs(|login| async move { login.redirect() })?),
+        );
+        let issuer = warp::path("idp").and(idp.sso(|_, _| async {
+            SsoOutcome::Success(SsoAssertion::new(
+                NameId::email_address("alice@example.org"),
+                SystemTime::now(),
+            ))
+        }));
+        for status in [StatusCode::BAD_REQUEST, StatusCode::SERVICE_UNAVAILABLE] {
+            let start = request().path("/sp/login").reply(&app).await;
+            let cookie = start.headers()[header::SET_COOKIE]
+                .to_str()?
+                .split_once(';')
+                .ok_or("missing cookie")?
+                .0;
+            let issued = deliver(&start, "/idp/artifact", false)?
+                .reply(&issuer)
+                .await;
+            let callback = deliver(&issued, "/sp/artifact", false)?
+                .header(header::COOKIE, cookie)
+                .reply(&app)
+                .await;
+            assert_eq!(callback.status(), status);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_full_request_store_refuses_to_start_a_login() -> Result {
+        let f = flow::setup(Case::Success, false)?;
+        let setup = SpSetup::new(f.credentials).artifacts(flow::full_request_store()?);
+        let sp = Arc::new(Sp::from_config(flow::SP.parse()?, f.idp, setup)?);
+        let app = warp::path("sp")
+            .and(sp.login_with(flow::start(false).response_binding(SsoResponseBinding::Post)));
+        let start = request().path("/sp/login").reply(&app).await;
+        assert_eq!(start.status(), StatusCode::SERVICE_UNAVAILABLE);
+        Ok(())
+    }
+
+    fn closed() -> SamlError {
+        SamlError::Invalid("the exchange ended".into())
+    }
+
+    #[tokio::test]
+    async fn a_waiting_resolution_leaves_the_slot_of_other_logins() -> Result {
+        let f = flow::setup(Case::Success, false)?;
+        let (started, waiting) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let exchange = Mutex::new(Some((started, released)));
+        let artifacts = f.sp_artifacts.resolve_responses(move |_| {
+            let taken = exchange.lock().map_err(|_| closed())?.take();
+            let (started, released) = taken.ok_or_else(closed)?;
+            started.send(()).map_err(|()| closed())?;
+            let _ = released.recv();
+            Err(closed())
+        });
+        let setup = SpSetup::new(f.credentials)
+            .artifacts(artifacts)
+            .concurrency(1);
+        let sp = Arc::new(Sp::from_config(flow::SP.parse()?, f.idp, setup)?);
+        let idp = Arc::new(Idp::with_artifacts(
+            flow::IDP.parse()?,
+            f.config,
+            f.sp,
+            f.idp_artifacts,
+        )?);
+        let app = warp::path("sp").and(
+            sp.login_with(flow::start(false))
+                .or(sp.acs(|login| async move { login.redirect() }))
+                .or(sp.artifact_acs(|login| async move { login.redirect() })?),
+        );
+        let issuer = warp::path("idp").and(idp.sso(|_, _| async { SsoOutcome::request_denied() }));
+        let start = request().path("/sp/login").reply(&app).await;
+        let cookie = start.headers()[header::SET_COOKIE]
+            .to_str()?
+            .split_once(';')
+            .ok_or("missing cookie")?
+            .0;
+        let issued = deliver(&start, "/idp/artifact", false)?
+            .reply(&issuer)
+            .await;
+        let callback = deliver(&issued, "/sp/artifact", false)?.header(header::COOKIE, cookie);
+        let held = {
+            let app = app.clone();
+            tokio::spawn(async move { callback.reply(&app).await.status() })
+        };
+        waiting.await?;
+        let other = request()
+            .method("POST")
+            .path("/sp/acs")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body("SAMLResponse=response&RelayState=unknown")
+            .reply(&app)
+            .await;
+        assert_ne!(other.status(), StatusCode::SERVICE_UNAVAILABLE);
+        drop(release);
+        assert_eq!(held.await?, StatusCode::BAD_REQUEST);
+        Ok(())
     }
 
     #[tokio::test]

@@ -19,7 +19,7 @@ use saml_rs::{
 use tokio_postgres::Client;
 use url::Url;
 
-use crate::{cookie, handlers, paths, Tenant};
+use crate::{adapter::session_id, cookie, handlers, paths, Tenant};
 
 struct App {
     db: Client,
@@ -136,7 +136,7 @@ async fn signed_in(State(app): State<Arc<App>>, login: VerifiedLogin) -> Result<
 }
 
 async fn account(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, Error> {
-    if let Some(id) = cookie::SESSION.read(&headers) {
+    if let Some(id) = session_id(&headers)? {
         if let Some(row) = app.db.query_opt(
             "SELECT issuer, subject FROM sessions WHERE tenant = $1 AND id = $2 AND expires > clock_timestamp()",
             &[&app.tenant.0, &id],
@@ -158,7 +158,7 @@ async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respo
     {
         return Err(Error::Forbidden);
     }
-    if let Some(id) = cookie::SESSION.read(&headers) {
+    if let Some(id) = session_id(&headers)? {
         app.db
             .execute(
                 "DELETE FROM sessions WHERE tenant = $1 AND id = $2",

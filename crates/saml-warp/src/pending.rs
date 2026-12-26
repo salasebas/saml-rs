@@ -58,23 +58,10 @@ pub(super) async fn take<T: serde::de::DeserializeOwned>(
         return Err(Failure::correlation(StatusCode::BAD_REQUEST));
     }
     let key = format!("__Host-saml-{name}");
-    let cookies = req
-        .get_all(header::COOKIE)
-        .iter()
-        .map(|v| v.to_str().map_err(invalid))
-        .collect::<Result<Vec<_>>>()
-        .map_err(Failure::correlation)?;
-    let mut matches = cookies
-        .into_iter()
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .filter_map(|(name, value)| (name == key).then_some(value));
-    let secret = matches
-        .next()
+    let cookies = req.get_all(header::COOKIE).iter();
+    let secret = saml_web::request_cookie(cookies.map(header::HeaderValue::as_bytes), &key)
+        .map_err(|error| Failure::correlation(invalid(error)))?
         .ok_or_else(|| Failure::correlation(StatusCode::FORBIDDEN))?;
-    if matches.next().is_some() {
-        return Err(Failure::correlation(StatusCode::BAD_REQUEST));
-    }
     let value = store
         .take(now, name, secret)
         .await

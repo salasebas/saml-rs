@@ -17,4 +17,10 @@ expires no earlier than an assertion the IdP generated. `start_slo` never
 receives the previous assertion, so it cannot check this ordering for a
 different lifetime, a custom assertion, or a proxied assertion.
 
+With a replay cache, the receiver treats a request as expired 24 hours after
+its `IssueInstant`, even when `NotOnOrAfter` is later. This bounds how long
+the cache keeps the request `ID`. Generate each request when you send it.
+[`ReplayPolicy::NoCache`](../conformance/single-logout.md#logout-deadline-policies)
+keeps the whole `NotOnOrAfter` window.
+
 See [Single Logout](single-logout.md) for both roles.

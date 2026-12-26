@@ -126,7 +126,7 @@ async fn strict_login_uses_the_original_request_time_and_minimum() -> TestResult
         ];
         harness.set_clock(Duration::from_secs(10))?;
         let response = harness.post(paths::ACS, &fields, Some(&pending)).await?;
-        let cookie = set_cookie(&response, "sp_session");
+        let cookie = set_cookie(&response, "__Host-sp_session");
         if accepted {
             assert_eq!(
                 response.status(),

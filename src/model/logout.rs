@@ -231,7 +231,11 @@ pub enum LogoutRequestRefusalReason {
     /// [`RefusedLogoutRequest::signature_error`] says why.
     RequestDenied,
     /// The request arrived at or after its `NotOnOrAfter`, after the
-    /// clock-skew allowance. The status is `Requester` with `RequestDenied`.
+    /// clock-skew allowance. With
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache), a
+    /// request with `NotOnOrAfter` also expires 24 hours after its
+    /// `IssueInstant`, with the same allowance. The status is `Requester`
+    /// with `RequestDenied`.
     Expired,
 }
 

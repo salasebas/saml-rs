@@ -1,13 +1,14 @@
 use std::{
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use roxmltree::{Document, ParsingOptions};
 use saml_rs::{
     ArtifactDelivery, ArtifactResolutionService, CertificatePem, Credentials, EndpointUrl,
-    EntityId, IdentityProvider, IdpConfig, IdpDescriptor, IssuedArtifacts, MetadataTrustPolicy,
-    PrivateKeyPem, SamlError, SoapChannel, SpDescriptor, SsoEndpoint, SsoResponseBinding, StartSso,
+    EntityId, IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, IssuedArtifacts,
+    MetadataTrustPolicy, PrivateKeyPem, ReplayCache, ReplayKey, SamlError, SoapChannel,
+    SpDescriptor, SsoEndpoint, SsoResponseBinding, StartSso,
 };
 use saml_web::{AuthenticatedSoapPeer, IdpArtifacts, LoginOptions, SpArtifacts};
 
@@ -32,6 +33,33 @@ pub(super) struct Fixture {
     pub(super) config: IdpConfig,
     pub(super) sp: SpDescriptor,
     pub(super) idp_artifacts: IdpArtifacts,
+}
+
+/// Use a separate cache for received artifacts.
+#[derive(Clone)]
+pub(super) struct LoginReplay(Arc<Mutex<InMemoryReplayCache>>);
+
+pub(super) fn login_replay() -> LoginReplay {
+    let cache = InMemoryReplayCache::new().with_max_entries(1024);
+    LoginReplay(Arc::new(Mutex::new(cache)))
+}
+
+impl ReplayCache for LoginReplay {
+    fn check_and_store(&mut self, key: ReplayKey, until: SystemTime) -> Result<(), SamlError> {
+        let remaining = until
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+            .as_secs();
+        if matches!(key, ReplayKey::Artifact(_))
+            || (matches!(key, ReplayKey::AuthnRequest(_)) && !(900..=901).contains(&remaining))
+        {
+            return Err(SamlError::Invalid(format!(
+                "unexpected {} for {remaining} seconds in the login cache",
+                key.kind()
+            )));
+        }
+        self.0.check_and_store(key, until)
+    }
 }
 
 fn delivery(post: bool) -> ArtifactDelivery {
@@ -165,6 +193,17 @@ pub(super) fn setup(case: Case, post: bool) -> Result<Fixture, SamlError> {
         sp,
         idp_artifacts,
     })
+}
+
+#[cfg(test)]
+pub(super) fn full_request_store() -> Result<SpArtifacts, SamlError> {
+    Ok(SpArtifacts::default().with_request_store(
+        INDEX,
+        EndpointUrl::try_new(format!("{SP}/resolve"))?,
+        IssuedArtifacts::expire_after(LIFETIME)
+            .with_max_entries(0)
+            .into(),
+    ))
 }
 
 pub(super) fn form(html: &str) -> Result<String, Box<dyn std::error::Error>> {

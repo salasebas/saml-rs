@@ -4,6 +4,7 @@ mod asynchronous;
 mod elliptic_curve;
 #[cfg(not(feature = "crypto-fips"))]
 mod extension_key;
+mod replay_deadline;
 mod request_age;
 mod response_location;
 
@@ -450,10 +451,12 @@ fn receive_signed_logout_request_with_expiration(
     )
 }
 
+const DATED_REQUEST_ISSUED: &str = "2026-07-15T11:00:00Z";
+
 fn logout_request_with_expiration(destination: &str, expiration: &str) -> String {
     logout_request_xml("_fixture", SP_ENTITY_ID, Some(destination)).replace(
         r#"IssueInstant="2000-01-01T00:00:00Z""#,
-        &format!(r#"IssueInstant="2000-01-01T00:00:00Z" NotOnOrAfter="{expiration}""#),
+        &format!(r#"IssueInstant="{DATED_REQUEST_ISSUED}" NotOnOrAfter="{expiration}""#),
     )
 }
 
@@ -1550,7 +1553,7 @@ fn typed_facade_receive_slo_uses_not_on_or_after_deadline_without_generic_retent
     );
     assert_eq!(
         received.message().issue_instant().as_str(),
-        "2000-01-01T00:00:00Z"
+        DATED_REQUEST_ISSUED
     );
     assert_eq!(
         received

@@ -183,17 +183,30 @@ impl LoginInput<SsoResponse> {
         }
     }
 
+    /// Take the slot that this callback holds until it finishes. Return `None`
+    /// when the connection is busy.
+    pub fn admit(&self, execution: &crate::Execution) -> Option<crate::Permit> {
+        match self {
+            Self::Message(_) => execution.try_acquire(),
+            Self::Artifact(_) => execution.try_acquire_artifact(),
+        }
+    }
+
     /// Resolve only after checking the browser secret and pending ACS.
+    ///
+    /// Pass a [cache](crate::Replay::cache) from [`crate::MountedSp::artifact_replay`]. The issuer has not confirmed
+    /// an artifact when this call stores it, so a cache that also protects
+    /// logins could be filled by anyone who can start a login.
     pub fn inbound(
         self,
         sp: &ServiceProvider,
         idp: &IdpDescriptor,
         artifacts: &SpArtifacts,
-        cache: &mut dyn saml_rs::ReplayCache,
+        artifact_cache: &mut dyn saml_rs::ReplayCache,
     ) -> Result<saml_rs::Inbound<SsoResponse>, SamlError> {
         match self {
             Self::Message(input) => Ok(input),
-            Self::Artifact(delivered) => artifacts.resolve(sp, idp, delivered, cache),
+            Self::Artifact(delivered) => artifacts.resolve(sp, idp, delivered, artifact_cache),
         }
     }
 }

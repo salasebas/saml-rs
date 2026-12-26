@@ -74,12 +74,12 @@ pub(crate) async fn resolve(
     let resolver = s.artifact.as_deref().ok_or(Error::Forbidden)?;
     let app = saml.clone();
     let (resolution, delivered) = work
-        .run(move |cache| {
+        .run(move |_| {
             let s = &app.0;
             let resolution =
                 s.sp.identity_provider(&idp)
                     .resolve_artifact(delivered.artifact(), s.replay_retention)
-                    .signed_soap(channel(), cache)?;
+                    .signed_soap(channel(), s.artifact_replay.cache().as_mut())?;
             Ok((resolution, delivered))
         })
         .await?;

@@ -1,21 +1,28 @@
-use crate::{execution::RETENTION, LoginOptions};
+use crate::{execution::RETENTION, LoginOptions, Replay, StoreScope};
 use saml_rs::{
     AcsEndpoint, AnsweredArtifact, ArtifactDelivery, ArtifactResolutionService, ArtifactStore,
     AuthnRequest, Credentials, DeliveredArtifact, EndpointUrl, EntityId, FormField, HttpHeader,
-    IdentityProvider, IdpConfig, IdpDescriptor, Inbound, IssuedRequestArtifacts, LoginResponse,
-    MessageConfidentiality, MessageIntegrity, Outbound, PartyAuthentication, Received, RelayState,
-    ReplayCache, RequestAgePolicy, SamlError, ServiceProvider, SoapBodyElement, SoapChannel,
-    SoapFault, SoapFaultCode, SoapRequest, SpDescriptor, SsoEndpoint, SsoResponse, StartSso,
-    Started,
+    IdentityProvider, IdpConfig, IdpDescriptor, InMemoryReplayCache, Inbound, IssuedArtifacts,
+    IssuedRequestArtifacts, LoginResponse, MessageConfidentiality, MessageIntegrity, Outbound,
+    PartyAuthentication, Received, RelayState, ReplayCache, RequestAgePolicy, SamlError,
+    ServiceProvider, SoapBodyElement, SoapChannel, SoapFault, SoapFaultCode, SoapRequest,
+    SpDescriptor, SsoEndpoint, SsoResponse, StartSso, Started,
 };
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use url::Url;
 
+const REQUEST_LIMIT: usize = 1 << 14;
 /// Maximum size of an artifact query or SOAP envelope, in bytes.
 pub const ARTIFACT_LIMIT: usize = 1 << 20;
+/// Default number of live claims in the cache reserved for received artifacts.
+pub const ARTIFACT_REPLAY_LIMIT: usize = 1 << 16;
+/// How long to keep the ID of a request received through an artifact: the
+/// request age limit of five minutes and five minutes of clock skew in each
+/// direction. An entry expires at its deadline, so it stays one second longer.
+pub const REQUEST_ID_RETENTION: Duration = Duration::from_secs(901);
 type Result<T> = std::result::Result<T, SamlError>;
 
 fn invalid() -> SamlError {
@@ -172,7 +179,7 @@ fn protected() -> SoapChannel {
 
 type Transport<T> = Arc<dyn Fn(&SoapRequest) -> Result<T> + Send + Sync>;
 struct Requests {
-    scope: crate::StoreScope,
+    scope: StoreScope,
     service: ArtifactResolutionService,
     store: Mutex<IssuedRequestArtifacts>,
 }
@@ -188,6 +195,8 @@ impl Requests {
 #[derive(Clone, Default)]
 pub struct SpArtifacts {
     pub(crate) retention: Option<Duration>,
+    pub(crate) replay: Option<Replay>,
+    replay_scope: Option<StoreScope>,
     requests: Option<Arc<Requests>>,
     resolver: Option<Transport<SoapReply>>,
 }
@@ -216,16 +225,44 @@ impl Callbacks {
 }
 
 impl SpArtifacts {
-    pub(crate) fn request_store_scope(&self) -> Option<crate::StoreScope> {
+    pub(crate) fn request_store_scope(&self) -> Option<StoreScope> {
         self.requests.as_ref().map(|r| r.scope)
     }
 
-    /// Publish the SP's HTTPS /resolve endpoint and retain requests in this process.
+    pub(crate) fn replay_scope(&self) -> Option<StoreScope> {
+        if !self.responses() {
+            return None;
+        }
+        match self.replay {
+            Some(_) => self.replay_scope,
+            None => Some(StoreScope::ProcessLocal),
+        }
+    }
+
+    /// Record received response artifacts in this cache instead of the default
+    /// cache of [`ARTIFACT_REPLAY_LIMIT`] entries in this process.
+    ///
+    /// Anyone who can start a login can add entries, so share no capacity with
+    /// the cache that protects logins. Every clone must share the same live
+    /// claims. Give replicas one shared cache. A full cache refuses further
+    /// artifacts until an entry expires.
+    /// Its clock must agree with the provider's clock.
+    #[must_use]
+    pub fn replay_cache(mut self, cache: impl ReplayCache + Clone + Send + Sync + 'static) -> Self {
+        self.replay_scope = StoreScope::of(&cache);
+        self.replay = Some(Replay::new(cache));
+        self
+    }
+
+    /// Publish the SP's HTTPS /resolve endpoint and retain up to 16,384
+    /// requests in this process. A full store refuses to start another login.
     pub fn issue_requests(self, index: u16, endpoint: EndpointUrl, lifetime: Duration) -> Self {
         self.with_request_store(
             index,
             endpoint,
-            IssuedRequestArtifacts::expire_after(lifetime),
+            IssuedArtifacts::expire_after(lifetime)
+                .with_max_entries(REQUEST_LIMIT)
+                .into(),
         )
     }
 
@@ -238,7 +275,7 @@ impl SpArtifacts {
     ) -> Self {
         self.requests = Some(Arc::new(Requests {
             service: ArtifactResolutionService::new(index, endpoint),
-            scope: crate::StoreScope::from(&store),
+            scope: StoreScope::from(&store),
             store: Mutex::new(store),
         }));
         self
@@ -377,13 +414,13 @@ impl SpArtifacts {
         sp: &ServiceProvider,
         idp: &IdpDescriptor,
         delivered: DeliveredArtifact,
-        cache: &mut dyn ReplayCache,
+        artifact_cache: &mut dyn ReplayCache,
     ) -> Result<Inbound<SsoResponse>> {
         let send = self.resolver.as_ref().ok_or_else(invalid)?;
         let resolution = sp
             .identity_provider(idp)
             .resolve_artifact(delivered.artifact(), self.retention.unwrap_or(RETENTION))
-            .signed_soap(protected(), cache)?;
+            .signed_soap(protected(), artifact_cache)?;
         check_request(resolution.request())?;
         let reply = send(resolution.request())?;
         Ok(Inbound::artifact(
@@ -419,6 +456,8 @@ struct Responses {
 /// Configure request resolution and response issuance independently.
 #[derive(Clone, Default)]
 pub struct IdpArtifacts {
+    replay: Option<Replay>,
+    local_replay: Arc<OnceLock<Replay>>,
     resolver: Option<Transport<(SoapReply, AuthenticatedSoapPeer)>>,
     responses: Option<Arc<Responses>>,
 }
@@ -431,6 +470,10 @@ impl IdpArtifacts {
     /// POST over mutually authenticated HTTPS with all headers. Verify the SP
     /// before sending. Enforce a deadline, no redirects and a 1 MiB text/xml limit.
     /// Return the peer authenticated on that connection. Runs on a blocking worker.
+    ///
+    /// Received artifacts have their own replay cache of [`ARTIFACT_REPLAY_LIMIT`]
+    /// entries in this process, shared by clones. It follows the clock of the
+    /// first IdP that receives an artifact. See [`Self::replay_cache`].
     pub fn resolve_requests(
         mut self,
         send: impl Fn(&SoapRequest) -> Result<(SoapReply, AuthenticatedSoapPeer)>
@@ -439,6 +482,19 @@ impl IdpArtifacts {
             + 'static,
     ) -> Self {
         self.resolver = Some(Arc::new(send));
+        self
+    }
+
+    /// Record received request artifacts in this cache instead of the default one.
+    ///
+    /// Any client can add entries without a session, so share no capacity with
+    /// the cache that protects logins. Every clone must share the same live
+    /// claims. Give replicas one shared cache. A full cache refuses further
+    /// artifacts until an entry expires.
+    /// Its clock must agree with the provider's clock.
+    #[must_use]
+    pub fn replay_cache(mut self, cache: impl ReplayCache + Clone + Send + Sync + 'static) -> Self {
+        self.replay = Some(Replay::new(cache));
         self
     }
 
@@ -495,17 +551,27 @@ impl IdpArtifacts {
     /// Authenticate the SOAP responder before validating the resolved request.
     pub(crate) fn resolve(
         &self,
-        idp: &IdentityProvider,
+        idp: &Arc<IdentityProvider>,
         sp: &SpDescriptor,
         delivered: DeliveredArtifact,
         cache: &mut dyn ReplayCache,
     ) -> Result<Received<AuthnRequest>> {
         let send = self.resolver.as_ref().ok_or_else(invalid)?;
+        let artifacts = self.replay.as_ref().unwrap_or_else(|| {
+            self.local_replay.get_or_init(|| {
+                let idp = Arc::clone(idp);
+                let now = move || {
+                    idp.validation_with_cache(&mut InMemoryReplayCache::new())
+                        .now()
+                };
+                Replay::local(ARTIFACT_REPLAY_LIMIT, Some(Arc::new(now)))
+            })
+        });
         let resolution = idp.resolve_request_artifact(
             sp,
             delivered,
             SoapChannel::mutually_authenticated_confidential(),
-            idp.validation_with_cache(cache)
+            idp.validation_with_cache(artifacts.cache().as_mut())
                 .with_replay_retention(RETENTION),
         )?;
         check_request(resolution.request())?;
@@ -517,7 +583,7 @@ impl IdpArtifacts {
                 .with_authn_request_age(RequestAgePolicy::Bounded {
                     max_age: Duration::from_secs(300),
                 })
-                .with_replay_retention(RETENTION),
+                .with_replay_retention(REQUEST_ID_RETENTION),
         )
     }
 

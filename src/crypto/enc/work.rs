@@ -1,4 +1,4 @@
-use super::ENC;
+use super::{ENC, ENC11};
 use crate::crypto::document::parse_document;
 use crate::error::{ResourceLimit, SamlError};
 use bergshamra::xml::{Document as XmlDocument, NodeId};
@@ -16,9 +16,7 @@ pub(super) fn element_count(document: &XmlDocument<'_>, root: NodeId) -> usize {
     let count = |namespace, name| {
         document.count_descendants_matching(root, NAMED_ELEMENTS, Some(namespace), name)
     };
-    count(ENC, "EncryptedData")
-        + count(ENC, "EncryptedKey")
-        + count("http://www.w3.org/2009/xmlenc11#", "DerivedKey")
+    count(ENC, "EncryptedData") + count(ENC, "EncryptedKey") + count(ENC11, "DerivedKey")
 }
 
 pub(super) fn revealed_elements(wrapper: &str) -> Result<usize, SamlError> {

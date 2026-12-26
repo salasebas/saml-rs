@@ -39,6 +39,8 @@ use url::{form_urlencoded, Url};
 
 #[path = "login/continuation.rs"]
 mod continuation;
+#[path = "login/correlation.rs"]
+mod correlation;
 #[path = "login/deployment.rs"]
 mod deployment;
 #[path = "login/diagnostics.rs"]

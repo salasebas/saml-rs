@@ -118,6 +118,12 @@ impl IdentityProvider {
     /// Use a confidential channel with mutual authentication and integrity.
     /// Only send to a trusted SP and only finish over that channel.
     ///
+    /// With a replay cache in `validation`, a successful call records the
+    /// artifact for the [retention](SamlValidationContext::with_replay_retention),
+    /// even if the exchange then fails. The SP has not confirmed the artifact
+    /// at that point, and any client can send one without a session. Pass a
+    /// cache that shares no capacity with the one that protects logins.
+    ///
     /// # Errors
     ///
     /// Rejects insufficient channel protection, stale metadata, a different

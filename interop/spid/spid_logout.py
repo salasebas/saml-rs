@@ -105,7 +105,7 @@ def signed_out(browser: requests.Session, old_cookie: str) -> None:
         raise RuntimeError("Browser still authenticated")
     home = requests.get(
         BASE,
-        cookies={"sp_session": old_cookie},
+        cookies={"__Host-sp_session": old_cookie},
         verify="/tmp/sp.crt",
         allow_redirects=False,
         timeout=5,
@@ -123,7 +123,7 @@ def logout(metadata: etree._Element) -> None:
             acs = deliver(browser, check, xml)
             if acs.status_code != 303 or session_state(browser) != "active":
                 raise RuntimeError("Logout requires a real session")
-            cookie = browser.cookies["sp_session"]
+            cookie = browser.cookies["__Host-sp_session"]
             start = browser.post(
                 BASE + "/logout",
                 headers={"Origin": BASE},

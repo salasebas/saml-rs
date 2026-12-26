@@ -1,11 +1,14 @@
+mod content;
 mod reference;
 
 use std::ops::Range;
 
+use content::EncryptedElement;
+
 use super::{
     assertion_children, assertion_elements, canonical_nodes, node_range, root_children,
-    selected_kinds, splice, EncryptedElementKind, ENC, ENCRYPTED_ASSERTION, ENCRYPTED_ATTRIBUTE,
-    ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
+    selected_kinds, splice, EncryptedElementKind, ENC, ENC11, ENCRYPTED_ASSERTION,
+    ENCRYPTED_ATTRIBUTE, ENCRYPTED_ID, LOGOUT_REQUEST_ENCRYPTED_ID,
 };
 use super::{policy::encrypted_data_algorithm, work};
 use crate::config::AssertionElementEncryption;
@@ -13,20 +16,22 @@ use crate::constants::{key_encryption_algorithm, namespace};
 use crate::crypto::document::{parse_document, parse_error};
 use crate::crypto::verify::SignatureSource;
 use crate::entity::EntitySetting;
-use crate::error::{crypto_err, SamlError};
+use crate::error::SamlError;
 use crate::flow::{FlowOptions, MessageAuthentication};
 use crate::xml::dom::{self, XmlLimits};
 use crate::xml::fragment::with_namespace_declarations;
 use bergshamra::keys::Key;
 use bergshamra::xml::uppsala::namespace::build_resolver_for_node;
 use bergshamra::xml::{Document as XmlDocument, NodeId, NodeKind, NodeSet};
-use bergshamra::{decrypt, EncContext, KeysManager};
+use bergshamra::{EncContext, KeysManager};
 use uppsala::{PullEvent, PullParser};
 
 const CBC_DECRYPTION_DISABLED: &str = "XML-Enc CBC data encryption is refused before decryption because CbcDecryptionPolicy::Reject is selected";
 const RSA15_DECRYPTION_DISABLED: &str = "XML-Enc RSA-v1.5 key transport (http://www.w3.org/2001/04/xmlenc#rsa-1_5) is refused before decryption unless allow_rsa15_key_transport_decryption is selected";
 const CIPHER_REFERENCE_REFUSED: &str =
     "XML-Enc CipherReference is refused before decryption: the ciphertext must be in CipherValue";
+const CONCAT_KDF_PARAMETER_REFUSED: &str =
+    "XML-Enc ConcatKDF AlgorithmID, PartyUInfo, and PartyVInfo are refused before decryption unless they are hexadecimal";
 
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -106,29 +111,31 @@ fn shared_key(
     Ok(shared)
 }
 
+/// `wrapper`, the canonical form of an encrypted element, with its plaintext in
+/// the place of its children. No parser has read the plaintext.
 fn decrypt_with_keys(
-    xml: &str,
+    wrapper: &str,
+    kind: EncryptedElementKind,
     enc_keys: &[Key],
     options: AssertionDecryptionOptions,
 ) -> Result<String, SamlError> {
-    refuse_before_decryption(xml, options)?;
+    refuse_before_decryption(wrapper, options)?;
+    let encrypted = EncryptedElement::new(wrapper)?;
     let mut first_error = None;
     for enc_key in enc_keys {
         let mut manager = KeysManager::new();
         manager.add_key(enc_key.clone());
         // A cap of 0 makes bergshamra refuse every PBKDF2 key derivation.
         let context = EncContext::new(manager).with_max_pbkdf2_iterations(0);
-        match decrypt(&context, xml) {
+        match encrypted.decrypt(&context) {
+            Ok(_) if !encrypted.declares_xml => return Err(must_carry(kind)),
             Ok(decrypted) => return Ok(decrypted),
             Err(error) => {
                 first_error.get_or_insert(error);
             }
         }
     }
-    Err(first_error.map_or_else(
-        || SamlError::MissingKey("decryption_key".into()),
-        crypto_err,
-    ))
+    Err(first_error.unwrap_or_else(|| SamlError::MissingKey("decryption_key".into())))
 }
 
 fn refuse_before_decryption(
@@ -154,6 +161,16 @@ fn refuse_before_decryption(
                 .iter()
                 .filter(|attr| attr.name.local_name == "Algorithm")
                 .find_map(|attr| refused_algorithm(&attr.value, options));
+        } else if name.matches(Some(ENC11), "ConcatKDFParams") {
+            refusal = attributes
+                .iter()
+                .any(|attr| {
+                    matches!(
+                        attr.name.local_name.as_ref(),
+                        "AlgorithmID" | "PartyUInfo" | "PartyVInfo"
+                    ) && !is_hexadecimal(&attr.value)
+                })
+                .then_some(CONCAT_KDF_PARAMETER_REFUSED);
         }
     }
     match refusal {
@@ -174,6 +191,19 @@ fn refused_algorithm(algorithm: &str, options: AssertionDecryptionOptions) -> Op
     } else {
         None
     }
+}
+
+/// Whether `value` is hexadecimal digits, with the surrounding whitespace, the
+/// `0x` prefix, and the odd number of digits that bergshamra decodes.
+/// bergshamra slices the value by byte offset, so a character outside ASCII
+/// can panic.
+fn is_hexadecimal(value: &str) -> bool {
+    let value = value.trim();
+    value
+        .strip_prefix("0x")
+        .unwrap_or(value)
+        .bytes()
+        .all(|digit| digit.is_ascii_hexdigit())
 }
 
 #[cfg(all(test, not(feature = "crypto-fips")))]
@@ -417,17 +447,15 @@ fn logout_request_encrypted_id(
             "LogoutRequest decryption requires one EncryptedID".into(),
         ));
     };
-    let peer_keys = match require_encrypted_element_children(document, encrypted_id, kind) {
-        Ok(peer_keys) => peer_keys,
-        Err(error) => return Ok(EncryptedIdContent::Malformed(error)),
-    };
+    if let Err(error) = require_encrypted_element_children(document, encrypted_id, kind) {
+        return Ok(EncryptedIdContent::Malformed(error));
+    }
     let shared = shared_key(document, encrypted_id, None, options, enc_keys.len(), work)?;
-    let (wrapper, peer_keys) =
-        wrapper_with_key(document, encrypted_id, kind, limits, peer_keys, shared)?;
-    let Ok(decrypted) = decrypt_with_keys(&wrapper, enc_keys, options) else {
+    let wrapper = wrapper_with_key(document, encrypted_id, kind, limits, shared)?;
+    let Ok(decrypted) = decrypt_with_keys(&wrapper, kind, enc_keys, options) else {
         return Ok(EncryptedIdContent::Unread);
     };
-    let Ok(Some(identifier)) = decrypted_identifier(&decrypted, peer_keys, limits) else {
+    let Ok(Some(identifier)) = decrypted_identifier(&decrypted, limits) else {
         return Ok(EncryptedIdContent::Unread);
     };
     let Ok(plaintext) = with_namespace_declarations(
@@ -452,11 +480,10 @@ fn logout_request_encrypted_id(
 /// holds no encrypted element of its own.
 fn decrypted_identifier(
     decrypted: &str,
-    peer_keys: usize,
     limits: XmlLimits,
 ) -> Result<Option<Range<usize>>, SamlError> {
     let kind = LOGOUT_REQUEST_ENCRYPTED_ID;
-    let plaintext = decrypted_child(decrypted, peer_keys, kind, limits)?;
+    let plaintext = decrypted_child(decrypted, kind, limits)?;
     let readable = match plaintext.local_name.as_str() {
         "NameID" => true,
         "BaseID" => {
@@ -537,9 +564,8 @@ fn wrapper_with_key(
     element: NodeId,
     kind: EncryptedElementKind,
     limits: XmlLimits,
-    mut peer_keys: usize,
     shared: Option<NodeId>,
-) -> Result<(String, usize), SamlError> {
+) -> Result<String, SamlError> {
     let mut wrapper = encrypted_wrapper(document, element)?;
     if let Some(key) = shared {
         let key_xml = encrypted_wrapper(document, key)?;
@@ -551,9 +577,8 @@ fn wrapper_with_key(
             .ok_or_else(|| encrypted_element_children_error(kind))?
             .end;
         wrapper.insert_str(end, &key_xml);
-        peer_keys += 1;
     }
-    Ok((wrapper, peer_keys))
+    Ok(wrapper)
 }
 
 fn decrypted_element(
@@ -565,11 +590,10 @@ fn decrypted_element(
     limits: XmlLimits,
     shared: Option<NodeId>,
 ) -> Result<DecryptedElement, SamlError> {
-    let peer_keys = require_encrypted_element_children(document, element, kind)?;
-    let (wrapper, peer_keys) =
-        wrapper_with_key(document, element, kind, limits, peer_keys, shared)?;
-    let mut decrypted = decrypt_with_keys(&wrapper, enc_keys, options)?;
-    let span = decrypted_plaintext(&decrypted, peer_keys, kind, limits)?;
+    require_encrypted_element_children(document, element, kind)?;
+    let wrapper = wrapper_with_key(document, element, kind, limits, shared)?;
+    let mut decrypted = decrypt_with_keys(&wrapper, kind, enc_keys, options)?;
+    let span = decrypted_plaintext(&decrypted, kind, limits)?;
     let range = node_range(document, element)?;
     let bindings = changed_bindings(document, element)?;
     let revealed_elements = work::revealed_elements(&decrypted);
@@ -616,15 +640,7 @@ pub(super) fn changed_bindings<'d>(
 fn encrypted_wrapper(document: &XmlDocument<'_>, element: NodeId) -> Result<String, SamlError> {
     // The whole wrapper is decrypted so that an `EncryptedKey` beside
     // `EncryptedData`, named by a `RetrievalMethod`, resolves (E43).
-    // bergshamra splices the plaintext into the wrapper text, and C14N
-    // writes a processing instruction unescaped, so one after
-    // `EncryptedData` could complete a plaintext that is not one element.
-    let mut nodes = NodeSet::tree_without_comments(element, document);
-    for node in document.descendants(element) {
-        if let Some(NodeKind::ProcessingInstruction(_)) = document.node_kind(node) {
-            nodes.remove_id(node);
-        }
-    }
+    let nodes = NodeSet::tree_without_comments(element, document);
     let capacity = document.node_serialized_size_hint(element) + WRAPPER_HEADROOM;
     crate::xml::decode_utf8(canonical_nodes(document, &nodes, capacity)?)
 }
@@ -633,20 +649,20 @@ fn require_encrypted_element_children(
     document: &XmlDocument<'_>,
     element: NodeId,
     kind: EncryptedElementKind,
-) -> Result<usize, SamlError> {
+) -> Result<(), SamlError> {
     let mut encrypted_data = 0;
-    let mut peer_keys = 0;
+    let mut peer_key = false;
     for child in document.children_iter(element) {
         match document.node_kind(child) {
             Some(NodeKind::Element(child))
-                if child.matches_name_ns(ENC, "EncryptedData") && peer_keys == 0 =>
+                if child.matches_name_ns(ENC, "EncryptedData") && !peer_key =>
             {
                 encrypted_data += 1;
             }
             Some(NodeKind::Element(child))
                 if child.matches_name_ns(ENC, "EncryptedKey") && encrypted_data == 1 =>
             {
-                peer_keys += 1;
+                peer_key = true;
             }
             Some(NodeKind::Text(text) | NodeKind::CData(text)) if is_xml_whitespace(text) => {}
             Some(NodeKind::Comment(_) | NodeKind::ProcessingInstruction(_)) => {}
@@ -656,7 +672,7 @@ fn require_encrypted_element_children(
     if encrypted_data != 1 {
         return Err(encrypted_element_children_error(kind));
     }
-    Ok(peer_keys)
+    Ok(())
 }
 
 fn encrypted_element_children_error(kind: EncryptedElementKind) -> SamlError {
@@ -673,11 +689,10 @@ fn is_xml_whitespace(text: &str) -> bool {
 
 fn decrypted_plaintext(
     wrapper: &str,
-    peer_keys: usize,
     kind: EncryptedElementKind,
     limits: XmlLimits,
 ) -> Result<Range<usize>, SamlError> {
-    let plaintext = decrypted_child(wrapper, peer_keys, kind, limits)?;
+    let plaintext = decrypted_child(wrapper, kind, limits)?;
     if plaintext.local_name == kind.plaintext {
         return Ok(plaintext.start..plaintext.end);
     }
@@ -695,17 +710,14 @@ fn decrypted_plaintext(
 
 fn decrypted_child(
     wrapper: &str,
-    peer_keys: usize,
     kind: EncryptedElementKind,
     limits: XmlLimits,
 ) -> Result<dom::Node, SamlError> {
     let mut root = dom::parse_shallow_document(wrapper, limits)?;
-    let mut keys = std::mem::take(&mut root.children).into_iter();
-    let Some(plaintext) = keys.next() else {
+    let Some(plaintext) = root.children.pop() else {
         return Err(must_carry(kind));
     };
-    if keys.len() != peer_keys
-        || keys.any(|key| key.local_name != "EncryptedKey")
+    if !root.children.is_empty()
         || !is_xml_whitespace(&root.text)
         || kind.requires_plaintext_value
             && plaintext.local_name == kind.plaintext

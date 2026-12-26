@@ -7,6 +7,7 @@ use saml_rs::model::ParsedSsoSession;
 use saml_rs::tests::engine::redirect_query;
 use saml_rs::tests::engine::{flow, test_flow_options, FLOW_TEST_REQUEST_ID};
 use saml_rs::{EntityId, SamlError};
+use std::time::{Duration, SystemTime};
 
 #[cfg(all(
     not(feature = "crypto-fips"),
@@ -69,6 +70,7 @@ fn parse_flow_with_binding(
     };
     let peer = EntityId::try_new(PEER)?;
     let options = FlowOptions {
+        now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_704_110_400),
         signature_check,
         ..test_flow_options(binding, parser_type, &peer)
     };
@@ -188,7 +190,7 @@ fn response_xml_with_issue_instants(
 <p:Status><p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></p:Status>
 <a:Assertion ID="_assertion" Version="2.0"{assertion_issue_instant}>
 <a:Issuer>{PEER}</a:Issuer>
-<a:Subject><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData NotOnOrAfter="2999-01-01T00:00:00Z"/></a:SubjectConfirmation></a:Subject>
+<a:Subject><a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><a:SubjectConfirmationData NotOnOrAfter="2024-01-01T13:00:00Z"/></a:SubjectConfirmation></a:Subject>
 <a:AuthnStatement AuthnInstant="2024-01-01T00:00:00Z"><a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement>
 </a:Assertion>
 </p:Response>"#
@@ -580,14 +582,14 @@ fn sso_issue_instant_accepts_leap_seconds_without_receiver_rule(
 }
 
 #[test]
-fn sso_issue_instant_accepts_old_values_and_xml_schema_whitespace(
+fn sso_accepts_an_old_response_issue_instant_and_xml_schema_whitespace(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let xml = response_xml_with_issue_instants(
         PROTOCOL_NS,
         ASSERTION_NS,
         "Version=\"2.0\"",
         Some(" \t\n\r2000-01-01T00:00:00Z \t\n\r"),
-        Some("&#x9;&#xA;&#xD;2000-01-01T00:00:00Z&#x20;&#x9;"),
+        Some("&#x9;&#xA;&#xD;2024-01-01T00:00:00Z&#x20;&#x9;"),
     );
 
     run_flow(&xml, ParserType::SamlResponse)?;
@@ -602,7 +604,7 @@ fn sso_issue_instant_normalizes_real_flow_values_in_typed_session(
         ASSERTION_NS,
         "Version=\"2.0\"",
         Some(" \t\n\r2000-01-01T00:00:00Z \t\n\r"),
-        Some("&#x9;&#xA;&#xD;2000-01-01T00:00:01Z&#x20;&#x9;"),
+        Some("&#x9;&#xA;&#xD;2024-01-01T00:00:01Z&#x20;&#x9;"),
     )
     .replace(
         "<a:Subject>",
@@ -621,7 +623,7 @@ fn sso_issue_instant_normalizes_real_flow_values_in_typed_session(
             session.response_issue_instant().as_str(),
             session.assertion_issue_instant().as_str(),
         ),
-        ("2000-01-01T00:00:00Z", "2000-01-01T00:00:01Z")
+        ("2000-01-01T00:00:00Z", "2024-01-01T00:00:01Z")
     );
     Ok(())
 }

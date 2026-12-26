@@ -5,6 +5,8 @@
     feature = "crypto-fips"
 ))]
 
+#[path = "../../saml-web/tests_support/correlation.rs"]
+mod correlation;
 #[path = "../examples/browser/demo.rs"]
 mod demo;
 use demo::{alice, form, post, provider, service, trusted, TestResult, BASE, ISSUER};
@@ -14,9 +16,10 @@ use saml_rs::{
 };
 use saml_warp::{Idp, LoginOptions};
 use std::sync::Arc;
+use tower_service::Service as _;
 use url::form_urlencoded;
 use warp::{
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     test::request,
     Filter, Reply,
 };
@@ -693,5 +696,46 @@ async fn private_operations_follow_only_their_verified_login() -> TestResult {
         seen.try_iter().collect::<Vec<_>>(),
         ["private-order", "private-export", "private-invoice"]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_the_exact_cookie_name_finishes_a_login() -> TestResult {
+    let sp = service(LoginOptions::default().without_single_logout_service())?;
+    let metadata = request().path("/metadata").reply(&sp.metadata()).await;
+    let peer = trusted(std::str::from_utf8(metadata.body())?)?;
+    let idp = Arc::new(Idp::with_mount(ISSUER.parse()?, provider()?, peer)?);
+    let issuer = warp::path("company").and(idp.sso(|_, _| async { SsoOutcome::Success(alice()) }));
+    let app = warp::path!("org" / "auth" / ..).and(
+        sp.login()
+            .or(sp.acs(|login| async move { login.redirect() })),
+    );
+    let start = request().path("/org/auth/login").reply(&app).await;
+    let cookie = start.headers()[header::SET_COOKIE]
+        .to_str()?
+        .split_once(';')
+        .ok_or("missing cookie")?
+        .0;
+    let url = url::Url::parse(start.headers()[header::LOCATION].to_str()?)?;
+    let response = request()
+        .path(&url[url::Position::BeforePath..])
+        .reply(&issuer)
+        .await;
+    let answer = form(response.body(), &format!("{BASE}/acs"))?;
+    let submit = async |headers: Vec<Vec<u8>>| -> TestResult<StatusCode> {
+        let mut callback = warp::http::Request::post("/org/auth/acs")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        for value in headers {
+            callback = callback.header(header::COOKIE, HeaderValue::from_bytes(&value)?);
+        }
+        let callback = callback.body(answer.clone())?;
+        Ok(warp::service(app.clone()).call(callback).await?.status())
+    };
+    for (headers, status) in correlation::refused(cookie) {
+        let shown = correlation::show(&headers);
+        assert_eq!(submit(headers).await?, status, "{shown}");
+    }
+    let accepted = correlation::accepted(cookie, correlation::NON_ASCII);
+    assert_eq!(submit(accepted).await?, StatusCode::SEE_OTHER);
     Ok(())
 }

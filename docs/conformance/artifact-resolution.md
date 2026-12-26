@@ -299,6 +299,19 @@ Code: `src/artifact.rs`, `src/soap.rs`, `src/soap/authentication.rs`
 | Require `SoapChannel` to attest confidentiality for every artifact, not only for a `<Response>` | The artifact does not say which message it refers to, so the requester learns that only after the message has crossed the channel, and a Web SSO `<Response>` requires confidentiality. | Profiles §4.1.4.4 | Always |
 | Require a signed request when `SoapChannel` does not attest mutual authentication and integrity, so `resolve_artifact` refuses such a channel | `SoapChannel` attests the service provider's authentication only as mutual authentication, so without it only the signature authenticates the request. The artifact does not say which message it refers to, and a Web SSO `<Response>` requires mutual authentication. | Profiles §5.3.1, §5.4.1, §4.1.4.4 | `resolve_artifact_with_signed_request` |
 
+The service provider and the identity provider [record a received artifact](#artifactresolve)
+before the issuer confirms it, so a forged value also takes an entry in the
+replay cache. The framework adapters therefore keep received artifacts in a
+cache of their own, with 65,536 entries by default. When that cache is full,
+they refuse further artifacts and continue to accept other logins.
+[OpenSAML C++ 3.3.2](https://codeberg.org/Shibboleth/cpp-opensaml/src/tag/3.3.2/saml/saml2/binding/impl/SAML2ArtifactDecoder.cpp#L109-L116)
+also records the artifact before resolution, whatever the outcome, in a
+replay cache context of its own.
+[OpenSAML Java 5.3.0](https://codeberg.org/Shibboleth/java-opensaml/src/tag/5.3.0/opensaml-saml-impl/src/main/java/org/opensaml/saml/saml2/binding/decoding/impl/HTTPArtifactDecoder.java),
+[Keycloak 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/broker/saml/SAMLIdentityProvider.java#L554)
+and [simplesamlphp/saml2 6.3.5](https://github.com/simplesamlphp/saml2/blob/v6.3.5/src/Binding/HTTPArtifact.php#L131)
+keep no such record and rely on single use at the issuer.
+
 The [metadata endpoint policies](metadata-and-replay.md#metadata-endpoint-policies)
 record how the service provider looks up the `EndpointIndex`.
 When the index is unpublished,

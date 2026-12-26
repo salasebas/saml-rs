@@ -29,6 +29,9 @@ different cookie and failure contracts below.
 | Rocket | 1,024 per flow for five minutes | 10,000 | [Contract](../saml-rocket/examples/rocket_contract/tests.rs) | [Rocket](../saml-rocket/examples/rocket_contract.rs) |
 | Warp | 4,096 per flow for five minutes | 16,384 | [Contract](../saml-warp/examples/warp_contract/tests.rs) | [Warp](../saml-warp/examples/warp_contract.rs) |
 
+The replay limit covers no artifacts. Received artifacts have
+[a cache of their own](#http-artifact-coverage).
+
 Rate-limit new login attempts at your proxy or in your application.
 Abandoned attempts can fill the pending store and block new logins.
 
@@ -98,8 +101,11 @@ keep their handle.
 Build each SP separately. Set `with_connection` before mounting. Use the
 same ID across replicas and a new one when reassigning a URL. Without an
 explicit ID, pending keys retain their original mount and peer scope.
-Use separate session and replay namespaces per tenant. Share each namespace
-across its replicas. Check the session's connection before granting access
+Use separate session and replay namespaces per tenant. A full replay store
+refuses every login that uses it, and a trusted IdP can fill the store until
+its records expire. Redis namespaces share the memory of their instance. Use
+separate instances when one tenant must not affect another. Share each
+namespace across its replicas. Check the session's connection before granting access
 or revoking it. An ID alone cannot distinguish unsolicited messages that
 share an issuer, audience, destination and signing keys.
 
@@ -203,6 +209,14 @@ for the selected binding, even when the host specifies an index. They use
 the core to select a response target before the host authenticates anyone.
 The adapters still own HTTP extraction, transport checks, cookies and store configuration.
 
+[`request_cookie`](src/cookie.rs) reads one cookie from the raw `Cookie` headers.
+All four adapters use it to find the browser secret of an attempt. The name
+must match byte for byte, because browsers apply the `__Host-` rules to the
+name as sent. A framework that decodes or trims names can turn a cookie from
+a sibling host into a `__Host-` name. Use `request_cookie` for your own
+`__Host-` session cookie too. Do not decode and rebuild the `Cookie` header
+in middleware.
+
 ## HTTP-Artifact coverage
 
 Enable each direction separately with `Sp::with_artifacts` and
@@ -233,6 +247,34 @@ keys and simulated peer identities. It stores artifacts for one minute in
 the successful flows. For replicas, use `SpArtifacts::with_request_store`
 and a shared response store with atomic redemption. Configure artifact
 lifetimes shorter than the replay retention, which defaults to one hour.
+
+Each SP and IdP records artifacts before contacting the issuer to prevent
+reuse. Even a forged artifact takes an entry. Each process reserves 65,536
+entries per role. A full cache returns HTTP 503 for new artifacts until an
+entry expires. Other logins continue.
+
+A client without an account can still stop logins by artifact. About 18
+forged artifacts per second keep the cache full while each entry stays for one
+hour. Each artifact also holds an artifact slot while the SP asks the IdP, so
+with `concurrency(n)`, `n` concurrent artifacts take every artifact slot. An
+IdP accepts an artifact from any client. An SP accepts one only from a
+browser that started a login. Limit the request rate on artifact paths by
+client at your proxy.
+
+For replicas, supply shared caches with `SpArtifacts::replay_cache` and
+`IdpArtifacts::replay_cache`. Without them, each replica only refuses the
+artifacts that it received itself.
+
+```rust,ignore
+let sp_artifacts = sp_artifacts.replay_cache(RedisStore::new(&artifact_url, "staff-sp", 0)?);
+let idp_artifacts = idp_artifacts.replay_cache(RedisStore::new(&artifact_url, "staff-idp", 0)?);
+```
+
+`RedisStore` sets no limit on replay keys. Point `artifact_url` at a Redis
+instance with its own memory limit.
+
+`SpArtifacts::issue_requests` holds up to 16,384 outstanding requests. When
+it is full, starting another login by artifact returns HTTP 503.
 
 ## Browser logout coverage
 
@@ -290,7 +332,7 @@ to the core. The host decides trust, account access, and session lifetime.
 
 | Responsibility | Axum | Actix Web | Rocket | Warp |
 | --- | --- | --- | --- | --- |
-| Browser correlation | [Attempt](../saml-axum/src/pending.rs) checks lowercase tokens and duplicate cookies. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-actix-web/src/pending.rs) rejects duplicate cookies and looks up the relay and secret together. | [Pending](../saml-rocket/src/sp.rs) reads CookieJar. Local storage checks relay and age before removal. Configured stores look up relay and secret together. | [Pending](../saml-warp/src/pending.rs) checks all cookie headers for duplicates and matches relay and secret together. |
+| Browser correlation | [Attempt](../saml-axum/src/pending.rs) checks lowercase tokens. It hashes connection, mount, peer, callback, relay, and secret. | [Pending](../saml-actix-web/src/pending.rs) looks up the relay and secret together. | [Pending](../saml-rocket/src/sp/pending.rs) reads the `Cookie` headers that Rocket keeps, or CookieJar when a local test client sends none. Local storage checks relay and age before removal. Configured stores look up relay and secret together. | [Pending](../saml-warp/src/pending.rs) matches relay and secret together. |
 | Return path | [HTTP helpers](../saml-axum/src/http.rs) reject duplicates, U+FFFD, and paths over 4,096 bytes. They recheck stored URLs. | [Sp::login](../saml-actix-web/src/sp.rs) takes the first value, allows U+FFFD, and limits paths to 4,096 bytes. | [login](../saml-rocket/src/sp.rs) rejects duplicates and U+FFFD. The query guard limits input to 8,192 bytes and 32 parts. Rocket parses the result as a URI reference. | [Login](../saml-warp/src/sp/start_login.rs) rejects duplicates, U+FFFD and paths over 4,096 bytes. |
 | POST delivery | [outbound](../saml-axum/src/http.rs) builds an HTML response. SP loopback HTTP needs opt-in. | [outbound](../saml-actix-web/src/lib.rs) requires HTTPS for POST and appends headers to HttpResponse. | [Delivery](../saml-rocket/src/lib.rs) permits loopback HTTP and sets headers in a responder. | [Outbound](../saml-warp/src/lib.rs) requires HTTPS for POST and appends binding headers. |
 | ACS failure | [The ACS](../saml-axum/src/login.rs) clears consumed cookies on failure. [Error](../saml-axum/src/error.rs) normally renders protocol failures with 200, no-store, and a request ID. | [Sp::acs](../saml-actix-web/src/sp.rs) maps peer refusals to 403, unavailable pending, replay or outstanding logout stores to 503, and other verification errors to 400. It appends the clearing cookie when the host returns a response. | [VerifiedLogin](../saml-rocket/src/sp.rs) ends routing on error. Rocket discards cookie changes on catcher paths. | [Filters](../saml-warp/src/sp.rs) return failures inside the matched route. Only the host response gets the clearing cookie. |
@@ -419,7 +461,8 @@ let setup = SpSetup::from(config)
 ```
 
 Clones share a connection's slots. A busy SP returns 503 before it takes
-a pending attempt. For local logout, Axum reserves a slot before calling
+a pending attempt. Artifact callbacks wait for the IdP, so they use a separate
+set of the same size. For local logout, Axum reserves a slot before calling
 the host, so the session stays active if the SP is busy. Actix Web, Rocket
 and Warp take the logout subject after the host revokes the session.
 A blocking job keeps its slot if the handler disconnects. Rocket retains
@@ -457,8 +500,8 @@ send findings to the operator log. Keep them out of browser responses.
 | --- | --- | --- |
 | Axum | [Saml](../saml-axum/examples/session.rs) | [Clock boundaries and mixed stores](../saml-axum/tests/login/diagnostics.rs) |
 | Actix Web | [Sp before route registration](../saml-actix-web/src/sp.rs#L136) | [Actix Web diagnostics](../saml-actix-web/tests/diagnostics.rs) |
-| Rocket | [Sp before mount](../saml-rocket/src/sp.rs#L169) | [Rocket diagnostics](../saml-rocket/tests/diagnostics.rs) |
-| Warp | [Sp before building filters](../saml-warp/src/sp.rs#L226) | [Warp diagnostics](../saml-warp/tests/diagnostics.rs) |
+| Rocket | [Sp before mount](../saml-rocket/src/sp.rs#L170) | [Rocket diagnostics](../saml-rocket/tests/diagnostics.rs) |
+| Warp | [Sp before building filters](../saml-warp/src/sp.rs#L230) | [Warp diagnostics](../saml-warp/tests/diagnostics.rs) |
 
 The [shared tests](tests_support/diagnostics.rs)
 run through each adapter's public API. They cover healthy and expired
@@ -474,6 +517,8 @@ trust or override a failed configuration or metadata update.
 Choose `SingleProcess` only if one process handles the entire exchange.
 With `Replicated`, replace local stores with shared pending and replay
 stores such as Redis. For request artifacts use `SpArtifacts::with_request_store`.
+For received response artifacts use `SpArtifacts::replay_cache`, or
+`SamlBuilder::artifact_replay_cache` in Axum. An IdP has no such check.
 Check custom stores marked `Unknown` yourself. Even for Redis the host must
 verify connectivity, namespace, live entries and session sharing. A local
 check cannot observe other processes or prove a live rotation.

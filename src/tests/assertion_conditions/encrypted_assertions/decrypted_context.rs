@@ -1,6 +1,10 @@
 use super::*;
 use bergshamra::{encrypt, EncContext, KeysManager};
+use saml_rs::config::{
+    AssertionElementEncryption, AttributeEncryptionPolicy, IdentifierEncryptionPolicy,
+};
 use saml_rs::constants::transform_algorithm::{C14N, ENVELOPED_SIGNATURE};
+use saml_rs::crypto::enc::{encrypt_assertion_elements, EncryptionRecipient};
 use saml_rs::crypto::keys::load_certificate;
 
 const ENC: &str = "http://www.w3.org/2001/04/xmlenc#";
@@ -447,6 +451,94 @@ fn decrypted_plaintext_is_read_with_the_rules_of_the_received_document(
                 .map_err(|error| format!("{plaintext}: {error}"))?;
         }
     }
+    Ok(())
+}
+
+/// Exclusive C14N leaves an unused namespace declaration out of the signed
+/// bytes, so anyone who holds the message can add one.
+#[test]
+fn a_declaration_outside_the_signature_does_not_change_a_decrypted_value(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const STORED: &str = "jos\u{c3}\u{a9}@example.com";
+    let exchange = post_exchange(SpValidationPolicy::default())?;
+    let plaintext = strip_embedded_signatures(&response_xml(&exchange.response_fields)?)?
+        .replacen("alice@example.com", STORED, 1)
+        .replacen(
+            "</saml:AuthnStatement>",
+            &format!(
+                r#"</saml:AuthnStatement><saml:AttributeStatement><saml:Attribute Name="mail"><saml:AttributeValue>{STORED}</saml:AttributeValue></saml:Attribute></saml:AttributeStatement>"#
+            ),
+            1,
+        );
+    let encrypt_elements = |selected| {
+        sign_first_assertion(
+            &encrypt_assertion_elements(
+                &plaintext,
+                &EncryptionRecipient::new([CERT], AES_128_GCM, RSA_OAEP_MGF1P.into()),
+                selected,
+            )?,
+            RSA_SHA256,
+        )
+    };
+    let encrypted_id = encrypt_elements(AssertionElementEncryption {
+        identifiers: IdentifierEncryptionPolicy::EncryptIdentifiers,
+        ..AssertionElementEncryption::default()
+    })?;
+    let encrypted_attribute = encrypt_elements(AssertionElementEncryption {
+        attributes: AttributeEncryptionPolicy::EncryptAttributes,
+        ..AssertionElementEncryption::default()
+    })?;
+    for (layout, xml) in [
+        (
+            "assertion in a signed response",
+            resign_response(&encrypt_assertion_as_written(&plaintext)?)?,
+        ),
+        (
+            "identifier in an encrypted signed assertion",
+            encrypt_assertion_as_written(&encrypted_id)?,
+        ),
+        ("identifier in a signed assertion", encrypted_id),
+        ("attribute in a signed assertion", encrypted_attribute),
+    ] {
+        let altered = xml.replacen(
+            "<samlp:Response ",
+            r#"<samlp:Response xmlns:a="encoding='iso-8859-1'" "#,
+            1,
+        );
+        assert_ne!(altered, xml, "{layout}");
+        let session = accept(&exchange, &altered).map_err(|error| format!("{layout}: {error}"))?;
+        assert_eq!(session.name_id_value(), Some(STORED), "{layout}");
+        assert_eq!(
+            session.attributes().first_value("mail"),
+            Some(&saml_rs::AttributeValue::new(STORED)),
+            "{layout}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unsigned_response_cannot_make_the_provider_expand_entities(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let exchange = post_exchange(SpValidationPolicy::default())?;
+    let unsigned = strip_embedded_signatures(&response_xml(&exchange.response_fields)?)?;
+    let start = unsigned
+        .find("<saml:Assertion")
+        .ok_or("missing assertion")?;
+    let end_tag = "</saml:Assertion>";
+    let end = unsigned.rfind(end_tag).ok_or("unterminated assertion")? + end_tag.len();
+    let plaintext = crate::tests::with_nested_entities(
+        "saml:Assertion",
+        &unsigned[start..end].replacen("alice@example.com", "alice@example.com&e40;", 1),
+    );
+    let response = strip_embedded_signatures(&encrypt_first_assertion_as(&unsigned, &plaintext)?)?;
+    crate::tests::within_a_minute(move || {
+        expect_error(
+            accept(&exchange, &response),
+            |error| matches!(error, SamlError::Xml { message, .. } if message == "DOCTYPE is not allowed"),
+        )
+        .map_err(|error| error.to_string())
+    })??;
     Ok(())
 }
 

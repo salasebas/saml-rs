@@ -4,6 +4,7 @@ mod condition_content;
 mod exclusive_canonicalization;
 mod in_response_to;
 mod replay;
+mod replay_deadlines;
 mod session_evidence;
 mod sibling_assertions;
 mod statement;

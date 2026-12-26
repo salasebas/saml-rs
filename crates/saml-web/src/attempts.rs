@@ -1,4 +1,4 @@
-use crate::{PendingStore, StoreError};
+use crate::{Clock, PendingStore, StoreError};
 use saml_rs::{InMemoryReplayCache, ReplayCache};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,9 +18,16 @@ impl Replay {
 
     /// Bound the number of live claims in this process.
     pub fn memory(limit: usize) -> Self {
-        Self::new(Arc::new(Mutex::new(
-            InMemoryReplayCache::new().with_max_entries(limit),
-        )))
+        Self::local(limit, None)
+    }
+
+    /// Bound the number of live claims in this process and expire them by `clock`.
+    pub fn local(limit: usize, clock: Option<Clock>) -> Self {
+        let cache = match clock {
+            Some(clock) => InMemoryReplayCache::with_clock(move || clock()),
+            None => InMemoryReplayCache::new(),
+        };
+        Self::new(Arc::new(Mutex::new(cache.with_max_entries(limit))))
     }
 
     /// Get a handle for one verification.

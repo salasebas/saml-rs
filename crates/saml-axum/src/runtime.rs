@@ -9,6 +9,7 @@ use crate::Error;
 #[derive(Clone)]
 pub(crate) struct Runtime {
     permits: Arc<Semaphore>,
+    artifact_permits: Arc<Semaphore>,
     cache: Replay,
 }
 
@@ -22,6 +23,7 @@ impl Runtime {
         }
         Ok(Self {
             permits: Arc::new(Semaphore::new(concurrency)),
+            artifact_permits: Arc::new(Semaphore::new(concurrency)),
             cache: Replay::new(replay),
         })
     }
@@ -34,8 +36,15 @@ impl Runtime {
     }
 
     pub(crate) fn acquire(&self) -> Result<Exchange, Error> {
-        let permit = self
-            .permits
+        self.admit(&self.permits)
+    }
+
+    pub(crate) fn acquire_artifact(&self) -> Result<Exchange, Error> {
+        self.admit(&self.artifact_permits)
+    }
+
+    fn admit(&self, permits: &Arc<Semaphore>) -> Result<Exchange, Error> {
+        let permit = permits
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;

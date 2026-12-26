@@ -19,7 +19,7 @@ fn confirmation_checks_read_the_unqualified_attributes() -> Result<(), Box<dyn s
             Method="urn:oasis:names:tc:SAML:2.0:cm:bearer" extra:Method="other">
             <SubjectConfirmationData
                 NotBefore="2000-01-01T00:00:00Z" extra:NotBefore="2100-01-01T00:00:00Z"
-                NotOnOrAfter="2100-01-01T00:00:00Z" extra:NotOnOrAfter="2000-01-01T00:00:00Z"
+                NotOnOrAfter="2023-11-15T00:00:00Z" extra:NotOnOrAfter="2000-01-01T00:00:00Z"
                 Recipient="https://sp/acs" extra:Recipient="wrong"
                 InResponseTo="_req1" extra:InResponseTo="wrong"/>
         </SubjectConfirmation>
@@ -62,7 +62,7 @@ fn an_unsolicited_confirmation_with_a_request_id_in_a_second_data_child_is_unsat
 ) -> Result<(), Box<dyn std::error::Error>> {
     let xml = r#"<Response><Assertion><Subject>
         <SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-            <SubjectConfirmationData NotOnOrAfter="2100-01-01T00:00:00Z" Recipient="https://sp/acs"/>
+            <SubjectConfirmationData NotOnOrAfter="2023-11-15T00:00:00Z" Recipient="https://sp/acs"/>
             <SubjectConfirmationData InResponseTo="_req1"/>
         </SubjectConfirmation>
     </Subject><AuthnStatement/></Assertion></Response>"#;

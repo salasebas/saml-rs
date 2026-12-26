@@ -1,9 +1,12 @@
 use crate::constants::namespace;
-use crate::error::{xml_err, SamlError, SubjectConfirmationReason, TimeWindowField};
+use crate::error::{xml_err, ResourceLimit, SamlError, SubjectConfirmationReason, TimeWindowField};
 use crate::flow::{ExpectedAudience, FlowOptions};
 use crate::model::{authn_statement_not_on_or_after_values, earliest_authn_session_expiration};
 use crate::util::Value;
-use crate::validator::{conditions_time_window, TimeWindow};
+use crate::validator::{
+    conditions_time_window, honoured_deadline, is_too_far_ahead, not_on_or_after_is_open,
+    TimeWindow,
+};
 use crate::xml::any_uri::collapse_whitespace;
 use crate::xml::dom::{is_xml_whitespace_char, Attribute, Element, QualifiedElement as Node};
 use crate::xml::{extract::extract_from_root, fields, parse_saml_utc_instant};
@@ -13,6 +16,7 @@ use std::collections::HashSet;
 use time::{Duration, OffsetDateTime};
 
 const BEARER_SUBJECT_CONFIRMATION_METHOD: &str = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
+const MAX_RESPONSE_ASSERTIONS: usize = 16;
 const XML_SCHEMA_INSTANCE_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 #[cfg(test)]
@@ -30,6 +34,16 @@ pub(crate) fn accept_response_assertions(
         && let Some(actual) = root.attr("InResponseTo")
     {
         return Err(SamlError::in_response_to_mismatch(None, Some(actual)));
+    }
+    if root
+        .children_named("Assertion")
+        .nth(MAX_RESPONSE_ASSERTIONS)
+        .is_some()
+    {
+        return Err(SamlError::LimitExceeded {
+            limit: ResourceLimit::ResponseAssertions,
+            maximum: MAX_RESPONSE_ASSERTIONS,
+        });
     }
     let Some(selected) = consumed_assertion(root) else {
         return Err(SamlError::AssertionMissing);
@@ -146,7 +160,7 @@ pub(crate) fn consumed_assertion<N, A: Attribute>(
 #[derive(Debug)]
 pub(crate) struct AssertionReplayId {
     pub id: String,
-    pub bearer_not_on_or_after: Option<String>,
+    pub bearer_deadline: Option<OffsetDateTime>,
 }
 
 pub(crate) fn assertion_replays(root: &Node, selected_id: &str) -> Vec<AssertionReplayId> {
@@ -158,9 +172,10 @@ pub(crate) fn assertion_replays(root: &Node, selected_id: &str) -> Vec<Assertion
             }
             Some(AssertionReplayId {
                 id: id.to_owned(),
-                bearer_not_on_or_after: latest_bearer_not_on_or_after(subject_confirmations(
-                    assertion,
-                )),
+                bearer_deadline: latest_bearer_not_on_or_after(subject_confirmations(assertion))
+                    .as_deref()
+                    .and_then(parse_saml_utc_instant)
+                    .map(|deadline| honoured_deadline(deadline, assertion.attr("IssueInstant"))),
             })
         })
         .collect()
@@ -348,6 +363,7 @@ enum SubjectConfirmationCheck {
 
 fn check_bearer_subject_confirmation(
     confirmation: &Node,
+    issue_instant: Option<&str>,
     opts: &FlowOptions<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<SubjectConfirmationCheck, SamlError> {
@@ -372,7 +388,13 @@ fn check_bearer_subject_confirmation(
         not_before: data.attr("NotBefore"),
         not_on_or_after: Some(not_on_or_after),
     };
-    if !window.contains(opts.validation_now()?, opts.clock_skew) {
+    let now = opts.validation_now()?;
+    let is_honoured = parse_saml_utc_instant(not_on_or_after).is_some_and(|not_on_or_after| {
+        let deadline = honoured_deadline(not_on_or_after, issue_instant);
+        not_on_or_after_is_open(deadline, opts.clock_skew.not_on_or_after_millis(), now)
+            && !is_too_far_ahead(deadline, now)
+    });
+    if !is_honoured || !window.contains(now, opts.clock_skew) {
         return Ok(SubjectConfirmationCheck::Invalid(
             SubjectConfirmationReason::TimeWindowInvalid,
         ));
@@ -405,9 +427,15 @@ fn validate_subject_confirmation(
     opts: &FlowOptions<'_>,
     expected_recipient: Option<&str>,
 ) -> Result<(), SamlError> {
+    let issue_instant = assertion.attr("IssueInstant");
     let mut reason = None;
     for confirmation in subject_confirmations(assertion) {
-        match check_bearer_subject_confirmation(confirmation, opts, expected_recipient)? {
+        match check_bearer_subject_confirmation(
+            confirmation,
+            issue_instant,
+            opts,
+            expected_recipient,
+        )? {
             SubjectConfirmationCheck::Valid => return Ok(()),
             SubjectConfirmationCheck::Invalid(current) => reason = Some(current),
         }

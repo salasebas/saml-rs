@@ -193,8 +193,15 @@ cover session loss, replacement, expiry, reuse and the browser exchange.
 Use one trusted descriptor and a separate mount for each connection. The
 application selects the connection before login. Use distinct stable keys
 even for two connections with the same issuer. By default the normalized
-mount URL, including its trailing slash, identifies the connection. Share
-pending and replay storage across replicas and connections.
+mount URL, including its trailing slash, identifies the connection.
+
+Share both stores across the replicas of a connection. Connections can share
+the pending store. Give each connection its own replay store, because a full
+store refuses every login that uses it, and a trusted IdP can fill the store
+until its records expire. With Redis, use one namespace per connection. These
+namespaces still share the memory of their Redis instance. Use separate
+instances when one IdP must not affect another. To split a store that is
+already in use, [keep its live records](../../docs/migrations/0.11.x-to-0.12.0/replay-deadlines.md#move-a-connection-to-its-own-replay-store).
 
 ```rust
 use saml_rs::{IdpDescriptor, ReplayCache};
@@ -204,14 +211,15 @@ fn connections(
 	staff: IdpDescriptor,
 	partners: IdpDescriptor,
 	pending: impl PendingStore + Clone + 'static,
-	replay: impl ReplayCache + Clone + Send + Sync + 'static,
+	staff_replay: impl ReplayCache + Clone + Send + Sync + 'static,
+	partners_replay: impl ReplayCache + Clone + Send + Sync + 'static,
 ) -> Result<(Saml, Saml), Error> {
 	let staff = Saml::builder("https://app.example.com/saml/staff", staff)
 		.connection("staff")
-		.stores(pending.clone(), replay.clone())?;
+		.stores(pending.clone(), staff_replay)?;
 	let partners = Saml::builder("https://app.example.com/saml/partners", partners)
 		.connection("partners")
-		.stores(pending, replay)?;
+		.stores(pending, partners_replay)?;
 	Ok((staff, partners))
 }
 ```
@@ -303,8 +311,9 @@ Each process has its own registry. Replicas must agree on active tenants.
 Keep the public key separate from the connection ID. When you reuse a key,
 give the new owner a fresh ID such as `.connection("staff-2")` on every
 replica. Scope sessions and logout records to that ID. The old pending
-attempts then expire without matching the new owner. Keep replay protection
-across changes. The [two-realm example](../../examples/axum-sp/examples/tenants.rs)
+attempts then expire without matching the new owner. If the mount URL and
+the IdP stay the same, keep the replay store too, so that a login from before
+the change stays used. The [two-realm example](../../examples/axum-sp/examples/tenants.rs)
 uses separate in-memory stores and distinct cookie hosts.
 
 ## Run the contract SP with Redis
@@ -323,7 +332,8 @@ uv run examples/axum-sp/pysaml2_idp.py metadata |
 
 `in_memory()` holds up to 4,096 pending attempts and 65,536 replay keys in
 one process. A full store refuses new entries. A restart loses both kinds of
-state. For multiple processes, use `stores` with a shared `PendingStore` and
+state. Received artifacts have [their own cache](#store-received-artifacts-separately).
+For multiple processes, use `stores` with a shared `PendingStore` and
 `ReplayCache`. Every clone must see the same keys. Configure the same clock
 source on every replica. Keep the stored snapshots private and protect them
 against modification. Upgrade every reader before relying on new fields in
@@ -375,6 +385,8 @@ The browser carries a random RelayState and a separate secret in a
 `__Host-` cookie with `Path=/`, `Secure`, `HttpOnly` and `SameSite=None`.
 [Cookie prefix rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes)
 prevent sibling domains from supplying that cookie in supporting browsers.
+The adapter matches the name byte for byte in the raw `Cookie` headers. It
+returns HTTP 403 when the cookie is missing and HTTP 400 when it is repeated.
 Every path on the host receives it. Use a trusted host and exclude cookies
 and SAML messages from logs. The lookup key binds the secret and RelayState
 to the connection, mount, peer and callback.
@@ -390,12 +402,15 @@ clears that cookie and preserves the application's `Set-Cookie` headers.
 | Five minutes of clock skew | `clock_skew` |
 | One hour of fallback replay retention | `replay_retention`, longer than the IdP's artifact lifetime |
 | 2 MiB per request body or SOAP response | `body_limit` |
-| Eight concurrent SAML operations per connection | `concurrency` |
+| Eight concurrent SAML operations per connection, and eight artifact callbacks | `concurrency` |
 
 When all slots are in use, the SP returns `Error::Busy` (HTTP 503)
 before it takes a pending attempt, claims a request ID, or calls your logout
-handler. You can retry the same request. A slot stays in use during artifact
-resolution and session revocation. Set deadlines on application I/O.
+handler. You can retry the same request. A slot stays in use during session
+revocation. Set deadlines on application I/O. An artifact callback waits up to
+ten seconds for the peer, so it takes one of a separate set of slots. Slow
+artifact exchanges cannot block other logins. `Idp` also has eight slots of
+each kind.
 
 The adapter accepts up to 64 form fields. Rate-limit new attempts at the
 proxy or in Tower to bound abandoned cookies and per-client work. Enforce
@@ -485,6 +500,31 @@ return the streaming response. `Idp::with_artifacts` requires a shared
 single-use artifact store and a protected resolution endpoint. The
 [SOAP tests](tests/artifact.rs) connect two routers in process.
 
+### Store received artifacts separately
+
+The adapter records each artifact before it contacts the peer to prevent
+reuse. Even a forged artifact takes an entry. The SP and IdP each reserve
+65,536 entries for artifacts. A full cache returns HTTP 503 on artifact
+callbacks until an entry expires. Other logins continue.
+
+A client without an account can still stop logins by artifact. About 18
+forged artifacts per second keep the cache full while each entry stays for one
+hour. Each artifact also holds an artifact slot while the adapter asks the
+peer, for up to ten seconds, so eight concurrent artifacts take every slot of
+the default limit. The IdP accepts an artifact from any client. The SP
+accepts one only from a browser that started a login. Limit the request rate
+on artifact paths by client at your proxy.
+
+The default cache serves one process. For replicas, supply a shared cache
+with `SamlBuilder::artifact_replay_cache` at the SP and
+`Idp::with_artifact_replay_cache` at the IdP. Without it, each replica only
+refuses the artifacts that it received itself. `RedisStore` sets no limit on
+replay keys, so give artifacts a Redis instance with its own memory limit.
+
+The SP keeps an artifact for `replay_retention`, one hour by default. The IdP
+keeps it for one hour. The [capacity tests](tests/artifact/budget.rs)
+cover full caches and slow peers.
+
 ## Send a login request by HTTP-Artifact
 
 By default, the SP sends a Redirect request and receives a POST response.
@@ -499,7 +539,7 @@ The example uses index 7 and one process per role.
 
 ```rust,no_run
 use saml_rs::{ArtifactDelivery, ArtifactResolutionService, EndpointUrl,
-    IdpConfig, IdpDescriptor, InMemoryReplayCache, IssuedRequestArtifacts,
+    IdpConfig, IdpDescriptor, InMemoryReplayCache, IssuedArtifacts,
     SpConfigBuilder, SpDescriptor};
 use saml_axum::{ArtifactResolver, Idp, Saml};
 use std::{sync::{Arc, Mutex}, time::Duration};
@@ -513,17 +553,23 @@ let sp = sp.artifact_resolution_service(ArtifactResolutionService::new(
 let app = Saml::from_config("https://app.example.org/saml", sp, trusted_idp)
     .request_artifacts(
         ArtifactDelivery::redirect(7),
-        IssuedRequestArtifacts::expire_after(Duration::from_secs(60)),
+        IssuedArtifacts::expire_after(Duration::from_secs(60))
+            .with_max_entries(16_384)
+            .into(),
     )
     .in_memory()?;
 
 let idp = Idp::new_with_request_artifacts(
     "https://idp.example.org/saml", config, trusted_sp,
-    Arc::new(Mutex::new(InMemoryReplayCache::new())), transport,
+    Arc::new(Mutex::new(InMemoryReplayCache::new().with_max_entries(65_536))),
+    transport,
 )?;
 # Ok(())
 # }
 ```
+
+Anyone who starts a login adds a request to the SP's store. When the store
+is full, the SP answers HTTP 503 until a request is resolved or expires.
 
 Mount each role with `routes` as before. For a form POST, change
 `ArtifactDelivery::redirect(7)` to `ArtifactDelivery::post_form(7)`.
@@ -550,7 +596,8 @@ extensions.insert(AuthenticatedSoapPeer::new(
 
 Map the peer certificate to its trusted entity ID. Never take that ID
 from a browser, forwarded header or SOAP body. For multiple replicas,
-share the pending and replay stores and use `IssuedRequestArtifacts::with_store`
+share the pending and replay stores, share the IdP's
+[artifact cache](#store-received-artifacts-separately) and use `IssuedRequestArtifacts::with_store`
 for all SPs serving the same index. Keep request and response stores separate.
 See the [Shibboleth trial](../../examples/axum-sp/shibboleth/README.md#request-artifacts)
 and the [two-router tests](tests/artifact/request.rs).

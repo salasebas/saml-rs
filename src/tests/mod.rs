@@ -78,3 +78,25 @@ mod xml_injection;
 mod xml_line_endings;
 mod xml_signature_processing;
 mod xsw;
+
+/// `element` after a document type declaration for `name` whose entity `e40`
+/// has an empty value that takes 2^40 expansions to compute.
+#[cfg(all(crypto, not(feature = "crypto-fips")))]
+pub(crate) fn with_nested_entities(name: &str, element: &str) -> String {
+    let entities: String = (1..=40)
+        .map(|level| {
+            let previous = level - 1;
+            format!(r#"<!ENTITY e{level} "&e{previous};&e{previous};">"#)
+        })
+        .collect();
+    format!(r#"<!DOCTYPE {name} [<!ENTITY e0 "">{entities}]>{element}"#)
+}
+
+#[cfg(all(crypto, not(feature = "crypto-fips")))]
+pub(crate) fn within_a_minute<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, std::sync::mpsc::RecvTimeoutError> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(work()));
+    receiver.recv_timeout(std::time::Duration::from_secs(60))
+}

@@ -1,40 +1,34 @@
 use std::{borrow::Cow, time::Duration};
 
 use axum::http::{header, header::InvalidHeaderValue, HeaderMap, HeaderValue};
-
-use crate::paths;
+use saml_web::InvalidCookie;
 
 pub(crate) fn pending_login(relay_state: &str) -> CookieSpec {
     CookieSpec {
-        name: Cow::Owned(format!("saml_pending_{relay_state}")),
-        path: paths::ACS,
+        name: Cow::Owned(format!("__Host-saml_pending_{relay_state}")),
         same_site: "None",
     }
 }
 
 /// Carries the session ID.
 pub(crate) const SESSION: CookieSpec = CookieSpec {
-    name: Cow::Borrowed("sp_session"),
-    path: "/",
+    name: Cow::Borrowed("__Host-sp_session"),
     same_site: "Lax",
 };
 
 pub(crate) struct CookieSpec {
     name: Cow<'static, str>,
-    path: &'static str,
     same_site: &'static str,
 }
 
 impl CookieSpec {
     /// The value of this cookie in the request's `Cookie` headers.
-    pub(crate) fn read<'h>(&self, headers: &'h HeaderMap) -> Option<&'h str> {
-        headers
-            .get_all(header::COOKIE)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(';'))
-            .filter_map(|pair| pair.trim().split_once('='))
-            .find_map(|(name, value)| (name == self.name).then_some(value))
+    pub(crate) fn read<'h>(
+        &self,
+        headers: &'h HeaderMap,
+    ) -> Result<Option<&'h str>, InvalidCookie> {
+        let cookies = headers.get_all(header::COOKIE).iter();
+        saml_web::request_cookie(cookies.map(HeaderValue::as_bytes), &self.name)
     }
 
     /// A `Set-Cookie` value that stores `value` for `max_age`.
@@ -52,13 +46,9 @@ impl CookieSpec {
     }
 
     fn header(&self, value: &str, max_age_seconds: u64) -> Result<HeaderValue, InvalidHeaderValue> {
-        let Self {
-            name,
-            path,
-            same_site,
-        } = self;
+        let Self { name, same_site } = self;
         let cookie = format!(
-            "{name}={value}; HttpOnly; Secure; SameSite={same_site}; Path={path}; Max-Age={max_age_seconds}"
+            "{name}={value}; HttpOnly; Secure; SameSite={same_site}; Path=/; Max-Age={max_age_seconds}"
         );
         HeaderValue::from_str(&cookie)
     }

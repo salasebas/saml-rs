@@ -47,6 +47,10 @@ fn internal<T>(_: T) -> actix_web::Error {
     ErrorInternalServerError("SAML operation failed")
 }
 
+fn storage_unavailable() -> actix_web::Error {
+    actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
+}
+
 fn invalid<T>(_: T) -> actix_web::Error {
     ErrorBadRequest("Invalid SAML message")
 }
@@ -136,6 +140,7 @@ pub struct Idp {
 
 impl Idp {
     /// Use a replay cache whose clones share atomic claims across all replicas.
+    /// Received artifacts use [`IdpArtifacts::replay_cache`] instead.
     #[must_use]
     pub fn with_replay_cache(
         mut self,
@@ -353,9 +358,7 @@ impl Idp {
         .await
         .map_err(internal)?
         .map_err(|err| match err {
-            SamlError::ReplayCacheUnavailable { .. } => {
-                actix_web::error::ErrorServiceUnavailable("SAML storage unavailable")
-            }
+            SamlError::ReplayCacheUnavailable { .. } => storage_unavailable(),
             _ => ErrorForbidden("SSO request rejected"),
         })?;
         let login = match action {

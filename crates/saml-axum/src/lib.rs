@@ -6,6 +6,8 @@
 //! Use [`Idp`] to respond to sign-in requests as an identity provider.
 //!
 //! Use one shared pending store and replay cache for every replica.
+//! Replicas that receive artifacts also share an artifact cache, through
+//! [`SamlBuilder::artifact_replay_cache`] or [`Idp::with_artifact_replay_cache`].
 //! An [in-memory connection](SamlBuilder::in_memory) loses state on restart.
 
 #![forbid(unsafe_code)]
@@ -96,6 +98,7 @@ struct Inner {
     replay_retention: Duration,
     slo: Option<LogoutBinding>,
     artifact: Option<Arc<dyn ArtifactResolver>>,
+    artifact_replay: saml_web::Replay,
     unsolicited: bool,
     simple_sign: bool,
     requests: Option<request_artifact::Requests>,

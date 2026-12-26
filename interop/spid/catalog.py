@@ -29,7 +29,7 @@ def login(
     request_id = check.authnreq_attrs["ID"]
     if (
         not relay
-        or not browser.cookies.get(f"saml_pending_{relay}")
+        or not browser.cookies.get(f"__Host-saml_pending_{relay}")
         or not request_id
         or request_id in seen
     ):
@@ -44,14 +44,14 @@ def session_state(browser: requests.Session) -> str:
     home = browser.get(BASE, allow_redirects=False, timeout=5)
     if (
         home.status_code == 200
-        and browser.cookies.get("sp_session")
+        and browser.cookies.get("__Host-sp_session")
         and etree.HTML(home.content).xpath("normalize-space(//strong)")
     ):
         return "active"
     if (
         home.status_code == 303
         and home.headers.get("Location") == "/login"
-        and "sp_session" not in browser.cookies
+        and "__Host-sp_session" not in browser.cookies
     ):
         return "absent"
     return f"inconsistent-{home.status_code}"

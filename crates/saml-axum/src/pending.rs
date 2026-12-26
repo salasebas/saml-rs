@@ -32,21 +32,12 @@ impl Attempt {
         let relay = relay
             .filter(|value| valid_token(value.as_str()))
             .ok_or(Error::Invalid("missing or invalid RelayState"))?;
-        let name = cookie_name(relay);
-        let mut secret = None;
-        for value in headers.get_all(header::COOKIE) {
-            let cookies = value
-                .to_str()
-                .map_err(|_| Error::Invalid("invalid cookie header"))?;
-            for pair in cookies.split(';') {
-                if let Some((key, value)) = pair.trim().split_once('=') {
-                    if key.trim() == name && secret.replace(value).is_some() {
-                        return Err(Error::Invalid("duplicate SAML cookie"));
-                    }
-                }
-            }
-        }
-        let secret = secret.filter(|v| valid_token(v)).ok_or(Error::Forbidden)?;
+        let cookies = headers.get_all(header::COOKIE).iter();
+        let secret =
+            saml_web::request_cookie(cookies.map(HeaderValue::as_bytes), &cookie_name(relay))
+                .map_err(|_| Error::Invalid("repeated or unreadable SAML cookie"))?
+                .filter(|v| valid_token(v))
+                .ok_or(Error::Forbidden)?;
         Ok(Self {
             relay: relay.clone(),
             secret: secret.to_owned(),

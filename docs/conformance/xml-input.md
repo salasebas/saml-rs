@@ -69,6 +69,8 @@ Code: `src/xml/dom.rs`, `src/xml/dom/element.rs`, `src/xml/dom/namespaces.rs`, `
 Signature verification and decryption read received XML with the uppsala
 parser, and the crate reads it with its own DOM. Both apply the line-end and
 attribute-value rules, so a signature covers the values the crate returns.
+Decrypted content reaches the DOM first, so the limits and the document type
+refusal below apply before any other parser reads it.
 
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |

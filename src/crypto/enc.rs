@@ -1,3 +1,5 @@
+#[cfg(all(test, not(feature = "crypto-fips")))]
+mod content_tests;
 mod decrypt;
 mod encrypt;
 mod policy;
@@ -34,6 +36,7 @@ pub(crate) use encrypt::{
 pub(crate) use policy::response_uses_cbc_encrypted_assertion;
 
 const ENC: &str = "http://www.w3.org/2001/04/xmlenc#";
+const ENC11: &str = "http://www.w3.org/2009/xmlenc11#";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EncryptedElementKind {

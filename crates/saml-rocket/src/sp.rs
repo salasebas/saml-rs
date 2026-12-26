@@ -51,6 +51,7 @@ struct Connection {
     hooks: LogoutHooks,
     completion: Option<Completion>,
     replay: Replay,
+    artifact_replay: Replay,
 }
 
 impl Connection {
@@ -85,7 +86,7 @@ fn token() -> Result<String> {
 }
 
 mod pending;
-use pending::Pending;
+use pending::{Cookies, Pending};
 
 fn return_to(base: &url::Url, path: &str) -> Result<Redirect> {
     let target = saml_web::local_return(base, path).map_err(|_| Status::BadRequest)?;
@@ -196,6 +197,7 @@ impl Sp {
 
     /// Share one pending capacity across login and logout. Replay cache clones
     /// must share atomic claims. Configure every replica before mounting it.
+    /// Received artifacts use [`SpArtifacts::replay_cache`] instead.
     /// Use [`Self::login_async`] and [`Self::logout_async`] after configuring stores.
     #[must_use]
     pub fn with_stores(
@@ -304,6 +306,7 @@ impl Sp {
             diagnostics,
             signed,
             replay,
+            artifact_replay,
             custom_entity,
             injected_clock,
             execution,
@@ -324,6 +327,7 @@ impl Sp {
             artifacts,
             slo,
             replay,
+            artifact_replay,
             diagnostics,
             signed,
             custom_entity,
@@ -609,7 +613,7 @@ fn slo_head() -> Status {
 #[get("/slo")]
 async fn slo_response(
     state: crate::Tenant<'_, Sp>,
-    jar: &CookieJar<'_>,
+    cookies: Cookies<'_>,
     query: Result<Query<'_>>,
 ) -> Result<SloReply> {
     let state = state.0;
@@ -621,18 +625,21 @@ async fn slo_response(
             }
             Ok(message)
         });
-    state.receive_logout(jar, message).await
+    state.receive_logout(cookies, message).await
 }
 
 #[get("/slo")]
 async fn slo(
     state: crate::Tenant<'_, Sp>,
-    jar: &CookieJar<'_>,
+    cookies: Cookies<'_>,
     query: Result<Query<'_>>,
 ) -> Result<SloReply> {
     let state = state.0;
     state
-        .receive_logout(jar, query.and_then(|query| redirect_message(state, query)))
+        .receive_logout(
+            cookies,
+            query.and_then(|query| redirect_message(state, query)),
+        )
         .await
 }
 
@@ -682,25 +689,25 @@ impl<'r> FromData<'r> for LogoutForm {
 #[post("/slo", data = "<form>")]
 async fn slo_post(
     state: crate::Tenant<'_, Sp>,
-    jar: &CookieJar<'_>,
+    cookies: Cookies<'_>,
     form: LogoutForm,
 ) -> Result<SloReply> {
     let state = state.0;
-    state.receive_logout(jar, Ok(form.0)).await
+    state.receive_logout(cookies, Ok(form.0)).await
 }
 
 impl Sp {
     async fn receive_logout(
         &self,
-        jar: &CookieJar<'_>,
+        cookies: Cookies<'_>,
         message: Result<LogoutMessage>,
     ) -> Result<SloReply> {
-        self.complete(Stage::Slo, self.process_logout(jar, message).await)
+        self.complete(Stage::Slo, self.process_logout(cookies, message).await)
     }
 
     async fn process_logout(
         &self,
-        jar: &CookieJar<'_>,
+        cookies: Cookies<'_>,
         message: Result<LogoutMessage>,
     ) -> Step<(SloReply, Outcome)> {
         let c = self.0.clone();
@@ -723,7 +730,7 @@ impl Sp {
             LogoutMessage::Response(input) => {
                 let attempt = c
                     .logouts
-                    .take(c.sp.now(), jar, input.unverified_relay_state()?)
+                    .take(c.sp.now(), cookies, input.unverified_relay_state()?)
                     .await?;
                 let pending = PendingLogoutRequest::from_snapshot(attempt.snapshot)?;
                 let target = attempt
@@ -811,10 +818,12 @@ impl VerifiedLogin {
                 crate::form(req, data.ok_or(Status::MethodNotAllowed)?, binding.into()).await?;
             LoginInput::Message(input)
         };
-        let permit = c.acquire()?;
+        let permit = input
+            .admit(&c.execution)
+            .ok_or(Status::ServiceUnavailable)?;
         let relay = input.relay()?;
         let LoginAttempt(snapshot, path, context_id) =
-            c.logins.take(c.sp.now(), req.cookies(), relay).await?;
+            c.logins.take(c.sp.now(), Cookies::new(req), relay).await?;
         let pending = PendingAuthnRequest::from_snapshot(snapshot)?;
         if pending.acs().binding() != binding
             || pending.acs().location().as_str() != format!("{}/{leaf}", c.base)
@@ -827,7 +836,12 @@ impl VerifiedLogin {
             let c = &state.0;
             let mut cache = c.replay.cache();
             let idp = c.idp.current();
-            let input = input.inbound(&c.sp, &idp, &c.artifacts, cache.as_mut())?;
+            let input = input.inbound(
+                &c.sp,
+                &idp,
+                &c.artifacts,
+                c.artifact_replay.cache().as_mut(),
+            )?;
             let outstanding = c.hooks.outstanding()?;
             let session = c.sp.finish_sso_with_outstanding_logout(
                 &idp,
