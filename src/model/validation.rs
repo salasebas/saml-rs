@@ -215,9 +215,10 @@ pub trait ReplayCache {
 /// authenticated request after every check that refuses it before storage, and
 /// the `ID` of a `Success` response. An accepted SSO response also stores its
 /// assertion IDs. A message refused or failed before storage is not stored, so
-/// a repeat is validated again from the start. A `LogoutRequest` or
-/// `ManageNameIDRequest` is stored before its identifier is decrypted, and an
-/// SSO response that matches an [`crate::OutstandingLogout`] is stored before
+/// a repeat is validated again from the start. A `LogoutRequest`,
+/// `ManageNameIDRequest`, or `NameIDMappingRequest` is stored before its
+/// identifier is decrypted.
+/// An SSO response that matches an [`crate::OutstandingLogout`] is stored before
 /// it is refused. An artifact is stored when its resolution starts, whatever
 /// the outcome. A repeat that reaches the cache while its stored key is
 /// retained returns [`SamlError::ReplayDetected`].

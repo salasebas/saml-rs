@@ -448,6 +448,33 @@ fn mapping_validates_the_encrypted_source_before_lookup() -> TestResult {
     assert!(reply.envelope().contains("EncryptedID"));
     assert!(!reply.envelope().contains("target-alice"));
     assert!(!reply.envelope().contains("source-alice"));
+    let requester = peer(REQUESTER, "")?;
+    for idp in [&receiver, &wrong] {
+        let mut cache = saml_rs::InMemoryReplayCache::with_clock(|| UNIX_EPOCH);
+        let mut deny = |envelope: &str| {
+            idp.answer_name_id_mapping(
+                &requester,
+                &target,
+                envelope,
+                channel,
+                SamlValidationContext::with_cache(UNIX_EPOCH, &mut cache)
+                    .with_recipient_endpoint(EndpointUrl::try_new(ENDPOINT)?)
+                    .with_replay_retention(Duration::from_secs(300)),
+                |_| None,
+            )
+        };
+        assert!(matches!(
+            deny(&request.envelope().replace(ENDPOINT, TARGET)),
+            Err(SamlError::DestinationMismatch { .. })
+        ));
+        assert!(deny(request.envelope())?
+            .envelope()
+            .contains("status:InvalidNameIDPolicy"));
+        assert!(matches!(
+            deny(request.envelope()),
+            Err(SamlError::ReplayDetected { .. })
+        ));
+    }
     let other = "https://other.example.org";
     for (idp, from, input) in [
         (&wrong, REQUESTER, xml.to_owned()),
