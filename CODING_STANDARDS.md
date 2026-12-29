@@ -18,65 +18,24 @@ large module listed in [the module map](docs/module-map.md).
 Parse and build XML with the local DOM, extractor, metadata, or binding
 helpers, not with string search.
 
+Generated IDs and artifact handles take their random bytes from
+`entity::generate_id` or `entity::random_20_bytes`.
+
 ## Performance and data ownership
 
-When reviewing message processing, trace one message across module
-boundaries. Look for repeated parsing, traversal, copying and conversion.
-Move work out of a loop when the result is the same for every element.
-Keep setup that depends only on configuration with that configuration.
-
-Borrow data while processing the message. Copy the fields a session needs
-if borrowing them would keep the whole document alive. For large messages,
-check which temporary buffers coexist at peak memory use.
+Trace one message across module boundaries and look for repeated parsing,
+traversal, copying, and conversion. Borrow data while processing the message.
+Copy the fields a session needs if borrowing them would keep the whole
+document alive.
 
 Reuse a parsed tree only for the bytes it represents. After decryption,
-validate the new XML. Preserve signature coverage, trust decisions,
-resource limits, replay checks and the order of rejections.
+validate the new XML. An optimization preserves signature coverage, trust
+decisions, resource limits, replay checks, and the order of rejections.
 
 For a performance change, [measure](benchmarks/README.md) the affected
-operation and a representative end-to-end flow before and after the change.
-Use the same inputs and build settings for both runs. Include a typical
-message and one that exposes the cost. Report tradeoffs and regressions
-in time, allocation count, total bytes allocated and peak heap use.
-
-## Time and random identifiers
-
-Library code takes the time from its caller. A default clock, such as the one
-that `ServiceProvider::new` installs, calls `entity::system_time`. That
-function is the only read of the system clock. A generated ID or artifact
-handle takes its random bytes from `entity::generate_id` or
-`entity::random_20_bytes`.
-
-`clippy.toml` bans, in the workspace, each `std`, `time`, and `uuid` function
-that reads the system clock or generates a random UUID, such as
-`SystemTime::now` and `Uuid::new_v4`. The `saml-rs` `Cargo.toml` allows the
-lint, so tests and examples can read the clock, and `src/lib.rs` turns it on
-for the library. `examples/axum-sp` allows the lint, because an application
-supplies the time. The compatibility crates keep the ban in every target.
-
-## Caller-visible changes
-
-The same pull request updates `docs/migrations/` when a caller must change
-code, handle a new error or refusal, or extend an exhaustive `match`. A new
-public enum variant is that change.
-
-Follow [How to add a migration guide](CONTRIBUTING.md#how-to-add-a-migration-guide).
-A compatible addition stays in the commit message. release-plz writes
-`CHANGELOG.md`; do not edit it by hand.
-
-## Stricter than the cited section
-
-When the diff rejects a message the cited section accepts, the pull request
-says so in its own sentence: library policy, the section it exceeds, and why
-the looser rule cannot be applied. When the section requires the crate to
-support what the diff rejects by default or on every path, the rejection is a
-departure.
-[Depart from a requirement](docs/standards-conformance.md#depart-from-a-requirement)
-says whether the crate may make it and whether an option restores the
-requirement.
-
-Before you add an option that relaxes such a rule for one deployment, weigh
-its interoperability benefit against the protection it gives up.
+operation and an end-to-end flow before and after, with the same inputs and
+build settings. Include a typical message and one that exposes the cost.
+Report regressions in time, allocations, and peak heap use too.
 
 ## Public enums that can grow
 
@@ -91,11 +50,8 @@ later field is not a breaking change. A variant that a public trait asks
 callers to return, such as `SamlError::ReplayDetected` for `ReplayCache`,
 stays constructible.
 
-`Cargo.toml` turns on `clippy::exhaustive_enums` and
-`clippy::exhaustive_structs`. They flag each public enum, and each public
-struct whose fields are all public, that has no `#[non_exhaustive]`. Such a
-type carries `#[expect]` for its lint, with a `reason` that says why its set
-is closed.
+A type that stays exhaustive carries `#[expect]` for the Clippy lint, with a
+`reason` that says why its set is closed.
 
 ## Public structs that can grow
 
@@ -105,8 +61,9 @@ crate builds. A caller takes the value from a preset, `Default`, or a
 constructor and assigns the fields it changes, so a later field is not a
 breaking change. A result comes from the operation that returns it.
 
-Each such struct has a public way to get a value: `Default` or a constructor.
-The validation policies expose their recommended settings through `Default`.
+The validation policies expose their recommended settings through `Default`. A
+validation policy enum implements `Default` only when that value is its field
+in the default validation policy.
 
 Fields stay public while the struct guarantees nothing about their values. The
 operation that consumes the struct, such as `build()`, checks them. A struct
@@ -137,15 +94,10 @@ states the rules that callers rely on.
   hold. When one of those tests fails, change the code. Edit the JSON only to
   add a new optional field.
 
-## API shape
-
-Before you add a public type or option for a SAML element or exchange, read
-which of its values the references in
-[Standards conformance](docs/standards-conformance.md#find-the-rule),
-OpenSAML first, validate and require. Take the API's names and shape from the
-rules below, not from a reference's classes.
-
 ## Type names
+
+Take names and shape from these rules, not from the classes of a reference
+implementation.
 
 - Prefer the OASIS term for a SAML concept, such as `ServiceProvider`.
 - When each role has its own type for one concept, the type name carries the
@@ -174,9 +126,9 @@ These rules apply when an API is added or redesigned.
 - Name other fluent methods on builders and operation inputs after the option
   or action, such as `StartSlo::reason` or `RespondSso::status_message`. An
   option that writes a SAML attribute or element takes its name in snake case,
-  such as `StartSso::force_authn`. Shorten the name only when the short form
-  means one thing in the crate, as `acs_index` means
-  `AssertionConsumerServiceIndex` and `passive` means `IsPassive`.
+  such as `StartSso::force_authn`. Use the shortest name that means one thing
+  in the crate, as `acs_index` means `AssertionConsumerServiceIndex` and
+  `passive` means `IsPassive`.
 - Constructor variants may use `with_`, as in `InMemoryReplayCache::with_clock`.
 - A method that takes a complete field value replaces it, even when the value
   is a collection. A method that takes one repeated element appends it, as
@@ -193,15 +145,10 @@ option instead of a `bool` or an ambiguous `Option`.
 - An option that relaxes a rule is named for what it allows, such as
   `AllowUnsigned`, `AllowWeakAlgorithms`, or `DoNotSign`, not for why it
   exists.
-- Give new options the shortest name that clearly describes the choice. When
-  merging options, keep an existing name that meets this rule, such as `AllowUnsigned`.
 - Each hardening is a separate option on the type that owns its check, such as
   a field of `SpValidationPolicy` or `SamlValidationContext::with_authn_request_age`.
   There is no bundled strict preset, because callers need the hardenings
   independently.
-- A validation policy enum implements `Default` only when that value is its
-  field in the default validation policy. This keeps the enum and role defaults
-  consistent.
 
 ## Errors
 
@@ -217,10 +164,8 @@ option instead of a `bool` or an ambiguous `Option`.
 
 - A test checks one behaviour and compares whole values where practical.
 - A test of a refusal matches the `SamlError` variant the rule calls for, and
-  the fields that identify the check. `is_err()` also passes when an earlier,
-  unrelated check refuses the input.
-- A test returns `Result<(), Box<dyn std::error::Error>>` and uses `?`. The
-  `unwrap_used` and `expect_used` lints apply to tests too.
+  the fields that identify the check.
+- A test returns `Result<(), Box<dyn std::error::Error>>` and uses `?`.
 - Test helpers live in test code, not in implementation modules.
 - Tests that build signed, encrypted, or malformed input with crate-private
   helpers go in `src/tests/`. They import through `saml_rs::`, as integration

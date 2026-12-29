@@ -100,9 +100,15 @@ the job again after the edit.
 
 The job sees only the API changes that cargo-semver-checks has a lint for.
 Mark any other breaking change yourself, such as a change in runtime
-behaviour. A change to an API that no release contains breaks no caller, and
-it needs no `!` and no guide. Say so in the pull request, and the maintainer
-decides whether to merge.
+behaviour, or an existing call that starts to return a new error or refusal
+without an opt-in. A new variant breaks callers of an exhaustive enum. On a
+`#[non_exhaustive]` enum, the variant alone does not.
+
+A change to an API that no release contains breaks no caller, and it needs no
+`!` and no guide. Say so in the pull request, and the maintainer decides
+whether to merge.
+
+release-plz writes `CHANGELOG.md`; do not edit it by hand.
 
 ## How to keep the Rust code blocks compiling
 
