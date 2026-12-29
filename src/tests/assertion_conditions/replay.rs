@@ -7,11 +7,12 @@ fn replay_honors_the_configured_xml_limits() -> Result<(), Box<dyn std::error::E
     let exchange = exchange_simple_sign(SpValidationPolicy::default())?;
     let mut policy = XmlPolicy::default();
     policy.limits.max_attribute_value_bytes += 1;
+    let not_on_or_after = saml_rs::tests::engine::iso8601_offset(23 * 60 * 60);
     let extension = "x".repeat(policy.limits.max_attribute_value_bytes);
     let xml = strip_embedded_signatures(&response_xml(&exchange.response_fields)?)?.replace(
         "</saml:Subject>",
         &format!(
-            r#"<saml:SubjectConfirmation Method=" urn:oasis:names:tc:SAML:2.0:cm:bearer&#9;"><saml:SubjectConfirmationData xmlns:ext="urn:example:extension" ext:value="{extension}" Recipient="{SP_ACS_SIMPLE}" NotOnOrAfter="2099-01-01T00:00:00Z"/></saml:SubjectConfirmation></saml:Subject>"#
+            r#"<saml:SubjectConfirmation Method=" urn:oasis:names:tc:SAML:2.0:cm:bearer&#9;"><saml:SubjectConfirmationData xmlns:ext="urn:example:extension" ext:value="{extension}" Recipient="{SP_ACS_SIMPLE}" NotOnOrAfter="{not_on_or_after}"/></saml:SubjectConfirmation></saml:Subject>"#
         ),
     );
     let fields = simple_sign_fields(&exchange.response_fields, &xml)?;
@@ -34,7 +35,7 @@ fn replay_honors_the_configured_xml_limits() -> Result<(), Box<dyn std::error::E
     assert_eq!(
         cache.seen.get(&key),
         Some(&SystemTime::from(OffsetDateTime::parse(
-            "2099-01-01T00:00:00Z",
+            &not_on_or_after,
             &Rfc3339
         )?))
     );

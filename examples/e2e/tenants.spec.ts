@@ -47,7 +47,7 @@ test("two realms keep Alice's attempts, accounts and logout separate", async ({ 
     });
     expect(crossed.status()).toBe(200);
     expect(await crossed.text()).toBe("SAML request failed");
-    expect((await context.cookies(beta)).some(c => c.name === "sp_session")).toBe(false);
+    expect((await context.cookies(beta)).some(c => c.name === "__Host-sp_session")).toBe(false);
     rejectedCrossing = true;
     await route.continue();
   });
@@ -62,10 +62,10 @@ test("two realms keep Alice's attempts, accounts and logout separate", async ({ 
   expect(replay.status()).toBe(400);
 
   await finish(other, beta, "beta");
-  const session = (await context.cookies(alpha)).find(c => c.name === "sp_session");
+  const session = (await context.cookies(alpha)).find(c => c.name === "__Host-sp_session");
   if (!session) throw new Error("Missing alpha session");
   const copied = await request.get(beta, {
-    headers: { cookie: `sp_session=${session.value}` },
+    headers: { cookie: `__Host-sp_session=${session.value}` },
     maxRedirects: 0,
   });
   expect(copied.headers().location).toBe("/login");

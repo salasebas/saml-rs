@@ -427,10 +427,10 @@ impl ServiceProvider {
     /// once.
     ///
     /// The artifact is stored before the identity provider confirms it, so a
-    /// forged `SAMLart` value also takes an entry. Give a cache with an entry
-    /// limit room for every artifact received during the retention, or pass a
-    /// separate cache here so a flood of artifacts cannot fill the cache that
-    /// [`Self::finish_sso`] uses.
+    /// forged `SAMLart` value also takes an entry. Pass a cache that shares no
+    /// capacity with the one that [`Self::finish_sso`] uses. Otherwise a flood
+    /// of artifacts can fill it and block every login. Give an entry limit room
+    /// for every artifact received during the retention.
     ///
     /// # Errors
     ///

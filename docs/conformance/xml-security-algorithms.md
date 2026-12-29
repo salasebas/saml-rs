@@ -439,6 +439,7 @@ it skips the remaining embedded keys for the current decryption key.
 | Rule | Level | Section | Option |
 | --- | --- | --- | --- |
 | Replace each `EncryptedAssertion`, `EncryptedID`, `NewEncryptedID`, and `EncryptedAttribute` with its decrypted element, read with the namespaces in scope at the encrypted element. The decrypted element declares each binding that the encrypted element changes from its parent, including `xmlns=""`, unless it declares that prefix itself | Optional | Core §6.1, XML Encryption 1.1 §4.5.1, §4.5.2 | Always |
+| Read decrypted content as UTF-8, whatever encoding a namespace declaration or an attribute names | Mandatory | XML Encryption 1.0 §4.2 | Except the [content that the decrypter refuses](#decrypter-xmlencryptionpolicy-1) |
 
 A declaration that the decrypted element takes from its encrypted element
 supplies no attribute value. [XML input](xml-input.md#xml-processor-received-messages-soap-envelopes-and-metadata)
@@ -598,13 +599,16 @@ Code: `src/config/algorithms.rs`, `src/config/encryption.rs`, `src/crypto/enc/en
 
 ### Decrypter: `XmlEncryptionPolicy`
 
-Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/work.rs`
+Code: `src/crypto/enc/decrypt.rs`, `src/crypto/enc/decrypt/content.rs`, `src/crypto/enc/work.rs`
 
 | Policy | Reason | Section | Option |
 | --- | --- | --- | --- |
 | Decrypt RSA-v1.5 only when allowed. Otherwise reject an `EncryptionMethod` that names it before any key is decrypted | RSA-v1.5 is open to Bleichenbacher's chosen-ciphertext attack, and no OASIS rule rejects it, because SAML V2.0 cites XML Encryption 1.0, whose §5.1 requires RSA-v1.5. | XML Encryption 1.1 §6.1.2, §6.1.3 | `XmlEncryptionPolicy::rsa15_key_transport`, `Rsa15KeyTransportPolicy::AllowDecryption` |
 | Refuse an `EncryptedData` or `EncryptedKey` that holds a `CipherReference`, wherever it points, before any key is decrypted | A `CipherReference` can name ciphertext outside the assertion signature (XMLDSig 1.1 §8.1.1), so a relaying party could replace it under a verified signature. No SAML text or E43 example uses it, and OpenSAML Java 5.3.0 and xmltooling 3.3.1 refuse it. | XML Encryption 1.0 §3.3.1 | Always |
-| Decrypt an encrypted element without its comments and processing instructions | The decrypter writes the plaintext into the element's canonical text, where a processing instruction is written unescaped, so one after `EncryptedData` could complete a plaintext that is not one element and give a peer that cannot read it a readable identifier. | E93, XML Encryption 1.1 §6.1.1 | Always |
+| Refuse a `ConcatKDFParams` whose `AlgorithmID`, `PartyUInfo`, or `PartyVInfo` holds a character that is not a hexadecimal digit, before any key is decrypted. Surrounding whitespace, a `0x` prefix, and an odd number of digits stay valid | The schema types these attributes as `hexBinary`. Bergshamra panics on some values outside ASCII, and it derives the key without a value that it cannot decode. | XML Encryption 1.1 §5.4.1 | Always |
+| Write decrypted content alone between the tags of its encrypted element. Accept it only when it is one element | Markup beside `EncryptedData`, such as a processing instruction, could otherwise complete a plaintext that is not one element and give a peer that cannot read it a readable identifier. | E93, XML Encryption 1.1 §6.1.1 | Always |
+| Refuse content whose `Type` is not empty and does not end with `#Element` or `#Content`. When `Type` is absent or empty, refuse content whose `MimeType` is not empty and does not contain `xml` in lower case | Released versions accept every other declaration. SAML recommends `Type` and requires the exact `http://www.w3.org/2001/04/xmlenc#Element` when it is present, but refusing another accepted value now would break peers that send it. | Core §2.2.4, §2.3.4, §2.7.3.2, §6.1 | Always |
+| Refuse decrypted content that has a character outside ASCII and names ISO-8859-1 in its first 200 bytes, as `encoding="iso-8859-1"` or `encoding='iso-8859-1'` in any letter case | Bergshamra writes the characters U+0080 to U+00FF of such content as single bytes, so the decrypter cannot tell which characters the peer encrypted. The refusal has the same outcome as any other content that cannot be decrypted. | XML Encryption 1.0 §4.2 | Always |
 | Allow CBC by default, subject to the [integrity rule for unauthenticated `AuthnRequest` messages](web-browser-sso-acceptance.md#identity-provider-requested-subject-1). With `Reject`, refuse `aes128-cbc`, `aes192-cbc`, `aes256-cbc`, and `tripledes-cbc` before key decryption | Conformance §4.2 requires CBC decryption, but a trusted peer can use responses to modified CBC ciphertext as a decryption oracle, even for AES-GCM ciphertext under the same key. | E93, XML Encryption 1.1 §6.1.1, §6.1.3 | `XmlEncryptionPolicy::cbc_decryption`, `CbcDecryptionPolicy::Reject` |
 | Charge each `xenc:EncryptedData`, `xenc:EncryptedKey`, and `xenc11:DerivedKey` one unit per configured decryption key against a per-message allowance of 16 by default, shared with revealed encrypted content. Count each additional copy of a shared key and its encrypted descendants again. Zero refuses encrypted input | It bounds unauthenticated key resolution and key-rollover retries that XML byte limits alone do not bound. | XML Encryption 1.0 §6.4 | `XmlEncryptionPolicy::max_decryption_work` |
 

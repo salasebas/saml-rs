@@ -48,6 +48,8 @@ pub enum DiagnosticField {
     ReplayStore,
     /// Issued authentication request artifacts.
     RequestArtifactStore,
+    /// Replay protection for received response artifacts.
+    ArtifactReplayStore,
 }
 
 /// Stable categories for operator alerts.
@@ -89,10 +91,12 @@ impl Diagnostic {
     /// Suggested action for the operator.
     pub fn action(&self) -> &'static str {
         match self.field {
-            PendingStore | ReplayStore | RequestArtifactStore => match self.kind {
-                DiagnosticKind::ProcessLocal => "Use a store shared by all replicas.",
-                _ => "Verify that all replicas share the same live entries.",
-            },
+            PendingStore | ReplayStore | RequestArtifactStore | ArtifactReplayStore => {
+                match self.kind {
+                    DiagnosticKind::ProcessLocal => "Use a store shared by all replicas.",
+                    _ => "Verify that all replicas share the same live entries.",
+                }
+            }
             MetadataRefresh if self.kind == DiagnosticKind::Unknown => {
                 "Check cacheDuration and provide the original retrieval time."
             }
@@ -131,6 +135,23 @@ impl From<&saml_rs::IssuedRequestArtifacts> for StoreScope {
 }
 
 impl StoreScope {
+    /// Return `None` for `RedisStore` with the `redis` feature.
+    /// Return `Some(Self::ProcessLocal)` for known local stores and `Some(Self::Unknown)` otherwise.
+    pub fn of(store: &dyn Any) -> Option<Self> {
+        #[cfg(feature = "redis")]
+        if store.is::<crate::RedisStore>() {
+            return None;
+        }
+        let local = store.is::<MemoryStore>()
+            || store.is::<Arc<Mutex<InMemoryReplayCache>>>()
+            || store.is::<&Mutex<InMemoryReplayCache>>();
+        Some(if local {
+            Self::ProcessLocal
+        } else {
+            Self::Unknown
+        })
+    }
+
     fn diagnostic(self, field: DiagnosticField) -> Diagnostic {
         Diagnostic {
             field,
@@ -149,6 +170,7 @@ pub struct SpDiagnostics {
     certificates: Vec<(DiagnosticField, CertificatePem)>,
     stores: Vec<Diagnostic>,
     requests: Option<Diagnostic>,
+    artifacts: Option<Diagnostic>,
 }
 
 impl SpDiagnostics {
@@ -183,26 +205,21 @@ impl SpDiagnostics {
                 StoreScope::ProcessLocal.diagnostic(ReplayStore),
             ],
             requests: request_store.map(|scope| scope.diagnostic(RequestArtifactStore)),
+            artifacts: None,
         }
+    }
+
+    /// Record where received response artifacts are claimed, when enabled.
+    pub fn set_artifact_replay(&mut self, scope: Option<StoreScope>) {
+        self.artifacts = scope.map(|scope| scope.diagnostic(ArtifactReplayStore));
     }
 
     /// Inspect concrete store types before the adapter erases them.
     pub fn set_stores(&mut self, pending: &dyn Any, replay: &dyn Any) {
         self.stores.clear();
         for (field, store) in [(PendingStore, pending), (ReplayStore, replay)] {
-            #[cfg(feature = "redis")]
-            if store.is::<crate::RedisStore>() {
-                continue;
-            }
-            let local = store.is::<MemoryStore>()
-                || store.is::<Arc<Mutex<InMemoryReplayCache>>>()
-                || store.is::<&Mutex<InMemoryReplayCache>>();
-            let scope = if local {
-                StoreScope::ProcessLocal
-            } else {
-                StoreScope::Unknown
-            };
-            self.stores.push(scope.diagnostic(field));
+            self.stores
+                .extend(StoreScope::of(store).map(|scope| scope.diagnostic(field)));
         }
     }
 
@@ -259,7 +276,51 @@ impl SpDiagnostics {
         if deployment == Deployment::Replicated {
             findings.extend_from_slice(&self.stores);
             findings.extend(self.requests);
+            findings.extend(self.artifacts);
         }
         findings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saml_rs::{EntityId, MetadataTrustPolicy};
+
+    #[test]
+    fn a_new_artifact_scope_replaces_the_previous_one() -> Result<(), saml_rs::SamlError> {
+        let entity = EntityId::try_new("https://idp.example")?;
+        let idp = saml_rs::IdentityProvider::builder(entity.as_str())
+            .sso_redirect("https://idp.example/login")
+            .build()?;
+        let peer = IdpDescriptor::from_metadata_xml(
+            entity,
+            idp.metadata_xml(),
+            MetadataTrustPolicy::Unverified,
+        )?;
+        let mut diagnostics = SpDiagnostics::new(
+            &Credentials::default(),
+            None,
+            Some(StoreScope::ProcessLocal),
+        );
+        let mut kinds = |scope| {
+            diagnostics.set_artifact_replay(scope);
+            let now = SystemTime::UNIX_EPOCH;
+            let findings =
+                diagnostics.check(&peer, now, Deployment::Replicated, Duration::ZERO, None);
+            assert!(findings.iter().any(|d| d.field == RequestArtifactStore));
+            findings
+                .iter()
+                .filter(|d| d.field == ArtifactReplayStore)
+                .map(|d| d.kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds(Some(StoreScope::ProcessLocal)),
+            [DiagnosticKind::ProcessLocal]
+        );
+        assert_eq!(kinds(Some(StoreScope::Unknown)), [DiagnosticKind::Unknown]);
+        assert_eq!(kinds(None), []);
+        Ok(())
     }
 }

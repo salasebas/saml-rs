@@ -118,10 +118,11 @@ fn signed_soap_envelope(xml: &str) -> Result<String, Box<dyn std::error::Error>>
 }
 
 fn signed_soap_logout_request(id: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let issue_instant = saml_rs::tests::engine::iso8601_offset(0);
     let not_on_or_after = saml_rs::tests::engine::iso8601_offset(10 * 60);
     signed_soap_envelope(&logout_request_xml(id, SP_ENTITY_ID, None).replacen(
         r#"IssueInstant="2000-01-01T00:00:00Z""#,
-        &format!(r#"IssueInstant="2000-01-01T00:00:00Z" NotOnOrAfter="{not_on_or_after}""#),
+        &format!(r#"IssueInstant="{issue_instant}" NotOnOrAfter="{not_on_or_after}""#),
         1,
     ))
 }

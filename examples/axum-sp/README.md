@@ -318,7 +318,8 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 | --- | --- |
 | Signature, issuer, destination, and `InResponseTo` | `finish_login` and `finish_logout` in `saml-rs` |
 | Assertion audience, time windows, and replay | `finish_login` with the shared cache |
-| The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `saml_pending_<RelayState>` |
+| The pending login belongs to the browser that started it | The ACS looks up the request by RelayState and the independent secret in `__Host-saml_pending_<RelayState>` |
+| A sibling host cannot supply the pending or session cookie | Browsers restrict `__Host-` names. `src/cookie.rs` matches them byte for byte and refuses a repeated name with HTTP 400 |
 | A duplicate RelayState cannot consume a pending request | Both handlers call `Inbound::unverified_relay_state` before the store lookup |
 | Each pending login and logout finishes once and expires after ten minutes | `saml_web::MemoryStore` for login and `src/store.rs` for logout |
 | The standalone SP limits pending logins to 4,096 and signs up to eight login requests at once | Login returns HTTP 503 without a new cookie or redirect when either limit is reached |
@@ -331,8 +332,10 @@ curl -sf http://127.0.0.1:8080/realms/saml-rs/protocol/saml/descriptor \
 ## Concurrent logins and replicas
 
 Each login has its own cookie and return URL. Tabs share the last
-`sp_session` the browser accepts. Rate-limit logins to keep abandoned
-cookies from exceeding browser or header limits. The standalone SP rejects
+`__Host-sp_session` the browser accepts. A `__Host-` cookie needs `Path=/`, so
+the browser sends each pending cookie to every path for up to ten minutes.
+Rate-limit logins to keep abandoned cookies from exceeding browser or header
+limits. The standalone SP rejects
 a decoded `return` value over 4,096 bytes with HTTP 400 before signing.
 
 The demo loses state on restart. In one process, pass the same `Arc<Stores>`

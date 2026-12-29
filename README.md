@@ -154,7 +154,8 @@ Return `response.post_form()?.to_html_document()` as HTML with `response.headers
 ## Try a login on main
 
 From the root of a `main` checkout, run [both sides of a login](examples/sso.rs)
-in one process. Use the latest stable Rust or follow the
+in one process. Rustup installs the Rust version that the checkout pins. To
+use an older one, follow the
 [Rust 1.89 instructions](docs/guides/README.md#run-on-rust-189).
 
 ```sh
@@ -208,8 +209,9 @@ and your peers' metadata.
 - On `main`, pass the original fetch time to `peer.deadlines(retrieved_at)?`.
   Schedule the next fetch at `refresh_at`. If the fetch fails, stop using
   the old copy at `effective_valid_until`. Either field can be `None`.
-- Share a replay cache across all handlers. `InMemoryReplayCache` loses its
-  state on restart. For multiple processes or persistent protection,
+- Share a replay cache across the handlers and replicas of one peer
+  connection. Give each peer its own, because a full cache refuses logins.
+  `InMemoryReplayCache` loses its state on restart. For multiple processes or persistent protection,
   [implement and test a shared cache](docs/test-replay-cache.md).
 - Enable [schema validation](docs/conformance/xml-schema-validation.md)
   explicitly if you need it. Configure metadata imports separately.

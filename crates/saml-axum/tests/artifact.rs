@@ -21,7 +21,7 @@ use axum::{
     Router,
 };
 use roxmltree::{Document, ParsingOptions};
-use saml_axum::{Error, Idp, IdpLogin, Saml, VerifiedLogin};
+use saml_axum::{Error, Idp, IdpLogin, Saml, SamlBuilder, VerifiedLogin};
 use saml_rs::{
     constants::namespace, ArtifactDelivery, ArtifactResolutionService, CertificatePem, Credentials,
     EndpointUrl, EntityId, IdentityProvider, IdpDescriptor, InMemoryReplayCache, IssuedArtifacts,
@@ -33,6 +33,9 @@ use url::form_urlencoded;
 
 #[path = "artifact/request.rs"]
 mod request;
+
+#[path = "artifact/budget.rs"]
+mod budget;
 
 type TestError = Box<dyn std::error::Error>;
 
@@ -66,7 +69,15 @@ fn identity_provider() -> saml_rs::IdentityProviderBuilder {
 
 fn parties(
     delivery: ArtifactDelivery,
-    backchannel: fn(Router) -> Router,
+    backchannel: impl FnOnce(Router) -> Router,
+) -> Result<(Saml, Router), TestError> {
+    parties_with(delivery, backchannel, SamlBuilder::in_memory)
+}
+
+fn parties_with(
+    delivery: ArtifactDelivery,
+    backchannel: impl FnOnce(Router) -> Router,
+    stores: impl FnOnce(SamlBuilder) -> Result<Saml, Error>,
 ) -> Result<(Saml, Router), TestError> {
     let config = identity_provider()
         .sso_redirect(format!("{IDP_BASE}/sso"))
@@ -82,7 +93,7 @@ fn parties(
     )?;
     let endpoint = Arc::new(OnceLock::<Router>::new());
     let transport = Arc::clone(&endpoint);
-    let saml = Saml::builder(SP_BASE, descriptor)
+    let builder = Saml::builder(SP_BASE, descriptor)
         .concurrency(1)
         .credentials(Credentials::signing(
             CertificatePem::new(include_str!("../../../examples/axum-sp/keys/sp-cert.pem")),
@@ -108,8 +119,8 @@ fn parties(
                 assert_eq!(reply.headers()[header::PRAGMA], "no-cache");
                 Ok(reply)
             }
-        })
-        .in_memory()?;
+        });
+    let saml = stores(builder)?;
 
     let sp = SpDescriptor::from_metadata_xml(
         EntityId::try_new(format!("{SP_BASE}/metadata"))?,

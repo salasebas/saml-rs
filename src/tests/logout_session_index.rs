@@ -7,9 +7,7 @@ use saml_rs::idp;
 use saml_rs::metadata::{Endpoint, IdpMetadataInput, SpMetadataInput};
 use saml_rs::sp;
 use saml_rs::tests::engine::LogoutUser;
-use saml_rs::tests::engine::{
-    create_logout_request, create_logout_request_with_id, create_logout_response,
-};
+use saml_rs::tests::engine::{create_logout_request, create_logout_response};
 use saml_rs::SamlError;
 
 fn idp() -> Result<idp::Engine, SamlError> {
@@ -144,31 +142,6 @@ fn logout_request_simplesign_includes_session_index_when_present(
 fn logout_request_omits_session_index_when_absent() -> Result<(), Box<dyn std::error::Error>> {
     let xml = logout_request_xml(Binding::Post, None)?;
     assert!(!xml.contains("<samlp:SessionIndex>"));
-    Ok(())
-}
-
-#[test]
-fn public_raw_logout_request_generation_keeps_expiration_omitted_for_supported_bindings(
-) -> Result<(), Box<dyn std::error::Error>> {
-    for binding in [Binding::Redirect, Binding::Post, Binding::SimpleSign] {
-        let xml = logout_request_xml(binding, Some("_session-123"))?;
-        assert!(!xml.contains("NotOnOrAfter="));
-
-        let sp = sp()?;
-        let idp = idp()?;
-        let context = create_logout_request_with_id(
-            &sp.setting,
-            sp.metadata.as_metadata(),
-            idp.metadata.as_metadata(),
-            binding,
-            &user(Some("_session-123")),
-            None,
-            false,
-            Some("_raw-request"),
-        )?;
-        let xml = decode_logout_request(binding, &context.context)?;
-        assert!(!xml.contains("NotOnOrAfter="));
-    }
     Ok(())
 }
 

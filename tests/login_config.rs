@@ -446,3 +446,36 @@ fn requiring_signed_requests_preserves_the_xml_profile_in_either_order(
     }
     Ok(())
 }
+
+#[cfg(crypto)]
+#[test]
+fn redirect_rejects_trailing_whitespace_before_adding_the_saml_query() -> Result<(), SamlError> {
+    use saml_rs::{EntityId, IdpDescriptor, MetadataTrustPolicy, StartSso};
+
+    let sp = ServiceProvider::builder(SP)
+        .acs_post("https://sp.example.com/acs")
+        .build()?;
+    let endpoint = "https://idp.example.com/sso";
+    let idp = IdentityProvider::builder(IDP)
+        .sso_redirect(endpoint)
+        .build()?;
+    let peer = |suffix: &str| {
+        IdpDescriptor::from_metadata_xml(
+            EntityId::try_new(IDP)?,
+            &idp.metadata_xml()
+                .replace(endpoint, &format!("{endpoint}{suffix}")),
+            MetadataTrustPolicy::Unverified,
+        )
+    };
+
+    let encoded = sp.start_sso(&peer("%C2%A0")?, StartSso::redirect())?;
+    assert!(encoded
+        .outbound
+        .redirect_url()?
+        .starts_with("https://idp.example.com/sso%C2%A0?SAMLRequest="));
+    assert!(matches!(
+        sp.start_sso(&peer("&#xA0;")?, StartSso::redirect()),
+        Err(SamlError::Invalid(_))
+    ));
+    Ok(())
+}

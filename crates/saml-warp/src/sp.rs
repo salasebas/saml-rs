@@ -73,6 +73,7 @@ pub struct Sp {
     logins: Attempts,
     logouts: Attempts,
     replay: Replay,
+    artifact_replay: Replay,
     hooks: LogoutHooks,
     logout_page: Box<dyn Fn(Option<Url>) -> Response + Send + Sync>,
     observer: Observer,
@@ -253,6 +254,7 @@ impl Sp {
 
     /// Share one pending capacity across login and logout. Replay cache clones
     /// must share atomic claims. Configure every replica before mounting it.
+    /// Received artifacts use [`SpArtifacts::replay_cache`] instead.
     #[must_use]
     pub fn with_stores(
         mut self,
@@ -339,6 +341,7 @@ impl Sp {
             diagnostics,
             signed,
             replay,
+            artifact_replay,
             custom_entity,
             execution,
             ..
@@ -366,6 +369,7 @@ impl Sp {
             limits: crate::BodyLimits::default(),
             execution,
             replay,
+            artifact_replay,
             diagnostics,
             signed,
             hooks: LogoutHooks::default(),
@@ -583,7 +587,9 @@ impl Sp {
         input: Input<SsoResponse>,
     ) -> Exchange<(VerifiedLogin, header::HeaderValue)> {
         let (req, input) = input?;
-        let permit = state.permit()?;
+        let permit = input
+            .admit(&state.execution)
+            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
         let (LoginAttempt(snapshot, path, context_id), clear) = take(
             state.sp.now(),
             &state.logins,
@@ -601,7 +607,12 @@ impl Sp {
             let _permit = permit;
             let idp = state.idp.current();
             let mut cache = state.replay.cache();
-            let input = input.inbound(&state.sp, &idp, &state.artifacts, cache.as_mut())?;
+            let input = input.inbound(
+                &state.sp,
+                &idp,
+                &state.artifacts,
+                state.artifact_replay.cache().as_mut(),
+            )?;
             let outstanding = state.hooks.outstanding()?;
             state.sp.finish_sso_with_outstanding_logout(
                 &idp,

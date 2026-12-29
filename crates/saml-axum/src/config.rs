@@ -11,6 +11,7 @@ use saml_rs::{
     InMemoryReplayCache, IssuedRequestArtifacts, LogoutBinding, OutstandingLogout, ReplayCache,
     ServiceProvider, SloEndpoint, SpConfig, SsoRequestBinding, X509Credential,
 };
+use saml_web::{Replay, StoreScope, ARTIFACT_REPLAY_LIMIT};
 use url::Url;
 
 use crate::{
@@ -38,6 +39,7 @@ pub struct SamlBuilder {
     clock: Option<Clock>,
     slo: Option<LogoutBinding>,
     artifact: Option<Arc<dyn ArtifactResolver>>,
+    artifact_replay: Option<(Replay, Option<StoreScope>)>,
     unsolicited: bool,
     simple_sign: bool,
     requests: Option<(ArtifactDelivery, IssuedRequestArtifacts)>,
@@ -71,6 +73,7 @@ impl Saml {
             clock: None,
             slo: None,
             artifact: None,
+            artifact_replay: None,
             unsolicited: false,
             simple_sign: false,
             requests: None,
@@ -156,8 +159,27 @@ impl SamlBuilder {
 
     /// Add a dedicated HTTP-Artifact ACS at `/artifact` and resolve artifacts
     /// over the supplied confidential SOAP transport.
+    ///
+    /// Each received artifact is recorded in a separate cache of 65,536 entries
+    /// in this process. Replicas must share one through
+    /// [`Self::artifact_replay_cache`].
     pub fn artifact(mut self, resolver: impl ArtifactResolver + 'static) -> Self {
         self.artifact = Some(Arc::new(resolver));
+        self
+    }
+
+    /// Record received response artifacts in this cache instead of the default one.
+    ///
+    /// Anyone who can start a login can add entries, so share no capacity with
+    /// the replay cache given to [`Self::stores`]. Every clone must share the
+    /// same live keys and follow the SP's clock. A full cache refuses further
+    /// artifacts until an entry expires. Logins by other bindings continue.
+    pub fn artifact_replay_cache<R>(mut self, cache: R) -> Self
+    where
+        R: ReplayCache + Clone + Send + Sync + 'static,
+    {
+        let scope = StoreScope::of(&cache);
+        self.artifact_replay = Some((Replay::new(cache), scope));
         self
     }
 
@@ -189,6 +211,8 @@ impl SamlBuilder {
 
     /// Limit concurrent SAML operations on this connection. Default eight.
     /// An operation keeps its slot across blocking jobs and the callbacks between them.
+    /// Artifact callbacks have the same number of separate slots, because they
+    /// wait for the IdP.
     pub fn concurrency(mut self, limit: usize) -> Self {
         self.concurrency = limit;
         self
@@ -201,7 +225,8 @@ impl SamlBuilder {
     }
 
     /// Set retention for artifacts and messages without a derived deadline.
-    /// Choose a duration longer than the IdP's artifact lifetime. Default one hour.
+    /// Choose a duration longer than the IdP's artifact lifetime. A shorter one
+    /// lets a full artifact cache accept logins again sooner. Default one hour.
     pub fn replay_retention(mut self, retention: Duration) -> Self {
         self.replay_retention = retention;
         self
@@ -273,6 +298,7 @@ impl SamlBuilder {
 
     /// Install a pending store and replay cache. Every replay cache clone
     /// must share the same live keys. Use the same clock across all stores.
+    /// Received artifacts use [`Self::artifact_replay_cache`] instead.
     ///
     /// # Errors
     ///
@@ -309,9 +335,18 @@ impl SamlBuilder {
             self.publisher.as_ref(),
             self.requests
                 .as_ref()
-                .map(|(_, store)| saml_web::StoreScope::from(store)),
+                .map(|(_, store)| StoreScope::from(store)),
         );
         diagnostics.set_stores(&pending, &replay);
+        let (artifact_replay, scope) = self.artifact_replay.unwrap_or_else(|| {
+            (
+                Replay::local(ARTIFACT_REPLAY_LIMIT, self.clock.clone()),
+                Some(StoreScope::ProcessLocal),
+            )
+        });
+        if self.artifact.is_some() {
+            diagnostics.set_artifact_replay(scope);
+        }
         let requests = self
             .requests
             .map(|(delivery, store)| {
@@ -364,6 +399,7 @@ impl SamlBuilder {
             replay_retention: self.replay_retention,
             slo: self.slo,
             artifact: self.artifact,
+            artifact_replay,
             unsolicited: self.unsolicited,
             simple_sign: self.simple_sign,
             requests,

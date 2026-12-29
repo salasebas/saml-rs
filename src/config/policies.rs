@@ -528,7 +528,25 @@ pub enum CbcDecryptionPolicy {
 /// with a `<CipherReference>` instead of holding it in a `<CipherValue>` is
 /// refused with [`SamlError::Unsupported`](crate::SamlError::Unsupported)
 /// before any key is decrypted, as [`Rsa15KeyTransportPolicy::Reject`] refuses
-/// RSA-v1.5. No field of this policy changes that.
+/// RSA-v1.5. A `<ConcatKDFParams>` whose `AlgorithmID`, `PartyUInfo`, or
+/// `PartyVInfo` is not hexadecimal is refused in the same way. No field of this
+/// policy changes that.
+///
+/// Decrypted content is read as UTF-8, under the document type refusal and the
+/// [`XmlLimits`](crate::XmlLimits) of the message. Content that has a character
+/// outside ASCII and names ISO-8859-1 as `encoding="iso-8859-1"` in its first
+/// 200 bytes, in either quotes and any letter case, is refused with
+/// [`SamlError::Crypto`](crate::SamlError::Crypto). Content that a key decrypts
+/// is refused with
+/// [`SamlError::ProtocolProfile`](crate::SamlError::ProtocolProfile) when its
+/// `<EncryptedData>` has a `Type` that is not empty and does not end with
+/// `#Element` or `#Content`, or has no `Type`, or an empty one, and a
+/// `MimeType` that is not empty and does not contain `xml`.
+///
+/// A `<LogoutRequest>` or `<AuthnRequest>` whose `<EncryptedID>` is refused for
+/// any of these reasons is answered as one that no key decrypts, a
+/// `<ManageNameIDRequest>` gets its undecryptable-identifier refusal, and a
+/// `<NameIDMappingRequest>` gets its `InvalidNameIDPolicy` response.
 ///
 /// An identity provider encrypts a response for the service provider role
 /// that publishes the assertion consumer service receiving it, or the first

@@ -105,13 +105,13 @@ impl IdentityProvider {
         match route {
             LoginRoute::Paos(endpoint) => {
                 let expected = validation.resolve_recipient_endpoint([endpoint.as_str()])?;
-                if let Some(actual) = authn.destination() {
-                    if actual.as_str() != expected {
-                        return Err(SamlError::destination_mismatch(
-                            expected,
-                            Some(actual.as_str()),
-                        ));
-                    }
+                if let Some(actual) = authn.destination()
+                    && actual.as_str() != expected
+                {
+                    return Err(SamlError::destination_mismatch(
+                        expected,
+                        Some(actual.as_str()),
+                    ));
                 }
             }
             LoginRoute::Browser(binding)

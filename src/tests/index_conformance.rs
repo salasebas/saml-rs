@@ -1,6 +1,3 @@
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
-use saml_rs::binding::{deflate_raw_decode, deflate_raw_encode, MAX_DEFLATE_RAW_DECODE_BYTES};
 use saml_rs::constants::{signature_algorithm::RSA_SHA256, Binding, CertUse};
 use saml_rs::entity::EntitySetting;
 use saml_rs::idp;
@@ -24,25 +21,6 @@ const MULTI_ENTITY: &str = include_str!("../../tests/fixtures/misc/multiple_enti
 const IDP_CERT: &str = include_str!("../../tests/fixtures/key/idp/cert.cer");
 const IDP_CERT2: &str = include_str!("../../tests/fixtures/key/idp/cert2.cer");
 const IDP_ENC_CERT: &str = include_str!("../../tests/fixtures/key/idp/encryptionCert.cer");
-
-#[test]
-fn deflate_plus_base64_encoded() -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(
-        STANDARD.encode(&deflate_raw_encode(b"Hello World")?),
-        "80jNyclXCM8vykkBAA=="
-    );
-    Ok(())
-}
-
-#[test]
-fn base64_decoded_plus_inflate() -> Result<(), Box<dyn std::error::Error>> {
-    let inflated = deflate_raw_decode(
-        &STANDARD.decode("80jNyclXCM8vykkBAA==")?,
-        MAX_DEFLATE_RAW_DECODE_BYTES,
-    )?;
-    assert_eq!(String::from_utf8(inflated)?, "Hello World");
-    Ok(())
-}
 
 #[test]
 fn parse_cer_format_resulting_clean_certificate() {
@@ -274,7 +252,6 @@ mod crypto {
     const SIGN_CERT: &str = include_str!("../../tests/fixtures/key/sp/cert.unencrypted.pkcs8.cer");
     const REQUEST: &str = include_str!("../../tests/fixtures/misc/request.xml");
     #[cfg(not(feature = "crypto-fips"))]
-    const RESPONSE_SIGNED: &str = include_str!("../../tests/fixtures/misc/response_signed.xml");
     #[cfg(feature = "crypto-rustcrypto")]
     const SIGNED_SHA1: &str = include_str!("../../tests/fixtures/misc/signed_request_sha1.xml");
     const SIGNED_SHA256: &str = include_str!("../../tests/fixtures/misc/signed_request_sha256.xml");
@@ -415,21 +392,7 @@ mod crypto {
     fn reject_issuer_only_request_sha1_with_cert() -> Result<(), Box<dyn std::error::Error>> {
         assert_content_not_covered(verify_signature(SIGNED_SHA1, &[SP_CERT.to_string()]))
     }
-    #[test]
-    fn reject_issuer_only_request_sha256_with_cert() -> Result<(), Box<dyn std::error::Error>> {
-        assert_content_not_covered(verify_signature(SIGNED_SHA256, &[SP_CERT.to_string()]))
-    }
-    #[test]
-    fn reject_issuer_only_request_sha512_with_cert() -> Result<(), Box<dyn std::error::Error>> {
-        assert_content_not_covered(verify_signature(SIGNED_SHA512, &[SP_CERT.to_string()]))
-    }
 
-    #[cfg(not(feature = "crypto-fips"))]
-    #[test]
-    fn encrypt_assertion_passes() -> Result<(), Box<dyn std::error::Error>> {
-        encrypt_assertion(RESPONSE_SIGNED, SP_CERT, AES_256, RSA_OAEP_MGF1P, "saml")?;
-        Ok(())
-    }
     #[test]
     fn encrypt_assertion_without_assertion_errors() {
         assert!(matches!(

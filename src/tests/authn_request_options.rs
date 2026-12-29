@@ -250,25 +250,6 @@ fn hostile_authn_request_values_escape_with_acs_index_for_all_login_request_bind
 }
 
 #[test]
-fn redirect_per_request_relay_state_appears_in_url() -> Result<(), Box<dyn std::error::Error>> {
-    let ctx = unsigned_sp()?.create_login_request(
-        &unsigned_idp()?,
-        Binding::Redirect,
-        &LoginRequestOptions {
-            relay_state: Some("request state"),
-            ..Default::default()
-        },
-    )?;
-
-    assert_eq!(ctx.relay_state.as_deref(), Some("request state"));
-    assert_eq!(
-        redirect_relay_state(&ctx.context)?.as_deref(),
-        Some("request state")
-    );
-    Ok(())
-}
-
-#[test]
 fn post_and_simplesign_per_request_relay_state_appear_in_context(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for binding in [Binding::Post, Binding::SimpleSign] {

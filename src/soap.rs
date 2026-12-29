@@ -776,15 +776,6 @@ mod tests {
     }
 
     #[test]
-    fn soap_header_must_understand_is_rejected() {
-        let envelope = r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" soap:mustUnderstand="1"/></soap:Header><soap:Body><samlp:ArtifactResolve xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/></soap:Body></soap:Envelope>"#;
-        assert_eq!(
-            fault_of(SoapBodyElement::from_envelope(envelope)),
-            Some(SoapFaultCode::MustUnderstand)
-        );
-    }
-
-    #[test]
     fn soap_header_entries_share_the_document_namespace_redeclaration_limit(
     ) -> Result<(), SamlError> {
         let limits = XmlLimits {

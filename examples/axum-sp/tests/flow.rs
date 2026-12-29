@@ -256,7 +256,7 @@ impl Harness {
     async fn sign_in(&self, assertion: SsoAssertion) -> TestResult<String> {
         let response = self.login_response(assertion).await?;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        Ok(set_cookie(&response, "sp_session").ok_or("no session cookie")?)
+        Ok(set_cookie(&response, "__Host-sp_session").ok_or("no session cookie")?)
     }
 
     /// `GET /` with `session_cookie`: the page when signed in, `None` when
@@ -412,7 +412,7 @@ async fn adapter_revokes_the_matching_account_and_denies_its_late_response() -> 
     assert_eq!(late.status(), StatusCode::OK);
     assert!(late.headers().contains_key("x-request-id"));
     assert!(!late.headers().contains_key(header::LOCATION));
-    assert_eq!(set_cookie(&late, "sp_session"), None);
+    assert_eq!(set_cookie(&late, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -432,7 +432,7 @@ async fn sp_initiated_login_reaches_the_protected_page() -> TestResult {
             "HttpOnly",
             "Secure",
             "SameSite=None",
-            "Path=/saml/acs",
+            "Path=/",
             "Max-Age=600"
         ],
         "the IdP's cross-site POST to the ACS must carry the pending cookie"
@@ -476,7 +476,7 @@ async fn a_response_with_one_changed_byte_creates_no_session() -> TestResult {
         .await?;
 
     assert!(response.status().is_client_error(), "{}", response.status());
-    assert_eq!(set_cookie(&response, "sp_session"), None);
+    assert_eq!(set_cookie(&response, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -492,7 +492,7 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
         "{}",
         without_cookie.status()
     );
-    assert_eq!(set_cookie(&without_cookie, "sp_session"), None);
+    assert_eq!(set_cookie(&without_cookie, "__Host-sp_session"), None);
 
     let other = harness.start_login(None).await?;
     let other_browser = harness
@@ -503,7 +503,7 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
         "{}",
         other_browser.status()
     );
-    assert_eq!(set_cookie(&other_browser, "sp_session"), None);
+    assert_eq!(set_cookie(&other_browser, "__Host-sp_session"), None);
 
     let (name, _) = login
         .pending_cookie
@@ -529,7 +529,7 @@ async fn pending_state_is_bound_to_the_browser_that_started_the_login() -> TestR
         .post(paths::ACS, &fields, Some(&login.pending_cookie))
         .await?;
     assert_eq!(original_browser.status(), StatusCode::SEE_OTHER);
-    assert!(set_cookie(&original_browser, "sp_session").is_some());
+    assert!(set_cookie(&original_browser, "__Host-sp_session").is_some());
     Ok(())
 }
 
@@ -553,7 +553,7 @@ async fn pending_state_finishes_once_across_instances() -> TestResult {
         .await?;
 
     assert!(again.status().is_client_error(), "{}", again.status());
-    assert_eq!(set_cookie(&again, "sp_session"), None);
+    assert_eq!(set_cookie(&again, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -588,7 +588,7 @@ async fn the_shared_replay_cache_refuses_a_seen_assertion() -> TestResult {
         .await?;
 
     assert!(response.status().is_client_error(), "{}", response.status());
-    assert_eq!(set_cookie(&response, "sp_session"), None);
+    assert_eq!(set_cookie(&response, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -615,7 +615,7 @@ async fn a_pending_login_expires() -> TestResult {
         "{}",
         at_expiry.status()
     );
-    assert_eq!(set_cookie(&at_expiry, "sp_session"), None);
+    assert_eq!(set_cookie(&at_expiry, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -634,12 +634,12 @@ async fn an_unsolicited_response_creates_no_session() -> TestResult {
         .post(
             paths::ACS,
             &fields,
-            Some(&format!("saml_pending_{state}=unsolicited")),
+            Some(&format!("__Host-saml_pending_{state}=unsolicited")),
         )
         .await?;
 
     assert!(posted.status().is_client_error(), "{}", posted.status());
-    assert_eq!(set_cookie(&posted, "sp_session"), None);
+    assert_eq!(set_cookie(&posted, "__Host-sp_session"), None);
     Ok(())
 }
 
@@ -913,7 +913,7 @@ async fn post_login_reaches_the_protected_page() -> TestResult {
         .await?;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(location(&response)?, SP_BASE_URL);
-    let cookie = set_cookie(&response, "sp_session").ok_or("no session cookie")?;
+    let cookie = set_cookie(&response, "__Host-sp_session").ok_or("no session cookie")?;
     let page = harness
         .protected_page(&cookie)
         .await?
@@ -921,6 +921,9 @@ async fn post_login_reaches_the_protected_page() -> TestResult {
     assert!(page.contains(NAME_ID));
     Ok(())
 }
+
+#[path = "flow/cookies.rs"]
+mod cookies;
 
 #[path = "flow/spid.rs"]
 mod spid;

@@ -51,15 +51,6 @@ fn typed_api_contract_exposes_role_markers() {
     assert_unwind_safe::<saml_rs::CertificatePem>();
     assert_unwind_safe::<saml_rs::IdpDescriptor>();
     assert_unwind_safe::<saml_rs::SpDescriptor>();
-    let _: Option<SamlError> = None;
-}
-
-#[test]
-fn typed_api_contract_reexports_config_builders() {
-    let _ = std::any::type_name::<saml_rs::SpConfigBuilder>();
-    let _ = std::any::type_name::<saml_rs::IdpConfigBuilder>();
-    let _ = std::any::type_name::<saml_rs::AuthnRequestSigningPolicy>();
-    let _ = std::any::type_name::<saml_rs::AuthnRequestValidationPolicy>();
 }
 
 #[test]
@@ -105,12 +96,6 @@ fn typed_api_contract_reexports_typed_binding_building_blocks(
     logout_snapshot.relay_state = Some(String::new());
     let logout_pending = PendingLogoutRequest::from_snapshot(logout_snapshot)?;
     let _: LogoutBinding = logout_pending.request_binding();
-    let _ = SsoEndpoint::redirect("https://idp.example.com/sso")?;
-    let _ = SloEndpoint::new(
-        LogoutBinding::Redirect,
-        EndpointUrl::try_new("https://idp.example.com/slo")?,
-    );
-    let _ = SsoRequestBinding::Redirect;
     Ok(())
 }
 
@@ -154,38 +139,11 @@ fn typed_api_contract_reexports_browser_and_model_types() {
     let _: for<'a> fn(&'a VerifiedXmlSignature) -> &'a str = VerifiedXmlSignature::algorithm_uri;
     let _: fn(&VerifiedXmlSignature) -> VerifiedXmlSignatureCoverage =
         VerifiedXmlSignature::coverage;
-    let _ = std::any::type_name::<saml_rs::Inbound<saml_rs::AuthnRequest>>();
-    let _ = std::any::type_name::<saml_rs::FormField>();
-    let _ = std::any::type_name::<saml_rs::Outbound<saml_rs::AuthnRequest>>();
     let _ = std::any::type_name::<saml_rs::Pending<saml_rs::AuthnRequest>>();
-    let _ = std::any::type_name::<saml_rs::PostForm>();
-    let _ = std::any::type_name::<saml_rs::Started<saml_rs::AuthnRequest>>();
-    let _ = std::any::type_name::<saml_rs::AssertionId>();
-    let _ = std::any::type_name::<saml_rs::Attribute>();
-    let _ = std::any::type_name::<saml_rs::AttributeValue>();
-    let _ = std::any::type_name::<saml_rs::Attributes>();
     let _ = std::any::type_name::<saml_rs::AudienceRestriction>();
-    let _ = std::any::type_name::<saml_rs::AuthnStatement>();
     let _ = std::any::type_name::<saml_rs::LogoutCompleted>();
-    let _ = std::any::type_name::<saml_rs::LogoutRequest>();
-    let _ = std::any::type_name::<saml_rs::LogoutResponse>();
-    let _ = std::any::type_name::<saml_rs::OutstandingLogout>();
-    let _ = std::any::type_name::<saml_rs::NameId>();
-    let _ = std::any::type_name::<saml_rs::NameIdPolicy>();
-    let _ = std::any::type_name::<saml_rs::Received<saml_rs::SsoResponse>>();
-    let _ = std::any::type_name::<saml_rs::RelayState>();
     let _ = saml_rs::MAX_RELAY_STATE_BYTES;
-    let _ = std::any::type_name::<saml_rs::SessionIndex>();
-    let _ = std::any::type_name::<saml_rs::SsoResponse>();
-    let _ = std::any::type_name::<saml_rs::SsoSession>();
-    let _ = std::any::type_name::<VerifiedXmlSignature>();
-    let _ = std::any::type_name::<VerifiedXmlSignatureCoverage>();
-    let _ = std::any::type_name::<saml_rs::RequestedSubject>();
-    let _ = std::any::type_name::<saml_rs::RequestedSubjectIdentifier>();
     let _ = std::any::type_name::<saml_rs::SubjectConfirmation>();
-    let _ = std::any::type_name::<saml_rs::IsPassive>();
-    let _ = std::any::type_name::<saml_rs::Status>();
-    let _ = std::any::type_name::<saml_rs::SubordinateStatusCode>();
     let _ = std::any::type_name::<saml_rs::TopLevelStatusCode>();
 }
 

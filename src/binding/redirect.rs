@@ -51,6 +51,7 @@ pub(crate) fn build_redirect_url(
 }
 
 pub(crate) fn append_redirect_query(base_url: &str, query: &str) -> Result<String, SamlError> {
+    crate::EndpointUrl::validate_text(base_url)?;
     let fragment_start = base_url.find('#').unwrap_or(base_url.len());
     let (before_fragment, fragment) = base_url.split_at(fragment_start);
     let separator = match before_fragment.split_once('?') {
@@ -149,10 +150,10 @@ fn redirect_signatures(xml: &str) -> Result<RedirectSignatures, SamlError> {
                     ));
                 }
                 depth -= 1;
-                if depth == 1 {
-                    if let Some(start) = open_signature.take() {
-                        spans.push((start, end));
-                    }
+                if depth == 1
+                    && let Some(start) = open_signature.take()
+                {
+                    spans.push((start, end));
                 }
             }
             RedirectTag::Eof => break,

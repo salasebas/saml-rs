@@ -41,6 +41,10 @@ use private credentials, and protect logout against cross-site requests.
    at the advertised Redirect endpoint. The example requires signed requests.
    Authenticate the user and return a success assertion or a failure status.
 
+The callback matches the attempt's `__Host-` cookie name byte for byte in the
+raw `Cookie` headers. A missing cookie returns HTTP 403 and a repeated one
+returns HTTP 400.
+
 ## Enable additional browser bindings
 
 Use `Sp::routes(sp, acs)?` for metadata, Redirect login and POST ACS alone.
@@ -140,6 +144,7 @@ and `replay_retention` for replay claims without a protocol expiry.
 Set `concurrency` to limit simultaneous SP jobs across workers that share
 the same `web::Data<Sp>`. The adapter applies no limit by default.
 When all slots are busy, the SP returns 503 before consuming the attempt.
+Artifact callbacks use a separate pool of the same size.
 Local logout still revokes the host session before starting SAML logout.
 
 Workers share these stores within one process. Restarting loses the state.
@@ -183,6 +188,11 @@ POST at the advertised HTTPS resolution endpoint. The IdP verifies the SP's
 signed request. Both resolvers run on blocking workers. Authenticate the
 HTTPS server, reject redirects, and bound response size and time in your
 transport. Start a new login if resolution fails.
+
+Each role has a separate cache for 65,536 received artifacts.
+If you run replicas, share the cache with
+`SpArtifacts::replay_cache` and `IdpArtifacts::replay_cache`. See
+[how the adapters store artifacts](../saml-web/README.md#http-artifact-coverage).
 
 ## Route tenants and rotate keys
 

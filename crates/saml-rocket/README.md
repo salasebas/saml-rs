@@ -67,6 +67,13 @@ handler takes a required `VerifiedLogin` data guard. Authorize the verified
 subject before setting your own session cookie and returning
 `login.redirect()`. The example links only Alice's NameID at its trusted IdP.
 
+The callback matches the cookie's `__Host-` name byte for byte in the
+`Cookie` headers. A missing cookie returns HTTP 403 and a repeated one returns
+HTTP 400. Rocket drops each `Cookie` header that is not valid UTF-8 before the
+adapter sees it. A login fails with HTTP 403 when the dropped header held its
+cookie. Rocket's local test client sends cookies without a header, and then
+the adapter reads them from `CookieJar`.
+
 To resume a [private operation](../saml-web/README.md#private-login-context),
 use `sp.login_with_context(jar, path, options, id).await`.
 Check `login.context_id()` against the verified account before continuing.
@@ -113,7 +120,8 @@ to cover that time too.
 Pass `SpSetup` to `Sp::from_config` to tune each connection.
 
 - `concurrency(n)` rejects excess work with 503 before consuming a pending
-  request. Clones share slots. By default there is no per-connection cap.
+  request. Clones share slots. Artifact callbacks use a separate
+  pool of the same size. By default there is no per-connection cap.
   Rocket still schedules up to six login preparations across tenants on
   blocking threads. Request artifact issuance stays inline.
 - `pending_lifetime(duration)` sets the login and logout cookie and store
@@ -225,6 +233,11 @@ with a required `SoapRequest` data guard. Return the `SoapResponse` from
 resolution requests. The SP requires an `AuthenticatedSoapPeer` from
 your host's authenticated channel, such as mutual TLS. The example
 simulates this channel in memory. Never use its fixed identity on a network.
+
+Each role has a separate cache for 65,536 received artifacts.
+If you run replicas, share the cache with
+`SpArtifacts::replay_cache` and `IdpArtifacts::replay_cache`. See
+[how the adapters store artifacts](../saml-web/README.md#http-artifact-coverage).
 
 ## Scope and storage
 

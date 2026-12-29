@@ -132,7 +132,7 @@ async fn two_instances() -> TestResult {
         .headers()
         .get_all(header::SET_COOKIE)
         .iter()
-        .any(|value| value.as_bytes().starts_with(b"sp_session=")));
+        .any(|value| value.as_bytes().starts_with(b"__Host-sp_session=")));
     assert_eq!(rows, 0);
 
     let login = a.start_login(None).await?;
@@ -140,10 +140,10 @@ async fn two_instances() -> TestResult {
     let browser = Some(login.pending_cookie.as_str());
     let crossed = beta.post(paths::ACS, &fields, browser).await?;
     assert_eq!(crossed.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(set_cookie(&crossed, "sp_session"), None);
+    assert_eq!(set_cookie(&crossed, "__Host-sp_session"), None);
     let response = b.post(paths::ACS, &fields, browser).await?;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let cookie = set_cookie(&response, "sp_session").ok_or("missing session")?;
+    let cookie = set_cookie(&response, "__Host-sp_session").ok_or("missing session")?;
     assert_eq!(
         a.protected_page(&cookie).await?,
         Some(format!("alpha {IDP_ENTITY_ID} {NAME_ID}"))
@@ -169,12 +169,14 @@ async fn two_instances() -> TestResult {
     };
     assert_eq!(winner.status(), StatusCode::SEE_OTHER);
     assert_eq!(loser.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(set_cookie(&loser, "sp_session"), None);
-    let expired = set_cookie(&winner, "sp_session").ok_or("missing race session")?;
+    assert_eq!(set_cookie(&loser, "__Host-sp_session"), None);
+    let expired = set_cookie(&winner, "__Host-sp_session").ok_or("missing race session")?;
     assert!(b.protected_page(&expired).await?.is_some());
     db.execute(
         "UPDATE sessions SET expires = now() WHERE id = $1",
-        &[&expired.strip_prefix("sp_session=").ok_or("bad cookie")?],
+        &[&expired
+            .strip_prefix("__Host-sp_session=")
+            .ok_or("bad cookie")?],
     )
     .await?;
     assert_eq!(a.protected_page(&expired).await?, None);
@@ -192,7 +194,7 @@ async fn two_instances() -> TestResult {
         .post(paths::ACS, &rejected, Some(&failed.pending_cookie))
         .await?;
     assert_eq!(failure.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(set_cookie(&failure, "sp_session"), None);
+    assert_eq!(set_cookie(&failure, "__Host-sp_session"), None);
     let cache = RedisStore::new(&redis_url()?, "alpha", 4096)?;
     compose(&["stop", "redis"])?;
     assert_eq!(
@@ -225,12 +227,12 @@ async fn two_instances() -> TestResult {
         .post(paths::ACS, &rejected, Some(&failed.pending_cookie))
         .await?;
     assert_eq!(retry.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(set_cookie(&retry, "sp_session"), None);
+    assert_eq!(set_cookie(&retry, "__Host-sp_session"), None);
     let resumed = b
         .post(paths::ACS, &answer, Some(&pending.pending_cookie))
         .await?;
     assert_eq!(resumed.status(), StatusCode::SEE_OTHER);
-    assert!(set_cookie(&resumed, "sp_session").is_some());
+    assert!(set_cookie(&resumed, "__Host-sp_session").is_some());
     assert_eq!(
         a.logout(&cookie, Some("https://other.test"))
             .await?
@@ -241,7 +243,7 @@ async fn two_instances() -> TestResult {
     let signed_out = b.logout(&cookie, Some(SP_ORIGIN)).await?;
     assert_eq!(signed_out.status(), StatusCode::OK);
     let clear = signed_out.headers()[header::SET_COOKIE].to_str()?;
-    assert!(clear.starts_with("sp_session=;"));
+    assert!(clear.starts_with("__Host-sp_session=;"));
     assert!(clear.contains("Max-Age=0"));
     assert!(body_text(signed_out).await?.contains("Signed out."));
     assert_eq!(a.protected_page(&cookie).await?, None);
@@ -262,7 +264,7 @@ async fn two_instances() -> TestResult {
         .post(paths::ACS, &fields, Some(&pending.pending_cookie))
         .await?;
     assert_eq!(blocked.status(), StatusCode::NOT_FOUND);
-    assert_eq!(set_cookie(&blocked, "sp_session"), None);
+    assert_eq!(set_cookie(&blocked, "__Host-sp_session"), None);
     let resumed = a
         .post(paths::ACS, &fields, Some(&pending.pending_cookie))
         .await?;
@@ -317,7 +319,7 @@ async fn finish(
         .post(paths::ACS, &fields, Some(&login.pending_cookie))
         .await?;
     assert_eq!(result.status(), expected);
-    let cookie = set_cookie(&result, "sp_session");
+    let cookie = set_cookie(&result, "__Host-sp_session");
     assert_eq!(cookie.is_some(), expected == StatusCode::SEE_OTHER);
     Ok(cookie)
 }

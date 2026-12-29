@@ -215,9 +215,10 @@ pub trait ReplayCache {
 /// authenticated request after every check that refuses it before storage, and
 /// the `ID` of a `Success` response. An accepted SSO response also stores its
 /// assertion IDs. A message refused or failed before storage is not stored, so
-/// a repeat is validated again from the start. A `LogoutRequest` or
-/// `ManageNameIDRequest` is stored before its identifier is decrypted, and an
-/// SSO response that matches an [`crate::OutstandingLogout`] is stored before
+/// a repeat is validated again from the start. A `LogoutRequest`,
+/// `ManageNameIDRequest`, or `NameIDMappingRequest` is stored before its
+/// identifier is decrypted.
+/// An SSO response that matches an [`crate::OutstandingLogout`] is stored before
 /// it is refused. An artifact is stored when its resolution starts, whatever
 /// the outcome. A repeat that reaches the cache while its stored key is
 /// retained returns [`SamlError::ReplayDetected`].
@@ -231,11 +232,17 @@ pub trait ReplayCache {
 pub enum ReplayPolicy<'a> {
     /// Supply no replay cache and skip only the storage of message,
     /// assertion, and artifact keys. Signature, issuer, correlation,
-    /// destination, and time checks still run.
+    /// destination, and time checks still run. A `LogoutRequest` with
+    /// `NotOnOrAfter` then expires at that instant alone, as
+    /// [`ServiceProvider::receive_slo`](crate::ServiceProvider::receive_slo)
+    /// describes.
     /// HTTP-POST SSO acceptance, including an HTTP-POST-SimpleSign response
     /// without a `Signature` field, returns [`SamlError::ReplayCacheRequired`].
     NoCache,
     /// Store keys in the caller's replay storage and reject a repeated key.
+    /// This also bounds the age of a `LogoutRequest` with `NotOnOrAfter`, as
+    /// [`ServiceProvider::receive_slo`](crate::ServiceProvider::receive_slo)
+    /// describes.
     RequireCache(&'a mut dyn ReplayCache),
 }
 
@@ -419,7 +426,9 @@ impl<'a> SamlValidationContext<'a> {
     /// `IssueInstant` window described on [`Self::with_authn_request_age`].
     /// A supplied replay cache must implement [`ReplayCache::check_and_store_live`]
     /// to keep the ID through the end of that window.
-    /// A present `NotOnOrAfter` keeps its own deadline instead.
+    /// A request with `NotOnOrAfter` follows the deadline that
+    /// [`ServiceProvider::receive_slo`](crate::ServiceProvider::receive_slo)
+    /// describes instead.
     pub fn with_logout_request_fallback_max_age(mut self, max_age: Duration) -> Self {
         self.logout_request_fallback_max_age = Some(max_age);
         self

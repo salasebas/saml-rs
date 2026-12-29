@@ -108,16 +108,16 @@ fn uses_unimplemented_algorithm(
             .first_child_element_by_name_ns(parent, bergshamra_ns::DSIG, local_name)
             .and_then(|method| dsig_algorithm(document, method))
     };
-    if let Some(method) = algorithm(signed_info, bergshamra_ns::node::SIGNATURE_METHOD) {
-        if !provider_verifies_signature_method(method)? {
-            return Ok(true);
-        }
+    if let Some(method) = algorithm(signed_info, bergshamra_ns::node::SIGNATURE_METHOD)
+        && !provider_verifies_signature_method(method)?
+    {
+        return Ok(true);
     }
     for reference in dsig_children(document, signed_info, bergshamra_ns::node::REFERENCE) {
-        if let Some(digest) = algorithm(reference, bergshamra_ns::node::DIGEST_METHOD) {
-            if !provider_computes_digest(digest)? {
-                return Ok(true);
-            }
+        if let Some(digest) = algorithm(reference, bergshamra_ns::node::DIGEST_METHOD)
+            && !provider_computes_digest(digest)?
+        {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -199,10 +199,10 @@ pub(super) fn enforce_hmac_truncation_minimum(
     document: &BergshamraDocument<'_>,
     result: &mut VerifyResult,
 ) {
-    if let VerifyResult::Valid { signature_node, .. } = result {
-        if let Some(reason) = invalid_hmac_truncation(document, *signature_node) {
-            *result = VerifyResult::Invalid { reason };
-        }
+    if let VerifyResult::Valid { signature_node, .. } = result
+        && let Some(reason) = invalid_hmac_truncation(document, *signature_node)
+    {
+        *result = VerifyResult::Invalid { reason };
     }
 }
 

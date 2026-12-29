@@ -6,8 +6,10 @@ pub use diagnostics::{
     Deployment, Diagnostic, DiagnosticField, DiagnosticKind, SpDiagnostics, StoreScope,
 };
 mod setup;
-pub use setup::{MountedSp, SpSetup};
+pub use setup::{Clock, MountedSp, SpSetup};
 
+mod cookie;
+pub use cookie::{request_cookie, InvalidCookie};
 mod event;
 pub use event::{Event, Observer, Outcome, Stage};
 mod tenants;
@@ -142,7 +144,7 @@ pub use logout::{
 mod artifact;
 pub use artifact::{
     artifact_form, artifact_query, AuthenticatedSoapPeer, IdpArtifacts, SoapReply, SpArtifacts,
-    ARTIFACT_LIMIT,
+    ARTIFACT_LIMIT, ARTIFACT_REPLAY_LIMIT, REQUEST_ID_RETENTION,
 };
 
 mod issuance;

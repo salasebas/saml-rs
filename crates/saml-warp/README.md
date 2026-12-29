@@ -65,8 +65,10 @@ when enabled. Keep individual handlers for custom paths and tenants.
 
 Start at `/saml/login?return_to=/account`. The SP stores the local target,
 then redirects to the IdP. The POST callback matches RelayState and a
-separate Secure, HttpOnly, SameSite=None cookie. It consumes the attempt
-before verification. Start again after a verification failure.
+separate Secure, HttpOnly, SameSite=None cookie. The `__Host-` name must
+match byte for byte. A missing cookie returns HTTP 403 and a repeated one
+returns HTTP 400. The SP consumes the attempt before verification. Start
+again after a verification failure.
 
 Only a verified login reaches `sign_in`. Link the subject at the trusted
 issuer to an authorized account before creating a session. Set your cookie
@@ -178,6 +180,11 @@ Publish and mount `idp.resolve()` at `/resolve` under the IdP prefix.
 Serve this endpoint over HTTPS. The IdP checks the SP signature.
 Both SOAP filters accept POST with `text/xml`.
 
+Each role has a separate cache for 65,536 received artifacts.
+If you run replicas, share the cache with
+`SpArtifacts::replay_cache` and `IdpArtifacts::replay_cache`. See
+[how the adapters store artifacts](../saml-web/README.md#http-artifact-coverage).
+
 ## Set request and connection limits
 
 Warp reads up to 1 MiB per form or SOAP request by default, with no read
@@ -190,7 +197,8 @@ exceeds the byte limit and 408 when reading the whole body takes too long.
 Pass `SpSetup` to `Sp::from_config` to set limits per connection.
 `concurrency` bounds simultaneous blocking SAML jobs. By default the host
 controls concurrency. When all slots are busy, Warp returns 503 before
-consuming a pending attempt. Local logout still revokes the session first.
+consuming a pending attempt. Artifact callbacks use a separate
+pool of the same size. Local logout still revokes the session first.
 
 `pending_lifetime` sets the lifetime of login and logout attempts and their
 cookies in whole seconds. `clock_skew` sets the validation tolerance, which

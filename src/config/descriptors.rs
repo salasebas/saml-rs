@@ -559,7 +559,7 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn single_logout_location(
         &self,
         binding: LogoutBinding,
@@ -574,7 +574,7 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn single_logout_response_location(
         &self,
         binding: LogoutBinding,
@@ -586,7 +586,7 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn single_sign_on_location(
         &self,
         binding: SsoRequestBinding,
@@ -825,7 +825,7 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn single_logout_location(
         &self,
         binding: LogoutBinding,
@@ -840,7 +840,7 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn single_logout_response_location(
         &self,
         binding: LogoutBinding,
@@ -855,7 +855,7 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// Returns [`SamlError::Invalid`] when the selected location is not an absolute HTTP(S) URL.
+    /// Returns [`SamlError::Invalid`] when the selected location fails [`EndpointUrl::try_new`].
     pub fn assertion_consumer_location(
         &self,
         binding: SsoResponseBinding,

@@ -18,11 +18,11 @@ use saml_rs::{
     SsoAssertion, SsoAssertionLocation, SsoOutcome, SsoRequestBinding, SsoResponseBinding, Status,
     SubordinateStatusCode,
 };
+use saml_web::{Replay, ARTIFACT_REPLAY_LIMIT};
 use url::{form_urlencoded, Url};
 
 use crate::{artifact, http, Error, Runtime, DEFAULT_BODY_LIMIT, DEFAULT_CONCURRENCY};
 
-pub(crate) const REPLAY_RETENTION: Duration = Duration::from_secs(3600);
 pub(crate) const MAX_REQUEST_AGE: Duration = Duration::from_secs(300);
 
 /// Host an identity provider for one trusted service provider.
@@ -66,6 +66,7 @@ pub struct Idp {
     pub(crate) body_limit: usize,
     pub(crate) artifact: Option<artifact::Issuance>,
     pub(crate) requests: Option<Box<dyn crate::ArtifactResolver>>,
+    pub(crate) artifact_replay: Replay,
     base: Url,
     endpoints: Vec<SignOn>,
     resolution: Vec<ArtifactResolutionService>,
@@ -117,6 +118,16 @@ impl Idp {
     /// Follow [Self::new] for replay storage. The resolver must use mutual
     /// authentication, integrity and confidentiality with this SP and return
     /// [crate::AuthenticatedSoapPeer] in the response extensions.
+    ///
+    /// `replay` holds no artifacts. The IdP records each received artifact in
+    /// a separate cache of 65,536 entries in this process and keeps it for one
+    /// hour. Replicas must share one through [Self::with_artifact_replay_cache].
+    ///
+    /// Eight artifact logins can wait for the SP at a time. They take no slot
+    /// from other logins.
+    ///
+    /// Any client can block artifact logins by filling the cache or taking
+    /// all eight slots. Limit requests per client at the artifact endpoint.
     ///
     /// # Errors
     ///
@@ -194,11 +205,27 @@ impl Idp {
             runtime: Runtime::new(replay, DEFAULT_CONCURRENCY)?,
             body_limit: DEFAULT_BODY_LIMIT,
             requests,
+            artifact_replay: Replay::memory(ARTIFACT_REPLAY_LIMIT),
             artifact: None,
             simple_sign_responses: false,
             base,
             endpoints,
         })
+    }
+
+    /// Record received request artifacts in this cache instead of the default one.
+    ///
+    /// Any client can add entries without a session, so share no capacity with
+    /// the cache given to [`Self::new_with_request_artifacts`]. Every clone must
+    /// share the same entries. A full cache refuses further artifacts until an
+    /// entry expires. Other logins continue.
+    #[must_use]
+    pub fn with_artifact_replay_cache(
+        mut self,
+        cache: impl ReplayCache + Clone + Send + Sync + 'static,
+    ) -> Self {
+        self.artifact_replay = Replay::new(cache);
+        self
     }
 
     /// Allow SimpleSign responses, including refusals, to a trusted SP's
@@ -283,8 +310,12 @@ impl Idp {
                 } else {
                     Input::Message(read_login(binding, &parts, body, idp.body_limit).await?)
                 };
-                let runtime = idp.runtime.clone();
-                let action = runtime.run(move |cache| idp.receive(input, cache)).await?;
+                let action = match &input {
+                    Input::Artifact(_) => idp.runtime.acquire_artifact(),
+                    Input::Message(_) => idp.runtime.acquire(),
+                }?
+                .run(move |cache| idp.receive(input, cache))
+                .await?;
                 let mut response = match action {
                     Action::Answer(response) => response,
                     Action::Ask(login) => {

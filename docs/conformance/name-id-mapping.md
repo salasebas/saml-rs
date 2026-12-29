@@ -118,7 +118,7 @@ The [inline ciphertext policy](xml-security-algorithms.md) applies to the forwar
 | Check both peers at validation and the target again at issuance | An expired target key must not receive a new identifier | — | Always |
 | Require one target SP role | No target endpoint selects a role for encryption | Profiles §7.5 | Always |
 | Use the same refusal for an unknown subject and a denied mapping | Keep subject existence private | Core §3.8.3 | Always |
-| Store the authenticated request ID before the application decides, even on denial | A repeat must not trigger another lookup during the retention period | — | `ReplayPolicy::RequireCache` with `with_replay_retention` |
+| Store the authenticated request ID before grant lookup. For an encrypted source, store it after checking the request structure and before decryption, even if decryption fails or exceeds its work limit | A repeat must reach neither decryption nor grant lookup during the retention period | — | `ReplayPolicy::RequireCache` with `with_replay_retention` |
 | Refuse unreadable sources like denied grants | Keep decryption details and decrypted identifiers private | Core §3.8.3 | Always |
 
 The [decryption policy](xml-security-algorithms.md#decrypter-xmlencryptionpolicy-1)

@@ -26,6 +26,7 @@ pub struct Idp {
 
 impl Idp {
     /// Use a replay cache whose clones share atomic claims across all replicas.
+    /// Received artifacts use [`IdpArtifacts::replay_cache`] instead.
     #[must_use]
     pub fn with_replay_cache(
         mut self,

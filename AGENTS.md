@@ -34,6 +34,9 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   exhaustive `match`, mark the pull request title breaking with `!` and add a
   migration guide in the same change, as
   [Contributing](CONTRIBUTING.md#how-to-add-a-migration-guide) describes.
+- While you iterate on `saml-rs` tests, name the target: `--lib` for a test
+  under `src/`, or `--test <file>` for one under `tests/`. A name or `-E`
+  filter alone still links every test binary.
 - When `bergshamra` lacks an XML-DSig, XML-Enc, or C14N behaviour, file a
   saml-rs issue with the `upstream:bergshamra` label instead of implementing
   it here.

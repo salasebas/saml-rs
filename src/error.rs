@@ -118,7 +118,10 @@ pub enum SubjectConfirmationReason {
     InvalidMethod,
     /// SubjectConfirmationData omitted `NotOnOrAfter`.
     MissingNotOnOrAfter,
-    /// SubjectConfirmationData `NotBefore` or `NotOnOrAfter` time bounds were not satisfied.
+    /// SubjectConfirmationData `NotBefore` or `NotOnOrAfter` time bounds were
+    /// not satisfied, the assertion's `IssueInstant` is 24 hours old with
+    /// clock skew applied, or the deadline before clock skew is more than 48
+    /// hours ahead.
     TimeWindowInvalid,
     /// SubjectConfirmationData `Recipient` did not match the ACS URL.
     RecipientMismatch,
@@ -179,7 +182,8 @@ pub enum TimeWindowField {
     SessionNotOnOrAfter,
     /// Assertion `Conditions` NotBefore/NotOnOrAfter window.
     Conditions,
-    /// Replay cache retention window could not be computed or has elapsed.
+    /// Replay cache retention window could not be computed, has elapsed, or
+    /// would keep an SSO record for more than 48 hours before clock skew.
     ReplayExpiration,
     /// AuthnRequest `IssueInstant` age window.
     AuthnRequestIssueInstant,
@@ -187,7 +191,8 @@ pub enum TimeWindowField {
     ManageNameIdRequestIssueInstant,
     /// Metadata `validUntil` is malformed or has been reached.
     MetadataValidUntil,
-    /// LogoutRequest `IssueInstant` age window.
+    /// LogoutRequest `IssueInstant` age window, or a replay deadline that,
+    /// before clock skew, is more than 48 hours ahead.
     LogoutRequestIssueInstant,
 }
 
@@ -273,6 +278,9 @@ pub enum ResourceLimit {
     /// the selected roles. The maximum is 32 per import or aggregate lookup.
     /// Groups with identical certificate text in the same order count once.
     X509ChainCertificates,
+    /// Direct assertions in one SSO `Response`, decrypted ones included. The
+    /// maximum is 16.
+    ResponseAssertions,
 }
 
 impl fmt::Display for ResourceLimit {
@@ -299,6 +307,7 @@ impl fmt::Display for ResourceLimit {
             Self::InflatedBytes => f.write_str("inflated bytes"),
             Self::DecryptionWork => f.write_str("decryption work units"),
             Self::RelayStateBytes => f.write_str("received RelayState bytes"),
+            Self::ResponseAssertions => f.write_str("assertions per Response"),
             Self::X509DataCertificates => f.write_str("certificates per metadata X509Data"),
             Self::X509ChainCertificates => {
                 f.write_str("certificates in distinct metadata chains per import")

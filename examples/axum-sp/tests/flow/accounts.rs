@@ -36,7 +36,7 @@ async fn refused(harness: &Harness, assertion: SsoAssertion, status: StatusCode)
         .post(paths::ACS, &fields, Some(&login.pending_cookie))
         .await?;
     assert_eq!(response.status(), status);
-    assert_eq!(set_cookie(&response, "sp_session"), None);
+    assert_eq!(set_cookie(&response, "__Host-sp_session"), None);
     assert_eq!(harness.protected_page(&login.pending_cookie).await?, None);
     Ok(())
 }

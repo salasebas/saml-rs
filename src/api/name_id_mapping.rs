@@ -92,8 +92,9 @@ impl IdentityProvider {
     ///
     /// Send a plaintext `NameID` or an `EncryptedID` for this IdP. Configure
     /// [`crate::Credentials::with_decryption_credential`] for encrypted input.
-    /// The IdP verifies any request signature before decryption. An unreadable
-    /// source yields `InvalidNameIDPolicy` before replay storage or grant lookup.
+    /// The IdP verifies any request signature and checks for replay before
+    /// decryption. An unreadable source yields `InvalidNameIDPolicy` without
+    /// a grant lookup. With a replay cache, the request ID stays stored.
     /// The source must name this IdP and the requester in both qualifiers.
     /// Both identifiers must be opaque and have no SP-provided alias.
     /// The request policy must name the target and the persistent format.
@@ -167,13 +168,13 @@ impl IdentityProvider {
                 Some(&issuer.text),
             ));
         }
-        if let Some(destination) = request.attr("Destination") {
-            if collapse_whitespace(destination) != endpoint.as_str() {
-                return Err(SamlError::destination_mismatch(
-                    endpoint.as_str(),
-                    Some(destination),
-                ));
-            }
+        if let Some(destination) = request.attr("Destination")
+            && collapse_whitespace(destination) != endpoint.as_str()
+        {
+            return Err(SamlError::destination_mismatch(
+                endpoint.as_str(),
+                Some(destination),
+            ));
         }
         body.verify_signature_if_present(
             envelope,
@@ -219,10 +220,17 @@ impl IdentityProvider {
         {
             return reply(Status::requester(), None);
         }
+        let persistent =
+            |source| persistent_pair(source, policy, idp.entity_id, from.as_str(), to.as_str());
+        let encrypted = source.is(namespace::ASSERTION, "EncryptedID");
+        if !encrypted && !persistent(source) {
+            return denied();
+        }
+        validation.check_and_store_message_replay(ReplayKey::NameIdMappingRequest(id.clone()))?;
         #[cfg(crypto)]
         let decrypted;
         #[cfg(crypto)]
-        let source = if source.is(namespace::ASSERTION, "EncryptedID") {
+        let source = if encrypted {
             decrypted = match decrypt_source(&body.xml, idp.setting) {
                 Ok(value) => value,
                 Err(
@@ -237,10 +245,9 @@ impl IdentityProvider {
         } else {
             source
         };
-        if !persistent_pair(source, policy, idp.entity_id, from.as_str(), to.as_str()) {
+        if encrypted && !persistent(source) {
             return denied();
         }
-        validation.check_and_store_message_replay(ReplayKey::NameIdMappingRequest(id.clone()))?;
         match resolve_mapping(NameIdMappingRequest {
             requester: from,
             source_id: &source.text,

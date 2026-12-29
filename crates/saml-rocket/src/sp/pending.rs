@@ -1,5 +1,8 @@
 use super::{token, Failure, Outcome, RelayState, Step, STORAGE};
-use rocket::http::{Cookie, CookieJar, SameSite, Status};
+use rocket::{
+    http::{Cookie, CookieJar, HeaderMap, SameSite, Status},
+    request::{self, FromRequest, Request},
+};
 use saml_web::Attempts;
 use std::{
     collections::HashMap,
@@ -33,6 +36,38 @@ fn cookie(relay: &RelayState, secret: String, lifetime: Duration) -> Cookie<'sta
         .same_site(SameSite::None)
         .max_age(rocket::time::Duration::seconds(lifetime.as_secs() as i64))
         .build()
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Cookies<'r> {
+    headers: &'r HeaderMap<'r>,
+    jar: &'r CookieJar<'r>,
+}
+
+impl<'r> Cookies<'r> {
+    pub(super) fn new(req: &'r Request<'_>) -> Self {
+        Self {
+            headers: req.headers(),
+            jar: req.cookies(),
+        }
+    }
+
+    fn read(self, name: &str) -> Result<Option<&'r str>, saml_web::InvalidCookie> {
+        // Rocket's local client puts test cookies in the jar and sends no header.
+        // Prefer the raw header because Rocket trims and decodes names in the jar.
+        if !self.headers.contains("Cookie") {
+            return Ok(self.jar.get(name).map(Cookie::value));
+        }
+        saml_web::request_cookie(self.headers.get("Cookie").map(str::as_bytes), name)
+    }
+}
+
+#[rocket::async_trait]
+impl<'r> FromRequest<'r> for Cookies<'r> {
+    type Error = std::convert::Infallible;
+    async fn from_request(req: &'r Request<'_>) -> request::Outcome<Self, Self::Error> {
+        request::Outcome::Success(Self::new(req))
+    }
 }
 
 type LocalEntries<T> = HashMap<String, (Start, RelayState, T)>;
@@ -109,17 +144,17 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
     pub(super) async fn take(
         &self,
         now: SystemTime,
-        jar: &CookieJar<'_>,
+        cookies: Cookies<'_>,
         relay: Option<RelayState>,
     ) -> Step<T> {
         let relay = relay
             .filter(|r| r.as_str().len() == 64 && r.as_str().bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?;
         let removal = cookie(&relay, String::new(), Duration::ZERO);
-        let secret = jar
-            .get(removal.name())
-            .ok_or(Failure(Status::Forbidden, Outcome::CorrelationFailed))?
-            .value();
+        let secret = cookies
+            .read(removal.name())
+            .map_err(|_| Failure(Status::BadRequest, Outcome::CorrelationFailed))?
+            .ok_or(Failure(Status::Forbidden, Outcome::CorrelationFailed))?;
         let value = match self {
             Self::Local(entries, _, lifetime) => {
                 let mut map = entries.lock().map_err(|_| STORAGE)?;
@@ -139,7 +174,7 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> Pending<T> {
                 .map_err(|_| STORAGE)?
                 .ok_or(Failure(Status::BadRequest, Outcome::CorrelationFailed))?,
         };
-        jar.remove(removal);
+        cookies.jar.remove(removal);
         Ok(value)
     }
 }
@@ -169,10 +204,34 @@ mod tests {
                 .ok_or("missing cookie")?;
             let request = client.post("/acs").cookie(browser);
             let value = store
-                .take(later, request.inner().cookies(), Some(relay))
+                .take(later, Cookies::new(request.inner()), Some(relay))
                 .await
                 .map_err(|_| "lost live attempt")?;
             assert_eq!(value, expected);
+        }
+        Ok(())
+    }
+
+    #[rocket::async_test]
+    async fn a_received_header_replaces_the_jar() -> Result<(), Box<dyn std::error::Error>> {
+        let client = rocket::local::asynchronous::Client::untracked(rocket::build()).await?;
+        let request = |header: Option<&'static str>| {
+            let mut request = client.post("/acs").cookie(("__Host-id", "jar"));
+            if let Some(value) = header {
+                request.add_header(rocket::http::Header::new("Cookie", value));
+            }
+            request
+        };
+        for (header, expected) in [
+            (None, Some(Some("jar"))),
+            (Some("__Host-id=sent"), Some(Some("sent"))),
+            (Some("theme=dark"), Some(None)),
+            (Some(""), Some(None)),
+            (Some("__Host-id=a; __Host-id=b"), None),
+        ] {
+            let request = request(header);
+            let cookies = Cookies::new(request.inner());
+            assert_eq!(cookies.read("__Host-id").ok(), expected, "{header:?}");
         }
         Ok(())
     }

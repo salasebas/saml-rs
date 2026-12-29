@@ -1,5 +1,5 @@
 use std::cell::RefMut;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard, RwLockWriteGuard};
@@ -245,7 +245,8 @@ type StoreClock = Box<dyn Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnw
 /// resolved.
 ///
 /// An artifact resolves only before its wall-clock expiration. Each operation
-/// drops expired entries, so memory holds only unexpired artifacts.
+/// drops expired entries, so memory holds only unexpired artifacts. Their
+/// number has no limit unless you set one with [`Self::with_max_entries`].
 ///
 /// State stays in one process and is lost on restart. Multiple nodes behind
 /// one `ArtifactResolutionService` require a shared [`ArtifactStore`].
@@ -272,7 +273,8 @@ type StoreClock = Box<dyn Fn() -> SystemTime + Send + Sync + UnwindSafe + RefUnw
 pub struct IssuedArtifacts {
     lifetime: Duration,
     entries: HashMap<String, IssuedArtifact>,
-    expirations: BTreeMap<SystemTime, Vec<String>>,
+    expirations: BTreeSet<(SystemTime, String)>,
+    max_entries: Option<usize>,
     clock: StoreClock,
 }
 
@@ -297,7 +299,8 @@ impl IssuedArtifacts {
         Self {
             lifetime,
             entries: HashMap::new(),
-            expirations: BTreeMap::new(),
+            expirations: BTreeSet::new(),
+            max_entries: None,
             clock: Box::new(system_time),
         }
     }
@@ -313,6 +316,24 @@ impl IssuedArtifacts {
         self
     }
 
+    /// Hold at most `max_entries` outstanding artifacts.
+    ///
+    /// While the store is full, storing another artifact returns
+    /// [`SamlError::ArtifactStoreUnavailable`] and every outstanding artifact
+    /// stays resolvable. A resolved or expired artifact frees its entry.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use saml_rs::IssuedArtifacts;
+    ///
+    /// let store = IssuedArtifacts::expire_after(Duration::from_secs(60)).with_max_entries(16_384);
+    /// # let _ = store;
+    /// ```
+    pub fn with_max_entries(mut self, max_entries: usize) -> Self {
+        self.max_entries = Some(max_entries);
+        self
+    }
+
     /// Discard `artifact` and its stored message without returning it.
     ///
     /// Returns whether the artifact was outstanding. A later `ArtifactResolve`
@@ -320,24 +341,25 @@ impl IssuedArtifacts {
     pub fn remove(&mut self, artifact: &Artifact) -> bool {
         let now = (self.clock)();
         self.purge_expired(now);
-        self.entries
-            .remove(artifact.as_str())
-            .is_some_and(|entry| entry.expires_at() > now)
+        self.take(artifact)
+    }
+
+    fn take(&mut self, artifact: &Artifact) -> bool {
+        let Some((key, entry)) = self.entries.remove_entry(artifact.as_str()) else {
+            return false;
+        };
+        self.expirations.remove(&(entry.expires_at(), key));
+        true
     }
 
     fn purge_expired(&mut self, now: SystemTime) {
-        while let Some(bucket) = self.expirations.first_entry() {
-            if *bucket.key() > now {
-                break;
-            }
-            for key in bucket.remove() {
-                if self
-                    .entries
-                    .get(&key)
-                    .is_some_and(|entry| entry.expires_at() <= now)
-                {
-                    self.entries.remove(&key);
-                }
+        while self
+            .expirations
+            .first()
+            .is_some_and(|(expires_at, _)| *expires_at <= now)
+        {
+            if let Some((_, key)) = self.expirations.pop_first() {
+                self.entries.remove(&key);
             }
         }
     }
@@ -363,11 +385,16 @@ impl ArtifactStore for IssuedArtifacts {
         if entry.expires_at() <= now {
             return Ok(());
         }
+        if self
+            .max_entries
+            .is_some_and(|limit| self.entries.len() >= limit)
+        {
+            return Err(SamlError::artifact_store_unavailable(
+                IssuedArtifactsError::Full,
+            ));
+        }
         let key = artifact.as_str().to_string();
-        self.expirations
-            .entry(entry.expires_at())
-            .or_default()
-            .push(key.clone());
+        self.expirations.insert((entry.expires_at(), key.clone()));
         self.entries.insert(key, entry);
         Ok(())
     }
@@ -397,8 +424,7 @@ impl ArtifactStore for IssuedArtifacts {
             .get(artifact.as_str())
             .is_some_and(|current| current == expected)
         {
-            self.entries.remove(artifact.as_str());
-            return Ok(true);
+            return Ok(self.take(artifact));
         }
         Ok(false)
     }
@@ -408,6 +434,8 @@ impl ArtifactStore for IssuedArtifacts {
 enum IssuedArtifactsError {
     #[error("in-memory artifact store lock is poisoned")]
     Poisoned,
+    #[error("in-memory artifact store reached its entry limit")]
+    Full,
 }
 
 fn poisoned_lock() -> SamlError {
@@ -514,6 +542,39 @@ mod tests {
         issued.store(&fresh, entry(at(1_060) + lifetime))?;
         assert_eq!(issued.entries.keys().collect::<Vec<_>>(), [fresh.as_str()]);
         assert_eq!(issued.expirations.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn full_store_keeps_outstanding_artifacts_and_frees_every_released_entry(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let entry = IssuedArtifact::new(
+            EntityId::try_new("https://sp.example.com/metadata")?,
+            String::new(),
+            ArtifactChannelRequirement::Authenticated,
+            now + Duration::from_secs(60),
+        );
+        let mut issued = IssuedArtifacts::expire_after(Duration::from_secs(60))
+            .with_clock(move || now)
+            .with_max_entries(1);
+        let (first, second) = (test_artifact(0)?, test_artifact(1)?);
+        for _ in 0..3 {
+            issued.store(&first, entry.clone())?;
+            assert!(matches!(
+                issued.store(&second, entry.clone()),
+                Err(SamlError::ArtifactStoreUnavailable { .. })
+            ));
+            assert!(matches!(
+                issued.store(&first, entry.clone()),
+                Err(SamlError::Invalid(_))
+            ));
+            assert!(issued.consume(&first, &entry)?);
+            issued.store(&second, entry.clone())?;
+            assert!(issued.remove(&second));
+            assert!(issued.entries.is_empty());
+            assert!(issued.expirations.is_empty());
+        }
         Ok(())
     }
 }

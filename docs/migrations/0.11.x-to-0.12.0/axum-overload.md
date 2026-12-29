@@ -16,7 +16,8 @@ storage failures that also return HTTP 503. A storage failure can leave
 the outcome of a write unknown.
 
 Set deadlines on application I/O. The connection now holds a slot during
-artifact resolution and revocation. If a callback starts another operation
+revocation and [a separate slot](artifact-replay-cache.md) during artifact
+resolution. If a callback starts another operation
 on the same connection, it needs a second slot. With `concurrency(1)`,
 defer that operation until the first one finishes. The default limit
 remains eight.

@@ -54,12 +54,12 @@ pub(super) fn selected_acs(
             .assertion_consumer_service_by_index(index)?
             .ok_or_else(|| SamlError::MissingMetadata("AssertionConsumerService".into()))?;
         let binding = SsoResponseBinding::try_from(endpoint.binding)?;
-        if let Some(requested_binding) = requested_binding {
-            if requested_binding != binding {
-                return Err(SamlError::Invalid(
-                    "AssertionConsumerServiceIndex binding does not match response_binding".into(),
-                ));
-            }
+        if let Some(requested_binding) = requested_binding
+            && requested_binding != binding
+        {
+            return Err(SamlError::Invalid(
+                "AssertionConsumerServiceIndex binding does not match response_binding".into(),
+            ));
         }
         let acs = AcsEndpoint::new(
             binding,

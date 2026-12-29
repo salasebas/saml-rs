@@ -34,6 +34,7 @@ fn response_request(xml: &str) -> HttpRequest {
 }
 
 const REQUEST_ID: &str = "_41e758fee373d51639552c4b040b1090e97f6685";
+const FIXTURE_ISSUE_INSTANT: &str = "2014-07-17T01:01:48Z";
 const FIXTURE_BEARER_REQUEST_ID: &str = "_4fee3b046395c4e751011e97f8900b5273d56685";
 
 fn parse_response_at(
@@ -53,7 +54,10 @@ fn parse_response_at(
         },
         ..test_flow_options(Binding::Post, ParserType::SamlResponse, &idp)
     };
-    let solicited = xml.replace(FIXTURE_BEARER_REQUEST_ID, REQUEST_ID);
+    let issue_instant = saml_rs::entity::issue_instant_at(validation.now())?;
+    let solicited = xml
+        .replace(FIXTURE_BEARER_REQUEST_ID, REQUEST_ID)
+        .replace(FIXTURE_ISSUE_INSTANT, &issue_instant);
     flow(&options, &response_request(&solicited))
 }
 
@@ -145,14 +149,14 @@ fn session_flow_with_ids(response_id: &str, assertion_id: &str) -> FlowResult {
                 "response",
                 Value::Object(vec![
                     ("id", value_str(response_id)),
-                    ("issueInstant", value_str("2024-01-01T00:00:00Z")),
+                    ("issueInstant", value_str("2026-07-04T12:00:00Z")),
                 ]),
             ),
             (
                 "assertion",
                 Value::Object(vec![
                     ("id", value_str(assertion_id)),
-                    ("issueInstant", value_str("2024-01-01T00:00:01Z")),
+                    ("issueInstant", value_str("2026-07-04T12:00:01Z")),
                 ]),
             ),
             ("issuer", value_str("https://idp.example.com/metadata")),
@@ -941,7 +945,7 @@ fn unevaluated_bearer_confirmation_gives_the_same_replay_outcome_under_every_pol
         "</saml:SubjectConfirmation><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData NotOnOrAfter=\"2024-01-18T06:21:48\"/></saml:SubjectConfirmation>",
     );
     let mut validation =
-        SamlValidationContext::new(instant("2020-01-01T00:00:00Z")?, ReplayPolicy::NoCache)
+        SamlValidationContext::new(instant("2024-01-18T00:00:00Z")?, ReplayPolicy::NoCache)
             .with_clock_skew(ClockSkew::strict());
     let session =
         ParsedSsoSession::from_flow(parse_response_at(&xml, &validation)?, Vec::new(), None)?;
@@ -949,7 +953,7 @@ fn unevaluated_bearer_confirmation_gives_the_same_replay_outcome_under_every_pol
 
     let mut cache = RecordingReplayCache::default();
     let mut validation = SamlValidationContext::new(
-        instant("2020-01-01T00:00:00Z")?,
+        instant("2024-01-18T00:00:00Z")?,
         ReplayPolicy::RequireCache(&mut cache),
     )
     .with_clock_skew(ClockSkew::strict());

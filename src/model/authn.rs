@@ -238,7 +238,7 @@ pub enum AuthnRequestRefusalReason {
     /// both kinds, a `Comparison`, `ForceAuthn`, `IsPassive`, `AllowCreate`,
     /// `AssertionConsumerServiceIndex`, or `AttributeConsumingServiceIndex`
     /// outside its schema type, or an
-    /// `AssertionConsumerServiceURL` that is not an absolute HTTP(S) URL. The
+    /// `AssertionConsumerServiceURL` that fails [`EndpointUrl::try_new`]. The
     /// status is `Requester`.
     /// [`RefusedAuthnRequest::content_error`] says what was wrong.
     ///

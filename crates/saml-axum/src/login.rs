@@ -436,7 +436,10 @@ impl Saml {
             };
             let attempt = Attempt::from_headers(&parts.headers, relay.as_ref())
                 .map_err(Failure::correlation)?;
-            exchange = s.runtime.acquire()?;
+            exchange = match &input {
+                Input::Artifact(_) => s.runtime.acquire_artifact(),
+                Input::Message(_) => s.runtime.acquire(),
+            }?;
             let record: PendingLogin = attempt.take(s, leaf).await?;
             *consumed = Some(attempt);
             let pending = PendingAuthnRequest::from_snapshot(record.request)?;

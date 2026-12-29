@@ -52,23 +52,12 @@ pub(super) async fn take<T: serde::de::DeserializeOwned>(
         return Err(Failure::correlation(invalid(())));
     }
     let key = format!("__Host-saml-{name}");
-    let secret = {
-        let cookies = req
-            .cookies()
-            .map_err(invalid)
-            .map_err(Failure::correlation)?;
-        let mut matches = cookies.iter().filter(|c| c.name() == key);
-        let secret = matches
-            .next()
-            .ok_or_else(|| Failure::correlation(ErrorForbidden("Missing browser correlation")))?
-            .value();
-        if matches.next().is_some() {
-            return Err(Failure::correlation(invalid(())));
-        }
-        secret.to_owned()
-    };
+    let cookies = req.headers().get_all(header::COOKIE);
+    let secret = saml_web::request_cookie(cookies.map(header::HeaderValue::as_bytes), &key)
+        .map_err(|error| Failure::correlation(invalid(error)))?
+        .ok_or_else(|| Failure::correlation(ErrorForbidden("Missing browser correlation")))?;
     let value = store
-        .take(now, name, &secret)
+        .take(now, name, secret)
         .await
         .map_err(Failure::storage)?
         .ok_or_else(|| Failure::correlation(invalid(())))?;

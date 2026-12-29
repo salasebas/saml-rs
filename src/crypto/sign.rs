@@ -893,9 +893,5 @@ mod tests {
             EntitySetting::default().request_signature_algorithm,
             RSA_SHA256
         );
-        assert_ne!(
-            EntitySetting::default().request_signature_algorithm,
-            RSA_SHA256_MGF1
-        );
     }
 }

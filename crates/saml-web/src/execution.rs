@@ -34,6 +34,7 @@ impl Default for Limits {
 pub struct Execution {
     limits: Limits,
     slots: Option<Arc<Semaphore>>,
+    artifact_slots: Option<Arc<Semaphore>>,
 }
 
 /// Hold this guard inside the blocking job until it finishes.
@@ -65,22 +66,35 @@ impl Execution {
         Ok(Self {
             limits,
             slots: None,
+            artifact_slots: None,
         }
         .fork())
     }
 
     /// Start a separate budget for a new connection with the same settings.
     pub fn fork(&self) -> Self {
+        let slots = || self.limits.concurrency.map(|n| Arc::new(Semaphore::new(n)));
         Self {
             limits: self.limits,
-            slots: self.limits.concurrency.map(|n| Arc::new(Semaphore::new(n))),
+            slots: slots(),
+            artifact_slots: slots(),
         }
     }
 
     /// Return immediately with no permit when the connection is busy.
     pub fn try_acquire(&self) -> Option<Permit> {
-        let slot = self
-            .slots
+        Self::admit(&self.slots)
+    }
+
+    /// Admit a callback that waits for the peer to resolve an artifact.
+    /// These callbacks have as many slots as all other jobs together, and
+    /// cannot take a slot from a login by another binding.
+    pub fn try_acquire_artifact(&self) -> Option<Permit> {
+        Self::admit(&self.artifact_slots)
+    }
+
+    fn admit(slots: &Option<Arc<Semaphore>>) -> Option<Permit> {
+        let slot = slots
             .as_ref()
             .map(|s| s.clone().try_acquire_owned())
             .transpose()
@@ -104,5 +118,34 @@ impl Execution {
             .with_clock_skew(self.limits.skew)
             .with_recipient_endpoint(endpoint)
             .with_replay_retention(self.limits.retention)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{artifact_query, LoginInput};
+    use saml_rs::{Inbound, SsoResponse};
+
+    #[test]
+    fn artifact_callbacks_take_no_slot_from_other_logins() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let limits = Limits {
+            concurrency: Some(1),
+            ..Limits::default()
+        };
+        let execution = Execution::new(limits, SystemTime::UNIX_EPOCH)?;
+        let artifact = LoginInput::Artifact(artifact_query(
+            "SAMLart=AAQAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJyg=",
+        )?);
+        let message = LoginInput::Message(Inbound::<SsoResponse>::post(Vec::new()));
+
+        let waiting = artifact.admit(&execution).ok_or("expected a slot")?;
+        assert!(artifact.admit(&execution).is_none());
+        let _login = message.admit(&execution).ok_or("expected a slot")?;
+        assert!(message.admit(&execution).is_none());
+        drop(waiting);
+        assert!(artifact.admit(&execution).is_some());
+        Ok(())
     }
 }

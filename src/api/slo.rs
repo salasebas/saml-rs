@@ -14,9 +14,10 @@ use crate::logout::{
 use crate::metadata::{EndpointDirection, Metadata};
 use crate::model::{
     IdpLogoutAction, LogoutCompleted, LogoutRequest, LogoutResponse, LogoutSubject, MessageId,
-    Received, RefusedLogoutRequest, RelayState, ReplayKey, SamlInstant, SamlValidationContext,
-    SessionIndex, Status,
+    Received, RefusedLogoutRequest, RelayState, ReplayKey, ReplayPolicy, SamlInstant,
+    SamlValidationContext, SessionIndex, Status,
 };
+use crate::validator::{logout_request_deadline, logout_request_replay_deadline};
 use crate::xml::fields;
 use crate::xml::protocol_element::parse_saml_with_limits;
 use crate::xml::OutboundNameIdQualifiers;
@@ -136,6 +137,15 @@ impl ServiceProvider {
 
     /// Receive an IdP LogoutRequest.
     ///
+    /// With [`ReplayPolicy::RequireCache`], a request with `NotOnOrAfter` is
+    /// accepted, and its `ID` stored, until its `NotOnOrAfter` or 24 hours
+    /// after its `IssueInstant`, whichever is earlier, plus the clock-skew
+    /// allowance. `NotOnOrAfter` applies alone when the `IssueInstant` cannot
+    /// be represented as a time on this platform. A resulting deadline that,
+    /// before the allowance, is more than 48 hours ahead returns
+    /// [`SamlError::TimeWindowInvalid`] and stores nothing. With
+    /// [`ReplayPolicy::NoCache`], only `NotOnOrAfter` applies.
+    ///
     /// Without `NotOnOrAfter`, no age limit applies by default. Use
     /// [`SamlValidationContext::with_logout_request_fallback_max_age`] to check
     /// `IssueInstant` before replay storage and decryption.
@@ -165,8 +175,8 @@ impl ServiceProvider {
     /// of a newer version, without an `ID` that is an `xs:NCName`, a
     /// `major.minor` `Version`, or a UTC `IssueInstant`, with a `NotOnOrAfter` that is not a UTC `xs:dateTime`,
     /// without exactly one principal identifier, with a `SessionIndex` that
-    /// is empty or has only XML whitespace, received at or after its
-    /// `NotOnOrAfter` with the clock-skew allowance, or, with a decryption
+    /// is empty or has only XML whitespace, received at or after the
+    /// deadline above, or, with a decryption
     /// key configured, with an `<EncryptedID>` that does not hold one
     /// `<EncryptedData>` followed only by `<EncryptedKey>`, as
     /// [`LogoutRequestRefusalReason`](crate::LogoutRequestRefusalReason)
@@ -317,7 +327,8 @@ impl ServiceProvider {
     /// `SingleLogoutService` that received it. A SOAP response arrives on the
     /// exchange that sent the request, so its `Destination` is not compared,
     /// whatever URI it holds, and it needs no local SOAP endpoint.
-    /// [`LogoutResponse::destination`] returns only an absolute HTTP(S) URL.
+    /// [`LogoutResponse::destination`] returns only URLs that pass
+    /// [`crate::EndpointUrl::try_new`].
     ///
     /// The pending request is borrowed, so this method does not make it single
     /// use. With [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache),
@@ -480,7 +491,7 @@ impl IdentityProvider {
 
     /// Receive an SP LogoutRequest.
     ///
-    /// The signature, identifier and decryption rules match [`ServiceProvider::receive_slo`].
+    /// The signature, identifier, deadline and decryption rules match [`ServiceProvider::receive_slo`].
     /// Without `NotOnOrAfter`, requests have no age limit unless you set
     /// [`SamlValidationContext::with_logout_request_fallback_max_age`].
     /// For asynchronous browser logout, use [`Self::receive_slo_with_async`].
@@ -935,10 +946,10 @@ fn receive_slo_impl(
             })
     })?;
     let flow = parsed.flow_result;
-    if let Some(error) = unresolved_recipient {
-        if flow.extract.get_str(fields::request::DESTINATION).is_some() {
-            return Err(error);
-        }
+    if let Some(error) = unresolved_recipient
+        && flow.extract.get_str(fields::request::DESTINATION).is_some()
+    {
+        return Err(error);
     }
     let recognizes_async = matches!(
         (mode, binding),
@@ -968,12 +979,16 @@ fn receive_slo_impl(
     {
         return Err(refused(refusal));
     }
-    let replay_deadline = crate::validator::logout_request_not_on_or_after_deadline(
-        &flow.extract,
-        validation.clock_skew().not_on_or_after_millis(),
-    )?;
+    let skew_ms = validation.clock_skew().not_on_or_after_millis();
+    let not_on_or_after = logout_request_deadline(&flow.extract, skew_ms)?;
     let now = validation.now_offset()?;
-    if replay_deadline.is_some_and(|deadline| now >= deadline) {
+    let deadline = match validation.replay_policy() {
+        ReplayPolicy::RequireCache(_) => {
+            logout_request_replay_deadline(&flow.extract, skew_ms, now)?
+        }
+        ReplayPolicy::NoCache => not_on_or_after,
+    };
+    if deadline.is_some_and(|deadline| now >= deadline) {
         if asynchronous {
             return Err(SamlError::TimeWindowInvalid {
                 field: TimeWindowField::LogoutRequestNotOnOrAfter,
@@ -993,7 +1008,7 @@ fn receive_slo_impl(
     validation.check_and_store_logout_request(
         ReplayKey::LogoutRequest(logout.id().clone()),
         logout.issue_instant(),
-        replay_deadline,
+        deadline,
     )?;
     let id = logout.id().clone();
     let logout = match decrypt_encrypted_id(logout, local_setting, &document)? {

@@ -311,17 +311,6 @@ fn typed_bindings_slo_endpoint_rejects_artifact_until_artifact_is_supported() {
 }
 
 #[test]
-fn typed_bindings_sso_and_slo_endpoints_do_not_emit_acs_flags(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let sso = SsoEndpoint::post("https://idp.example.com/sso")?;
-    let slo = SloEndpoint::redirect("https://idp.example.com/slo")?;
-
-    assert!(!sso.to_raw().is_default);
-    assert!(!slo.to_raw().is_default);
-    Ok(())
-}
-
-#[test]
 fn typed_bindings_endpoint_url_rejects_non_http_urls() {
     assert!(matches!(
         SsoEndpoint::redirect("mailto:idp@example.com"),

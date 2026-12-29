@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 use axum::{extract::Request, http::StatusCode, response::Response};
 use saml_rs::{
@@ -9,6 +9,8 @@ use saml_rs::{
 use url::Url;
 
 use crate::{artifact, http, Error, Idp, Saml};
+
+const ARTIFACT_RETENTION: Duration = Duration::from_secs(3600);
 
 /// Transport evidence for one SOAP exchange, supplied by trusted middleware.
 ///
@@ -147,8 +149,8 @@ pub(crate) fn resolve(
         delivered,
         SoapChannel::mutually_authenticated_confidential(),
         idp.idp
-            .validation_with_cache(cache)
-            .with_replay_retention(crate::idp::REPLAY_RETENTION),
+            .validation_with_cache(idp.artifact_replay.cache().as_mut())
+            .with_replay_retention(ARTIFACT_RETENTION),
     )?;
     let (status, bytes, peer) = tokio::runtime::Handle::current()
         .block_on(async {
@@ -172,6 +174,6 @@ pub(crate) fn resolve(
             .with_authn_request_age(RequestAgePolicy::Bounded {
                 max_age: crate::idp::MAX_REQUEST_AGE,
             })
-            .with_replay_retention(crate::idp::REPLAY_RETENTION),
+            .with_replay_retention(saml_web::REQUEST_ID_RETENTION),
     )?)
 }

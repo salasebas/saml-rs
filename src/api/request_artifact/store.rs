@@ -128,6 +128,23 @@ impl fmt::Debug for IssuedRequestArtifacts {
     }
 }
 
+/// Keep requests in this in-memory store, with its lifetime, clock and entry limit.
+///
+/// ```
+/// use saml_rs::{IssuedArtifacts, IssuedRequestArtifacts};
+/// use std::time::Duration;
+///
+/// let requests = IssuedRequestArtifacts::from(
+///     IssuedArtifacts::expire_after(Duration::from_secs(60)).with_max_entries(16_384),
+/// );
+/// # let _ = requests;
+/// ```
+impl From<IssuedArtifacts> for IssuedRequestArtifacts {
+    fn from(store: IssuedArtifacts) -> Self {
+        Self(Backend::Local(store))
+    }
+}
+
 impl IssuedRequestArtifacts {
     /// Whether this handle uses the built-in process-local request store.
     pub fn is_in_memory(&self) -> bool {
@@ -136,8 +153,12 @@ impl IssuedRequestArtifacts {
 
     /// Keep requests in memory. Route callbacks to the issuing process and
     /// serialize access. Choose the shortest lifetime that allows a callback.
+    ///
+    /// Anyone who can start a login adds an entry. To limit their number,
+    /// convert an [`IssuedArtifacts`] that has
+    /// [`with_max_entries`](IssuedArtifacts::with_max_entries).
     pub fn expire_after(lifetime: Duration) -> Self {
-        Self(Backend::Local(IssuedArtifacts::expire_after(lifetime)))
+        IssuedArtifacts::expire_after(lifetime).into()
     }
 
     /// Give each replica a handle to the same request store. The issuing

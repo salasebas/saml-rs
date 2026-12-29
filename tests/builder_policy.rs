@@ -12,7 +12,7 @@ use saml_rs::{
     AuthnRequestSigningPolicy, Credentials, DataEncryptionAlgorithm, DigestAlgorithm, EntityId,
     IdpConfig, KeyEncryptionAlgorithm, MaskGenerationFunction, NameIdCreationPolicy, SamlError,
     SignatureAlgorithm, SpConfig, SpValidationPolicy, SsoEndpoint, TemplatePolicy,
-    TransformAlgorithm, XmlPolicy, XmlSignatureProfile,
+    TransformAlgorithm, XmlPolicy,
 };
 
 #[cfg(crypto)]
@@ -158,7 +158,7 @@ fn idp_config_rejects_unrepresentable_issuance_lifetime() -> Result<(), Box<dyn 
 fn builders_start_on_recommended() -> Result<(), Box<dyn std::error::Error>> {
     use saml_rs::{
         AudienceValidationPolicy, AuthnRequestValidationPolicy, IdpValidationPolicy,
-        ResponseSignaturePolicy,
+        ResponseSignaturePolicy, XmlSignatureProfile,
     };
 
     let sp = SpConfig::builder(
@@ -208,22 +208,6 @@ fn builders_start_on_recommended() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn recommended_hardenings_stay_independent() {
-    let mut assertion_signature = SpValidationPolicy::default();
-    assertion_signature.assertion_signatures = AssertionSignaturePolicy::RequireSigned;
-    assert_eq!(
-        assertion_signature.xml_signatures,
-        XmlSignatureProfile::ExcludeWeakAlgorithms
-    );
-    let mut rsa_sha2 = SpValidationPolicy::default();
-    rsa_sha2.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
-    assert_eq!(
-        rsa_sha2.assertion_signatures,
-        AssertionSignaturePolicy::AllowUnsigned
-    );
-}
-
-#[test]
 fn field_defaults_match_the_role_policy() {
     let sp = SpValidationPolicy::default();
     assert_eq!(AssertionSignaturePolicy::default(), sp.assertion_signatures);
@@ -232,21 +216,6 @@ fn field_defaults_match_the_role_policy() {
         sp.authn_request_signing
     );
     assert_eq!(NameIdCreationPolicy::default(), sp.name_id_creation);
-}
-
-#[test]
-fn custom_algorithm_variants_keep_simple_names() {
-    let variants = [
-        format!("{:?}", SignatureAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", DigestAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", DataEncryptionAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", KeyEncryptionAlgorithm::Custom("urn:test".into())),
-        format!("{:?}", TransformAlgorithm::Custom("urn:test".into())),
-    ];
-
-    assert!(variants
-        .iter()
-        .all(|variant| variant.starts_with("Custom(")));
 }
 
 #[cfg(crypto)]

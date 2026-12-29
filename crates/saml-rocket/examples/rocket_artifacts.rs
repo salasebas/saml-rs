@@ -8,7 +8,9 @@ use rocket::{
     local::asynchronous::{Client, LocalResponse},
     post, routes, State,
 };
-use saml_rocket::{Delivery, Idp, IdpRequest, SoapRequest, SoapResponse, Sp, VerifiedLogin};
+use saml_rocket::{
+    Delivery, Idp, IdpRequest, MemoryStore, SoapRequest, SoapResponse, Sp, VerifiedLogin,
+};
 use saml_rs::{NameId, SsoAssertion, SsoOutcome};
 use std::time::SystemTime;
 use url::Url;
@@ -66,8 +68,10 @@ async fn resolve_response(idp: &State<Idp>, request: SoapRequest) -> Result<Soap
 
 async fn clients(case: flow::Case, form: bool) -> ResultOf<(Client, Client)> {
     let f = flow::setup(case, form)?;
-    let sp = Sp::with_artifacts(flow::SP, f.idp, f.credentials, f.options, f.sp_artifacts)?;
-    let idp = Idp::with_artifacts(f.config, f.sp, f.idp_artifacts)?;
+    let sp = Sp::with_artifacts(flow::SP, f.idp, f.credentials, f.options, f.sp_artifacts)?
+        .with_stores(MemoryStore::new(16), flow::login_replay());
+    let idp = Idp::with_artifacts(f.config, f.sp, f.idp_artifacts)?
+        .with_replay_cache(flow::login_replay());
     mount(sp, idp).await
 }
 
@@ -239,6 +243,81 @@ mod tests {
                 (Stage::Acs, Outcome::PeerRefused),
             ]
         );
+        Ok(())
+    }
+
+    #[rocket::async_test]
+    async fn a_full_request_store_refuses_to_start_a_login() -> ResultOf<()> {
+        use saml_rs::SsoResponseBinding::Post;
+        let f = flow::setup(flow::Case::Success, false)?;
+        let setup = saml_rocket::SpSetup::new(f.credentials).artifacts(flow::full_request_store()?);
+        let sp = Sp::from_config(flow::SP, f.idp, setup)?;
+        let client = Client::tracked(rocket::build()).await?;
+        let start = flow::start(false).response_binding(Post);
+        assert!(matches!(
+            sp.login_async(&client.cookies(), "/account", start).await,
+            Err(status) if status == Status::ServiceUnavailable
+        ));
+        Ok(())
+    }
+
+    #[post("/acs", data = "<login>")]
+    fn acs_post(login: VerifiedLogin) -> rocket::response::Redirect {
+        login.redirect()
+    }
+
+    fn closed() -> saml_rs::SamlError {
+        saml_rs::SamlError::Invalid("the exchange ended".into())
+    }
+
+    #[rocket::async_test]
+    async fn a_waiting_resolution_leaves_the_slot_of_other_logins() -> ResultOf<()> {
+        use std::sync::{mpsc, Mutex};
+        let f = flow::setup(flow::Case::Success, false)?;
+        let (started, mut waiting) = rocket::tokio::sync::mpsc::channel(1);
+        let (release, released) = mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let artifacts = f.sp_artifacts.resolve_responses(move |_| {
+            started.try_send(()).map_err(|_| closed())?;
+            let _ = released.lock().map_err(|_| closed())?.recv();
+            Err(closed())
+        });
+        let setup = saml_rocket::SpSetup::new(f.credentials)
+            .artifacts(artifacts)
+            .concurrency(1);
+        let sp = Sp::from_config(flow::SP, f.idp, setup)?;
+        let idp = Idp::with_artifacts(f.config, f.sp, f.idp_artifacts)?;
+        let sp = Client::tracked(
+            rocket::build()
+                .manage(sp)
+                .mount("/sp", routes![start, acs, acs_post]),
+        )
+        .await?;
+        let idp = Client::tracked(rocket::build().manage(idp).mount("/idp", routes![sso])).await?;
+        let request = fields(sp.get("/sp/start?form=false").dispatch().await, false).await?;
+        let issued = deliver(&idp, "/idp/artifact", &request, false).await;
+        let response = fields(issued, false).await?;
+        let (held, others) =
+            rocket::futures::future::join(deliver(&sp, "/sp/artifact", &response, false), async {
+                rocket::tokio::time::timeout(std::time::Duration::from_secs(10), waiting.recv())
+                    .await?
+                    .ok_or("resolution did not start")?;
+                let login = sp
+                    .post("/sp/acs")
+                    .header(ContentType::Form)
+                    .body("SAMLResponse=response&RelayState=unknown")
+                    .dispatch()
+                    .await
+                    .status();
+                let artifact = deliver(&sp, "/sp/artifact", &response, false)
+                    .await
+                    .status();
+                drop(release);
+                ResultOf::Ok((login, artifact))
+            })
+            .await;
+        assert_eq!(others?, (Status::BadRequest, Status::ServiceUnavailable));
+        assert_eq!(held.status(), Status::BadRequest);
         Ok(())
     }
 

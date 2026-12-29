@@ -7,6 +7,23 @@ use crate::xml::{fields, parse_saml_utc_date_time, parse_saml_utc_instant, XmlLi
 use std::time::SystemTime;
 use time::{Duration, OffsetDateTime};
 
+const MAX_LIFETIME_AFTER_ISSUE: Duration = Duration::hours(24);
+const MAX_DEADLINE_AHEAD: Duration = Duration::hours(48);
+
+pub(crate) fn honoured_deadline(
+    not_on_or_after: OffsetDateTime,
+    issue_instant: Option<&str>,
+) -> OffsetDateTime {
+    issue_instant
+        .and_then(parse_saml_utc_instant)
+        .and_then(|issued| issued.checked_add(MAX_LIFETIME_AFTER_ISSUE))
+        .map_or(not_on_or_after, |latest| latest.min(not_on_or_after))
+}
+
+pub(crate) fn is_too_far_ahead(deadline: OffsetDateTime, now: OffsetDateTime) -> bool {
+    deadline - now > MAX_DEADLINE_AHEAD
+}
+
 pub(crate) fn system_time_from_offset_datetime(
     deadline: OffsetDateTime,
     field: TimeWindowField,
@@ -36,20 +53,47 @@ pub(crate) fn offset_datetime_from_system_time(
     })
 }
 
-pub(crate) fn logout_request_not_on_or_after_deadline(
+pub(crate) fn logout_request_deadline(
     extracted: &Value,
     not_on_or_after_skew_ms: i64,
 ) -> Result<Option<OffsetDateTime>, SamlError> {
+    logout_request_not_on_or_after(extracted)?
+        .map(|deadline| effective_not_on_or_after(deadline, not_on_or_after_skew_ms))
+        .transpose()
+}
+
+pub(crate) fn logout_request_replay_deadline(
+    extracted: &Value,
+    not_on_or_after_skew_ms: i64,
+    now: OffsetDateTime,
+) -> Result<Option<OffsetDateTime>, SamlError> {
+    let Some(not_on_or_after) = logout_request_not_on_or_after(extracted)? else {
+        return Ok(None);
+    };
+    let deadline = honoured_deadline(
+        not_on_or_after,
+        extracted.get_str(fields::request::ISSUE_INSTANT),
+    );
+    if is_too_far_ahead(deadline, now) {
+        return Err(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::LogoutRequestIssueInstant,
+        });
+    }
+    effective_not_on_or_after(deadline, not_on_or_after_skew_ms).map(Some)
+}
+
+fn logout_request_not_on_or_after(extracted: &Value) -> Result<Option<OffsetDateTime>, SamlError> {
     let Some(value) = extracted
         .get_str(fields::request::NOT_ON_OR_AFTER)
         .filter(|value| parse_saml_utc_date_time(value).is_some())
     else {
         return Ok(None);
     };
-    let deadline = parse_saml_utc_instant(value).ok_or(SamlError::TimeWindowInvalid {
-        field: TimeWindowField::LogoutRequestNotOnOrAfter,
-    })?;
-    effective_not_on_or_after(deadline, not_on_or_after_skew_ms).map(Some)
+    parse_saml_utc_instant(value)
+        .ok_or(SamlError::TimeWindowInvalid {
+            field: TimeWindowField::LogoutRequestNotOnOrAfter,
+        })
+        .map(Some)
 }
 
 pub(crate) fn effective_not_on_or_after(
@@ -97,7 +141,11 @@ fn not_before_has_elapsed(bound: OffsetDateTime, drift_ms: i64, now: OffsetDateT
     shift_instant(bound, drift_ms).is_some_and(|effective| effective <= now)
 }
 
-fn not_on_or_after_is_open(bound: OffsetDateTime, drift_ms: i64, now: OffsetDateTime) -> bool {
+pub(crate) fn not_on_or_after_is_open(
+    bound: OffsetDateTime,
+    drift_ms: i64,
+    now: OffsetDateTime,
+) -> bool {
     match shift_instant(bound, drift_ms) {
         Some(effective) => now < effective,
         None => drift_ms >= 0,

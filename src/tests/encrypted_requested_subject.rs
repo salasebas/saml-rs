@@ -337,3 +337,19 @@ fn a_decrypted_name_id_that_breaks_the_profile_or_the_schema_check_stays_unread(
     }
     Ok(())
 }
+
+#[test]
+fn an_unsigned_request_cannot_make_the_provider_expand_entities(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let name_id = "<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\">alice&e40;</saml:NameID>";
+    let encrypted = encrypted_name_id(
+        CERT,
+        AES128_GCM,
+        &super::with_nested_entities("saml:NameID", name_id),
+    )?;
+    let identifier = super::within_a_minute(move || {
+        received_identifier(&encrypted, Signing::Unsigned).map_err(|error| error.to_string())
+    })??;
+    assert_eq!(identifier, RequestedSubjectIdentifier::EncryptedId);
+    Ok(())
+}

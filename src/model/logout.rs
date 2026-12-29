@@ -231,7 +231,11 @@ pub enum LogoutRequestRefusalReason {
     /// [`RefusedLogoutRequest::signature_error`] says why.
     RequestDenied,
     /// The request arrived at or after its `NotOnOrAfter`, after the
-    /// clock-skew allowance. The status is `Requester` with `RequestDenied`.
+    /// clock-skew allowance. With
+    /// [`ReplayPolicy::RequireCache`](crate::ReplayPolicy::RequireCache), a
+    /// request with `NotOnOrAfter` also expires 24 hours after its
+    /// `IssueInstant`, with the same allowance. The status is `Requester`
+    /// with `RequestDenied`.
     Expired,
 }
 
@@ -548,8 +552,8 @@ impl LogoutResponse {
         self.in_response_to.as_ref()
     }
 
-    /// `Destination`, when it is an absolute HTTP(S) URL, with its XML Schema
-    /// `anyURI` whitespace collapsed.
+    /// `Destination`, when it passes [`EndpointUrl::try_new`] after XML Schema
+    /// `anyURI` whitespace collapse.
     ///
     /// Returns `None` when the response has no `Destination` and when the
     /// `Destination` holds another URI. Only a SOAP response can hold one,

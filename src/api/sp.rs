@@ -522,7 +522,16 @@ impl ServiceProvider {
     /// whether the response is accepted. Every other assertion must name the
     /// same issuer and have its own `ID`. Its `Subject`, bearer confirmation,
     /// audience, conditions, and session expiry do not reject the response,
-    /// and the session accessors read none of its values.
+    /// and the session accessors read none of its values. With a replay
+    /// cache, a deadline more than 48 hours ahead on any assertion, computed
+    /// as below, rejects the response. A response holds at most 16 assertions.
+    ///
+    /// The bearer confirmation is accepted until its `NotOnOrAfter` or 24
+    /// hours after the assertion's `IssueInstant`, whichever is earlier, plus
+    /// the clock-skew allowance. `NotOnOrAfter` applies alone when the
+    /// `IssueInstant` cannot be represented as a time on this platform. A
+    /// deadline that, before the allowance, is more than 48 hours ahead leaves
+    /// the confirmation unsatisfied.
     ///
     /// A present `Destination` and the bearer `Recipient` must name the
     /// assertion consumer that received the response. Supply that URL with
@@ -557,7 +566,8 @@ impl ServiceProvider {
     /// assertions do not share one issuer, or repeat an `ID`, or when an
     /// unsigned response carries several assertions, a decrypted one
     /// included, and at least one of them is covered by a verified signature
-    /// while another is not ([`SamlError::PotentialWrappingAttack`]); or when
+    /// while another is not ([`SamlError::PotentialWrappingAttack`]); when it
+    /// holds more than 16 assertions ([`SamlError::LimitExceeded`]); or when
     /// replay
     /// validation fails. When `pending` carries
     /// [`PendingAuthnRequest::required_authn_context`], returns
@@ -588,7 +598,9 @@ impl ServiceProvider {
     /// child other than `SubjectConfirmation`, `BaseID`, or `EncryptedID`
     /// returns [`SamlError::ProtocolProfile`], and so does an `EncryptedID`
     /// whose plaintext is not one `NameID` with a character other than XML
-    /// whitespace. The `Conditions` time window returns
+    /// whitespace. An encrypted element that [`crate::XmlEncryptionPolicy`]
+    /// refuses returns the error that the policy names. The `Conditions` time
+    /// window returns
     /// [`SamlError::TimeWindowInvalid`] when both bounds are present and
     /// `NotBefore` is at or after `NotOnOrAfter`. The same bounds in bearer
     /// `SubjectConfirmationData` leave that confirmation unsatisfied.
@@ -875,15 +887,14 @@ impl ServiceProvider {
         }
         if let Some(pending) = pending.filter(|_| !matches_outstanding_logout) {
             ensure_required_authn_context(pending.required_authn_context(), session)?;
-            if let Some(expected) = pending.required_subject() {
-                if !session
+            if let Some(expected) = pending.required_subject()
+                && !session
                     .name_id()
                     .is_some_and(|actual| expected.strongly_matches(actual))
-                {
-                    return Err(SamlError::ProtocolProfile(
-                        "the selected assertion must carry the requested subject NameID".into(),
-                    ));
-                }
+            {
+                return Err(SamlError::ProtocolProfile(
+                    "the selected assertion must carry the requested subject NameID".into(),
+                ));
             }
         }
         parsed.check_and_store_replay(validation, self.engine().setting.xml_limits)?;

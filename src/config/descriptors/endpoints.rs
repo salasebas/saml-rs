@@ -40,7 +40,7 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// Each location that is not an absolute HTTP(S) URL yields [`SamlError::Invalid`].
+    /// Each location that fails [`EndpointUrl::try_new`] yields [`SamlError::Invalid`].
     pub fn single_sign_on_locations(
         &self,
         binding: SsoRequestBinding,
@@ -58,7 +58,7 @@ impl IdpDescriptor {
     ///
     /// # Errors
     ///
-    /// A declaration yields [`SamlError::Invalid`] if either URL is not absolute HTTP(S).
+    /// A declaration yields [`SamlError::Invalid`] if either URL fails [`EndpointUrl::try_new`].
     pub fn single_logout_services(
         &self,
         binding: LogoutBinding,
@@ -102,7 +102,7 @@ impl SpDescriptor {
     ///
     /// # Errors
     ///
-    /// A declaration yields [`SamlError::Invalid`] if either URL is not absolute HTTP(S).
+    /// A declaration yields [`SamlError::Invalid`] if either URL fails [`EndpointUrl::try_new`].
     pub fn single_logout_services(
         &self,
         binding: LogoutBinding,

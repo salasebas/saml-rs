@@ -28,8 +28,9 @@ before atomically taking the live record. Authenticate any browser-held
 [snapshot](features.md#serialize-pending-snapshots-with-serde) before use.
 Pass the same input to `finish_login`.
 
-Share a cache across all nodes that accept logins. Record identifiers
-atomically. Require a cache for POST and SimpleSign forms without a detached signature.
+Share a cache across all nodes that accept logins from one IdP. Give each
+IdP its own cache, so that one IdP cannot fill the cache of another. Record
+identifiers atomically. Require a cache for POST and SimpleSign forms without a detached signature.
 Stop on duplicates or storage errors. See [replay rules](../conformance/metadata-and-replay.md).
 
 ### Accept an IdP-initiated login
@@ -138,11 +139,14 @@ Publish `AcsEndpoint::artifact` and request `.response_binding(SsoResponseBindin
 Read `DeliveredArtifact::from_query` or `from_form`. Call
 `provider.resolve_artifact(delivered.artifact(), retention)` with retention
 longer than the IdP's artifact lifetime. Describe the actual connection
-with `SoapChannel`. Use `.soap(channel, cache)?` for mutually authenticated,
-confidential transport with integrity or `.signed_soap(channel, cache)?`
+with `SoapChannel`. Use `.soap(channel, artifact_cache)?` for mutually authenticated,
+confidential transport with integrity or `.signed_soap(channel, artifact_cache)?`
 for a signed request over a confidential channel. Send `resolution.request()`
 to the configured IdP. Pass `resolution.finish(&envelope)?` as the message
-to `provider.finish_login(pending).artifact(delivered, message, cache)?`.
+to `provider.finish_login(pending).artifact(delivered, message, login_cache)?`.
+Keep the two replay caches separate, each with its own capacity. The IdP has
+not confirmed an artifact when `artifact_cache` records it, so forged artifacts
+can fill that cache. They must not block logins by other bindings.
 See [resolution checks](../conformance/artifact-resolution.md).
 
 ## Identify the account
@@ -284,7 +288,8 @@ hint for operators. Omit URLs, identifiers, credentials, and SAML messages.
 ### The ACS URL is relative
 
 Use the full public URL registered with the IdP. Both `parse` and
-`EndpointUrl::try_new` require an absolute HTTP or HTTPS URL.
+`EndpointUrl::try_new` require an absolute HTTP or HTTPS URL without control
+characters or surrounding whitespace.
 
 For example, `/acs` returns `SamlError::Invalid`. Use `https://sp.example.com/acs`.
 

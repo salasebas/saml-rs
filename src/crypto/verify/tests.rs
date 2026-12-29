@@ -4,7 +4,6 @@ use crate::constants::{digest_algorithm, namespace, transform_algorithm};
 use crate::crypto::keys::read_private_key;
 use crate::crypto::sign_saml_xml;
 use crate::util::normalize_cert_string;
-use crate::xml::{extract, ExtractorField};
 use bergshamra::sign;
 
 pub(super) fn test_certificates(certificates: &[String]) -> Vec<CertificatePem> {
@@ -380,20 +379,20 @@ fn assert_reference_resolution(
 }
 
 #[test]
-fn dsig_context_secure_defaults_survive_insecure_builder() {
-    let ctx = DsigContext::new(KeysManager::new());
-    assert!(ctx.trusted_keys_only);
-    assert!(ctx.strict_verification);
-    assert!(ctx.require_reference_digests);
-    assert_eq!(ctx.hmac_min_out_len, 160);
-    assert!(!ctx.insecure);
-
-    let insecure = ctx.with_insecure(true);
-    assert!(insecure.insecure);
-    assert!(insecure.trusted_keys_only);
-    assert!(insecure.strict_verification);
-    assert!(insecure.require_reference_digests);
-    assert_eq!(insecure.hmac_min_out_len, 160);
+fn verification_context_keeps_checks_that_insecure_mode_does_not_cover(
+) -> Result<(), Box<dyn std::error::Error>> {
+    crate::crypto::provider::ensure_crypto_provider_initialized()?;
+    let context = metadata_verification_context(
+        &[CertificatePem::new(SP_SIGNING_CERT)],
+        None,
+        XmlSignatureProfile::StrictRsaSha2,
+    )?;
+    assert!(context.insecure);
+    assert!(context.trusted_keys_only);
+    assert!(context.strict_verification);
+    assert!(context.require_reference_digests);
+    assert_eq!(context.hmac_min_out_len, 160);
+    Ok(())
 }
 
 #[test]
@@ -825,7 +824,6 @@ fn no_signature_returns_false() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert!(!verified);
     assert!(content.is_none());
-    let _ = extract("<a/>", &[ExtractorField::new("x", &["a"])])?;
     Ok(())
 }
 

@@ -140,12 +140,12 @@ fn validate_outbound_entity_issuer(
         ],
         &[],
     )?;
-    if let Some(format) = attribute_value(&attributes, b"Format") {
-        if format != name_id_format::ENTITY {
-            return Err(profile_error(format!(
-                "{message} Issuer Format must be omitted or use the entity identifier format",
-            )));
-        }
+    if let Some(format) = attribute_value(&attributes, b"Format")
+        && format != name_id_format::ENTITY
+    {
+        return Err(profile_error(format!(
+            "{message} Issuer Format must be omitted or use the entity identifier format",
+        )));
     }
     if [
         b"NameQualifier".as_slice(),
@@ -304,15 +304,14 @@ fn check_attributes(
     allow_foreign: bool,
 ) -> Result<(), SamlError> {
     for (ns, name, _) in element.attrs.iter() {
-        if let Some(uri) = ns {
-            if (!allow_foreign || &**uri == namespace::ASSERTION)
-                && consumed.contains(&name.as_str())
-            {
-                return Err(profile_error(format!(
-                    "attribute {name} on {} must be unqualified",
-                    element.local_name,
-                )));
-            }
+        if let Some(uri) = ns
+            && (!allow_foreign || &**uri == namespace::ASSERTION)
+            && consumed.contains(&name.as_str())
+        {
+            return Err(profile_error(format!(
+                "attribute {name} on {} must be unqualified",
+                element.local_name,
+            )));
         }
     }
     Ok(())

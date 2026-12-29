@@ -40,15 +40,15 @@ async fn check_session_lifetime(
         .login_response(assertion(Duration::from_millis(500)))
         .await?;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(set_cookie(&refused, "sp_session"), None);
+    assert_eq!(set_cookie(&refused, "__Host-sp_session"), None);
 
     let response = harness
         .login_response(assertion(Duration::from_secs(2)))
         .await?;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let header = set_cookie_header(&response, "sp_session").ok_or("missing session")?;
+    let header = set_cookie_header(&response, "__Host-sp_session").ok_or("missing session")?;
     assert!(header.split("; ").any(|part| part == "Max-Age=1"));
-    let cookie = set_cookie(&response, "sp_session").ok_or("missing session")?;
+    let cookie = set_cookie(&response, "__Host-sp_session").ok_or("missing session")?;
     assert!(harness.protected_page(&cookie).await?.is_some());
     harness.set_clock(Duration::from_secs(1))?;
     assert_eq!(harness.protected_page(&cookie).await?, None);

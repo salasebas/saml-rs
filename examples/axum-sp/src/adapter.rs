@@ -183,11 +183,17 @@ async fn signed_in(
     )
 }
 
+pub(crate) fn session_id(headers: &HeaderMap) -> Result<Option<&str>, Error> {
+    cookie::SESSION
+        .read(headers)
+        .map_err(|_| Error::Invalid("invalid session cookie"))
+}
+
 async fn local_logout(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> Result<LocalLogout, Error> {
-    let session = match cookie::SESSION.read(&headers) {
+    let session = match session_id(&headers)? {
         Some(id) => app
             .sessions
             .take_live(id, (app.clock)())

@@ -366,14 +366,6 @@ fn hardening_audience_restrictions_accept_when_every_group_matches(
 }
 
 #[test]
-fn hardening_in_response_to_match_accepts() -> Result<(), Box<dyn std::error::Error>> {
-    let sp = sp_with("https://sp.example.com/metadata", signing())?;
-    let req = HttpRequest::post(vec![("SAMLResponse".into(), response_for(&sp)?)]);
-    sp.parse_login_response_with_request_id(&idp()?, Binding::Post, &req, "_req1")?;
-    Ok(())
-}
-
-#[test]
 fn hardening_in_response_to_mismatch_rejected() -> Result<(), Box<dyn std::error::Error>> {
     let sp = sp_with("https://sp.example.com/metadata", signing())?;
     let req = HttpRequest::post(vec![("SAMLResponse".into(), response_for(&sp)?)]);

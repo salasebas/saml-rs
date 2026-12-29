@@ -15,7 +15,9 @@ use crate::error::SamlError;
 /// entry limit. Live keys are never evicted. Entries expire at `expires_at`,
 /// including equality. There is no background cleanup while the cache is idle.
 ///
-/// Share one cache across all request handlers. State is lost on restart;
+/// Share one cache across the request handlers of one peer connection, and
+/// give each peer its own, because a full cache refuses every message that
+/// uses it. State is lost on restart;
 /// multiple processes or protection across restarts require shared durable
 /// storage implementing [`ReplayCache`]. Use the same time source as your
 /// [`super::SamlValidationContext`].

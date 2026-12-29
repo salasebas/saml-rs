@@ -110,11 +110,13 @@ fn rotation_and_active_metadata_use_the_connection_clock() -> TestResult {
 #[test]
 fn replicated_storage_and_expired_certificate() -> TestResult {
     let now = UNIX_EPOCH + Duration::from_secs(2_110_954_072);
-    let artifacts = SpArtifacts::default().issue_requests(
-        1,
-        EndpointUrl::try_new("https://sp.example/auth/resolve")?,
-        MINUTE,
-    );
+    let artifacts = SpArtifacts::default()
+        .issue_requests(
+            1,
+            EndpointUrl::try_new("https://sp.example/auth/resolve")?,
+            MINUTE,
+        )
+        .resolve_responses(|_| Err(saml_rs::SamlError::SoapChannelProtection));
     let sp = mount(
         peer(now + MINUTE)?,
         SpSetup::new(Credentials::default().with_signing_credential(key()))
@@ -125,7 +127,12 @@ fn replicated_storage_and_expired_certificate() -> TestResult {
     assert!(findings
         .iter()
         .any(|d| d.field == SpSigning && d.kind == Due));
-    for field in [PendingStore, ReplayStore, RequestArtifactStore] {
+    for field in [
+        PendingStore,
+        ReplayStore,
+        RequestArtifactStore,
+        ArtifactReplayStore,
+    ] {
         assert!(findings.iter().any(|d| d.field == field
             && d.kind == ProcessLocal
             && d.to_string().contains("shared by all replicas")));
@@ -160,7 +167,7 @@ fn replicated_storage_and_expired_certificate() -> TestResult {
             .filter(|d| d.deadline.is_none())
             .map(|d| d.field)
             .collect();
-        assert_eq!(fields, [RequestArtifactStore]);
+        assert_eq!(fields, [RequestArtifactStore, ArtifactReplayStore]);
     }
     Ok(())
 }

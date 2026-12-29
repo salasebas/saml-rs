@@ -15,6 +15,7 @@ use saml_rs::{
     PendingAuthnRequest, PostForm, RelayState, ReplayPolicy, SamlError, SamlValidationContext,
     SsoSession, Started,
 };
+use saml_web::InvalidCookie;
 use tracing::{info, warn};
 use url::{form_urlencoded, Url};
 
@@ -147,7 +148,7 @@ pub(crate) async fn acs(
     }
     let cookie = cookie::pending_login(key);
     let secret = cookie
-        .read(&headers)
+        .read(&headers)?
         .ok_or_else(|| bad_request(OPERATION, "missing pending-login cookie"))?;
     let now = app.now();
     let PendingLogin {
@@ -252,7 +253,7 @@ pub(crate) fn account(
     now: SystemTime,
     headers: &HeaderMap,
 ) -> Result<Response, Failure> {
-    let session = match cookie::SESSION.read(headers) {
+    let session = match cookie::SESSION.read(headers)? {
         Some(session_id) => sessions.get_live(session_id, now)?,
         None => None,
     };
@@ -310,7 +311,7 @@ pub(crate) async fn logout(State(app): App, headers: HeaderMap) -> Result<Respon
         ));
     }
     let now = app.now();
-    let session = match cookie::SESSION.read(&headers) {
+    let session = match cookie::SESSION.read(&headers)? {
         Some(session_id) => app.stores.sessions.take_live(session_id, now)?,
         None => None,
     };
@@ -411,6 +412,13 @@ impl From<StoreUnavailable> for Failure {
             error = "an in-memory store lock is poisoned"
         );
         Self::Internal
+    }
+}
+
+impl From<InvalidCookie> for Failure {
+    fn from(error: InvalidCookie) -> Self {
+        warn!(outcome = "bad_request", ?error);
+        Self::BadRequest
     }
 }
 

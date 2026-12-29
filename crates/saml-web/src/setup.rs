@@ -1,11 +1,9 @@
 use crate::{execution::Limits, Execution};
-use crate::{LoginOptions, Replay, SpArtifacts};
-use saml_rs::{
-    InMemoryReplayCache, SamlError, ServiceProvider, SpConfig, StartSso, X509Credential,
-};
+use crate::{LoginOptions, Replay, SpArtifacts, ARTIFACT_REPLAY_LIMIT};
+use saml_rs::{SamlError, ServiceProvider, SpConfig, StartSso, X509Credential};
 use std::{
     panic::RefUnwindSafe,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 
@@ -14,7 +12,8 @@ enum Source {
     Derived(saml_rs::Credentials),
 }
 
-type Clock = Arc<dyn Fn() -> SystemTime + RefUnwindSafe + Send + Sync>;
+/// The time source of a mounted SP.
+pub type Clock = Arc<dyn Fn() -> SystemTime + RefUnwindSafe + Send + Sync>;
 
 /// Browser settings for a derived or registered SP.
 /// Use `SpSetup::from(config)` to keep the entity ID, keys and policies in [SpConfig].
@@ -42,6 +41,7 @@ impl From<SpConfig> for SpSetup {
 
 impl SpSetup {
     /// Set the maximum number of concurrent SAML jobs per connection.
+    /// Callbacks that resolve an artifact have the same number of separate slots.
     /// By default the host controls concurrency.
     #[must_use]
     pub fn concurrency(mut self, limit: usize) -> Self {
@@ -58,7 +58,8 @@ impl SpSetup {
     }
 
     /// Set the retention period for artifact and logout response claims. Default one hour.
-    /// Choose a duration longer than the IdP's artifact lifetime.
+    /// Choose a duration longer than the IdP's artifact lifetime. A shorter
+    /// one lets a full artifact cache accept logins again sooner.
     #[must_use]
     pub fn replay_retention(mut self, retention: Duration) -> Self {
         self.limits.retention = retention;
@@ -146,26 +147,26 @@ impl MountedSp {
         };
         let entity = config.entity_id().as_str();
         let custom_entity = (entity != format!("{base}/metadata")).then(|| entity.to_owned());
-        let diagnostics = crate::SpDiagnostics::new(
+        let mut diagnostics = crate::SpDiagnostics::new(
             config.credentials(),
             publisher.as_ref(),
             artifacts.request_store_scope(),
         );
+        diagnostics.set_artifact_replay(artifacts.replay_scope());
         let mut sp = artifacts.checked_provider(config)?;
         options.check_acs(
             base,
             &sp.selected_acs(&StartSso::redirect())?,
             artifacts.responses(),
         )?;
-        let replay = if let Some(clock) = clock {
-            let provider_clock = clock.clone();
-            sp = sp.with_clock(move || provider_clock());
-            Replay::new(Arc::new(Mutex::new(
-                InMemoryReplayCache::with_clock(move || clock()).with_max_entries(limit),
-            )))
-        } else {
-            Replay::memory(limit)
-        };
+        let replay = Replay::local(limit, clock.clone());
+        let artifact_replay = artifacts
+            .replay
+            .clone()
+            .unwrap_or_else(|| Replay::local(ARTIFACT_REPLAY_LIMIT, clock.clone()));
+        if let Some(clock) = clock {
+            sp = sp.with_clock(move || clock());
+        }
         let execution = Execution::new(limits, sp.now())?;
         let signed = publisher
             .as_ref()
@@ -180,6 +181,7 @@ impl MountedSp {
             artifacts,
             signed,
             replay,
+            artifact_replay,
             custom_entity,
         })
     }
@@ -204,6 +206,8 @@ pub struct MountedSp {
     pub signed: Option<String>,
     /// Local replay claims.
     pub replay: Replay,
+    /// Claims of received artifacts, which the issuer has not confirmed yet.
+    pub artifact_replay: Replay,
     /// Extra pending-store scope for an independently registered entity.
     pub custom_entity: Option<String>,
 }
@@ -215,8 +219,8 @@ mod policies_without_crypto;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saml_rs::{AcsEndpoint, AssertionId, ReplayKey};
-    use std::time::Duration;
+    use saml_rs::{AcsEndpoint, AssertionId, InMemoryReplayCache, ReplayKey};
+    use std::{sync::Mutex, time::Duration};
 
     const BASE: &str = "https://sp.example.org/auth";
 
@@ -320,6 +324,54 @@ mod tests {
         mounted.replay.cache().check_and_store(key.clone(), end)?;
         assert!(matches!(
             mounted.replay.cache().check_and_store(key, end),
+            Err(SamlError::ReplayDetected { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_default_artifact_cache_takes_no_entry_from_the_login_cache() -> Result<(), SamlError> {
+        let now = SystemTime::UNIX_EPOCH;
+        let config = builder()
+            .acs_post(format!("{BASE}/acs"))
+            .slo_redirect(format!("{BASE}/slo"))
+            .build_config()?;
+        let mounted = MountedSp::new(BASE, SpSetup::from(config).clock(move || now), 1)?;
+        let key = |id| AssertionId::try_new(id).map(ReplayKey::Assertion);
+        let end = now + Duration::from_secs(1);
+        let mut artifacts = mounted.artifact_replay.cache();
+        artifacts.check_and_store(key("_artifact")?, end)?;
+        let mut logins = mounted.replay.cache();
+        logins.check_and_store(key("_login")?, end)?;
+        assert!(matches!(
+            logins.check_and_store(key("_second_login")?, end),
+            Err(SamlError::ReplayCacheUnavailable { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_remount_keeps_the_supplied_artifact_cache() -> Result<(), SamlError> {
+        let now = SystemTime::UNIX_EPOCH;
+        let config = builder()
+            .acs_post(format!("{BASE}/acs"))
+            .slo_redirect(format!("{BASE}/slo"))
+            .build_config()?;
+        let mount = |artifacts| {
+            let setup = SpSetup::from(config.clone()).artifacts(artifacts);
+            MountedSp::new(BASE, setup.clock(move || now), 1)
+        };
+        let supplied = InMemoryReplayCache::with_clock(move || now);
+        let first = mount(SpArtifacts::default().replay_cache(Arc::new(Mutex::new(supplied))))?;
+        let second = mount(first.artifacts.clone())?;
+        let key = ReplayKey::Assertion(AssertionId::try_new("_artifact")?);
+        let end = now + Duration::from_secs(1);
+        first
+            .artifact_replay
+            .cache()
+            .check_and_store(key.clone(), end)?;
+        assert!(matches!(
+            second.artifact_replay.cache().check_and_store(key, end),
             Err(SamlError::ReplayDetected { .. })
         ));
         Ok(())

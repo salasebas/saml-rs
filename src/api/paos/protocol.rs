@@ -245,11 +245,11 @@ fn lists_media_type(header: &str, media_type: &str) -> bool {
         for part in header_tokens(range, &[';'], &['"']) {
             if part.eq_ignore_ascii_case(media_type) {
                 listed = true;
-            } else if let Some((name, value)) = part.split_once('=') {
-                if name.trim_end().eq_ignore_ascii_case("q") && !positive_weight(value.trim_start())
-                {
-                    return false;
-                }
+            } else if let Some((name, value)) = part.split_once('=')
+                && name.trim_end().eq_ignore_ascii_case("q")
+                && !positive_weight(value.trim_start())
+            {
+                return false;
             }
         }
         listed

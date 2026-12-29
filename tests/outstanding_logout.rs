@@ -109,6 +109,10 @@ fn time_invalid(message: &str) -> SamlError {
     SamlError::Invalid(message.into())
 }
 
+fn fixture_replay_cache() -> InMemoryReplayCache {
+    InMemoryReplayCache::with_clock(|| UNIX_EPOCH + Duration::from_secs(ISSUED_AT.unsigned_abs()))
+}
+
 fn system_time_at(seconds: i64) -> Result<SystemTime, SamlError> {
     let seconds =
         u64::try_from(seconds).map_err(|_| time_invalid("validation instant is negative"))?;
@@ -167,7 +171,7 @@ fn finish(
     skew: ClockSkew,
     outstanding: Option<&OutstandingLogout>,
 ) -> Result<SsoSession, SamlError> {
-    let mut cache = InMemoryReplayCache::new();
+    let mut cache = fixture_replay_cache();
     let validation = validation_at(seconds, skew, &mut cache)?;
     let input = Inbound::post(issued.fields.clone());
     match outstanding {
@@ -190,7 +194,7 @@ fn accept_unsolicited(
     skew: ClockSkew,
     outstanding: Option<&OutstandingLogout>,
 ) -> Result<SsoSession, SamlError> {
-    let mut cache = InMemoryReplayCache::new();
+    let mut cache = fixture_replay_cache();
     let validation = validation_at(seconds, skew, &mut cache)?;
     let input = Inbound::post(issued.unsolicited_fields.clone());
     match outstanding {
@@ -401,7 +405,7 @@ fn sso_accepts_later_assertions_for_a_different_name_id_namespace(
     let received = issued.sp.receive_slo(
         &issued.idp_descriptor,
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
-        validation_at(now, ClockSkew::strict(), &mut InMemoryReplayCache::new())?,
+        validation_at(now, ClockSkew::strict(), &mut fixture_replay_cache())?,
     )?;
     let request = received.message();
     let outstanding = OutstandingLogout::try_new(
@@ -534,7 +538,7 @@ fn outstanding_logout_from_receive_slo_applies_to_a_name_id_of_non_breaking_spac
     let received = issued.sp.receive_slo(
         &issued.idp_descriptor,
         Inbound::post(started.outbound.post_form()?.fields().to_vec()),
-        validation_at(now, ClockSkew::strict(), &mut InMemoryReplayCache::new())?,
+        validation_at(now, ClockSkew::strict(), &mut fixture_replay_cache())?,
     )?;
     let request = received.message();
     assert_eq!(request.name_id(), Some(&principal));
@@ -579,7 +583,7 @@ fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
         assert!(matches!(
             login
                 .outstanding_logouts(&logouts)
-                .post(fields.clone(), &mut InMemoryReplayCache::new()),
+                .post(fields.clone(), &mut fixture_replay_cache()),
             Err(SamlError::AssertionMatchesOutstandingLogout)
         ));
     }
@@ -604,12 +608,12 @@ fn both_sso_flows_apply_any_matching_logout_before_replay_storage(
                 )
             }
         };
-        let mut cache = InMemoryReplayCache::new();
+        let mut cache = fixture_replay_cache();
         assert_eq!(
             accept(&nonmatching, &mut cache)?.name_id(),
             Some(&principal())
         );
-        let mut cache = InMemoryReplayCache::new();
+        let mut cache = fixture_replay_cache();
         assert!(matches!(
             accept(&logouts, &mut cache),
             Err(SamlError::AssertionMatchesOutstandingLogout)

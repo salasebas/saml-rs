@@ -123,14 +123,20 @@ impl Sp {
     ) -> Step<(Delivery, RelayState, PendingAuthnRequestSnapshot)> {
         let c = &self.0;
         let relay = RelayState::try_new(token()?)?;
-        let started = c.artifacts.start(
-            c.options,
-            &c.base,
-            &c.sp,
-            &c.idp.current(),
-            options,
-            relay.clone(),
-        )?;
+        let started = c
+            .artifacts
+            .start(
+                c.options,
+                &c.base,
+                &c.sp,
+                &c.idp.current(),
+                options,
+                relay.clone(),
+            )
+            .map_err(|error| match error {
+                SamlError::ArtifactStoreUnavailable { .. } => STORAGE,
+                error => error.into(),
+            })?;
         let delivery = Delivery::new(&started.outbound)?;
         Ok((delivery, relay, started.pending.into_snapshot()))
     }

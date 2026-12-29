@@ -83,10 +83,10 @@ fn extract_field<N, A: Attribute>(
             Selection::Text => Value::Str(node.text.clone()),
             Selection::Source => Value::Str(src[node.start..node.end].into()),
             Selection::Attribute(name) => {
-                if matches!(value, Value::Null) {
-                    if let Some(text) = node.attr(name) {
-                        value = Value::Str(text.into());
-                    }
+                if matches!(value, Value::Null)
+                    && let Some(text) = node.attr(name)
+                {
+                    value = Value::Str(text.into());
                 }
                 return;
             }

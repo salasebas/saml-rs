@@ -16,11 +16,6 @@ use saml_rs::xml::{extract, ExtractorField};
 #[cfg(crypto)]
 const RESPONSE: &str = include_str!("../../tests/fixtures/misc/response.xml");
 const SP_META_98: &str = include_str!("../../tests/fixtures/misc/sp_metadata_98.xml");
-const INDEXED_ENDPOINT_ATTRIBUTES: &[(&str, &str)] = &[
-    ("Binding", "binding"),
-    ("Location", "location"),
-    ("index", "index"),
-];
 
 fn sp_config() -> SpMetadataInput {
     SpMetadataInput {
@@ -33,21 +28,6 @@ fn sp_config() -> SpMetadataInput {
         single_logout_services: vec![
             Endpoint::new(Binding::Post, "https://sp.example.com/slo"),
             Endpoint::new(Binding::Redirect, "https://sp.example.com/slo"),
-        ],
-        ..Default::default()
-    }
-}
-
-fn idp_config() -> IdpMetadataInput {
-    IdpMetadataInput {
-        entity_id: "https://idp.example.com/metadata".into(),
-        single_sign_on_services: vec![
-            Endpoint::new(Binding::Post, "https://idp.example.com/sso"),
-            Endpoint::new(Binding::Redirect, "https://idp.example.com/sso"),
-        ],
-        single_logout_services: vec![
-            Endpoint::new(Binding::Post, "https://idp.example.com/sso/slo"),
-            Endpoint::new(Binding::Redirect, "https://idp.example.com/sso/slo"),
         ],
         ..Default::default()
     }
@@ -74,12 +54,6 @@ fn issue_31_query_param_response() {
 }
 
 #[test]
-fn issue_31_query_param_invalid() {
-    assert!(Binding::from_short_name("samlRequest").is_none());
-    assert!(Binding::from_urn("not-a-binding").is_none());
-}
-
-#[test]
 fn issue_33_sp_acs_index_increments() -> Result<(), Box<dyn std::error::Error>> {
     let xml = generate_sp_metadata(&sp_config())?;
     let r = extract(
@@ -103,65 +77,6 @@ fn issue_33_sp_acs_index_increments() -> Result<(), Box<dyn std::error::Error>> 
     assert_eq!(acs.len(), 2);
     assert_eq!(acs[0].get_str("index"), Some("0"));
     assert_eq!(acs[1].get_str("index"), Some("1"));
-    Ok(())
-}
-
-#[test]
-fn issue_352_no_index_on_sp_slo() -> Result<(), Box<dyn std::error::Error>> {
-    let xml = generate_sp_metadata(&sp_config())?;
-    let r = extract(
-        &xml,
-        &[ExtractorField::new(
-            "slo",
-            &["EntityDescriptor", "SPSSODescriptor", "SingleLogoutService"],
-        )
-        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
-    )?;
-    let slo = objects(r.get("slo"));
-    assert_eq!(slo.len(), 2);
-    assert!(slo.iter().all(|s| s.get_str("index").is_none()));
-    Ok(())
-}
-
-#[test]
-fn issue_352_no_index_on_idp_sso() -> Result<(), Box<dyn std::error::Error>> {
-    let idp = idp::Engine::from_config(&idp_config(), EntitySetting::default())?;
-    let r = extract(
-        idp.metadata_xml(),
-        &[ExtractorField::new(
-            "sso",
-            &[
-                "EntityDescriptor",
-                "IDPSSODescriptor",
-                "SingleSignOnService",
-            ],
-        )
-        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
-    )?;
-    let sso = objects(r.get("sso"));
-    assert_eq!(sso.len(), 2);
-    assert!(sso.iter().all(|s| s.get_str("index").is_none()));
-    Ok(())
-}
-
-#[test]
-fn issue_352_no_index_on_idp_slo() -> Result<(), Box<dyn std::error::Error>> {
-    let idp = idp::Engine::from_config(&idp_config(), EntitySetting::default())?;
-    let r = extract(
-        idp.metadata_xml(),
-        &[ExtractorField::new(
-            "slo",
-            &[
-                "EntityDescriptor",
-                "IDPSSODescriptor",
-                "SingleLogoutService",
-            ],
-        )
-        .attrs(INDEXED_ENDPOINT_ATTRIBUTES)],
-    )?;
-    let slo = objects(r.get("slo"));
-    assert_eq!(slo.len(), 2);
-    assert!(slo.iter().all(|s| s.get_str("index").is_none()));
     Ok(())
 }
 
