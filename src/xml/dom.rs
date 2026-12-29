@@ -210,7 +210,12 @@ fn namespace_error(error: NamespaceError) -> SamlError {
         | NamespaceError::InvalidXmlPrefixBind(_)
         | NamespaceError::InvalidXmlnsPrefixBind(_)
         | NamespaceError::InvalidPrefixForXml(_)
-        | NamespaceError::InvalidPrefixForXmlns(_)) => xml_err(other),
+        | NamespaceError::InvalidPrefixForXmlns(_)
+        | NamespaceError::DefaultBoundToXml
+        | NamespaceError::DefaultBoundToXmlns
+        | NamespaceError::EmptyPrefixBind(_)
+        | NamespaceError::DuplicateBinding(_)
+        | NamespaceError::DuplicateXmlnsBinding) => xml_err(other),
     }
 }
 

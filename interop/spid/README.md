@@ -13,7 +13,7 @@ failed control, an exception, or any difference from the saved rows.
 For strict L2 and L3, CI checks only the catalog totals.
 
 All 111 response IDs blocked in the [baseline](baseline.txt) reach the
-public L1 ACS. The [generic ACS](catalog.txt) matches 90 expectations.
+public L1 ACS. The [generic ACS](catalog.txt) matches 92 expectations.
 The [strict ACS](#strict-acs-with-a-public-login) matches all 111 at each
 level. Compared with L1, L2 refuses case 94 and L3 refuses 94 and 95.
 [Logout](#logout-with-a-live-session) runs separately with the public L1 request and generic ACS.
@@ -176,8 +176,8 @@ pending cookie, HTTP 400 or server error cannot satisfy the refusal check.
 
 The generic request blocks all 111 cases. The public L1 request supplies
 the issuer qualifier and service indexes before signing. The same Axum ACS
-handles both configurations. The [L1 results](catalog.txt) record 90 matches,
-21 mismatches and no blocked cases. All 21 mismatches opened a session when
+handles both configurations. The [L1 results](catalog.txt) record 92 matches,
+19 mismatches and no blocked cases. All 19 mismatches opened a session when
 the catalog expected refusal. These are differences from the SPID test
 expectations. The run adds no SPID response policy.
 
@@ -216,7 +216,7 @@ Each row counts once, including case 73 in the conditions group.
 | Checks | Generic matches | Strict matches | Newly refused IDs |
 | --- | ---: | ---: | --- |
 | Issuers and subject | 9/19 | 19/19 | 28, 30, 45 to 49, 70 to 72 |
-| Times, conditions and authentication | 26/34 | 34/34 | 14, 39, 40, 73, 74, 76, 92, 97 |
+| Times, conditions and authentication | 28/34 | 34/34 | 40, 73, 74, 76, 92, 97 |
 | Signatures, structure and session | 55/58 | 58/58 | 3, 98, 99 |
 
 The [pinned suite](https://github.com/italia/spid-sp-test/blob/cf172c5d17cc7ef7d2364d5f1417d7e9dda1ebc8/src/spid_sp_test/responses/settings.py#L109-L1010)
