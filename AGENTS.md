@@ -53,28 +53,34 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
 
 ## Which bugs to fix or file
 
-Fix or file a bug only when normal use reaches it: a message that a real peer
-sends, or an application that follows the guides. This applies to a bug that
-you find and to one in a request or an issue.
+Fix or file a bug in the library's behaviour only when normal use reaches it:
+a message that a real peer sends, or an application that uses an API for its
+documented purpose. This applies to a bug that you find and to one in a
+request or an issue. It does not apply to defects in tests, scripts, CI, or
+documentation.
 
 1. Reproduce it through the public API. Vary the input until you know exactly
    what triggers it.
-2. Look for a realistic path to that trigger. Check whether the schema allows
-   the input, and whether a guide or a reference implementation produces it.
+2. Look for a realistic path to that trigger. Check whether a guide, a
+   reference implementation, or a deployed product produces the input, even
+   when the schema forbids it. If none does, check whether the schema allows
+   it and a peer could plausibly send it.
 3. Act on what you found:
-   - Normal use reaches it: fix it when the task covers it. Otherwise, file it.
+   - Normal use reaches it: fix it when the task covers it. Otherwise, report
+     it as [Findings and issues](#findings-and-issues) describes.
    - Only contrived input reaches it: leave the code and the tracker alone.
      Tell the user what triggers it and why normal use does not.
    - You cannot tell: tell the user what evidence is missing.
 
 A security flaw always counts, because an attacker chooses the input. So does a
-mandatory SAML requirement that the crate breaks for valid input.
+mandatory SAML requirement that the crate breaks, whether it refuses valid
+input or accepts input that a rule tells it to reject.
 
 ## Findings and issues
 
-Issues live in `salasebas/saml-rs`. Report the pre-existing conformance gaps
-that you find during a task, and the bugs that
-[normal use reaches](#which-bugs-to-fix-or-file). Follow
+Issues live in `salasebas/saml-rs`. Report the pre-existing bugs and
+conformance gaps that you find during a task and that
+[count](#which-bugs-to-fix-or-file). Follow
 [the security policy](SECURITY.md) for a suspected vulnerability. For other
 findings, search open and closed issues, then link the match or file one with
 the observed behaviour, the expected behaviour, the evidence, and the
