@@ -9,6 +9,12 @@ Entries before the rebrand use the package names that were current at the time.
 
 ## Unreleased
 
+## [0.12.1](https://github.com/salasebas/saml-rs/compare/v0.12.0...v0.12.1) - 2026-12-29
+
+### Other
+
+- *(deps)* bump quick-xml to 0.43.0 and tokio to 1.55.0 ([#2010](https://github.com/salasebas/saml-rs/pull/2010))
+
 ## [0.12.0](https://github.com/salasebas/saml-rs/compare/v0.11.0...v0.12.0) - 2026-12-26
 
 ### Fixed
