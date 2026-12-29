@@ -153,7 +153,7 @@ if [[ -n $base ]]; then
   merge_base=$(git merge-base "$base" HEAD)
   if [[ $branch != release-plz-* ]] && ! git diff --quiet "$merge_base" -- CHANGELOG.md; then
     printf '%s\n  %s\n\n' \
-      'A change to CHANGELOG.md. CODING_STANDARDS.md: "release-plz writes CHANGELOG.md; do not edit it by hand."' \
+      'A change to CHANGELOG.md. CONTRIBUTING.md: "release-plz writes CHANGELOG.md; do not edit it by hand."' \
       "CHANGELOG.md differs from $merge_base on branch ${branch:-(detached)}" >&2
     failed=1
   fi

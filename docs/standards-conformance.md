@@ -131,6 +131,17 @@ rejection is Recommended under "SHOULD be discarded" in Profiles §4.1.4.3.
 Scope every claim by role, direction, profile, binding, and feature. Parsing an
 element or one step of a flow does not claim the whole profile.
 
+## Stricter than the cited section
+
+When a change rejects a message that the cited section accepts, the pull
+request says so in its own sentence: library policy, the section it exceeds,
+and why the looser rule cannot be applied. When the section requires the crate
+to support what the change rejects by default or on every path, the rejection
+is a [departure](#depart-from-a-requirement).
+
+Before you add an option that relaxes such a rule for one deployment, weigh
+its interoperability benefit against the protection it gives up.
+
 ## Depart from a requirement
 
 A departure means refusing or disabling by default a feature whose support is
@@ -153,7 +164,7 @@ feature on every path, with no option, as it refuses an XML Encryption
 
 Record the departure as a library policy whose reason names the risk. The
 pull request states it as
-[stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
+[stricter than the cited section](#stricter-than-the-cited-section)
 asks. When no option restores the feature and its record has a **Support**
 row for it, add the **Not supported** item that
 [Rows and notes](#rows-and-notes) describes for an unsafe feature.
@@ -162,7 +173,7 @@ The following cases fall outside this policy and require neither condition.
 
 - An option that a caller selects to refuse a required feature in their own
   deployment, such as `XmlSignatureProfile::StrictRsaSha2`.
-  [Stricter than the cited section](../CODING_STANDARDS.md#stricter-than-the-cited-section)
+  [Stricter than the cited section](#stricter-than-the-cited-section)
   covers it.
 - SAML text or examples that the crate follows over a stricter reading of an
   underlying standard, because SAML comes first in
@@ -242,7 +253,7 @@ following gaps leave the cell unchanged.
    reject?
 3. Does the change enforce only that requirement? A stricter receiver rule is
    library policy, stated in its own sentence in the pull request
-   ([coding standards](../CODING_STANDARDS.md#stricter-than-the-cited-section)).
+   ([Stricter than the cited section](#stricter-than-the-cited-section)).
 4. Does the change make the crate refuse, or turn off by default, a feature
    that a Mandatory or Recommended requirement tells it to support? Then both
    conditions of [Depart from a requirement](#depart-from-a-requirement) must
