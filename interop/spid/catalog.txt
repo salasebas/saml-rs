@@ -18,7 +18,7 @@ catalog 10 passed refuse ACS 403 refuse session absent
 catalog 11 passed refuse ACS 403 refuse session absent
 catalog 12 passed refuse ACS 403 refuse session absent
 catalog 13 passed refuse ACS 403 refuse session absent
-catalog 14 failed refuse ACS 303 accept session active
+catalog 14 passed refuse ACS 403 refuse session absent
 catalog 15 passed refuse ACS 403 refuse session absent
 catalog 16 passed refuse ACS 403 refuse session absent
 catalog 17 passed refuse ACS 403 refuse session absent
@@ -42,7 +42,7 @@ catalog 35 passed refuse ACS 403 refuse session absent
 catalog 36 passed refuse ACS 403 refuse session absent
 catalog 37 passed refuse ACS 403 refuse session absent
 catalog 38 passed refuse ACS 403 refuse session absent
-catalog 39 failed refuse ACS 303 accept session active
+catalog 39 passed refuse ACS 403 refuse session absent
 catalog 40 failed refuse ACS 303 accept session active
 catalog 41 passed refuse ACS 403 refuse session absent
 catalog 42 passed refuse ACS 403 refuse session absent
@@ -109,4 +109,4 @@ catalog 108 passed refuse ACS 403 refuse session absent
 catalog 109 passed accept ACS 303 accept session active
 catalog 110 passed accept ACS 303 accept session active
 catalog 111 passed refuse ACS 403 refuse session absent
-catalog total 111 passed 90 failed 21 blocked 0
+catalog total 111 passed 92 failed 19 blocked 0
