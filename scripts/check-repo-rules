@@ -2,7 +2,7 @@
 # Usage: scripts/check-repo-rules [<base>]
 #
 # Checks the repository rules that need no compiler, on the files Git tracks.
-# Prints each line that breaks a rule, under the rule and the document that
+# Prints each line that breaks a rule, under the rule and any document that
 # states it. With <base>, a commit or a branch, also checks that the work
 # since <base> leaves CHANGELOG.md alone, unless the branch is one that
 # release-plz opened. Exits 1 when a rule is broken or when an allowed line no
@@ -123,12 +123,12 @@ if [[ $major == 0 ]]; then
       }
     '
   )
-  check 'A future release version in prose. AGENTS.md: "Name no future release version in prose."' \
+  check 'A future release version in prose. release-plz picks the next version. Only the migration directory name states it.' \
     "$future_versions"
 fi
 
 issue_link='github\.com/salasebas/saml-rs/(issues|pull)/[0-9]+|(^|[^&#/[:alnum:]])#[0-9]+($|[^-;_[:alnum:]])'
-check 'An issue or pull request number or link. AGENTS.md: "Put no issue or pull request number or link in repository content."' \
+check 'An issue or pull request number or link. State the fact it stands for instead.' \
   "$(git grep -n -I -E "$issue_link" -- '*.md' '*.rs' \
     ':!CHANGELOG.md' ':!docs/agents' || true)"
 
