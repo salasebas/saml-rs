@@ -51,13 +51,34 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
    decision. Skip this step for documentation and trivial fixes.
 5. Show that a focused test fails before the change and passes afterwards.
 
+## Which bugs to fix or file
+
+Fix or file a bug only when normal use reaches it: a message that a real peer
+sends, or an application that follows the guides. This applies to a bug that
+you find and to one in a request or an issue.
+
+1. Reproduce it through the public API. Vary the input until you know exactly
+   what triggers it.
+2. Look for a realistic path to that trigger. Check whether the schema allows
+   the input, and whether a guide or a reference implementation produces it.
+3. Act on what you found:
+   - Normal use reaches it: fix it when the task covers it. Otherwise, file it.
+   - Only contrived input reaches it: leave the code and the tracker alone.
+     Tell the user what triggers it and why normal use does not.
+   - You cannot tell: tell the user what evidence is missing.
+
+A security flaw always counts, because an attacker chooses the input. So does a
+mandatory SAML requirement that the crate breaks for valid input.
+
 ## Findings and issues
 
-Issues live in `salasebas/saml-rs`. Report confirmed pre-existing bugs and
-conformance gaps found during a task. Follow [the security policy](SECURITY.md)
-for a suspected vulnerability. For other findings, search open and closed
-issues, then link the match or file one with the observed behaviour, the
-expected behaviour, the evidence, and the recommended fix with its reason.
+Issues live in `salasebas/saml-rs`. Report the pre-existing conformance gaps
+that you find during a task, and the bugs that
+[normal use reaches](#which-bugs-to-fix-or-file). Follow
+[the security policy](SECURITY.md) for a suspected vulnerability. For other
+findings, search open and closed issues, then link the match or file one with
+the observed behaviour, the expected behaviour, the evidence, and the
+recommended fix with its reason.
 The issue skills read
 `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, and
 `docs/agents/domain.md`. Domain terms are in `GLOSSARY.md`.
