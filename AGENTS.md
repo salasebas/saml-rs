@@ -50,10 +50,39 @@ This file holds what Clippy, rustdoc, the tests, and CI cannot check.
   the fact it stands for instead. `CHANGELOG.md` keeps the links that
   release-plz writes.
 
-## Findings and issues
+## Features and behaviour changes
 
-When the user explicitly invokes [Resolve SAML](.agents/skills/resolve-saml/SKILL.md),
-create or update issues only on request, including upstream reports.
+These rules apply to a feature, a fix, or an assessment of either. Skip the
+independent challenge for documentation and trivial fixes.
+
+- For an assessment, stop after the recommendation.
+- Search open and closed issues and pull requests by domain terms. Report any
+  prior decision on the same proposal and what evidence has changed.
+- Run a focused test or command for each claim about current behaviour.
+  Separate what you confirmed, disproved, and could not verify.
+- For each relevant reference implementation, trace the default path and any
+  setting that changes it. Cite the version, file, and line.
+- Name the requirement, documented conflict, or deployment evidence that
+  justifies the change. Before adding a check, show how the input reaches it.
+- Consider alternatives, including existing dependency APIs, and state the
+  strongest objection to your recommendation. Prefer a small opt-in that
+  preserves defaults. If you defer or reject the request, say what rules out
+  the smallest useful change.
+- Before you implement a SAML change, state the decision in a progress update
+  with the governing section, the default and configured behaviour, any prior
+  decision, and unverified claims.
+- Then ask an independent agent, on a different model when one is available,
+  to challenge the decision. Send the problem, proposal, evidence, and
+  alternatives. Wait for the response before you edit the implementation.
+  Resolve each substantive objection with evidence or revise the decision.
+- Show that a focused test fails before the change and passes afterwards.
+- When you change an existing public API, compile the same small caller
+  against the base and the change.
+- When a flow consumes state or calls another service, test that a failed
+  local prerequisite prevents any forbidden effect.
+- Give a reviewer of the diff the final decision and its evidence.
+
+## Findings and issues
 
 Issues live in `salasebas/saml-rs`. Report confirmed pre-existing bugs and
 conformance gaps found during a task. Follow [the security policy](SECURITY.md)
